@@ -90,6 +90,7 @@ const stageCameraConfig: Partial<Record<Stage, CameraConfig>> = {
 };
 
 async function main() {
+  document.getElementById('boot-splash')?.remove();
   const rootElement = document.body;
 
   const game = new Game();

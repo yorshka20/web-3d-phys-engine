@@ -2,6 +2,7 @@ import { Theme } from '@radix-ui/themes';
 import { useSyncExternalStore } from 'react';
 import { getWorkbenchSnapshot, setShortcutsOpen, subscribeWorkbench } from '../store';
 import { InspectorDrawer } from './InspectorDrawer';
+import { LoadToast } from './LoadProgress';
 import { RosterPanel } from './RosterPanel';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { TopBar } from './TopBar';
@@ -20,6 +21,7 @@ export function WorkbenchApp() {
     <Theme appearance="dark" accentColor="amber" grayColor="slate" radius="medium" scaling="90%">
       <div className="hgrp-workbench">
         <TopBar snapshot={snapshot} />
+        <LoadToast />
         <RosterPanel snapshot={snapshot} />
         <InspectorDrawer snapshot={snapshot} onOpenShortcuts={() => setShortcutsOpen(true)} />
         <TransportBar snapshot={snapshot} />

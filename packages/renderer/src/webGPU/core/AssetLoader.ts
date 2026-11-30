@@ -1,4 +1,5 @@
 import { GeometryData, VertexFormat } from '../../geometry/GeometryFactory';
+import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
 import { attachGLTFClips, extractGLTFRig } from '../../assets/gltfAnimations';
 import {
   GLTFMaterial,
@@ -47,6 +48,11 @@ const IMAGE_DECODE_OPTIONS: ImageBitmapOptions = {
  * Only responsible for file loading and CPU data storage
  * Does NOT create GPU resources - that's handled by GPUResourceCoordinator
  */
+export interface AssetLoadProgress extends DownloadProgress {
+  // 'processing': every byte is in; the model is being parsed and its materials built
+  phase: 'download' | 'processing';
+}
+
 export class AssetLoader {
   private static mmdParser = new Parser();
 
@@ -162,6 +168,7 @@ export class AssetLoader {
     url: string,
     assetId: string,
     priority: 'low' | 'normal' | 'high' = 'normal',
+    report?: ByteReport,
   ): Promise<void> {
     try {
       console.log(`[AssetLoader] Loading texture from URL: ${url}`);
@@ -169,11 +176,8 @@ export class AssetLoader {
       // The registry holds exactly one decoded-image type — ImageBitmap — so every GPU-texture
       // creation site can rely on it (HTMLImageElement registrations silently fell through
       // MaterialBinder's ImageBitmap check and rendered as the default white texture).
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch texture: ${response.statusText}`);
-      }
-      await this.loadTextureFromBlob(await response.blob(), assetId);
+      const bytes = await fetchBytes(url, report);
+      await this.loadTextureFromBlob(new Blob([bytes]), assetId);
 
       console.log(`[AssetLoader] Successfully loaded texture: ${assetId}`);
     } catch (error) {
@@ -265,15 +269,32 @@ export class AssetLoader {
     // extraction here instead of maintaining a second glTF ingestion path.
     materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
   ): Promise<void> {
+    console.log(`[AssetLoader] Loading GLTF model from URL: ${url}`);
+    let doc: Document;
     try {
-      console.log(`[AssetLoader] Loading GLTF model from URL: ${url}`);
-      const io = new WebIO();
+      doc = await this.createGLTFIO().read(url);
+    } catch (error) {
+      console.error(`[AssetLoader] Failed to load GLTF model ${assetId}:`, error);
+      throw error;
+    }
+    await this.registerGLTFDocument(doc, assetId, materialResolver);
+  }
 
-      // Register extensions to support texture transforms
-      io.registerExtensions(ALL_EXTENSIONS);
+  private static createGLTFIO(): WebIO {
+    // Register extensions to support texture transforms
+    return new WebIO().registerExtensions(ALL_EXTENSIONS);
+  }
 
-      const doc: Document = await io.read(url);
-
+  /**
+   * Convert a parsed glTF document into CPU-side GeometryData arrays and register it. This
+   * does not create any GPU resources.
+   */
+  private static async registerGLTFDocument(
+    doc: Document,
+    assetId: string,
+    materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
+  ): Promise<void> {
+    try {
       const root = doc.getRoot();
       const scene = root.getDefaultScene() ?? root.listScenes()[0];
       const dependencies: string[] = [];
@@ -384,8 +405,17 @@ export class AssetLoader {
     textureUrls: Record<string, string>; // texture filename -> served URL
     flags?: HGRPCharacterFlags;
     priority?: 'low' | 'normal' | 'high';
+    onProgress?: (progress: AssetLoadProgress) => void;
   }): Promise<void> {
     const { url, assetId, preset, textureUrls, flags = {}, priority = 'normal' } = config;
+    const onProgress = config.onProgress ?? (() => {});
+    const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
+    // The model downloads alongside the textures: every file's size is then known from the
+    // first responses, and the glb is not left waiting on the last texture to start
+    const modelBytes = fetchBytes(url, tally.track());
+    // Awaited only after the textures; mark it handled so a texture failure does not also
+    // surface the model's rejection as unhandled
+    modelBytes.catch(() => undefined);
     const character = preset.character;
 
     const filenames = new Set<string>();
@@ -416,11 +446,13 @@ export class AssetLoader {
         if (assetRegistry.getAssetDescriptor(textureAssetId)) {
           return;
         }
-        await this.loadTextureFromURL(textureUrl, textureAssetId, priority);
+        await this.loadTextureFromURL(textureUrl, textureAssetId, priority, tally.track());
       }),
     );
 
-    await this.loadGLTFModelFromURL(url, assetId, priority, async (mat) => {
+    const doc = await this.createGLTFIO().readBinary(await modelBytes);
+    onProgress({ phase: 'processing', ...tally.progress() });
+    await this.registerGLTFDocument(doc, assetId, async (mat) => {
       const materialName = mat.getName();
       const presetMaterial = preset.materials[materialName];
       if (!presetMaterial) {
@@ -456,7 +488,7 @@ export class AssetLoader {
     if (!model) {
       throw new Error(`[AssetLoader] ${assetId} is not a loaded glTF model`);
     }
-    const io = new WebIO();
+    const io = this.createGLTFIO();
     for (const entry of clips) {
       const doc = await io.read(entry.url);
       const { attached, droppedChannels } = attachGLTFClips(model, doc);

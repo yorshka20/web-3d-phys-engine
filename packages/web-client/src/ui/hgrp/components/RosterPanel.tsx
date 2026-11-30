@@ -1,6 +1,7 @@
 import { Badge, Button, IconButton, Switch, TextField, Tooltip } from '@radix-ui/themes';
 import { ChevronLeft, Loader2, Search, Swords, Users } from 'lucide-react';
 import { useState } from 'react';
+import { LoadBar, useLoads } from './LoadProgress';
 import {
   setRosterOpen,
   showCharacter,
@@ -15,6 +16,8 @@ interface RosterPanelProps {
 
 export function RosterPanel({ snapshot }: RosterPanelProps) {
   const [query, setQuery] = useState('');
+  const loads = useLoads();
+  const loadById = new Map(loads.map((load) => [load.assetId, load.progress]));
   const onStageCount = snapshot.characters.filter((c) => c.onStage).length;
 
   if (!snapshot.layout.rosterOpen) {
@@ -112,6 +115,10 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
                       <Swords size={12} />
                     </IconButton>
                   </Tooltip>
+                )}
+
+                {loadById.has(character.assetId) && (
+                  <LoadBar progress={loadById.get(character.assetId)!} />
                 )}
 
                 <Switch

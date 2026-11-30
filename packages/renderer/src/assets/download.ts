@@ -1,0 +1,76 @@
+// Byte-level progress for asset downloads. `total` is the sum of the sizes known so far: a
+// file whose Content-Length has not arrived (or that is content-encoded, where the header
+// counts encoded bytes) contributes what it has received, so the figure never overshoots.
+export interface DownloadProgress {
+  loaded: number;
+  total: number;
+  files: number;
+  filesDone: number;
+}
+
+export type ByteReport = (loaded: number, total: number | undefined) => void;
+
+export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+  }
+  if (!report || !response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    report?.(bytes.byteLength, bytes.byteLength);
+    return bytes;
+  }
+
+  const header = response.headers.get('Content-Length');
+  const total = header && !response.headers.get('Content-Encoding') ? Number(header) : undefined;
+  report(0, total);
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    report(loaded, total);
+  }
+
+  const bytes = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  report(loaded, loaded);
+  return bytes;
+}
+
+/** Sums the downloads of one load into a single progress figure. */
+export class DownloadTally {
+  private readonly entries: { loaded: number; total: number | undefined }[] = [];
+
+  constructor(private readonly onChange: (progress: DownloadProgress) => void) {}
+
+  track(): ByteReport {
+    const entry = { loaded: 0, total: undefined as number | undefined };
+    this.entries.push(entry);
+    return (loaded, total) => {
+      entry.loaded = loaded;
+      entry.total = total;
+      this.onChange(this.progress());
+    };
+  }
+
+  progress(): DownloadProgress {
+    let loaded = 0;
+    let total = 0;
+    let filesDone = 0;
+    for (const entry of this.entries) {
+      loaded += entry.loaded;
+      total += entry.total ?? entry.loaded;
+      if (entry.total !== undefined && entry.loaded >= entry.total) filesDone += 1;
+    }
+    return { loaded, total, files: this.entries.length, filesDone };
+  }
+}

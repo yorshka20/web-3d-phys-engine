@@ -35,9 +35,12 @@ import {
   applyHGRPPlacement,
   ensureHGRPClip,
   HGRPClipSource,
+  HGRPLoadProgress,
+  hgrpLoadProgress,
   hgrpStage,
   HGRPStageCharacter,
   isHGRPCharacterLoading,
+  onHGRPLoadProgress,
   onHGRPStageChange,
   resetHGRPPlacement,
   setHGRPCharacterVisible,
@@ -294,12 +297,49 @@ export function connectHGRPWorkbench(world: World): () => void {
     onHGRPFocusChange(emitStoreChange),
     onLookPresetsChange(emitStoreChange),
     onUIHiddenChange(emitStoreChange),
+    onHGRPLoadProgress(scheduleLoadRefresh),
   ];
 
   return () => {
     for (const off of unsubs) off();
     connectedWorld = undefined;
   };
+}
+
+// ---- Load progress ----
+
+export interface WorkbenchLoad {
+  assetId: string;
+  label: string;
+  progress: HGRPLoadProgress;
+}
+
+const loadListeners = new Set<() => void>();
+let loads: WorkbenchLoad[] = [];
+let loadFrame = 0;
+
+// The stage reports every received chunk; the display needs at most one update per frame
+function scheduleLoadRefresh(): void {
+  if (loadFrame) return;
+  loadFrame = requestAnimationFrame(() => {
+    loadFrame = 0;
+    loads = hgrpStage.characters.flatMap((character) => {
+      const progress = hgrpLoadProgress(character.assetId);
+      return progress ? [{ assetId: character.assetId, label: character.label, progress }] : [];
+    });
+    for (const listener of loadListeners) listener();
+  });
+}
+
+export function subscribeLoads(listener: () => void): () => void {
+  loadListeners.add(listener);
+  return () => {
+    loadListeners.delete(listener);
+  };
+}
+
+export function getLoads(): readonly WorkbenchLoad[] {
+  return loads;
 }
 
 // ---- Playhead ----

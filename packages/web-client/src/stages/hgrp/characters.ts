@@ -7,6 +7,7 @@ import {
   World,
 } from '@ecs';
 import { AssetLoader, assetRegistry } from '@renderer';
+import { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp';
@@ -496,12 +497,41 @@ export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boo
 // load racing the panel) must share one load, or the second run registers the asset twice.
 const loading = new Map<string, Promise<void>>();
 
+// 'setup': the model is registered; the first clip, the Avatar and the light rig are joining
+export interface HGRPLoadProgress extends Omit<AssetLoadProgress, 'phase'> {
+  phase: AssetLoadProgress['phase'] | 'setup';
+}
+
+// Progress changes per received chunk, so it has its own channel: a stage-change listener
+// rebuilds whole panels and must not run at download rate
+const loadProgress = new Map<string, HGRPLoadProgress>();
+const progressListeners = new Set<() => void>();
+
+function setLoadProgress(assetId: string, progress: HGRPLoadProgress | undefined): void {
+  if (progress) loadProgress.set(assetId, progress);
+  else loadProgress.delete(assetId);
+  for (const listener of progressListeners) listener();
+}
+
+export function hgrpLoadProgress(assetId: string): HGRPLoadProgress | undefined {
+  return loadProgress.get(assetId);
+}
+
+export function onHGRPLoadProgress(listener: () => void): () => void {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
 export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
   const inFlight = loading.get(character.assetId);
   if (inFlight) {
     return inFlight;
   }
+  const { assetId } = character;
   const load = (async () => {
+    setLoadProgress(assetId, { phase: 'download', loaded: 0, total: 0, files: 0, filesDone: 0 });
     const preset = (await (await fetch(character.source.presetUrl)).json()) as HGRPPreset;
     await AssetLoader.loadHGRPCharacter({
       url: character.source.modelUrl,
@@ -509,7 +539,10 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
       preset,
       textureUrls: character.source.textureUrls,
       flags: characterFlags(),
+      onProgress: (progress) => setLoadProgress(assetId, progress),
     });
+    const downloaded = loadProgress.get(assetId);
+    if (downloaded) setLoadProgress(assetId, { ...downloaded, phase: 'setup' });
 
     const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
       | GLTFModel
@@ -560,11 +593,13 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
         (first ? `, playing ${first.name}` : ', bind pose') +
         (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : ''),
     );
-  })().catch((error: unknown) => {
-    // A failed load must not stay memoised, or the character can never be switched on again
-    loading.delete(character.assetId);
-    throw error;
-  });
+  })()
+    .catch((error: unknown) => {
+      // A failed load must not stay memoised, or the character can never be switched on again
+      loading.delete(assetId);
+      throw error;
+    })
+    .finally(() => setLoadProgress(assetId, undefined));
   loading.set(character.assetId, load);
   return load;
 }
