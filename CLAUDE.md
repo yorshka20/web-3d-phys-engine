@@ -105,7 +105,7 @@ Three source packages plus an asset submodule:
 - `packages/ecs` — ECS core plus all game components/systems (including the render *systems*).
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
   CPU rayTracing subsystem.
-- `packages/web-client` — Vite app: entry point, demo stages, Svelte UI overlay.
+- `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 
 **Nothing is ever built as a package.** All cross-package imports go through the `@ecs/*` /
@@ -253,13 +253,22 @@ fields; the uniform struct itself is shared by every permutation of a variant.
 
 Wiring is fully explicit in `main.ts`: construct `Game`, `world.addSystem(...)` each system,
 create camera/plane/coordinate entities, load a stage from `src/stages/`, `game.initialize()`,
-`game.start()`. Svelte 5 **with runes** is used only for the showcase overlay
-(`ui/showcase/`: character strip, clip transport, look/view presets, mounted by the HGRP stage);
-the canvas itself is created imperatively by `WebGPURenderSystem`. State shared with Svelte
-from plain TS must live in `.svelte.ts` files (`ui/showcase/state.svelte.ts`). Keyboard
+`game.start()`. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 
-**`main.ts` mounts no tweakpane pane** (user convention, 2026-09-03) — the global camera panel is
+**The HGRP stage's whole UI is a React 19 workbench** (`ui/hgrp/`: top bar, roster, clip
+transport, inspector drawer), built on `@radix-ui/themes` + `cmdk` with plain CSS files under
+`ui/hgrp/styles/` — no Tailwind, no CSS-in-JS. The stage module (`stages/hgrp/*`) stays the
+single source of truth; `ui/hgrp/store.ts` snapshots it for `useSyncExternalStore` and holds the
+actions. Per-frame values (the playhead) have their own subscription and never enter the
+structural snapshot, or every playing frame re-renders the whole tree. Popovers/dialogs come from
+`@radix-ui/themes` (their portal content is wrapped in the theme), never the bare Radix
+primitives. A stage that mounts its own UI returns `{ ownsUI: true }`, and `main.ts` then skips
+the generic debug chrome (entity/spawn tabs, camera pane, key list). Feature list and design
+notes: learnings `architecture.md` "HGRP React 工作台".
+
+**`main.ts` mounts no tweakpane pane** (user convention, 2026-09-03; applies to the stages that
+use the tweakpane debug panel) — the global camera panel is
 the one exception; every other pane is mounted by the stage that owns its content, via
 `registerDebugTab(...)`. **No widgets exist off screen**: the panel disposes a tab's pane when it
 is hidden or switched away, and folder contents are built on first expand (`ui/lazyFolder.ts`);

@@ -6,6 +6,7 @@ import { registerShortcut } from './shortcuts';
 const HIDDEN_CLASS = 'ui-hidden';
 
 const STYLE = `
+body.${HIDDEN_CLASS} #hgrp-workbench-root,
 body.${HIDDEN_CLASS} #showcase-root,
 body.${HIDDEN_CLASS} #debug-panel,
 body.${HIDDEN_CLASS} #debug-panel-hint,

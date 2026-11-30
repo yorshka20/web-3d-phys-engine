@@ -1,0 +1,62 @@
+/* Design tokens and Radix Themes overrides for the HGRP workbench.
+   Declared on :root, not on the workbench root: popovers and dialogs portal into <body>
+   and must resolve the same tokens. */
+
+:root {
+  --hgrp-edge: 14px;
+  --hgrp-radius: 12px;
+  --hgrp-radius-sm: 8px;
+  --hgrp-surface: rgba(15, 17, 22, 0.84);
+  --hgrp-surface-strong: rgba(18, 21, 28, 0.94);
+  --hgrp-surface-hover: rgba(255, 255, 255, 0.08);
+  --hgrp-border: rgba(255, 255, 255, 0.12);
+  --hgrp-border-strong: rgba(255, 255, 255, 0.2);
+  --hgrp-text: #f3f2ee;
+  --hgrp-text-muted: #9da4b0;
+  --hgrp-accent: #f2c21b;
+  --hgrp-accent-soft: rgba(242, 194, 27, 0.16);
+  --hgrp-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  --hgrp-blur: blur(14px);
+}
+
+#hgrp-workbench-root .radix-themes {
+  --color-background: transparent;
+}
+
+.radix-themes {
+  --default-font-family:
+    'Inter', 'Avenir Next', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-family-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace;
+}
+
+.hgrp-glass-panel {
+  background: var(--hgrp-surface);
+  backdrop-filter: var(--hgrp-blur);
+  -webkit-backdrop-filter: var(--hgrp-blur);
+  border: 1px solid var(--hgrp-border);
+  border-radius: var(--hgrp-radius);
+  box-shadow: var(--hgrp-shadow);
+  color: var(--hgrp-text);
+}
+
+.hgrp-mono {
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hgrp-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--hgrp-border-strong);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--hgrp-text);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}

@@ -5,6 +5,7 @@
     "module": "ESNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
     "skipLibCheck": true,
+    "jsx": "react-jsx",
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -29,6 +30,6 @@
       "@renderer/*": ["./packages/renderer/src/*"]
     }
   },
-  "include": ["./packages/*/src/**/*.ts", "./packages/*/src/**/*.d.ts", "global.d.ts"],
+  "include": ["./packages/*/src/**/*.ts", "./packages/*/src/**/*.tsx", "./packages/*/src/**/*.d.ts", "global.d.ts"],
   "exclude": ["node_modules", "**/dist"]
 }

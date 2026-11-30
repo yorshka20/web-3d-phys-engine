@@ -1,0 +1,30 @@
+import { Theme } from '@radix-ui/themes';
+import { useSyncExternalStore } from 'react';
+import { getWorkbenchSnapshot, setShortcutsOpen, subscribeWorkbench } from '../store';
+import { InspectorDrawer } from './InspectorDrawer';
+import { RosterPanel } from './RosterPanel';
+import { ShortcutsDialog } from './ShortcutsDialog';
+import { TopBar } from './TopBar';
+import { TransportBar } from './TransportBar';
+
+export function WorkbenchApp() {
+  const snapshot = useSyncExternalStore(subscribeWorkbench, getWorkbenchSnapshot);
+
+  // Unmounting rather than relying on the visibility CSS alone: popovers and dialogs portal
+  // into <body>, outside the root that CSS hides
+  if (snapshot.hidden) {
+    return null;
+  }
+
+  return (
+    <Theme appearance="dark" accentColor="amber" grayColor="slate" radius="medium" scaling="90%">
+      <div className="hgrp-workbench">
+        <TopBar snapshot={snapshot} />
+        <RosterPanel snapshot={snapshot} />
+        <InspectorDrawer snapshot={snapshot} onOpenShortcuts={() => setShortcutsOpen(true)} />
+        <TransportBar snapshot={snapshot} />
+        <ShortcutsDialog open={snapshot.shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      </div>
+    </Theme>
+  );
+}

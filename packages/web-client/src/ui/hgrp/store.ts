@@ -1,0 +1,805 @@
+import {
+  ActiveCameraTag,
+  Camera3DComponent,
+  CameraControlComponent,
+  Entity,
+  SkeletonComponent,
+  Transform3DComponent,
+  World,
+} from '@ecs';
+import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+import {
+  HGRP_SHADING_SCHEMA_VERSION,
+  HGRP_TUNABLE_COLORS,
+  HGRP_TUNABLE_FLOATS,
+  hgrpMaterialTunables,
+  hgrpRefreshPermutation,
+  HGRPCharacterFlags,
+  HGRPMaterialDescriptor,
+} from '@renderer/material/hgrp';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
+import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
+import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
+import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
+import { activeSceneLightCount, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
+import {
+  AntiAliasingMode,
+  DEBUG_VIEW_MODES,
+  HGRP_DEBUG_CHANNELS,
+  HGRP_DEBUG_SLOT_NAMES,
+  sceneSettings,
+} from '@renderer/webGPU/renderer/sceneSettings';
+import {
+  applyAllHGRPPlacements,
+  applyHGRPPlacement,
+  ensureHGRPClip,
+  HGRPClipSource,
+  hgrpStage,
+  HGRPStageCharacter,
+  isHGRPCharacterLoading,
+  onHGRPStageChange,
+  resetHGRPPlacement,
+  setHGRPCharacterVisible,
+  setHGRPWeaponVisible,
+} from '../../stages/hgrp/characters';
+import {
+  focusedHGRPCharacter,
+  focusHGRPCharacter,
+  onHGRPFocusChange,
+} from '../../stages/hgrp/focus';
+import { hgrpLightRig } from '../../stages/hgrp/lightRig';
+import {
+  applyLookPreset,
+  exportLook,
+  HGRPLookPreset,
+  importLook,
+  lookPresets,
+  onLookPresetsChange,
+  removeLookPreset,
+  saveLookPreset,
+} from '../../stages/hgrp/lookPresets';
+import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
+import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
+
+export type InspectorTabId = 'stage' | 'character' | 'camera' | 'scene';
+
+export interface WorkbenchCharacter {
+  assetId: string;
+  label: string;
+  onStage: boolean;
+  loading: boolean;
+  focused: boolean;
+  hasWeapons: boolean;
+  weaponVisible: boolean;
+}
+
+export interface WorkbenchClip {
+  name: string;
+  folder: string;
+  duration?: number;
+  own: boolean;
+  drivesBody: boolean;
+}
+
+// Time is not part of it: the playhead moves every frame and has its own subscription
+// (subscribePlayhead), so a playing clip re-renders the timeline, not the workbench
+export interface WorkbenchPlayback {
+  clip: string;
+  playing: boolean;
+  loop: boolean;
+  speed: number;
+  duration: number;
+}
+
+export interface WorkbenchLayoutState {
+  topBarOpen: boolean;
+  rosterOpen: boolean;
+  transportOpen: boolean;
+  inspectorOpen: boolean;
+  inspectorTab: InspectorTabId;
+}
+
+export interface HGRPShadingState {
+  schemaVersion: number;
+  materials: Record<
+    string,
+    {
+      floats: Record<string, number>;
+      colors: Record<string, number[]>;
+    }
+  >;
+}
+
+const LAYOUT_STORAGE_KEY = 'hgrp-workbench-layout-v2';
+
+function readLayoutMemory(): WorkbenchLayoutState {
+  const defaults: WorkbenchLayoutState = {
+    topBarOpen: true,
+    rosterOpen: true,
+    transportOpen: true,
+    inspectorOpen: false,
+    inspectorTab: 'stage',
+  };
+  try {
+    const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<WorkbenchLayoutState>;
+    return {
+      topBarOpen: typeof parsed.topBarOpen === 'boolean' ? parsed.topBarOpen : defaults.topBarOpen,
+      rosterOpen: typeof parsed.rosterOpen === 'boolean' ? parsed.rosterOpen : defaults.rosterOpen,
+      transportOpen:
+        typeof parsed.transportOpen === 'boolean' ? parsed.transportOpen : defaults.transportOpen,
+      inspectorOpen:
+        typeof parsed.inspectorOpen === 'boolean' ? parsed.inspectorOpen : defaults.inspectorOpen,
+      inspectorTab:
+        parsed.inspectorTab === 'stage' ||
+        parsed.inspectorTab === 'character' ||
+        parsed.inspectorTab === 'camera' ||
+        parsed.inspectorTab === 'scene'
+          ? parsed.inspectorTab
+          : defaults.inspectorTab,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeLayoutMemory(layout: WorkbenchLayoutState): void {
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+  } catch {
+    // storage unavailable: arrangement persists for the session
+  }
+}
+
+export interface WorkbenchSnapshot {
+  characters: WorkbenchCharacter[];
+  subjectId: string | undefined;
+  subjectLabel: string;
+  clips: WorkbenchClip[];
+  playback: WorkbenchPlayback;
+  looks: HGRPLookPreset[];
+  activeLookId: string;
+  views: typeof CAMERA_VIEW_PRESETS;
+  hidden: boolean;
+  shortcutsOpen: boolean;
+  layout: WorkbenchLayoutState;
+  revision: number;
+}
+
+const storeListeners = new Set<() => void>();
+const presetBaselines = new Map<string, HGRPShadingState>();
+
+let connectedWorld: World | undefined;
+let activeLookId = 'studio';
+let layoutState: WorkbenchLayoutState = readLayoutMemory();
+let snapshotRevision = 0;
+let shortcutsOpen = false;
+
+function emitStoreChange(): void {
+  snapshotRevision += 1;
+  cachedSnapshot = undefined;
+  for (const listener of storeListeners) {
+    listener();
+  }
+}
+
+export function subscribeWorkbench(listener: () => void): () => void {
+  storeListeners.add(listener);
+  return () => {
+    storeListeners.delete(listener);
+  };
+}
+
+export function getWorkbenchWorld(): World | undefined {
+  return connectedWorld;
+}
+
+export function subjectHGRPCharacter(): HGRPStageCharacter | undefined {
+  return (
+    focusedHGRPCharacter() ??
+    hgrpStage.characters.find((character) => character.entity && character.visible)
+  );
+}
+
+function skeletonOf(character: HGRPStageCharacter | undefined): SkeletonComponent | undefined {
+  return character?.entity?.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+}
+
+function attachedClipName(character: HGRPStageCharacter, index: number): string {
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+  return model?.animations?.[index]?.name ?? '';
+}
+
+export function animationClipsOf(assetId: string): GLTFAnimation[] {
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
+  return model?.animations ?? [];
+}
+
+function clipFolderLabel(clip: HGRPClipSource): string {
+  if (clip.own) return 'own';
+  const slash = clip.name.lastIndexOf('/');
+  return slash >= 0 ? clip.name.slice(0, slash) : 'shared';
+}
+
+function readPlayback(): WorkbenchPlayback {
+  const subject = subjectHGRPCharacter();
+  const skeleton = skeletonOf(subject);
+  if (!subject || !skeleton) {
+    return { clip: '', playing: false, loop: true, speed: 1, duration: 0 };
+  }
+  const clip = attachedClipName(subject, skeleton.clipIndex);
+  const duration =
+    subject.source.clips.find((entry) => entry.name === clip)?.duration ??
+    animationClipsOf(subject.assetId)[skeleton.clipIndex]?.duration ??
+    0;
+  return {
+    clip,
+    playing: skeleton.playing,
+    loop: skeleton.loop,
+    speed: skeleton.speed,
+    duration,
+  };
+}
+
+let cachedSnapshot: WorkbenchSnapshot | undefined;
+
+export function getWorkbenchSnapshot(): WorkbenchSnapshot {
+  if (cachedSnapshot) return cachedSnapshot;
+  const focused = focusedHGRPCharacter();
+  const subject = subjectHGRPCharacter();
+  cachedSnapshot = {
+    characters: hgrpStage.characters.map((character) => ({
+      assetId: character.assetId,
+      label: character.label,
+      onStage: Boolean(character.entity && character.visible),
+      loading: isHGRPCharacterLoading(character),
+      focused: character === focused,
+      hasWeapons: character.weaponInstances.length > 0,
+      weaponVisible: character.weaponVisible,
+    })),
+    subjectId: subject?.assetId,
+    subjectLabel: subject?.label ?? '',
+    clips: subject
+      ? subject.source.clips.map((clip) => ({
+          name: clip.name,
+          folder: clipFolderLabel(clip),
+          duration: clip.duration,
+          own: clip.own,
+          drivesBody: clip.drivesBody,
+        }))
+      : [],
+    playback: readPlayback(),
+    looks: lookPresets(),
+    activeLookId,
+    views: CAMERA_VIEW_PRESETS,
+    hidden: isUIHidden(),
+    shortcutsOpen,
+    layout: layoutState,
+    revision: snapshotRevision,
+  };
+  return cachedSnapshot;
+}
+
+export function connectHGRPWorkbench(world: World): () => void {
+  connectedWorld = world;
+  layoutState = readLayoutMemory();
+  emitStoreChange();
+
+  const unsubs = [
+    onHGRPStageChange(emitStoreChange),
+    onHGRPFocusChange(emitStoreChange),
+    onLookPresetsChange(emitStoreChange),
+    onUIHiddenChange(emitStoreChange),
+  ];
+
+  return () => {
+    for (const off of unsubs) off();
+    connectedWorld = undefined;
+  };
+}
+
+// ---- Playhead ----
+
+const playheadListeners = new Set<() => void>();
+let playheadTime = 0;
+let playheadFrame = 0;
+
+function readPlayheadTime(): number {
+  return skeletonOf(subjectHGRPCharacter())?.time ?? 0;
+}
+
+// The animation system owns the clock; this samples it once per frame while something
+// displays it, and wakes subscribers only when it moved. The same sample notices state the
+// system changed on its own (a one-shot clip stopping at its end), which no action reports.
+function samplePlayhead(): void {
+  playheadFrame = requestAnimationFrame(samplePlayhead);
+  const time = readPlayheadTime();
+  if (time !== playheadTime) {
+    playheadTime = time;
+    for (const listener of playheadListeners) listener();
+  }
+  const shown = getWorkbenchSnapshot().playback;
+  const skeleton = skeletonOf(subjectHGRPCharacter());
+  if (skeleton && (skeleton.playing !== shown.playing || skeleton.loop !== shown.loop)) {
+    emitStoreChange();
+  }
+}
+
+export function subscribePlayhead(listener: () => void): () => void {
+  playheadListeners.add(listener);
+  if (playheadListeners.size === 1) {
+    playheadTime = readPlayheadTime();
+    playheadFrame = requestAnimationFrame(samplePlayhead);
+  }
+  return () => {
+    playheadListeners.delete(listener);
+    if (playheadListeners.size === 0) cancelAnimationFrame(playheadFrame);
+  };
+}
+
+export function getPlayheadTime(): number {
+  return playheadTime;
+}
+
+export function notifyInspectorChange(): void {
+  emitStoreChange();
+}
+
+// ---- Layout actions ----
+
+export function setTopBarOpen(open: boolean): void {
+  layoutState = { ...layoutState, topBarOpen: open };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+export function setRosterOpen(open: boolean): void {
+  layoutState = { ...layoutState, rosterOpen: open };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+export function setTransportOpen(open: boolean): void {
+  layoutState = { ...layoutState, transportOpen: open };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+export function setInspectorOpen(open: boolean): void {
+  layoutState = { ...layoutState, inspectorOpen: open };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+export function collapseAllPanels(): void {
+  layoutState = {
+    ...layoutState,
+    topBarOpen: false,
+    rosterOpen: false,
+    transportOpen: false,
+    inspectorOpen: false,
+  };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+export function setShortcutsOpen(open: boolean): void {
+  shortcutsOpen = open;
+  emitStoreChange();
+}
+
+export function toggleShortcuts(): void {
+  setShortcutsOpen(!shortcutsOpen);
+}
+
+export function toggleInspector(): void {
+  setInspectorOpen(!layoutState.inspectorOpen);
+}
+
+export function setInspectorTab(tab: InspectorTabId): void {
+  layoutState = { ...layoutState, inspectorOpen: true, inspectorTab: tab };
+  writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+// ---- Showcase & Character actions ----
+
+async function putOnStage(character: HGRPStageCharacter): Promise<boolean> {
+  if (!connectedWorld) return false;
+  try {
+    await setHGRPCharacterVisible(connectedWorld, character, true);
+    return true;
+  } catch (error) {
+    console.error(`[hgrp-ui] ${character.label} failed to load:`, error);
+    return false;
+  }
+}
+
+export async function showCharacter(assetId: string): Promise<void> {
+  const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
+  if (!character) return;
+  if (!(character.entity && character.visible) && !(await putOnStage(character))) return;
+  focusHGRPCharacter(assetId);
+}
+
+export async function toggleCharacterOnStage(assetId: string, visible: boolean): Promise<void> {
+  const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
+  if (!character || !connectedWorld) return;
+  if (visible) {
+    await putOnStage(character);
+    return;
+  }
+  if (focusedHGRPCharacter() === character) {
+    focusHGRPCharacter(undefined, false);
+  }
+  await setHGRPCharacterVisible(connectedWorld, character, false);
+}
+
+export function toggleCharacterWeapon(assetId: string): void {
+  const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
+  if (!character) return;
+  setHGRPWeaponVisible(character, !character.weaponVisible);
+  emitStoreChange();
+}
+
+export async function selectClipForCharacter(
+  character: HGRPStageCharacter,
+  name: string,
+): Promise<void> {
+  const skeleton = skeletonOf(character);
+  if (!skeleton) return;
+  try {
+    const index = await ensureHGRPClip(character, name);
+    skeleton.clipIndex = index;
+    skeleton.time = 0;
+    skeleton.playing = true;
+    emitStoreChange();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+export async function selectSubjectClip(name: string): Promise<void> {
+  const subject = subjectHGRPCharacter();
+  if (!subject) return;
+  await selectClipForCharacter(subject, name);
+}
+
+export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {
+  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
+  if (skeleton) skeleton.playing = playing;
+  emitStoreChange();
+}
+
+export function setPlaybackLoop(loop: boolean, target?: HGRPStageCharacter): void {
+  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
+  if (skeleton) skeleton.loop = loop;
+  emitStoreChange();
+}
+
+export function setPlaybackSpeed(speed: number, target?: HGRPStageCharacter): void {
+  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
+  if (skeleton) skeleton.speed = speed;
+  emitStoreChange();
+}
+
+export function seekPlayback(time: number, target?: HGRPStageCharacter): void {
+  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
+  if (skeleton) skeleton.time = time;
+}
+
+export function selectLookPreset(id: string): void {
+  if (applyLookPreset(id)) {
+    activeLookId = id;
+    emitStoreChange();
+  }
+}
+
+export function saveCurrentLook(label: string): void {
+  const saved = saveLookPreset(label);
+  activeLookId = saved.id;
+  emitStoreChange();
+}
+
+export function deleteSavedLook(id: string): void {
+  const preset = lookPresets().find((entry) => entry.id === id);
+  if (!preset || preset.builtin) return;
+  removeLookPreset(id);
+  activeLookId = 'studio';
+  applyLookPreset('studio');
+  emitStoreChange();
+}
+
+export function exportCurrentLook(): void {
+  const preset = lookPresets().find((entry) => entry.id === activeLookId);
+  exportLook(preset?.label ?? 'look');
+}
+
+export function importLookFile(): void {
+  importLook(() => {
+    const all = lookPresets();
+    const last = all[all.length - 1];
+    if (last) activeLookId = last.id;
+    emitStoreChange();
+  });
+}
+
+export function applyCameraView(id: string): void {
+  cameraViews().preset(id);
+}
+
+export function frameCameraSubject(): void {
+  cameraViews().focus();
+}
+
+export function faceCameraSubject(): void {
+  cameraViews().face();
+}
+
+export function resetCameraView(): void {
+  cameraViews().reset();
+}
+
+export function hideWorkbenchUI(): void {
+  setUIHidden(true);
+}
+
+export function captureScreenshot(): void {
+  const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-scene-surface]');
+  if (!canvas) {
+    console.warn('[hgrp-ui] no scene canvas to capture');
+    return;
+  }
+  const snap = getWorkbenchSnapshot();
+  const subject = snap.subjectLabel || 'stage';
+  const clip = snap.playback.clip.replace(/[\\/]/g, '_') || 'bind-pose';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      console.warn('[hgrp-ui] the canvas gave no image');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `hgrp-${subject}-${clip}-${stamp}.png`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }, 'image/png');
+}
+
+// ---- Stage & Post settings helpers ----
+
+export function setStageGlobalScale(scale: number): void {
+  hgrpStage.globalScale = scale;
+  applyAllHGRPPlacements();
+  emitStoreChange();
+}
+
+export function getStageDebugOptions() {
+  return {
+    slots: HGRP_DEBUG_SLOT_NAMES,
+    channels: HGRP_DEBUG_CHANNELS,
+    views: DEBUG_VIEW_MODES,
+    aaModes: ['off', 'fxaa', 'taa', 'taa+fxaa'] as AntiAliasingMode[],
+    sceneSettings,
+    bloomSettings,
+    tonemapSettings,
+    taaSettings,
+    sceneLights,
+    activeSceneLightCount,
+    hgrpLightRig,
+    requestFrameHold,
+  };
+}
+
+// ---- Per-character material calibration helpers ----
+
+export function collectHGRPMaterials(assetId: string): HGRPMaterialDescriptor[] {
+  const descriptor = assetRegistry.getAssetDescriptor<'gltf'>(assetId);
+  const model = descriptor?.rawData as GLTFModel | undefined;
+  if (!model) return [];
+  const byKey = new Map<string, HGRPMaterialDescriptor>();
+  for (const mesh of model.meshes) {
+    for (const primitive of mesh.primitives) {
+      const material = primitive.material;
+      if (material && material.materialType === 'hgrp') {
+        byKey.set(material.materialKey, material as HGRPMaterialDescriptor);
+      }
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) =>
+    a.materialName < b.materialName ? -1 : a.materialName > b.materialName ? 1 : 0,
+  );
+}
+
+export function snapshotMaterialState(materials: HGRPMaterialDescriptor[]): HGRPShadingState {
+  const state: HGRPShadingState = { schemaVersion: HGRP_SHADING_SCHEMA_VERSION, materials: {} };
+  for (const material of materials) {
+    const floats: Record<string, number> = {};
+    const colors: Record<string, number[]> = {};
+    for (const def of HGRP_TUNABLE_FLOATS) {
+      floats[def.key] = material.floats[def.key] ?? def.default;
+    }
+    for (const def of HGRP_TUNABLE_COLORS) {
+      colors[def.key] = [...(material.colors[def.key] ?? def.default)];
+    }
+    state.materials[material.materialName] = { floats, colors };
+  }
+  return state;
+}
+
+export function applyMaterialState(
+  materials: HGRPMaterialDescriptor[],
+  state: HGRPShadingState,
+): void {
+  if (!state || typeof state !== 'object' || typeof state.materials !== 'object') {
+    console.warn('[hgrp-ui] state has no materials object, skipped');
+    return;
+  }
+  const byName = new Map(materials.map((m) => [m.materialName, m]));
+  const floatKeys = new Set(HGRP_TUNABLE_FLOATS.map((def) => def.key));
+  const colorKeys = new Set(HGRP_TUNABLE_COLORS.map((def) => def.key));
+  for (const [materialName, override] of Object.entries(state.materials)) {
+    const material = byName.get(materialName);
+    if (!material) continue;
+    for (const [key, value] of Object.entries(override.floats ?? {})) {
+      if (!floatKeys.has(key) || typeof value !== 'number' || !Number.isFinite(value)) continue;
+      material.floats[key] = value;
+    }
+    hgrpRefreshPermutation(material);
+    for (const [key, value] of Object.entries(override.colors ?? {})) {
+      if (!colorKeys.has(key) || !Array.isArray(value) || value.length !== 4) continue;
+      material.colors[key] = [value[0], value[1], value[2], value[3]];
+    }
+  }
+}
+
+export function ensureCharacterBaseline(
+  character: HGRPStageCharacter,
+  materials: HGRPMaterialDescriptor[],
+): HGRPShadingState {
+  const cached = presetBaselines.get(character.assetId);
+  if (cached) return cached;
+  const pristine = snapshotMaterialState(materials);
+  presetBaselines.set(character.assetId, pristine);
+  try {
+    const stored = localStorage.getItem(`hgrp-shading-${character.assetId}`);
+    if (stored) {
+      applyMaterialState(materials, JSON.parse(stored) as HGRPShadingState);
+    }
+  } catch (error) {
+    console.warn('[hgrp-ui] Ignoring unreadable localStorage state:', error);
+  }
+  return pristine;
+}
+
+export function hasMaterialOverrides(
+  pristine: HGRPShadingState,
+  materials: HGRPMaterialDescriptor[],
+): boolean {
+  const current = snapshotMaterialState(materials);
+  for (const [materialName, before] of Object.entries(pristine.materials)) {
+    const after = current.materials[materialName];
+    if (!after) continue;
+    for (const [key, value] of Object.entries(before.floats)) {
+      if (after.floats[key] !== value) return true;
+    }
+    for (const [key, value] of Object.entries(before.colors)) {
+      if (after.colors[key].some((c, i) => c !== value[i])) return true;
+    }
+  }
+  return false;
+}
+
+export function saveCharacterOverrides(
+  character: HGRPStageCharacter,
+  materials: HGRPMaterialDescriptor[],
+): void {
+  try {
+    localStorage.setItem(
+      `hgrp-shading-${character.assetId}`,
+      JSON.stringify(snapshotMaterialState(materials)),
+    );
+  } catch (error) {
+    console.warn('[hgrp-ui] Failed to persist overrides:', error);
+  }
+  emitStoreChange();
+}
+
+export function resetCharacterOverrides(
+  character: HGRPStageCharacter,
+  materials: HGRPMaterialDescriptor[],
+  pristine: HGRPShadingState,
+): void {
+  try {
+    localStorage.removeItem(`hgrp-shading-${character.assetId}`);
+  } catch {
+    // ignore storage errors
+  }
+  applyMaterialState(materials, pristine);
+  emitStoreChange();
+}
+
+export function exportCharacterOverrides(
+  character: HGRPStageCharacter,
+  materials: HGRPMaterialDescriptor[],
+): void {
+  const state = snapshotMaterialState(materials);
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${character.assetId}-shading.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export function importCharacterOverrides(
+  materials: HGRPMaterialDescriptor[],
+  onApplied: () => void,
+): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/json';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as HGRPShadingState;
+      applyMaterialState(materials, parsed);
+      onApplied();
+      emitStoreChange();
+    } catch (error) {
+      console.error('[hgrp-ui] Failed to import shading state:', error);
+    }
+  };
+  input.click();
+}
+
+export function groupCharacterGatedLayers(
+  materials: HGRPMaterialDescriptor[],
+): [keyof HGRPCharacterFlags, HGRPMaterialDescriptor[]][] {
+  const gated = new Map<keyof HGRPCharacterFlags, HGRPMaterialDescriptor[]>();
+  for (const material of materials) {
+    const flag = material.gate;
+    if (!flag) continue;
+    const group = gated.get(flag) ?? [];
+    group.push(material);
+    gated.set(flag, group);
+  }
+  return Array.from(gated.entries());
+}
+
+export function getActiveCameraComponents():
+  | {
+      entity: Entity;
+      control: CameraControlComponent;
+      camera: Camera3DComponent;
+      transform: Transform3DComponent;
+    }
+  | undefined {
+  if (!connectedWorld) return undefined;
+  const entity = connectedWorld.getEntitiesWithComponents([ActiveCameraTag])[0] as
+    | Entity
+    | undefined;
+  if (!entity) return undefined;
+  const control = entity.getComponent<CameraControlComponent>(CameraControlComponent.componentName);
+  const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+  const transform = entity.getComponent<Transform3DComponent>(Transform3DComponent.componentName);
+  if (!control || !camera || !transform) return undefined;
+  return { entity, control, camera, transform };
+}
+
+export {
+  applyHGRPPlacement,
+  hgrpMaterialTunables,
+  hgrpRefreshPermutation,
+  hgrpStage,
+  resetHGRPPlacement,
+  setHGRPWeaponVisible,
+};

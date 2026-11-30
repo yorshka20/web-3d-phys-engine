@@ -1,4 +1,4 @@
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import react from '@vitejs/plugin-react';
 import fs from 'fs-extra';
 import { resolve } from 'path';
 import { defineConfig } from 'vite';
@@ -9,7 +9,7 @@ const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 export default defineConfig(({ mode }) => {
   return {
     base: '/',
-    plugins: [svelte(), wgslLoader(), gltfLoader()],
+    plugins: [react(), wgslLoader(), gltfLoader()],
     worker: {
       plugins: () => [wgslLoader(), gltfLoader()],
     },

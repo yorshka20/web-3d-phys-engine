@@ -1,11 +1,8 @@
 import { World } from '@ecs/core/ecs/World';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
-import { registerDebugTab } from '../../ui/debugPanel';
-import { mountShowcase } from '../../ui/showcase/mount';
-import { createHGRPCharacterTab } from '../../ui/hgrpCharacterPanel';
-import { createHGRPStageTab } from '../../ui/hgrpStagePanel';
-import { hgrpStage, loadHGRPCharacter, relayoutHGRPStage, resetHGRPStage } from './characters';
+import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
+import { hgrpStage, resetHGRPStage, setHGRPCharacterVisible } from './characters';
 import { installHGRPFocus } from './focus';
 import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
@@ -23,22 +20,20 @@ export async function createHGRPStage(world: World) {
 
   resetHGRPStage();
 
-  // The calibration UI belongs to this stage, not to main: the Character tab gives every
-  // character on stage its own section, so characters are tuned and saved independently,
-  // and the Stage tab switches the rest of the roster on.
-  registerDebugTab(createHGRPCharacterTab());
-  registerDebugTab(createHGRPStageTab(world));
   world.addSystem(new HGRPWeaponHideSystem());
   world.addSystem(new HGRPLightRigSystem());
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);
-  // The showcase overlay: the stage's characters and clips, for showing rather than tuning
-  mountShowcase(world);
+  // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
+  mountHGRPWorkbench(world);
 
+  // The default line-up goes on stage through the same path as a roster click, so the
+  // workbench sees each load start and finish
   for (const character of hgrpStage.characters) {
     if (character.visible) {
-      await loadHGRPCharacter(world, character);
+      await setHGRPCharacterVisible(world, character, true);
     }
   }
-  relayoutHGRPStage();
+
+  return { ownsUI: true };
 }

@@ -72,6 +72,12 @@ function resolveStage(): Stage {
 
 const stage: Stage = resolveStage();
 
+// A stage that mounts its own UI covers what the generic debug chrome (entity/spawn tabs,
+// camera pane, key list) would show, and the two would overlap on screen
+interface StageSetup {
+  ownsUI?: boolean;
+}
+
 // The gltf test scene is laid out around the origin; the default framing looks at [0, 10, 8].
 // Distances are paired with the lens: halving the field of view doubles the distance that
 // frames the same subject (d = d0 * tan(fov0/2) / tan(fov/2)), so these were rescaled with the
@@ -103,6 +109,7 @@ async function main() {
   createPlane(world);
   createCoordinate(world);
 
+  let setup: StageSetup | undefined;
   switch (stage) {
     case 'geometry':
       await createGeometryStage(world);
@@ -122,23 +129,28 @@ async function main() {
       break;
     case 'endfield':
     case 'hgrp':
-      await createHGRPStage(world);
+      setup = await createHGRPStage(world);
       break;
     default:
       break;
   }
 
-  // Registered after the stage so its own tabs keep the rail's first slot; the entity list
-  // reads the world at mount time, so registration order does not affect what it shows.
-  registerDebugTab(createEntityTab(world));
-  registerDebugTab(createSpawnTab(world));
+  const debugChrome = !setup?.ownsUI;
+  if (debugChrome) {
+    // Registered after the stage so its own tabs keep the rail's first slot; the entity list
+    // reads the world at mount time, so registration order does not affect what it shows.
+    registerDebugTab(createEntityTab(world));
+    registerDebugTab(createSpawnTab(world));
+  }
 
   // Initialize the game
   await game.initialize();
 
-  // Camera parameters, editable (top-left); the key list in the corner
-  mountCameraPanel(camera);
-  mountShortcutHint();
+  if (debugChrome) {
+    // Camera parameters, editable (top-left); the key list in the corner
+    mountCameraPanel(camera);
+    mountShortcutHint();
+  }
 
   game.start();
 

@@ -17,20 +17,24 @@ export interface Shortcut {
 const shortcuts: Shortcut[] = [];
 let listening = false;
 
-export function registerShortcut(shortcut: Shortcut): void {
+export function registerShortcut(shortcut: Shortcut): () => void {
   const taken = shortcuts.find((existing) => existing.code === shortcut.code);
   if (taken && (taken.handler || shortcut.handler)) {
     throw new Error(`[shortcuts] ${shortcut.key} is already bound to "${taken.description}"`);
   }
   if (taken) {
     taken.description = shortcut.description;
-    return;
+    return () => {};
   }
   shortcuts.push(shortcut);
   if (!listening) {
     listening = true;
     window.addEventListener('keydown', dispatch);
   }
+  return () => {
+    const index = shortcuts.indexOf(shortcut);
+    if (index >= 0) shortcuts.splice(index, 1);
+  };
 }
 
 export function listShortcuts(): readonly Shortcut[] {

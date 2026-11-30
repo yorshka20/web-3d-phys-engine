@@ -320,6 +320,12 @@ export function onHGRPStageChange(listener: () => void): () => void {
   };
 }
 
+function emitStageChange(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 export interface ModelBounds {
   min: [number, number, number];
   max: [number, number, number];
@@ -554,9 +560,17 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
         (first ? `, playing ${first.name}` : ', bind pose') +
         (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : ''),
     );
-  })();
+  })().catch((error: unknown) => {
+    // A failed load must not stay memoised, or the character can never be switched on again
+    loading.delete(character.assetId);
+    throw error;
+  });
   loading.set(character.assetId, load);
   return load;
+}
+
+export function isHGRPCharacterLoading(character: HGRPStageCharacter): boolean {
+  return !character.entity && loading.has(character.assetId);
 }
 
 // Attaching a clip is a fetch plus a join, so a clip is attached once per character however
@@ -609,15 +623,22 @@ export async function setHGRPCharacterVisible(
 ): Promise<void> {
   character.visible = visible;
   if (visible && !character.entity) {
-    await loadHGRPCharacter(world, character);
+    const load = loadHGRPCharacter(world, character);
+    // Listeners see the in-flight load (isHGRPCharacterLoading) before its result
+    emitStageChange();
+    try {
+      await load;
+    } catch (error) {
+      character.visible = false;
+      emitStageChange();
+      throw error;
+    }
   }
   character.entity
     ?.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
     ?.setVisible(visible);
   relayoutHGRPStage();
-  for (const listener of listeners) {
-    listener();
-  }
+  emitStageChange();
 }
 
 // The row re-packs around whoever is on stage, so switching a character off closes its gap
