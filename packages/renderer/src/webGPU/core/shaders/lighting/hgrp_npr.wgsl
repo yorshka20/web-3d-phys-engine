@@ -119,6 +119,10 @@ struct HGRPShadeInputs {
     ramp: vec4<f32>,
     ramp_view: f32,
     spec_gate: f32,
+    // How much of the character's own shadow this pixel takes: 1 except on an SDF face, where
+    // the game lets it through only on the mask's G area, or its B area from the side
+    // (lighting/hgrp/sdf.wgsl)
+    shadow_gate: f32,
 }
 
 // Base + ramp reads for a given (already normalized) shading normal `n`. The shadow color, the
@@ -150,7 +154,7 @@ fn hgrp_shade_inputs(
 
     let shadow_color = hgrp_shadow_color(mix(dyed, fresnel.color, fresnel.shadow_weight));
     let albedo = base_rgb * mix(vec3<f32>(1.0), hgrp_material.sdf_rim_color.rgb, shade.y);
-    return HGRPShadeInputs(base, albedo, shadow_color, ramp, ramp_view, shade.z);
+    return HGRPShadeInputs(base, albedo, shadow_color, ramp, ramp_view, shade.z, shade.w);
 }
 
 // Shade blend + lighting of the inputs: the normal the hemisphere reads (`hemi_n`), the
@@ -162,11 +166,14 @@ fn hgrp_shade_lit(
     ambient_tint: vec3<f32>,
     surface: vec4<f32>,
 ) -> HGRPShade {
+    // The deep tier's occlusion: ao through the view ramp, which the SDF face only applies on
+    // its mask's G area — (1 - G) + ao x G (formulas §2, 1.7.2 face b134 line 755); G is 1
+    // off the face, where this is the plain ao x rampV
     let blend = hgrp_shade_blend(
         inputs.albedo,
         inputs.shadow_color,
         inputs.ramp,
-        inputs.ramp_view,
+        mix(1.0, surface.b * inputs.ramp_view, inputs.spec_gate),
         surface.b,
         surface.r,
     );

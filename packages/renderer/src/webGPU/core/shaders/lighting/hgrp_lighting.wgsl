@@ -110,8 +110,9 @@ struct HGRPBlend {
 // col' (§1.7), the shade blend. w2 = min(ao, ramp.a) is the lit weight: the ramp's alpha
 // capped by the surface map's occlusion (B, the authored shadow of seams and folds). Three
 // tiers: the albedo where w2 is high, the shadow color (x P0.z) below the terminator, and a
-// deep shadow — 0.65 x shadow, saturation x 1.2 — only where the view ramp is dark as well
-// (surfaces turned away from both light and camera, or occluded). The ramp's rgb then tints
+// deep shadow — 0.65 x shadow, saturation x 1.2 — only where `deep_ao` + ramp.a is low:
+// the caller's occlusion through the view ramp (cloth: ao x rampV; surfaces turned away from
+// both light and camera, or occluded), see hgrp_shade_lit. The ramp's rgb then tints
 // the result, weighted by its own chroma and normalized back to the untinted luma (ratio
 // clamped at 1.5), so a grey ramp is a no-op and a warm one only recolors. kd = 0.96 (1 - m)
 // is the diffuse fraction: a metal has none, its look comes from the IBL.
@@ -119,7 +120,7 @@ fn hgrp_shade_blend(
     albedo: vec3<f32>,
     shadow_color: vec3<f32>,
     ramp: vec4<f32>,
-    ramp_view: f32,
+    deep_ao: f32,
     ao: f32,
     metallic: f32,
 ) -> HGRPBlend {
@@ -129,7 +130,7 @@ fn hgrp_shade_blend(
     let shadow = shadow_color * (kd * scene_lighting.character_params0.z);
     let deep_base = shadow * 0.65;
     let deep = mix(vec3<f32>(hgrp_luma(deep_base)), deep_base, 1.2);
-    let col = mix(mix(deep, shadow, clamp(ao * ramp_view + ramp.a, 0.0, 1.0)), albedo_d, w2);
+    let col = mix(mix(deep, shadow, clamp(deep_ao + ramp.a, 0.0, 1.0)), albedo_d, w2);
     let chroma = max(ramp.r, max(ramp.g, ramp.b)) - min(ramp.r, min(ramp.g, ramp.b));
     let tinted = col * mix(vec3<f32>(1.0), ramp.rgb, chroma);
     let normalized = tinted * clamp(hgrp_luma(col) / max(hgrp_luma(tinted), 0.001), 0.0, 1.5);

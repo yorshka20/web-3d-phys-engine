@@ -54,7 +54,7 @@ fn hgrp_shade_eye(
     // No surface map on the eye, so its lighting ceiling is the character's own shadow alone
     // (the hair reaches the eyes as readily as the face); metallic 0
     let occlusion = hgrp_character_shadow(world_position, n, frag_coord);
-    let blend = hgrp_shade_blend(albedo, shadow_color, ramp, ramp_view, occlusion, 0.0);
+    let blend = hgrp_shade_blend(albedo, shadow_color, ramp, occlusion * ramp_view, occlusion, 0.0);
     let light = hgrp_light(hgrp_horizontal(n_shade), hgrp_ambient_tint(n_shade), blend.w2);
 
     let color = light * blend.col + matcap.color * (light * hgrp_shade_spec(blend.w2));

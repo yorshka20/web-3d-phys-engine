@@ -159,7 +159,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     textures: ['_SDFLightmap', '_SDFMask'],
     wgsl: {
       include: 'lighting/hgrp/sdf.wgsl',
-      hooks: [{ fn: 'hgrp_shade_coord', off: 'vec3<f32>(shade_nl, 0.0, 1.0)' }],
+      hooks: [{ fn: 'hgrp_shade_coord', off: 'vec4<f32>(shade_nl, 0.0, 1.0, 1.0)' }],
     },
   },
   // VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21): the standard shader's

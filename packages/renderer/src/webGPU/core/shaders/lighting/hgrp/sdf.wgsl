@@ -16,14 +16,21 @@
 // behind unless _SDFMask.g) and by the material's _FaceRimOffScale / _SkinRimOffScale chosen
 // by _SDFMask.b. Not a rim light: it recolors the albedo that the lit tier and F0 read.
 //
-// Returns (shade value in [-1, 1], tint weight, specular gate = _SDFMask.g, which scales the
-// dielectric F0). Off-stub: (shade_nl, 0, 1).
+// Shadow gate: the face takes the character's own shadow (_ScreenSpaceShadowMask.y) only where
+// max(_SDFMask.g, _SDFMask.b x smoothstep(0.75, 0.25, camera azimuth)) allows — the jaw, ears
+// and sides always, the face's front only when seen from the side (1.7.2 face b134 lines
+// 750-751). From the front the hair's shadow on the forehead is the OverlayShadow shell alone,
+// which follows the fringe exactly; the shadow map's lookup would lay a coarser band there.
+//
+// Returns (shade value in [-1, 1], tint weight, _SDFMask.g — the specular gate, which scales
+// the dielectric F0, and the deep tier's occlusion weight — and the shadow gate). Off-stub:
+// (shade_nl, 0, 1, 1).
 fn hgrp_shade_coord(
     uv0: vec2<f32>,
     shade_nl: f32,
     n: vec3<f32>,
     view_dir: vec3<f32>,
-) -> vec3<f32> {
+) -> vec4<f32> {
     // The frame carries the draw's uniform scale; every use below normalizes or takes a sign
     let to_object = transpose(hgrp_object_to_world());
     let light_object = to_object * hgrp_light_dir();
@@ -53,5 +60,6 @@ fn hgrp_shade_coord(
     let grazing = 1.0 - clamp(0.85 * ndotv + 0.15, 0.0, 1.0);
     let tint = clamp(grazing * face_scale * off_scale, 0.0, 1.0);
 
-    return vec3<f32>(shade, tint, mask.g);
+    let shadow_gate = max(mask.g, mask.b * smoothstep(0.75, 0.25, cam_azimuth));
+    return vec4<f32>(shade, tint, mask.g, shadow_gate);
 }
