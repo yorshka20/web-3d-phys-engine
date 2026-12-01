@@ -3,6 +3,7 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
+import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { AntiAliasingMode, sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 type Rgb = [number, number, number];
@@ -17,7 +18,7 @@ export interface HGRPLook {
     lightIntensity: number;
     ambientIntensity: number;
     clearColor: Rgb;
-    environment: { source: EnvironmentSource; yaw: number };
+    environment: { source: EnvironmentSource; yaw: number; hdri?: HGRPHdriId };
     shadow: { enabled: boolean; strength: number; depthBias: number; normalBias: number };
     rig: { enabled: boolean; intensityScale: number };
   };
@@ -61,7 +62,11 @@ export function currentLook(): HGRPLook {
       lightIntensity: sceneSettings.lightIntensity,
       ambientIntensity: sceneSettings.ambientIntensity,
       clearColor: rgb(sceneSettings.clearColor),
-      environment: { source: sceneEnvironment.source, yaw: sceneEnvironment.yaw },
+      environment: {
+        source: sceneEnvironment.source,
+        yaw: sceneEnvironment.yaw,
+        hdri: hgrpEnvironment.hdri,
+      },
       shadow: { ...sceneSettings.shadow },
       rig: { enabled: sceneLights.enabled, intensityScale: sceneLights.intensityScale },
     },
@@ -105,6 +110,10 @@ export function applyLook(look: Partial<HGRPLook>): void {
     if (lighting.environment) {
       if (lighting.environment.source) sceneEnvironment.source = lighting.environment.source;
       if (isFinite(lighting.environment.yaw)) sceneEnvironment.yaw = lighting.environment.yaw;
+      const hdri = lighting.environment.hdri;
+      if (hdri && hdri !== hgrpEnvironment.hdri && HGRP_HDRIS.some((entry) => entry.id === hdri)) {
+        void selectHGRPEnvironment(hdri);
+      }
     }
     if (lighting.shadow) Object.assign(sceneSettings.shadow, lighting.shadow);
     if (lighting.rig) {

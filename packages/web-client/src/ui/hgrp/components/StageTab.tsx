@@ -37,6 +37,9 @@ export function StageTab({ snapshot }: StageTabProps) {
   const {
     sceneSettings,
     sceneEnvironment,
+    hgrpEnvironment,
+    hdris,
+    selectHGRPEnvironment,
     bloomSettings,
     tonemapSettings,
     taaSettings,
@@ -259,12 +262,25 @@ export function StageTab({ snapshot }: StageTabProps) {
             label="Source"
             value={sceneEnvironment.source}
             options={[
-              { value: 'hdri', label: sceneEnvironment.hdri ? 'HDRI' : 'HDRI (loading…)' },
+              { value: 'hdri', label: 'HDRI' },
               { value: 'procedural', label: 'Procedural sky' },
             ]}
             onValueChange={(value) => {
               sceneEnvironment.source = value as EnvironmentSource;
               bump();
+            }}
+          />
+          <SelectField
+            label="HDRI"
+            value={hgrpEnvironment.hdri}
+            options={hdris.map((hdri) => ({
+              value: hdri.id,
+              label: hgrpEnvironment.loading === hdri.id ? `${hdri.label} (loading…)` : hdri.label,
+            }))}
+            onValueChange={(value) => {
+              const done = selectHGRPEnvironment(value as typeof hgrpEnvironment.hdri);
+              bump();
+              void done.then(bump);
             }}
           />
           <SliderField

@@ -23,6 +23,7 @@ import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
+import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
 import { activeSceneLightCount, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import {
   AntiAliasingMode,
@@ -629,6 +630,9 @@ export function getStageDebugOptions() {
     aaModes: ['off', 'fxaa', 'taa', 'taa+fxaa'] as AntiAliasingMode[],
     sceneSettings,
     sceneEnvironment,
+    hgrpEnvironment,
+    hdris: HGRP_HDRIS,
+    selectHGRPEnvironment,
     bloomSettings,
     tonemapSettings,
     taaSettings,

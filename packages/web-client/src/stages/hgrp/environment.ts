@@ -1,19 +1,62 @@
-import { decodeRadianceHDR } from '@renderer/assets/hdr';
+import { decodeRadianceHDR, type EquirectImage } from '@renderer/assets/hdr';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 
+// The environments the stage offers, each a Poly Haven HDRI under VITE_HGRP_HDRI_BASE. The
+// game's character cubemap and probe come from the scene the character stands in; these stand
+// in for a few kinds of scene, so how much of a look is the environment can be seen by
+// switching. The outdoor ones are picked to resemble the in-game reference shots (task 11 L1).
+export const HGRP_HDRIS = [
+  { id: 'studio', label: 'Studio', file: 'studio_small_09_1k.hdr' },
+  { id: 'misty-forest', label: 'Misty forest', file: 'misty_pines_1k.hdr' },
+  { id: 'overcast-meadow', label: 'Overcast meadow', file: 'meadow_2_1k.hdr' },
+  { id: 'industrial-dusk', label: 'Industrial dusk', file: 'industrial_sunset_puresky_1k.hdr' },
+] as const;
+
+export type HGRPHdriId = (typeof HGRP_HDRIS)[number]['id'];
+
+export const hgrpEnvironment = {
+  hdri: 'studio' as HGRPHdriId,
+  // The id whose image is in flight, so a newer selection wins over a slower earlier fetch
+  loading: undefined as HGRPHdriId | undefined,
+};
+
+const decoded = new Map<HGRPHdriId, Promise<EquirectImage>>();
+
+function fetchHdri(id: HGRPHdriId): Promise<EquirectImage> {
+  let image = decoded.get(id);
+  if (!image) {
+    const entry = HGRP_HDRIS.find((hdri) => hdri.id === id)!;
+    const url = `${import.meta.env.VITE_HGRP_HDRI_BASE}/${entry.file}`;
+    image = fetch(url).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`${url}: ${response.status} ${response.statusText}`);
+      }
+      return decodeRadianceHDR(await response.arrayBuffer());
+    });
+    // A failed fetch is not cached: selecting the environment again retries it
+    image.catch(() => decoded.delete(id));
+    decoded.set(id, image);
+  }
+  return image;
+}
+
 /**
- * Fetches and decodes the stage's HDRI into the scene environment. Not awaited by the stage:
- * the procedural sky stands in until the image arrives, and a failed fetch leaves it there.
+ * Selects an HDRI and puts it into the scene environment once decoded. Until then the previous
+ * image (or, on first load, the procedural sky) stays; a failed fetch leaves it there.
  */
-export async function loadHGRPEnvironment(url = import.meta.env.VITE_HGRP_HDRI_URL): Promise<void> {
-  if (!url) return;
+export async function selectHGRPEnvironment(id: HGRPHdriId): Promise<void> {
+  hgrpEnvironment.hdri = id;
+  hgrpEnvironment.loading = id;
   try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+    const image = await fetchHdri(id);
+    if (hgrpEnvironment.hdri === id) {
+      sceneEnvironment.hdri = image;
     }
-    sceneEnvironment.hdri = decodeRadianceHDR(await response.arrayBuffer());
   } catch (error) {
-    console.warn(`[hgrp] environment HDRI ${url} not loaded; the procedural sky stays`, error);
+    console.warn(`[hgrp] environment HDRI ${id} not loaded`, error);
+  } finally {
+    if (hgrpEnvironment.loading === id) {
+      hgrpEnvironment.loading = undefined;
+    }
   }
 }
