@@ -32,6 +32,7 @@ import {
   fbxHierarchy,
   fbxPathsBelow,
   fbxRestWorlds,
+  fbxTakeName,
   fbxTimeline,
   quaternionFromEulerXYZ,
 } from './fbx-anim.mjs';
@@ -361,7 +362,11 @@ export function bakeClipOntoModel(
   }
 
   const clipTree = readFbx(clipFbxPath);
-  const timeline = fbxTimeline(clipTree);
+  // A humanoid clip is sampled on its sidecar's grid: the FBX curves only cover the secondary
+  // bones and may end before the body does — or key none at all (camille's tail_u / tail_d move
+  // only through muscles), so neither a key in the FBX nor a driven node is required of it.
+  const sidecar = humanoid?.sidecar;
+  const timeline = sidecar ? undefined : fbxTimeline(clipTree);
   const evaluator = fbxClipEvaluator(clipTree);
   const fbxNodes = [...evaluator.nodes.values()];
   // The export may wrap the prefab in a node of the same name (jsspsi's clips nest
@@ -419,15 +424,12 @@ export function bakeClipOntoModel(
   if (unposed > 0) {
     throw new Error(`${unposed} driven joints have no bind pose in the character FBX`);
   }
-  if (matched.size === 0) {
+  if (matched.size === 0 && !sidecar) {
     throw new Error(
       `no driven clip node matches the model below ${clipTop.name} (${unmatched.length} driven, first ${unmatched[0]})`,
     );
   }
 
-  // A humanoid clip is sampled on its sidecar's grid: the FBX curves only cover the secondary
-  // bones and may end before the body does.
-  const sidecar = humanoid?.sidecar;
   const grid = sidecar
     ? { start: sidecar.start, fps: sidecar.sampleRate, frameCount: sidecar.frames }
     : {
@@ -507,7 +509,7 @@ export function bakeClipOntoModel(
     }
   }
 
-  const animation = modelDoc.createAnimation(name ?? timeline.name);
+  const animation = modelDoc.createAnimation(name ?? fbxTakeName(clipTree));
   const buffer = modelRoot.listBuffers()[0] ?? modelDoc.createBuffer();
   let channels = 0;
   let keys = 0;

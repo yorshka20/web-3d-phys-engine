@@ -258,6 +258,8 @@ node scripts/hgrp/clip-check.mjs packages/web-client/assets/hgrp/pelica/pelica.g
 character's own folder (`<actor>/avatar.json`, `clips/<clip>.humanoid.json` beside the clip
 FBX, flagged `humanoid` / `humanoidFile` in the manifest; a `_common` set uses the Avatar of the
 actor its manifest's `animator` names); the converter bakes the FBX's secondary bones as usual
+(a humanoid clip may key none of them — camille's `tail_u` / `tail_d` move only through muscles
+— and then has no channels at all; its timeline is the sidecar's either way)
 and ships the sidecar's muscle, root, goal and Animator-parameter curves in the same
 `clips/<clip>.glb` as channel-less samplers named from the animation's `extras.HGRP_humanoid`
 — the engine solves them at play time against the character the clip plays on, which is what

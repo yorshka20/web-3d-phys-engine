@@ -117,8 +117,7 @@ export function fbxHierarchy(tree) {
  * time span, so the span is the extent of the curves' keys; the rate is the file's TimeMode.
  */
 export function fbxTimeline(tree) {
-  const stack = objects(tree).find((node) => node.name === 'AnimationStack');
-  if (!stack) throw new Error('the FBX holds no animation stack');
+  const name = fbxTakeName(tree);
   let start = Infinity;
   let stop = -Infinity;
   for (const curve of objects(tree).filter((node) => node.name === 'AnimationCurve')) {
@@ -135,7 +134,14 @@ export function fbxTimeline(tree) {
   const custom = Number(settings.get('CustomFrameRate')?.[0] ?? -1);
   const fps = mode === 14 ? custom : FRAME_RATES[mode];
   if (!(fps > 0)) throw new Error(`FBX TimeMode ${mode} has no frame rate`);
-  return { name: objectName(stack), start, stop, fps };
+  return { name, start, stop, fps };
+}
+
+/** The name of the file's animation take (its AnimationStack). */
+export function fbxTakeName(tree) {
+  const stack = objects(tree).find((node) => node.name === 'AnimationStack');
+  if (!stack) throw new Error('the FBX holds no animation stack');
+  return objectName(stack);
 }
 
 /** Node name path below `top` ("Root/Bip001/...") for every FBX node under it. */
