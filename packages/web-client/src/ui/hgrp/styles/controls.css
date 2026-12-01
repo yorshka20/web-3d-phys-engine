@@ -339,6 +339,14 @@
   background: var(--hgrp-accent-soft);
 }
 
+.hgrp-cmdk-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--amber-11, #ffca16);
+  background: var(--amber-a3, rgba(255, 196, 0, 0.14));
+}
+
 .hgrp-cmdk-meta {
   display: flex;
   align-items: center;
