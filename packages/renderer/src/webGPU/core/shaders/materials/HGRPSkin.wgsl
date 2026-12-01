@@ -43,7 +43,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     // ...which leaves the ceiling to the character's own shadow, the term the game reads there
     // (lighting/hgrp_shadow.wgsl): hair onto the face, a sleeve onto an arm.
     surface.b = hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
-    let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), scene_lighting.env_color.rgb, surface);
+    let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
 
     // Specular slot (formulas §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo, _Metallic),
     // no spec ramp; the nose highlight is added into the same slot so it is lit like a highlight.

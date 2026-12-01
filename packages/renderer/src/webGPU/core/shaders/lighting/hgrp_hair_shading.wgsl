@@ -49,7 +49,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
         hgrp_base_sample(input.uv0),
         n,
         n,
-        scene_lighting.env_color.rgb,
+        hgrp_ambient_tint(n),
         vec4<f32>(0.0, surface.gba),
         view_dir,
         fresnel,

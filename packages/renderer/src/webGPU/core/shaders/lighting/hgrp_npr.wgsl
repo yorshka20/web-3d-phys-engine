@@ -154,12 +154,12 @@ fn hgrp_shade_inputs(
 }
 
 // Shade blend + lighting of the inputs: the normal the hemisphere reads (`hemi_n`), the
-// variant's environment color and its surface parameters (hgrp_metallic_gloss: metallic,
+// probe path's ambient tint and its surface parameters (hgrp_metallic_gloss: metallic,
 // specular, occlusion, smoothness).
 fn hgrp_shade_lit(
     inputs: HGRPShadeInputs,
     hemi_n: vec3<f32>,
-    env_color: vec3<f32>,
+    ambient_tint: vec3<f32>,
     surface: vec4<f32>,
 ) -> HGRPShade {
     let blend = hgrp_shade_blend(
@@ -170,7 +170,7 @@ fn hgrp_shade_lit(
         surface.b,
         surface.r,
     );
-    let light = hgrp_light(hemi_n, env_color, blend.w2);
+    let light = hgrp_light(hemi_n, ambient_tint, blend.w2);
     return HGRPShade(
         light * blend.col,
         light,
@@ -191,7 +191,7 @@ fn hgrp_shade_core(
     base: vec4<f32>,
     n: vec3<f32>,
     hemi_n: vec3<f32>,
-    env_color: vec3<f32>,
+    ambient_tint: vec3<f32>,
     surface: vec4<f32>,
     view_dir: vec3<f32>,
     fresnel: HGRPStylizedFresnel,
@@ -199,7 +199,7 @@ fn hgrp_shade_core(
     return hgrp_shade_lit(
         hgrp_shade_inputs(uv0, base, n, view_dir, 0.0, fresnel),
         hemi_n,
-        env_color,
+        ambient_tint,
         surface,
     );
 }

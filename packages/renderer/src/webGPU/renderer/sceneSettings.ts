@@ -1,4 +1,5 @@
 import { HGRP_TEXTURE_SLOTS } from '../../material/hgrp';
+import { sceneEnvironment } from './sceneEnvironment';
 
 // Global scene presentation controls, mutated by stages and the calibration GUI
 // (module-scoped singleton, same rule as tonemapSettings — pass-level state that belongs
@@ -35,49 +36,25 @@ export const sceneSettings = {
   // — with the x sign to be confirmed against the converted model's handedness; the color
   // and intensity (`DirectionalLightCustomData1`) are calibrated against in-game screenshots.
   // Everything else the lighting reads is a captured constant (HGRP_CHARACTER_GLOBALS), not a
-  // knob — except the environment intensity and color below, which the game takes from the
-  // scene probe.
+  // knob — except the environment's level below, which the game takes from the scene probe.
   //
   // The intensity is the term that carries the whole picture's level, and it is the only one
   // that lifts skin and cloth together: light(N) = P0.y (luma(Lc) + hemi(N) x ambient), and the
   // skin variant's hemisphere is a constant 0.725 (it reads the horizontal normal, formulas §2)
   // while cloth's runs to 2.0, so raising the ambient instead brightens up-facing cloth three
-  // times as much as skin. Against it, `envRadiance` below is the environment's radiance in the
-  // same units — the two together are a lighting rig, and their ratio decides how directly lit
-  // a character reads.
+  // times as much as skin.
   lightDirection: [-0.433, 0.5, 0.75] as [number, number, number], // toward the light, world space
   lightColor: [1, 1, 1] as [number, number, number],
   lightIntensity: 1,
-  // Environment intensity: in the captured frame the character shader took it from the scene's
-  // irradiance volume (probe irradiance x _EnvironmentGlobalParams0.x = 1.67; formulas §1.4),
-  // so it is scene-dependent and unknown. The shader clamps it to [0, 1.5] for the diffuse
-  // ambient and to [0.5, 1.5] for the IBL; the no-probe fallback (1.67) is the ceiling of both.
-  // At the ceiling the hemisphere term more than doubles light(N) from a side-facing to an
-  // up-facing surface and floods every up-facing surface with the ambient color, which the
-  // in-game frame's mid-grey quilted lining rules out. What this knob controls is the sky
-  // shaping — how much brighter an up-facing surface is than a side-facing one — not the
-  // level; the level is the key light's.
+  // The environment's level: the ambient intensity the game's probe path yields — the scene
+  // probe's peak irradiance x _EnvironmentGlobalParams0.x (formulas §1.4), scene-dependent and
+  // not in the rip. The baked environment (renderer/sceneEnvironment.ts) supplies the shape
+  // and color; the shading scales it so this is the intensity, and the IBL reflects the same
+  // scaled environment. The shader clamps it to [0, 1.5] for the diffuse ambient and to
+  // [0.5, 1.5] for the IBL. At the ceiling the hemisphere term more than doubles light(N) from
+  // a side-facing to an up-facing surface, which the in-game frame's mid-grey quilted lining
+  // rules out.
   ambientIntensity: 0.5,
-  // Environment color, linear: the scene probe's irradiance color, which the game desaturates
-  // (HSV saturation capped at 0.35 for cool hues, 0.7 for warm) before it multiplies both the
-  // hemisphere ambient of every variant and the IBL. Unknown for the captured frame; the
-  // shader's no-probe fallbacks (_CharacterParams2 blue-white for cloth, _CharacterParams3 warm
-  // for skin) tinted the whole character blue in the browser, so this starts neutral.
-  ambientColor: [1, 1, 1] as [number, number, number],
-  // The hemisphere that stands in for the character cubemap (`_CharMaxCubemap` did not come
-  // with the rip; formulas §10): looked up along the reflected view direction by the IBL term
-  // of every cloth material (formulas §1.10), which multiplies it by the environment color and
-  // the captured multipliers. envRadiance is its mean radiance in the same units as
-  // lightIntensity above — 1 would mean the environment is as bright as the key light — and
-  // envGradient the up/down contrast around that mean, which is what gives a smooth metal its
-  // dark-below/bright-above depth.
-  //
-  // envRadiance decides how much of a DARK material's pixel is environment rather than
-  // shading, because the split-sum's bias term B reaches ~0.16 at grazing incidence whatever
-  // the F0: it is additive, independent of the key light, and therefore invisible on a light
-  // albedo and dominant on a black one. Both are calibration knobs until a cubemap exists.
-  envGradient: 0.5,
-  envRadiance: 1.0,
 
   // Character self-shadow (passes/CharacterShadowPass.ts). The game's shading multiplies its
   // lighting ceiling by `_ScreenSpaceShadowMask.y`, so a character's own shadows — hair on the
@@ -156,10 +133,9 @@ export function activeDebugView(): ActiveDebugView {
 // Engine globals of the character shader, as captured with the decompiled shader (learnings
 // hgrp-decompiled-formulas.md §0, table of `_CharacterParams*`). Constants, not knobs: the
 // shading formulas in lighting/hgrp_npr.wgsl read them by these names, and a value here
-// changes only when a capture says so. The environment color and intensity are not here: in
-// the game they come from the scene's irradiance volume (the shader's no-probe fallbacks,
-// _CharacterParams2 / _CharacterParams3 and _EnvironmentGlobalParams0.x, are recorded in the
-// formulas document), so they are the knobs above.
+// changes only when a capture says so. The environment is not here: in the game it comes from
+// the scene's irradiance volume and character cubemap, which the engine bakes from its own
+// environment source (renderer/sceneEnvironment.ts); the level is the ambientIntensity knob.
 export const HGRP_CHARACTER_GLOBALS = {
   // _CharacterParams0: (unread, lighting multiplier, shadow multiplier, IBL multiplier)
   characterParams0: [0, 0.9, 0.8, 0.8],
@@ -170,9 +146,9 @@ export const HGRP_CHARACTER_GLOBALS = {
   rampBias: -0.4,
 } as const;
 
-// SceneLighting uniform block (core/uniforms.wgsl): seven vec4s, the shadow map's light
+// SceneLighting uniform block (core/uniforms.wgsl): six vec4s, the shadow map's light
 // view-projection (a mat4) and two shadow parameter rows, in struct order.
-export const SCENE_LIGHTING_BYTE_SIZE = 208;
+export const SCENE_LIGHTING_BYTE_SIZE = 192;
 
 export function packSceneLighting(
   out: Float32Array = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4),
@@ -192,19 +168,16 @@ export function packSceneLighting(
   }
   out[7] = sceneSettings.ambientIntensity;
   out.set(g.characterParams0, 8);
-  out.set(sceneSettings.ambientColor, 12);
-  out.set(g.hemiAxis, 16);
-  out.set(g.hemiParams, 20);
-  out.set(
-    [sceneSettings.envGradient, sceneSettings.envRadiance, sceneSettings.exposure, lightCount],
-    24,
-  );
+  out.set(g.hemiAxis, 12);
+  out.set(g.hemiParams, 16);
+  const yaw = (sceneEnvironment.yaw * Math.PI) / 180;
+  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCount], 20);
   if (shadow) {
-    out.set(shadow.lightViewProj as ArrayLike<number>, 28);
-    out.set(shadow.params, 44);
-    out.set([...shadow.lookupOffsets, 0, 0], 48);
+    out.set(shadow.lightViewProj as ArrayLike<number>, 24);
+    out.set(shadow.params, 40);
+    out.set([...shadow.lookupOffsets, 0, 0], 44);
   } else {
-    out.fill(0, 28, 52);
+    out.fill(0, 24, 48);
   }
   return out;
 }

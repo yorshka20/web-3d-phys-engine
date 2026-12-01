@@ -75,15 +75,16 @@ fn hgrp_hemi(n: vec3<f32>) -> f32 {
 // light(N) (§1.8), the multiplier on the shade blend. The key light contributes its luma on
 // both sides of the terminator and its chroma only on the lit side (w2); the environment
 // contributes its color shaped by the hemisphere, intensity clamped at 1.5; P0.y scales the
-// sum. `hemi_n` is the normal the hemisphere reads and `env_color` is P2 — or, for skin, P3.
+// sum. `hemi_n` is the normal the hemisphere reads and `ambient_tint` the probe path's tint
+// (hgrp_ambient_tint).
 // With a white key light the first term is a constant, so light(N) is nearly flat and the
 // shading comes from the shade blend — the hemisphere only breathes with the environment
 // intensity, which is why that intensity decides whether up-facing cloth saturates.
-fn hgrp_light(hemi_n: vec3<f32>, env_color: vec3<f32>, w2: f32) -> vec3<f32> {
+fn hgrp_light(hemi_n: vec3<f32>, ambient_tint: vec3<f32>, w2: f32) -> vec3<f32> {
     let lc = scene_lighting.light_color.rgb;
     let env_intensity = clamp(scene_lighting.light_color.w, 0.0, 1.5);
     let key = mix(vec3<f32>(hgrp_luma(lc)), lc, w2);
-    return (key + env_color * (hgrp_hemi(hemi_n) * env_intensity)) *
+    return (key + ambient_tint * (hgrp_hemi(hemi_n) * env_intensity)) *
         scene_lighting.character_params0.y;
 }
 
@@ -301,14 +302,61 @@ fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec
 
 // --- Image-based lighting (§1.10) ----------------------------------------------------------
 
-// The environment the IBL reflects, standing in for the character cubemap the rip did not
-// carry: a grey hemisphere with sceneSettings.envGradient up/down contrast at
-// sceneSettings.envRadiance. The IBL multiplies it by the environment color (P2) the way the
-// shader multiplies its cubemap.
-fn hgrp_env_stand_in(dir: vec3<f32>) -> vec3<f32> {
-    let gradient = scene_lighting.env_stand_in.x;
-    let radiance = scene_lighting.env_stand_in.y;
-    return vec3<f32>(mix(1.0 - gradient, 1.0 + gradient, dir.y * 0.5 + 0.5) * radiance);
+// The game reads two environment sources the rip did not carry — the character cubemap
+// `_CharMaxCubemap` and the scene's irradiance-volume probe (L1 SH). Both are baked here from
+// one environment (renderer/passes/EnvironmentBakePass.ts) and scaled together so the probe
+// path's ambient intensity — its peak irradiance x _EnvironmentGlobalParams0.x — comes out as
+// sceneSettings.ambientIntensity (scene_lighting.light_color.w).
+
+// _EnvironmentGlobalParams0.x as captured (formulas §0); _CharacterParams12.w = 0 and
+// _ExposureWithMiscParams.x = 1 leave it as the probe path's envI
+const HGRP_ENV_GLOBAL_INTENSITY: f32 = 1.67;
+
+// World direction to the environment's frame: the inverse of its rotation about the up axis
+fn hgrp_env_dir(dir: vec3<f32>) -> vec3<f32> {
+    let c = scene_lighting.env_params.x;
+    let s = scene_lighting.env_params.y;
+    return vec3<f32>(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
+}
+
+// The factor that brings the baked environment to the requested ambient intensity
+fn hgrp_env_scale() -> f32 {
+    return scene_lighting.light_color.w /
+        max(hgrp_environment.peak.x * HGRP_ENV_GLOBAL_INTENSITY, 1e-4);
+}
+
+// The probe's irradiance along n as the shader's probe path takes it: max(SH . (n, 1), 0) x envI
+fn hgrp_env_irradiance(n: vec3<f32>) -> vec3<f32> {
+    let d = vec4<f32>(hgrp_env_dir(n), 1.0);
+    let sh = hgrp_environment;
+    return max(vec3<f32>(dot(sh.r, d), dot(sh.g, d), dot(sh.b, d)), vec3<f32>(0.0)) *
+        (HGRP_ENV_GLOBAL_INTENSITY * hgrp_env_scale());
+}
+
+// The ambient tint of the probe path (§1.4; 1.7.2 cloth b1002 lines 607-631): the hue of the
+// irradiance along n at value 1, its saturation capped — at 0.7 for warm hues, 0.35 for cool
+// ones, and by the irradiance's own brightness — then rescaled by 2 / (2 - s) so a saturated
+// tint does not darken. Every variant's hemisphere ambient and the IBL multiply it.
+fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
+    let c = hgrp_env_irradiance(n);
+    let k = select(vec4<f32>(c.b, c.g, -1.0, 2.0 / 3.0), vec4<f32>(c.g, c.b, 0.0, -1.0 / 3.0), c.b <= c.g);
+    let q = select(vec4<f32>(k.x, k.y, k.w, c.r), vec4<f32>(c.r, k.y, k.z, k.x), k.x <= c.r);
+    let chroma = q.x - min(q.w, q.y);
+    let hue = fract(abs(q.z + (q.w - q.y) / (6.0 * chroma + 1e-4)));
+    let saturation = min(
+        chroma / (q.x + 1e-4),
+        mix(0.7, 0.35, smoothstep(0.45, 0.35, abs(hue - 0.5))) * clamp(q.x, 0.0, 1.0),
+    );
+    let rgb = clamp(abs(fract(vec3<f32>(hue) + vec3<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    return mix(vec3<f32>(1.0), rgb, saturation) * (2.0 / (2.0 - saturation));
+}
+
+// The character cubemap along `dir`, at the mip the shader picks for `roughness`:
+// 1.2 log2(r) + 5 (§1.10) — the bake prefilters each mip for exactly that roughness
+fn hgrp_env_cube(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let mip = max(1.2 * log2(max(roughness, 0.001)) + 5.0, 0.0);
+    return textureSampleLevel(hgrp_env_map, hgrp_env_sampler, hgrp_env_dir(dir), mip).rgb *
+        hgrp_env_scale();
 }
 
 // The split-sum environment BRDF as the decompiled shader fits it: two rational functions of
@@ -333,7 +381,7 @@ fn hgrp_env_brdf(ndotv: f32, roughness: f32) -> vec2<f32> {
 // IBL specular for every material, weighted by its F0 (metal reflects its albedo, a dielectric
 // 4% x its specular amount): cube x (F0 A + B) x (1 + F0 (1 - E) / E) — the last factor is the
 // multiple-scattering energy compensation, E = A + B — x the environment intensity clamped to
-// [0.5, 1.5] x P0.w x the shadow-side floor lerp(P0.z, 1, w2) x the environment color. The
+// [0.5, 1.5] x P0.w x the shadow-side floor lerp(P0.z, 1, w2) x the ambient tint. The
 // _SpecRampIridescentMode blend of F0 with the spec ramp is left out: the parameter is 0 in
 // every preset (param ledger).
 fn hgrp_ibl(
@@ -345,14 +393,14 @@ fn hgrp_ibl(
     // included by the outline pass, so it must not call a hook itself
     cube: vec3<f32>,
     w2: f32,
-    env_color: vec3<f32>,
+    ambient_tint: vec3<f32>,
 ) -> vec3<f32> {
     let ab = hgrp_env_brdf(ndotv, roughness);
     let e = ab.x + ab.y;
     let brdf = (f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e));
     let env_intensity = clamp(scene_lighting.light_color.w, 0.5, 1.5);
     let p0 = scene_lighting.character_params0;
-    return cube * brdf * (env_intensity * p0.w * mix(p0.z, 1.0, w2)) * env_color;
+    return cube * brdf * (env_intensity * p0.w * mix(p0.z, 1.0, w2)) * ambient_tint;
 }
 
 // HGRP diffuse ramps are 256x1 LUTs; sample half a texel away from the edges so clamp

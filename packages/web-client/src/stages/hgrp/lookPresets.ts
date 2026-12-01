@@ -1,13 +1,14 @@
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
+import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { AntiAliasingMode, sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 type Rgb = [number, number, number];
 
 // Everything about the picture that is not a character: the lighting rig the scene settings
-// hold, the environment stand-in, the self-shadow and the post chain. One look is one
+// hold, the environment, the self-shadow and the post chain. One look is one
 // calibrated state of these, so a session's dialled-in values can be kept and compared.
 export interface HGRPLook {
   lighting: {
@@ -15,10 +16,8 @@ export interface HGRPLook {
     lightColor: Rgb;
     lightIntensity: number;
     ambientIntensity: number;
-    ambientColor: Rgb;
     clearColor: Rgb;
-    envRadiance: number;
-    envGradient: number;
+    environment: { source: EnvironmentSource; yaw: number };
     shadow: { enabled: boolean; strength: number; depthBias: number; normalBias: number };
     rig: { enabled: boolean; intensityScale: number };
   };
@@ -61,10 +60,8 @@ export function currentLook(): HGRPLook {
       lightColor: rgb(sceneSettings.lightColor),
       lightIntensity: sceneSettings.lightIntensity,
       ambientIntensity: sceneSettings.ambientIntensity,
-      ambientColor: rgb(sceneSettings.ambientColor),
       clearColor: rgb(sceneSettings.clearColor),
-      envRadiance: sceneSettings.envRadiance,
-      envGradient: sceneSettings.envGradient,
+      environment: { source: sceneEnvironment.source, yaw: sceneEnvironment.yaw },
       shadow: { ...sceneSettings.shadow },
       rig: { enabled: sceneLights.enabled, intensityScale: sceneLights.intensityScale },
     },
@@ -104,10 +101,11 @@ export function applyLook(look: Partial<HGRPLook>): void {
     if (isFinite(lighting.ambientIntensity)) {
       sceneSettings.ambientIntensity = lighting.ambientIntensity;
     }
-    if (lighting.ambientColor) sceneSettings.ambientColor = rgb(lighting.ambientColor);
     if (lighting.clearColor) sceneSettings.clearColor = rgb(lighting.clearColor);
-    if (isFinite(lighting.envRadiance)) sceneSettings.envRadiance = lighting.envRadiance;
-    if (isFinite(lighting.envGradient)) sceneSettings.envGradient = lighting.envGradient;
+    if (lighting.environment) {
+      if (lighting.environment.source) sceneEnvironment.source = lighting.environment.source;
+      if (isFinite(lighting.environment.yaw)) sceneEnvironment.yaw = lighting.environment.yaw;
+    }
     if (lighting.shadow) Object.assign(sceneSettings.shadow, lighting.shadow);
     if (lighting.rig) {
       if (typeof lighting.rig.enabled === 'boolean') sceneLights.enabled = lighting.rig.enabled;
@@ -181,7 +179,7 @@ function builtinPresets(): HGRPLookPreset[] {
       look: variant((look) => {
         look.lighting.lightDirection = [0.6, 0.35, 0.72];
         look.lighting.lightColor = [0.75, 0.82, 1];
-        look.lighting.ambientColor = [0.7, 0.78, 1];
+        look.lighting.environment = { ...look.lighting.environment, source: 'procedural' };
         look.lighting.clearColor = [0.05, 0.06, 0.09];
       }),
     },

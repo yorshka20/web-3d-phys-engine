@@ -22,6 +22,7 @@ import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
+import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { activeSceneLightCount, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import {
   AntiAliasingMode,
@@ -627,6 +628,7 @@ export function getStageDebugOptions() {
     views: DEBUG_VIEW_MODES,
     aaModes: ['off', 'fxaa', 'taa', 'taa+fxaa'] as AntiAliasingMode[],
     sceneSettings,
+    sceneEnvironment,
     bloomSettings,
     tonemapSettings,
     taaSettings,

@@ -4,6 +4,7 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
 import { hgrpStage, resetHGRPStage, setHGRPCharacterVisible } from './characters';
 import { installHGRPFocus } from './focus';
+import { loadHGRPEnvironment } from './environment';
 import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
 import { HGRPWeaponHideSystem } from './weaponHide';
@@ -19,6 +20,7 @@ export async function createHGRPStage(world: World) {
   captureStudioLook();
 
   resetHGRPStage();
+  void loadHGRPEnvironment();
 
   world.addSystem(new HGRPWeaponHideSystem());
   world.addSystem(new HGRPLightRigSystem());

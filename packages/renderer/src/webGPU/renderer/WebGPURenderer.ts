@@ -43,6 +43,7 @@ import { BlitPass } from './passes/BlitPass';
 import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
+import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { DepthPrepass } from './passes/DepthPrepass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
@@ -64,6 +65,7 @@ import {
 
 /** The frame's pass chain, in execution order. */
 interface FramePasses {
+  environmentBakePass: EnvironmentBakePass;
   characterShadowPass: CharacterShadowPass;
   depthPrepass: DepthPrepass;
   forwardPass: ForwardPass;
@@ -134,6 +136,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
 
   // frame orchestration (renderer-private, constructor-wired)
+  private readonly environmentBakePass: EnvironmentBakePass;
   private readonly characterShadowPass: CharacterShadowPass;
   private readonly depthPrepass: DepthPrepass;
   private readonly forwardPass: ForwardPass;
@@ -250,6 +253,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.fxaaSource = this.sizedTextures.ldr;
 
     const passes = this.createPasses();
+    this.environmentBakePass = passes.environmentBakePass;
     this.characterShadowPass = passes.characterShadowPass;
     this.depthPrepass = passes.depthPrepass;
     this.forwardPass = passes.forwardPass;
@@ -414,6 +418,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     return {
+      environmentBakePass: new EnvironmentBakePass(),
       characterShadowPass,
       depthPrepass,
       forwardPass,
@@ -918,6 +923,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       0,
       packHGRPDebugView(this.debugViewData),
     );
+    this.environmentBakePass.execute(commandEncoder);
     this.characterShadowPass.execute(commandEncoder, frameData);
     this.depthPrepass.execute(commandEncoder, frameData);
     await this.forwardPass.execute(commandEncoder, frameData);
@@ -973,6 +979,9 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 3, resource: { buffer: this.getPunctualLightBuffer() } },
           { binding: 4, resource: this.getCharacterShadowMap().createView() },
           { binding: 5, resource: this.getCharacterShadowSampler() },
+          { binding: 6, resource: this.environmentBakePass.getIBLView() },
+          { binding: 7, resource: this.environmentBakePass.getSampler() },
+          { binding: 8, resource: { buffer: this.environmentBakePass.getSHBuffer() } },
         ],
       });
       this.hgrpFrameBindGroupTexture = this.sizedTextures.prepassDepth;

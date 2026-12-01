@@ -68,6 +68,23 @@ export function getOrCreateHGRPFrameBindGroupLayout(
         visibility: GPUShaderStage.FRAGMENT,
         sampler: { type: 'non-filtering' },
       },
+      {
+        // The baked environment (renderer/passes/EnvironmentBakePass.ts): the IBL cubemap, its
+        // trilinear sampler and the probe's spherical harmonics
+        binding: 6,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: 'float', viewDimension: 'cube' },
+      },
+      {
+        binding: 7,
+        visibility: GPUShaderStage.FRAGMENT,
+        sampler: { type: 'filtering' },
+      },
+      {
+        binding: 8,
+        visibility: GPUShaderStage.FRAGMENT,
+        buffer: { type: 'read-only-storage' },
+      },
     ],
     label: HGRP_FRAME_BIND_GROUP_LAYOUT_ID,
   });

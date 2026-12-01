@@ -59,7 +59,7 @@ fn hgrp_punctual_falloff(dist2: f32, range: f32, exponent: f32) -> f32 {
 // which the game applies in rig order among the additive ones.
 fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
     var color = shaded;
-    let count = u32(max(scene_lighting.env_stand_in.w, 0.0));
+    let count = u32(max(scene_lighting.env_params.w, 0.0));
     let cam = hgrp_cam_dir();
     let from_center = normalize(s.world_position - hgrp_object_origin());
     let nv_abs = abs(dot(s.n, s.view_dir));

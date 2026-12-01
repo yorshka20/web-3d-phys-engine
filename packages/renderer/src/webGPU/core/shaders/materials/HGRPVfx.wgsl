@@ -130,7 +130,7 @@ fn fs_main(
     rgb = mix(rgb, hgrp_vfx.fresnel_color.rgb, hgrp_vfx.fresnel_color.a * fres * hgrp_vfx.use_fresnel);
     let fresnel_opacity = mix(1.0, mix(1.0, fres, hgrp_vfx.fresnel_affect_opacity), hgrp_vfx.use_fresnel);
 
-    let exposure_scale = mix(1.0, 1.0 / max(scene_lighting.env_stand_in.z, 1e-3), hgrp_vfx.ignore_post_exposure);
+    let exposure_scale = mix(1.0, 1.0 / max(scene_lighting.env_params.z, 1e-3), hgrp_vfx.ignore_post_exposure);
     rgb = clamp(rgb * exposure_scale, vec3<f32>(0.0), vec3<f32>(1000.0));
 
     // Opacity: the near-camera fade over view depth, and the soft fade where the sheet meets

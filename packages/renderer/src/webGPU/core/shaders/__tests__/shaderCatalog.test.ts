@@ -122,9 +122,9 @@ function compose(module: ShaderModule): string {
 function expectTexturesDeclared(module: ShaderModule): void {
   const source = compose(module);
   const declared = new Set(
-    Array.from(source.matchAll(/(?:var|[(,])\s*(\w+)\s*:\s*texture_(?:2d<f32>|depth_2d)/g)).map(
-      (m) => m[1],
-    ),
+    Array.from(
+      source.matchAll(/(?:var|[(,])\s*(\w+)\s*:\s*texture_(?:2d<f32>|depth_2d|cube<f32>)/g),
+    ).map((m) => m[1]),
   );
   const used = Array.from(
     source.matchAll(/texture(?:Sample|SampleLevel|Load|Dimensions)\(\s*(\w+)/g),

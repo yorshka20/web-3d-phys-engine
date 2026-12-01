@@ -41,7 +41,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let silk = hgrp_silk_coverage(inputs.albedo, inputs.shadow_color, inputs.base.a, ndotv);
     inputs.albedo = silk.albedo;
     inputs.shadow_color = silk.shadow_color;
-    let core = hgrp_shade_lit(inputs, n, scene_lighting.env_color.rgb, surface);
+    let ambient_tint = hgrp_ambient_tint(n);
+    let core = hgrp_shade_lit(inputs, n, ambient_tint, surface);
 
     // Specular (formulas §1.9): F0 = lerp(0.04 x specular amount, albedo, metallic), colored
     // by the spec ramp read at the normalized GGX lobe and roughness x (1 - metallic). The GGX
@@ -114,17 +115,17 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         f0,
         roughness,
         ndotv,
-        hgrp_env_radiance(hgrp_aniso_reflect_normal(aniso, n, view_dir), view_dir),
+        hgrp_env_radiance(hgrp_aniso_reflect_normal(aniso, n, view_dir), view_dir, roughness),
         core.w2,
-        scene_lighting.env_color.rgb,
+        ambient_tint,
     ) +
         hgrp_ibl(
             coat.f0,
             coat.roughness,
             clamp(dot(coat.normal, view_dir), 0.0, 1.0),
-            hgrp_env_radiance(coat.normal, view_dir),
+            hgrp_env_radiance(coat.normal, view_dir, coat.roughness),
             core.w2,
-            scene_lighting.env_color.rgb,
+            ambient_tint,
         ) * coat.mask;
 
     // The character light rig closes the pixel, as the game's loop does (formulas §1.11)

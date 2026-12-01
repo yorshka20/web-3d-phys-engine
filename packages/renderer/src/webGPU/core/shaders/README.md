@@ -117,6 +117,7 @@ shaders/
 │   ├── forward.wgsl       # Forward rendering
 │   ├── mipmap.wgsl        # One mip level from the one above (TextureManager.generateMipmaps)
 │   ├── deferred.wgsl      # Deferred rendering
+│   ├── environment_bake.wgsl # Environment → IBL cubemap (GGX mips) + L1 SH probe (EnvironmentBakePass)
 │   └── shadow.wgsl        # Shadow mapping
 ├── types/                  # TypeScript definitions
 │   └── material.ts        # ShaderModule interfaces and factories

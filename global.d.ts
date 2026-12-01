@@ -4,6 +4,7 @@
 interface ImportMetaEnv {
   readonly VITE_REPO_URL: string;
   readonly VITE_GLTF_SAMPLES_BASE: string;
+  readonly VITE_HGRP_HDRI_URL: string;
 }
 
 interface ImportMeta {

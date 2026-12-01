@@ -1,4 +1,5 @@
 import { Button, Dialog, Flex, TextField } from '@radix-ui/themes';
+import type { EnvironmentSource } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { Download, Save, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -35,6 +36,7 @@ export function StageTab({ snapshot }: StageTabProps) {
   const opts = getStageDebugOptions();
   const {
     sceneSettings,
+    sceneEnvironment,
     bloomSettings,
     tonemapSettings,
     taaSettings,
@@ -154,14 +156,6 @@ export function StageTab({ snapshot }: StageTabProps) {
             }}
           />
           <ColorField
-            label="Ambient color"
-            value={sceneSettings.ambientColor}
-            onChange={(next) => {
-              sceneSettings.ambientColor = [next[0], next[1], next[2]];
-              bump();
-            }}
-          />
-          <ColorField
             label="Backdrop"
             value={sceneSettings.clearColor}
             onChange={(next) => {
@@ -258,28 +252,29 @@ export function StageTab({ snapshot }: StageTabProps) {
     },
     {
       id: 'environment',
-      title: 'Environment (IBL)',
+      title: 'Environment (IBL + ambient)',
       render: () => (
         <div className="hgrp-field-list">
-          <SliderField
-            label="Env radiance"
-            value={sceneSettings.envRadiance}
-            min={0}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              sceneSettings.envRadiance = v;
+          <SelectField
+            label="Source"
+            value={sceneEnvironment.source}
+            options={[
+              { value: 'hdri', label: sceneEnvironment.hdri ? 'HDRI' : 'HDRI (loading…)' },
+              { value: 'procedural', label: 'Procedural sky' },
+            ]}
+            onValueChange={(value) => {
+              sceneEnvironment.source = value as EnvironmentSource;
               bump();
             }}
           />
           <SliderField
-            label="Env gradient"
-            value={sceneSettings.envGradient}
-            min={0}
-            max={1}
-            step={0.01}
+            label="Rotation"
+            value={sceneEnvironment.yaw}
+            min={-180}
+            max={180}
+            step={1}
             onChange={(v) => {
-              sceneSettings.envGradient = v;
+              sceneEnvironment.yaw = v;
               bump();
             }}
           />

@@ -26,29 +26,26 @@ struct MVPUniforms {
 // The fields are what the decompiled character shader reads from its engine globals
 // (learnings hgrp-decompiled-formulas.md §0): the key light, and the `_CharacterParams*`
 // constants under their game names, so every constant in lighting/hgrp_npr.wgsl points back
-// at a row of that table. `env_stand_in` describes the hemisphere that stands in for the
-// character cubemap the rip did not carry.
+// at a row of that table. The environment itself (cubemap and probe) is not here: it is baked
+// into the frame group's bindings 6-8 (renderer/passes/EnvironmentBakePass.ts).
 struct SceneLighting {
     // xyz: L, toward the key light (unit); w: _CharacterParams11.w, the ramp coordinate bias
     light_dir: vec4<f32>,
-    // rgb: key light color x intensity (Lc); w: environment intensity — the scene probe's
-    // irradiance x _EnvironmentGlobalParams0.x, a calibration knob (sceneSettings.ambientIntensity)
+    // rgb: key light color x intensity (Lc); w: the ambient intensity the probe path yields —
+    // the scene probe's peak irradiance x _EnvironmentGlobalParams0.x in the game, the level the
+    // baked environment is scaled to here (sceneSettings.ambientIntensity)
     light_color: vec4<f32>,
     // _CharacterParams0: y lighting multiplier, z shadow multiplier, w IBL multiplier (x unread)
     character_params0: vec4<f32>,
-    // rgb: environment color — the scene probe's desaturated irradiance color in the game, a
-    // calibration knob here (sceneSettings.ambientColor); every variant's hemisphere ambient
-    // and the IBL multiply it
-    env_color: vec4<f32>,
     // _CharacterParams6 (xyz): hemisphere axis
     hemi_axis: vec4<f32>,
     // _CharacterParams7 (xyz): hemisphere bias, scale, floor
     hemi_params: vec4<f32>,
-    // Cubemap stand-in (sceneSettings.envGradient / envRadiance): x up/down contrast of the
-    // hemisphere, y its radiance; z the scene exposure the post pass multiplies in
-    // (sceneSettings.exposure), for a material that must come out as authored regardless;
-    // w the number of lights the punctual light buffer holds (renderer/sceneLights.ts)
-    env_stand_in: vec4<f32>,
+    // xy: cos / sin of the environment's rotation about the up axis (sceneEnvironment.yaw);
+    // z the scene exposure the post pass multiplies in (sceneSettings.exposure), for a material
+    // that must come out as authored regardless; w the number of lights the punctual light
+    // buffer holds (renderer/sceneLights.ts)
+    env_params: vec4<f32>,
     // The character shadow map's light camera (passes/CharacterShadowPass.ts), zero-to-one depth
     light_view_proj: mat4x4<f32>,
     // x: one shadow-map texel in uv; y unused; z: strength; w: 1 when the map holds this
@@ -57,6 +54,17 @@ struct SceneLighting {
     // The lookup's offsets in world units before its slope scaling: x along the normal, y
     // toward the light; zw unused
     shadow_params2: vec4<f32>,
+}
+
+// The baked environment probe (renderer/passes/EnvironmentBakePass.ts, passes/environment_bake.wgsl
+// cs_sh): L1 spherical harmonics per channel in Unity's SHAr/SHAg/SHAb layout — dot(sh, (N, 1))
+// is a white Lambertian surface's reflected radiance — and x of `peak` the probe path's
+// irradiance along the dominant direction, which the shading normalizes the level against.
+struct HGRPEnvironmentSH {
+    r: vec4<f32>,
+    g: vec4<f32>,
+    b: vec4<f32>,
+    peak: vec4<f32>,
 }
 
 // One light of the character light rig, as renderer/sceneLights.ts packs it — the game's

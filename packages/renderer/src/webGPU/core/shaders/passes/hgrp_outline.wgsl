@@ -30,6 +30,11 @@
 
 @group(3) @binding(0) var scene_depth: texture_depth_2d;
 @group(3) @binding(1) var<uniform> scene_lighting: SceneLighting;
+// The baked environment (renderer/passes/EnvironmentBakePass.ts): the IBL cubemap standing in
+// for `_CharMaxCubemap`, its trilinear sampler, and the probe's spherical harmonics
+@group(3) @binding(6) var hgrp_env_map: texture_cube<f32>;
+@group(3) @binding(7) var hgrp_env_sampler: sampler;
+@group(3) @binding(8) var<storage, read> hgrp_environment: HGRPEnvironmentSH;
 
 struct OutlineVertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -116,7 +121,7 @@ fn fs_main(input: OutlineVertexOutput) -> @location(0) vec4<f32> {
         hgrp_material.shadow_color_saturation,
     );
     let blend = hgrp_shade_blend(color, shadow, vec4<f32>(w), w_view, 1.0, 0.0);
-    let light = hgrp_light(n, scene_lighting.env_color.rgb, blend.w2);
+    let light = hgrp_light(n, hgrp_ambient_tint(n), blend.w2);
 
     return vec4<f32>(hgrp_bright_saturation(light * blend.col), clamp(2.0 * base.a, 0.0, 1.0));
 }
