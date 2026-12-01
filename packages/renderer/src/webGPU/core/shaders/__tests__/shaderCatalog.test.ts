@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   HGRP_STATIC_SUBSYSTEMS,
@@ -246,6 +248,31 @@ describe('HGRP derived shader modules', () => {
     expect(createDerivedShaderModule('gltf_material_shader')).toBeUndefined();
     expect(createDerivedShaderModule('hgrp_outline_shader')).toBeUndefined();
   });
+
+  // No WGSL compiler runs under Node, so syntax and type errors in a hook surface only when a
+  // browser compiles the permutation. HGRP_WGSL_OUT=<dir> writes every composed module there for
+  // an offline validator (`naga <file>.wgsl`); without it the test is skipped. Only the HGRP
+  // permutations: their composed source is final, while the fixed modules still carry the
+  // #ifdef blocks and shader_params splice ShaderCompiler resolves at compile time.
+  it.runIf(process.env.HGRP_WGSL_OUT)(
+    'writes every HGRP permutation for an offline validator',
+    () => {
+      const dir = process.env.HGRP_WGSL_OUT!;
+      fs.mkdirSync(dir, { recursive: true });
+      const modules: ShaderModule[] = [
+        ...VARIANTS.flatMap((variant) => [allOff(variant), allOn(variant)]).map((permutation) =>
+          derive(hgrpPermutationShaderId(permutation)),
+        ),
+        ...REAL_PERMUTATIONS.map((permutation) => derive(hgrpPermutationShaderId(permutation))),
+      ];
+      for (const module of modules) {
+        fs.writeFileSync(
+          path.join(dir, `${module.id.replace(/[^\w+.-]/g, '_')}.wgsl`),
+          compose(module),
+        );
+      }
+    },
+  );
 
   it('declares no name twice in one scope, for every permutation and every fixed module', () => {
     const modules: ShaderModule[] = [

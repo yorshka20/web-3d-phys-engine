@@ -139,6 +139,32 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   fur_noise: 152,
   fur_dir_map_enable: 153,
   fur_dye_intensity: 154,
+  clear_coat_color: 156,
+  clear_coat_smoothness: 160,
+  clear_coat_metallic: 161,
+  clear_coat_normal_mode: 162,
+  anisotropy_color_additional: 164,
+  anisotropy_direction_main: 168,
+  anisotropy_direction_additional: 169,
+  anisotropy_offset_additional: 170,
+  anisotropy_intensity_multiplier: 171,
+  anisotropy_use_geometry_tangent: 172,
+  stylized_fresnel_color: 176,
+  stylized_fresnel_noise_map_st: 180,
+  stylized_fresnel_pow: 184,
+  stylized_fresnel_hardness: 185,
+  stylized_fresnel_bias: 186,
+  stylized_fresnel_amount: 187,
+  stylized_fresnel_invert: 188,
+  stylized_fresnel_use_normal_map: 189,
+  stylized_uv_set: 190,
+  stylized_fresnel_noise_use_color: 191,
+  stylized_fresnel_noise_speed: 192,
+  stylized_noise_bias_scale: 193,
+  stylized_noise_contrast: 194,
+  stylized_fresnel_shadow: 195,
+  stroke_map_st: 196,
+  stroke_scale: 200,
 };
 
 const VFX_PARAMS_F32_INDEX: Record<string, number> = {
@@ -255,8 +281,8 @@ describe('HGRP material contract', () => {
     expect(() => validateHGRPContract()).not.toThrow();
   });
 
-  it('keeps the HGRPMaterialParams byte layout (624 bytes)', () => {
-    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(624);
+  it('keeps the HGRPMaterialParams byte layout (816 bytes)', () => {
+    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(816);
     const actual = Object.fromEntries(
       HGRP_MATERIAL_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -312,6 +338,7 @@ describe('HGRP material contract', () => {
       [9, '_HighlightMap'],
       [10, '_EmotionMap'],
       [11, '_EmissionMap'],
+      [12, '_StylizedFresnelNoiseMap'],
     ]);
     expect(hgrpAllTextureBindings('CharacterNPR_Eye').map((b) => b.binding)).toEqual([3, 4, 5, 6]);
     expect(hgrpAllTextureBindings('CharacterNPR_VFX').map((b) => b.slot)).toEqual([
@@ -367,7 +394,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (70 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (93 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseDiffRampMap',
@@ -376,6 +403,29 @@ describe('HGRP material contract', () => {
         '_UseSDFLightmap',
         '_UseSpecRampMap',
         '_UseMetallicGlossMap',
+        '_ClearCoat',
+        '_ClearCoatSmoothness',
+        '_ClearCoatMetallic',
+        '_ClearCoatNormalMode',
+        '_UseAnisotropy',
+        '_AnisotropyDirectionMain',
+        '_AnisotropyDirectionAdditional',
+        '_AnisotropyOffsetAdditional',
+        '_AnisotropyIntensityMultiplier',
+        '_AnisotropyUseGeometryTangent',
+        '_EnableStylizedFresnel',
+        '_StylizedFresnelPow',
+        '_StylizedFresnelHardness',
+        '_StylizedFresnelBias',
+        '_StylizedFresnelAmount',
+        '_StylizedFresnelInvert',
+        '_StylizedFresnelUseNormalMap',
+        '_StylizedFresnelNoiseUseColor',
+        '_StylizedNoiseBiasScale',
+        '_StylizedNoiseContrast',
+        '_StylizedFresnelShadow',
+        '_StrokeOn',
+        '_StrokeScale',
         '_UseEmission',
         '_EnableCharacterVFX',
         '_VFXColorIntensity',
@@ -545,6 +595,9 @@ describe('permutations', () => {
       'normal',
       'spec',
       'metallicGloss',
+      'clearCoat',
+      'anisotropy',
+      'stylizedFresnel',
       'emission',
       'vfxSpecial',
       'fur',
@@ -887,7 +940,7 @@ describe('eye layer role', () => {
 describe('packHGRPParams', () => {
   it('packs defaults when a preset omits every key', () => {
     const packed = packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material('CharacterNPR'));
-    expect(packed).toHaveLength(156);
+    expect(packed).toHaveLength(204);
     expect(Array.from(packed.subarray(0, 8))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.rim_width]).toBeCloseTo(0.35);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.line_amount]).toBe(300);

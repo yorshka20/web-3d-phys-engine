@@ -53,6 +53,20 @@ struct HGRPFur {
     shade_bias: f32,
 }
 
+// The stylized fresnel (lighting/hgrp/stylized_fresnel.wgsl) as the shade inputs take it: the
+// rim color, its weight on the albedo and on the shadow color, and what it emits.
+// hgrp_no_stylized_fresnel leaves every input as sampled.
+struct HGRPStylizedFresnel {
+    color: vec3<f32>,
+    weight: f32,
+    shadow_weight: f32,
+    emission: vec3<f32>,
+}
+
+fn hgrp_no_stylized_fresnel() -> HGRPStylizedFresnel {
+    return HGRPStylizedFresnel(vec3<f32>(0.0), 0.0, 0.0, vec3<f32>(0.0));
+}
+
 // A two-channel tangent-space normal (the halves of the hair's _SplitNormalMap): z rebuilt from
 // xy before the scale is applied, as the decompiled shader does, then taken to world space.
 fn hgrp_split_normal(tbn: mat3x3<f32>, encoded: vec2<f32>, scale: f32) -> vec3<f32> {
@@ -103,9 +117,13 @@ fn hgrp_shade_inputs(
     n: vec3<f32>,
     view_dir: vec3<f32>,
     nl_bias: f32,
+    fresnel: HGRPStylizedFresnel,
 ) -> HGRPShadeInputs {
     let base = hgrp_base_color(uv0);
-    let base_rgb = hgrp_fur_dye(base.rgb, uv0);
+    let dyed = hgrp_fur_dye(base.rgb, uv0);
+    // The stylized fresnel repaints the albedo before anything reads it, and the shadow color's
+    // source by its own weight (formulas §1.16)
+    let base_rgb = mix(dyed, fresnel.color, fresnel.weight);
     let ndotl = clamp(dot(n, hgrp_light_dir()) + nl_bias, -1.0, 1.0);
     // §1.5: the ramp reads n.l biased by _CharacterParams11.w, clamped to [-1, 1]
     let shade_nl = clamp(ndotl + scene_lighting.light_dir.w, -1.0, 1.0);
@@ -113,7 +131,7 @@ fn hgrp_shade_inputs(
     let ramp = hgrp_ramp(shade.x);
     let ramp_view = hgrp_ramp(dot(n, hgrp_cam_dir())).a;
 
-    let shadow_color = hgrp_shadow_color(base_rgb);
+    let shadow_color = hgrp_shadow_color(mix(dyed, fresnel.color, fresnel.shadow_weight));
     let albedo = base_rgb * mix(vec3<f32>(1.0), hgrp_material.sdf_rim_color.rgb, shade.y);
     return HGRPShadeInputs(base, albedo, shadow_color, ramp, ramp_view, shade.z);
 }
@@ -158,6 +176,12 @@ fn hgrp_shade_core(
     env_color: vec3<f32>,
     surface: vec4<f32>,
     view_dir: vec3<f32>,
+    fresnel: HGRPStylizedFresnel,
 ) -> HGRPShade {
-    return hgrp_shade_lit(hgrp_shade_inputs(uv0, n, view_dir, 0.0), hemi_n, env_color, surface);
+    return hgrp_shade_lit(
+        hgrp_shade_inputs(uv0, n, view_dir, 0.0, fresnel),
+        hemi_n,
+        env_color,
+        surface,
+    );
 }

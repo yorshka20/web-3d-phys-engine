@@ -66,9 +66,13 @@ Known-broken test infrastructure (do not trust it, fix it before relying on it):
 3. `pnpm --filter @web-3d-phys-engine/ecs test:run` (when ecs is touched);
    `pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material`
    (when the HGRP material contract or its derivations are touched)
-4. `pnpm --filter @web-3d-phys-engine/web-client exec vite build` — catches resolution/bundling
+4. WGSL (when shaders or the HGRP contract are touched): `HGRP_WGSL_OUT=<dir> pnpm --filter
+   @web-3d-phys-engine/renderer exec vitest run src/webGPU/core/shaders` writes every composed HGRP
+   permutation, then `for f in <dir>/*.wgsl; do naga "$f"; done` validates them offline (`naga` from
+   `cargo install naga-cli`) — a WGSL error otherwise surfaces only in the browser
+5. `pnpm --filter @web-3d-phys-engine/web-client exec vite build` — catches resolution/bundling
    errors that typecheck cannot
-5. Rendering behavior can only be confirmed in the browser — ask the user to check.
+6. Rendering behavior can only be confirmed in the browser — ask the user to check.
    **A shading / rendering change is not committed until the user has confirmed it in the
    browser** (user rule, 2026-09-03: “没修好禁止提交”). Leave it in the working tree, hand over
    the exact things to look at, commit after the OK. Contract/tooling changes that provably

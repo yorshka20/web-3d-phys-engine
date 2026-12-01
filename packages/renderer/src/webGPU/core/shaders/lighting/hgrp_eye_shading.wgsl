@@ -74,6 +74,8 @@ fn hgrp_shade_eye(
             hgrp_ggx_alpha(1.0),
             1.0,
             0.0,
+            hgrp_no_clear_coat(n_shade),
+            hgrp_no_anisotropy(n_shade, 0.0),
         ),
     );
     return vec4<f32>(lit, base.a);

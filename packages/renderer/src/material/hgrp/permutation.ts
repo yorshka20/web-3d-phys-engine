@@ -60,7 +60,7 @@ export const HGRP_STATIC_SUBSYSTEMS: readonly HGRPSubsystem[] = HGRP_SUBSYSTEMS.
 );
 
 // A static subsystem applies to a variant when the variant's slot table binds every texture it
-// consumes (a hook-only subsystem applies everywhere). A subsystem whose slot no variant table
+// consumes and, when it names them, the variant is one of its shaders. A subsystem whose slot no variant table
 // lists — outline, whose mask lives in the outline pass's private layout — applies nowhere and
 // therefore never enters a permutation: it only routes draw lists.
 export function hgrpSubsystemAppliesTo(
@@ -68,6 +68,9 @@ export function hgrpSubsystemAppliesTo(
   variant: HGRPShaderVariant,
 ): boolean {
   if (subsystem.tier !== 'static') {
+    return false;
+  }
+  if (subsystem.shaders && !subsystem.shaders.includes(variant)) {
     return false;
   }
   const slots = HGRP_TEXTURE_SLOTS_BY_VARIANT[variant];

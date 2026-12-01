@@ -17,6 +17,10 @@ export type HGRPSubsystemId =
   | 'rim'
   | 'spec'
   | 'metallicGloss'
+  | 'clearCoat'
+  | 'anisotropy'
+  | 'stylizedFresnel'
+  | 'hairStroke'
   | 'emission'
   | 'vfxSpecial'
   | 'fur'
@@ -88,6 +92,10 @@ export interface HGRPSubsystem {
   // toggle only when something consumes it — a hook or the draw lists; a slot-only subsystem
   // awaiting its implementation (HGRP_UNIMPLEMENTED_SLOTS) shows no dead switch.
   drawList?: { variants: readonly HGRPShaderVariant[] };
+  // The variants whose game shader declares the gate. A subsystem with textures is placed by
+  // the variant slot tables; a hook-only one names its variants here, or a stale toggle left on
+  // another shader's material would switch it on.
+  shaders?: readonly HGRPShaderVariant[];
 }
 
 // Declaration order is the calibration GUI's widget order (params grouped by feature) and the
@@ -177,6 +185,58 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
             'hgrp_material.smoothness)',
         },
       ],
+    },
+  },
+  // The clear coat (_CLEARCOAT, formulas §1.14): a second specular layer with its own normal,
+  // F0 and roughness, masked by _ClearCoatMask.r. It takes its Fresnel from the key light's
+  // diffuse and highlight, adds its own lobe there and under every rig light, and reflects the
+  // environment a second time along its normal. Off-stub: a zero mask, the identity everywhere.
+  {
+    id: 'clearCoat',
+    gate: '_ClearCoat',
+    tier: 'static',
+    textures: ['_ClearCoatMask'],
+    wgsl: {
+      include: 'lighting/hgrp/clear_coat.wgsl',
+      hooks: [{ fn: 'hgrp_clear_coat', off: 'hgrp_no_clear_coat(n)' }],
+    },
+  },
+  // Anisotropic specular (_ANISOTROPY_SPECULAR_ON, formulas §1.15): the key light's GGX and the
+  // rig lights' D stretched along the tangent frame, a second stretched lobe, the environment
+  // reflected off a bent normal; the surface map's G weights all of it. Standard shader only.
+  {
+    id: 'anisotropy',
+    gate: '_UseAnisotropy',
+    tier: 'static',
+    shaders: ['CharacterNPR'],
+    wgsl: {
+      include: 'lighting/hgrp/anisotropy.wgsl',
+      hooks: [{ fn: 'hgrp_anisotropy', off: 'hgrp_no_anisotropy(n, g)' }],
+    },
+  },
+  // Stylized fresnel (_STYLIZED_FRESNEL, formulas §1.16): a noise-broken view rim that repaints
+  // the albedo and the shadow color's source toward _StylizedFresnelColor and emits it by its
+  // alpha. The standard, skin and hair shaders all carry it (their slot tables bind the noise).
+  {
+    id: 'stylizedFresnel',
+    gate: '_EnableStylizedFresnel',
+    tier: 'static',
+    textures: ['_StylizedFresnelNoiseMap'],
+    wgsl: {
+      include: 'lighting/hgrp/stylized_fresnel.wgsl',
+      hooks: [{ fn: 'hgrp_stylized_fresnel', off: 'hgrp_no_stylized_fresnel()' }],
+    },
+  },
+  // Hair stroke (_STROKE_ON, formulas §3.1): _StrokeMap.r shifts both Kajiya-Kay bands
+  // per strand. Hair shader only (the slot is in the hair table alone).
+  {
+    id: 'hairStroke',
+    gate: '_StrokeOn',
+    tier: 'static',
+    textures: ['_StrokeMap'],
+    wgsl: {
+      include: 'lighting/hgrp/hair_stroke.wgsl',
+      hooks: [{ fn: 'hgrp_hair_stroke', off: '0.0' }],
     },
   },
   {

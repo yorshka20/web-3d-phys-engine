@@ -29,7 +29,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade
     // blend (formulas §1.12); with _Pantyhose off it is the identity.
-    var inputs = hgrp_shade_inputs(input.uv0, n, view_dir, fur.shade_bias);
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
+    var inputs = hgrp_shade_inputs(input.uv0, n, view_dir, fur.shade_bias, fresnel);
     let silk = hgrp_silk_coverage(inputs.albedo, inputs.shadow_color, inputs.base.a, ndotv);
     inputs.albedo = silk.albedo;
     inputs.shadow_color = silk.shadow_color;
@@ -42,13 +43,28 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let roughness = 1.0 - surface.a;
     let alpha = hgrp_ggx_alpha(roughness);
     let h = hgrp_half_vector(view_dir);
-    let d = hgrp_ggx_d(dot(n, h), alpha);
-    let f0 = mix(vec3<f32>(0.04 * surface.g), core.albedo, metallic);
-    let rs = hgrp_spec_ramp_color(d * (alpha * alpha + 1e-4), roughness * (1.0 - metallic));
     let handedness = hgrp_tangent_handedness(
         normalize(input.world_normal),
         input.world_tangent,
         input.world_bitangent,
+    );
+    // Anisotropy (formulas §1.15) stretches D along the tangent frame and reinterprets the
+    // surface map's G; without it the frame is inert and G is the specular amount
+    let aniso = hgrp_anisotropy(
+        n,
+        normalize(input.world_normal),
+        input.world_tangent,
+        handedness,
+        surface.g,
+    );
+    let d = hgrp_aniso_ggx_d(aniso, aniso.main, n, h, alpha);
+    let f0 = mix(vec3<f32>(0.04 * aniso.dielectric), core.albedo, metallic);
+    // The clear coat (formulas §1.14) takes the spec ramp for its own F0 on a coated material
+    let coat = hgrp_clear_coat(input.uv0, normalize(input.world_normal), n, view_dir);
+    let rs = mix(
+        vec3<f32>(1.0),
+        hgrp_spec_ramp_color(d * (alpha * alpha + 1e-4), roughness * (1.0 - metallic)),
+        coat.base_spec_ramp,
     );
     let silk_lobe = hgrp_silk_spec_term(
         n,
@@ -60,19 +76,45 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         inputs.base.a,
         silk.sheer,
     );
-    let spec = f0 * rs *
-        ((hgrp_spec_term(d, alpha, ndotv) + silk_lobe) * hgrp_shade_spec(core.w2)) * core.light;
+    // The clear coat (formulas §1.14) reflects its Fresnel off the key light before the base
+    // does: the base highlight keeps (1 - Fc)^2, the diffuse lerp(1, 1 - Fc, mask), and the
+    // coat's own lobe joins the highlight under the same shade-side and light factors.
+    let coat_fresnel = hgrp_clear_coat_fresnel(coat, view_dir, h);
+    let coat_keep = vec3<f32>(1.0) - coat_fresnel;
+    let base_spec = f0 * rs * (hgrp_spec_term(d, alpha, ndotv) + silk_lobe) +
+        hgrp_aniso_second_lobe(aniso, f0, n, h, view_dir, alpha);
+    let spec = (base_spec * coat_keep * coat_keep +
+        hgrp_clear_coat_lobe(coat, coat_fresnel, view_dir, h)) *
+        (hgrp_shade_spec(core.w2) * core.light);
+    let lit = core.lit * mix(vec3<f32>(1.0), coat_keep, coat.mask);
 
     let emission = hgrp_emission(input.uv0);
     let vfx = hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
 
     // Environment reflection (formulas §1.10) for every material through its F0: on the
     // silver hardware (metallic 1) it is the whole look, since a metal has no diffuse.
-    let ibl = hgrp_ibl(f0, roughness, ndotv, n, view_dir, core.w2, scene_lighting.env_color.rgb);
+    let ibl = hgrp_ibl(
+        f0,
+        roughness,
+        ndotv,
+        hgrp_aniso_reflect_normal(aniso, n, view_dir),
+        view_dir,
+        core.w2,
+        scene_lighting.env_color.rgb,
+    ) +
+        hgrp_ibl(
+            coat.f0,
+            coat.roughness,
+            clamp(dot(coat.normal, view_dir), 0.0, 1.0),
+            coat.normal,
+            view_dir,
+            core.w2,
+            scene_lighting.env_color.rgb,
+        ) * coat.mask;
 
     // The character light rig closes the pixel, as the game's loop does (formulas §1.11)
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(core.lit + spec) + emission + vfx + ibl,
+        hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + vfx + ibl,
         HGRPPunctualInputs(
             input.world_position,
             n,
@@ -86,6 +128,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
             alpha,
             roughness,
             metallic,
+            coat,
+            aniso,
         ),
     );
 

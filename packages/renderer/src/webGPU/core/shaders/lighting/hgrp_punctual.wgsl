@@ -34,6 +34,12 @@ struct HGRPPunctualInputs {
     ggx_alpha: f32,
     roughness: f32,
     metallic: f32,
+    // The clear coat adds its own lobe under every light, without taking from the base
+    // (formulas §1.14); hgrp_no_clear_coat where the material has none
+    clear_coat: HGRPClearCoat,
+    // The anisotropic frame stretches every light's D (formulas §1.15); hgrp_no_anisotropy
+    // where the material has none
+    anisotropy: HGRPAnisotropy,
 }
 
 // Distance falloff. A negative exponent (1372 of the roster's 1634 lights) selects the URP
@@ -160,9 +166,23 @@ fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
             // stylized one, and the type's own roughness override
             let a = mix(s.ggx_alpha, 0.01, roughness_bias);
             let h = normalize(l + s.view_dir);
-            let d = hgrp_ggx_d(dot(s.n, h), a);
+            // An anisotropic material's D keeps its own stretched alphas; the type's roughness
+            // override then reaches the visibility term only
+            let d = hgrp_aniso_ggx_d(
+                s.anisotropy,
+                s.anisotropy.main,
+                s.n,
+                h,
+                mix(s.ggx_alpha, a, s.anisotropy.d_bias),
+            );
             let lobe = hgrp_spec_term(d, a, s.ndotv) * spec_gate * light.spot_scale_type.z;
-            color = color + scaled * (s.spec_color * lobe) * weight;
+            let coat = hgrp_clear_coat_lobe(
+                s.clear_coat,
+                hgrp_clear_coat_fresnel(s.clear_coat, s.view_dir, h),
+                s.view_dir,
+                h,
+            ) * (spec_gate * light.spot_scale_type.z);
+            color = color + scaled * (s.spec_color * lobe + coat) * weight;
         }
     }
     return color;

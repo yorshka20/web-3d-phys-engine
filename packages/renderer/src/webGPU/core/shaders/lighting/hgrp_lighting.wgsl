@@ -181,6 +181,108 @@ fn hgrp_shade_spec(w2: f32) -> f32 {
     return (0.5 * w2 + 0.5) * mix(scene_lighting.character_params0.z, 1.0, w2);
 }
 
+// --- Clear coat (_CLEARCOAT, formulas §1.14) ----------------------------------------------
+
+// A second specular layer over the base: its own normal (vertex or mapped), F0, roughness and
+// coverage mask. Every variant's shading carries one — the punctual loop reads it — and a
+// material without the coat carries hgrp_no_clear_coat, whose zero mask makes every term below
+// the identity.
+struct HGRPClearCoat {
+    mask: f32,
+    f0: vec3<f32>,
+    normal: vec3<f32>,
+    // GGX alpha = max((1 - smoothness)^2, 1/128), and the roughness 1 - smoothness the
+    // environment BRDF reads
+    alpha: f32,
+    roughness: f32,
+    // 1 where the spec ramp colors the base highlight, 0 on a coated material: the coat takes
+    // the ramp for its own F0 and the base highlight keeps the plain F0 (a per-material switch,
+    // not the per-pixel mask)
+    base_spec_ramp: f32,
+}
+
+fn hgrp_no_clear_coat(n: vec3<f32>) -> HGRPClearCoat {
+    return HGRPClearCoat(0.0, vec3<f32>(0.0), n, 1.0, 1.0, 1.0);
+}
+
+// The coat's Fresnel toward the half vector h, already weighted by the mask: what the coat
+// reflects, and therefore what it takes from the layers under it.
+fn hgrp_clear_coat_fresnel(cc: HGRPClearCoat, view_dir: vec3<f32>, h: vec3<f32>) -> vec3<f32> {
+    let w = pow(1.0 - clamp(dot(view_dir, h), 0.0, 1.0), 5.0);
+    return (cc.f0 * (1.0 - w) + vec3<f32>(w)) * cc.mask;
+}
+
+// The coat's highlight toward h: Fresnel x GGX D x the shader's visibility approximation,
+// clamped at 20 — the base lobe's form on the coat normal, with the Fresnel inside the clamp.
+fn hgrp_clear_coat_lobe(cc: HGRPClearCoat, fresnel: vec3<f32>, view_dir: vec3<f32>, h: vec3<f32>) -> vec3<f32> {
+    let nv = clamp(dot(cc.normal, view_dir), 0.0, 1.0);
+    let d = hgrp_ggx_d(dot(cc.normal, h), cc.alpha);
+    return clamp(fresnel * d * (0.5 / (2.0 * nv + cc.alpha + 1e-4)), vec3<f32>(0.0), vec3<f32>(20.0));
+}
+
+// --- Anisotropy (_ANISOTROPY_SPECULAR_ON, formulas §1.15) ---------------------------------
+
+// The tangent frame the highlight stretches along and the material's anisotropy terms. On an
+// anisotropic material the surface map's G stops being the specular amount: it weights the
+// stretch, the second lobe and the dielectric F0 scale instead. hgrp_no_anisotropy is the
+// identity — a zero stretch turns the anisotropic D into the isotropic one exactly.
+struct HGRPAnisotropy {
+    t: vec3<f32>,
+    b: vec3<f32>,
+    // Signed stretch of the main lobe (+ along t, - along b): _AnisotropyDirectionMain x G
+    main: f32,
+    // The second lobe's stretch, and how far its half vector leans toward the view
+    additional: f32,
+    offset: f32,
+    // The second lobe's color over F0: _AnisotropyColorAdditional x G, black without the subsystem
+    extra_color: vec3<f32>,
+    // Dielectric F0 = 0.04 x this: G, or lerp(1, _AnisotropyIntensityMultiplier, G)
+    dielectric: f32,
+    // 1 where a rig light's roughness override reaches the D term (isotropic materials), 0 where
+    // D keeps the material's stretched alphas and the override reaches the visibility only
+    d_bias: f32,
+}
+
+fn hgrp_no_anisotropy(n: vec3<f32>, g: f32) -> HGRPAnisotropy {
+    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.99);
+    let t = normalize(cross(up, n));
+    return HGRPAnisotropy(t, cross(n, t), 0.0, 0.0, 0.0, vec3<f32>(0.0), g, 1.0);
+}
+
+// GGX D stretched along the tangent frame (HDRP's D_GGXAniso without 1/pi), at = (1 + s) alpha
+// and ab = (1 - s) alpha, with the decompiled shader's divide guard.
+fn hgrp_aniso_ggx_d(an: HGRPAnisotropy, stretch: f32, n: vec3<f32>, h: vec3<f32>, alpha: f32) -> f32 {
+    let at = (1.0 + stretch) * alpha;
+    let ab = (1.0 - stretch) * alpha;
+    let atb = at * ab;
+    let v = vec3<f32>(ab * dot(an.t, h), at * dot(an.b, h), atb * dot(n, h));
+    let v2 = dot(v, v);
+    let num = atb * atb * atb;
+    let den = v2 * v2;
+    return select(1.0, num / den, num != den);
+}
+
+// The second anisotropic lobe toward the key light: its half vector leans toward the view by
+// the offset, its D uses the additional stretch, and it has no visibility term and no ramp.
+fn hgrp_aniso_second_lobe(
+    an: HGRPAnisotropy,
+    f0: vec3<f32>,
+    n: vec3<f32>,
+    h: vec3<f32>,
+    view_dir: vec3<f32>,
+    alpha: f32,
+) -> vec3<f32> {
+    let h2 = normalize(h + view_dir * an.offset);
+    return f0 * an.extra_color * clamp(hgrp_aniso_ggx_d(an, an.additional, n, h2, alpha), 0.0, 20.0);
+}
+
+// The normal the environment reflects off: bent toward the stretch direction by |stretch|
+fn hgrp_aniso_reflect_normal(an: HGRPAnisotropy, n: vec3<f32>, view_dir: vec3<f32>) -> vec3<f32> {
+    let along = select(an.t, an.b, an.main > 0.0);
+    let bent = mix(n, cross(cross(along, view_dir), along), abs(an.main));
+    return bent * inverseSqrt(max(6.1035e-5, dot(bent, bent)));
+}
+
 // --- Image-based lighting (§1.10) ----------------------------------------------------------
 
 // The environment the IBL reflects, standing in for the character cubemap the rip did not

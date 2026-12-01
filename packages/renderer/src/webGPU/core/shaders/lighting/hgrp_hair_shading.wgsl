@@ -43,6 +43,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the
     // strand direction below — so the core sees no metallic here.
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     let core = hgrp_shade_core(
         input.uv0,
         n,
@@ -50,6 +51,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
         scene_lighting.env_color.rgb,
         vec4<f32>(0.0, surface.gba),
         view_dir,
+        fresnel,
     );
 
     // Strand frame: the object-space up tilted by _AnisotropyDirX, projected onto the plane of
@@ -81,7 +83,9 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     );
 
     let spec_scalar = surface.g;
-    let t1 = normalize(strand + n_spec * (2.0 * hgrp_material.aniso_value - 1.0));
+    // The stroke map shifts both bands per strand (formulas §3.1); 0 without it
+    let stroke = hgrp_hair_stroke(input.uv0);
+    let t1 = normalize(strand + n_spec * (2.0 * hgrp_material.aniso_value - 1.0 + stroke));
     let t1_dot_h = dot(t1, h);
     let lobe1 = clamp(hgrp_kajiya(t1_dot_h, 200.0) * spec_scalar, 0.0, 1.0);
     // The spec ramp reads the lobe itself along u and the squared fade along v, on the half
@@ -90,7 +94,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
         fade;
     let band_max = max(band.r, max(band.g, band.b));
 
-    let t2 = normalize(strand + n_spec * (2.0 * hgrp_material.aniso_value2 - 1.0));
+    let t2 = normalize(strand + n_spec * (2.0 * hgrp_material.aniso_value2 - 1.0 + stroke));
     let lobe2 = hgrp_kajiya(dot(t2, h), hgrp_kajiya_exponent(hgrp_material.aniso_range2)) * fade;
     // F0 = 0.04 x the specular scalar: the folded metallic leaves no albedo in it
     let f0 = vec3<f32>(0.04 * spec_scalar);
@@ -118,7 +122,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     );
 
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(diffuse + spec),
+        hgrp_bright_saturation(diffuse + spec) + fresnel.emission,
         HGRPPunctualInputs(
             input.world_position,
             n,
@@ -132,6 +136,8 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
             hgrp_ggx_alpha(1.0 - surface.a),
             1.0 - surface.a,
             0.0,
+            hgrp_no_clear_coat(n),
+            hgrp_no_anisotropy(n, 0.0),
         ),
     );
     return vec4<f32>(color, core.alpha);
