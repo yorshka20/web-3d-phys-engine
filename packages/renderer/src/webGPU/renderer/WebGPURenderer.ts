@@ -44,6 +44,7 @@ import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
+import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
 import { DepthPrepass } from './passes/DepthPrepass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
@@ -66,6 +67,7 @@ import {
 /** The frame's pass chain, in execution order. */
 interface FramePasses {
   environmentBakePass: EnvironmentBakePass;
+  sharpenPass: SharpenPass;
   characterShadowPass: CharacterShadowPass;
   depthPrepass: DepthPrepass;
   forwardPass: ForwardPass;
@@ -137,6 +139,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
   // frame orchestration (renderer-private, constructor-wired)
   private readonly environmentBakePass: EnvironmentBakePass;
+  private readonly sharpenPass: SharpenPass;
   private readonly characterShadowPass: CharacterShadowPass;
   private readonly depthPrepass: DepthPrepass;
   private readonly forwardPass: ForwardPass;
@@ -254,6 +257,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     const passes = this.createPasses();
     this.environmentBakePass = passes.environmentBakePass;
+    this.sharpenPass = passes.sharpenPass;
     this.characterShadowPass = passes.characterShadowPass;
     this.depthPrepass = passes.depthPrepass;
     this.forwardPass = passes.forwardPass;
@@ -419,6 +423,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     return {
       environmentBakePass: new EnvironmentBakePass(),
+      sharpenPass: new SharpenPass(),
       characterShadowPass,
       depthPrepass,
       forwardPass,
@@ -947,6 +952,10 @@ export class WebGPURenderer implements IWebGPURenderer {
       presented = this.taaPass.getOutputTexture();
     } else {
       this.taaPass.invalidateHistory();
+    }
+    // The game sharpens the anti-aliased image before it is presented (passes/SharpenPass.ts)
+    if (sharpenSettings.enabled && sharpenSettings.amount > 0) {
+      presented = this.sharpenPass.execute(commandEncoder, presented);
     }
     if (useFxaa) {
       this.fxaaSource = presented;

@@ -1,4 +1,5 @@
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
+import { sharpenSettings } from '@renderer/webGPU/renderer/passes/SharpenPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
@@ -26,6 +27,13 @@ export interface HGRPLook {
     exposure: number;
     antiAliasing: AntiAliasingMode;
     taaBlend: number;
+    sharpen?: {
+      enabled: boolean;
+      amount: number;
+      radius: number;
+      threshold: number;
+      taps: 1 | 2 | 4;
+    };
     bloom: {
       threshold: number;
       characterThreshold: number;
@@ -74,6 +82,7 @@ export function currentLook(): HGRPLook {
       exposure: sceneSettings.exposure,
       antiAliasing: sceneSettings.antiAliasing,
       taaBlend: taaSettings.blend,
+      sharpen: { ...sharpenSettings },
       bloom: {
         threshold: bloomSettings.threshold,
         characterThreshold: bloomSettings.characterThreshold,
@@ -128,6 +137,7 @@ export function applyLook(look: Partial<HGRPLook>): void {
     if (isFinite(post.exposure)) sceneSettings.exposure = post.exposure;
     if (post.antiAliasing) sceneSettings.antiAliasing = post.antiAliasing;
     if (isFinite(post.taaBlend)) taaSettings.blend = post.taaBlend;
+    if (post.sharpen) Object.assign(sharpenSettings, post.sharpen);
     if (post.bloom) {
       const { tint, ...scalars } = post.bloom;
       Object.assign(bloomSettings, scalars);

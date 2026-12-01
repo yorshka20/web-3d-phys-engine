@@ -20,6 +20,7 @@ import {
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
+import { sharpenSettings } from '@renderer/webGPU/renderer/passes/SharpenPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
@@ -636,6 +637,7 @@ export function getStageDebugOptions() {
     bloomSettings,
     tonemapSettings,
     taaSettings,
+    sharpenSettings,
     sceneLights,
     activeSceneLightCount,
     hgrpLightRig,

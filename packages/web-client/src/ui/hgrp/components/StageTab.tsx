@@ -43,6 +43,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     bloomSettings,
     tonemapSettings,
     taaSettings,
+    sharpenSettings,
     sceneLights,
     hgrpLightRig,
     activeSceneLightCount,
@@ -331,6 +332,60 @@ export function StageTab({ snapshot }: StageTabProps) {
             step={0.01}
             onChange={(v) => {
               taaSettings.blend = v;
+              bump();
+            }}
+          />
+          <SwitchField
+            label="Sharpen"
+            checked={sharpenSettings.enabled}
+            onCheckedChange={(value) => {
+              sharpenSettings.enabled = value;
+              bump();
+            }}
+          />
+          <SliderField
+            label="Sharpen amount"
+            value={sharpenSettings.amount}
+            min={0}
+            max={2}
+            step={0.01}
+            onChange={(v) => {
+              sharpenSettings.amount = v;
+              bump();
+            }}
+          />
+          <SliderField
+            label="Sharpen radius (px)"
+            value={sharpenSettings.radius}
+            min={0.5}
+            max={3}
+            step={0.05}
+            onChange={(v) => {
+              sharpenSettings.radius = v;
+              bump();
+            }}
+          />
+          <SliderField
+            label="Sharpen threshold"
+            value={sharpenSettings.threshold}
+            min={0}
+            max={0.1}
+            step={0.001}
+            onChange={(v) => {
+              sharpenSettings.threshold = v;
+              bump();
+            }}
+          />
+          <SelectField
+            label="Sharpen taps"
+            value={String(sharpenSettings.taps)}
+            options={[
+              { value: '1', label: '1 (diagonal)' },
+              { value: '2', label: '2 (diagonal pair)' },
+              { value: '4', label: '4 (cross)' },
+            ]}
+            onValueChange={(value) => {
+              sharpenSettings.taps = Number(value) as 1 | 2 | 4;
               bump();
             }}
           />
