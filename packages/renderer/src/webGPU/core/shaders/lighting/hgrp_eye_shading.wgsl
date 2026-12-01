@@ -16,6 +16,7 @@ fn hgrp_shade_eye(
     world_tangent: vec3<f32>,
     world_bitangent: vec3<f32>,
     world_position: vec3<f32>,
+    frag_coord: vec2<f32>,
 ) -> vec4<f32> {
     let n = normalize(world_normal);
     let t = normalize(world_tangent);
@@ -52,7 +53,7 @@ fn hgrp_shade_eye(
     let ramp_view = hgrp_ramp(dot(n_shade, hgrp_cam_dir())).a;
     // No surface map on the eye, so its lighting ceiling is the character's own shadow alone
     // (the hair reaches the eyes as readily as the face); metallic 0
-    let occlusion = hgrp_character_shadow(world_position, n);
+    let occlusion = hgrp_character_shadow(world_position, n, frag_coord);
     let blend = hgrp_shade_blend(albedo, shadow_color, ramp, ramp_view, occlusion, 0.0);
     let light = hgrp_light(hgrp_horizontal(n_shade), scene_lighting.env_color.rgb, blend.w2);
 

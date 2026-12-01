@@ -58,7 +58,7 @@ export function getOrCreateHGRPFrameBindGroupLayout(
         buffer: { type: 'read-only-storage' },
       },
       {
-        // The character self-shadow map and its comparison sampler
+        // The character self-shadow map and the non-filtering sampler its depths are gathered with
         binding: 4,
         visibility: GPUShaderStage.FRAGMENT,
         texture: { sampleType: 'depth' },
@@ -66,7 +66,7 @@ export function getOrCreateHGRPFrameBindGroupLayout(
       {
         binding: 5,
         visibility: GPUShaderStage.FRAGMENT,
-        sampler: { type: 'comparison' },
+        sampler: { type: 'non-filtering' },
       },
     ],
     label: HGRP_FRAME_BIND_GROUP_LAYOUT_ID,

@@ -910,7 +910,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       packSceneLighting(this.sceneLightingData, lightCount, {
         lightViewProj: this.characterShadowPass.lightViewProj,
         params: this.characterShadowPass.shadowParams(),
-        normalOffset: this.characterShadowPass.normalOffset(),
+        lookupOffsets: this.characterShadowPass.lookupOffsets(),
       }),
     );
     this.device.queue.writeBuffer(
@@ -1003,15 +1003,15 @@ export class WebGPURenderer implements IWebGPURenderer {
     return this.characterShadowMap;
   }
 
-  // Comparison sampler: the hardware does the depth test per tap, so a 3x3 PCF filters the
-  // comparison results rather than the depths.
+  // A plain non-filtering sampler: the lookup gathers raw depths (textureGather) because the
+  // game's filter needs the blockers' distances, not only the comparison results
+  // (lighting/hgrp_shadow.wgsl).
   private getCharacterShadowSampler(): GPUSampler {
     if (!this.characterShadowSampler) {
       this.characterShadowSampler = this.device.createSampler({
         label: 'characterShadowSampler',
-        compare: 'less',
-        magFilter: 'linear',
-        minFilter: 'linear',
+        magFilter: 'nearest',
+        minFilter: 'nearest',
         addressModeU: 'clamp-to-edge',
         addressModeV: 'clamp-to-edge',
       });

@@ -86,7 +86,8 @@ export const sceneSettings = {
   // shadow a character has.
   shadow: {
     enabled: true,
-    // Depth bias in the light volume's normalized depth, against surface acne
+    // Offset of the lookup toward the light, in the light volume's normalized depth, against
+    // surface acne; scaled up toward grazing incidence by the lookup's slope term
     depthBias: 0.0015,
     // Normal offset in shadow-map texels: walks the lookup off the surface it belongs to,
     // which removes the acne a flat depth bias cannot without detaching contact shadows
@@ -179,7 +180,7 @@ export function packSceneLighting(
   shadow?: {
     lightViewProj: ArrayLike<number>;
     params: readonly [number, number, number, number];
-    normalOffset: number;
+    lookupOffsets: readonly [number, number];
   },
 ): Float32Array {
   const g = HGRP_CHARACTER_GLOBALS;
@@ -201,7 +202,7 @@ export function packSceneLighting(
   if (shadow) {
     out.set(shadow.lightViewProj as ArrayLike<number>, 28);
     out.set(shadow.params, 44);
-    out.set([shadow.normalOffset, 0, 0, 0], 48);
+    out.set([...shadow.lookupOffsets, 0, 0], 48);
   } else {
     out.fill(0, 28, 52);
   }

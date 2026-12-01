@@ -58,22 +58,23 @@ export class CharacterShadowPass {
 
   constructor(private readonly targets: CharacterShadowTargets) {}
 
-  // (texel size in uv, ndc depth bias, strength, valid) and (world-space normal offset, 0, 0, 0)
-  // — the two rows the SceneLighting uniform carries for the shading's lookup.
+  // (texel size in uv, unused, strength, valid) and (normal offset, offset toward the light,
+  // 0, 0) in world units — the two rows the SceneLighting uniform carries for the shading's
+  // lookup (lighting/hgrp_shadow.wgsl scales both offsets by its slope term).
   shadowParams(): [number, number, number, number] {
     const size = this.targets.getShadowMapSize();
-    return [
-      1 / size,
-      sceneSettings.shadow.depthBias,
-      sceneSettings.shadow.strength,
-      this.valid ? 1 : 0,
-    ];
+    return [1 / size, 0, sceneSettings.shadow.strength, this.valid ? 1 : 0];
   }
 
-  normalOffset(): number {
-    // One texel's world size times the knob: the offset that walks a fragment off its own
-    // surface scales with how coarse the map is here.
-    return (sceneSettings.shadow.normalBias * (2 * this.radius)) / this.targets.getShadowMapSize();
+  lookupOffsets(): [number, number] {
+    // The normal offset is one texel's world size times the knob, so it scales with how
+    // coarse the map is here; the light offset converts the knob from the volume's normalized
+    // depth (its full range is 2 x radius) to world units.
+    const depthRange = 2 * this.radius;
+    return [
+      (sceneSettings.shadow.normalBias * depthRange) / this.targets.getShadowMapSize(),
+      sceneSettings.shadow.depthBias * depthRange,
+    ];
   }
 
   /**
