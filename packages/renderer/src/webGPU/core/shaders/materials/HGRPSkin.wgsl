@@ -79,5 +79,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         ),
     );
 
-    return hgrp_debug_view(vec4<f32>(color, core.alpha), input.uv0);
+    return hgrp_debug_term_view(
+        hgrp_debug_view(vec4<f32>(color, core.alpha), input.uv0),
+        HGRPDebugTerms(surface.b, surface.b, core.lit, spec, vec3<f32>(0.0)),
+    );
 }

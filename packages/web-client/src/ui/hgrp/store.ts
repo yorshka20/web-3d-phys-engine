@@ -30,6 +30,7 @@ import {
   AntiAliasingMode,
   DEBUG_VIEW_MODES,
   HGRP_DEBUG_CHANNELS,
+  HGRP_DEBUG_TERMS,
   HGRP_DEBUG_SLOT_NAMES,
   sceneSettings,
 } from '@renderer/webGPU/renderer/sceneSettings';
@@ -627,6 +628,7 @@ export function getStageDebugOptions() {
   return {
     slots: HGRP_DEBUG_SLOT_NAMES,
     channels: HGRP_DEBUG_CHANNELS,
+    terms: HGRP_DEBUG_TERMS,
     views: DEBUG_VIEW_MODES,
     aaModes: ['off', 'fxaa', 'taa', 'taa+fxaa'] as AntiAliasingMode[],
     sceneSettings,

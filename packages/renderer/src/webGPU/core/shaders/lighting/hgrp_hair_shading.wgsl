@@ -38,8 +38,9 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
-    surface.b = surface.b *
+    let character_shadow =
         hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
+    surface.b = surface.b * character_shadow;
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the
     // strand direction below — so the core sees no metallic here.
@@ -142,5 +143,8 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
             hgrp_no_anisotropy(n, 0.0),
         ),
     );
-    return vec4<f32>(color, core.alpha);
+    return hgrp_debug_term_view(
+        vec4<f32>(color, core.alpha),
+        HGRPDebugTerms(character_shadow, surface.b, diffuse, spec, vec3<f32>(0.0)),
+    );
 }

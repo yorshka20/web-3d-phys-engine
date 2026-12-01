@@ -24,8 +24,9 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     var surface = hgrp_metallic_gloss(input.uv0);
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times
     // the character's own shadow — the game's `P.b x _ScreenSpaceShadowMask.y` (formulas §1.5)
-    surface.b = surface.b * fur.ao *
+    let character_shadow =
         hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
+    surface.b = surface.b * fur.ao * character_shadow;
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade
     // blend (formulas §1.12); with _SilkStockings off it is the identity.
@@ -150,5 +151,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     );
 
     let out_alpha = mix(core.alpha, fur.coverage, fur.alpha_weight);
-    return hgrp_debug_view(vec4<f32>(hgrp_color_adjust(color, n, view_dir), out_alpha), input.uv0);
+    return hgrp_debug_term_view(
+        hgrp_debug_view(vec4<f32>(hgrp_color_adjust(color, n, view_dir), out_alpha), input.uv0),
+        HGRPDebugTerms(character_shadow, surface.b, lit, spec, ibl),
+    );
 }

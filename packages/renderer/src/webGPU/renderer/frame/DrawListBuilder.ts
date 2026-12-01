@@ -10,6 +10,7 @@ import {
 import { vec3 } from 'gl-matrix';
 import { generateSemanticCacheKey, generateSemanticPipelineKey } from '../../core/pipeline/types';
 import { GeometryCacheItem } from '../../core/types';
+import { sceneSettings } from '../sceneSettings';
 
 /**
  * One sortable draw in the frame's ordered draw lists.
@@ -176,6 +177,14 @@ function stageDraw(renderable: RenderData, tag: string): DrawItem {
  * (how each list is sorted) are kept apart on purpose: the first is material semantics, the
  * second is a property of the pass that encodes the list.
  */
+// The OverlayShadow shells (hair shadow on the forehead, eye-white shadow under the lid)
+function isShadowShell(renderable: RenderData): boolean {
+  return (
+    renderable.material.materialType === 'hgrp' &&
+    (renderable.material as HGRPMaterialDescriptor).variant === 'CharacterNPR_OverlayShadow'
+  );
+}
+
 export function buildDrawLists(frameData: FrameData): DrawLists {
   const lists: DrawLists = {
     opaque: [],
@@ -187,7 +196,9 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
   };
   const viewMatrix = frameData.scene.camera.viewMatrix;
 
+  const hideShells = sceneSettings.debugView.hideShadowShells;
   for (const renderable of frameData.renderables) {
+    if (hideShells && isShadowShell(renderable)) continue;
     route(renderable, lists, viewMatrix);
   }
 

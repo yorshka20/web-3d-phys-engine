@@ -519,11 +519,41 @@ export function StageTab({ snapshot }: StageTabProps) {
       id: 'debug-view',
       title: 'Debug view',
       badge:
-        sceneSettings.debugView.view !== 'off' || sceneSettings.debugView.slot !== 'off'
+        sceneSettings.debugView.view !== 'off' ||
+        sceneSettings.debugView.slot !== 'off' ||
+        sceneSettings.debugView.term !== 'off'
           ? 'ACTIVE'
           : undefined,
       render: () => (
         <div className="hgrp-field-list">
+          <SelectField
+            label="Lighting term"
+            value={sceneSettings.debugView.term}
+            options={opts.terms.map((name) => ({ value: name, label: name }))}
+            onValueChange={(value) => {
+              sceneSettings.debugView.term = value as typeof sceneSettings.debugView.term;
+              bump();
+            }}
+          />
+          <SwitchField
+            label="Hide shadow shells"
+            checked={sceneSettings.debugView.hideShadowShells}
+            onCheckedChange={(value) => {
+              sceneSettings.debugView.hideShadowShells = value;
+              bump();
+            }}
+          />
+          <SliderField
+            label="Term gain"
+            value={sceneSettings.debugView.termGain}
+            min={0.25}
+            max={16}
+            step={0.25}
+            onChange={(v) => {
+              sceneSettings.debugView.termGain = v;
+              bump();
+            }}
+          />
           <SelectField
             label="Texture slot"
             value={sceneSettings.debugView.slot}

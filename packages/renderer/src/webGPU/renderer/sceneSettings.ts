@@ -86,9 +86,18 @@ export const sceneSettings = {
   // difference against the frame it was switched on at, around mid grey and amplified by
   // diffGain (flat grey = unchanged, lighter/darker = a knob moved the level, tinted = it
   // moved the colour). The material view takes precedence while a slot is selected.
+  //
+  // The lighting term view (core/hgrp_debug.wgsl hgrp_debug_term_view) replaces each HGRP
+  // pixel with one term of its shading — the character's shadow, the lighting ceiling, the
+  // diffuse shade, the key light's specular or the IBL — scaled by termGain; it takes
+  // precedence over the material view.
   debugView: {
     slot: 'off' as string,
     channel: 'plateau' as HGRPDebugChannel,
+    term: 'off' as HGRPDebugTerm,
+    termGain: 1,
+    // Leaves the OverlayShadow shells out of the frame, to see what they contribute
+    hideShadowShells: false,
     view: 'off' as DebugViewMode,
     bloomLevel: 0,
     diffGain: 8,
@@ -107,6 +116,17 @@ export type ActiveDebugView = DebugViewMode | 'material';
 export const HGRP_DEBUG_CHANNELS = ['R', 'G', 'B', 'A', 'RGB', 'plateau'] as const;
 export type HGRPDebugChannel = (typeof HGRP_DEBUG_CHANNELS)[number];
 
+// Lighting terms of the term view, in the order core/hgrp_debug.wgsl switches on (index 0 = off)
+export const HGRP_DEBUG_TERMS = [
+  'off',
+  'shadow',
+  'occlusion',
+  'diffuse',
+  'specular',
+  'ibl',
+] as const;
+export type HGRPDebugTerm = (typeof HGRP_DEBUG_TERMS)[number];
+
 // Slot ids the debug view switches on: the slot's index in the HGRP_TEXTURE_SLOTS registry,
 // the same numbering the generated debug fragment uses for its cases.
 export const HGRP_DEBUG_SLOT_NAMES = ['off', ...Object.keys(HGRP_TEXTURE_SLOTS)] as const;
@@ -117,13 +137,15 @@ export function packHGRPDebugView(out: Float32Array = new Float32Array(4)): Floa
   const slotIndex = Object.keys(HGRP_TEXTURE_SLOTS).indexOf(sceneSettings.debugView.slot);
   out[0] = slotIndex;
   out[1] = HGRP_DEBUG_CHANNELS.indexOf(sceneSettings.debugView.channel);
-  out[2] = 0;
-  out[3] = 0;
+  out[2] = HGRP_DEBUG_TERMS.indexOf(sceneSettings.debugView.term);
+  out[3] = sceneSettings.debugView.termGain;
   return out;
 }
 
 export function isHGRPDebugViewOn(): boolean {
-  return sceneSettings.debugView.slot in HGRP_TEXTURE_SLOTS;
+  return (
+    sceneSettings.debugView.slot in HGRP_TEXTURE_SLOTS || sceneSettings.debugView.term !== 'off'
+  );
 }
 
 export function activeDebugView(): ActiveDebugView {
