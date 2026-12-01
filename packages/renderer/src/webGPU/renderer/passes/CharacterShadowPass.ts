@@ -5,8 +5,9 @@ import { mat4, vec3 } from 'gl-matrix';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GeometryManager } from '../../core/GeometryManager';
-import { MVPUniformManager } from '../../core/MVPUniformManager';
+import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
+import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
 import characterShadowShader from '../../core/shaders/passes/character_shadow.wgsl';
 import { BufferType } from '../../core/types';
@@ -159,14 +160,18 @@ export class CharacterShadowPass {
     renderPass.setBindGroup(1, this.ensureCameraBindGroup());
 
     let boundGeometryId: string | undefined;
-    let boundUniformKey: string | undefined;
+    let boundMvpKey: string | undefined;
     for (const renderable of casters) {
       const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
-      if (renderable.uniformKey !== boundUniformKey) {
-        renderPass.setBindGroup(0, this.mvpUniformManager.updateMVPUniforms(renderable, frameData));
-        boundUniformKey = renderable.uniformKey;
+      const mvpKey = mvpBindingKey(renderable, geometry);
+      if (mvpKey !== boundMvpKey) {
+        renderPass.setBindGroup(
+          0,
+          this.mvpUniformManager.updateMVPUniforms(renderable, geometry, frameData),
+        );
+        boundMvpKey = mvpKey;
       }
       if (renderable.geometryId !== boundGeometryId) {
         renderPass.setVertexBuffer(0, geometry.vertexBuffer);
@@ -227,7 +232,7 @@ export class CharacterShadowPass {
 
     const shaderModule = this.device.createShaderModule({
       label: 'character_shadow_shader',
-      code: `${gltfSkinningShader}\n${characterShadowShader}`,
+      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${characterShadowShader}`,
     });
 
     this.pipeline = this.device.createRenderPipeline({

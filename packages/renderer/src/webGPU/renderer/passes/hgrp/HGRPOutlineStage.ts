@@ -7,7 +7,7 @@ import {
 } from '../../../core/HGRPMaterialResources';
 import type { HGRPFrameGlobals } from './types';
 import { MaterialBinder } from '../../../core/MaterialBinder';
-import { MVPUniformManager } from '../../../core/MVPUniformManager';
+import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import { HGRP_STENCIL_EYE_BIT, HGRPMaterialDescriptor } from '../../../../material/hgrp';
@@ -131,7 +131,7 @@ export class HGRPOutlineStage {
     let boundPipeline: GPURenderPipeline | undefined;
     let boundMaterialKey: string | undefined;
     let boundGeometryId: string | undefined;
-    let boundUniformKey: string | undefined;
+    let boundMvpKey: string | undefined;
     renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
     // Only the hair hull tests the stencil, against the eye bit
     renderPass.setStencilReference(HGRP_STENCIL_EYE_BIT);
@@ -153,12 +153,17 @@ export class HGRPOutlineStage {
         renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
         boundGeometryId = renderable.geometryId;
       }
-      if (renderable.uniformKey !== boundUniformKey) {
+      const mvpKey = mvpBindingKey(renderable, geometry);
+      if (mvpKey !== boundMvpKey) {
         // Same uniformKey as the base draw: updateMVPUniforms rewrites identical values
         // (allowed by the uniformKey contract) and returns the shared bind group.
-        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(renderable, frameData);
+        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
+          renderable,
+          geometry,
+          frameData,
+        );
         renderPass.setBindGroup(1, mvpBindGroup);
-        boundUniformKey = renderable.uniformKey;
+        boundMvpKey = mvpKey;
       }
 
       renderPass.drawIndexed(geometry.indexCount);

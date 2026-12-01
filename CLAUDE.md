@@ -200,7 +200,8 @@ which extracts per-entity render data, assembles `FrameData`, and calls
   `materialKey` (material) — and every GPU-resource cache is keyed by exactly one of them.
   Invariants and key formats: `docs/renderer-frame-contract.md` — read it before touching
   extract paths, the draw loop, or any cache keyed off `RenderData`.
-- **Bind group convention** (WebGPURenderer): group 0 = time (always), 1 = per-object MVP,
+- **Bind group convention** (WebGPURenderer): group 0 = time (always), 1 = per-object MVP
+  (+ joint palette, morph targets and weights — the depth prepass and shadow pass bind it at 0),
   2/3/4 = material/texture/animation depending on material type (PMX: 2=material+textures,
   3=animation; regular: 2=textures, 3=material).
 

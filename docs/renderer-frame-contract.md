@@ -26,6 +26,15 @@ single-identity palette, which makes the default vertex attributes (joint 0, wei
 a no-op. Because the palette lives in the MVP bind group, that group's cache key is
 `uniformKey|skinKey`, not `uniformKey` alone.
 
+Morph targets (glTF 2.0 §3.7.2.2) add no key. The deltas are geometry data — a storage buffer
+on the `geometryId`'s `GeometryCacheItem` (`morphBuffer`) — and the weights belong to the
+mesh instance, so they ride on `RenderData.morphWeights` and are uploaded per `uniformKey` at
+most once per frame. Both sit in the MVP bind group (bindings 2 and 3; a geometry without
+targets binds a zero-target header). That makes a morphed primitive's group depend on its
+geometry too: the cache key is `uniformKey|geometryId|skinKey` for it, and a pass rebinds
+group 1 when `mvpBindingKey(renderable, geometry)` changes — never on `uniformKey` alone,
+which would carry one primitive's targets over to the next primitive of the same instance.
+
 Key formats by extract path (`WebGPURenderSystem`):
 
 - glTF: `geometryId = gltf_{assetId}_m{mesh}_p{prim}`, `uniformKey = gltf_{entityId}_i{instance}`,

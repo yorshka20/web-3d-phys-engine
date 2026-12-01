@@ -18,15 +18,16 @@ const HGRP_EYE_DEPTH_OFFSET: f32 = 0.003;
 fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     var output: GLTFVertexOutput;
 
+    let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
-    let world_position = mvp.model_matrix * skin * vec4<f32>(input.position, 1.0);
+    let world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
     output.world_position = world_position.xyz;
 
     let to_camera = normalize(mvp.camera_pos - world_position.xyz);
     let biased = world_position.xyz + to_camera * (HGRP_EYE_DEPTH_OFFSET * hgrp_model_scale());
     output.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(biased, 1.0);
 
-    let skinned_normal = (skin * vec4<f32>(input.normal, 0.0)).xyz;
+    let skinned_normal = (skin * vec4<f32>(morphed.normal, 0.0)).xyz;
     output.world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
     if length(input.tangent.xyz) > 0.0 {
         let skinned_tangent = (skin * vec4<f32>(input.tangent.xyz, 0.0)).xyz;

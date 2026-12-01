@@ -38,6 +38,11 @@ export class SkeletonComponent extends Component {
   // Uploaded verbatim as the skinning storage buffer.
   palettes: Float32Array[] = [];
 
+  // Morph weights per mesh instance (GLTFModel.instances order), present only for an instance
+  // whose mesh has morph targets. Reset to the mesh's default weights every frame, like the
+  // local pose, so a layer that adds to them (the face rig's blendshapes) never accumulates.
+  morphWeights: (Float32Array | undefined)[] = [];
+
   // The Animator float parameters a humanoid clip carries, sampled at the current time, by
   // name (`WeaponHide`, `FootIKWeight`, …; `#<hash>` for an unnamed one). Rewritten every
   // frame the clip is applied: a clip without a parameter leaves it absent.
@@ -67,6 +72,7 @@ export class SkeletonComponent extends Component {
     this.scales = undefined;
     this.worldMatrices = undefined;
     this.palettes = [];
+    this.morphWeights = [];
     this.parameters.clear();
   }
 }

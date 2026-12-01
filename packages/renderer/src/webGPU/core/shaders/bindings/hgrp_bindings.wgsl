@@ -11,6 +11,8 @@
 // (skinning math in core/gltf_skinning.wgsl; non-skinned draws bind a single identity).
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
 @group(1) @binding(1) var<storage, read> joint_matrices: array<mat4x4<f32>>;
+@group(1) @binding(2) var<storage, read> morph_targets: GLTFMorphTargets;
+@group(1) @binding(3) var<storage, read> morph_weights: array<f32>;
 
 // Group 3: per-frame globals — the depth-prepass texture (cleared to the far plane where
 // nothing was drawn; the hair variant's engine rim is a screen-space depth rim, off in the

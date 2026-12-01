@@ -3,7 +3,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { FrameData, RenderData } from '../../../frame/types';
 import { GeometryManager } from '../../core/GeometryManager';
 import { MaterialBinder, MaterialBindings } from '../../core/MaterialBinder';
-import { MVPUniformManager } from '../../core/MVPUniformManager';
+import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { PipelineFactory } from '../../core/pipeline/PipelineFactory';
 import { PMXAnimationBufferManager } from '../../core/PMXAnimationBufferManager';
 import { PMXMaterialProcessor } from '../../core/PMXMaterialProcessor';
@@ -27,7 +27,7 @@ interface EncodeStateCache {
   pipelineKey?: string;
   materialKey?: string;
   geometryId?: string;
-  uniformKey?: string;
+  mvpKey?: string;
   stencilRef?: number;
 }
 
@@ -269,10 +269,15 @@ export class ForwardPass {
       }
 
       // uniformKey contract: equal key ⇒ identical matrices, so write and bind skip together
-      if (renderable.uniformKey !== cache.uniformKey) {
-        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(renderable, frameData);
+      const mvpKey = mvpBindingKey(renderable, geometry);
+      if (mvpKey !== cache.mvpKey) {
+        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
+          renderable,
+          geometry,
+          frameData,
+        );
         renderPass.setBindGroup(1, mvpBindGroup);
-        cache.uniformKey = renderable.uniformKey;
+        cache.mvpKey = mvpKey;
       }
 
       renderPass.drawIndexed(geometry.indexCount);

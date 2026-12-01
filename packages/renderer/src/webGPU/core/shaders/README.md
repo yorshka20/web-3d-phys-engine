@@ -84,6 +84,8 @@ shaders/
 │   ├── uniforms.wgsl       # Uniform structures (Time, MVP, Material)
 │   ├── vertex_types.wgsl   # Vertex input/output structures
 │   ├── constants.wgsl      # Global constants
+│   ├── gltf_morphing.wgsl  # glTF morph targets (group-1 bindings 2/3, applied before skinning)
+│   ├── gltf_skinning.wgsl  # glTF linear-blend skinning (group-1 joint palette)
 │   └── types.wgsl          # Type aliases
 ├── math/                   # Mathematical utilities
 │   ├── color.wgsl         # Color space conversions

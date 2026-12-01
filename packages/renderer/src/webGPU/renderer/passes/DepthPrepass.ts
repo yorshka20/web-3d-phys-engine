@@ -2,11 +2,12 @@ import { FrameData } from '@renderer/frame/types';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { HGRPMaterialDescriptor } from '@renderer/material/hgrp';
+import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
 import depthPrepassShader from '../../core/shaders/passes/depth_prepass.wgsl';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { GeometryManager } from '../../core/GeometryManager';
-import { MVPUniformManager } from '../../core/MVPUniformManager';
+import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
@@ -65,15 +66,20 @@ export class DepthPrepass {
       renderPass.setPipeline(this.ensurePipeline());
 
       let boundGeometryId: string | undefined;
-      let boundUniformKey: string | undefined;
+      let boundMvpKey: string | undefined;
       for (const renderable of items) {
         const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
           geometryData: renderable.geometryData,
         });
-        if (renderable.uniformKey !== boundUniformKey) {
-          const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(renderable, frameData);
+        const mvpKey = mvpBindingKey(renderable, geometry);
+        if (mvpKey !== boundMvpKey) {
+          const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
+            renderable,
+            geometry,
+            frameData,
+          );
           renderPass.setBindGroup(0, mvpBindGroup);
-          boundUniformKey = renderable.uniformKey;
+          boundMvpKey = mvpKey;
         }
         if (renderable.geometryId !== boundGeometryId) {
           renderPass.setVertexBuffer(0, geometry.vertexBuffer);
@@ -101,7 +107,7 @@ export class DepthPrepass {
       label: 'depth_prepass_shader',
       // Standalone pass source, so the shared skinning fragment is spliced in here rather
       // than through the material-shader include machinery
-      code: `${gltfSkinningShader}\n${depthPrepassShader}`,
+      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${depthPrepassShader}`,
     });
 
     this.pipeline = this.device.createRenderPipeline({

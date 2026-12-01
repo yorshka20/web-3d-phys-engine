@@ -398,6 +398,8 @@ export class WebGPURenderSystem extends System {
       const skinKey = boneMatrices ? `gltf_${entity.id}_s${instance.skinIndex}` : undefined;
 
       const mesh = gltfModel.meshes[instance.meshIndex];
+      // The posed weights of a model with a skeleton component, else the mesh's defaults
+      const morphWeights = skeleton?.morphWeights[instanceIndex] ?? mesh.weights;
       mesh.primitives.forEach((primitive, primitiveIndex) => {
         renderData.push({
           entityId: entity.numericId,
@@ -415,6 +417,7 @@ export class WebGPURenderSystem extends System {
           receiveShadow: renderComponent.getReceiveShadow() ?? true,
           skinKey,
           boneMatrices,
+          morphWeights,
         });
       });
     });

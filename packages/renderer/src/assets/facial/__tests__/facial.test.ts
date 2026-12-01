@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { GLTFModel } from '../../GltfModel';
 import {
   addBlinkWeights,
+  applyFacialBlendShapes,
   applyFacialPose,
   attachFacialRig,
   facialClipWeights,
@@ -163,5 +164,37 @@ describe('facial layer', () => {
     addBlinkWeights(rig.blink!, 0.25, weights);
     expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.5, 6);
     expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
+  });
+
+  it('drives a blendshape on every mesh that carries the target, adding ctrl contributions', () => {
+    type Shapes = { blendShapes?: { target: string; maxWeight: number }[] };
+    const json = structuredClone(facialJson);
+    const ctrls = json.ctrls as Record<string, Shapes>;
+    ctrls.eye_close_R_ctrl.blendShapes = [{ target: 'brow_R_max', maxWeight: 1 }];
+    ctrls.brow_down_R_ctrl.blendShapes = [{ target: 'brow_R_max', maxWeight: 0.5 }];
+    const browMesh = (targetNames: string[]) => ({
+      name: 'brow',
+      primitives: [],
+      weights: new Float32Array(targetNames.length),
+      targetNames,
+    });
+    const m = model();
+    // Instance 1 has no targets; the target sits at index 0 on mesh 0 and index 1 on mesh 2
+    m.meshes = [
+      browMesh(['brow_R_max']),
+      { name: 'body', primitives: [] },
+      browMesh(['other', 'brow_R_max']),
+    ];
+    m.instances = [0, 1, 2].map((meshIndex) => ({ meshIndex, worldMatrix: new Float32Array(16) }));
+    const rig = attachFacialRig(m, json);
+    expect(rig.blendShapes).toHaveLength(4);
+
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.6;
+    weights[rig.ctrlIndex.get('brow_down_R_ctrl')!] = 0.4;
+    const morph = [new Float32Array(1), undefined, new Float32Array([0.1, 0])];
+    applyFacialBlendShapes(rig, weights, morph);
+    expect(morph[0]![0]).toBeCloseTo(0.6 + 0.4 * 0.5, 6);
+    expect(Array.from(morph[2]!)).toEqual([expect.closeTo(0.1, 6), expect.closeTo(0.8, 6)]);
   });
 });

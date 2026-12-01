@@ -18,14 +18,19 @@ struct PrepassMVPUniforms {
 // the MVP group). gltf_skin_matrix comes from core/gltf_skinning.wgsl, prepended by
 // DepthPrepass.ts so the skinning math has one definition.
 @group(0) @binding(1) var<storage, read> joint_matrices: array<mat4x4<f32>>;
+// The morph targets and weights of the same group (gltf_morph_position from
+// core/gltf_morphing.wgsl, prepended with the skinning math)
+@group(0) @binding(2) var<storage, read> morph_targets: GLTFMorphTargets;
+@group(0) @binding(3) var<storage, read> morph_weights: array<f32>;
 
 @vertex
 fn vs_main(
     @location(0) position: vec3<f32>,
     @location(5) joints_0: vec4<u32>,
     @location(6) weights_0: vec4<f32>,
+    @builtin(vertex_index) vertex_index: u32,
 ) -> @builtin(position) vec4<f32> {
     let skin = gltf_skin_matrix(joints_0, weights_0);
     return mvp.projection_matrix * mvp.view_matrix * mvp.model_matrix * skin *
-        vec4<f32>(position, 1.0);
+        vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
 }

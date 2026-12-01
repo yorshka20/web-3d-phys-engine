@@ -8,7 +8,7 @@ import {
   hgrpStencilState,
 } from '../../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../../core/MaterialBinder';
-import { MVPUniformManager } from '../../../core/MVPUniformManager';
+import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { hgrpPassShaderId } from '../../../core/shaders/create';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
@@ -80,7 +80,7 @@ export class HGRPEyeOverlayStage {
     let boundPipeline: GPURenderPipeline | undefined;
     let boundMaterialKey: string | undefined;
     let boundGeometryId: string | undefined;
-    let boundUniformKey: string | undefined;
+    let boundMvpKey: string | undefined;
 
     for (const item of items) {
       const { renderable } = item;
@@ -105,10 +105,15 @@ export class HGRPEyeOverlayStage {
         renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
         boundGeometryId = renderable.geometryId;
       }
-      if (renderable.uniformKey !== boundUniformKey) {
-        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(renderable, frameData);
+      const mvpKey = mvpBindingKey(renderable, geometry);
+      if (mvpKey !== boundMvpKey) {
+        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
+          renderable,
+          geometry,
+          frameData,
+        );
         renderPass.setBindGroup(1, mvpBindGroup);
-        boundUniformKey = renderable.uniformKey;
+        boundMvpKey = mvpKey;
       }
 
       renderPass.drawIndexed(geometry.indexCount);

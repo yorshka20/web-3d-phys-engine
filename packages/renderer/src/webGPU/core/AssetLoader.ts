@@ -1,4 +1,4 @@
-import { GeometryData, VertexFormat } from '../../geometry/GeometryFactory';
+import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
 import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
 import { attachGLTFClips, extractGLTFRig } from '../../assets/gltfAnimations';
 import {
@@ -339,7 +339,11 @@ export class AssetLoader {
             primitives.push({ geometry, material });
           }
           meshIndex = meshes.length;
-          meshes.push({ name: mesh.getName(), primitives });
+          meshes.push({
+            name: mesh.getName(),
+            primitives,
+            ...AssetLoader.readMorphWeights(mesh, primitives),
+          });
           meshIndices.set(mesh, meshIndex);
         }
 
@@ -602,6 +606,23 @@ export class AssetLoader {
     return out;
   }
 
+  // A mesh's morph targets are shared by its primitives (glTF 2.0 §3.7.2.2: every primitive of
+  // a morphed mesh has the same number of targets); targetNames is the de-facto extras
+  // convention the exporters (Blender, three.js) agree on.
+  private static readMorphWeights(
+    mesh: Mesh,
+    primitives: GLTFPrimitive[],
+  ): Pick<GLTFMesh, 'weights' | 'targetNames'> {
+    const count = primitives[0]?.geometry.morphTargets?.count ?? 0;
+    if (count === 0) return {};
+    const defaults = mesh.getWeights();
+    const weights = Float32Array.from({ length: count }, (_, t) => defaults[t] ?? 0);
+    const names = (mesh.getExtras() as { targetNames?: unknown }).targetNames;
+    const targetNames =
+      Array.isArray(names) && names.length === count ? names.map(String) : undefined;
+    return { weights, targetNames };
+  }
+
   private static convertGLTFPrimitiveToGeometry(primitive: Primitive): GeometryData {
     const position = primitive.getAttribute('POSITION');
     if (!position) {
@@ -802,9 +823,33 @@ export class AssetLoader {
       bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
       // Add vertex attributes for pipeline creation
       vertexAttributes,
+      morphTargets: AssetLoader.readMorphTargets(primitive, vertexCount),
     };
 
     return geometry;
+  }
+
+  // TANGENT deltas (glTF allows them) are not read: the tangent frame of a morphed vertex keeps
+  // its rest orientation, which the small offsets of a face morph do not visibly disturb.
+  private static readMorphTargets(
+    primitive: Primitive,
+    vertexCount: number,
+  ): GeometryMorphTargets | undefined {
+    const targets = primitive.listTargets();
+    if (targets.length === 0) return undefined;
+    const deltas = new Float32Array(targets.length * vertexCount * 8);
+    targets.forEach((target, t) => {
+      const position = target.getAttribute('POSITION');
+      const normal = target.getAttribute('NORMAL');
+      const positionArr = position ? AssetLoader.readAccessorAsFloats(position) : null;
+      const normalArr = normal ? AssetLoader.readAccessorAsFloats(normal) : null;
+      for (let i = 0; i < vertexCount; i++) {
+        const o = (t * vertexCount + i) * 8;
+        if (positionArr) deltas.set(positionArr.subarray(i * 3, i * 3 + 3), o);
+        if (normalArr) deltas.set(normalArr.subarray(i * 3, i * 3 + 3), o + 4);
+      }
+    });
+    return { count: targets.length, deltas };
   }
 
   /**

@@ -5,7 +5,7 @@ import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import { SmartResource } from './decorators/smartResource';
 import { GPUResourceCoordinator } from './GPUResourceCoordinator';
-import { ResourceType } from './types/constant';
+import { BufferType, ResourceType } from './types/constant';
 import {
   GeometryCacheItem,
   GeometryDataDescriptor,
@@ -207,6 +207,24 @@ export class GeometryManager {
     return GeometryFactory.createGeometryDataByDescriptor({ type, params });
   }
 
+  // struct GLTFMorphTargets in core/gltf_morphing.wgsl: vertex_count, target_count, two words
+  // of padding up to the 16-byte alignment of the vec4 delta array
+  private createMorphBuffer(label: string, geometry: GeometryData): GPUBuffer | undefined {
+    const morph = geometry.morphTargets;
+    if (!morph) return undefined;
+    const buffer = this.bufferManager.createCustomBuffer(`${label}_morph`, {
+      type: BufferType.STORAGE,
+      size: 16 + morph.deltas.byteLength,
+      usage: GPUBufferUsage.STORAGE,
+      mappedAtCreation: true,
+    });
+    const range = buffer.getMappedRange();
+    new Uint32Array(range, 0, 2).set([geometry.vertexCount, morph.count]);
+    new Float32Array(range, 16).set(morph.deltas);
+    buffer.unmap();
+    return buffer;
+  }
+
   /**
    * Create cache item
    * @param label Geometry label
@@ -236,6 +254,7 @@ export class GeometryManager {
       geometry,
       vertexBuffer,
       indexBuffer,
+      morphBuffer: this.createMorphBuffer(label, geometry),
       vertexCount: geometry.vertexCount,
       indexCount: geometry.indexCount,
       indexFormat: geometry.indices instanceof Uint32Array ? 'uint32' : 'uint16',

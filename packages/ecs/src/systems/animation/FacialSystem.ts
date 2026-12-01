@@ -3,6 +3,7 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import {
   addBlinkWeights,
+  applyFacialBlendShapes,
   applyFacialPose,
   facialClipWeights,
   type FacialBlink,
@@ -14,7 +15,7 @@ import { resolveGLTFModel } from './skeletonModel';
  * composition (SkeletonPoseSystem), sets the face bones of every entity whose model has a face
  * rig (GLTFModel.facial). The weights are the resting emotion, overridden per region by the face
  * clip that accompanies the playing body clip (GLTFAnimation.facial), plus the auto-blink, which
- * the face clip may pause.
+ * the face clip may pause. The same weights drive the rig's blendshapes (the brow morph targets).
  */
 export class FacialSystem extends System {
   constructor() {
@@ -58,6 +59,7 @@ export class FacialSystem extends System {
         skeleton.rotations!,
         skeleton.scales!,
       );
+      applyFacialBlendShapes(rig, face.weights, skeleton.morphWeights);
     }
   }
 

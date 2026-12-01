@@ -22,6 +22,10 @@ export interface GLTFMesh {
   // (the export names weapon meshes `S_wpn_*`), since primitives carry no identity of their own.
   name: string;
   primitives: GLTFPrimitive[];
+  // Morph targets (only on a mesh that has them): the default weights (glTF mesh.weights, 0
+  // where absent) and the targets' names when the document records them.
+  weights?: Float32Array;
+  targetNames?: string[];
 }
 // A glTF primitive may legally reference no material (glTF 2.0 §3.7.2.1), in which case the
 // spec's default material applies. It is resolved here, once, rather than at every draw:

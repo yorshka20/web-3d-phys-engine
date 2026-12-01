@@ -18,7 +18,14 @@ interface FacialJson {
   rig: string;
   disableBlink: boolean;
   bones: { node: string; t: number[]; e: number[]; s: number[] }[];
-  ctrls: Record<string, { region: FacialRegion; bones: number[][] }>;
+  ctrls: Record<
+    string,
+    {
+      region: FacialRegion;
+      bones: number[][];
+      blendShapes?: { target: string; maxWeight: number }[];
+    }
+  >;
   emotion: {
     name: string;
     pose: Record<string, number>;
@@ -54,9 +61,19 @@ export interface FacialRig {
   // Per ctrl: the bones it moves and 9 offsets per bone (translation, Euler, scale)
   ctrlBones: Int32Array[];
   ctrlOffsets: Float32Array[];
+  // The morph targets the ctrls drive, resolved to the model's mesh instances (a target name
+  // may live on several meshes: pelica's two brows carry the same four)
+  blendShapes: FacialBlendShape[];
   emotion: string;
   pose: Float32Array; // resting emotion's weight per ctrl
   blink?: FacialBlink;
+}
+
+export interface FacialBlendShape {
+  ctrl: number;
+  instance: number; // GLTFModel.instances index
+  target: number; // morph target index on that instance's mesh
+  maxWeight: number;
 }
 
 /** A face clip as it ships in a body clip's glb (`extras.HGRP_facial`). */
@@ -147,6 +164,16 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     rows.forEach((row, i) => out.set(row.slice(1, 10), i * 9));
     return out;
   });
+  const blendShapes: FacialBlendShape[] = [];
+  ctrlNames.forEach((name, ctrl) => {
+    for (const shape of json.ctrls[name].blendShapes ?? []) {
+      model.instances.forEach((instance, i) => {
+        const target = model.meshes[instance.meshIndex].targetNames?.indexOf(shape.target) ?? -1;
+        if (target >= 0)
+          blendShapes.push({ ctrl, instance: i, target, maxWeight: shape.maxWeight });
+      });
+    }
+  });
   const pose = new Float32Array(ctrlNames.length);
   for (const [ctrl, weight] of Object.entries(json.emotion.pose)) {
     const c = ctrlIndex.get(ctrl);
@@ -175,6 +202,7 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     ctrlRegion,
     ctrlBones,
     ctrlOffsets,
+    blendShapes,
     emotion: json.emotion.name,
     pose,
     blink,
@@ -289,5 +317,23 @@ export function applyFacialPose(
     quat.multiply(animQ, animQ, faceQ);
     quat.normalize(animQ, animQ);
     rotations.set(animQ as Float32Array, node * 4);
+  }
+}
+
+/**
+ * Adds the ctrl-driven blendshapes to the instances' morph weights, which the sampling stage
+ * reset to the meshes' defaults this frame. Each ctrl contributes weight × maxWeight; ctrls
+ * driving one target add up, the same linear rule as the bone offsets (an assumption: the rig
+ * data does not say how Unity combines them).
+ */
+export function applyFacialBlendShapes(
+  rig: FacialRig,
+  weights: Float32Array,
+  morphWeights: readonly (Float32Array | undefined)[],
+): void {
+  for (const shape of rig.blendShapes) {
+    const w = weights[shape.ctrl];
+    const target = morphWeights[shape.instance];
+    if (w !== 0 && target) target[shape.target] += w * shape.maxWeight;
   }
 }

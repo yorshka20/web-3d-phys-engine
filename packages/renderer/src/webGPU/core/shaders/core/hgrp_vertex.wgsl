@@ -8,14 +8,15 @@
 fn hgrp_vertex_output(input: GLTFVertexInput) -> GLTFVertexOutput {
     var output: GLTFVertexOutput;
 
+    let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
-    let world_position = mvp.model_matrix * skin * vec4<f32>(input.position, 1.0);
+    let world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
     output.world_position = world_position.xyz;
     output.position = mvp.projection_matrix * mvp.view_matrix * world_position;
 
     // The skin matrix is applied before the normal matrix: joints are rigid enough that its
     // inverse transpose is not worth the per-vertex cost (standard LBS practice).
-    let skinned_normal = (skin * vec4<f32>(input.normal, 0.0)).xyz;
+    let skinned_normal = (skin * vec4<f32>(morphed.normal, 0.0)).xyz;
     output.world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
     if length(input.tangent.xyz) > 0.0 {
         let skinned_tangent = (skin * vec4<f32>(input.tangent.xyz, 0.0)).xyz;

@@ -19,6 +19,8 @@
 
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
 @group(1) @binding(1) var<storage, read> joint_matrices: array<mat4x4<f32>>;
+@group(1) @binding(2) var<storage, read> morph_targets: GLTFMorphTargets;
+@group(1) @binding(3) var<storage, read> morph_weights: array<f32>;
 
 @group(2) @binding(0) var<uniform> hgrp_material: HGRPMaterialParams;
 @group(2) @binding(1) var base_map: texture_2d<f32>;
@@ -51,7 +53,10 @@ fn vs_main(input: GLTFVertexInput) -> OutlineVertexOutput {
     var output: OutlineVertexOutput;
 
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
-    let world_position = mvp.model_matrix * skin * vec4<f32>(input.position, 1.0);
+    // The extrusion direction (the baked smooth normal) is not morphed: the targets carry
+    // deltas for the shading normal only
+    let world_position = mvp.model_matrix * skin *
+        vec4<f32>(gltf_morph_position(input.vertex_index, input.position), 1.0);
     let view_pos = mvp.view_matrix * world_position;
     let baked = input.color_0.xyz * 2.0 - vec3<f32>(1.0);
     // The default vertex color (1,1,1,1) decodes to (1,1,1); a baked normal has unit length

@@ -7,6 +7,9 @@ struct GLTFVertexInput {
     @location(5) joints_0: vec4<u32>,      // JOINTS_0 (optional)
     @location(6) weights_0: vec4<f32>,     // WEIGHTS_0 (optional)
     @location(7) tangent: vec4<f32>,       // TANGENT (optional)
+    // Indexes the morph-target deltas (core/gltf_morphing.wgsl): the loader keeps the vertex
+    // buffer in glTF accessor order
+    @builtin(vertex_index) vertex_index: u32,
 }
 
 

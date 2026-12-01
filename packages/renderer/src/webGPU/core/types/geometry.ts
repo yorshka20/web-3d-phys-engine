@@ -8,6 +8,9 @@ export interface GeometryCacheItem {
   geometry: GeometryData;
   vertexBuffer: GPUBuffer;
   indexBuffer: GPUBuffer;
+  // The primitive's morph targets as core/gltf_morphing.wgsl reads them (header + deltas);
+  // only on a geometry that has targets
+  morphBuffer?: GPUBuffer;
   vertexCount: number;
   indexCount: number;
   indexFormat: GPUIndexFormat;

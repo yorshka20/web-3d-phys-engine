@@ -56,6 +56,10 @@ export class SkeletalAnimationSystem extends System {
       skeleton.translations!.set(bind.translations);
       skeleton.rotations!.set(bind.rotations);
       skeleton.scales!.set(bind.scales);
+      model.instances.forEach((instance, i) => {
+        const defaults = model.meshes[instance.meshIndex].weights;
+        if (defaults) skeleton.morphWeights[i]!.set(defaults);
+      });
 
       const clip = model.animations?.[skeleton.clipIndex];
       if (clip) {
@@ -106,6 +110,10 @@ export class SkeletalAnimationSystem extends System {
     skeleton.palettes = (model.skins ?? []).map(
       (skin) => new Float32Array(skin.joints.length * 16),
     );
+    skeleton.morphWeights = model.instances.map((instance) => {
+      const defaults = model.meshes[instance.meshIndex].weights;
+      return defaults && new Float32Array(defaults.length);
+    });
   }
 
   private advanceTime(time: number, clip: GLTFAnimation, loop: boolean): number {

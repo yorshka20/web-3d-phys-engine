@@ -5,6 +5,7 @@ import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import { BufferType } from './types';
+import { GeometryCacheItem } from './types/geometry';
 
 /**
  * MVP Uniform Manager
@@ -37,6 +38,14 @@ export class MVPUniformManager {
   private jointBuffers = new Map<string, GPUBuffer>();
   private jointUploadFrames = new Map<string, number>();
   private identityJointBuffer?: GPUBuffer;
+
+  // Morph weights, keyed by RenderData.uniformKey (glTF weights belong to the mesh instance,
+  // which every primitive of it shares), uploaded at most once per frame like the palette.
+  // The deltas themselves are per geometry (GeometryCacheItem.morphBuffer).
+  private morphWeightBuffers = new Map<string, GPUBuffer>();
+  private morphUploadFrames = new Map<string, number>();
+  private noMorphTargetsBuffer?: GPUBuffer;
+  private noMorphWeightsBuffer?: GPUBuffer;
 
   // Sub-pixel projection offset in NDC units for the frame being encoded (TAA jitter). Applied
   // to every draw's projection here, so the prepass, the forward pass and the HGRP stages
@@ -79,6 +88,19 @@ export class MVPUniformManager {
           visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
           buffer: { type: 'read-only-storage' },
         },
+        // Morph targets of the drawn geometry and the instance's weights
+        // (core/gltf_morphing.wgsl). Like the palette, every draw binds them: a geometry
+        // without targets gets a header saying zero targets, and the shader's loop never runs.
+        {
+          binding: 2,
+          visibility: GPUShaderStage.VERTEX,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 3,
+          visibility: GPUShaderStage.VERTEX,
+          buffer: { type: 'read-only-storage' },
+        },
       ],
       label: 'MVP Bind Group Layout',
     });
@@ -98,6 +120,30 @@ export class MVPUniformManager {
       this.device.queue.writeBuffer(this.identityJointBuffer, 0, new Float32Array(mat4.create()));
     }
     return this.identityJointBuffer;
+  }
+
+  // A GLTFMorphTargets header with target_count 0 plus the one array element the binding's
+  // minimum size asks for
+  private getNoMorphTargetsBuffer(): GPUBuffer {
+    if (!this.noMorphTargetsBuffer) {
+      this.noMorphTargetsBuffer = this.bufferManager.createCustomBuffer('Morph_Targets_None', {
+        type: BufferType.STORAGE,
+        size: 32,
+        usage: GPUBufferUsage.STORAGE,
+      });
+    }
+    return this.noMorphTargetsBuffer;
+  }
+
+  private getNoMorphWeightsBuffer(): GPUBuffer {
+    if (!this.noMorphWeightsBuffer) {
+      this.noMorphWeightsBuffer = this.bufferManager.createCustomBuffer('Morph_Weights_None', {
+        type: BufferType.STORAGE,
+        size: 16,
+        usage: GPUBufferUsage.STORAGE,
+      });
+    }
+    return this.noMorphWeightsBuffer;
   }
 
   /**
@@ -137,10 +183,17 @@ export class MVPUniformManager {
 
   /**
    * Get or create MVP bind group for a draw instance. The cache key pairs the draw instance
-   * with its skin: the same transform slot bound to a different palette is a different group.
+   * with its skin and, for a morphed primitive, its geometry: the same transform slot bound to
+   * a different palette or different morph targets is a different group.
    */
-  getOrCreateMVPBindGroup(uniformKey: string, jointBuffer: GPUBuffer, skinKey = ''): GPUBindGroup {
-    const cacheKey = `${uniformKey}|${skinKey}`;
+  private getOrCreateMVPBindGroup(
+    renderable: RenderData,
+    geometry: GeometryCacheItem,
+    jointBuffer: GPUBuffer,
+    morphWeightBuffer: GPUBuffer,
+  ): GPUBindGroup {
+    const uniformKey = renderable.uniformKey;
+    const cacheKey = `${mvpBindingKey(renderable, geometry)}|${renderable.skinKey ?? ''}`;
     if (!this.mvpBindGroups.has(cacheKey)) {
       const mvpBuffer = this.getOrCreateMVPBuffer(uniformKey);
       const bindGroupLabel = `MVP_BindGroup_${cacheKey}`;
@@ -160,6 +213,14 @@ export class MVPUniformManager {
           {
             binding: 1,
             resource: { buffer: jointBuffer },
+          },
+          {
+            binding: 2,
+            resource: { buffer: geometry.morphBuffer ?? this.getNoMorphTargetsBuffer() },
+          },
+          {
+            binding: 3,
+            resource: { buffer: morphWeightBuffer },
           },
         ],
         label: bindGroupLabel,
@@ -190,15 +251,22 @@ export class MVPUniformManager {
   }
 
   /**
-   * Update MVP uniform data for a renderable and return the bind group
+   * Update MVP uniform data for a renderable and return the bind group. A pass binds it again
+   * only when mvpBindingKey changes.
    */
-  updateMVPUniforms(renderable: RenderData, frameData: FrameData): GPUBindGroup {
+  updateMVPUniforms(
+    renderable: RenderData,
+    geometry: GeometryCacheItem,
+    frameData: FrameData,
+  ): GPUBindGroup {
     const mvpBuffer = this.getOrCreateMVPBuffer(renderable.uniformKey);
     const jointBuffer = this.updateJointPalette(renderable, frameData);
+    const morphWeightBuffer = this.updateMorphWeights(renderable, geometry, frameData);
     const mvpBindGroup = this.getOrCreateMVPBindGroup(
-      renderable.uniformKey,
+      renderable,
+      geometry,
       jointBuffer,
-      renderable.skinKey,
+      morphWeightBuffer,
     );
 
     // Calculate MVP matrix and camera data
@@ -225,6 +293,37 @@ export class MVPUniformManager {
     if (this.jointUploadFrames.get(skinKey) !== frame) {
       this.device.queue.writeBuffer(buffer, 0, boneMatrices);
       this.jointUploadFrames.set(skinKey, frame);
+    }
+    return buffer;
+  }
+
+  /**
+   * Upload a morphed instance's weights at most once per frame. A morphed geometry drawn
+   * without weights renders its rest shape (zero weights), the glTF default when mesh.weights
+   * is absent.
+   */
+  private updateMorphWeights(
+    renderable: RenderData,
+    geometry: GeometryCacheItem,
+    frameData: FrameData,
+  ): GPUBuffer {
+    const { uniformKey, morphWeights } = renderable;
+    if (!geometry.morphBuffer || !morphWeights) {
+      return this.getNoMorphWeightsBuffer();
+    }
+    let buffer = this.morphWeightBuffers.get(uniformKey);
+    if (!buffer) {
+      buffer = this.bufferManager.createCustomBuffer(`Morph_Weights_${uniformKey}`, {
+        type: BufferType.STORAGE,
+        size: Math.max(16, morphWeights.byteLength),
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.morphWeightBuffers.set(uniformKey, buffer);
+    }
+    const frame = frameData.globalUniforms.frameCount;
+    if (this.morphUploadFrames.get(uniformKey) !== frame) {
+      this.device.queue.writeBuffer(buffer, 0, morphWeights);
+      this.morphUploadFrames.set(uniformKey, frame);
     }
     return buffer;
   }
@@ -296,18 +395,14 @@ export class MVPUniformManager {
   }
 
   /**
-   * Get MVP bind group for a draw instance (without updating data)
-   */
-  getMVPBindGroup(uniformKey: string): GPUBindGroup | null {
-    return this.mvpBindGroups.get(uniformKey) || null;
-  }
-
-  /**
    * Clear cached buffers and bind groups for a specific draw instance
    */
   clearInstance(uniformKey: string): void {
     this.mvpBuffers.delete(uniformKey);
-    // Bind groups are keyed by draw instance AND skin, so one instance may hold several
+    this.morphWeightBuffers.delete(uniformKey);
+    this.morphUploadFrames.delete(uniformKey);
+    // Bind groups are keyed by draw instance, skin and morphed geometry, so one instance may
+    // hold several
     const prefix = `${uniformKey}|`;
     for (const key of this.mvpBindGroups.keys()) {
       if (key.startsWith(prefix)) {
@@ -324,6 +419,8 @@ export class MVPUniformManager {
     this.mvpBindGroups.clear();
     this.jointBuffers.clear();
     this.jointUploadFrames.clear();
+    this.morphWeightBuffers.clear();
+    this.morphUploadFrames.clear();
   }
 
   /**
@@ -340,4 +437,16 @@ export class MVPUniformManager {
       totalMemoryUsage: this.mvpBuffers.size * this.MVP_BUFFER_SIZE,
     };
   }
+}
+
+/**
+ * What a draw's group-1 bind group depends on besides its skin (constant per draw instance):
+ * the draw instance, and for a morphed primitive the geometry whose targets it binds. A pass
+ * rebinds group 1 when this changes — the uniformKey alone would carry one primitive's morph
+ * targets over to the next primitive of the same instance.
+ */
+export function mvpBindingKey(renderable: RenderData, geometry: GeometryCacheItem): string {
+  return geometry.morphBuffer
+    ? `${renderable.uniformKey}|${renderable.geometryId}`
+    : renderable.uniformKey;
 }

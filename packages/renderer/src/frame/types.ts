@@ -130,7 +130,9 @@ export interface RenderData {
 
   // Animation data (optional)
   boneMatrices?: Float32Array; // Bone transformation matrices
-  morphWeights?: Float32Array; // Morph weights
+  // Morph weights. glTF: the mesh instance's, uploaded per uniformKey and applied in the
+  // vertex stage against the geometry's targets (core/gltf_morphing.wgsl); PMX: its morph compute
+  morphWeights?: Float32Array;
   morphCount?: number; // Actual morph count for shader
   vertexCount?: number; // Vertex count for morph data layout
 }

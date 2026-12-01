@@ -55,6 +55,18 @@ export interface GeometryData {
     max: Vec3;
   };
   vertexAttributes?: number; // Bit flags for vertex attributes (optional for backward compatibility)
+  morphTargets?: GeometryMorphTargets;
+}
+
+/**
+ * A primitive's morph targets (glTF 2.0 §3.7.2.2), laid out as the vertex shader reads them
+ * (core/gltf_morphing.wgsl): target-major, two vec4 per vertex — position delta, normal delta
+ * (w unused). Vertex i of target t starts at float ((t * vertexCount + i) * 8), so the deltas
+ * are indexed by the same vertex index as the interleaved vertex buffer.
+ */
+export interface GeometryMorphTargets {
+  count: number;
+  deltas: Float32Array;
 }
 
 /**
