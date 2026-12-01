@@ -1,0 +1,75 @@
+/**
+ * One clip of a folder baked onto its character (convert.mjs convertClips): the clip's own
+ * inputs read — its FBX, its humanoid sidecar, the face clip it plays with, its Animator
+ * parameter curves — and `<outClipsDir>/<clip>.glb` written. A piscina worker's entry: every
+ * clip is independent of the others, so the driver runs them on a worker pool. The arguments
+ * are structured-cloned into the worker, so they carry data (the bind pose, the parsed Avatar,
+ * the face rig's ctrl table), never documents.
+ *
+ * Returns the clip's index.json row and its log lines; throws when the clip cannot be baked.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { writeClipGlb } from './clip-glb.mjs';
+import { facialClipFileFor, readFacialClip } from './facial.mjs';
+import { readClipCurves, readHumanoidSidecar } from './humanoid.mjs';
+
+export default async function bakeClip({
+  clip,
+  modelGlbPath,
+  bindPose,
+  outClipsDir,
+  label,
+  rig,
+  face,
+}) {
+  const lines = [];
+  const humanoid = clip.sidecar
+    ? { rig, sidecar: readHumanoidSidecar(JSON.parse(fs.readFileSync(clip.sidecar, 'utf8'))) }
+    : undefined;
+  const faceFile = face && facialClipFileFor(face.actorDir, face.actor, clip.name);
+  const facial = faceFile ? readFacialClip(faceFile, face.ctrls) : undefined;
+  if (facial?.unknown.length) {
+    lines.push({
+      level: 'warn',
+      text: `[facial] ${clip.name}: ctrls not on the rig, dropped: ${facial.unknown.join(', ')}`,
+    });
+  }
+  const curves =
+    clip.curves && fs.existsSync(clip.curves)
+      ? readClipCurves(JSON.parse(fs.readFileSync(clip.curves, 'utf8')))
+      : undefined;
+  const report = await writeClipGlb(
+    modelGlbPath,
+    bindPose,
+    clip.fbx,
+    path.join(outClipsDir, `${clip.name}.glb`),
+    { name: clip.name, animatorName: clip.animator, humanoid, facial, curves },
+  );
+  const drops =
+    report.unmatched.length > 0
+      ? ` (${report.unmatched.length} driven nodes not on the model, first ${report.unmatched[0]})`
+      : '';
+  lines.push({
+    level: 'log',
+    text:
+      `[clips] ${label}/${clip.name}: ${report.duration.toFixed(2)}s @ ${report.fps} fps, ` +
+      `${report.driven} joints${report.drivesBody ? '' : ' (overlay: body not driven)'}` +
+      `${report.humanoid ? ' (humanoid)' : ''}${report.facial ? ' (face)' : ''}, ` +
+      `${report.channels} channels, ${report.keys} keys${drops}`,
+  });
+  return {
+    row: {
+      name: clip.name,
+      file: `${clip.name}.glb`,
+      duration: Number(report.duration.toFixed(4)),
+      fps: report.fps,
+      joints: report.driven,
+      drivesBody: report.drivesBody,
+      humanoid: report.humanoid,
+      facial: report.facial,
+    },
+    lines,
+  };
+}

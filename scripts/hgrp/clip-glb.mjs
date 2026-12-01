@@ -79,6 +79,15 @@ export function stripToSkeleton(doc) {
  * Drop keys that the surrounding LINEAR segment already reproduces within `tolerance`. Most
  * joints of a character clip hold still, so this is the difference between a 6MB animation
  * and a few hundred KB.
+ *
+ * Greedy: from the last kept key (the anchor), a candidate is dropped while the segment from
+ * the anchor to the key after it reproduces every key in between. That segment reproduces a
+ * probe p within the tolerance exactly when its slope s satisfies
+ * |v_a + s (t_p - t_a) - v_p| <= tol, an interval of slopes per probe and component, so the
+ * test is a running intersection of those intervals — one probe added per candidate — rather
+ * than a re-check of every probe since the anchor, which made a joint that holds still for a
+ * whole clip quadratic in its frame count. Probes at the anchor's own time (the clamped last
+ * frames repeat a time) constrain the value, not the slope.
  */
 export function reduceKeys(times, values, stride, tolerance) {
   const count = times.length;
@@ -86,24 +95,39 @@ export function reduceKeys(times, values, stride, tolerance) {
     return { times, values };
   }
   const kept = [0];
+  const low = new Float64Array(stride);
+  const high = new Float64Array(stride);
+  let anchor = 0;
+  let valueFits = true;
+  const restartAt = (key) => {
+    anchor = key;
+    low.fill(-Infinity);
+    high.fill(Infinity);
+    valueFits = true;
+  };
+  restartAt(0);
   for (let candidate = 1; candidate < count - 1; candidate++) {
-    const anchor = kept[kept.length - 1];
-    const next = candidate + 1;
-    const span = times[next] - times[anchor];
-    let fits = true;
-    for (let probe = anchor + 1; probe <= candidate && fits; probe++) {
-      const u = span > 0 ? (times[probe] - times[anchor]) / span : 0;
-      for (let c = 0; c < stride; c++) {
-        const lerped =
-          values[anchor * stride + c] +
-          (values[next * stride + c] - values[anchor * stride + c]) * u;
-        if (Math.abs(lerped - values[probe * stride + c]) > tolerance) {
-          fits = false;
-          break;
-        }
+    const dt = times[candidate] - times[anchor];
+    for (let c = 0; c < stride; c++) {
+      const offset = values[candidate * stride + c] - values[anchor * stride + c];
+      if (dt > 0) {
+        low[c] = Math.max(low[c], (offset - tolerance) / dt);
+        high[c] = Math.min(high[c], (offset + tolerance) / dt);
+      } else if (Math.abs(offset) > tolerance) {
+        valueFits = false;
       }
     }
-    if (!fits) kept.push(candidate);
+    const next = candidate + 1;
+    const span = times[next] - times[anchor];
+    let fits = valueFits;
+    for (let c = 0; c < stride && fits && span > 0; c++) {
+      const slope = (values[next * stride + c] - values[anchor * stride + c]) / span;
+      if (slope < low[c] || slope > high[c]) fits = false;
+    }
+    if (!fits) {
+      kept.push(candidate);
+      restartAt(candidate);
+    }
   }
   kept.push(count - 1);
 
@@ -267,12 +291,6 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
     worlds.set(node.id, world);
     for (const child of node.children) stack.push(child);
   }
-  if (ambiguous.length > 0) {
-    console.warn(
-      `[clips] ${ambiguous.length} bones have no cluster bind matching the glb rest; the glb rest ` +
-        `is their bind (first: ${ambiguous.slice(0, 3).join(', ')})`,
-    );
-  }
   const byPath = new Map();
   for (const [path, node] of fbxPaths) byPath.set(path, worlds.get(node.id));
   // The node defaults themselves — the prefab's T-pose — keyed the same way; the humanoid
@@ -291,7 +309,18 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
     glbRestByPath,
     skinned,
     nodes: hierarchy.nodes.size,
+    ambiguous,
   };
+}
+
+/** The log line for readBindPose's `ambiguous` bones, or undefined when there are none. */
+export function describeAmbiguousBinds(bindPose) {
+  const { ambiguous } = bindPose;
+  if (ambiguous.length === 0) return undefined;
+  return (
+    `[clips] ${ambiguous.length} bones have no cluster bind matching the glb rest; the glb rest ` +
+    `is their bind (first: ${ambiguous.slice(0, 3).join(', ')})`
+  );
 }
 
 /**

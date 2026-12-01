@@ -38,11 +38,25 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 # optional: --out <dir>          (default: packages/web-client/assets/hgrp)
 #           --preset-only        (rewrite preset.json + fur layers only; no Blender, no textures)
 #           --clips-only         (rebake the clips only, against the converted models)
+#           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
-Re-running is safe: a full run rebuilds the actor's output folder from scratch. A character
-takes about a minute (Blender), its 30-odd clips about 15 s more; yvonne's 75 clips including
-48 humanoid ones take 25 s.
+Re-running is safe: a full run rebuilds the actor's output folder from scratch. Clips are baked
+on a worker pool (`clip-task.mjs`, one task per clip) while several actors are converted at
+once; each actor's log is printed as one block when it is done. The whole 2026-12-01 export
+(44 actors, `_common`, 6020 clips) cooks in about 6.5 minutes on a 10-core machine, peaking at
+about 4 GB; Blender takes 2–3 s of that per actor, a clip about 0.2 s of one core.
+
+**Checking a converter change.** A change meant to leave the output alone (a speed-up, a
+refactor) is checked against a run of the previous code on the same export:
+
+```bash
+node scripts/hgrp/cook-compare.mjs <reference-out> <candidate-out>
+```
+
+Every file must be byte-identical, except that Blender's glTF exporter is not deterministic in
+its tangents — two runs of the same FBX differ in single `TANGENT` components by 1e-4 — so the
+tool tolerates exactly that and reports anything else.
 
 ## What the pipeline does, per actor
 

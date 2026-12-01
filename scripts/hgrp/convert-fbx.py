@@ -44,9 +44,11 @@ def bake_smooth_normals(mesh):
         co = mesh.vertices[loop.vertex_index].co
         key = tuple(round(c * POSITION_KEY_SCALE) for c in co)
         by_position[key].append(corner_normals[loop.index].vector.copy())
-    attribute = mesh.color_attributes.get(SMOOTH_NORMAL_ATTRIBUTE) or mesh.color_attributes.new(
-        SMOOTH_NORMAL_ATTRIBUTE, "FLOAT_COLOR", "POINT"
-    )
+    # Every color is computed before any is written: a write through RNA tags the mesh's
+    # derived data dirty, and the next vertex.normal read then recomputes the normals of the
+    # whole mesh — interleaved, that is one full recompute per vertex (47 s for a 35k-vertex
+    # mesh instead of a fraction of a second).
+    colors = []
     for vertex in mesh.vertices:
         key = tuple(round(c * POSITION_KEY_SCALE) for c in vertex.co)
         own = vertex.normal
@@ -56,12 +58,11 @@ def bake_smooth_normals(mesh):
                 n += candidate
         n = n.normalized() if n.length_squared > 0.0 else own
         gltf = (n.x, n.z, -n.y)
-        attribute.data[vertex.index].color = (
-            gltf[0] * 0.5 + 0.5,
-            gltf[1] * 0.5 + 0.5,
-            gltf[2] * 0.5 + 0.5,
-            1.0,
-        )
+        colors.extend((gltf[0] * 0.5 + 0.5, gltf[1] * 0.5 + 0.5, gltf[2] * 0.5 + 0.5, 1.0))
+    attribute = mesh.color_attributes.get(SMOOTH_NORMAL_ATTRIBUTE) or mesh.color_attributes.new(
+        SMOOTH_NORMAL_ATTRIBUTE, "FLOAT_COLOR", "POINT"
+    )
+    attribute.data.foreach_set("color", colors)
     mesh.color_attributes.active_color = attribute
     mesh.color_attributes.render_color_index = mesh.color_attributes.find(SMOOTH_NORMAL_ATTRIBUTE)
 

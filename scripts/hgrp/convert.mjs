@@ -57,7 +57,8 @@
  *
  * --preset-only rewrites preset.json (and the fur layers) without touching Blender or
  * textures — for a re-exported material set. --clips-only rebakes the clips of the selected
- * characters (and the _common sets) against the already converted models.
+ * characters (and the _common sets) against the already converted models. --jobs N sets how
+ * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
  * textures/, clips/} and assets/hgrp/_common/<bodyType>/clips/. A full run rebuilds a
@@ -65,13 +66,15 @@
  * machine-local and always passed as an argument.
  */
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { glbPathsBelow, readBindPose, writeClipGlb } from './clip-glb.mjs';
+import { Piscina } from 'piscina';
+import { describeAmbiguousBinds, glbPathsBelow, readBindPose } from './clip-glb.mjs';
 import { fbxHierarchy, fbxPathsBelow } from './fbx-anim.mjs';
 import { fbxMeshClusterBinds, fbxRestPose, readFbx } from './fbx-read.mjs';
 import {
@@ -81,19 +84,18 @@ import {
   Humanoid,
   humanoidAvatarPath,
   humanoidRigCheck,
-  readClipCurves,
-  readHumanoidSidecar,
 } from './humanoid.mjs';
-import { compileFacialRig, facialClipFileFor, readFacialClip, writeFacialJson } from './facial.mjs';
+import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const blenderBin = process.env.BLENDER_BIN || 'blender';
 
 function parseArgs(argv) {
-  const args = { chars: [] };
+  const args = { chars: [], jobs: os.availableParallelism() };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--src') args.src = argv[++i];
+    else if (argv[i] === '--jobs') args.jobs = Number(argv[++i]);
     else if (argv[i] === '--chars') args.chars = argv[++i].split(',');
     else if (argv[i] === '--out') args.out = argv[++i];
     else if (argv[i] === '--preset-only') args.presetOnly = true;
@@ -102,8 +104,12 @@ function parseArgs(argv) {
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
-        '[--chars ardelia[,...]] [--preset-only | --clips-only]',
+        '[--chars ardelia[,...]] [--preset-only | --clips-only] [--jobs N]',
     );
+    process.exit(1);
+  }
+  if (!(Number.isInteger(args.jobs) && args.jobs > 0)) {
+    console.error('--jobs takes a positive integer');
     process.exit(1);
   }
   args.out = args.out || path.join(repoRoot, 'packages/web-client/assets/hgrp');
@@ -149,26 +155,55 @@ function resetDir(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
 }
 
-function runBlender(fbx, glbPath) {
-  const result = spawnSync(
-    blenderBin,
-    [
-      '--background',
-      '--python',
-      path.join(repoRoot, 'scripts/hgrp/convert-fbx.py'),
-      '--',
-      fbx,
-      glbPath,
-    ],
-    { encoding: 'utf8' },
-  );
-  console.log(
-    (result.stdout || '')
-      .split('\n')
-      .filter((line) => line.startsWith('[convert]'))
-      .join('\n'),
-  );
-  return result.status === 0 && fs.existsSync(glbPath) ? undefined : result.stderr;
+// Actors convert concurrently, so each one's lines are held and printed as one block when it is
+// done; within a block they keep the order a serial run prints them in.
+function createLog() {
+  const lines = [];
+  return {
+    log: (text) => lines.push(['log', text]),
+    warn: (text) => lines.push(['warn', text]),
+    error: (text) => lines.push(['error', text]),
+    flush() {
+      for (const [level, text] of lines) console[level](text);
+      lines.length = 0;
+    },
+  };
+}
+
+// Run `fn` over `items` with at most `limit` calls in flight
+async function forEachConcurrent(items, limit, fn) {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(lanes);
+}
+
+function runBlender(fbx, glbPath, log) {
+  const child = spawn(blenderBin, [
+    '--background',
+    '--python',
+    path.join(repoRoot, 'scripts/hgrp/convert-fbx.py'),
+    '--',
+    fbx,
+    glbPath,
+  ]);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
+  return new Promise((resolve) => {
+    child.on('error', (error) => resolve(error.message));
+    child.on('close', (status) => {
+      log.log(
+        stdout
+          .split('\n')
+          .filter((line) => line.startsWith('[convert]'))
+          .join('\n'),
+      );
+      resolve(status === 0 && fs.existsSync(glbPath) ? undefined : stderr);
+    });
+  });
 }
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
@@ -747,24 +782,34 @@ async function readAvatarFor(folder, modelGlbPath) {
 /**
  * Bake every clip of `<folder>/clips` (generic FBX clips, and humanoid sidecar + FBX pairs
  * solved against the folder's Avatar — humanoidAvatarPath) onto the character whose glb and
- * FBX are given, writing `<outClipsDir>/<clip>.glb`. The output folder is
+ * FBX are given, writing `<outClipsDir>/<clip>.glb`; the clips are baked on `pool`
+ * (clip-task.mjs). The output folder is
  * rebuilt from scratch. Returns `ok`, and for a folder with humanoid clips `avatar`: the
  * Avatar's path and its binding to the glb (avatarBinding), for the caller to write beside
  * the character's model.
  */
-async function convertClips(folder, modelGlbPath, modelFbxPath, outClipsDir, label, face) {
+async function convertClips(
+  pool,
+  log,
+  folder,
+  modelGlbPath,
+  modelFbxPath,
+  outClipsDir,
+  label,
+  face,
+) {
   const manifest = readClipManifest(path.join(folder, 'clips'));
   if (!manifest) {
-    console.log(`[clips] ${label}: no clips/manifest.json, nothing to convert`);
+    log.log(`[clips] ${label}: no clips/manifest.json, nothing to convert`);
     return { ok: true };
   }
   if (!fs.existsSync(modelGlbPath)) {
-    console.error(`[clips] ${label}: model ${modelGlbPath} missing — convert the character first`);
+    log.error(`[clips] ${label}: model ${modelGlbPath} missing — convert the character first`);
     return { ok: false };
   }
   resetDir(outClipsDir);
   if (manifest.missing.length > 0) {
-    console.error(
+    log.error(
       `[clips] ${label}: ${manifest.missing.length} files the manifest lists are missing ` +
         `(first ${path.basename(manifest.missing[0])}) — the export folder is incomplete`,
     );
@@ -777,80 +822,46 @@ async function convertClips(folder, modelGlbPath, modelFbxPath, outClipsDir, lab
   const clips = manifest.clips.map((clip) => ({ ...clip, animator: manifest.animator }));
   const skipped = manifest.skipped;
   if (clips.length === 0) {
-    console.log(`[clips] ${label}: 0 clips exported (${skipped} skipped by the export)`);
+    log.log(`[clips] ${label}: 0 clips exported (${skipped} skipped by the export)`);
     return { ok: manifest.missing.length === 0 };
   }
   const t0 = Date.now();
   const bindPose = await readBindPose(modelFbxPath, modelGlbPath);
+  const ambiguousBinds = describeAmbiguousBinds(bindPose);
+  if (ambiguousBinds) log.warn(ambiguousBinds);
   const humanoidRig = avatar
     ? humanoidRigCheck(avatar.rig, bindPose.restByPath, bindPose.byPath)
     : undefined;
   if (humanoidRig && humanoidRig.offsets.length > 0) {
-    console.log(
+    log.log(
       `[clips] ${label}: the prefab's joint offsets differ from the Avatar's T-pose at ` +
         `${describeOffsets(humanoidRig.offsets)} (the prefab's are used; the hips are placed by the clips' root)`,
     );
   }
   let ok = manifest.missing.length === 0;
   const index = [];
-  for (const clip of clips) {
-    try {
-      const humanoid = clip.sidecar
-        ? {
-            rig: avatar.rig,
-            sidecar: readHumanoidSidecar(JSON.parse(fs.readFileSync(clip.sidecar, 'utf8'))),
-          }
-        : undefined;
-      const faceFile = face && facialClipFileFor(face.actorDir, face.actor, clip.name);
-      const facial = faceFile ? readFacialClip(faceFile, face.ctrls) : undefined;
-      if (facial?.unknown.length) {
-        console.warn(
-          `[facial] ${clip.name}: ctrls not on the rig, dropped: ${facial.unknown.join(', ')}`,
-        );
-      }
-      const curves =
-        clip.curves && fs.existsSync(clip.curves)
-          ? readClipCurves(JSON.parse(fs.readFileSync(clip.curves, 'utf8')))
-          : undefined;
-      const report = await writeClipGlb(
-        modelGlbPath,
-        bindPose,
-        clip.fbx,
-        path.join(outClipsDir, `${clip.name}.glb`),
-        { name: clip.name, animatorName: clip.animator, humanoid, facial, curves },
-      );
-      index.push({
-        name: clip.name,
-        file: `${clip.name}.glb`,
-        duration: Number(report.duration.toFixed(4)),
-        fps: report.fps,
-        joints: report.driven,
-        drivesBody: report.drivesBody,
-        humanoid: report.humanoid,
-        facial: report.facial,
-      });
-      const drops =
-        report.unmatched.length > 0
-          ? ` (${report.unmatched.length} driven nodes not on the model, first ${report.unmatched[0]})`
-          : '';
-      console.log(
-        `[clips] ${label}/${clip.name}: ${report.duration.toFixed(2)}s @ ${report.fps} fps, ` +
-          `${report.driven} joints${report.drivesBody ? '' : ' (overlay: body not driven)'}` +
-          `${report.humanoid ? ' (humanoid)' : ''}${report.facial ? ' (face)' : ''}, ` +
-          `${report.channels} channels, ${report.keys} keys${drops}`,
-      );
-    } catch (error) {
-      ok = false;
-      console.error(
-        `[clips] ${label}/${clip.name}: FAILED ${error instanceof Error ? error.message : error}`,
-      );
+  const results = await Promise.allSettled(
+    clips.map((clip) =>
+      pool.run({ clip, modelGlbPath, bindPose, outClipsDir, label, rig: avatar?.rig, face }),
+    ),
+  );
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') {
+      for (const { level, text } of result.value.lines) log[level](text);
+      index.push(result.value.row);
+      return;
     }
-  }
+    ok = false;
+    const error = result.reason;
+    log.error(
+      `[clips] ${label}/${clips[i].name}: FAILED ${error instanceof Error ? error.message : error}`,
+    );
+  });
   // What the engine needs to know about a clip before fetching it: how long it is and whether
   // it moves the body (the default clip must; an overlay fragment played alone flings the cloth)
   index.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   fs.writeFileSync(path.join(outClipsDir, 'index.json'), JSON.stringify({ clips: index }, null, 2));
-  console.log(
+  log.log(
     `[clips] ${label}: ${clips.length} clips in ${((Date.now() - t0) / 1000).toFixed(0)}s ` +
       `(${index.filter((c) => c.drivesBody).length} move the body, ${index.filter((c) => c.humanoid).length} ` +
       `humanoid, ${index.filter((c) => c.facial).length} with a face clip; ${skipped} skipped by the ` +
@@ -866,35 +877,44 @@ async function convertClips(folder, modelGlbPath, modelFbxPath, outClipsDir, lab
 
 // The shared body-type clip sets: each folder's manifest names the actor whose rig it was
 // baked on, and the clips land beside the characters under _common/<bodyType>/clips.
-async function convertCommonClips(src, out) {
+async function convertCommonClips(pool, src, out) {
   const commonDir = path.join(src, '_common');
   if (!fs.existsSync(commonDir)) return true;
   let ok = true;
-  for (const bodyType of fs.readdirSync(commonDir).sort()) {
-    const folder = path.join(commonDir, bodyType);
-    const manifest = readClipManifest(path.join(folder, 'clips'));
-    if (!manifest) continue;
-    const actor = actorOfAnimator(manifest?.animator);
-    if (!actor) {
-      console.error(
-        `[clips] _common/${bodyType}: manifest names no actor rig (${manifest?.animator})`,
-      );
-      ok = false;
-      continue;
-    }
-    const converted = await convertClips(
-      folder,
-      path.join(out, actor, `${actor}.glb`),
-      findActorFbx(path.join(src, actor), actor).fbx,
-      path.join(out, '_common', bodyType, 'clips'),
-      `_common/${bodyType} (on ${actor})`,
-    );
-    ok = ok && converted.ok;
-  }
+  await Promise.all(
+    fs
+      .readdirSync(commonDir)
+      .sort()
+      .map(async (bodyType) => {
+        const folder = path.join(commonDir, bodyType);
+        const manifest = readClipManifest(path.join(folder, 'clips'));
+        if (!manifest) return;
+        const log = createLog();
+        const actor = actorOfAnimator(manifest?.animator);
+        if (!actor) {
+          log.error(
+            `[clips] _common/${bodyType}: manifest names no actor rig (${manifest?.animator})`,
+          );
+          ok = false;
+        } else {
+          const converted = await convertClips(
+            pool,
+            log,
+            folder,
+            path.join(out, actor, `${actor}.glb`),
+            findActorFbx(path.join(src, actor), actor).fbx,
+            path.join(out, '_common', bodyType, 'clips'),
+            `_common/${bodyType} (on ${actor})`,
+          );
+          ok = ok && converted.ok;
+        }
+        log.flush();
+      }),
+  );
   return ok;
 }
 
-async function verifyGlb(glbPath) {
+async function verifyGlb(glbPath, log) {
   const doc = await new NodeIO().read(glbPath);
   const root = doc.getRoot();
   const skins = root.listSkins();
@@ -957,14 +977,14 @@ async function verifyGlb(glbPath) {
     }
   }
 
-  console.log(
+  log.log(
     `[verify] meshes=${meshes.length} skins=${skins.length}` +
       ` joints=${skins[0]?.listJoints().length ?? 0}` +
       ` materials=${root.listMaterials().length} morphTargets=${morphTargets}` +
       ` height=${height.toFixed(3)}m` +
       (rigid.length > 0 ? ` rigid=${rigid.join(',')}` : ''),
   );
-  console.log(
+  log.log(
     `[verify] material names: ${root
       .listMaterials()
       .map((m) => m.getName())
@@ -973,7 +993,7 @@ async function verifyGlb(glbPath) {
   return problems;
 }
 
-const { src, chars, out, presetOnly, clipsOnly } = parseArgs(process.argv);
+const { src, chars, out, presetOnly, clipsOnly, jobs } = parseArgs(process.argv);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -983,6 +1003,11 @@ function writeAvatar(avatar, outDir) {
 }
 const actors = chars.length > 0 ? chars : listActors(src);
 let failed = false;
+const pool = new Piscina({
+  filename: new URL('./clip-task.mjs', import.meta.url).href,
+  minThreads: jobs,
+  maxThreads: jobs,
+});
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
 if (!presetOnly && fs.existsSync(globalConfig)) {
@@ -993,7 +1018,7 @@ if (!presetOnly && fs.existsSync(globalConfig)) {
 
 // A character's clips, with the face clip each body clip plays with, then what goes beside the
 // model once the clips are checked against it: the Avatar and its binding, and facial.json.
-async function convertActorClips(actor, actorDir, glbPath, fbx, outDir) {
+async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
   const rigFile = path.join(actorDir, 'facial', 'facemorph_avatar.json');
   let face;
   let nodeNames;
@@ -1007,7 +1032,16 @@ async function convertActorClips(actor, actorDir, glbPath, fbx, outDir) {
     );
     face = { actorDir, actor, ctrls: compileFacialRig(rigFile, nodeNames).ctrls };
   }
-  const clips = await convertClips(actorDir, glbPath, fbx, path.join(outDir, 'clips'), actor, face);
+  const clips = await convertClips(
+    pool,
+    log,
+    actorDir,
+    glbPath,
+    fbx,
+    path.join(outDir, 'clips'),
+    actor,
+    face,
+  );
   writeAvatar(clips.avatar, outDir);
   if (face) {
     const report = writeFacialJson(
@@ -1016,97 +1050,108 @@ async function convertActorClips(actor, actorDir, glbPath, fbx, outDir) {
       nodeNames,
       outDir,
     );
-    console.log(`[facial] ${actor}: ${report}`);
+    log.log(`[facial] ${actor}: ${report}`);
   }
   return clips.ok;
 }
 
-async function writePreset({ exported, raw }, texDir, glbPath, outDir) {
+async function writePreset(log, { exported, raw }, texDir, glbPath, outDir) {
   const names = new Set(await readMaterialNames(glbPath));
   const { preset, completed } = completePreset(exported, raw, texDir, names);
   const presetPath = path.join(outDir, 'preset.json');
   fs.writeFileSync(presetPath, JSON.stringify(preset, null, 2));
-  console.log(
+  log.log(
     `[preset] wrote ${Object.keys(preset.materials).length} of the export's ` +
       `${Object.keys(exported.materials).length} materials -> ${presetPath}` +
       ` (${completed} texture transforms completed from raw/)`,
   );
   const unmatched = [...names].filter((name) => !preset.materials[name]);
   if (unmatched.length > 0) {
-    console.warn(`[preset] glb materials without a preset entry: ${unmatched.join(', ')}`);
+    log.warn(`[preset] glb materials without a preset entry: ${unmatched.join(', ')}`);
   }
-  for (const line of await rebuildFurLayers(glbPath, preset)) console.log(`[fur] ${line}`);
+  for (const line of await rebuildFurLayers(glbPath, preset)) log.log(`[fur] ${line}`);
 }
 
-for (const actor of actors) {
+// One character, start to end; returns whether it converted cleanly
+async function convertActor(actor, log) {
   const actorDir = path.join(src, actor);
   const outDir = path.join(out, actor);
   const glbPath = path.join(outDir, `${actor}.glb`);
   const texDir = path.join(outDir, 'textures');
-  console.log(`\n=== ${actor} ===`);
+  log.log(`\n=== ${actor} ===`);
 
   try {
     const { fbx, kind } = findActorFbx(actorDir, actor);
     const materials = readExportMaterials(actorDir, kind);
 
     if (presetOnly) {
-      await writePreset(materials, texDir, glbPath, outDir);
-      continue;
+      await writePreset(log, materials, texDir, glbPath, outDir);
+      return true;
     }
     if (clipsOnly) {
-      failed = !(await convertActorClips(actor, actorDir, glbPath, fbx, outDir)) || failed;
-      continue;
+      return await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir);
     }
 
-    console.log(
+    log.log(
       `[convert] fbx: ${fbx} (${Object.keys(materials.exported.materials).length} materials in the export)`,
     );
     resetDir(outDir);
 
-    const blenderError = runBlender(fbx, glbPath);
+    const blenderError = await runBlender(fbx, glbPath, log);
     if (blenderError !== undefined) {
-      console.error(`[convert] blender failed for ${actor}:\n${blenderError}`);
-      failed = true;
-      continue;
+      log.error(`[convert] blender failed for ${actor}:\n${blenderError}`);
+      return false;
     }
-    for (const line of await alignBindFrames(glbPath, fbx)) console.log(`[skins] ${line}`);
-    for (const line of await slotUvSets(glbPath)) console.log(`[uv] ${line}`);
+    for (const line of await alignBindFrames(glbPath, fbx)) log.log(`[skins] ${line}`);
+    for (const line of await slotUvSets(glbPath)) log.log(`[uv] ${line}`);
 
     const { copied, converted } = copyTextures(path.join(actorDir, 'textures'), texDir);
-    console.log(
-      `[convert] copied ${copied} textures (${converted} TGA-mislabeled, converted to PNG)`,
-    );
+    log.log(`[convert] copied ${copied} textures (${converted} TGA-mislabeled, converted to PNG)`);
 
     const { assigned } = await embedBaseColor(glbPath, materials.exported, texDir);
-    console.log(`[convert] embedded ${assigned} baseColor textures`);
+    log.log(`[convert] embedded ${assigned} baseColor textures`);
 
-    await writePreset(materials, texDir, glbPath, outDir);
+    await writePreset(log, materials, texDir, glbPath, outDir);
 
     const lighting = path.join(actorDir, 'lighting.json');
     if (fs.existsSync(lighting)) {
       fs.copyFileSync(lighting, path.join(outDir, 'lighting.json'));
     }
 
-    const problems = await verifyGlb(glbPath);
+    let ok = true;
+    const problems = await verifyGlb(glbPath, log);
     if (problems.length > 0) {
-      console.error(`[verify] FAILED:\n  ${problems.join('\n  ')}`);
-      failed = true;
+      log.error(`[verify] FAILED:\n  ${problems.join('\n  ')}`);
+      ok = false;
     } else {
-      console.log('[verify] OK');
+      log.log('[verify] OK');
     }
 
-    failed = !(await convertActorClips(actor, actorDir, glbPath, fbx, outDir)) || failed;
+    return (await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir)) && ok;
   } catch (error) {
-    console.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);
-    failed = true;
+    log.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
+
+// Actors run `jobs` at a time — enough to keep the clip pool fed while others are in Blender
+const t0 = Date.now();
+await forEachConcurrent(actors, jobs, async (actor) => {
+  const log = createLog();
+  failed = !(await convertActor(actor, log)) || failed;
+  log.flush();
+});
 
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
 if (!presetOnly && chars.length === 0) {
-  const commonOk = await convertCommonClips(src, out);
+  const commonOk = await convertCommonClips(pool, src, out);
   failed = failed || !commonOk;
 }
 
+console.log(
+  `\n[convert] ${actors.length} actors in ${((Date.now() - t0) / 1000).toFixed(0)}s with ${jobs} jobs` +
+    (failed ? ' — FAILED, see above' : ''),
+);
+await pool.destroy();
 process.exit(failed ? 1 : 0);

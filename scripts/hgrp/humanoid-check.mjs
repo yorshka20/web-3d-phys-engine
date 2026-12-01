@@ -21,7 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readBindPose } from './clip-glb.mjs';
+import { describeAmbiguousBinds, readBindPose } from './clip-glb.mjs';
 import {
   describeOffsets,
   goalResiduals,
@@ -45,6 +45,8 @@ if (!avatarPath || !fs.existsSync(avatarPath)) {
 }
 const rig = Humanoid.parseAvatar(JSON.parse(fs.readFileSync(avatarPath, 'utf8')));
 const bindPose = await readBindPose(modelFbx, modelGlb);
+const ambiguousBinds = describeAmbiguousBinds(bindPose);
+if (ambiguousBinds) console.warn(ambiguousBinds);
 const frames = humanoidRigCheck(rig, bindPose.restByPath, bindPose.byPath);
 console.log(
   `${rig.name}: ${rig.nodes.length} nodes, scale ${rig.scale.toFixed(4)}, ` +
