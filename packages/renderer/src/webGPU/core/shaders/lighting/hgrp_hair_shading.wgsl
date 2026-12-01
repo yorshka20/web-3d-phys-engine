@@ -46,6 +46,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     let core = hgrp_shade_core(
         input.uv0,
+        hgrp_base_sample(input.uv0),
         n,
         n,
         scene_lighting.env_color.rgb,
@@ -122,7 +123,8 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     );
 
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(diffuse + spec) + fresnel.emission,
+        hgrp_bright_saturation(diffuse + spec) + fresnel.emission +
+            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir),
         HGRPPunctualInputs(
             input.world_position,
             n,

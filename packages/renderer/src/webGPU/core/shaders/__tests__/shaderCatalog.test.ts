@@ -13,7 +13,13 @@ import {
   hgrpSlotOwners,
   hgrpSubsystemInclude,
 } from '../../../../material/hgrp';
-import { createDerivedShaderModule, createShaderModules, hgrpPassShaderId } from '../create';
+import {
+  createDerivedShaderModule,
+  createShaderModules,
+  HGRP_PASS_SHADERS,
+  HGRPPassShader,
+  hgrpPassShaderId,
+} from '../create';
 import { resolveShaderFragment, shaderFragmentRegistry } from '../registry';
 import { ShaderModule } from '../types/shader';
 
@@ -252,8 +258,11 @@ describe('HGRP derived shader modules', () => {
   // No WGSL compiler runs under Node, so syntax and type errors in a hook surface only when a
   // browser compiles the permutation. HGRP_WGSL_OUT=<dir> writes every composed module there for
   // an offline validator (`naga <file>.wgsl`); without it the test is skipped. Only the HGRP
-  // permutations: their composed source is final, while the fixed modules still carry the
-  // #ifdef blocks and shader_params splice ShaderCompiler resolves at compile time.
+  // modules — material permutations, the pass shaders of each, and the outline: their composed
+  // source is final, while the other fixed modules still carry the #ifdef blocks and
+  // shader_params splice ShaderCompiler resolves at compile time. The outline and the passes
+  // include the shared HGRP libraries without the material's hooks, so a library that calls a
+  // hook fails there and nowhere else.
   it.runIf(process.env.HGRP_WGSL_OUT)(
     'writes every HGRP permutation for an offline validator',
     () => {
@@ -264,6 +273,13 @@ describe('HGRP derived shader modules', () => {
           derive(hgrpPermutationShaderId(permutation)),
         ),
         ...REAL_PERMUTATIONS.map((permutation) => derive(hgrpPermutationShaderId(permutation))),
+        ...(Object.keys(HGRP_PASS_SHADERS) as HGRPPassShader[]).flatMap((pass) => {
+          const variant = HGRP_PASS_SHADERS[pass].variant;
+          return [allOff(variant), allOn(variant)].map((permutation) =>
+            derive(hgrpPassShaderId(pass, permutation)),
+          );
+        }),
+        createShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
       ];
       for (const module of modules) {
         fs.writeFileSync(

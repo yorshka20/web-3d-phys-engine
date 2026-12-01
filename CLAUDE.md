@@ -68,7 +68,7 @@ Known-broken test infrastructure (do not trust it, fix it before relying on it):
    (when the HGRP material contract or its derivations are touched)
 4. WGSL (when shaders or the HGRP contract are touched): `HGRP_WGSL_OUT=<dir> pnpm --filter
    @web-3d-phys-engine/renderer exec vitest run src/webGPU/core/shaders` writes every composed HGRP
-   permutation, then `for f in <dir>/*.wgsl; do naga "$f"; done` validates them offline (`naga` from
+   permutation, the pass shaders of each and the outline, then `for f in <dir>/*.wgsl; do naga "$f"; done` validates them offline (`naga` from
    `cargo install naga-cli`) — a WGSL error otherwise surfaces only in the browser
 5. `pnpm --filter @web-3d-phys-engine/web-client exec vite build` — catches resolution/bundling
    errors that typecheck cannot

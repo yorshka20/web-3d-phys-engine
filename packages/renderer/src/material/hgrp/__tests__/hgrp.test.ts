@@ -49,7 +49,8 @@ import { layoutUniformStruct } from '../../uniformStruct';
 // The uniform byte layout (param ledger, "uniform 布局速查"). Pinned so a reordered or
 // removed field is a conscious change, not a drift. The ten static gates (use_diff_ramp,
 // use_shadow_lut, ...) left the struct when they became permutation selectors (2026-09-02);
-// the two numeric gates (eye_highlight, use_pantyhose) stay. spec_bump_scale and
+// the numeric gate eye_highlight stays (use_pantyhose left when the silk stockings became the
+// static silkStockings, 2026-12-01). spec_bump_scale and
 // sdf_rim_color were appended when the hair split-normal and SDF-mask hooks landed; metallic
 // and the two _SDFRimColor off-scales with the decompiled-formula rewrite (2026-09-03); the
 // three _SilkStockings* fields with the silk-stockings transcription (2026-09-04); the
@@ -83,13 +84,12 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   line_range: 46,
   line_saturation: 47,
   line_value: 48,
-  use_pantyhose: 49,
-  pantyhose_specular_int: 50,
-  pantyhose_specular_value: 51,
-  pantyhose_aniso_direction: 52,
-  aniso_value: 53,
-  parallax_scale: 54,
-  pantyhose_color: 56,
+  silk_specular_int: 49,
+  silk_specular_value: 50,
+  silk_aniso_direction: 51,
+  aniso_value: 52,
+  parallax_scale: 53,
+  silk_color: 56,
   highlight_vector: 60,
   eye_tint_color: 64,
   hair_brow_mask_threshold: 68,
@@ -105,9 +105,9 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   aniso_dir_x: 83,
   aniso_color2: 84,
   line_map_st: 88,
-  pantyhose_min_affect: 92,
-  pantyhose_max_affect: 93,
-  pantyhose_spec_falloff: 94,
+  silk_min_affect: 92,
+  silk_max_affect: 93,
+  silk_spec_falloff: 94,
   vfx_color: 96,
   vfx_blend_tint: 100,
   vfx_fresnel_color: 104,
@@ -165,6 +165,21 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   stylized_fresnel_shadow: 195,
   stroke_map_st: 196,
   stroke_scale: 200,
+  silk_dry_color: 204,
+  silk_specular_min_at_min_wetness: 208,
+  silk_advance: 209,
+  parallax_color: 212,
+  parallax_tex_st: 216,
+  parallax_march_num: 220,
+  parallax_use_normal: 221,
+  extra_root_tint_color: 224,
+  extra_depth_tint_color: 228,
+  view_fade: 232,
+  color_adjustment_blend: 236,
+  color_adjustment: 240,
+  color_adjustment_brightness: 241,
+  color_adjustment_saturation: 242,
+  color_adjustment_contrast: 243,
 };
 
 const VFX_PARAMS_F32_INDEX: Record<string, number> = {
@@ -281,8 +296,8 @@ describe('HGRP material contract', () => {
     expect(() => validateHGRPContract()).not.toThrow();
   });
 
-  it('keeps the HGRPMaterialParams byte layout (816 bytes)', () => {
-    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(816);
+  it('keeps the HGRPMaterialParams byte layout (976 bytes)', () => {
+    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(976);
     const actual = Object.fromEntries(
       HGRP_MATERIAL_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -322,7 +337,6 @@ describe('HGRP material contract', () => {
     for (const subsystem of HGRP_STATIC_SUBSYSTEMS) {
       expect(fieldKeys.has(subsystem.gate!), subsystem.gate).toBe(false);
     }
-    expect(fieldKeys.has('_Pantyhose')).toBe(true);
     expect(fieldKeys.has('_EyeHighLight')).toBe(true);
   });
 
@@ -339,6 +353,8 @@ describe('HGRP material contract', () => {
       [10, '_EmotionMap'],
       [11, '_EmissionMap'],
       [12, '_StylizedFresnelNoiseMap'],
+      [13, '_VFXSpecialMainTex'],
+      [14, '_VFXSpecialBlendTex'],
     ]);
     expect(hgrpAllTextureBindings('CharacterNPR_Eye').map((b) => b.binding)).toEqual([3, 4, 5, 6]);
     expect(hgrpAllTextureBindings('CharacterNPR_VFX').map((b) => b.slot)).toEqual([
@@ -394,14 +410,27 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (93 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (104 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
+        '_UseGrayAsAlpha',
         '_UseDiffRampMap',
+        '_ShadowColorBrightness',
+        '_ShadowColorSaturation',
         '_UseShadowLutTex',
         '_UseBumpMap',
+        '_BumpScale',
         '_UseSDFLightmap',
+        '_SkinRimOffScale',
+        '_FaceRimOffScale',
+        '_EnableVFXColorAdjustment',
+        '_ColorAdjustmentBrightness',
+        '_ColorAdjustmentSaturation',
+        '_ColorAdjustmentContrast',
         '_UseSpecRampMap',
+        '_Smoothness',
+        '_Specular',
+        '_Metallic',
         '_UseMetallicGlossMap',
         '_ClearCoat',
         '_ClearCoatSmoothness',
@@ -426,7 +455,14 @@ describe('HGRP material contract', () => {
         '_StylizedFresnelShadow',
         '_StrokeOn',
         '_StrokeScale',
+        '_UseParallax',
+        '_ParallaxMarchNum',
+        '_ParallaxUseNormal',
+        '_UseMatcap',
+        '_UseUV2Color',
+        '_ViewFade',
         '_UseEmission',
+        '_EmissionBrightness',
         '_EnableCharacterVFX',
         '_VFXColorIntensity',
         '_VFXColorAlpha',
@@ -448,48 +484,39 @@ describe('HGRP material contract', () => {
         '_FurDyeEnable',
         '_FurDyeIntensity',
         '_EnableOutline',
-        '_ShadowColorBrightness',
-        '_ShadowColorSaturation',
-        '_BumpScale',
-        '_Smoothness',
-        '_Specular',
-        '_Metallic',
-        '_SkinRimOffScale',
-        '_FaceRimOffScale',
+        '_OutlineWidth',
+        '_OutlineColorBrightness',
+        '_OutlineColorSaturation',
+        '_OutlineOffsetZ',
         '_AnisotropyIntensity',
         '_AnisotropyValue',
         '_AnisotropyValue2',
         '_AnisotropyRange2',
         '_AnisotropyEdgeFade',
         '_AnisotropyDirX',
-        '_UseMatcap',
-        '_FaceHighlightMap',
-        '_ParallaxScale',
-        '_MatcapNormalScale',
-        '_EyeHighLight',
-        '_EmissionBrightness',
-        '_OutlineWidth',
-        '_OutlineColorBrightness',
-        '_OutlineColorSaturation',
-        '_OutlineOffsetZ',
         '_UseLineMap',
-        '_UseSpecBumpMap',
-        '_SpecBumpScale',
-        '_DrawUnderBrow',
-        '_HairBrowMaskThreshold',
         '_LineAmount',
         '_LineIntensity',
         '_LineRange',
         '_LineSaturation',
         '_LineValue',
-        '_Pantyhose',
-        '_PantyhoseSpecularInt',
-        '_PantyhoseSpecularValue',
-        '_PantyhoseAnisotropyDirection',
+        '_UseSpecBumpMap',
+        '_SpecBumpScale',
+        '_FaceHighlightMap',
+        '_MatcapNormalScale',
+        '_EyeHighLight',
+        '_ParallaxScale',
+        '_SilkStockings',
+        '_SilkStockingsSpecularInt',
+        '_SilkStockingsSpecularValue',
+        '_SilkStockingsAnisoDirection',
         '_SilkStockingsMinAffect',
         '_SilkStockingsMaxAffect',
         '_SilkStockingsSpecularFalloff',
-        '_UseGrayAsAlpha',
+        '_SilkStockingsSpecularMinAtMinWetness',
+        '_SilkStockingsAdvance',
+        '_DrawUnderBrow',
+        '_HairBrowMaskThreshold',
       ].sort(),
     );
     expect(HGRP_TUNABLE_COLORS.map((d) => d.key).sort()).toEqual(
@@ -498,7 +525,7 @@ describe('HGRP material contract', () => {
         '_AnisotropyColor2',
         '_EmissionColor',
         '_MatcapColor',
-        '_PantyhoseColor',
+        '_SilkStockingsColor',
         '_SDFRimColor',
       ].sort(),
     );
@@ -562,18 +589,19 @@ describe('material tunables (the calibration GUI filter)', () => {
     expect(keys(hair).floats).toEqual([]);
   });
 
-  it('reads a draw-list gate and a numeric gate off the preset value', () => {
+  it('reads a draw-list gate off the preset value and lists a numeric gate', () => {
     const m = material('CharacterNPR', {
-      floats: { _EnableOutline: 0, _OutlineWidth: 1, _Pantyhose: 0, _PantyhoseSpecularInt: 5 },
-      colors: { _BaseColor: [1, 1, 1, 1], _PantyhoseColor: [0, 0, 0, 1] },
+      floats: { _EnableOutline: 0, _OutlineWidth: 1 },
+      colors: { _BaseColor: [1, 1, 1, 1] },
     });
-    expect(keys(m)).toEqual({ floats: ['_EnableOutline', '_Pantyhose'], colors: ['_BaseColor'] });
+    expect(keys(m)).toEqual({ floats: ['_EnableOutline'], colors: ['_BaseColor'] });
     m.floats._EnableOutline = 1;
-    m.floats._Pantyhose = 1;
     expect(keys(m)).toEqual({
-      floats: ['_EnableOutline', '_OutlineWidth', '_Pantyhose', '_PantyhoseSpecularInt'],
-      colors: ['_BaseColor', '_PantyhoseColor'],
+      floats: ['_EnableOutline', '_OutlineWidth'],
+      colors: ['_BaseColor'],
     });
+    const eye = material('CharacterNPR_Eye', { floats: { _EyeHighLight: 0 } });
+    expect(keys(eye).floats).toContain('_EyeHighLight');
   });
 
   it('never shows a key the preset lacks', () => {
@@ -598,10 +626,14 @@ describe('permutations', () => {
       'clearCoat',
       'anisotropy',
       'stylizedFresnel',
+      'parallax',
+      'matcapReflection',
+      'uv2Color',
       'emission',
       'vfxSpecial',
       'fur',
       'furDye',
+      'silkStockings',
     ]);
     expect(ids('CharacterNPR_Eye')).toEqual(['ramp', 'shadowLut', 'eyeMatcap']);
     expect(ids('CharacterNPR_Hair')).toContain('browThrough');
@@ -940,7 +972,7 @@ describe('eye layer role', () => {
 describe('packHGRPParams', () => {
   it('packs defaults when a preset omits every key', () => {
     const packed = packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material('CharacterNPR'));
-    expect(packed).toHaveLength(204);
+    expect(packed).toHaveLength(244);
     expect(Array.from(packed.subarray(0, 8))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.rim_width]).toBeCloseTo(0.35);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.line_amount]).toBe(300);

@@ -1,4 +1,5 @@
 import { HGRP_PARAMS_STRUCTS } from './params';
+import type { HGRPShaderVariant } from './descriptor';
 import { HGRP_SUBSYSTEMS, HGRPSubsystemId } from './subsystems';
 import {
   HGRP_TEXTURE_SLOTS,
@@ -22,11 +23,25 @@ export function validateHGRPContract(): void {
           `HGRP contract: subsystem ${subsystem.id} claims unregistered slot ${slot}`,
         );
       }
-      const owner = claimedSlots.get(slot);
-      if (owner) {
-        throw new Error(`HGRP contract: slot ${slot} claimed by both ${owner} and ${subsystem.id}`);
-      }
       claimedSlots.set(slot, subsystem.id);
+    }
+  }
+  // A property name means something only within a shader: one slot may belong to different
+  // subsystems on different variants (_MatcapTex is the eye's matcap and the standard shader's
+  // reflection), but on any one variant it has a single owner.
+  for (const variant of Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[]) {
+    const owners = new Map<string, HGRPSubsystemId>();
+    for (const subsystem of HGRP_SUBSYSTEMS) {
+      if (subsystem.shaders && !subsystem.shaders.includes(variant)) continue;
+      for (const slot of subsystem.textures ?? []) {
+        const owner = owners.get(slot);
+        if (owner) {
+          throw new Error(
+            `HGRP contract: slot ${slot} claimed by both ${owner} and ${subsystem.id} on ${variant}`,
+          );
+        }
+        owners.set(slot, subsystem.id);
+      }
     }
   }
   for (const slot of Object.keys(HGRP_TEXTURE_SLOTS)) {

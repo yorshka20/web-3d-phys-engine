@@ -498,7 +498,6 @@ function hgrpNprFamilyIncludes(
           ...(permutation.variant === 'CharacterNPR_Hair'
             ? ['lighting/hgrp_hair_shading.wgsl']
             : []),
-          ...(permutation.variant === 'CharacterNPR' ? ['lighting/hgrp_silk_stockings.wgsl'] : []),
           'core/hgrp_debug.wgsl',
           hgrpDebugViewFragment(permutation),
         ]

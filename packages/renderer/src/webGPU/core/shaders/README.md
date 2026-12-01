@@ -63,17 +63,18 @@ const uniformsContent = resolveShaderFragment('core/uniforms.wgsl');
 
 ### 4. Subsystem hooks (HGRP)
 
-The HGRP shading core (`lighting/hgrp_npr.wgsl`, `lighting/hgrp_eye_shading.wgsl`) calls one
-hook function per static subsystem — `hgrp_ramp`, `hgrp_shadow_color`,
-`hgrp_shading_normal`, `hgrp_shade_coord`, `hgrp_spec_ramp_color`, `hgrp_metallic_gloss`,
-`hgrp_emission`, `hgrp_vfx_special`, `hgrp_fur_extrude` + `hgrp_fur`, `hgrp_fur_dye`,
-`hgrp_hair_line_pattern`, `hgrp_hair_spec_normal`, `hgrp_face_highlight`, `hgrp_eye_matcap`,
-`hgrp_brow_cutout` — without
+The HGRP shading core (`lighting/hgrp_npr.wgsl`, `lighting/hgrp_eye_shading.wgsl`) and the
+material shaders (`materials/HGRP*.wgsl`) call the hook functions of the static subsystems —
+each subsystem's `hooks` list in `material/hgrp/subsystems.ts` names them — without
 knowing whether the subsystem is on. The permutation's include list supplies either the hook's
 fragment (`lighting/hgrp/<subsystem>.wgsl`, which samples the subsystem's texture) or a
 generated off-stub whose signature is copied from that fragment and whose body returns the
 neutral value declared in `material/hgrp/subsystems.ts`. No `#ifdef`, no `select(..., gate)`:
 a disabled subsystem's texture is not declared, not bound and never sampled.
+
+Only those permutation-specific sources may call a hook. `lighting/hgrp_lighting.wgsl` stays
+hook-free because the outline pass includes it without any hook or off-stub — a library
+function that needs a hook's result takes it as a parameter (`hgrp_ibl`'s `cube`).
 
 ## Directory Structure
 
@@ -96,7 +97,6 @@ shaders/
 │   ├── hgrp_lighting.wgsl # HGRP hook-free formulas: light(N), shade blend, GGX, IBL, object frame
 │   ├── hgrp_npr.wgsl      # HGRP shading core (calls the subsystem hooks)
 │   ├── hgrp_eye_shading.wgsl        # CharacterNPR_Eye: UV-disc normals, matcap, HDR multipliers
-│   ├── hgrp_silk_stockings.wgsl     # CharacterNPR tights: coverage lerp + anisotropic GGX lobe
 │   └── hgrp/              # HGRP static subsystem hooks, one per subsystem (ramp, sdf, ...)
 ├── bindings/               # Binding group definitions
 │   ├── pmx_bindings.wgsl  # PMX model bindings

@@ -20,18 +20,24 @@
 // base color for everything else. The ramp coordinate is n.l biased by _CharacterParams11.w;
 // the SDF subsystem substitutes its face-shadow factor.
 
-// Base sample with alpha clip (alpha_cutoff 0 = disabled).
-fn hgrp_base_color(uv0: vec2<f32>) -> vec4<f32> {
-    return hgrp_base_color_sampled(uv0, base_sampler);
+// Base sample, before the alpha clip: a subsystem that rewrites the base (the UV2 color's
+// alpha) runs between the two, so the clip reads the alpha the material ends up with.
+fn hgrp_base_sample(uv0: vec2<f32>) -> vec4<f32> {
+    return textureSample(base_map, base_sampler, uv0) * hgrp_material.base_color;
 }
 
-// The same through a caller-chosen sampler: the eye shader reads its base map clamped, as the
-// game does, because the parallax pushes the lookup past the card's edge.
-fn hgrp_base_color_sampled(uv0: vec2<f32>, s: sampler) -> vec4<f32> {
-    let base = textureSample(base_map, s, uv0) * hgrp_material.base_color;
+// Alpha clip (alpha_cutoff 0 = disabled).
+fn hgrp_alpha_clip(base: vec4<f32>) {
     if hgrp_material.alpha_cutoff > 0.0 && base.a < hgrp_material.alpha_cutoff {
         discard;
     }
+}
+
+// Base sample with the alpha clip through a caller-chosen sampler: the eye shader reads its base
+// map clamped, as the game does, because the parallax pushes the lookup past the card's edge.
+fn hgrp_base_color_sampled(uv0: vec2<f32>, s: sampler) -> vec4<f32> {
+    let base = textureSample(base_map, s, uv0) * hgrp_material.base_color;
+    hgrp_alpha_clip(base);
     return base;
 }
 
@@ -51,6 +57,14 @@ struct HGRPFur {
     alpha_weight: f32,
     ao: f32,
     shade_bias: f32,
+}
+
+// The silk stockings' coverage (lighting/hgrp/silk_stockings.wgsl): the albedo and the shadow
+// color pulled toward the stocking color, and the sheerness the anisotropic lobe also reads.
+struct HGRPSilkCoverage {
+    albedo: vec3<f32>,
+    shadow_color: vec3<f32>,
+    sheer: f32,
 }
 
 // The stylized fresnel (lighting/hgrp/stylized_fresnel.wgsl) as the shade inputs take it: the
@@ -96,7 +110,7 @@ struct HGRPShade {
 // The texture-driven half of the shading core, everything the shade blend reads: the base
 // sample, the albedo (base x the SDF tint), the shadow color, the two ramp reads and the
 // SDF's specular gate. A surface model that rewrites the albedo and the shadow color as a pair
-// before they are blended — the silk stockings' coverage lerp (lighting/hgrp_silk_stockings.wgsl)
+// before they are blended — the silk stockings' coverage lerp (lighting/hgrp/silk_stockings.wgsl)
 // — runs this stage, edits both, and hands the result to hgrp_shade_lit.
 struct HGRPShadeInputs {
     base: vec4<f32>,
@@ -114,12 +128,15 @@ struct HGRPShadeInputs {
 // n.l ahead of the ramp bias — the fur's transmission lift (§6.2); 0 elsewhere.
 fn hgrp_shade_inputs(
     uv0: vec2<f32>,
+    // The caller's base sample (hgrp_base_sample, after any subsystem that rewrites it)
+    sampled: vec4<f32>,
     n: vec3<f32>,
     view_dir: vec3<f32>,
     nl_bias: f32,
     fresnel: HGRPStylizedFresnel,
 ) -> HGRPShadeInputs {
-    let base = hgrp_base_color(uv0);
+    let base = sampled;
+    hgrp_alpha_clip(base);
     let dyed = hgrp_fur_dye(base.rgb, uv0);
     // The stylized fresnel repaints the albedo before anything reads it, and the shadow color's
     // source by its own weight (formulas §1.16)
@@ -171,6 +188,7 @@ fn hgrp_shade_lit(
 // sampled.
 fn hgrp_shade_core(
     uv0: vec2<f32>,
+    base: vec4<f32>,
     n: vec3<f32>,
     hemi_n: vec3<f32>,
     env_color: vec3<f32>,
@@ -179,7 +197,7 @@ fn hgrp_shade_core(
     fresnel: HGRPStylizedFresnel,
 ) -> HGRPShade {
     return hgrp_shade_lit(
-        hgrp_shade_inputs(uv0, n, view_dir, 0.0, fresnel),
+        hgrp_shade_inputs(uv0, base, n, view_dir, 0.0, fresnel),
         hemi_n,
         env_color,
         surface,

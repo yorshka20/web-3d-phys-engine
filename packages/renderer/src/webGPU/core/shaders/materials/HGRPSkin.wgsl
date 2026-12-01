@@ -18,7 +18,14 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
-    var inputs = hgrp_shade_inputs(input.uv0, n, view_dir, 0.0, fresnel);
+    var inputs = hgrp_shade_inputs(
+        input.uv0,
+        hgrp_base_sample(input.uv0),
+        n,
+        view_dir,
+        0.0,
+        fresnel,
+    );
     // The skin variants sample the diffuse ramp ONCE (b96 / b135): there is no view ramp on
     // skin, only on cloth, and their blend reads `clamp(ao + ramp.a, 0, 1)` where cloth reads
     // `clamp(ao x rampV + ramp.a, 0, 1)`. A view ramp of 1 makes the shared blend that, which
@@ -52,7 +59,8 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
 
     let emission = hgrp_emission(input.uv0);
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(core.lit + spec) + emission + fresnel.emission,
+        hgrp_bright_saturation(core.lit + spec) + emission + fresnel.emission +
+            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir),
         HGRPPunctualInputs(
             input.world_position,
             n,

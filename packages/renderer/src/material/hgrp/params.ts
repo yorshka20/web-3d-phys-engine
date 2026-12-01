@@ -32,11 +32,11 @@ import {
 const BASE_COLOR = color('_BaseColor', WHITE, true);
 const HAIR_BASE_TINT = color('_HairBaseTintColor', WHITE);
 const SDF_RIM_COLOR = color('_SDFRimColor', WHITE, true);
-// The _ColorAdjustmentRim* trio exists in the game's shader only under
-// _EnableVFXColorAdjustment (0 in every preset; hgrp-decompiled-formulas.md §1.11), so no
-// shader reads these fields yet and they carry no calibration widget.
+// The _ColorAdjustmentRim* trio is read only under _EnableVFXColorAdjustment, the standard
+// shader's last step before exposure (hgrp-decompiled-formulas.md §1.11 / §1.21): a numeric gate
+// most materials leave off, so they carry no calibration widget.
 const RIM_COLOR = color('_ColorAdjustmentRimColor', WHITE);
-const RIM_INTENSITY = float('_ColorAdjustmentRimIntensity', 0);
+const RIM_INTENSITY = float('_ColorAdjustmentRimIntensity', 4);
 
 // _HairBaseTintColor pre-multiplies the hair base color (identity in Pelica's preset;
 // _HairAddTintColor's target region is unknown and stays unwired — see the param ledger).
@@ -70,7 +70,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       pack: packBaseColor,
       comment: '_BaseColor, pre-multiplied by _HairBaseTintColor on hair',
     },
-    vec4('rim_color', 'rim', RIM_COLOR),
+    vec4('rim_color', 'colorAdjustment', RIM_COLOR),
     {
       name: 'alpha_cutoff',
       type: 'f32',
@@ -90,8 +90,8 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       float('_ShadowColorSaturation', 1, { min: 0, max: 3, step: 0.01 }),
     ),
     f32('bump_scale', 'normal', float('_BumpScale', 1, { min: 0, max: 3, step: 0.01 })),
-    f32('rim_intensity', 'rim', RIM_INTENSITY),
-    f32('rim_width', 'rim', float('_ColorAdjustmentRimWidth', 0.35)),
+    f32('rim_intensity', 'colorAdjustment', RIM_INTENSITY),
+    f32('rim_width', 'colorAdjustment', float('_ColorAdjustmentRimWidth', 0.35)),
     f32(
       'smoothness',
       'spec',
@@ -196,28 +196,24 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       float('_LineValue', 1, { min: 0, max: 2, step: 0.01 }),
       'line lobe shift (2v - 1 along the specular normal)',
     ),
+    // The silk stockings (_SILK_STOCKINGS, lighting/hgrp/silk_stockings.wgsl). The presets also
+    // carry stale _Pantyhose* keys from an older shader; the 1.7.2 shader reads _SilkStockings*.
     f32(
-      'use_pantyhose',
-      'pantyhose',
-      float('_Pantyhose', 0, TOGGLE),
-      'silk-stockings coverage and anisotropic lobe (lighting/hgrp_silk_stockings.wgsl)',
+      'silk_specular_int',
+      'silkStockings',
+      float('_SilkStockingsSpecularInt', 5, { min: 0, max: 10, step: 0.01 }),
+      'scale of the anisotropic lobe (GGX D clamped at 20); shader default 5, presets 0.05-4',
     ),
     f32(
-      'pantyhose_specular_int',
-      'pantyhose',
-      float('_PantyhoseSpecularInt', 5, { min: 0, max: 10, step: 0.01 }),
-      'scale of the anisotropic lobe (GGX D clamped at 20); shader default 5, presets 0.05-0.5',
-    ),
-    f32(
-      'pantyhose_specular_value',
-      'pantyhose',
-      float('_PantyhoseSpecularValue', 2, { min: -2, max: 2, step: 0.01 }),
+      'silk_specular_value',
+      'silkStockings',
+      float('_SilkStockingsSpecularValue', 2, { min: -2, max: 2, step: 0.01 }),
       'view-direction weight added to the half vector the lobe is evaluated at',
     ),
     f32(
-      'pantyhose_aniso_direction',
-      'pantyhose',
-      float('_PantyhoseAnisotropyDirection', 0, { min: -1, max: 1, step: 0.01 }),
+      'silk_aniso_direction',
+      'silkStockings',
+      float('_SilkStockingsAnisoDirection', 0, { min: -1, max: 1, step: 0.01 }),
       'anisotropy sign and amount, -1..1, mixed toward 0.5 by the base alpha',
     ),
     f32(
@@ -233,9 +229,9 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'iris depth-parallax UV shift inside the disc, a quarter along v; part of the matcap path',
     ),
     vec4(
-      'pantyhose_color',
-      'pantyhose',
-      color('_PantyhoseColor', BLACK_OPAQUE, true),
+      'silk_color',
+      'silkStockings',
+      color('_SilkStockingsColor', BLACK_OPAQUE, true),
       'edge color the coverage lerps toward; a offsets the sheerness (1 = the base alpha as painted)',
     ),
     vec4(
@@ -329,23 +325,21 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       vector('_LineMap_ST', [1, 1, 0, 0]),
       '_LineMap tiling (xy) and offset (zw); Unity default when the preset carries none',
     ),
-    // The three _SilkStockings* keys exist only in the shader version the decompile came from;
-    // the ripped presets predate them, so every material packs the shader Properties default.
     f32(
-      'pantyhose_min_affect',
-      'pantyhose',
+      'silk_min_affect',
+      'silkStockings',
       float('_SilkStockingsMinAffect', 0.05, { min: 0, max: 0.49, step: 0.01 }),
       'coverage facing the viewer',
     ),
     f32(
-      'pantyhose_max_affect',
-      'pantyhose',
+      'silk_max_affect',
+      'silkStockings',
       float('_SilkStockingsMaxAffect', 0.9, { min: 0.5, max: 0.9, step: 0.01 }),
       'coverage at grazing angles',
     ),
     f32(
-      'pantyhose_spec_falloff',
-      'pantyhose',
+      'silk_spec_falloff',
+      'silkStockings',
       float('_SilkStockingsSpecularFalloff', 0.8, { min: 0, max: 1, step: 0.01 }),
       'how much the sheerness cancels the anisotropy',
     ),
@@ -650,6 +644,93 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'hairStroke',
       float('_StrokeScale', 1, { min: 0, max: 3, step: 0.01 }),
       'how far the stroke map shifts the bands',
+    ),
+    vec4(
+      'silk_dry_color',
+      'silkStockings',
+      color('_SilkStockingsDryColor', WHITE),
+      'tint of the albedo and the shadow color under the coverage, dry',
+    ),
+    f32(
+      'silk_specular_min_at_min_wetness',
+      'silkStockings',
+      float('_SilkStockingsSpecularMinAtMinWetness', 0, { min: 0, max: 1, step: 0.01 }),
+      'the lobe scale when dry (no weather: always)',
+    ),
+    f32(
+      'silk_advance',
+      'silkStockings',
+      float('_SilkStockingsAdvance', 0, TOGGLE),
+      '_SilkStockingsMask drives the lobe: R its scale, G its anisotropy',
+    ),
+    vec4(
+      'parallax_color',
+      'parallax',
+      color('_ParallaxColor', BLACK_OPAQUE),
+      'HDR color of the parallax glow',
+    ),
+    vec4(
+      'parallax_tex_st',
+      'parallax',
+      vector('_ParallaxTex_ST', [1, 1, 0, 0]),
+      '_ParallaxTex tiling (xy) and offset (zw)',
+    ),
+    f32(
+      'parallax_march_num',
+      'parallax',
+      float('_ParallaxMarchNum', 3, { min: 1, max: 5, step: 1 }),
+      'steps of the march (at most 20)',
+    ),
+    f32(
+      'parallax_use_normal',
+      'parallax',
+      float('_ParallaxUseNormal', 0, TOGGLE),
+      'march in the frame of the mapped normal instead of the vertex normal',
+    ),
+    vec4(
+      'extra_root_tint_color',
+      'uv2Color',
+      color('_ExtraRootTintColor', WHITE),
+      'tint where the UV2 mask G is low (the roots)',
+    ),
+    vec4(
+      'extra_depth_tint_color',
+      'uv2Color',
+      color('_ExtraDepthTintColor', WHITE),
+      'tint where the UV2 mask B is low (in depth)',
+    ),
+    f32(
+      'view_fade',
+      'uv2Color',
+      float('_ViewFade', 0, { min: 0, max: 0.5, step: 0.01 }),
+      'fades the alpha out where |V.N| falls below it',
+    ),
+    vec4(
+      'color_adjustment_blend',
+      'colorAdjustment',
+      color('_ColorAdjustmentColorBlend', [1, 1, 1, 0]),
+      'color the adjusted pixel blends toward, by a',
+    ),
+    f32(
+      'color_adjustment',
+      'colorAdjustment',
+      float('_EnableVFXColorAdjustment', 0, TOGGLE),
+      'grades the final color and adds a view rim (formulas §1.21)',
+    ),
+    f32(
+      'color_adjustment_brightness',
+      'colorAdjustment',
+      float('_ColorAdjustmentBrightness', 1, { min: 0.5, max: 1.5, step: 0.01 }),
+    ),
+    f32(
+      'color_adjustment_saturation',
+      'colorAdjustment',
+      float('_ColorAdjustmentSaturation', 1, { min: 0, max: 2, step: 0.01 }),
+    ),
+    f32(
+      'color_adjustment_contrast',
+      'colorAdjustment',
+      float('_ColorAdjustmentContrast', 1, { min: 0, max: 2, step: 0.01 }),
     ),
   ],
 };

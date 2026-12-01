@@ -283,6 +283,22 @@ fn hgrp_aniso_reflect_normal(an: HGRPAnisotropy, n: vec3<f32>, view_dir: vec3<f3
     return bent * inverseSqrt(max(6.1035e-5, dot(bent, bent)));
 }
 
+// --- VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21) ---------------------
+
+// The standard shader's last step before exposure, behind a runtime switch: saturation about the
+// luminance, contrast about 0.5, brightness, a blend toward _ColorAdjustmentColorBlend by its a,
+// plus a rim of _ColorAdjustmentRimColor where the surface turns from the view.
+fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec3<f32> {
+    let m = hgrp_material;
+    let luma = dot(color, vec3<f32>(0.212673, 0.715152, 0.072175));
+    let graded = mix(vec3<f32>(0.5), mix(vec3<f32>(luma), color, m.color_adjustment_saturation), m.color_adjustment_contrast) *
+        m.color_adjustment_brightness;
+    let blended = mix(graded, m.color_adjustment_blend.rgb, m.color_adjustment_blend.a);
+    let rim = smoothstep(1.0 - m.rim_width, 1.0, 1.0 - clamp(dot(view_dir, n), 0.0, 1.0));
+    let adjusted = blended + m.rim_color.rgb * rim * m.rim_intensity;
+    return select(color, adjusted, m.color_adjustment > 0.5);
+}
+
 // --- Image-based lighting (§1.10) ----------------------------------------------------------
 
 // The environment the IBL reflects, standing in for the character cubemap the rip did not
@@ -324,15 +340,16 @@ fn hgrp_ibl(
     f0: vec3<f32>,
     roughness: f32,
     ndotv: f32,
-    n: vec3<f32>,
-    view_dir: vec3<f32>,
+    // What the cubemap returns along the reflection: the caller resolves it through the
+    // hgrp_env_radiance hook, which only material permutations declare — this library is also
+    // included by the outline pass, so it must not call a hook itself
+    cube: vec3<f32>,
     w2: f32,
     env_color: vec3<f32>,
 ) -> vec3<f32> {
     let ab = hgrp_env_brdf(ndotv, roughness);
     let e = ab.x + ab.y;
     let brdf = (f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e));
-    let cube = hgrp_env_stand_in(reflect(-view_dir, n));
     let env_intensity = clamp(scene_lighting.light_color.w, 0.5, 1.5);
     let p0 = scene_lighting.character_params0;
     return cube * brdf * (env_intensity * p0.w * mix(p0.z, 1.0, w2)) * env_color;

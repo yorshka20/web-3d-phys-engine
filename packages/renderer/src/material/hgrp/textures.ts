@@ -62,6 +62,12 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _EmissionMap: { srgb: true },
   // The coat's coverage in .r; the shader's Properties default is white (full coat)
   _ClearCoatMask: { srgb: false, unset: 'white' },
+  // The silk lobe's scale (.r) and anisotropy (.g) in the advanced mode; white by default
+  _SilkStockingsMask: { srgb: false, unset: 'white' },
+  // The parallax glow's height (.r); the Properties default is white
+  _ParallaxTex: { srgb: false, unset: 'white' },
+  // The UV2 color's alpha (.a), root tint (.g) and depth tint (.b) masks on UV1; white by default
+  _ExtraAlphaMask: { srgb: false, unset: 'white' },
   // The stylized fresnel's noise (.r, or .a with .rgb as color); the Properties default is white
   _StylizedFresnelNoiseMap: { srgb: false, unset: 'white' },
   // Per-strand shift of the hair bands in .r (0.5 = none); the Properties default is linearGrey,
@@ -108,6 +114,10 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_EmissionMap',
       '_ShadowLutTex',
       '_ClearCoatMask',
+      '_SilkStockingsMask',
+      '_ParallaxTex',
+      '_MatcapTex',
+      '_ExtraAlphaMask',
       '_StylizedFresnelNoiseMap',
       '_VFXSpecialMainTex',
       '_VFXSpecialBlendTex',
@@ -126,6 +136,8 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_EmotionMap',
       '_EmissionMap',
       '_StylizedFresnelNoiseMap',
+      '_VFXSpecialMainTex',
+      '_VFXSpecialBlendTex',
     ],
     // No _BumpMap: the hair shader's _NORMALMAP reads _SplitNormalMap.rg and never samples
     // _BumpMap (hair variant b126), so the file a preset assigns to that key stays unbound.
@@ -139,6 +151,8 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_LineMap',
       '_StylizedFresnelNoiseMap',
       '_StrokeMap',
+      '_VFXSpecialMainTex',
+      '_VFXSpecialBlendTex',
     ],
     CharacterNPR_Eye: ['_BaseMap', '_DiffRampMap', '_MatcapTex', '_ShadowLutTex'],
     // Effect layers, each sampled on its own UV set with its own scroll, rotation and tiling:

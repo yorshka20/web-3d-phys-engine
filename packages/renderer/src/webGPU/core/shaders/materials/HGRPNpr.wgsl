@@ -3,7 +3,7 @@
 // IBL that gives the metal zones their reflected environment, HDR emission (rolls off
 // through the tonemap shoulder), the character VFX layer (lighting/hgrp/vfx_special.wgsl),
 // the fur shells (lighting/hgrp/fur.wgsl: coverage, root AO, transmission lift) and on tights
-// the silk-stockings coverage and anisotropic lobe (lighting/hgrp_silk_stockings.wgsl). The surface map (_MetallicGlossMap) supplies
+// the silk-stockings coverage and anisotropic lobe (lighting/hgrp/silk_stockings.wgsl). The surface map (_MetallicGlossMap) supplies
 // metallic, specular amount, occlusion and smoothness; without it the material's scalars
 // stand in. Group-2 bindings and the subsystem hooks come from the permutation's generated
 // fragments (material/hgrp).
@@ -28,9 +28,16 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         hgrp_character_shadow(input.world_position, normalize(input.world_normal));
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade
-    // blend (formulas §1.12); with _Pantyhose off it is the identity.
+    // blend (formulas §1.12); with _SilkStockings off it is the identity.
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
-    var inputs = hgrp_shade_inputs(input.uv0, n, view_dir, fur.shade_bias, fresnel);
+    // The UV2 color (formulas §1.20) rewrites the base before anything reads it
+    let base = hgrp_uv2_color(
+        hgrp_base_sample(input.uv0),
+        input.uv1,
+        normalize(input.world_normal),
+        view_dir,
+    );
+    var inputs = hgrp_shade_inputs(input.uv0, base, n, view_dir, fur.shade_bias, fresnel);
     let silk = hgrp_silk_coverage(inputs.albedo, inputs.shadow_color, inputs.base.a, ndotv);
     inputs.albedo = silk.albedo;
     inputs.shadow_color = silk.shadow_color;
@@ -67,6 +74,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         coat.base_spec_ramp,
     );
     let silk_lobe = hgrp_silk_spec_term(
+        input.uv0,
         n,
         input.world_tangent,
         handedness,
@@ -89,6 +97,15 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let lit = core.lit * mix(vec3<f32>(1.0), coat_keep, coat.mask);
 
     let emission = hgrp_emission(input.uv0);
+    // The parallax glow (formulas §1.17) is emissive, weighted by the base alpha
+    let parallax = hgrp_parallax_glow(
+        input.uv0,
+        normalize(input.world_normal),
+        n,
+        input.world_tangent,
+        handedness,
+        view_dir,
+    ) * inputs.base.a;
     let vfx = hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
 
     // Environment reflection (formulas §1.10) for every material through its F0: on the
@@ -97,8 +114,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         f0,
         roughness,
         ndotv,
-        hgrp_aniso_reflect_normal(aniso, n, view_dir),
-        view_dir,
+        hgrp_env_radiance(hgrp_aniso_reflect_normal(aniso, n, view_dir), view_dir),
         core.w2,
         scene_lighting.env_color.rgb,
     ) +
@@ -106,15 +122,14 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
             coat.f0,
             coat.roughness,
             clamp(dot(coat.normal, view_dir), 0.0, 1.0),
-            coat.normal,
-            view_dir,
+            hgrp_env_radiance(coat.normal, view_dir),
             core.w2,
             scene_lighting.env_color.rgb,
         ) * coat.mask;
 
     // The character light rig closes the pixel, as the game's loop does (formulas §1.11)
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + vfx + ibl,
+        hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + parallax + vfx + ibl,
         HGRPPunctualInputs(
             input.world_position,
             n,
@@ -134,5 +149,5 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     );
 
     let out_alpha = mix(core.alpha, fur.coverage, fur.alpha_weight);
-    return hgrp_debug_view(vec4<f32>(color, out_alpha), input.uv0);
+    return hgrp_debug_view(vec4<f32>(hgrp_color_adjust(color, n, view_dir), out_alpha), input.uv0);
 }

@@ -14,13 +14,16 @@ export type HGRPSubsystemId =
   | 'shadowLut'
   | 'normal'
   | 'sdf'
-  | 'rim'
+  | 'colorAdjustment'
   | 'spec'
   | 'metallicGloss'
   | 'clearCoat'
   | 'anisotropy'
   | 'stylizedFresnel'
   | 'hairStroke'
+  | 'parallax'
+  | 'matcapReflection'
+  | 'uv2Color'
   | 'emission'
   | 'vfxSpecial'
   | 'fur'
@@ -37,7 +40,7 @@ export type HGRPSubsystemId =
   | 'eyeTint'
   | 'eyeParallax'
   | 'eyeLayer'
-  | 'pantyhose'
+  | 'silkStockings'
   | 'browThrough'
   | 'vfx';
 
@@ -159,7 +162,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_shade_coord', off: 'vec3<f32>(shade_nl, 0.0, 1.0)' }],
     },
   },
-  { id: 'rim' },
+  // VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21): the standard shader's
+  // last step before exposure — saturation, contrast, brightness, a blend toward a color, and a
+  // view rim. A runtime switch in the game too, so a numeric gate.
+  { id: 'colorAdjustment', gate: '_EnableVFXColorAdjustment', tier: 'numeric' },
   {
     id: 'spec',
     gate: '_UseSpecRampMap',
@@ -239,6 +245,45 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_hair_stroke', off: '0.0' }],
     },
   },
+  // Parallax glow (_PARALLAX_MAP, formulas §1.17): an emissive pattern marched through
+  // _ParallaxTex along the tangent-space view ray, lit in _ParallaxColor. The standard shader's;
+  // the eye's own parallax is the iris depth shift (eyeParallax).
+  {
+    id: 'parallax',
+    gate: '_UseParallax',
+    tier: 'static',
+    textures: ['_ParallaxTex'],
+    wgsl: {
+      include: 'lighting/hgrp/parallax.wgsl',
+      hooks: [{ fn: 'hgrp_parallax_glow', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // Matcap reflection (_MATCAP_ENV_REFLECTION_ON, formulas §1.19): the standard shader's
+  // _UseMatcap replaces the cubemap the IBL reflects with the matcap read by the view-space
+  // normal. Same gate key as the eye's matcap, a different feature: each names its shader.
+  {
+    id: 'matcapReflection',
+    gate: '_UseMatcap',
+    tier: 'static',
+    shaders: ['CharacterNPR'],
+    textures: ['_MatcapTex'],
+    wgsl: {
+      include: 'lighting/hgrp/matcap_reflection.wgsl',
+      hooks: [{ fn: 'hgrp_env_radiance', off: 'hgrp_env_stand_in(reflect(-view_dir, n))' }],
+    },
+  },
+  // UV2 color (_UV2_COLOR, formulas §1.20): a second-UV mask tints the base at the roots and in
+  // depth and replaces its alpha, faded edge-on — fur cards and tails.
+  {
+    id: 'uv2Color',
+    gate: '_UseUV2Color',
+    tier: 'static',
+    textures: ['_ExtraAlphaMask'],
+    wgsl: {
+      include: 'lighting/hgrp/uv2_color.wgsl',
+      hooks: [{ fn: 'hgrp_uv2_color', off: 'base' }],
+    },
+  },
   {
     id: 'emission',
     gate: '_UseEmission',
@@ -249,8 +294,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_emission', off: 'vec3<f32>(0.0)' }],
     },
   },
-  // The character VFX layer, the game's _CHARACTER_VFX_SPECIAL keyword of the standard shader
-  // (hgrp-decompiled-formulas.md §6.1): an HDR flow layer added to the shaded color — the embers
+  // The character VFX layer, the game's _CHARACTER_VFX_SPECIAL keyword of the standard, skin and
+  // hair shaders alike (hgrp-decompiled-formulas.md §6.1): an HDR flow layer added to the shaded color — the embers
   // along Laevatian's cloth edges, the fissure glow through Ardelia's fur. Distinct from `vfx`
   // below, which is the stand-alone CharacterNPR_VFX effect material.
   {
@@ -344,6 +389,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   {
     id: 'eyeMatcap',
     gate: '_UseMatcap',
+    // The standard shader's _UseMatcap is the matcap reflection (matcapReflection)
+    shaders: ['CharacterNPR_Eye'],
     tier: 'static',
     textures: ['_MatcapTex'],
     wgsl: {
@@ -356,7 +403,23 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   { id: 'eyeTint' },
   { id: 'eyeParallax' },
   { id: 'eyeLayer' },
-  { id: 'pantyhose', gate: '_Pantyhose', tier: 'numeric' },
+  // Silk stockings (_SILK_STOCKINGS, formulas §1.12): a view-dependent coverage that pulls the
+  // albedo and the shadow color toward _SilkStockingsColor, and an anisotropic GGX lobe along the
+  // mesh tangent; _SilkStockingsMask drives the lobe in the advanced mode. Off-stub: the inputs
+  // as sampled and no lobe.
+  {
+    id: 'silkStockings',
+    gate: '_SilkStockings',
+    tier: 'static',
+    textures: ['_SilkStockingsMask'],
+    wgsl: {
+      include: 'lighting/hgrp/silk_stockings.wgsl',
+      hooks: [
+        { fn: 'hgrp_silk_coverage', off: 'HGRPSilkCoverage(albedo, shadow_color, 0.0)' },
+        { fn: 'hgrp_silk_spec_term', off: '0.0' },
+      ],
+    },
+  },
   // The hair's cut-out over the brow (formulas §5): where the mask is below
   // _HairBrowMaskThreshold the hair's own draws — the material and its outline hull — discard,
   // so the brow and the skin under those strands show. Off-stub: an opaque mask.
@@ -399,7 +462,9 @@ export function hgrpSubsystemInclude(
 // The subsystems that consume a texture slot on a variant (validate.ts guarantees every
 // registered slot has a default owner; a variant override may add a second consumer).
 export function hgrpSlotOwners(slot: string, variant: HGRPShaderVariant): HGRPSubsystem[] {
-  return HGRP_SUBSYSTEMS.filter((subsystem) =>
-    hgrpSubsystemTextures(subsystem, variant).includes(slot),
+  return HGRP_SUBSYSTEMS.filter(
+    (subsystem) =>
+      (!subsystem.shaders || subsystem.shaders.includes(variant)) &&
+      hgrpSubsystemTextures(subsystem, variant).includes(slot),
   );
 }
