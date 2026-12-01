@@ -184,9 +184,19 @@ for obj in list(bpy.data.objects):
         stripped.append(obj.name)
         bpy.data.objects.remove(obj, do_unlink=True)
 
+# A uimodel prefab has its LOD meshes stripped but keeps their transforms as empty nodes
+placeholders = []
+for obj in list(bpy.data.objects):
+    if obj.type == "EMPTY" and not obj.children and STRIP_PATTERN.search(obj.name):
+        placeholders.append(obj.name)
+        bpy.data.objects.remove(obj, do_unlink=True)
+
 meshes = [o for o in bpy.data.objects if o.type == "MESH"]
 armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-print(f"[convert] stripped {len(stripped)} lod/proxy meshes, kept {len(meshes)}")
+print(
+    f"[convert] stripped {len(stripped)} lod/proxy meshes and {len(placeholders)} empty "
+    f"lod placeholders, kept {len(meshes)}"
+)
 for arm in armatures:
     world_scale = tuple(round(v, 4) for v in arm.matrix_world.to_scale())
     print(f"[convert] armature '{arm.name}' bones={len(arm.data.bones)} worldScale={world_scale}")

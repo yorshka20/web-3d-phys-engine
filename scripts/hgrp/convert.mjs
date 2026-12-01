@@ -4,11 +4,14 @@
  * Batch-converts a character rip into engine-consumable assets:
  *   node scripts/hgrp/convert.mjs --src <rip-root> [--chars ardelia[,laevat,...]]
  *
- * The rip root is the `out/` folder the extraction tool writes, one folder per character id:
+ * The rip root is the `out/` folder the extraction tool writes, one folder per character id,
+ * in the shape the delivery standard fixes (kb design/hgrp-assets/asset-contract.md):
  *   <rip-root>/<actor>/<actor>_uimodel.fbx      the Character Info display model (LOD0 only,
- *                                                materials 1:1 with the material set) — used
- *   <rip-root>/<actor>/<actor>_postmodel.fbx    the in-world model with its LOD chain; the
- *                                                only model of a few characters
+ *                                                materials 1:1 with the material set)
+ *   <rip-root>/<actor>/<actor>_postmodel.fbx    instead, for the few characters the client
+ *                                                has no uimodel for (carries its LOD chain)
+ *   <rip-root>/<actor>/avatar.json              the Unity Avatar, for a character with
+ *                                                humanoid clips
  *   <rip-root>/<actor>/preset.json              the material set in the engine's schema — the
  *                                                material ground truth, copied through
  *   <rip-root>/<actor>/textures/*.png           every texture the materials reference
@@ -20,17 +23,14 @@
  *   <rip-root>/<actor>/clips/<clip>.fbx         one animation clip each: the skeleton and one
  *                                                take, no meshes (clips/manifest.json lists
  *                                                every clip requested and what became of it)
- *   <rip-root>/_common/<bodyType>/clips/*.fbx   clip sets shared by body type, baked on one
- *                                                actor's rig (the manifest's `animator`)
+ *   <rip-root>/<actor>/clips/<clip>.humanoid.json
+ *                                                beside a humanoid clip's FBX (which then holds
+ *                                                only the secondary bones): its muscle curves,
+ *                                                docs/hgrp-humanoid-animation.md
+ *   <rip-root>/_common/<bodyType>/clips/        clip sets shared by body type, baked on one
+ *                                                actor's rig (the manifest's `animator`), whose
+ *                                                Avatar solves their humanoid clips
  *   <rip-root>/_global/renderpipeline.json      the HGRP volume / pipeline settings (copied)
- * and, with --humanoid-src <humanoid-root> (the `out_humanoid/` tree the extraction tool
- * writes for the clips it cannot turn into FBX animations, docs/hgrp-humanoid-animation.md):
- *   <humanoid-root>/<actor>/avatar.json         the Unity Avatar's human description
- *   <humanoid-root>/<actor>/clips/<clip>.humanoid.json + <clip>.fbx
- *                                                per humanoid clip: the muscle curves, and the
- *                                                secondary bones' transform curves
- *   <humanoid-root>/_common/<bodyType>/clips/   the same for the shared sets, solved against
- *                                                the Avatar of the actor their manifest names
  *
  * Per character:
  *   1. Blender headless FBX -> GLB (scripts/hgrp/convert-fbx.py), then each UV set moved to
@@ -81,8 +81,10 @@ import {
   Humanoid,
   humanoidAvatarPath,
   humanoidRigCheck,
+  readClipCurves,
   readHumanoidSidecar,
 } from './humanoid.mjs';
+import { compileFacialRig, facialClipFileFor, readFacialClip, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -94,13 +96,12 @@ function parseArgs(argv) {
     if (argv[i] === '--src') args.src = argv[++i];
     else if (argv[i] === '--chars') args.chars = argv[++i].split(',');
     else if (argv[i] === '--out') args.out = argv[++i];
-    else if (argv[i] === '--humanoid-src') args.humanoidSrc = argv[++i];
     else if (argv[i] === '--preset-only') args.presetOnly = true;
     else if (argv[i] === '--clips-only') args.clipsOnly = true;
   }
   if (!args.src) {
     console.error(
-      'Usage: node scripts/hgrp/convert.mjs --src <rip-root> [--humanoid-src <humanoid-root>] ' +
+      'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] [--preset-only | --clips-only]',
     );
     process.exit(1);
@@ -704,17 +705,30 @@ function readClipManifest(clipDir) {
       name: row.name,
       fbx: path.join(clipDir, row.file),
       sidecar: row.humanoid && row.humanoidFile ? path.join(clipDir, row.humanoidFile) : undefined,
-    }))
-    .filter((row) => fs.existsSync(row.fbx) && (!row.sidecar || fs.existsSync(row.sidecar)));
+      // A generic clip's Animator parameters (WeaponHide, Deco<n>Hide, …)
+      curves: !row.humanoid && row.curvesFile ? path.join(clipDir, row.curvesFile) : undefined,
+    }));
+  // An `ok` row whose files are not there is a broken delivery, not a clip to drop: a humanoid
+  // row without its sidecar would otherwise vanish from the conversion without a word
+  const missing = clips.flatMap((row) =>
+    [row.fbx, row.sidecar, row.curves].filter((file) => file && !fs.existsSync(file)),
+  );
   const skipped = (manifest.clips ?? []).filter((row) => row.status !== 'ok').length;
-  return { animator: manifest.animator, clips, skipped };
+  return {
+    animator: manifest.animator,
+    clips: clips.filter(
+      (row) => ![row.fbx, row.sidecar].some((file) => file && missing.includes(file)),
+    ),
+    skipped,
+    missing,
+  };
 }
 
 // The Avatar the humanoid clips of a folder are solved against (humanoidAvatarPath): read, and
 // every skeleton node path checked to exist on the model glb (the engine joins by the same
 // paths).
-async function readAvatarFor(humanoidDir, modelGlbPath) {
-  const avatarPath = humanoidAvatarPath(humanoidDir);
+async function readAvatarFor(folder, modelGlbPath) {
+  const avatarPath = humanoidAvatarPath(folder);
   if (!avatarPath || !fs.existsSync(avatarPath)) return undefined;
   const rig = Humanoid.parseAvatar(JSON.parse(fs.readFileSync(avatarPath, 'utf8')));
   const doc = await new NodeIO().read(modelGlbPath);
@@ -731,19 +745,16 @@ async function readAvatarFor(humanoidDir, modelGlbPath) {
 }
 
 /**
- * Bake every clip of `clipDir` (generic FBX clips) and of `humanoidDir` (humanoid sidecar +
- * FBX pairs, checked against the folder's Avatar — humanoidAvatarPath) onto the character
- * whose glb and FBX are given, writing `<outClipsDir>/<clip>.glb`. The output folder is
+ * Bake every clip of `<folder>/clips` (generic FBX clips, and humanoid sidecar + FBX pairs
+ * solved against the folder's Avatar — humanoidAvatarPath) onto the character whose glb and
+ * FBX are given, writing `<outClipsDir>/<clip>.glb`. The output folder is
  * rebuilt from scratch. Returns `ok`, and for a folder with humanoid clips `avatar`: the
  * Avatar's path and its binding to the glb (avatarBinding), for the caller to write beside
  * the character's model.
  */
-async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, outClipsDir, label) {
-  const manifest = readClipManifest(clipDir);
-  const humanoidManifest = humanoidDir
-    ? readClipManifest(path.join(humanoidDir, 'clips'))
-    : undefined;
-  if (!manifest && !humanoidManifest) {
+async function convertClips(folder, modelGlbPath, modelFbxPath, outClipsDir, label, face) {
+  const manifest = readClipManifest(path.join(folder, 'clips'));
+  if (!manifest) {
     console.log(`[clips] ${label}: no clips/manifest.json, nothing to convert`);
     return { ok: true };
   }
@@ -752,20 +763,22 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
     return { ok: false };
   }
   resetDir(outClipsDir);
-  const avatar = humanoidManifest ? await readAvatarFor(humanoidDir, modelGlbPath) : undefined;
-  if (humanoidManifest && !avatar) {
-    throw new Error(`${humanoidDir} has humanoid clips but no Avatar to solve them against`);
+  if (manifest.missing.length > 0) {
+    console.error(
+      `[clips] ${label}: ${manifest.missing.length} files the manifest lists are missing ` +
+        `(first ${path.basename(manifest.missing[0])}) — the export folder is incomplete`,
+    );
   }
-  const clips = [
-    ...(manifest?.clips ?? []).map((clip) => ({ ...clip, animator: manifest.animator })),
-    ...(humanoidManifest?.clips ?? [])
-      .filter((clip) => clip.sidecar)
-      .map((clip) => ({ ...clip, animator: humanoidManifest.animator })),
-  ];
-  const skipped = (manifest?.skipped ?? 0) + (humanoidManifest?.skipped ?? 0);
+  const hasHumanoid = manifest.clips.some((clip) => clip.sidecar);
+  const avatar = hasHumanoid ? await readAvatarFor(folder, modelGlbPath) : undefined;
+  if (hasHumanoid && !avatar) {
+    throw new Error(`${folder} has humanoid clips but no Avatar to solve them against`);
+  }
+  const clips = manifest.clips.map((clip) => ({ ...clip, animator: manifest.animator }));
+  const skipped = manifest.skipped;
   if (clips.length === 0) {
     console.log(`[clips] ${label}: 0 clips exported (${skipped} skipped by the export)`);
-    return { ok: true };
+    return { ok: manifest.missing.length === 0 };
   }
   const t0 = Date.now();
   const bindPose = await readBindPose(modelFbxPath, modelGlbPath);
@@ -778,7 +791,7 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
         `${describeOffsets(humanoidRig.offsets)} (the prefab's are used; the hips are placed by the clips' root)`,
     );
   }
-  let ok = true;
+  let ok = manifest.missing.length === 0;
   const index = [];
   for (const clip of clips) {
     try {
@@ -788,12 +801,23 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
             sidecar: readHumanoidSidecar(JSON.parse(fs.readFileSync(clip.sidecar, 'utf8'))),
           }
         : undefined;
+      const faceFile = face && facialClipFileFor(face.actorDir, face.actor, clip.name);
+      const facial = faceFile ? readFacialClip(faceFile, face.ctrls) : undefined;
+      if (facial?.unknown.length) {
+        console.warn(
+          `[facial] ${clip.name}: ctrls not on the rig, dropped: ${facial.unknown.join(', ')}`,
+        );
+      }
+      const curves =
+        clip.curves && fs.existsSync(clip.curves)
+          ? readClipCurves(JSON.parse(fs.readFileSync(clip.curves, 'utf8')))
+          : undefined;
       const report = await writeClipGlb(
         modelGlbPath,
         bindPose,
         clip.fbx,
         path.join(outClipsDir, `${clip.name}.glb`),
-        { name: clip.name, animatorName: clip.animator, humanoid },
+        { name: clip.name, animatorName: clip.animator, humanoid, facial, curves },
       );
       index.push({
         name: clip.name,
@@ -803,6 +827,7 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
         joints: report.driven,
         drivesBody: report.drivesBody,
         humanoid: report.humanoid,
+        facial: report.facial,
       });
       const drops =
         report.unmatched.length > 0
@@ -811,7 +836,8 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
       console.log(
         `[clips] ${label}/${clip.name}: ${report.duration.toFixed(2)}s @ ${report.fps} fps, ` +
           `${report.driven} joints${report.drivesBody ? '' : ' (overlay: body not driven)'}` +
-          `${report.humanoid ? ' (humanoid)' : ''}, ${report.channels} channels, ${report.keys} keys${drops}`,
+          `${report.humanoid ? ' (humanoid)' : ''}${report.facial ? ' (face)' : ''}, ` +
+          `${report.channels} channels, ${report.keys} keys${drops}`,
       );
     } catch (error) {
       ok = false;
@@ -827,7 +853,8 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
   console.log(
     `[clips] ${label}: ${clips.length} clips in ${((Date.now() - t0) / 1000).toFixed(0)}s ` +
       `(${index.filter((c) => c.drivesBody).length} move the body, ${index.filter((c) => c.humanoid).length} ` +
-      `humanoid; ${skipped} skipped by the export; bind pose from ${bindPose.skinned} skinned bones)`,
+      `humanoid, ${index.filter((c) => c.facial).length} with a face clip; ${skipped} skipped by the ` +
+      `export; bind pose from ${bindPose.skinned} skinned bones)`,
   );
   return {
     ok,
@@ -839,24 +866,14 @@ async function convertClips(clipDir, humanoidDir, modelGlbPath, modelFbxPath, ou
 
 // The shared body-type clip sets: each folder's manifest names the actor whose rig it was
 // baked on, and the clips land beside the characters under _common/<bodyType>/clips.
-async function convertCommonClips(src, humanoidSrc, out) {
+async function convertCommonClips(src, out) {
   const commonDir = path.join(src, '_common');
-  const humanoidCommonDir = humanoidSrc ? path.join(humanoidSrc, '_common') : undefined;
-  const bodyTypes = new Set();
-  for (const dir of [commonDir, humanoidCommonDir]) {
-    if (dir && fs.existsSync(dir)) for (const name of fs.readdirSync(dir)) bodyTypes.add(name);
-  }
+  if (!fs.existsSync(commonDir)) return true;
   let ok = true;
-  for (const bodyType of [...bodyTypes].sort()) {
-    const clipDir = path.join(commonDir, bodyType, 'clips');
-    const humanoidDir =
-      humanoidCommonDir && fs.existsSync(path.join(humanoidCommonDir, bodyType, 'clips'))
-        ? path.join(humanoidCommonDir, bodyType)
-        : undefined;
-    if (!fs.existsSync(clipDir) && !humanoidDir) continue;
-    const manifest =
-      readClipManifest(clipDir) ??
-      (humanoidDir ? readClipManifest(path.join(humanoidDir, 'clips')) : undefined);
+  for (const bodyType of fs.readdirSync(commonDir).sort()) {
+    const folder = path.join(commonDir, bodyType);
+    const manifest = readClipManifest(path.join(folder, 'clips'));
+    if (!manifest) continue;
     const actor = actorOfAnimator(manifest?.animator);
     if (!actor) {
       console.error(
@@ -866,8 +883,7 @@ async function convertCommonClips(src, humanoidSrc, out) {
       continue;
     }
     const converted = await convertClips(
-      clipDir,
-      humanoidDir,
+      folder,
       path.join(out, actor, `${actor}.glb`),
       findActorFbx(path.join(src, actor), actor).fbx,
       path.join(out, '_common', bodyType, 'clips'),
@@ -957,12 +973,7 @@ async function verifyGlb(glbPath) {
   return problems;
 }
 
-const { src, humanoidSrc, chars, out, presetOnly, clipsOnly } = parseArgs(process.argv);
-// The actor's humanoid folder, when the humanoid tree has one for it
-const humanoidDirOf = (actor) => {
-  const dir = humanoidSrc ? path.join(humanoidSrc, actor) : undefined;
-  return dir && fs.existsSync(path.join(dir, 'clips', 'manifest.json')) ? dir : undefined;
-};
+const { src, chars, out, presetOnly, clipsOnly } = parseArgs(process.argv);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -978,6 +989,36 @@ if (!presetOnly && fs.existsSync(globalConfig)) {
   fs.mkdirSync(path.join(out, '_global'), { recursive: true });
   fs.copyFileSync(globalConfig, path.join(out, '_global', 'renderpipeline.json'));
   console.log('[convert] copied _global/renderpipeline.json');
+}
+
+// A character's clips, with the face clip each body clip plays with, then what goes beside the
+// model once the clips are checked against it: the Avatar and its binding, and facial.json.
+async function convertActorClips(actor, actorDir, glbPath, fbx, outDir) {
+  const rigFile = path.join(actorDir, 'facial', 'facemorph_avatar.json');
+  let face;
+  let nodeNames;
+  if (fs.existsSync(rigFile)) {
+    const doc = await new NodeIO().read(glbPath);
+    nodeNames = new Set(
+      doc
+        .getRoot()
+        .listNodes()
+        .map((node) => node.getName()),
+    );
+    face = { actorDir, actor, ctrls: compileFacialRig(rigFile, nodeNames).ctrls };
+  }
+  const clips = await convertClips(actorDir, glbPath, fbx, path.join(outDir, 'clips'), actor, face);
+  writeAvatar(clips.avatar, outDir);
+  if (face) {
+    const report = writeFacialJson(
+      actorDir,
+      path.join(src, '_global', 'facial'),
+      nodeNames,
+      outDir,
+    );
+    console.log(`[facial] ${actor}: ${report}`);
+  }
+  return clips.ok;
 }
 
 async function writePreset({ exported, raw }, texDir, glbPath, outDir) {
@@ -1002,7 +1043,6 @@ for (const actor of actors) {
   const outDir = path.join(out, actor);
   const glbPath = path.join(outDir, `${actor}.glb`);
   const texDir = path.join(outDir, 'textures');
-  const clipsDir = path.join(outDir, 'clips');
   console.log(`\n=== ${actor} ===`);
 
   try {
@@ -1014,16 +1054,7 @@ for (const actor of actors) {
       continue;
     }
     if (clipsOnly) {
-      const clips = await convertClips(
-        path.join(actorDir, 'clips'),
-        humanoidDirOf(actor),
-        glbPath,
-        fbx,
-        clipsDir,
-        actor,
-      );
-      writeAvatar(clips.avatar, outDir);
-      failed = failed || !clips.ok;
+      failed = !(await convertActorClips(actor, actorDir, glbPath, fbx, outDir)) || failed;
       continue;
     }
 
@@ -1064,16 +1095,7 @@ for (const actor of actors) {
       console.log('[verify] OK');
     }
 
-    const clips = await convertClips(
-      path.join(actorDir, 'clips'),
-      humanoidDirOf(actor),
-      glbPath,
-      fbx,
-      clipsDir,
-      actor,
-    );
-    writeAvatar(clips.avatar, outDir);
-    failed = failed || !clips.ok;
+    failed = !(await convertActorClips(actor, actorDir, glbPath, fbx, outDir)) || failed;
   } catch (error) {
     console.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);
     failed = true;
@@ -1083,7 +1105,7 @@ for (const actor of actors) {
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
 if (!presetOnly && chars.length === 0) {
-  const commonOk = await convertCommonClips(src, humanoidSrc, out);
+  const commonOk = await convertCommonClips(src, out);
   failed = failed || !commonOk;
 }
 

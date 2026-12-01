@@ -1,0 +1,167 @@
+import { quat } from 'gl-matrix';
+import { describe, expect, it } from 'vitest';
+import type { GLTFModel } from '../../GltfModel';
+import {
+  addBlinkWeights,
+  applyFacialPose,
+  attachFacialRig,
+  facialClipWeights,
+  type GLTFFacialClip,
+} from '../facial';
+
+// One face bone (node 1, under a root) with a rest rotation of 30° about X; two eye ctrls in the
+// same region and one brow ctrl
+const facialJson = {
+  rig: 'test_rig',
+  disableBlink: false,
+  bones: [{ node: 'lid', t: [0, 1, 0], e: [30, 0, 0], s: [1, 1, 1] }],
+  ctrls: {
+    eye_normal_R_ctrl: { region: 'eyeR', bones: [] },
+    eye_close_R_ctrl: { region: 'eyeR', bones: [[0, 0.01, 0, 0, 60, 0, 0, 0, -0.5, 0]] },
+    brow_down_R_ctrl: { region: 'browR', bones: [[0, 0, -0.02, 0, 0, 0, 0, 0, 0, 0]] },
+  },
+  emotion: {
+    name: 'idlea',
+    pose: { eye_normal_R_ctrl: 1, brow_down_R_ctrl: 0.5 },
+    blink: {
+      interval: 3,
+      intervalRandomRange: 1,
+      speed: 1,
+      duration: 0.5,
+      sampleRate: 2,
+      curves: { eye_close_R_ctrl: [0, 1] },
+    },
+  },
+};
+
+function model(): GLTFModel {
+  return {
+    meshes: [],
+    instances: [],
+    roots: [0],
+    nodes: [
+      {
+        name: 'root',
+        translation: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+        children: [1],
+      },
+      {
+        name: 'lid',
+        translation: [0, 1, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+        children: [],
+      },
+    ],
+  };
+}
+
+const restRotation = () => quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 6);
+
+function pose(rotation: quat = restRotation()) {
+  return {
+    t: new Float32Array([0, 0, 0, 0, 1, 0]),
+    r: new Float32Array([0, 0, 0, 1, rotation[0], rotation[1], rotation[2], rotation[3]]),
+    s: new Float32Array([1, 1, 1, 1, 1, 1]),
+  };
+}
+
+// The pose buffers are Float32: acos near 1 turns their rounding into a few hundredths of a degree
+const FLOAT32_DEGREES = 0.1;
+
+const angleBetween = (a: ArrayLike<number>, b: ArrayLike<number>) =>
+  (2 *
+    Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) *
+    180) /
+  Math.PI;
+
+describe('facial layer', () => {
+  it('binds bones by node name and rejects a rig for another model', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    expect(Array.from(rig.nodes)).toEqual([1]);
+    expect(rig.pose[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
+    expect(() =>
+      attachFacialRig(model(), {
+        ...facialJson,
+        bones: [{ ...facialJson.bones[0], node: 'nope' }],
+      }),
+    ).toThrow(/no node nope/);
+  });
+
+  it('leaves an animated pose at rest untouched when no ctrl moves a bone', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const p = pose();
+    applyFacialPose(rig, new Float32Array(rig.ctrlNames.length), p.t, p.r, p.s);
+    expect(Array.from(p.t.subarray(3))).toEqual([0, 1, 0]);
+    expect(angleBetween(p.r.subarray(4), restRotation())).toBeLessThan(FLOAT32_DEGREES);
+  });
+
+  it('adds weighted offsets: translation and scale add, rotation adds in Euler space', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.5;
+    const p = pose();
+    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    expect(p.t[3]).toBeCloseTo(0.005, 6);
+    expect(p.s[4]).toBeCloseTo(0.75, 6);
+    // 30° rest + 0.5 × 60° = 60° about X
+    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 3);
+    expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
+  });
+
+  it('layers the face on an animated pose that departs from rest', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
+    // The clip holds the lid at 40° instead of the rest 30°: the face adds its 60° on top
+    const p = pose(quat.setAxisAngle(quat.create(), [1, 0, 0], (40 * Math.PI) / 180));
+    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], (100 * Math.PI) / 180);
+    expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
+  });
+
+  it('replaces the regions a face clip keys and keeps the emotion elsewhere', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const clip: GLTFFacialClip = {
+      clip: 'test',
+      duration: 1,
+      additive: false,
+      override: false,
+      pauseAutoBlink: true,
+      curves: [
+        {
+          ctrl: 'eye_close_R_ctrl',
+          sampler: {
+            input: new Float32Array([0, 1]),
+            output: new Float32Array([0, 1]),
+            interpolation: 'LINEAR',
+          },
+        },
+        {
+          ctrl: 'not_on_this_rig',
+          sampler: {
+            input: new Float32Array([0]),
+            output: new Float32Array([1]),
+            interpolation: 'LINEAR',
+          },
+        },
+      ],
+    };
+    const weights = new Float32Array(rig.ctrlNames.length);
+    facialClipWeights(rig, clip, 0.25, weights);
+    expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(0);
+    expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.25, 6);
+    expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0.5);
+  });
+
+  it('adds the blink on top of the weights', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    facialClipWeights(rig, undefined, 0, weights);
+    addBlinkWeights(rig.blink!, 0.25, weights);
+    expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.5, 6);
+    expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
+  });
+});

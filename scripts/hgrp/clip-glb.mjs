@@ -300,16 +300,20 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
  * `animatorName` names the clip node that corresponds to the model's prefab root (the export's
  * manifest calls it the animator); when absent, the clip node named like the model's scene
  * root is used. `humanoid` — `{ rig, sidecar }` from humanoid.mjs — makes it a humanoid clip:
- * the body stays out of the channels and the sidecar's muscle, root, goal and parameter curves
+ * the body stays out of the channels and the sidecar's muscle, root and goal curves
  * ship as channel-less samplers referenced from the animation's `extras.HGRP_humanoid`
  * (docs/hgrp-humanoid-animation.md §4), solved by the engine against the character the clip
- * plays on; the timeline is then the sidecar's frame grid.
+ * plays on; the timeline is then the sidecar's frame grid. `facial` — a face clip from
+ * facial.mjs readFacialClip — ships the face controllers' weight curves the same way, under
+ * `extras.HGRP_facial`, on their own timeline. The Animator parameters — from the humanoid
+ * sidecar, or `curves` (humanoid.mjs readClipCurves) for a generic clip — ship under
+ * `extras.HGRP_parameters`.
  */
 export function bakeClipOntoModel(
   modelDoc,
   clipFbxPath,
   bindPose,
-  { name, animatorName, humanoid } = {},
+  { name, animatorName, humanoid, facial, curves } = {},
 ) {
   const bodyRoot = skinBodyRoot(modelDoc);
   stripToSkeleton(modelDoc);
@@ -520,6 +524,22 @@ export function bakeClipOntoModel(
   if (humanoid) {
     keys += writeHumanoidExtras(modelDoc, animation, buffer, humanoid.rig, sidecar, times);
   }
+  if (facial) {
+    keys += writeFacialExtras(modelDoc, animation, buffer, facial);
+  }
+  // The Animator parameters ride on the humanoid sidecar's grid, or a generic clip's curves file's
+  const parameterSource = humanoid
+    ? { ...sidecar, times }
+    : curves && {
+        ...curves,
+        times: Float32Array.from(
+          { length: curves.frames },
+          (_, f) => curves.start + f / curves.sampleRate,
+        ),
+      };
+  if (parameterSource?.parameters.length) {
+    keys += writeParameterExtras(modelDoc, animation, buffer, parameterSource);
+  }
 
   return {
     name: animation.getName(),
@@ -527,6 +547,7 @@ export function bakeClipOntoModel(
     fps: grid.fps,
     frames: frameCount,
     humanoid: humanoid !== undefined,
+    facial: facial !== undefined,
     driven: matched.size,
     // A humanoid clip moves the body through its muscles even when no channel keys a joint
     drivesBody: humanoid !== undefined || (bodyRoot !== undefined && matched.has(bodyRoot)),
@@ -586,7 +607,6 @@ function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times) {
     settings: sidecar.settings,
     muscles: {},
     goals: {},
-    parameters: [],
   };
   if (sidecar.rootPresent) extras.root = pair('Root', sidecar.rootT, sidecar.rootQ);
   for (const goal of Humanoid.HUMANOID_GOALS) {
@@ -604,21 +624,97 @@ function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times) {
       HUMANOID_TOLERANCE,
     );
   });
-  for (const parameter of sidecar.parameters) {
-    const entry = {
-      hash: parameter.hash,
-      sampler: addSampler(
-        `param${parameter.hash}`,
-        parameter.values,
-        1,
-        'SCALAR',
-        HUMANOID_TOLERANCE,
-      ),
-    };
+  animation.setExtras({ ...animation.getExtras(), HGRP_humanoid: extras });
+  return keys;
+}
+
+// Animator parameters are blend weights and switches (0..1); same tolerance as the muscles
+const PARAMETER_TOLERANCE = 1e-4;
+
+/**
+ * Ship a clip's Animator float parameters (WeaponHide, Deco<n>Hide, …) as channel-less SCALAR
+ * samplers named from the animation's `extras.HGRP_parameters` — a property of every clip, the
+ * humanoid and the generic alike. Returns the number of keys written.
+ */
+function writeParameterExtras(doc, animation, buffer, { parameters, times }) {
+  let keys = 0;
+  const entries = parameters.map((parameter) => {
+    const reduced = reduceKeys(times, parameter.values, 1, PARAMETER_TOLERANCE);
+    const label = `${animation.getName()}_param${parameter.hash}`;
+    const sampler = doc
+      .createAnimationSampler()
+      .setInput(
+        doc
+          .createAccessor(`${label}_in`)
+          .setArray(reduced.times)
+          .setType('SCALAR')
+          .setBuffer(buffer),
+      )
+      .setOutput(
+        doc
+          .createAccessor(`${label}_out`)
+          .setArray(reduced.values)
+          .setType('SCALAR')
+          .setBuffer(buffer),
+      )
+      .setInterpolation('LINEAR');
+    animation.addSampler(sampler);
+    keys += reduced.times.length;
+    const entry = { hash: parameter.hash, sampler: animation.listSamplers().indexOf(sampler) };
     if (parameter.name) entry.name = parameter.name;
-    extras.parameters.push(entry);
+    return entry;
+  });
+  animation.setExtras({ ...animation.getExtras(), HGRP_parameters: entries });
+  return keys;
+}
+
+// Controller weights are 0..1 blend factors; 1e-4 is far below a visible eyelid step
+const FACIAL_TOLERANCE = 1e-4;
+
+/**
+ * Ship a face clip's controller curves as channel-less SCALAR samplers named from the
+ * animation's `extras.HGRP_facial` (ctrl name -> sampler index), with the flags that say how the
+ * clip combines with the emotion pose and the auto-blink. Merged into the animation's extras:
+ * a humanoid clip carries both. Returns the number of keys written.
+ */
+function writeFacialExtras(doc, animation, buffer, facial) {
+  let keys = 0;
+  const curves = {};
+  for (const [ctrl, values] of Object.entries(facial.curves)) {
+    const times = new Float32Array(values.length);
+    for (let f = 0; f < values.length; f++)
+      times[f] = Math.min(f / facial.sampleRate, facial.duration);
+    const reduced = reduceKeys(times, values, 1, FACIAL_TOLERANCE);
+    const input = doc
+      .createAccessor(`${animation.getName()}_face_${ctrl}_in`)
+      .setArray(reduced.times)
+      .setType('SCALAR')
+      .setBuffer(buffer);
+    const output = doc
+      .createAccessor(`${animation.getName()}_face_${ctrl}_out`)
+      .setArray(reduced.values)
+      .setType('SCALAR')
+      .setBuffer(buffer);
+    const sampler = doc
+      .createAnimationSampler()
+      .setInput(input)
+      .setOutput(output)
+      .setInterpolation('LINEAR');
+    animation.addSampler(sampler);
+    curves[ctrl] = animation.listSamplers().indexOf(sampler);
+    keys += reduced.times.length;
   }
-  animation.setExtras({ HGRP_humanoid: extras });
+  animation.setExtras({
+    ...animation.getExtras(),
+    HGRP_facial: {
+      clip: facial.name,
+      duration: facial.duration,
+      additive: facial.additive,
+      override: facial.override,
+      pauseAutoBlink: facial.pauseAutoBlink,
+      curves,
+    },
+  });
   return keys;
 }
 

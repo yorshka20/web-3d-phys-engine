@@ -8,6 +8,8 @@ import type {
   GLTFNode,
   GLTFSkin,
 } from './GltfModel';
+import { readClipParameterExtras } from './clipParameters';
+import { readFacialClipExtras } from './facial/facial';
 import { readHumanoidClipExtras } from './humanoid/clip';
 
 // glTF animation channels address nodes by index inside their own document, so a clip that
@@ -64,6 +66,8 @@ export function convertGLTFAnimations(
       samplers,
       duration,
       humanoid: readHumanoidClipExtras(animation.getExtras(), samplers),
+      facial: readFacialClipExtras(animation.getExtras(), samplers),
+      parameters: readClipParameterExtras(animation.getExtras(), samplers),
     };
   });
   return { animations: converted, droppedChannels };

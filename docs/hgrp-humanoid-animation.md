@@ -171,8 +171,10 @@ A humanoid clip becomes the same clip glb as a generic one (`hgrp-clip-format.md
 hierarchy plus one animation whose channels are the secondary bones' from the FBX, on the
 sidecar's frame grid. The body is **not** baked. Its curves ship in the same animation as
 samplers no channel targets — the muscles as SCALAR, root and goal translations as VEC3 and
-rotations as VEC4, the Animator parameters as SCALAR, keys reduced like the channels — named
-from the animation's `extras.HGRP_humanoid` by sampler index:
+rotations as VEC4, keys reduced like the channels — named from the animation's
+`extras.HGRP_humanoid` by sampler index. The sidecar's Animator parameters are not humanoid
+data: they ship like a generic clip's, under `extras.HGRP_parameters` (`hgrp-clip-format.md` §8).
+
 
 ```jsonc
 "extras": {
@@ -183,8 +185,7 @@ from the animation's `extras.HGRP_humanoid` by sampler index:
     "root":  { "translation": 3, "rotation": 4 },            // absent when the clip has no root curves
     "goals": { "LeftFoot": { "translation": 5, "rotation": 6 }, "RightFoot": { ... },
                "LeftHand": { ... }, "RightHand": { ... } },   // the goals the clip keys
-    "muscles": { "Spine Front-Back": 7, "Spine Left-Right": 8, ... },   // the muscles the clip keys
-    "parameters": [ { "name": "WeaponHide", "hash": 2765131272, "sampler": 62 }, { "hash": 3423551091, "sampler": 63 } ]
+    "muscles": { "Spine Front-Back": 7, "Spine Left-Right": 8, ... }   // the muscles the clip keys
   }
 }
 ```
@@ -229,7 +230,8 @@ channels, so the secondary bones compose under the solved body and a bone keyed 
 takes the channel; a humanoid clip on a model without a binding moves only its secondary bones
 (warned once). The sampled Animator parameters land in `SkeletonComponent.parameters`; the
 HGRP stage's `HGRPWeaponHideSystem` hides the weapon meshes (`S_wpn_*`) while `WeaponHide`
-reads ≥ 0.5, on top of the user's own switch. The web-client fetches `avatar.json` and
+reads ≥ 0.1 (the client shows an item while its hide curve is below 0.1), on top of the user's
+own switch. The web-client fetches `avatar.json` and
 `avatar.binding.json` with the model (`stages/hgrp/characters.ts`).
 
 Validation of the whole chain, offline: `renderer/src/assets/humanoid/__tests__/binding.test.ts`
@@ -256,8 +258,8 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
 - **IK goals** are carried but not applied.
 - **Animator parameters** are sampled per frame into `SkeletonComponent.parameters` by name;
   one the clip does not carry is absent, so a clip without `WeaponHide` leaves the weapon shown.
-  `WeaponHide ≥ 0.5` hides the weapon meshes; the other named parameters
-  (`RootMotionWeight`, `FootIKWeight`, `ClothRightLeft`) are carried, not acted on.
+  `WeaponHide ≥ 0.1` hides the weapon meshes; the other named parameters
+  (`RootMotionWeight`, `FootIKWeight`, `ClothRightLeft`, `Deco<n>Hide`) are carried, not acted on yet.
 
 ## 6. Open points
 

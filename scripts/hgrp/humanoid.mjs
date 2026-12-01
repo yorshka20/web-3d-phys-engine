@@ -13,6 +13,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import * as Humanoid from '../../packages/renderer/src/assets/humanoid/humanoid.ts';
 
@@ -40,14 +41,50 @@ for (const [goal, base] of Object.entries(GOAL_SLOTS)) {
   }
 }
 
-// Animator float parameters ride in the sidecar's `otherCurves` under CRC32(name); these four
-// are the ones the roster's 68 hashes could be named (Unity's Animator.StringToHash is CRC32).
-const PARAMETER_NAMES = new Map([
-  [2765131272, 'WeaponHide'],
-  [345227111, 'RootMotionWeight'],
-  [729379380, 'FootIKWeight'],
-  [1624416957, 'ClothRightLeft'],
-]);
+// Animator float parameters ride in a clip's `otherCurves` (the humanoid sidecar, or a generic
+// clip's curves.json) under CRC32(name) — Unity's Animator.StringToHash. These are the names the
+// game's scripts are known to read; any other hash stays unnamed rather than guessed.
+const PARAMETER_NAMES = new Map(
+  [
+    'WeaponHide',
+    'RootMotionWeight',
+    'FootIKWeight',
+    'ClothRightLeft',
+    ...Array.from({ length: 8 }, (_, i) => `Deco${i + 1}Hide`),
+  ].map((name) => [zlib.crc32(name), name]),
+);
+
+/**
+ * The Animator float parameters of a clip curves file (`otherCurves`, the same shape in the
+ * humanoid sidecar and a generic clip's curves.json): per-frame values on the file's grid.
+ */
+export function readAnimatorParameters(json, frames) {
+  return (json.otherCurves ?? [])
+    .filter((curve) => curve.typeID === 'Animator' && Array.isArray(curve.values))
+    .map((curve) => {
+      if (curve.values.length !== frames) {
+        throw new Error(
+          `${json.name}: parameter ${curve.attribute} has ${curve.values.length} values for ${frames} frames`,
+        );
+      }
+      return {
+        hash: curve.attribute,
+        name: PARAMETER_NAMES.get(curve.attribute),
+        values: Float32Array.from(curve.values),
+      };
+    });
+}
+
+/** A generic clip's curves.json: its frame grid and Animator parameters. */
+export function readClipCurves(json) {
+  const frames = json.frameCount;
+  return {
+    frames,
+    sampleRate: json.sampleRate,
+    start: json.startTime ?? 0,
+    parameters: readAnimatorParameters(json, frames),
+  };
+}
 
 /** The character folder a manifest's animator was baked on: `chr_0023_antal_uimodel` -> `antal`. */
 export function actorOfAnimator(animator) {
@@ -57,7 +94,7 @@ export function actorOfAnimator(animator) {
 /**
  * The avatar.json the humanoid clips of a folder are solved against: the folder's own for a
  * character, and for a shared set (`_common/<bodyType>`, which ships none) the Avatar of the
- * actor its manifest names as the animator, `<humanoid-root>/<actor>/avatar.json`.
+ * actor its manifest names as the animator, `<export-root>/<actor>/avatar.json`.
  */
 export function humanoidAvatarPath(folder) {
   const own = path.join(folder, 'avatar.json');
@@ -123,20 +160,7 @@ export function readHumanoidSidecar(json) {
     goals[goal] = { t: vector(`${goal}T`, 3), q: vector(`${goal}Q`, 4) };
     goalPresent[goal] = present(`${goal}T.x`) && present(`${goal}Q.w`);
   }
-  const parameters = (json.otherCurves ?? [])
-    .filter((curve) => curve.typeID === 'Animator' && Array.isArray(curve.values))
-    .map((curve) => {
-      if (curve.values.length !== frames) {
-        throw new Error(
-          `${json.name}: parameter ${curve.attribute} has ${curve.values.length} values for ${frames} frames`,
-        );
-      }
-      return {
-        hash: curve.attribute,
-        name: PARAMETER_NAMES.get(curve.attribute),
-        values: Float32Array.from(curve.values),
-      };
-    });
+  const parameters = readAnimatorParameters(json, frames);
   return {
     name: json.name,
     frames,

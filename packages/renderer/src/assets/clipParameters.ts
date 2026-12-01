@@ -1,0 +1,56 @@
+import type { GLTFAnimationSampler } from './GltfModel';
+import { sampleGLTFSampler } from './gltfAnimations';
+
+/**
+ * A clip's Animator float parameters (`extras.HGRP_parameters`): curves the game's scripts read
+ * alongside the pose — `WeaponHide` hides the weapon, `Deco<n>Hide` a Character Info prop — keyed
+ * by CRC32 of the name, named where the converter knows the name. Every clip may carry them,
+ * humanoid or generic.
+ */
+export interface GLTFClipParameter {
+  name?: string;
+  hash: number;
+  sampler: GLTFAnimationSampler;
+}
+
+interface ParameterExtrasJson {
+  name?: string;
+  hash: number;
+  sampler: number;
+}
+
+/** Read `extras.HGRP_parameters` of an animation; an empty list for a clip without any. */
+export function readClipParameterExtras(
+  extras: unknown,
+  samplers: readonly GLTFAnimationSampler[],
+): GLTFClipParameter[] {
+  const json = (extras as { HGRP_parameters?: ParameterExtrasJson[] } | undefined)?.HGRP_parameters;
+  return (json ?? []).map((p) => {
+    const sampler = samplers[p.sampler];
+    if (!sampler) {
+      throw new Error(
+        `HGRP_parameters: ${p.name ?? p.hash} names sampler ${p.sampler}, which does not exist`,
+      );
+    }
+    return { name: p.name, hash: p.hash, sampler };
+  });
+}
+
+const scratch = new Float32Array(1);
+
+/**
+ * The clip's Animator parameters at `time`, by name (`#<hash>` for one the export could not
+ * name). `out` is cleared first: a parameter the clip does not carry has no value, which is how
+ * a clip without a WeaponHide curve leaves the weapon shown.
+ */
+export function sampleClipParameters(
+  parameters: readonly GLTFClipParameter[],
+  time: number,
+  out: Map<string, number>,
+): void {
+  out.clear();
+  for (const parameter of parameters) {
+    sampleGLTFSampler(parameter.sampler, time, 1, false, scratch, 0);
+    out.set(parameter.name ?? `#${parameter.hash}`, scratch[0]);
+  }
+}

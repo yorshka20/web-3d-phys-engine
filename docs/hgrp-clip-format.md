@@ -152,7 +152,7 @@ under it came out that far off before this rule; the leg meshes read as S-shaped
 Clips the client authored as Unity Humanoid (muscle curves, no body transforms) reach this
 same format with one addition: the body is not in the channels — only the secondary bones' from
 the clip FBX are — but in samplers no channel targets, named from the animation's
-`extras.HGRP_humanoid` (muscles, root, IK goals, Animator parameters), which the engine solves
+`extras.HGRP_humanoid` (muscles, root, IK goals; the Animator parameters ride in §8), which the engine solves
 against the Avatar of whichever character plays the clip. `index.json` marks the row
 `"humanoid": true`. The export delivers `avatar.json` and `<clip>.humanoid.json` beside the
 usual clip FBX; the converter puts the Avatar and its binding to the glb
@@ -161,3 +161,42 @@ solver, and its validation against the clips' own IK goals are in
 `docs/hgrp-humanoid-animation.md` §4. A viewer that ignores the extras plays the secondary
 bones alone.
 
+## 7. Face clips
+
+A body clip the client plays with a face clip (`<actor>/facial/anim/<suffix>.json` for the body
+clip `A_actor_<actor>_<suffix>`) carries that face clip's controller weights the same way:
+channel-less SCALAR samplers, one per controller, named from the animation's
+`extras.HGRP_facial`:
+
+```jsonc
+"HGRP_facial": {
+  "clip": "data_facialmorph_anim_pelica_anim_battle_air_atk_end", // the face clip's own name
+  "duration": 5.616667,          // seconds, the face clip's own timeline (sampled at the body clip's time)
+  "additive": false, "override": false,  // how it combines with the resting emotion
+  "pauseAutoBlink": true,        // the auto-blink holds while the clip plays
+  "curves": { "eye_fightidle_a_L_ctrl": 735, … }  // controller name -> sampler index
+}
+```
+
+Values are controller weights (0..1), Unity AnimationCurves resampled at 60 Hz by the converter
+(`scripts/hgrp/facial.mjs`) and key-reduced like the channels. A humanoid clip carries both
+`HGRP_humanoid` and `HGRP_facial`. The controllers mean something only against the character's
+face rig, `facial.json` beside the model (bones, rest pose, per-controller bone offsets, the
+resting emotion and its blink); the engine's facial layer (`renderer/src/assets/facial/`) layers
+the result on the face bones. `index.json` marks the row `"facial": true`.
+
+## 8. Animator parameters
+
+Float curves the game's scripts read alongside the pose — `WeaponHide` hides the weapon,
+`Deco<n>Hide` a Character Info prop; the client shows an item while its curve is below 0.1 —
+ship in any clip, humanoid or generic, as channel-less SCALAR samplers named from the
+animation's `extras.HGRP_parameters`:
+
+```jsonc
+"HGRP_parameters": [ { "name": "WeaponHide", "hash": 2765131272, "sampler": 62 }, { "hash": 3423551091, "sampler": 63 } ]
+```
+
+`hash` is CRC32 of the parameter name (Unity's `Animator.StringToHash`); `name` is present where
+the converter knows it (`scripts/hgrp/humanoid.mjs` PARAMETER_NAMES). The source is the humanoid
+sidecar's `otherCurves`, or for a generic clip the export's `clips/<clip>.curves.json` (manifest
+`curvesFile`), on that file's frame grid.

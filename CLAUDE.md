@@ -530,6 +530,12 @@ Non-obvious specifics that are easy to get wrong:
 
 - **`Transform3DSystem` is registered as a `'render'` system** (not logic) — it runs in
   `updateRender` after the logic tick. Moving it changes frame semantics.
+- **A glTF skeleton is posed in three render systems**: `SkeletalAnimationSystem` (ANIMATION)
+  resets the local TRS to the bind pose and applies the clip at its current time — every frame,
+  playing or paused — then layers edit that local pose (`FacialSystem`, FACIAL), then
+  `SkeletonPoseSystem` (SKELETON_POSE) composes world matrices and palettes; `ANIMATION_DRIVEN`
+  systems read the result. A layer adds to the sampled pose, so the sampling stage must define
+  the whole pose each frame — a node keeping last frame's value would accumulate the layer.
 - **`world.getSystem(name, priority)`'s ordering check is advisory** — it warns on
   priority-order violations but still returns the system.
 - **`updateLogic` gates on `canInvoke()` only; `updateRender` gates on

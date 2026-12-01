@@ -8,7 +8,9 @@ import {
   OrbitCameraControlSystem,
   PhysicsComponent,
   PhysicsSystem,
+  FacialSystem,
   SkeletalAnimationSystem,
+  SkeletonPoseSystem,
   StatsComponent,
   Transform3DComponent,
   Transform3DSystem,
@@ -101,6 +103,8 @@ async function main() {
   world.addSystem(new PhysicsSystem());
   world.addSystem(new OrbitCameraControlSystem());
   world.addSystem(new SkeletalAnimationSystem());
+  world.addSystem(new FacialSystem());
+  world.addSystem(new SkeletonPoseSystem());
   world.addSystem(new WebGPURenderSystem(rootElement));
 
   const camera = create3DCamera(world, stageCameraConfig[stage]);

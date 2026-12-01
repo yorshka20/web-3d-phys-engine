@@ -2,6 +2,8 @@ import { AlphaMode, BaseMaterial } from '../material/types';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { mat4 } from 'gl-matrix';
 import { GeometryData } from '../geometry/GeometryFactory';
+import type { GLTFClipParameter } from './clipParameters';
+import type { FacialRig, GLTFFacialClip } from './facial/facial';
 import type { HumanoidModelBinding } from './humanoid/binding';
 import type { GLTFHumanoidClip } from './humanoid/clip';
 
@@ -94,6 +96,9 @@ export interface GLTFModel {
   // The character's Unity Avatar bound to this hierarchy (attachHumanoidRig), which lets a
   // humanoid clip's muscle curves be solved into this skeleton's joints at play time.
   humanoid?: HumanoidModelBinding;
+  // The character's face rig bound to this hierarchy (attachFacialRig): the resting emotion,
+  // the blink, and the ctrl offsets a face clip's weights drive.
+  facial?: FacialRig;
 }
 
 // A node keeps its local transform as TRS rather than a matrix: animation channels drive
@@ -133,4 +138,9 @@ export interface GLTFAnimation {
   // A Unity humanoid clip's body: muscle/root/goal curves as channel-less samplers (from the
   // animation's extras.HGRP_humanoid), solved against the model's Avatar when played.
   humanoid?: GLTFHumanoidClip;
+  // The face clip that accompanies this body clip (extras.HGRP_facial): ctrl weight curves on
+  // their own timeline, layered on the face bones by the facial layer.
+  facial?: GLTFFacialClip;
+  // The Animator float parameters the clip drives (extras.HGRP_parameters: WeaponHide, …)
+  parameters: GLTFClipParameter[];
 }

@@ -1,0 +1,30 @@
+import { Component } from '@ecs/core/ecs/Component';
+
+/**
+ * Per-entity state of the facial layer (FacialSystem): the controller weights of the current
+ * frame and the auto-blink clock. The rig itself lives on the model (GLTFModel.facial); the
+ * weights buffer is sized from it on the first update, as the asset may still be loading when
+ * the entity is created.
+ */
+export class FacialComponent extends Component {
+  static componentName = 'Facial';
+
+  enabled = true;
+  weights?: Float32Array;
+  // Seconds into the blink being played; negative while the eyes are open
+  blinkTime = -1;
+  // Seconds until the next blink starts
+  nextBlink = 0;
+
+  constructor() {
+    super(FacialComponent.componentName);
+  }
+
+  reset(): void {
+    super.reset();
+    this.enabled = true;
+    this.weights = undefined;
+    this.blinkTime = -1;
+    this.nextBlink = 0;
+  }
+}

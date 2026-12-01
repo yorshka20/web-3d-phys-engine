@@ -1,22 +1,23 @@
 import { Mesh3DComponent, SkeletonComponent } from '@ecs/components';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
-import { Entity } from '@ecs/core/ecs/Entity';
-import { GLTFAnimation, GLTFModel, GLTFNode } from '@renderer/assets/GltfModel';
+import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { sampleGLTFSampler } from '@renderer/assets/gltfAnimations';
+import { sampleClipParameters } from '@renderer/assets/clipParameters';
 import { poseHumanoidClip } from '@renderer/assets/humanoid/binding';
-import { sampleHumanoidParameters } from '@renderer/assets/humanoid/clip';
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { resolveGLTFModel } from './skeletonModel';
 
 /**
- * Samples glTF animation clips into per-entity joint palettes.
+ * Samples glTF animation clips into per-entity local poses.
  *
  * Runs as a render system so it sits between the logic tick and the extraction in
- * WebGPURenderSystem: the palette it writes is read in the same updateRender pass, in
- * priority order, and never lags a frame behind the transforms it accompanies.
+ * WebGPURenderSystem: the palette SkeletonPoseSystem builds from this pose is read in the same
+ * updateRender pass, in priority order, and never lags a frame behind the transforms it
+ * accompanies. Layers that edit the local pose (FacialSystem) run between the two.
  *
- * The palette (worldMatrix(joint) * inverseBindMatrix) is the whole output — the renderer
- * uploads it verbatim, and the shader's linear-blend skinning is the only other half.
+ * Every frame starts from the bind pose: a node the clip does not key holds its own transform
+ * (glTF's rule), and a layer added on top of the pose (the face) is never added to the previous
+ * frame's result. The clip is applied at its current time whether or not it is playing.
  *
  * A clip's channels write local TRS by node. A humanoid clip (GLTFAnimation.humanoid) has no
  * channels for the body: its muscle curves are solved against the model's Avatar
@@ -25,12 +26,13 @@ import { mat4, quat, vec3 } from 'gl-matrix';
  * takes the channel.
  */
 export class SkeletalAnimationSystem extends System {
-  private readonly scratchLocal = mat4.create();
-  private readonly scratchTranslation = vec3.create();
-  private readonly scratchRotation = quat.create();
-  private readonly scratchScale = vec3.create();
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
   private readonly unboundModels = new WeakSet<GLTFModel>();
+  // The document's bind pose as flat buffers, copied into a skeleton at the start of each frame
+  private readonly bindPoses = new WeakMap<
+    GLTFModel,
+    { translations: Float32Array; rotations: Float32Array; scales: Float32Array }
+  >();
 
   constructor() {
     super('SkeletalAnimationSystem', SystemPriorities.ANIMATION, 'render');
@@ -41,7 +43,7 @@ export class SkeletalAnimationSystem extends System {
 
     for (const entity of entities) {
       const skeleton = entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
-      const model = this.resolveModel(entity);
+      const model = resolveGLTFModel(entity);
       if (!skeleton || !model?.nodes || !model.roots) {
         continue;
       }
@@ -50,47 +52,56 @@ export class SkeletalAnimationSystem extends System {
         this.initializeSkeleton(skeleton, model);
       }
 
+      const bind = this.bindPose(model);
+      skeleton.translations!.set(bind.translations);
+      skeleton.rotations!.set(bind.rotations);
+      skeleton.scales!.set(bind.scales);
+
       const clip = model.animations?.[skeleton.clipIndex];
-      if (clip && skeleton.playing) {
-        skeleton.time = this.advanceTime(
-          skeleton.time + deltaTime * skeleton.speed,
-          clip,
-          skeleton.loop,
-        );
+      if (clip) {
+        if (skeleton.playing) {
+          skeleton.time = this.advanceTime(
+            skeleton.time + deltaTime * skeleton.speed,
+            clip,
+            skeleton.loop,
+          );
+        }
         this.applyClip(skeleton, clip, model);
       }
-
-      this.composeWorldMatrices(skeleton, model.nodes, model.roots);
-      this.composePalettes(skeleton, model);
     }
   }
 
-  private resolveModel(entity: Entity): GLTFModel | undefined {
-    const mesh = entity.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName);
-    if (!mesh || mesh.descriptor.type !== 'gltf') {
-      return undefined;
+  private bindPose(model: GLTFModel) {
+    let pose = this.bindPoses.get(model);
+    if (!pose) {
+      const nodes = model.nodes!;
+      pose = {
+        translations: new Float32Array(nodes.length * 3),
+        rotations: new Float32Array(nodes.length * 4),
+        scales: new Float32Array(nodes.length * 3),
+      };
+      for (let i = 0; i < nodes.length; i++) {
+        pose.translations.set(nodes[i].translation, i * 3);
+        pose.rotations.set(nodes[i].rotation, i * 4);
+        pose.scales.set(nodes[i].scale, i * 3);
+      }
+      this.bindPoses.set(model, pose);
     }
-    return mesh.resolveAsset<'gltf'>()?.rawData as GLTFModel | undefined;
+    return pose;
   }
 
   /**
-   * Allocate the pose buffers and seed them with the document's bind pose. Deferred to the
-   * first update because the asset may still be loading when the entity is created.
+   * Allocate the pose buffers. Deferred to the first update because the asset may still be
+   * loading when the entity is created; their sizes come from the document's node and joint
+   * counts.
    */
   private initializeSkeleton(skeleton: SkeletonComponent, model: GLTFModel): void {
-    const nodes = model.nodes!;
-    const count = nodes.length;
+    const count = model.nodes!.length;
 
     skeleton.translations = new Float32Array(count * 3);
     skeleton.rotations = new Float32Array(count * 4);
     skeleton.scales = new Float32Array(count * 3);
     skeleton.worldMatrices = new Float32Array(count * 16);
-
-    for (let i = 0; i < count; i++) {
-      skeleton.translations.set(nodes[i].translation, i * 3);
-      skeleton.rotations.set(nodes[i].rotation, i * 4);
-      skeleton.scales.set(nodes[i].scale, i * 3);
-    }
 
     skeleton.palettes = (model.skins ?? []).map(
       (skin) => new Float32Array(skin.joints.length * 16),
@@ -126,10 +137,8 @@ export class SkeletalAnimationSystem extends System {
           `[SkeletalAnimationSystem] humanoid clip ${clip.name} plays on a model without an Avatar binding: only its secondary bones move`,
         );
       }
-      sampleHumanoidParameters(clip.humanoid, skeleton.time, skeleton.parameters);
-    } else if (skeleton.parameters.size > 0) {
-      skeleton.parameters.clear();
     }
+    sampleClipParameters(clip.parameters, skeleton.time, skeleton.parameters);
     for (const channel of clip.channels) {
       const sampler = clip.samplers[channel.sampler];
       if (!sampler || channel.path === 'weights') {
@@ -152,86 +161,6 @@ export class SkeletalAnimationSystem extends System {
         target,
         channel.node * stride,
       );
-    }
-  }
-
-  /**
-   * Compose local TRS down the hierarchy. Iterative depth-first from the scene roots — a
-   * glTF node graph is a forest, and recursion depth on a 300-bone rig is not worth the
-   * call frames.
-   */
-  private composeWorldMatrices(
-    skeleton: SkeletonComponent,
-    nodes: GLTFNode[],
-    roots: number[],
-  ): void {
-    const world = skeleton.worldMatrices!;
-    const stack: number[] = [...roots];
-    const parents: (number | -1)[] = roots.map(() => -1);
-
-    while (stack.length > 0) {
-      const index = stack.pop()!;
-      const parent = parents.pop()!;
-
-      vec3.set(
-        this.scratchTranslation,
-        skeleton.translations![index * 3],
-        skeleton.translations![index * 3 + 1],
-        skeleton.translations![index * 3 + 2],
-      );
-      quat.set(
-        this.scratchRotation,
-        skeleton.rotations![index * 4],
-        skeleton.rotations![index * 4 + 1],
-        skeleton.rotations![index * 4 + 2],
-        skeleton.rotations![index * 4 + 3],
-      );
-      vec3.set(
-        this.scratchScale,
-        skeleton.scales![index * 3],
-        skeleton.scales![index * 3 + 1],
-        skeleton.scales![index * 3 + 2],
-      );
-      mat4.fromRotationTranslationScale(
-        this.scratchLocal,
-        this.scratchRotation,
-        this.scratchTranslation,
-        this.scratchScale,
-      );
-
-      const target = world.subarray(index * 16, index * 16 + 16);
-      if (parent < 0) {
-        target.set(this.scratchLocal);
-      } else {
-        mat4.multiply(
-          target as unknown as mat4,
-          world.subarray(parent * 16, parent * 16 + 16) as unknown as mat4,
-          this.scratchLocal,
-        );
-      }
-
-      for (const child of nodes[index].children) {
-        stack.push(child);
-        parents.push(index);
-      }
-    }
-  }
-
-  private composePalettes(skeleton: SkeletonComponent, model: GLTFModel): void {
-    const skins = model.skins ?? [];
-    for (let s = 0; s < skins.length; s++) {
-      const skin = skins[s];
-      const palette = skeleton.palettes[s];
-      for (let j = 0; j < skin.joints.length; j++) {
-        mat4.multiply(
-          palette.subarray(j * 16, j * 16 + 16) as unknown as mat4,
-          skeleton.worldMatrices!.subarray(
-            skin.joints[j] * 16,
-            skin.joints[j] * 16 + 16,
-          ) as unknown as mat4,
-          skin.inverseBindMatrices.subarray(j * 16, j * 16 + 16) as unknown as mat4,
-        );
-      }
     }
   }
 }

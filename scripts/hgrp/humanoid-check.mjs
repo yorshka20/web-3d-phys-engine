@@ -1,7 +1,7 @@
 /**
  * Check humanoid clips against their own IK goals (docs/hgrp-humanoid-animation.md §2):
  *
- *   node scripts/hgrp/humanoid-check.mjs <humanoid-root>/<actor> <actor.fbx> <model.glb> [clipName ...]
+ *   node scripts/hgrp/humanoid-check.mjs <export-root>/<actor> <actor.fbx> <model.glb> [clipName ...]
  *
  * For every `clips/<clip>.humanoid.json` (or the named ones) the body is solved against the
  * folder's avatar.json and the solved hands and feet compared with the goals the clip stores,
@@ -13,7 +13,7 @@
  * changes how the clip is baked: the muscles are the pose, the goals are for IK.
  *
  * The character FBX and glb supply the default pose a clip's missing curves fall back to
- * (readBindPose). A shared set (`<humanoid-root>/_common/<bodyType>`) is checked against the
+ * (readBindPose). A shared set (`<export-root>/_common/<bodyType>`) is checked against the
  * Avatar of the actor its manifest names; pass that actor's FBX and glb. Exit code 1 when a
  * clip cannot be solved: a stale sidecar without `curveIndex`, a curve at an unexpected index,
  * an Avatar node the FBX lacks, a node frame that is not the Avatar's mirrored.
@@ -34,7 +34,7 @@ import {
 const [actorDir, modelFbx, modelGlb, ...only] = process.argv.slice(2);
 if (!actorDir || !modelFbx || !modelGlb) {
   console.error(
-    'Usage: node scripts/hgrp/humanoid-check.mjs <humanoid-root>/<actor> <actor.fbx> <model.glb> [clipName ...]',
+    'Usage: node scripts/hgrp/humanoid-check.mjs <export-root>/<actor> <actor.fbx> <model.glb> [clipName ...]',
   );
   process.exit(1);
 }

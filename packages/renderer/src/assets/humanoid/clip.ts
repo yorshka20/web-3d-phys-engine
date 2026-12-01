@@ -30,8 +30,6 @@ export interface GLTFHumanoidClip {
   >;
   /** Per MUSCLES index; undefined for a muscle the clip does not key (the default pose applies). */
   muscles: (GLTFAnimationSampler | undefined)[];
-  /** Animator float parameters: `name` for the hashes the export could name (WeaponHide, …). */
-  parameters: { name?: string; hash: number; sampler: GLTFAnimationSampler }[];
 }
 
 interface HumanoidExtrasJson {
@@ -41,7 +39,6 @@ interface HumanoidExtrasJson {
   root?: { translation: number; rotation: number };
   goals?: Partial<Record<HumanoidGoal, { translation: number; rotation: number }>>;
   muscles: Record<string, number>;
-  parameters?: { name?: string; hash: number; sampler: number }[];
 }
 
 /**
@@ -82,11 +79,6 @@ export function readHumanoidClipExtras(
     root: json.root ? pair(json.root, 'root') : undefined,
     goals,
     muscles,
-    parameters: (json.parameters ?? []).map((p) => ({
-      name: p.name,
-      hash: p.hash,
-      sampler: sampler(p.sampler, `parameter ${p.name ?? p.hash}`),
-    })),
   };
 }
 
@@ -123,22 +115,5 @@ export function sampleHumanoidClip(
   } else {
     vec3.copy(rootOut.translation, defaults.root.translation);
     quat.copy(rootOut.rotation, defaults.root.rotation);
-  }
-}
-
-/**
- * The clip's Animator parameters at `time`, by name (`#<hash>` for one the export could not
- * name). `out` is cleared first: a parameter the clip does not carry has no value, which is
- * how a clip without a WeaponHide curve leaves the weapon shown.
- */
-export function sampleHumanoidParameters(
-  clip: GLTFHumanoidClip,
-  time: number,
-  out: Map<string, number>,
-): void {
-  out.clear();
-  for (const parameter of clip.parameters) {
-    sampleGLTFSampler(parameter.sampler, time, 1, false, scratchScalar, 0);
-    out.set(parameter.name ?? `#${parameter.hash}`, scratchScalar[0]);
   }
 }

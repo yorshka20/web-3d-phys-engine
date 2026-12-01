@@ -29,8 +29,10 @@ export enum SystemPriorities {
   // Rendering systems (must be last)
   DAMAGE_TEXT = 8000, // Render damage text
   STATE_EFFECT = 8001, // Process state effects
-  ANIMATION = 8002, // Process animation
-  ANIMATION_DRIVEN = 8003, // React to what the clips wrote this frame (animator parameters)
+  ANIMATION = 8002, // Process animation: sample clips into the local pose
+  FACIAL = 8003, // Layer the face (emotion, face clip, blink) on the sampled pose
+  SKELETON_POSE = 8004, // Compose the local pose into world matrices and joint palettes
+  ANIMATION_DRIVEN = 8005, // React to what the clips wrote this frame (animator parameters)
   RENDER = 9999, // Final rendering
 }
 

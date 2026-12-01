@@ -21,6 +21,7 @@ import {
   PMXMeshComponent,
   RenderComponent,
   ShapeComponent,
+  FacialComponent,
   SkeletonComponent,
   SoundEffectComponent,
   SpiralMovementComponent,
@@ -80,5 +81,6 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   Input3DComponent,
   ActiveCameraTag,
   PMXMeshComponent,
+  FacialComponent,
   SkeletonComponent,
 ];

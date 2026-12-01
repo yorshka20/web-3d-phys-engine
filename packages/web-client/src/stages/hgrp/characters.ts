@@ -1,5 +1,6 @@
 import {
   Entity,
+  FacialComponent,
   Mesh3DComponent,
   SkeletonComponent,
   Transform3DComponent,
@@ -9,6 +10,7 @@ import {
 import { AssetLoader, assetRegistry } from '@renderer';
 import { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { GLTFModel } from '@renderer/assets/GltfModel';
+import { attachFacialRig } from '@renderer/assets/facial/facial';
 import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp';
 import { mat4, quat, vec3 } from 'gl-matrix';
@@ -64,9 +66,11 @@ interface HGRPCharacterSource {
   textureUrls: Record<string, string>;
   clips: readonly HGRPClipSource[];
   // The character's Unity Avatar and the converter's binding of it to the glb, for the
-  // characters that have humanoid clips (scripts/hgrp/convert.mjs --humanoid-src)
+  // characters that have humanoid clips (scripts/hgrp/convert.mjs)
   avatarUrl?: string;
   avatarBindingUrl?: string;
+  // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
+  facialUrl?: string;
   // The Character Info light rig (lightRig.ts); three characters have no Character Info
   // prefab in the client build and therefore no rig
   lightingUrl?: string;
@@ -143,6 +147,12 @@ const TEXTURE_URLS = import.meta.glob('../../../assets/hgrp/*/textures/*.png', {
 // A character with humanoid clips carries its Avatar (the export's avatar.json, verbatim) and
 // the converter's binding of it to the glb; both are fetched with the model, never inlined.
 const AVATAR_URLS = import.meta.glob('../../../assets/hgrp/*/avatar.json', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>;
+
+const FACIAL_URLS = import.meta.glob('../../../assets/hgrp/*/facial.json', {
   eager: true,
   query: '?url',
   import: 'default',
@@ -264,6 +274,7 @@ function readRoster(): HGRPStageCharacter[] {
           avatarUrl: AVATAR_URLS[`../../../assets/hgrp/${folder}/avatar.json`],
           avatarBindingUrl:
             AVATAR_BINDING_URLS[`../../../assets/hgrp/${folder}/avatar.binding.json`],
+          facialUrl: FACIAL_URLS[`../../../assets/hgrp/${folder}/facial.json`],
           lightingUrl: LIGHTING_URLS[`../../../assets/hgrp/${folder}/lighting.json`],
         },
         entity: undefined,
@@ -449,6 +460,8 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
       playing: character.source.clips.some((clip) => clip.own && clip.drivesBody),
     }),
   );
+  // The face layer (FacialSystem) runs only where the model carries a face rig
+  entity.addComponent(world.createComponent(FacialComponent, {}));
 
   // No material: an HGRP primitive is drawn from the material joined onto it at load time.
   entity.addComponent(
@@ -575,6 +588,10 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
       console.warn(
         `[hgrp] ${character.label}: avatar.json and avatar.binding.json must both be present; humanoid clips will not move the body`,
       );
+    }
+    const { facialUrl } = character.source;
+    if (facialUrl) {
+      attachFacialRig(model, await fetch(facialUrl).then((response) => response.json()));
     }
     if (first) {
       await AssetLoader.loadGLTFClips(character.assetId, [first]);

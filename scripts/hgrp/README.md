@@ -34,9 +34,8 @@ processing is not an engine concern; the engine only ever reads the outputs.
 ```bash
 node scripts/hgrp/convert.mjs --src <export-root>                    # every actor + _common
 node scripts/hgrp/convert.mjs --src <export-root> --chars ardelia,laevat   # these actors only, no _common
-node scripts/hgrp/convert.mjs --src <export-root> --humanoid-src <humanoid-root> --chars yvonne --clips-only
+node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 # optional: --out <dir>          (default: packages/web-client/assets/hgrp)
-#           --humanoid-src <dir> (the export's out_humanoid/ tree: avatar.json + muscle clips, see below)
 #           --preset-only        (rewrite preset.json + fur layers only; no Blender, no textures)
 #           --clips-only         (rebake the clips only, against the converted models)
 ```
@@ -117,8 +116,14 @@ takes about a minute (Blender), its 30-odd clips about 15 s more; yvonne's 75 cl
    skin is a rigid prop (a weapon parented to a hand joint) and is listed as `rigid=`. It also
    prints mesh/joint/morph/material counts.
 8. **Clips** (`clip-glb.mjs`, see below): every `clips/<clip>.fbx` the manifest marks `ok` is
-   baked onto the character's skeleton as `clips/<clip>.glb`. After the last character, the
-   `_common/<bodyType>` sets are baked on the actor their manifest names.
+   baked onto the character's skeleton as `clips/<clip>.glb`, with the face clip it plays with
+   (`facial/anim/<suffix>.json`) in the same file (`docs/hgrp-clip-format.md` §7). After the last
+   character, the `_common/<bodyType>` sets are baked on the actor their manifest names.
+9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
+   into `facial.json` — face bones with their rest pose, every controller's region and per-bone
+   offsets (positions mirrored to the glb, Euler offsets kept), the resting emotion
+   (`_global/facial/emotion/data_facialmorph_emotion_idlea.json`) and its blink clip sampled at
+   60 Hz. The rig's managed-reference ids are 64-bit and are read as strings.
 
 ## Expected output
 
@@ -131,7 +136,9 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid
-                   #   (the body rides as muscle curves the engine solves, not as channels)
+                   #   (the body rides as muscle curves the engine solves, not as channels),
+                   #   facial (the clip carries its face clip's controller curves)
+  facial.json      # the face rig: bones + rest pose, controller offsets, resting emotion + blink
   avatar.json      # the Unity Avatar's human description, when the actor has humanoid clips
   avatar.binding.json  # the Avatar bound to this glb: per joint frame change + prefab local
                    #   transform, default pose in muscle space (docs/hgrp-humanoid-animation.md §4)
@@ -233,9 +240,10 @@ node scripts/hgrp/clip-check.mjs packages/web-client/assets/hgrp/pelica/pelica.g
 
 3654 of the 4663 requested clips (everything in `battle`, `customized`, `3c` locomotion, most
 `interact`) are Unity Humanoid clips: their FBX only carries the secondary bones, the body is
-55 muscle values per frame that need the character's Avatar. The export writes them to a
-separate tree (`out_humanoid/<actor>/avatar.json`, `clips/<clip>.humanoid.json` beside the
-clip FBX); passed as `--humanoid-src`, the converter bakes the FBX's secondary bones as usual
+55 muscle values per frame that need the character's Avatar. The export writes them in the
+character's own folder (`<actor>/avatar.json`, `clips/<clip>.humanoid.json` beside the clip
+FBX, flagged `humanoid` / `humanoidFile` in the manifest; a `_common` set uses the Avatar of the
+actor its manifest's `animator` names); the converter bakes the FBX's secondary bones as usual
 and ships the sidecar's muscle, root, goal and Animator-parameter curves in the same
 `clips/<clip>.glb` as channel-less samplers named from the animation's `extras.HGRP_humanoid`
 — the engine solves them at play time against the character the clip plays on, which is what
@@ -261,7 +269,7 @@ key takes the character's default pose, the bind pose read back into muscle spac
 `glbRestByPath` for the frame change).
 
 ```bash
-node scripts/hgrp/humanoid-check.mjs ~/Downloads/out_humanoid/yvonne \
+node scripts/hgrp/humanoid-check.mjs ~/Downloads/out/yvonne \
      ~/Downloads/out/yvonne/yvonne_uimodel.fbx packages/web-client/assets/hgrp/yvonne/yvonne.glb \
      [A_actor_yvonne_battle_loop ...]
 ```
@@ -276,4 +284,4 @@ The body-type sets under `_common/` come with the rig they were baked on (the ma
 but without a character → body-type table, so they are offered to every character like any
 other foreign clip; `no_keyframes` rows in a manifest are camera-only clips. To check a shared
 set, pass its folder with the rig actor's FBX and glb:
-`humanoid-check.mjs ~/Downloads/out_humanoid/_common/loli ~/Downloads/out/typhoea/typhoea_uimodel.fbx packages/web-client/assets/hgrp/typhoea/typhoea.glb`.
+`humanoid-check.mjs ~/Downloads/out/_common/loli ~/Downloads/out/typhoea/typhoea_uimodel.fbx packages/web-client/assets/hgrp/typhoea/typhoea.glb`.
