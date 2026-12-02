@@ -165,6 +165,22 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     CharacterNPR_OverlayShadow: ['_BaseMap'],
   };
 
+// A slot whose role differs in one variant from the registry's. The registry classifies a slot
+// by what the standard shaders read from it, but a property name means what its shader does
+// with it: the shadow shells' _BaseMap is the density strip their _UseGrayAsAlpha reads from R
+// (T_actor_common_eyeshadow_01_M / hairshadow_01_M, 32x32 vertical gradients), data like every
+// other mask. Decoded as a color, the eye shell's 0.53 mid density becomes 0.25 and the shadow
+// under the upper lid all but disappears.
+const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
+  Record<HGRPShaderVariant, Readonly<Record<string, Partial<HGRPTextureSlot>>>>
+> = {
+  CharacterNPR_OverlayShadow: { _BaseMap: { srgb: false } },
+};
+
+function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPTextureSlot {
+  return { ...HGRP_TEXTURE_SLOTS[slot], ...HGRP_VARIANT_SLOT_OVERRIDES[variant]?.[slot] };
+}
+
 // Listed slots whose shading this renderer does not implement yet, with what is missing. The
 // presets declare them and the game's shader reads them, so dropping the slot would hide a gap
 // in the reproduction rather than remove waste. Delete an entry in the same commit that adds
@@ -217,13 +233,16 @@ export interface HGRPTextureBinding {
 
 // Every slot of a variant's table with its binding number (the all-on permutation).
 export function hgrpAllTextureBindings(variant: HGRPShaderVariant): HGRPTextureBinding[] {
-  return HGRP_TEXTURE_SLOTS_BY_VARIANT[variant].map((slot, i) => ({
-    binding: HGRP_TEXTURE_BINDING_START + i,
-    slot,
-    wgslName: hgrpTextureWgslName(slot),
-    srgb: HGRP_TEXTURE_SLOTS[slot].srgb,
-    unset: HGRP_TEXTURE_SLOTS[slot].unset,
-  }));
+  return HGRP_TEXTURE_SLOTS_BY_VARIANT[variant].map((slot, i) => {
+    const { srgb, unset } = hgrpVariantSlot(variant, slot);
+    return {
+      binding: HGRP_TEXTURE_BINDING_START + i,
+      slot,
+      wgslName: hgrpTextureWgslName(slot),
+      srgb,
+      unset,
+    };
+  });
 }
 
 // The slots a permutation binds: ungated slots plus those a enabled subsystem consumes on the
