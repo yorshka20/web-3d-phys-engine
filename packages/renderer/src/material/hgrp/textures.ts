@@ -21,15 +21,19 @@ import { hgrpSlotOwners } from './subsystems';
 // visible instead of being deleted. The shader catalog test enforces both directions.
 
 // Color slots are created as rgba8unorm-srgb so sampling decodes to linear; everything else
-// (normals, masks) is data and stays raw. The three lookup tables are color textures: the
-// game's shader indexes _ShadowLutTex by the sRGB-ENCODED albedo (hgrp-decompiled-formulas.md
-// §1.6), i.e. the LUT is authored in display space, and its output is display space too — read
+// (normals, masks) is data and stays raw. _ShadowLutTex is a color texture: the game's shader
+// indexes it by the sRGB-ENCODED albedo (hgrp-decompiled-formulas.md §1.6), i.e. the LUT is
+// authored in display space, and its output is display space too — read
 // raw, the skin LUT turns a 0.03 albedo into a 0.20 shadow color, a shadow six times brighter
 // than the lit surface, while decoded it gives 0.034, the albedo tinted warm (probe
-// 2026-09-03-5). _SpecRampMap is the specular COLOR the F0 is multiplied by: Unity imports
-// color textures as sRGB unless told otherwise, and nothing in the shader undoes that.
+// 2026-09-03-5).
 //
-// _DiffRampMap is the exception, and it is a measured one: its rgb is not displayed, it is a
+// The two ramp strips (_DiffRampMap `_RD`, _SpecRampMap `_RS`) are the exception, and a
+// measured one. _SpecRampMap is the tint the F0 is multiplied by; its metal row (v = 0, the
+// strip's bottom) is a pale lavender (248/219/255 .. 211/237/255) that decoded becomes
+// (0.94, 0.71, 1.0) and turns every metal highlight violet, where the game's silver hardware
+// reads neutral (Pelica's buckles, user 2026-12-02); raw it is the faint cool tint
+// (0.97, 0.86, 1.0). _DiffRampMap: its rgb is not displayed, it is a
 // HUE NUDGE — `col x lerp(1, rgb, chroma)` renormalized back to col's luma (§1.7), with
 // `chroma = max(rgb) - min(rgb)` measuring the texel's own saturation. Decoding the strip to
 // linear inflates both terms: at the body ramp's terminator (u 0.59, raw 236/156/121) chroma
@@ -73,7 +77,7 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // Per-strand shift of the hair bands in .r (0.5 = none); the Properties default is linearGrey,
   // which a missing map leaves the subsystem off to match
   _StrokeMap: { srgb: false },
-  _SpecRampMap: { srgb: true },
+  _SpecRampMap: { srgb: false },
   _MetallicGlossMap: { srgb: false },
   _SplitNormalMap: { srgb: false },
   _HairBrowMask: { srgb: false },

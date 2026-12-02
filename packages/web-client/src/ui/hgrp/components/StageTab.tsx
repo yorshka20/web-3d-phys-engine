@@ -119,6 +119,17 @@ export function StageTab({ snapshot }: StageTabProps) {
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
+          <SliderField
+            label="Bangs over brows"
+            value={sceneSettings.hairOverBrowOpacity}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={(v) => {
+              sceneSettings.hairOverBrowOpacity = v;
+              bump();
+            }}
+          />
           <Vec3Field
             label="Light direction"
             value={sceneSettings.lightDirection}

@@ -123,7 +123,8 @@ export class ForwardPass {
     // Opaque first (state-sorted, eye group before the rest — DrawLists.opaque), then the hair
     // strands inside the brow cut-out with the stencil yield that lets the brow show through
     // them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
-    // depth-biased iris overlays, then transparent (back-to-front) on top of everything — the
+    // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
+    // they yielded, then transparent (back-to-front) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
     // earlier walks left. The stages bind their own pipeline/groups and stencil reference, so
     // the transparent walk starts from a fresh state cache.
@@ -131,6 +132,7 @@ export class ForwardPass {
     this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
     this.stages.outlineStage.encode(renderPass, outline, frameData);
     this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);
+    this.stages.hairUnderBrowStage.encodeOverBrow(renderPass, hairUnderBrow, frameData);
     this.encode(renderPass, transparent, frameData, frame, {});
     // A blend material's hull comes last: it needs that material's own depth in the buffer
     // to be rejected outside the silhouette ring (see DrawLists.transparentOutline).

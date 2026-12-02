@@ -1,5 +1,9 @@
 import { FrameData } from '../../../../frame/types';
-import { hgrpHairYieldRef, HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import {
+  HGRP_STENCIL_EYE_BIT,
+  hgrpHairYieldRef,
+  HGRPMaterialDescriptor,
+} from '../../../../material/hgrp';
 import { BindGroupManager } from '../../../core/BindGroupManager';
 import { GeometryManager } from '../../../core/GeometryManager';
 import {
@@ -15,6 +19,7 @@ import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
+import { sceneSettings } from '../../sceneSettings';
 import { HGRPFrameGlobals } from './types';
 
 /**
@@ -27,12 +32,23 @@ import { HGRPFrameGlobals } from './types';
  * strength, while the face in front of a brow still hides it. The hair's main draw leaves these
  * strands out (materials/HGRPHair.wgsl), so nothing is drawn twice.
  *
- * Same shading and vertex stage as the hair material; only the discard polarity and the stencil
- * state differ, which the semantic pipeline key cannot express — so the pipelines are
- * pass-private, one per Hair permutation met.
+ * The same strands are drawn a second time, after the iris overlays, ONLY over the pixels they
+ * yielded, blended at sceneSettings.hairOverBrowOpacity — the translucent veil the bangs are
+ * in-game over the brows and eyes (encodeOverBrow).
+ *
+ * Same shading and vertex stage as the hair material; only the discard polarity, the stencil
+ * and the blend differ, which the semantic pipeline key cannot express — so the pipelines are
+ * pass-private, one pair per Hair permutation met.
  */
+
+type UnderBrowMode = 'yield' | 'over';
+
+// Passes only where the eye bit is set (ref & 16 = 0 < stencil & 16), i.e. exactly the pixels
+// the yield skipped; writes nothing.
+const OVER_BROW_STENCIL: GPUStencilFaceState = { compare: 'less' };
 export class HGRPHairUnderBrowStage {
   private pipelines = new Map<string, GPURenderPipeline>();
+  private overPipelines = new Map<DrawItem, GPURenderPipeline>();
   private frameBindings = new Map<string, GPUBindGroup | undefined>();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -47,10 +63,13 @@ export class HGRPHairUnderBrowStage {
 
   async prepare(items: DrawItem[]): Promise<void> {
     this.frameBindings.clear();
+    this.overPipelines.clear();
 
     for (const item of items) {
       const { renderable } = item;
-      item.pipeline = this.ensurePipeline(renderable.material as HGRPMaterialDescriptor);
+      const material = renderable.material as HGRPMaterialDescriptor;
+      item.pipeline = this.ensurePipeline(material, 'yield');
+      this.overPipelines.set(item, this.ensurePipeline(material, 'over'));
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -67,6 +86,29 @@ export class HGRPHairUnderBrowStage {
    * afterwards.
    */
   encode(renderPass: GPURenderPassEncoder, items: DrawItem[], frameData: FrameData): void {
+    this.encodeWith(renderPass, items, frameData, (item) => item.pipeline!);
+  }
+
+  /**
+   * Encode the veil: the same strands over the brow and iris pixels they yielded, blended at
+   * sceneSettings.hairOverBrowOpacity. Runs after the iris overlays, which draw into those
+   * pixels; the caller's encode-state cache is invalid afterwards.
+   */
+  encodeOverBrow(renderPass: GPURenderPassEncoder, items: DrawItem[], frameData: FrameData): void {
+    const opacity = sceneSettings.hairOverBrowOpacity;
+    if (opacity <= 0) {
+      return;
+    }
+    renderPass.setBlendConstant([opacity, opacity, opacity, opacity]);
+    this.encodeWith(renderPass, items, frameData, (item) => this.overPipelines.get(item)!);
+  }
+
+  private encodeWith(
+    renderPass: GPURenderPassEncoder,
+    items: DrawItem[],
+    frameData: FrameData,
+    pipelineOf: (item: DrawItem) => GPURenderPipeline,
+  ): void {
     if (items.length === 0) {
       return;
     }
@@ -82,9 +124,10 @@ export class HGRPHairUnderBrowStage {
       const { renderable } = item;
       const geometry = item.geometry!;
 
-      if (item.pipeline !== boundPipeline) {
-        renderPass.setPipeline(item.pipeline!);
-        boundPipeline = item.pipeline;
+      const pipeline = pipelineOf(item);
+      if (pipeline !== boundPipeline) {
+        renderPass.setPipeline(pipeline);
+        boundPipeline = pipeline;
       }
       if (renderable.materialKey !== boundMaterialKey) {
         const bindGroup = this.frameBindings.get(renderable.materialKey);
@@ -116,9 +159,9 @@ export class HGRPHairUnderBrowStage {
     }
   }
 
-  private ensurePipeline(material: HGRPMaterialDescriptor): GPURenderPipeline {
+  private ensurePipeline(material: HGRPMaterialDescriptor, mode: UnderBrowMode): GPURenderPipeline {
     const shaderId = hgrpPassShaderId('hairUnderBrow', material.permutation);
-    const key = `${shaderId}:${material.doubleSided ? 'none' : 'back'}`;
+    const key = `${shaderId}:${material.doubleSided ? 'none' : 'back'}:${mode}`;
     const existing = this.pipelines.get(key);
     if (existing) {
       return existing;
@@ -151,21 +194,47 @@ export class HGRPHairUnderBrowStage {
       fragment: {
         module: shaderModule,
         entryPoint: 'fs_main',
-        targets: [{ format: this.context.getSceneColorFormat() }],
+        targets: [
+          mode === 'yield'
+            ? { format: this.context.getSceneColorFormat() }
+            : {
+                format: this.context.getSceneColorFormat(),
+                blend: {
+                  color: {
+                    srcFactor: 'constant',
+                    dstFactor: 'one-minus-constant',
+                    operation: 'add',
+                  },
+                  alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+                },
+              },
+        ],
       },
       primitive: {
         topology: 'triangle-list',
         cullMode: material.doubleSided ? 'none' : 'back',
         frontFace: 'ccw',
       },
-      // An opaque draw like the hair body's, plus the yield: depth-tested and written against
-      // everything the opaque walk drew.
-      depthStencil: {
-        format: this.context.getDepthStencilFormat(),
-        depthWriteEnabled: true,
-        depthCompare: 'less',
-        ...hgrpStencilState('hairYield'),
-      },
+      // The yield is an opaque draw like the hair body's: depth-tested and written against
+      // everything the opaque walk drew. The veil tests against the brow and iris it covers
+      // and leaves their depth in place.
+      depthStencil:
+        mode === 'yield'
+          ? {
+              format: this.context.getDepthStencilFormat(),
+              depthWriteEnabled: true,
+              depthCompare: 'less',
+              ...hgrpStencilState('hairYield'),
+            }
+          : {
+              format: this.context.getDepthStencilFormat(),
+              depthWriteEnabled: false,
+              depthCompare: 'less',
+              stencilFront: OVER_BROW_STENCIL,
+              stencilBack: OVER_BROW_STENCIL,
+              stencilReadMask: HGRP_STENCIL_EYE_BIT,
+              stencilWriteMask: 0,
+            },
     });
     this.pipelines.set(key, pipeline);
     return pipeline;
