@@ -49,6 +49,7 @@ import { DepthPrepass } from './passes/DepthPrepass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
 import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
+import { HGRPFurPrepassStage } from './passes/hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './passes/hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './passes/hgrp/HGRPOutlineStage';
 import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
@@ -363,6 +364,9 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Every service these passes use they now inject themselves; what is passed in is what a
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
+    const furPrepassStage = new HGRPFurPrepassStage({
+      getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
+    });
     const outlineStage = new HGRPOutlineStage({
       getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
     });
@@ -374,7 +378,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     const forwardPass = new ForwardPass(
-      { outlineStage, eyeOverlayStage, hairUnderBrowStage },
+      { furPrepassStage, outlineStage, eyeOverlayStage, hairUnderBrowStage },
       {
         getColorView: () => this.sizedTextures.sceneColor.createView(),
         getDepthView: () => this.sizedTextures.depth.createView(),

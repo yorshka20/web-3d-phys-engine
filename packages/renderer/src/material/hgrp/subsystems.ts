@@ -324,6 +324,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       include: 'lighting/hgrp/fur.wgsl',
       hooks: [
         { fn: 'hgrp_fur_extrude', off: 'clip' },
+        { fn: 'hgrp_fur_strands', off: 'vec3<f32>(1.0, 1.0, 0.0)' },
         { fn: 'hgrp_fur', off: 'HGRPFur(1.0, 0.0, 1.0, 0.0)' },
       ],
     },

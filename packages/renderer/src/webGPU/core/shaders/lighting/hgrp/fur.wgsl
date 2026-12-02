@@ -17,10 +17,11 @@
 // order, which is why the material's _ZTest (LessEqual) reaches the pipeline.
 // The fragment stage cuts the shell into strands — the noise map, warped by the direction map
 // and a per-layer hash, against a cutoff that grows from the root value to the tip value —
-// blended on transparent fur, dithered on opaque fur (see hgrp_fur), fades it at grazing
-// angles and with the cube of the layer, darkens the roots and lifts the
+// blended on transparent fur, dithered in a coverage pre-draw on opaque fur (see hgrp_fur) —
+// fades it at grazing angles and with the cube of the layer, darkens the roots and lifts the
 // ramp coordinate toward the tips (transmission, more so against the light). Off-stubs: the
-// untouched clip position; full coverage from the base alpha, no AO, no lift.
+// untouched clip position; full strand coverage; full coverage from the base alpha, no AO, no
+// lift.
 
 fn hgrp_fur_extrude(
     clip: vec4<f32>,
@@ -47,17 +48,15 @@ fn hgrp_fur_hash(layer: f32) -> f32 {
     return fract(sin(dot(vec2<f32>(layer), vec2<f32>(12.9898, 78.233))) * 43758.5453);
 }
 
-// `n_geo` is the interpolated geometric normal, `n` the shading normal after the normal map.
-fn hgrp_fur(
+// The strand coverage both fur kinds cut by (characternpr b801 forward / b1901 prepass), with
+// the two values the transmission thinning reads: (coverage, noise, cutoff). The direction map
+// is read on the UN-tiled uv0, like the vertex stage's length.
+fn hgrp_fur_strands(
     uv0: vec2<f32>,
     layer: f32,
     n_geo: vec3<f32>,
-    n: vec3<f32>,
     view_dir: vec3<f32>,
-    frag_coord: vec2<f32>,
-) -> HGRPFur {
-    // The strand coverage, shared by both fur kinds (characternpr b801 forward / b1901 prepass).
-    // The direction map is read on the UN-tiled uv0, like the vertex stage's length.
+) -> vec3<f32> {
     let base_st = hgrp_material.base_map_st;
     let uv_raw = (uv0 - base_st.zw) / max(abs(base_st.xy), vec2<f32>(0.001));
     let dir = textureSample(fur_dir_map, base_sampler, uv_raw);
@@ -74,28 +73,32 @@ fn hgrp_fur(
     let fade = (1.0 - layer * layer * layer) + (dot(n_geo, view_dir) - hgrp_material.fur_edge_fade);
     // The root shell (layer 0) is solid; the game special-cases it twice (step and ceil).
     let shell = clamp(fade * mix(strands, 1.0, step(layer, 0.01)), 0.0, 1.0);
-    let strand_coverage = mix(1.0, shell, ceil(layer));
+    return vec3<f32>(mix(1.0, shell, ceil(layer)), noise, cut);
+}
 
-    var coverage = strand_coverage;
-    var thinness = smoothstep(0.0, 0.7, 1.0 - noise);
+// `n_geo` is the interpolated geometric normal, `n` the shading normal after the normal map.
+// The transparent fur cuts its strands here; the opaque fur reaches this point only on the
+// shell its coverage pre-draw kept (passes/hgrp_fur_prepass.wgsl, then _ZTest Equal), so it is
+// shaded solid with no discard — a discard would cost the early depth test that lets each
+// pixel shade one shell instead of every shell over it.
+fn hgrp_fur(
+    uv0: vec2<f32>,
+    layer: f32,
+    n_geo: vec3<f32>,
+    n: vec3<f32>,
+    view_dir: vec3<f32>,
+) -> HGRPFur {
+    let strand = hgrp_fur_strands(uv0, layer, n_geo, view_dir);
+    var coverage = strand.x;
+    var thinness = smoothstep(0.0, 0.7, 1.0 - strand.y);
     if hgrp_material.fur_strands > 0.5 {
-        if strand_coverage - 0.003 < 0.0 {
+        if coverage - 0.003 < 0.0 {
             discard;
         }
     } else {
-        // The opaque fur's cut is its depth prepass's: coverage against interleaved-gradient
-        // noise per pixel, the survivors shaded solid (b766 reads them through _ZTest Equal), and
-        // the transmission thinning by the cutoff ramp instead of the noise. The pattern shifts
-        // by the TAA frame index (_TaaFrameInfo.z) so the history averages the dither into
-        // soft, partly covered strand tips; without TAA the offset is 0 and it holds still,
-        // since a moving pattern would only flicker.
-        let cell = floor(frag_coord + vec2<f32>(scene_lighting.frame_params.x));
-        let ign = fract(52.982918 * fract(dot(cell, vec2<f32>(0.06711056, 0.00583715))));
-        if strand_coverage - ign < 0.0 {
-            discard;
-        }
+        // The opaque fur's transmission thins by the cutoff ramp instead of the noise.
         coverage = 1.0;
-        thinness = smoothstep(0.0, 0.7, 1.0 - cut);
+        thinness = smoothstep(0.0, 0.7, 1.0 - strand.z);
     }
 
     // Root AO reads the normal map's z before _BumpScale. The hook has the world normals, not

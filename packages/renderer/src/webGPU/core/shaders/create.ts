@@ -464,6 +464,16 @@ export const HGRP_PASS_SHADERS = {
     shading: true,
     tags: ['hgrp', 'eye', 'npr'],
   },
+  furPrepass: {
+    id: 'hgrp_fur_prepass_shader',
+    variant: 'CharacterNPR',
+    fileName: 'passes/hgrp_fur_prepass.wgsl',
+    name: 'HGRP Fur Prepass Shader',
+    description: 'HGRP opaque fur strand coverage (dithered depth-only pre-draw)',
+    vertex: true,
+    shading: true,
+    tags: ['hgrp', 'fur', 'prepass'],
+  },
   hairUnderBrow: {
     id: 'hgrp_hair_under_brow_shader',
     variant: 'CharacterNPR_Hair',

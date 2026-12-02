@@ -5,6 +5,7 @@ import {
   HGRPStencilRole,
   hgrpStencilRole,
 } from '../../../material/hgrp/descriptor';
+import { hgrpFurPrepass } from '../../../material/hgrp/params';
 import { mat4, vec3 } from 'gl-matrix';
 import { GeometryCacheItem } from '../types';
 
@@ -85,16 +86,19 @@ export interface SemanticPipelineKey {
   // Material characteristics (business layer concerns)
   alphaMode: AlphaMode;
   doubleSided: boolean;
-  // Blend materials that still write depth: the material's own ZWrite state (_ZWrite, the
-  // value the game's forward pass binds — its inspector toggle _TransparentDepthWrite usually
-  // sets it, but the fur shells override it). Only meaningful when alphaMode is 'blend'.
-  transparentDepthWrite: boolean;
-  // Depth test of a blend material: its own ZTest state (_ZTest, a Unity CompareFunction). The
-  // game's transparent materials carry LessEqual, which the fur shells need: pushed in clip xy
-  // only, they sit at the root surface's depth and pass over one another by draw order. Opaque
-  // materials keep 'less' — their Equal pairs with a prepass this renderer does not reuse
-  // (DepthPrepass). Only meaningful when alphaMode is 'blend'.
-  transparentDepthCompare: GPUCompareFunction;
+  // Depth write of the draw. Opaque materials write; blend materials that still write depth
+  // carry the material's own ZWrite state (_ZWrite, the value the game's forward pass binds —
+  // its inspector toggle _TransparentDepthWrite usually sets it, but the fur shells override
+  // it); the opaque fur's main draw writes none, its coverage pre-draw already did
+  // (material/hgrp hgrpFurPrepass).
+  depthWrite: boolean;
+  // Depth test of the draw. A blend material's is its own ZTest state (_ZTest, a Unity
+  // CompareFunction): the game's transparent materials carry LessEqual, which the fur shells
+  // need — pushed in clip xy only, they sit at the root surface's depth and pass over one
+  // another by draw order. Opaque materials keep 'less': their Equal pairs with a prepass this
+  // renderer does not reuse (DepthPrepass) — except the opaque fur, whose coverage pre-draw is
+  // encoded into the forward pass's own depth, so its main draw tests Equal.
+  depthCompare: GPUCompareFunction;
   // How a blend material combines with the framebuffer (material/types.ts): straight alpha,
   // premultiplied (HGRP's effect shaders ask for One/OneMinusSrcAlpha — rendered as straight
   // they darken by a second factor of alpha) or multiply (the overlay-shadow shells). Only
@@ -318,12 +322,8 @@ export function generateSemanticPipelineKey(
     renderPass: determineRenderPass(material, options),
     alphaMode: material.alphaMode || 'opaque',
     doubleSided: material.doubleSided || false,
-    transparentDepthWrite:
-      material.alphaMode === 'blend' && materialFloat(material, '_ZWrite') === 1,
-    transparentDepthCompare:
-      material.alphaMode === 'blend'
-        ? unityCompareFunction(materialFloat(material, '_ZTest'))
-        : 'less',
+    depthWrite: determineDepthWrite(material),
+    depthCompare: determineDepthCompare(material),
     blendMode: material.alphaMode === 'blend' ? (material.blendMode ?? 'straight') : 'straight',
     stencil:
       material.materialType === 'hgrp'
@@ -346,8 +346,8 @@ export function generateSemanticCacheKey(key: SemanticPipelineKey): string {
     key.renderPass,
     key.alphaMode,
     key.doubleSided,
-    key.transparentDepthWrite,
-    key.transparentDepthCompare,
+    key.depthWrite,
+    key.depthCompare,
     key.blendMode,
     key.stencil,
     key.vertexFormat,
@@ -386,9 +386,9 @@ export function convertToGpuPipelineKey(semanticKey: SemanticPipelineKey): GpuPi
     blendState: determineBlendState(semanticKey),
     cullMode: determineCullMode(semanticKey),
     topology: determineTopology(semanticKey),
-    depthWrite: determineDepthWrite(semanticKey),
+    depthWrite: semanticKey.depthWrite,
     depthTest: determineDepthTest(semanticKey),
-    depthCompare: semanticKey.alphaMode === 'blend' ? semanticKey.transparentDepthCompare : 'less',
+    depthCompare: semanticKey.depthCompare,
     stencil: semanticKey.stencil,
     vertexAttributes: semanticKey.vertexAttributes ?? determineVertexAttributes(semanticKey),
     shaderDefines: generateShaderDefines(semanticKey),
@@ -508,11 +508,22 @@ function determineTopology(semanticKey: SemanticPipelineKey): 'triangle-list' | 
   return semanticKey.primitiveType === 'line' ? 'line-list' : 'triangle-list';
 }
 
-/**
- * Determine depth write from semantic key
- */
-function determineDepthWrite(semanticKey: SemanticPipelineKey): boolean {
-  return semanticKey.alphaMode !== 'blend' || semanticKey.transparentDepthWrite;
+function isFurPrepassed(material: MaterialPipelineFacts): boolean {
+  return material.materialType === 'hgrp' && hgrpFurPrepass(material as HGRPMaterialDescriptor);
+}
+
+function determineDepthWrite(material: MaterialPipelineFacts): boolean {
+  if (material.alphaMode === 'blend') {
+    return materialFloat(material, '_ZWrite') === 1;
+  }
+  return !isFurPrepassed(material);
+}
+
+function determineDepthCompare(material: MaterialPipelineFacts): GPUCompareFunction {
+  if (material.alphaMode === 'blend') {
+    return unityCompareFunction(materialFloat(material, '_ZTest'));
+  }
+  return isFurPrepassed(material) ? 'equal' : 'less';
 }
 
 /**

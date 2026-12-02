@@ -1,4 +1,5 @@
 import type { HGRPMaterialDescriptor, HGRPShaderVariant } from './descriptor';
+import { hgrpPermutationEnables } from './permutation';
 import {
   BLACK_OPAQUE,
   color,
@@ -55,7 +56,13 @@ function packBaseColor(material: HGRPMaterialDescriptor): HGRPVec4 {
 // coverage — after which its forward pass (b766, _ZTest Equal) shades the survivors solid,
 // with no noise in the transmission lift.
 function packFurStrands(material: HGRPMaterialDescriptor): number {
-  return material.alphaMode === 'blend' ? 1 : 0;
+  return hgrpFurPrepass(material) ? 0 : 1;
+}
+
+// The opaque fur's strand cut runs in a depth-only pre-draw (HGRPFurPrepassStage), and its main
+// draw tests Equal against the depth that left, writing none.
+export function hgrpFurPrepass(material: HGRPMaterialDescriptor): boolean {
+  return material.alphaMode !== 'blend' && hgrpPermutationEnables(material.permutation, 'fur');
 }
 
 // alpha_cutoff doubles as the clip switch: 0 disables the discard in the shader.

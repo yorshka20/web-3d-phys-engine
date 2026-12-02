@@ -31,7 +31,6 @@ fn fs_main(
         normalize(input.world_normal),
         n,
         view_dir,
-        input.position.xy,
     );
     var surface = hgrp_metallic_gloss(surface_uv);
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times

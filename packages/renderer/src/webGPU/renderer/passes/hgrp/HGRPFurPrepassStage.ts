@@ -1,0 +1,166 @@
+import { FrameData } from '../../../../frame/types';
+import { HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import { BindGroupManager } from '../../../core/BindGroupManager';
+import { GeometryManager } from '../../../core/GeometryManager';
+import {
+  getOrCreateHGRPFrameBindGroupLayout,
+  getOrCreateHGRPMaterialBindGroupLayout,
+} from '../../../core/HGRPMaterialResources';
+import { MaterialBinder } from '../../../core/MaterialBinder';
+import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
+import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
+import { hgrpPassShaderId } from '../../../core/shaders/create';
+import { ShaderManager } from '../../../core/shaders/ShaderManager';
+import { Inject, ServiceTokens } from '../../../core/decorators';
+import { WebGPUContext } from '../../../core/WebGPUContext';
+import { DrawItem } from '../../frame/DrawListBuilder';
+import { HGRPFrameGlobals } from './types';
+
+/**
+ * HGRP Fur Prepass Stage
+ *
+ * The opaque fur's strand cut (material/hgrp hgrpFurPrepass), encoded at the head of the
+ * forward pass into its depth: depth-only, the dithered strand coverage discarding
+ * (passes/hgrp_fur_prepass.wgsl). The fur's main draw in the opaque walk then tests Equal and
+ * writes nothing, so the early depth test leaves one shell per pixel to shade. That is the
+ * game's structure (PreGBuffer cut, forward _ZTest Equal); shading the cut in the main draw
+ * instead runs the full shading for every shell over a pixel — 19 on purrche's hood — since a
+ * discarding shader loses the early test, and under WGSL's demote-to-helper discard the
+ * discarded invocations still run to the end.
+ *
+ * Same vertex stage and bind groups as the material; only the fragment and the attachment
+ * state differ, which the semantic pipeline key cannot express — so the pipelines are
+ * pass-private, one per fur permutation and cull mode.
+ */
+export class HGRPFurPrepassStage {
+  private pipelines = new Map<string, GPURenderPipeline>();
+  private frameBindings = new Map<string, GPUBindGroup | undefined>();
+
+  @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
+  @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
+  @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
+  @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
+  @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
+
+  constructor(private readonly globals: HGRPFrameGlobals) {}
+
+  async prepare(items: DrawItem[]): Promise<void> {
+    this.frameBindings.clear();
+
+    for (const item of items) {
+      const { renderable } = item;
+      item.pipeline = this.ensurePipeline(renderable.material as HGRPMaterialDescriptor);
+      item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (!this.frameBindings.has(renderable.materialKey)) {
+        const bindings = await this.materialBinder.ensureMaterialBindings(renderable);
+        this.frameBindings.set(renderable.materialKey, bindings.group2);
+      }
+    }
+  }
+
+  /**
+   * Encode the coverage pre-draws. Must precede the opaque walk, whose fur draws test Equal
+   * against the depth these leave; the caller's encode-state cache is invalid afterwards.
+   */
+  encode(renderPass: GPURenderPassEncoder, items: DrawItem[], frameData: FrameData): void {
+    if (items.length === 0) {
+      return;
+    }
+
+    renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
+
+    let boundPipeline: GPURenderPipeline | undefined;
+    let boundMaterialKey: string | undefined;
+    let boundGeometryId: string | undefined;
+    let boundMvpKey: string | undefined;
+
+    for (const item of items) {
+      const { renderable } = item;
+      const geometry = item.geometry!;
+
+      if (item.pipeline !== boundPipeline) {
+        renderPass.setPipeline(item.pipeline!);
+        boundPipeline = item.pipeline;
+      }
+      if (renderable.materialKey !== boundMaterialKey) {
+        const bindGroup = this.frameBindings.get(renderable.materialKey);
+        if (bindGroup) {
+          renderPass.setBindGroup(2, bindGroup);
+        }
+        boundMaterialKey = renderable.materialKey;
+      }
+      if (renderable.geometryId !== boundGeometryId) {
+        renderPass.setVertexBuffer(0, geometry.vertexBuffer);
+        renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
+        boundGeometryId = renderable.geometryId;
+      }
+      const mvpKey = mvpBindingKey(renderable, geometry);
+      if (mvpKey !== boundMvpKey) {
+        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
+          renderable,
+          geometry,
+          frameData,
+        );
+        renderPass.setBindGroup(1, mvpBindGroup);
+        boundMvpKey = mvpKey;
+      }
+
+      renderPass.drawIndexed(geometry.indexCount);
+    }
+  }
+
+  private ensurePipeline(material: HGRPMaterialDescriptor): GPURenderPipeline {
+    const shaderId = hgrpPassShaderId('furPrepass', material.permutation);
+    const cullMode: GPUCullMode = material.doubleSided ? 'none' : 'back';
+    const key = `${shaderId}:${cullMode}`;
+    const existing = this.pipelines.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const shaderModule = this.shaderManager.getShaderModule(shaderId);
+
+    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+    const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
+    if (!timeLayout || !mvpLayout) {
+      throw new Error('Time/MVP bind group layouts not found for the fur prepass pipeline');
+    }
+
+    const pipeline = this.device.createRenderPipeline({
+      label: `hgrp_fur_prepass_pipeline:${key}`,
+      layout: this.device.createPipelineLayout({
+        label: `hgrp_fur_prepass_pipeline_layout:${shaderId}`,
+        bindGroupLayouts: [
+          timeLayout,
+          mvpLayout,
+          getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
+          getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+        ],
+      }),
+      vertex: {
+        module: shaderModule,
+        entryPoint: 'vs_main',
+        buffers: [createGltfVertexBufferLayout()],
+      },
+      // The pass's color attachment must be declared; nothing is written to it.
+      fragment: {
+        module: shaderModule,
+        entryPoint: 'fs_main',
+        targets: [{ format: this.context.getSceneColorFormat(), writeMask: 0 }],
+      },
+      primitive: { topology: 'triangle-list', cullMode, frontFace: 'ccw' },
+      // The stencil stamp is the main draw's: it runs on exactly the pixels this pre-draw keeps.
+      depthStencil: {
+        format: this.context.getDepthStencilFormat(),
+        depthWriteEnabled: true,
+        depthCompare: 'less',
+      },
+    });
+    this.pipelines.set(key, pipeline);
+    return pipeline;
+  }
+}

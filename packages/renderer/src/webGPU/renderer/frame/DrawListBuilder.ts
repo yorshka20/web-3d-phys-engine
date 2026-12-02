@@ -3,6 +3,7 @@ import {
   HGRPMaterialDescriptor,
   HGRP_STENCIL_EYE_BIT,
   hgrpDrawListGateOn,
+  hgrpFurPrepass,
   hgrpPermutationEnables,
   hgrpStencilRef,
   hgrpStencilRole,
@@ -52,6 +53,11 @@ export interface DrawItem {
  * geometry with a different pipeline.
  */
 export interface DrawLists {
+  /**
+   * The opaque fur's strand-coverage pre-draws (see HGRPFurPrepassStage), encoded before the
+   * opaque walk: the fur's main draw there tests Equal against the depth they leave.
+   */
+  furPrepass: DrawItem[];
   /**
    * Main draws of every non-blend material, encoded first. Sorted by renderOrder, then by the
    * HGRP stencil group (see `stencilOrder`), then by state-change cost, since depth testing
@@ -105,6 +111,7 @@ export interface DrawLists {
  * these are labels for debugging and for keeping the field non-empty, not cache keys.
  */
 const STAGE_TAG = {
+  furPrepass: 'hgrp_fur_prepass',
   outline: 'hgrp_outline',
   eyeOverlay: 'hgrp_eye_overlay',
   hairUnderBrow: 'hgrp_hair_under_brow',
@@ -187,6 +194,7 @@ function isShadowShell(renderable: RenderData): boolean {
 
 export function buildDrawLists(frameData: FrameData): DrawLists {
   const lists: DrawLists = {
+    furPrepass: [],
     opaque: [],
     transparent: [],
     outline: [],
@@ -217,6 +225,7 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
   );
   // The hulls write depth and test against it, so overlapping shells resolve correctly
   // whatever order they are encoded in — state cost is the only thing left to optimize.
+  lists.furPrepass.sort(byStateCost);
   lists.outline.sort(byStateCost);
   lists.transparentOutline.sort(byStateCost);
   lists.eyeOverlay.sort(byStateCost);
@@ -271,6 +280,10 @@ function route(renderable: RenderData, lists: DrawLists, viewMatrix: Float32Arra
   }
 
   lists.opaque.push(item);
+
+  if (material && hgrpFurPrepass(material)) {
+    lists.furPrepass.push(stageDraw(renderable, STAGE_TAG.furPrepass));
+  }
 
   if (material && hgrpPermutationEnables(material.permutation, 'browThrough')) {
     lists.hairUnderBrow.push(stageDraw(renderable, STAGE_TAG.hairUnderBrow));

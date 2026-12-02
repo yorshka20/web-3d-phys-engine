@@ -12,6 +12,7 @@ import { GeometryCacheItem } from '../../core/types';
 import { buildDrawLists, DrawItem } from '../frame/DrawListBuilder';
 import { sceneSettings } from '../sceneSettings';
 import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
+import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
 
@@ -45,6 +46,7 @@ export interface ForwardPassTargets {
 
 /** The draw stages the forward pass encodes between its own walks. Renderer-private, not services. */
 export interface ForwardPassStages {
+  furPrepassStage: HGRPFurPrepassStage;
   outlineStage: HGRPOutlineStage;
   eyeOverlayStage: HGRPEyeOverlayStage;
   hairUnderBrowStage: HGRPHairUnderBrowStage;
@@ -82,8 +84,15 @@ export class ForwardPass {
     // Prepare phase (async): build the ordered draw lists and resolve every GPU resource up
     // front, so the encode phase below is fully synchronous — no await between beginRenderPass
     // and end.
-    const { opaque, transparent, outline, transparentOutline, eyeOverlay, hairUnderBrow } =
-      buildDrawLists(frameData);
+    const {
+      furPrepass,
+      opaque,
+      transparent,
+      outline,
+      transparentOutline,
+      eyeOverlay,
+      hairUnderBrow,
+    } = buildDrawLists(frameData);
     const frame: FrameResources = {
       pipelines: new Map(),
       materials: new Map(),
@@ -91,6 +100,7 @@ export class ForwardPass {
     };
     await this.prepare(opaque, frame);
     await this.prepare(transparent, frame);
+    await this.stages.furPrepassStage.prepare(furPrepass);
     // One prepare over both hull lists: the stage's per-frame bind groups are keyed by
     // materialKey and cleared on entry, so preparing them separately would drop the first set.
     await this.stages.outlineStage.prepare([...outline, ...transparentOutline]);
@@ -120,14 +130,16 @@ export class ForwardPass {
 
     this.setFrameBindGroups(renderPass);
 
-    // Opaque first (state-sorted, eye group before the rest — DrawLists.opaque), then the hair
-    // strands inside the brow cut-out with the stencil yield that lets the brow show through
-    // them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
+    // The opaque fur's strand coverage into the depth first, which its main draw in the opaque
+    // walk tests Equal against. Then opaque (state-sorted, eye group before the rest —
+    // DrawLists.opaque), then the hair strands inside the brow cut-out with the stencil yield
+    // that lets the brow show through them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
     // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
     // they yielded, then transparent (back-to-front) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
     // earlier walks left. The stages bind their own pipeline/groups and stencil reference, so
     // the transparent walk starts from a fresh state cache.
+    this.stages.furPrepassStage.encode(renderPass, furPrepass, frameData);
     this.encode(renderPass, opaque, frameData, frame, {});
     this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
     this.stages.outlineStage.encode(renderPass, outline, frameData);
