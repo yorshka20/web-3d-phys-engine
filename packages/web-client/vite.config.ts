@@ -7,6 +7,9 @@ import { hgrpAssetManifestDevPlugin } from './hgrpAssets';
 
 const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 
+const REACT_VENDOR =
+  /[\\/]node_modules[\\/](react|react-dom|scheduler|@radix-ui|@floating-ui|cmdk|lucide-react|use-sync-external-store|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|detect-node-es|tslib|classnames|radix-ui)[\\/]/;
+
 export default defineConfig(({ mode, command }) => {
   return {
     base: '/',
@@ -33,6 +36,16 @@ export default defineConfig(({ mode, command }) => {
         // `--mode hgrp` builds the HGRP-only page alone (the published site); every other
         // build is the development entry with all stages
         input: resolve(__dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
+        output: {
+          // The React UI stack changes only with a dependency bump, so it gets a chunk of its
+          // own and a deployment that touches the app leaves its cached copy valid. Only
+          // third-party code goes here: it never imports the app, so the split cannot form a
+          // chunk cycle (the reason ecs and renderer stay unsplit).
+          manualChunks(id) {
+            if (REACT_VENDOR.test(id)) return 'react-vendor';
+            return undefined;
+          },
+        },
       },
     },
     resolve: {
