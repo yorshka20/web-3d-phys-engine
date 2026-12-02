@@ -39,6 +39,8 @@ export interface BoundingSphere {
 export class OrbitCameraControlSystem extends System {
   private targetIndicator: CameraTargetIndicator | null = null;
   private showTargetIndicator: boolean = true;
+  // Without the marker the system creates no entity for it and leaves its key unbound
+  private readonly targetIndicatorEnabled: boolean;
   // A lock pins a camera's orbit target to a point its owner tracks (the framed subject).
   // Every input that would move the target is off while it holds, so turning and zooming keep
   // the subject in the middle of the frame.
@@ -47,13 +49,15 @@ export class OrbitCameraControlSystem extends System {
     () => readonly [number, number, number] | undefined
   >();
 
-  constructor() {
+  constructor({ targetIndicator = true }: { targetIndicator?: boolean } = {}) {
     super('OrbitCameraControlSystem', SystemPriorities.INPUT, 'logic');
+    this.targetIndicatorEnabled = targetIndicator;
   }
 
   init(): void {
     // Add mouse wheel event listener for zoom
     document.addEventListener('wheel', this.handleMouseWheel, { passive: false });
+    if (!this.targetIndicatorEnabled) return;
     document.addEventListener('keydown', this.handleKeyDown, { passive: false });
 
     // Initialize target indicator
@@ -687,7 +691,7 @@ export class OrbitCameraControlSystem extends System {
    * Get target indicator visibility state
    */
   isTargetIndicatorVisible(): boolean {
-    return this.showTargetIndicator;
+    return this.targetIndicator !== null && this.showTargetIndicator;
   }
 
   /**
