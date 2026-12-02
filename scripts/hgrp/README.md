@@ -102,16 +102,15 @@ tool tolerates exactly that and reports anything else.
    all agree logs nothing and keeps one skin.
 3. **Texture copy** (`convert.mjs`): copies `textures/*.png`. Anything without a PNG magic
    number is converted via `sips` (the first rip mislabeled TGA files; this export ships PNGs).
-4. **BaseColor embedding** (`convert.mjs`): embeds each material's `_BaseMap` (from preset.json)
-   as the glTF `baseColorTexture` (deduplicated — materials share images), so the generic
-   glTF/PBR path renders a textured preview.
-5. **`material-preset.mjs`**: writes the export's preset.json scoped to the materials the GLB
+   The GLB carries no images: the HGRP loader binds every texture from `textures/` through
+   preset.json, so an embedded copy would only add download weight.
+4. **`material-preset.mjs`**: writes the export's preset.json scoped to the materials the GLB
    references (postmodel exports carry every LOD's `M_actor_lod_*` material), completing texture
    tiling/offset from the Unity material objects in `raw/materials_<model>/` as
    `colors["<slot>_ST"] = [sx, sy, ox, oy]` for non-identity transforms — the one field the
    export does not write yet; an `_ST` the export does write is kept and checked. Everything
    else in the file is the export's, verbatim.
-6. **Fur shell layers** (`convert.mjs` `rebuildFurLayers`): the game's fur shader reads each
+5. **Fur shell layers** (`convert.mjs` `rebuildFurLayers`): the game's fur shader reads each
    shell's layer fraction (root 0 .. tip 1) from the mesh's second UV set. The export now carries
    it (`UV1` on the fur meshes) and a source `TEXCOORD_1` is kept as is; the rebuild below is
    for a fur mesh without one. The shells themselves are in the mesh
@@ -125,16 +124,16 @@ tool tolerates exactly that and reports anything else.
    from tip. The log line `[fur] ... 19 shells over 464 stacks` is the check. The attribute is
    tagged in the primitive's extras so `--preset-only` recomputes it; a source that carries
    `TEXCOORD_1` is left alone.
-7. **Verification gate** (`convert.mjs`): re-reads the GLB with gltf-transform and fails the
+6. **Verification gate** (`convert.mjs`): re-reads the GLB with gltf-transform and fails the
    run if any primitive lacks `TEXCOORD_0`/`TANGENT`/`COLOR_0`, a skinned mesh lacks
    `JOINTS_0`/`WEIGHTS_0`, or the skin has no inverse bind matrices. A mesh on a node without a
    skin is a rigid prop (a weapon parented to a hand joint) and is listed as `rigid=`. It also
    prints mesh/joint/morph/material counts.
-8. **Clips** (`clip-glb.mjs`, see below): every `clips/<clip>.fbx` the manifest marks `ok` is
+7. **Clips** (`clip-glb.mjs`, see below): every `clips/<clip>.fbx` the manifest marks `ok` is
    baked onto the character's skeleton as `clips/<clip>.glb`, with the face clip it plays with
    (`facial/anim/<suffix>.json`) in the same file (`docs/hgrp-clip-format.md` §7). After the last
    character, the `_common/<bodyType>` sets are baked on the actor their manifest names.
-9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
+8. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
    into `facial.json` — face bones with their rest pose, every controller's region and per-bone
    offsets (positions mirrored to the glb, Euler offsets kept), the resting emotion
    (`_global/facial/emotion/data_facialmorph_emotion_idlea.json`) and its blink clip sampled at

@@ -36,17 +36,16 @@
  * Per character:
  *   1. Blender headless FBX -> GLB (scripts/hgrp/convert-fbx.py), then each UV set moved to
  *      TEXCOORD_<Unity channel> (slotUvSets)
- *   2. copy the character's texture PNGs
- *   3. embed each material's _BaseMap as the glTF baseColorTexture, so the existing glTF/PBR
- *      path renders a textured preview
- *   4. write preset.json: the export's, scoped to the GLB's materials and completed with the
+ *   2. copy the character's texture PNGs — the GLB itself carries no images: the engine binds
+ *      every texture from textures/ through preset.json
+ *   3. write preset.json: the export's, scoped to the GLB's materials and completed with the
  *      texture tiling (material-preset.mjs)
- *   5. rebuild the fur shells' layer fraction into TEXCOORD_1 where the source has no UV1
+ *   4. rebuild the fur shells' layer fraction into TEXCOORD_1 where the source has no UV1
  *      (see rebuildFurLayers)
- *   6. verify the GLB with gltf-transform: skin/joints/IBM, per-primitive TEXCOORD_0/TANGENT/
+ *   5. verify the GLB with gltf-transform: skin/joints/IBM, per-primitive TEXCOORD_0/TANGENT/
  *      COLOR_0 (plus JOINTS_0/WEIGHTS_0 on skinned meshes; a rigid weapon has none), morph
  *      targets — fails loudly.
- *   7. clips: every clips/<clip>.fbx evaluated and baked onto the character glb's skeleton
+ *   6. clips: every clips/<clip>.fbx evaluated and baked onto the character glb's skeleton
  *      (clip-glb.mjs, no Blender involved) as clips/<clip>.glb, plus clips/index.json (name,
  *      duration, whether the clip moves the body); the engine joins them onto the model by
  *      node path. Humanoid clips are baked into the same files with their body solved from
@@ -243,34 +242,6 @@ function copyTextures(srcTexDir, outTexDir) {
     copied++;
   }
   return { copied, converted };
-}
-
-async function embedBaseColor(glbPath, exported, texDir) {
-  const io = new NodeIO();
-  const doc = await io.read(glbPath);
-  const textureCache = new Map();
-  const materialNames = [];
-  let assigned = 0;
-  for (const material of doc.getRoot().listMaterials()) {
-    materialNames.push(material.getName());
-    const baseName = exported.materials[material.getName()]?.textures?._BaseMap;
-    if (!baseName) continue;
-    const texPath = path.join(texDir, baseName);
-    if (!fs.existsSync(texPath)) continue;
-    // Materials share textures (e.g. cloth_03 reuses cloth_01's BaseMap) — embed each image once.
-    let texture = textureCache.get(baseName);
-    if (!texture) {
-      texture = doc
-        .createTexture(baseName)
-        .setImage(fs.readFileSync(texPath))
-        .setMimeType('image/png');
-      textureCache.set(baseName, texture);
-    }
-    material.setBaseColorTexture(texture);
-    assigned++;
-  }
-  await io.write(glbPath, doc);
-  return { assigned, materialNames };
 }
 
 // The export names a mesh's UV layers after the Unity channel they came from and a mesh has
@@ -1153,9 +1124,6 @@ async function convertActor(actor, log) {
 
     const { copied, converted } = copyTextures(path.join(actorDir, 'textures'), texDir);
     log.log(`[convert] copied ${copied} textures (${converted} TGA-mislabeled, converted to PNG)`);
-
-    const { assigned } = await embedBaseColor(glbPath, materials.exported, texDir);
-    log.log(`[convert] embedded ${assigned} baseColor textures`);
 
     await writePreset(log, materials, texDir, glbPath, outDir);
 
