@@ -93,8 +93,7 @@ export function getOrCreateHGRPFrameBindGroupLayout(
 // Group 2 for the HGRP outline stage: the material uniform (same buffer as the variant bind
 // group; outline_width/offset_z are read in the vertex stage) plus the base map for the
 // outline color, the _OutlineMask width mask (sampled in the VERTEX stage via
-// textureSampleLevel, hence the sampler/mask visibilities) and the hair's _HairBrowMask
-// cut-out (white on every other material). One layout for every variant; the matching
+// textureSampleLevel, hence the sampler/mask visibilities). One layout for every variant; the matching
 // declarations are hand-written in passes/hgrp_outline.wgsl.
 export const HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID = 'hgrpOutlineBindGroupLayout';
 
@@ -126,11 +125,6 @@ export function getOrCreateHGRPOutlineBindGroupLayout(
       {
         binding: 3,
         visibility: GPUShaderStage.VERTEX,
-        texture: { sampleType: 'float' },
-      },
-      {
-        binding: 4,
-        visibility: GPUShaderStage.FRAGMENT,
         texture: { sampleType: 'float' },
       },
     ],

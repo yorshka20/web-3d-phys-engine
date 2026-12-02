@@ -421,8 +421,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     },
   },
   // The hair's cut-out over the brow (formulas §5): where the mask is below
-  // _HairBrowMaskThreshold the hair's own draws — the material and its outline hull — discard,
-  // so the brow and the skin under those strands show. Off-stub: an opaque mask.
+  // _HairBrowMaskThreshold the hair material's own draw discards; those strands are drawn again
+  // by HGRPHairUnderBrowStage, yielding to the brow and iris. Off-stub: an opaque mask.
   {
     id: 'browThrough',
     gate: '_DrawUnderBrow',
