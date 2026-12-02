@@ -1,8 +1,11 @@
 import { Mesh3DComponent, Transform3DComponent, WebGPU3DRenderComponent, World } from '@ecs';
 import { GeometryInstanceDescriptor } from '@renderer';
 import { rgba } from '@ecs/utils/color';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import waterTexture from './water.jpg';
 
-export function createGeometryStage(world: World) {
+export async function createGeometryStage(world: World) {
+  await AssetLoader.loadTextureFromURL(waterTexture, 'water_texture');
   createGeometryEntities(world);
 }
 

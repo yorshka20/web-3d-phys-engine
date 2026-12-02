@@ -3,7 +3,6 @@ import { ServiceTokens } from './decorators/DIContainer';
 import { WebGPUResourceManager } from './ResourceManager';
 import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 
-import texture from './texture.jpg';
 import mipmapShader from './shaders/passes/mipmap.wgsl';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
@@ -29,9 +28,6 @@ export class TextureManager {
   private mipShader?: GPUShaderModule;
 
   async initialize(): Promise<void> {
-    // Load image asynchronously and create texture when ready
-    await this.loadAndCreateTexture('water_texture', texture);
-
     this.createSamplers();
   }
 
@@ -273,48 +269,6 @@ export class TextureManager {
           GPUTextureUsage.COPY_DST |
           GPUTextureUsage.RENDER_ATTACHMENT,
         initialData: new ImageData(1, 1),
-      });
-    }
-  }
-
-  /**
-   * Load image asynchronously and create texture when ready (private method)
-   */
-  private async loadAndCreateTexture(textureId: string, url: string): Promise<void> {
-    try {
-      console.log(`[TextureManager] Loading texture from: ${url}`);
-      const imageBitmap = await loadImageBitmap(url);
-      console.log(
-        `[TextureManager] Image loaded, dimensions: ${imageBitmap.width}x${imageBitmap.height}`,
-      );
-
-      // Create texture with correct dimensions
-      this.createTexture(textureId, {
-        id: textureId,
-        width: imageBitmap.width,
-        height: imageBitmap.height,
-        format: 'rgba8unorm',
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-        initialData: imageBitmap,
-      });
-
-      console.log(`[TextureManager] Texture ${textureId} created with image data`);
-    } catch (error) {
-      console.error(`[TextureManager] Failed to load texture from ${url}:`, error);
-
-      // Create a fallback 1x1 white texture if loading fails
-      this.createTexture(textureId, {
-        id: textureId,
-        width: 1,
-        height: 1,
-        format: 'rgba8unorm',
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
       });
     }
   }

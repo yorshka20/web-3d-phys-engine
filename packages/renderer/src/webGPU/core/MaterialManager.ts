@@ -66,26 +66,6 @@ export class MaterialManager {
       bindGroupId: 'default_bindgroup',
       materialType: 'normal',
     });
-
-    // Create water material example
-    this.createMaterial('water', {
-      albedo: { r: 0.2, g: 0.6, b: 1.0, a: 0.8 },
-      metallic: 0.0,
-      roughness: 0.1,
-      emissive: { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
-      emissiveIntensity: 0.0,
-      albedoTexture: 'water_texture',
-      alphaMode: 'blend',
-      uvScale: [2.0, 2.0, 1.0],
-      uvOffset: [0.0, 0.0, 0.0],
-      alphaCutoff: 0.5,
-      doubleSided: false,
-      // WebGPU specific properties
-      uniformBufferId: 'water_uniform',
-      bindGroupId: 'water_bindgroup',
-      albedoTextureId: 'water_texture',
-      materialType: 'normal',
-    });
   }
 
   getMaterial(id: string): WebGPUMaterialDescriptor | undefined {

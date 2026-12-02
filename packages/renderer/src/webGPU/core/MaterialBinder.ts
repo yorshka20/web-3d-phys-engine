@@ -76,7 +76,7 @@ export class MaterialBinder {
       return { group2: await this.ensureHGRPMaterialBindGroup(renderable) };
     }
     return {
-      group2: this.ensureTextureBindGroup(renderable) ?? undefined,
+      group2: await this.ensureTextureBindGroup(renderable),
       group3: this.ensureRegularMaterialBindGroup(renderable) ?? undefined,
     };
   }
@@ -113,7 +113,7 @@ export class MaterialBinder {
 
     const textureEntries: GPUBindGroupEntry[] = await Promise.all(
       hgrpTextureBindings(material.permutation).map(async ({ binding, slot, srgb, unset }) => {
-        const texture = await this.getGLTFTexture(
+        const texture = await this.resolveTexture(
           material.textures[slot],
           unset === 'black' ? 'gltf_default_black' : 'gltf_default_white',
           srgb,
@@ -159,18 +159,18 @@ export class MaterialBinder {
       size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const baseMap = await this.getGLTFTexture(
+    const baseMap = await this.resolveTexture(
       material.textures._BaseMap,
       'gltf_default_white',
       true,
     );
     // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
-    const outlineMask = await this.getGLTFTexture(
+    const outlineMask = await this.resolveTexture(
       material.textures._OutlineMask,
       'gltf_default_white',
     );
     // The hair's brow cut-out, only when its browThrough subsystem is on (white cuts nothing)
-    const browMask = await this.getGLTFTexture(
+    const browMask = await this.resolveTexture(
       hgrpPermutationEnables(material.permutation, 'browThrough')
         ? material.textures._HairBrowMask
         : undefined,
@@ -217,24 +217,24 @@ export class MaterialBinder {
 
     // Get textures from material properties, fallback to defaults if not found
     // Color-space classification per glTF 2.0: baseColor/emissive are sRGB, the rest are data
-    const baseColorTexture = await this.getGLTFTexture(
+    const baseColorTexture = await this.resolveTexture(
       gltfMaterial.baseColorTexture,
       'gltf_default_white',
       true,
     );
-    const metallicRoughnessTexture = await this.getGLTFTexture(
+    const metallicRoughnessTexture = await this.resolveTexture(
       gltfMaterial.metallicRoughnessTexture,
       'gltf_default_metallic_roughness',
     );
-    const normalTexture = await this.getGLTFTexture(
+    const normalTexture = await this.resolveTexture(
       gltfMaterial.normalTexture,
       'gltf_default_normal',
     );
-    const occlusionTexture = await this.getGLTFTexture(
+    const occlusionTexture = await this.resolveTexture(
       gltfMaterial.occlusionTexture,
       'gltf_default_occlusion',
     );
-    const emissiveTexture = await this.getGLTFTexture(
+    const emissiveTexture = await this.resolveTexture(
       gltfMaterial.emissiveTexture,
       'gltf_default_emissive',
       true,
@@ -334,7 +334,7 @@ export class MaterialBinder {
    * masks, ramps) stay raw. The GPU texture is cached by id and the first creation fixes the
    * format, so one image must not be used in both roles.
    */
-  private async getGLTFTexture(
+  private async resolveTexture(
     textureId: string | undefined,
     defaultTextureId: string,
     srgb = false,
@@ -382,13 +382,13 @@ export class MaterialBinder {
       }
 
       console.warn(
-        `GLTF texture ${textureId} not found in AssetRegistry or TextureManager, using default ${defaultTextureId}`,
+        `Texture ${textureId} not found in AssetRegistry or TextureManager, using default ${defaultTextureId}`,
       );
     }
 
     const defaultTexture = this.textureManager.getTexture(defaultTextureId);
     if (!defaultTexture) {
-      throw new Error(`Default GLTF texture ${defaultTextureId} not found`);
+      throw new Error(`Default texture ${defaultTextureId} not found`);
     }
 
     return defaultTexture;
@@ -397,47 +397,13 @@ export class MaterialBinder {
   /**
    * Get or create the texture bind group (group 2) for a regular material
    */
-  private ensureTextureBindGroup(renderable: RenderData): GPUBindGroup | null {
+  private async ensureTextureBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
     const regularMaterial = renderable.material as WebGPUMaterialDescriptor;
     const textureId = regularMaterial.albedoTextureId || regularMaterial.albedoTexture;
 
-    // Always provide a texture bind group for regular materials, even if no specific texture
-    if (!textureId) {
-      // Use default white texture
-      const defaultTexture = this.textureManager.getTexture('default_white_texture');
-      if (!defaultTexture) {
-        console.error('Default white texture not found');
-        return null;
-      }
-
-      const sampler = this.textureManager.getSampler('linear');
-      const textureBindGroupLayout =
-        this.bindGroupManager.getBindGroupLayout('textureBindGroupLayout');
-      if (!textureBindGroupLayout) {
-        throw new Error('Texture bind group layout not found');
-      }
-
-      return this.bindGroupManager.createBindGroup('default_textureBindGroup', {
-        layout: textureBindGroupLayout,
-        entries: [
-          { binding: 0, resource: defaultTexture.createView() },
-          { binding: 1, resource: sampler },
-        ],
-        label: 'default_textureBindGroup',
-      });
-    }
-
-    // Get or create texture
-    let texture = this.textureManager.getTexture(textureId);
-    if (!texture) {
-      console.warn(`Texture ${textureId} not found, using default white texture`);
-      // Use default white texture if the requested texture doesn't exist
-      texture = this.textureManager.getTexture('default_white_texture');
-      if (!texture) {
-        console.error('Default white texture not found');
-        return null;
-      }
-    }
+    // Always provide a texture bind group for regular materials, even if no specific texture.
+    // A named texture is any image registered with the AssetRegistry, uploaded on first use.
+    const texture = await this.resolveTexture(textureId, 'default_white_texture');
 
     // Get sampler and bind group layout
     const sampler = this.textureManager.getSampler('linear');
@@ -448,13 +414,14 @@ export class MaterialBinder {
     }
 
     // Create texture bind group
-    return this.bindGroupManager.createBindGroup(`${textureId}_textureBindGroup`, {
+    const bindGroupId = textureId ? `${textureId}_textureBindGroup` : 'default_textureBindGroup';
+    return this.bindGroupManager.createBindGroup(bindGroupId, {
       layout: textureBindGroupLayout,
       entries: [
         { binding: 0, resource: texture.createView() },
         { binding: 1, resource: sampler },
       ],
-      label: `${textureId}_textureBindGroup`,
+      label: bindGroupId,
     });
   }
 
