@@ -1,3 +1,4 @@
+import { ToggleIconButton } from './ToggleIconButton';
 import { Badge, IconButton, Select, Tooltip } from '@radix-ui/themes';
 import {
   Camera,
@@ -141,16 +142,14 @@ export function TopBar({ snapshot }: TopBarProps) {
                 : 'Lock the camera on the framed character (L)'
             }
           >
-            <IconButton
+            <ToggleIconButton
               size="1"
-              variant={snapshot.cameraLocked ? 'soft' : 'ghost'}
-              color={snapshot.cameraLocked ? undefined : 'gray'}
+              pressed={snapshot.cameraLocked}
               onClick={() => setCameraLocked(!snapshot.cameraLocked)}
               aria-label="Camera lock"
-              aria-pressed={snapshot.cameraLocked}
             >
               {snapshot.cameraLocked ? <Lock size={14} /> : <LockOpen size={14} />}
-            </IconButton>
+            </ToggleIconButton>
           </Tooltip>
           <Tooltip content="Reset camera (Home)">
             <IconButton

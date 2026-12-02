@@ -1,3 +1,4 @@
+import { ToggleIconButton } from './ToggleIconButton';
 import { IconButton, Popover, SegmentedControl, Slider, Tooltip } from '@radix-ui/themes';
 import { Command } from 'cmdk';
 import {
@@ -286,15 +287,15 @@ export function TransportBar({ snapshot }: TransportBarProps) {
             </Tooltip>
 
             <Tooltip content={playback.loop ? 'Loop enabled' : 'Loop disabled'}>
-              <IconButton
+              <ToggleIconButton
                 size="1"
-                variant={playback.loop ? 'soft' : 'ghost'}
-                color={playback.loop ? 'amber' : 'gray'}
+                pressed={playback.loop}
+                color="amber"
                 onClick={() => setPlaybackLoop(!playback.loop)}
                 aria-label="Toggle loop"
               >
                 <Repeat size={13} />
-              </IconButton>
+              </ToggleIconButton>
             </Tooltip>
 
             <SegmentedControl.Root

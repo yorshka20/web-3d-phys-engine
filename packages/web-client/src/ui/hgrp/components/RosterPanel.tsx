@@ -1,3 +1,4 @@
+import { ToggleIconButton } from './ToggleIconButton';
 import { Badge, Button, IconButton, Switch, TextField, Tooltip } from '@radix-ui/themes';
 import { ChevronLeft, Loader2, Search, Swords, Users } from 'lucide-react';
 import { useState } from 'react';
@@ -105,15 +106,15 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
 
                 {character.onStage && character.hasWeapons && (
                   <Tooltip content={character.weaponVisible ? 'Hide weapon' : 'Show weapon'}>
-                    <IconButton
+                    <ToggleIconButton
                       size="1"
-                      variant={character.weaponVisible ? 'soft' : 'ghost'}
-                      color={character.weaponVisible ? 'amber' : 'gray'}
+                      pressed={character.weaponVisible}
+                      color="amber"
                       onClick={() => toggleCharacterWeapon(character.assetId)}
                       aria-label={`Toggle weapon for ${character.label}`}
                     >
                       <Swords size={12} />
-                    </IconButton>
+                    </ToggleIconButton>
                   </Tooltip>
                 )}
 
