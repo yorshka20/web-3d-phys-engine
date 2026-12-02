@@ -55,6 +55,7 @@ import {
   focusHGRPCharacter,
   onHGRPFocusChange,
 } from '../../stages/hgrp/focus';
+import { applyFloorSettings, floorSettings } from '../../stages/backdrop';
 import { HGRP_LIGHT_PAGES, hgrpLightRig } from '../../stages/hgrp/lightRig';
 import {
   applyLookPreset,
@@ -644,6 +645,8 @@ export function getStageDebugOptions() {
     activeSceneLightCount,
     hgrpLightRig,
     lightPages: HGRP_LIGHT_PAGES,
+    floorSettings,
+    applyFloorSettings,
     requestFrameHold,
   };
 }

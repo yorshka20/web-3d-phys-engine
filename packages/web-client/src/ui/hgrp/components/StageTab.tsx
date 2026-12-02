@@ -47,6 +47,8 @@ export function StageTab({ snapshot }: StageTabProps) {
     sceneLights,
     hgrpLightRig,
     lightPages,
+    floorSettings,
+    applyFloorSettings,
     activeSceneLightCount,
   } = opts;
   const currentLook = snapshot.looks.find((entry) => entry.id === snapshot.activeLookId);
@@ -171,14 +173,6 @@ export function StageTab({ snapshot }: StageTabProps) {
               bump();
             }}
           />
-          <ColorField
-            label="Backdrop"
-            value={sceneSettings.clearColor}
-            onChange={(next) => {
-              sceneSettings.clearColor = [next[0], next[1], next[2]];
-              bump();
-            }}
-          />
           <SwitchField
             label="Character self-shadow"
             checked={sceneSettings.shadow.enabled}
@@ -219,6 +213,99 @@ export function StageTab({ snapshot }: StageTabProps) {
                 step={0.1}
                 onChange={(v) => {
                   sceneSettings.shadow.normalBias = v;
+                  bump();
+                }}
+              />
+            </>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'backdrop',
+      title: 'Backdrop',
+      render: () => (
+        <div className="hgrp-field-list">
+          <ColorField
+            label="Background"
+            value={sceneSettings.clearColor}
+            onChange={(next) => {
+              sceneSettings.clearColor = [next[0], next[1], next[2]];
+              applyFloorSettings();
+              bump();
+            }}
+          />
+          <SelectField
+            label="Floor"
+            value={floorSettings.mode}
+            options={[
+              { value: 'checker', label: 'Checker' },
+              { value: 'solid', label: 'Solid' },
+              { value: 'hidden', label: 'Hidden' },
+            ]}
+            onValueChange={(value) => {
+              floorSettings.mode = value as typeof floorSettings.mode;
+              applyFloorSettings();
+              bump();
+            }}
+          />
+          {floorSettings.mode !== 'hidden' && (
+            <>
+              <ColorField
+                label={floorSettings.mode === 'checker' ? 'Floor color A' : 'Floor color'}
+                value={floorSettings.colorA}
+                onChange={(next) => {
+                  floorSettings.colorA = [next[0], next[1], next[2]];
+                  applyFloorSettings();
+                  bump();
+                }}
+              />
+              {floorSettings.mode === 'checker' && (
+                <>
+                  <ColorField
+                    label="Floor color B"
+                    value={floorSettings.colorB}
+                    onChange={(next) => {
+                      floorSettings.colorB = [next[0], next[1], next[2]];
+                      applyFloorSettings();
+                      bump();
+                    }}
+                  />
+                  <SliderField
+                    label="Cell size"
+                    value={floorSettings.cellSize}
+                    min={0.5}
+                    max={20}
+                    step={0.5}
+                    onChange={(v) => {
+                      floorSettings.cellSize = v;
+                      applyFloorSettings();
+                      bump();
+                    }}
+                  />
+                </>
+              )}
+              <SliderField
+                label="Fade start"
+                value={floorSettings.fadeStart}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(v) => {
+                  floorSettings.fadeStart = v;
+                  applyFloorSettings();
+                  bump();
+                }}
+              />
+              <SliderField
+                label="Fade end"
+                value={floorSettings.fadeEnd}
+                min={0}
+                max={200}
+                step={1}
+                onChange={(v) => {
+                  floorSettings.fadeEnd = v;
+                  applyFloorSettings();
                   bump();
                 }}
               />
@@ -277,7 +364,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     },
     {
       id: 'environment',
-      title: 'Environment (IBL + ambient)',
+      title: 'Lighting environment (IBL + ambient)',
       render: () => (
         <div className="hgrp-field-list">
           <SelectField

@@ -233,6 +233,37 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
         max: 50.0,
         step: 0.05,
       },
+      colorA: {
+        type: 'vec3' as const,
+        defaultValue: [1.0, 1.0, 1.0],
+        description: 'Color of one cell parity, linear',
+      },
+      colorB: {
+        type: 'vec3' as const,
+        defaultValue: [0.5, 0.5, 0.5],
+        description: 'Color of the other cell parity, linear; equal to colorA for a plain floor',
+      },
+      fadeColor: {
+        type: 'vec3' as const,
+        defaultValue: [0.0, 0.0, 0.0],
+        description: 'What the floor fades into toward its rim (the backdrop color), linear',
+      },
+      fadeStart: {
+        type: 'f32' as const,
+        defaultValue: 1.0e6,
+        description: 'Distance from the origin where the fade begins, in world units',
+        min: 0.0,
+        max: 400.0,
+        step: 1.0,
+      },
+      fadeEnd: {
+        type: 'f32' as const,
+        defaultValue: 2.0e6,
+        description: 'Distance from the origin where the floor is fully the fade color',
+        min: 0.0,
+        max: 400.0,
+        step: 1.0,
+      },
     },
     renderState: {
       blendMode: 'replace',

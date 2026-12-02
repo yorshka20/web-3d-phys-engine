@@ -4,8 +4,10 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
-import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { AntiAliasingMode, sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
+
+import { applyFloorSettings } from '../backdrop';
+import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 
 type Rgb = [number, number, number];
 
@@ -115,7 +117,11 @@ export function applyLook(look: Partial<HGRPLook>): void {
     if (isFinite(lighting.ambientIntensity)) {
       sceneSettings.ambientIntensity = lighting.ambientIntensity;
     }
-    if (lighting.clearColor) sceneSettings.clearColor = rgb(lighting.clearColor);
+    if (lighting.clearColor) {
+      sceneSettings.clearColor = rgb(lighting.clearColor);
+      // The floor fades into the clear color
+      applyFloorSettings();
+    }
     if (lighting.environment) {
       if (lighting.environment.source) sceneEnvironment.source = lighting.environment.source;
       if (isFinite(lighting.environment.yaw)) sceneEnvironment.yaw = lighting.environment.yaw;
@@ -177,7 +183,7 @@ function builtinPresets(): HGRPLookPreset[] {
       look: variant((look) => {
         look.lighting.lightDirection = [0.3, 0.45, -0.84];
         look.lighting.lightIntensity = studio!.lighting.lightIntensity * 1.3;
-        look.lighting.clearColor = [0.42, 0.43, 0.47];
+        look.lighting.clearColor = [0.1, 0.1, 0.115];
       }),
     },
     {
@@ -188,7 +194,7 @@ function builtinPresets(): HGRPLookPreset[] {
         look.lighting.lightDirection = [-0.2, 0.9, 0.39];
         look.lighting.lightIntensity = studio!.lighting.lightIntensity * 0.8;
         look.lighting.ambientIntensity = Math.min(1.5, studio!.lighting.ambientIntensity * 1.6);
-        look.lighting.clearColor = [0.8, 0.81, 0.84];
+        look.lighting.clearColor = [0.14, 0.14, 0.15];
       }),
     },
     {
@@ -199,7 +205,7 @@ function builtinPresets(): HGRPLookPreset[] {
         look.lighting.lightDirection = [0.6, 0.35, 0.72];
         look.lighting.lightColor = [0.75, 0.82, 1];
         look.lighting.environment = { ...look.lighting.environment, source: 'procedural' };
-        look.lighting.clearColor = [0.05, 0.06, 0.09];
+        look.lighting.clearColor = [0.025, 0.03, 0.045];
       }),
     },
   ];

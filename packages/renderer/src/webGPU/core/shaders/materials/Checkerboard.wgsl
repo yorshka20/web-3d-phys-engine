@@ -12,9 +12,6 @@ fn vs_main(input: VertexInput) -> StandardVertexOutput {
 
 @fragment
 fn fs_main(in: StandardVertexOutput) -> @location(0) vec4f {
-    let white = vec4f(1.0, 1.0, 1.0, 0.6);
-    let gray = vec4f(0.5, 0.5, 0.5, 0.6);
-
     // Cells are measured in world units, not UV: a ground plane's UV always spans 0..1, so a
     // UV-based grid changes cell size whenever the plane is resized.
     let cell = max(shader_params.cellSize, 0.001);
@@ -24,5 +21,14 @@ fn fs_main(in: StandardVertexOutput) -> @location(0) vec4f {
     // pattern symmetric across the origin instead of doubling one row and column.
     let checker = (grid.x + grid.y) % 2 != 0;
 
-    return select(white, gray, checker);
+    let cells = select(shader_params.colorA, shader_params.colorB, checker);
+
+    // A radial fade into the backdrop color hides the plane's edge and the cells' aliasing
+    // toward the horizon
+    let fade = smoothstep(
+        shader_params.fadeStart,
+        max(shader_params.fadeEnd, shader_params.fadeStart + 1e-3),
+        length(in.world_position.xz),
+    );
+    return vec4f(mix(cells, shader_params.fadeColor, fade), 1.0);
 }

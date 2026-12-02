@@ -281,6 +281,11 @@ export interface CheckerboardShaderModule extends ShaderModule {
   };
   runtimeParams: {
     cellSize: ShaderParamDefinition;
+    colorA: ShaderParamDefinition;
+    colorB: ShaderParamDefinition;
+    fadeColor: ShaderParamDefinition;
+    fadeStart: ShaderParamDefinition;
+    fadeEnd: ShaderParamDefinition;
   };
   renderState: {
     blendMode: 'replace';

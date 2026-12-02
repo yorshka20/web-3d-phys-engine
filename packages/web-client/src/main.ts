@@ -22,6 +22,7 @@ import { rgba } from '@ecs/utils/color';
 import { Vertex3D } from '@renderer/geometry/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { Game } from './game/Game';
+import { createFloor } from './stages/backdrop';
 import { createGeometryStage } from './stages/geometry';
 import { createGLTFStage } from './stages/gltf';
 import { createHGRPStage } from './stages/hgrp';
@@ -111,7 +112,7 @@ async function main() {
   // Presets, focus and reset through the orbit system's view API, plus their keys; installed
   // before the stage so a stage can hand it what to focus on
   installCameraViews(world, camera);
-  createPlane(world);
+  createFloor(world);
   createCoordinate(world);
 
   let setup: StageSetup | undefined;
@@ -313,37 +314,6 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
   world.addEntity(camera);
 
   return camera;
-}
-
-function createPlane(world: World) {
-  const plane = world.createEntity('object');
-  plane.setLabel('plane');
-  plane.addComponent(
-    world.createComponent(Mesh3DComponent, {
-      descriptor: {
-        type: 'plane',
-        params: { sx: 400, sy: 400, nx: 1, ny: 1, direction: 'y' },
-      },
-    }),
-  );
-  plane.addComponent(world.createComponent(Transform3DComponent, { position: [0, -1, 0] }));
-  plane.addComponent(
-    world.createComponent(WebGPU3DRenderComponent, {
-      material: {
-        albedo: rgba('#000000'),
-        metallic: 0,
-        roughness: 0.5,
-        emissive: rgba('#000000'),
-        emissiveIntensity: 0,
-        customShaderId: 'checkerboard_shader',
-        shaderParams: { cellSize: 4 },
-        materialType: 'normal' as const,
-      },
-    }),
-  );
-
-  world.addEntity(plane);
-  return plane;
 }
 
 function createCoordinate(world: World) {
