@@ -18,7 +18,7 @@ processing is not an engine concern; the engine only ever reads the outputs.
                            preset.json, the model the artists tuned materials and lights on — used
     <actor>_postmodel.fbx  the in-world model with its LOD chain; the only model of a few actors
     preset.json            the material set in the engine's schema (material ground truth)
-    lighting.json          the Character Info light rig (copied through, not consumed yet)
+    lighting.json          the Character Info light rig (copied through; read by stages/hgrp/lightRig.ts)
     textures/*.png         every texture the materials reference (real PNGs)
     clips/<clip>.fbx       one animation clip each: the character's node hierarchy and one
                            take, no meshes
@@ -38,6 +38,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 # optional: --out <dir>          (default: packages/web-client/assets/hgrp)
 #           --preset-only        (rewrite preset.json + fur layers only; no Blender, no textures)
 #           --clips-only         (rebake the clips only, against the converted models)
+#           --lighting-only      (rewrite lighting.json + lighting.binding.json only, against the converted models)
 #           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
@@ -147,6 +148,7 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   preset.json      # per material: { shader, textures(slot→file), floats, ints, colors[rgba],
                    #   keywords, renderQueue?, disabledPasses?, tags? }
   lighting.json    # the Character Info light rig, as exported
+  lighting.binding.json  # per follower anchor (Bip001, Head_Local): the node's FBX -> glb frame rotation
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid

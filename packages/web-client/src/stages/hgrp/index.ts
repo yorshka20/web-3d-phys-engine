@@ -1,4 +1,5 @@
 import { World } from '@ecs/core/ecs/World';
+import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
@@ -16,6 +17,8 @@ export async function createHGRPStage(world: World) {
   // Bright studio backdrop (linear light, pre-tonemap) — the in-game character showcase
   // sits on a light grey ground, and look comparison against screenshots needs it
   sceneSettings.clearColor = [0.7, 0.7, 0.73];
+  // Character Info is always lit by the page's group of the character's light rig
+  sceneLights.enabled = true;
   // The calibrated defaults are the Studio look; every other look is a variant of it
   captureStudioLook();
 

@@ -19,7 +19,8 @@
  *                                                for reference — read only for what the export
  *                                                does not write yet (texture tiling, see
  *                                                material-preset.mjs)
- *   <rip-root>/<actor>/lighting.json            the Character Info light rig (copied through)
+ *   <rip-root>/<actor>/lighting.json            the Character Info light rig (copied through,
+ *                                                plus lighting.binding.json: see writeLighting)
  *   <rip-root>/<actor>/clips/<clip>.fbx         one animation clip each: the skeleton and one
  *                                                take, no meshes (clips/manifest.json lists
  *                                                every clip requested and what became of it)
@@ -57,7 +58,9 @@
  *
  * --preset-only rewrites preset.json (and the fur layers) without touching Blender or
  * textures — for a re-exported material set. --clips-only rebakes the clips of the selected
- * characters (and the _common sets) against the already converted models. --jobs N sets how
+ * characters (and the _common sets) against the already converted models. --lighting-only
+ * rewrites lighting.json and lighting.binding.json against the already converted models — for
+ * a re-exported light rig. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
@@ -100,11 +103,12 @@ function parseArgs(argv) {
     else if (argv[i] === '--out') args.out = argv[++i];
     else if (argv[i] === '--preset-only') args.presetOnly = true;
     else if (argv[i] === '--clips-only') args.clipsOnly = true;
+    else if (argv[i] === '--lighting-only') args.lightingOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
-        '[--chars ardelia[,...]] [--preset-only | --clips-only] [--jobs N]',
+        '[--chars ardelia[,...]] [--preset-only | --clips-only | --lighting-only] [--jobs N]',
     );
     process.exit(1);
   }
@@ -993,7 +997,7 @@ async function verifyGlb(glbPath, log) {
   return problems;
 }
 
-const { src, chars, out, presetOnly, clipsOnly, jobs } = parseArgs(process.argv);
+const { src, chars, out, presetOnly, clipsOnly, lightingOnly, jobs } = parseArgs(process.argv);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -1010,7 +1014,7 @@ const pool = new Piscina({
 });
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
-if (!presetOnly && fs.existsSync(globalConfig)) {
+if (!presetOnly && !lightingOnly && fs.existsSync(globalConfig)) {
   fs.mkdirSync(path.join(out, '_global'), { recursive: true });
   fs.copyFileSync(globalConfig, path.join(out, '_global', 'renderpipeline.json'));
   console.log('[convert] copied _global/renderpipeline.json');
@@ -1055,6 +1059,44 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
   return clips.ok;
 }
 
+// The Character Info light rig beside the model, and lighting.binding.json: per follower anchor
+// (lighting.json `followAnchors.nodes`), the fixed change from the node's FBX frame to its glb
+// frame, fbxBind⁻¹ · glbRest — what avatarBinding measures for the Avatar's bones. A follower
+// offsets its light by the anchor's Unity rotation, and Blender's glTF export re-frames a node
+// that is no skinned joint (Head_Local comes out turned 90° about x), so the posed glb node's
+// rotation is the FBX's (Unity's, mirrored in x) only once this frame is taken back out.
+async function writeLighting(log, actorDir, fbx, glbPath, outDir) {
+  const source = path.join(actorDir, 'lighting.json');
+  if (!fs.existsSync(source)) return;
+  fs.copyFileSync(source, path.join(outDir, 'lighting.json'));
+  const nodes = JSON.parse(fs.readFileSync(source, 'utf8')).followAnchors?.nodes;
+  const bindingPath = path.join(outDir, 'lighting.binding.json');
+  if (!nodes) {
+    fs.rmSync(bindingPath, { force: true });
+    return;
+  }
+  const bindPose = await readBindPose(fbx, glbPath);
+  const frame = mat4.create();
+  const scale = vec3.create();
+  const anchors = {};
+  for (const [key, nodePath] of Object.entries(nodes)) {
+    const bind = bindPose.byPath.get(nodePath);
+    const rest = bindPose.glbRestByPath.get(nodePath);
+    if (!bind || !rest) throw new Error(`light follower anchor ${key}: no node ${nodePath}`);
+    mat4.multiply(frame, mat4.invert(mat4.create(), bind), rest);
+    mat4.getScaling(scale, frame);
+    if (Math.max(...scale.map((s) => Math.abs(s - 1))) > 1e-3) {
+      throw new Error(
+        `light follower anchor ${key}: the glb frame is scaled (${scale.join(', ')})`,
+      );
+    }
+    const rotation = quat.normalize(quat.create(), mat4.getRotation(quat.create(), frame));
+    anchors[key] = { path: nodePath, frame: { rotation: [...rotation] } };
+  }
+  fs.writeFileSync(bindingPath, JSON.stringify({ anchors }));
+  log.log(`[lighting] follower anchors: ${Object.keys(anchors).join(', ')}`);
+}
+
 async function writePreset(log, { exported, raw }, texDir, glbPath, outDir) {
   const names = new Set(await readMaterialNames(glbPath));
   const { preset, completed } = completePreset(exported, raw, texDir, names);
@@ -1091,6 +1133,10 @@ async function convertActor(actor, log) {
     if (clipsOnly) {
       return await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir);
     }
+    if (lightingOnly) {
+      await writeLighting(log, actorDir, fbx, glbPath, outDir);
+      return true;
+    }
 
     log.log(
       `[convert] fbx: ${fbx} (${Object.keys(materials.exported.materials).length} materials in the export)`,
@@ -1113,10 +1159,7 @@ async function convertActor(actor, log) {
 
     await writePreset(log, materials, texDir, glbPath, outDir);
 
-    const lighting = path.join(actorDir, 'lighting.json');
-    if (fs.existsSync(lighting)) {
-      fs.copyFileSync(lighting, path.join(outDir, 'lighting.json'));
-    }
+    await writeLighting(log, actorDir, fbx, glbPath, outDir);
 
     let ok = true;
     const problems = await verifyGlb(glbPath, log);
@@ -1144,7 +1187,7 @@ await forEachConcurrent(actors, jobs, async (actor) => {
 
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
-if (!presetOnly && chars.length === 0) {
+if (!presetOnly && !lightingOnly && chars.length === 0) {
   const commonOk = await convertCommonClips(pool, src, out);
   failed = failed || !commonOk;
 }

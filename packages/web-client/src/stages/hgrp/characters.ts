@@ -74,6 +74,8 @@ interface HGRPCharacterSource {
   // The Character Info light rig (lightRig.ts); three characters have no Character Info
   // prefab in the client build and therefore no rig
   lightingUrl?: string;
+  // The converter's binding of the rig's follower anchors to the glb (lightRig.ts)
+  lightingBindingUrl?: string;
 }
 
 export interface HGRPStageCharacter {
@@ -159,6 +161,12 @@ const FACIAL_URLS = import.meta.glob('../../../assets/hgrp/*/facial.json', {
 }) as Record<string, string>;
 
 const LIGHTING_URLS = import.meta.glob('../../../assets/hgrp/*/lighting.json', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>;
+
+const LIGHTING_BINDING_URLS = import.meta.glob('../../../assets/hgrp/*/lighting.binding.json', {
   eager: true,
   query: '?url',
   import: 'default',
@@ -276,6 +284,8 @@ function readRoster(): HGRPStageCharacter[] {
             AVATAR_BINDING_URLS[`../../../assets/hgrp/${folder}/avatar.binding.json`],
           facialUrl: FACIAL_URLS[`../../../assets/hgrp/${folder}/facial.json`],
           lightingUrl: LIGHTING_URLS[`../../../assets/hgrp/${folder}/lighting.json`],
+          lightingBindingUrl:
+            LIGHTING_BINDING_URLS[`../../../assets/hgrp/${folder}/lighting.binding.json`],
         },
         entity: undefined,
         visible: DEFAULT_CHARACTER_FOLDERS.includes(folder),
@@ -601,7 +611,7 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     character.anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
     character.width = max[0] - min[0];
     // After the anchor: the light rig's ground origin is placed on the model's feet
-    await loadHGRPLightRig(character);
+    await loadHGRPLightRig(character, model);
     character.weaponInstances = weaponInstancesOf(model);
     character.entity = createCharacterEntity(world, character);
 

@@ -46,6 +46,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     sharpenSettings,
     sceneLights,
     hgrpLightRig,
+    lightPages,
     activeSceneLightCount,
   } = opts;
   const currentLook = snapshot.looks.find((entry) => entry.id === snapshot.activeLookId);
@@ -226,6 +227,15 @@ export function StageTab({ snapshot }: StageTabProps) {
             checked={sceneLights.enabled}
             onCheckedChange={(v) => {
               sceneLights.enabled = v;
+              bump();
+            }}
+          />
+          <SelectField
+            label="Page"
+            value={hgrpLightRig.page}
+            options={lightPages.map((page) => ({ value: page, label: page }))}
+            onValueChange={(value) => {
+              hgrpLightRig.page = value as typeof hgrpLightRig.page;
               bump();
             }}
           />

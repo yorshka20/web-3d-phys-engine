@@ -55,7 +55,7 @@ import {
   focusHGRPCharacter,
   onHGRPFocusChange,
 } from '../../stages/hgrp/focus';
-import { hgrpLightRig } from '../../stages/hgrp/lightRig';
+import { HGRP_LIGHT_PAGES, hgrpLightRig } from '../../stages/hgrp/lightRig';
 import {
   applyLookPreset,
   exportLook,
@@ -643,6 +643,7 @@ export function getStageDebugOptions() {
     sceneLights,
     activeSceneLightCount,
     hgrpLightRig,
+    lightPages: HGRP_LIGHT_PAGES,
     requestFrameHold,
   };
 }
