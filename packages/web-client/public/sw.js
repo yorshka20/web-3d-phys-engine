@@ -18,7 +18,9 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then(async (cache) => {
       const hit = await cache.match(request);
       if (hit) return hit;
-      const response = await fetch(request);
+      // Past the HTTP cache: this store is the one copy, pruned by the manifest; an HTTP-cache
+      // copy would double the disk use and outlive every prune (the page cannot evict it)
+      const response = await fetch(request, { cache: 'no-store' });
       // Stored from a clone while the original streams to the page, so download progress
       // still counts bytes as they arrive
       if (response.ok) event.waitUntil(cache.put(request, response.clone()));
