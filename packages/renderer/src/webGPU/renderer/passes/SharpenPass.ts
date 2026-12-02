@@ -14,8 +14,8 @@ export const sharpenSettings = {
 };
 
 /**
- * Sharpens the anti-aliased LDR image into its own texture, which the presenting stage (FXAA or
- * the blit) then reads. Renderer-private, built the same way as BlitPass.
+ * Sharpens the anti-aliased LDR image into its own texture, which the presenting blit then
+ * reads. Renderer-private, built the same way as BlitPass.
  */
 export class SharpenPass {
   private pipeline?: GPURenderPipeline;

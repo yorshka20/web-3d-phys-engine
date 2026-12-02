@@ -149,8 +149,6 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly fxaaPass: FXAAPass;
   private readonly debugViewPass: DebugViewPass;
   private readonly blitPass: BlitPass;
-  // The LDR image the FXAA pass reads this frame: the tonemap output, or the TAA resolve
-  private fxaaSource: GPUTexture;
   // Per-frame HGRP globals (group 3): rebuilt when the prepass depth texture is recreated
   private hgrpFrameBindGroup?: GPUBindGroup;
   private hgrpFrameBindGroupTexture?: GPUTexture;
@@ -253,7 +251,6 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.ensureEssentialResources();
     this.sizedTextures = this.createSizedTextures();
     // Seeded so the FXAA input is a real texture before the first frame rebinds it
-    this.fxaaSource = this.sizedTextures.ldr;
 
     const passes = this.createPasses();
     this.environmentBakePass = passes.environmentBakePass;
@@ -406,10 +403,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       getInputTexture: () => this.sizedTextures.ldr,
       getDepthTexture: () => this.sizedTextures.depth,
     });
-    const fxaaPass = new FXAAPass({
-      getInputTexture: () => this.fxaaSource,
-      getOutputView: () => this.context.getContext().getCurrentTexture().createView(),
-    });
+    const fxaaPass = new FXAAPass();
     const debugViewPass = new DebugViewPass({
       getSceneColor: () => this.sizedTextures.sceneColor,
       getBloomLevelView: (level) => bloomPass.getLevelView(level),
@@ -883,7 +877,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // pass sequence: depth prepass (sampleable scene depth for screen-space effects),
     // forward shading into the HDR scene-color target, bloom chain over it, tonemap
     // composite+resolve to encoded LDR, then the anti-aliasing stages the scene settings
-    // select (TAA accumulating into its history, FXAA to the swapchain) or a plain blit.
+    // select (TAA accumulating into its history, FXAA), the sharpen, and the blit that presents.
     // While a debug view is selected the debug view pass presents instead of the
     // anti-aliasing stages, and only the passes whose output it shows run.
     const debugView = activeDebugView();
@@ -953,16 +947,15 @@ export class WebGPURenderer implements IWebGPURenderer {
     } else {
       this.taaPass.invalidateHistory();
     }
-    // The game sharpens the anti-aliased image before it is presented (passes/SharpenPass.ts)
+    if (useFxaa) {
+      presented = this.fxaaPass.execute(commandEncoder, presented);
+    }
+    // The game sharpens the anti-aliased image before it is presented (passes/SharpenPass.ts);
+    // after every AA stage, or the AA would soften what the sharpen brought out
     if (sharpenSettings.enabled && sharpenSettings.amount > 0) {
       presented = this.sharpenPass.execute(commandEncoder, presented);
     }
-    if (useFxaa) {
-      this.fxaaSource = presented;
-      this.fxaaPass.execute(commandEncoder);
-    } else {
-      this.blitPass.execute(commandEncoder, presented);
-    }
+    this.blitPass.execute(commandEncoder, presented);
 
     // submit command
     this.device.queue.submit([commandEncoder.finish()]);

@@ -1,19 +1,14 @@
 import fxaaShader from '../../core/shaders/passes/fxaa.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import { WebGPUContext } from '../../core/WebGPUContext';
-
-export interface FXAATargets {
-  getInputTexture(): GPUTexture;
-  getOutputView(): GPUTextureView;
-}
 
 /**
  * FXAA Pass
  *
- * Final anti-aliasing resolve over the tonemap's ENCODED LDR output, written to the
- * swapchain's plain (non-sRGB) view — values are already encoded, a second encode would
- * wash the image. Fixed post-process pass, builds its shader/pipeline directly — same
- * rules as TonemapPass. Renderer-private, constructor-wired.
+ * Anti-aliasing over the tonemap's ENCODED LDR image (or the TAA resolve), into its own
+ * texture of the input's format: the AA stage of the post chain, which the sharpen and the
+ * presenting blit follow — the game sharpens the anti-aliased image, so the filter that
+ * softens texture detail must run first. Fixed post-process pass, builds its shader/pipeline
+ * directly — same rules as TonemapPass. Renderer-private, constructor-wired.
  */
 export class FXAAPass {
   private pipeline?: GPURenderPipeline;
@@ -21,36 +16,44 @@ export class FXAAPass {
   private bindGroup?: GPUBindGroup;
   private bindGroupInput?: GPUTexture;
   private sampler?: GPUSampler;
+  private output?: GPUTexture;
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
-  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
 
-  /**
-   * The LDR input is recreated on resize and the swapchain view changes every frame, so both
-   * arrive as closures. The output format comes from the context, which owns it.
-   */
-  constructor(private readonly targets: FXAATargets) {}
-
-  execute(commandEncoder: GPUCommandEncoder): void {
+  execute(commandEncoder: GPUCommandEncoder, input: GPUTexture): GPUTexture {
     const pipeline = this.ensurePipeline();
-    const bindGroup = this.ensureBindGroup();
+    const output = this.ensureOutput(input);
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'fxaa_pass',
       colorAttachments: [
-        {
-          view: this.targets.getOutputView(),
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: [0, 0, 0, 1],
-        },
+        { view: output.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],
     });
 
     renderPass.setPipeline(pipeline);
-    renderPass.setBindGroup(0, bindGroup);
+    renderPass.setBindGroup(0, this.ensureBindGroup(input));
     renderPass.draw(3);
     renderPass.end();
+    return output;
+  }
+
+  private ensureOutput(input: GPUTexture): GPUTexture {
+    if (
+      !this.output ||
+      this.output.width !== input.width ||
+      this.output.height !== input.height ||
+      this.output.format !== input.format
+    ) {
+      this.output?.destroy();
+      this.output = this.device.createTexture({
+        label: 'fxaaOutput',
+        size: [input.width, input.height],
+        format: input.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+    }
+    return this.output;
   }
 
   private ensurePipeline(): GPURenderPipeline {
@@ -87,7 +90,8 @@ export class FXAAPass {
       fragment: {
         module: shaderModule,
         entryPoint: 'fs_main',
-        targets: [{ format: this.context.getPreferredFormat() }],
+        // The output has the input's format (the LDR target or the TAA history)
+        targets: [{ format: 'rgba8unorm' }],
       },
       primitive: { topology: 'triangle-list' },
     });
@@ -95,8 +99,7 @@ export class FXAAPass {
     return this.pipeline;
   }
 
-  private ensureBindGroup(): GPUBindGroup {
-    const input = this.targets.getInputTexture();
+  private ensureBindGroup(input: GPUTexture): GPUBindGroup {
     if (this.bindGroup && this.bindGroupInput === input) {
       return this.bindGroup;
     }
