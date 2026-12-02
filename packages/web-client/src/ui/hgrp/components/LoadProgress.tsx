@@ -23,7 +23,7 @@ function phaseText(progress: HGRPLoadProgress): string {
     case 'processing':
       return `Building materials · ${megabytes(progress.total)} MB`;
     case 'setup':
-      return 'Rigging & first clip';
+      return 'Rigging & entrance';
   }
 }
 

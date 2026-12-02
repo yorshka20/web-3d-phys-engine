@@ -368,8 +368,15 @@ function samplePlayhead(): void {
     for (const listener of playheadListeners) listener();
   }
   const shown = getWorkbenchSnapshot().playback;
-  const skeleton = skeletonOf(subjectHGRPCharacter());
-  if (skeleton && (skeleton.playing !== shown.playing || skeleton.loop !== shown.loop)) {
+  const subject = subjectHGRPCharacter();
+  const skeleton = skeletonOf(subject);
+  if (
+    subject &&
+    skeleton &&
+    (skeleton.playing !== shown.playing ||
+      skeleton.loop !== shown.loop ||
+      attachedClipName(subject, skeleton.clipIndex) !== shown.clip)
+  ) {
     emitStoreChange();
   }
 }
@@ -499,6 +506,11 @@ export async function selectClipForCharacter(
   if (!skeleton) return;
   try {
     const index = await ensureHGRPClip(character, name);
+    // A pick ends an entrance still running: its one-shot setting goes with its handover
+    if (skeleton.next) {
+      skeleton.next = undefined;
+      skeleton.loop = true;
+    }
     skeleton.clipIndex = index;
     skeleton.time = 0;
     skeleton.playing = true;

@@ -62,15 +62,23 @@ export class SkeletalAnimationSystem extends System {
         if (defaults) skeleton.morphWeights[i]!.set(defaults);
       });
 
-      const clip = model.animations?.[skeleton.clipIndex];
-      if (clip) {
-        if (skeleton.playing) {
-          skeleton.time = this.advanceTime(
-            skeleton.time + deltaTime * skeleton.speed,
-            clip,
-            skeleton.loop,
-          );
+      let clip = model.animations?.[skeleton.clipIndex];
+      if (clip && skeleton.playing) {
+        const time = skeleton.time + deltaTime * skeleton.speed;
+        const cue = skeleton.next;
+        const next = cue && model.animations?.[cue.clipIndex];
+        if (!skeleton.loop && cue && next && time >= clip.duration) {
+          // The time past the end carries into the next clip, so the handover holds no frame
+          skeleton.clipIndex = cue.clipIndex;
+          skeleton.loop = cue.loop;
+          skeleton.next = undefined;
+          skeleton.time = this.advanceTime(time - clip.duration, next, skeleton.loop);
+          clip = next;
+        } else {
+          skeleton.time = this.advanceTime(time, clip, skeleton.loop);
         }
+      }
+      if (clip) {
         this.applyClip(skeleton, clip, model);
       }
     }

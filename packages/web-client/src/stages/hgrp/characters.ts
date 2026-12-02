@@ -460,16 +460,11 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
     }),
   );
 
-  // The rig is posed every render tick by SkeletalAnimationSystem. The one clip attached at
-  // load (loadHGRPCharacter) is animation 0; a character without clips of its own starts
-  // paused in its bind pose — the pool still offers it every other character's clip, but
-  // only when the user asks for one.
-  entity.addComponent(
-    world.createComponent(SkeletonComponent, {
-      clipIndex: 0,
-      playing: character.source.clips.some((clip) => clip.own && clip.drivesBody),
-    }),
-  );
+  // The rig is posed every render tick by SkeletalAnimationSystem. It holds its bind pose
+  // until the character comes on stage (playHGRPEntrance); a character without stage clips
+  // of its own keeps it — the pool still offers it every other character's clip, but only
+  // when the user asks for one.
+  entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
   // The face layer (FacialSystem) runs only where the model carries a face rig
   entity.addComponent(world.createComponent(FacialComponent, {}));
 
@@ -547,6 +542,64 @@ export function onHGRPLoadProgress(listener: () => void): () => void {
   };
 }
 
+// The Character Info page's pair, by the export's clip names: the page opens on
+// `<actor>_ui_overview_start(_01)` and settles into `<actor>_ui_overview_loop(_01)` (yvonne names
+// hers `_ui_overview_start_loop`).
+const ENTRANCE_CLIP = /_ui_overview_start(?:_01)?$/;
+const IDLE_CLIP = /_ui_overview_(?:start_)?loop(?:_01)?$/;
+
+// The clips a character takes the stage with. `?clip=<n>` loops the n-th own clip instead, for
+// look comparison against in-game footage.
+function stageClipsOf(character: HGRPStageCharacter): {
+  entrance?: HGRPClipSource;
+  idle?: HGRPClipSource;
+} {
+  const own = character.source.clips.filter((clip) => clip.own);
+  const requested = Number.parseInt(
+    new URLSearchParams(window.location.search).get('clip') ?? '',
+    10,
+  );
+  if (!Number.isNaN(requested) && own[requested]) {
+    return { idle: own[requested] };
+  }
+  return {
+    entrance: own.find((clip) => ENTRANCE_CLIP.test(clip.name)),
+    idle: own.find((clip) => IDLE_CLIP.test(clip.name)),
+  };
+}
+
+// Every time a character comes on stage it plays its entrance once and hands over to the idle
+// loop (SkeletonComponent.next); without an entrance it goes straight to the idle
+function playHGRPEntrance(character: HGRPStageCharacter): void {
+  const skeleton = character.entity?.getComponent<SkeletonComponent>(
+    SkeletonComponent.componentName,
+  );
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+  if (!skeleton || !model) return;
+  const indexOf = (clip: HGRPClipSource | undefined) =>
+    clip ? (model.animations ?? []).findIndex((animation) => animation.name === clip.name) : -1;
+  const { entrance, idle } = stageClipsOf(character);
+  const entranceIndex = indexOf(entrance);
+  const idleIndex = indexOf(idle);
+  skeleton.time = 0;
+  if (entranceIndex >= 0) {
+    skeleton.clipIndex = entranceIndex;
+    skeleton.loop = false;
+    skeleton.next = idleIndex >= 0 ? { clipIndex: idleIndex, loop: true } : undefined;
+    skeleton.playing = true;
+  } else if (idleIndex >= 0) {
+    skeleton.clipIndex = idleIndex;
+    skeleton.loop = true;
+    skeleton.next = undefined;
+    skeleton.playing = true;
+  } else {
+    skeleton.next = undefined;
+    skeleton.playing = false;
+  }
+}
+
 export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
   const inFlight = loading.get(character.assetId);
   if (inFlight) {
@@ -573,18 +626,9 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (!model) {
       throw new Error(`[hgrp] ${character.assetId} loaded but is not in the asset registry`);
     }
-    // One own clip comes with the model so the character moves as soon as it is on stage: the
-    // first (alphabetical) own clip that moves the body — an overlay fragment that only keys
-    // cloth or hair would leave the body in bind pose with the cloth flung a metre away.
-    // `?clip=<n>` picks the n-th own clip instead, for look comparison against in-game footage.
+    // The stage clips come with the model so the character moves as soon as it is on stage
     const own = character.source.clips.filter((clip) => clip.own);
-    const requested = Number.parseInt(
-      new URLSearchParams(window.location.search).get('clip') ?? '',
-      10,
-    );
-    const first = Number.isNaN(requested)
-      ? own.find((clip) => clip.drivesBody)
-      : (own[requested] ?? own.find((clip) => clip.drivesBody));
+    const { entrance, idle } = stageClipsOf(character);
     // The Avatar binds before any clip is attached: a humanoid clip's body is solved against
     // it at play time, on this character or any other with an Avatar (Unity's retargeting).
     const { avatarUrl, avatarBindingUrl } = character.source;
@@ -603,8 +647,9 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (facialUrl) {
       attachFacialRig(model, await fetch(facialUrl).then((response) => response.json()));
     }
-    if (first) {
-      await AssetLoader.loadGLTFClips(character.assetId, [first]);
+    const stageClips = [entrance, idle].filter((clip) => clip !== undefined);
+    if (stageClips.length > 0) {
+      await AssetLoader.loadGLTFClips(character.assetId, stageClips);
     }
     const { min, max } = modelBounds(model);
     character.bounds = { min, max };
@@ -617,7 +662,8 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
 
     console.log(
       `[hgrp] ${character.label}: ${own.length} own clips, ${character.source.clips.length} in the pool` +
-        (first ? `, playing ${first.name}` : ', bind pose') +
+        (entrance ? `, entering with ${entrance.name}` : '') +
+        (idle ? `, idling in ${idle.name}` : entrance ? '' : ', bind pose') +
         (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : ''),
     );
   })()
@@ -699,6 +745,9 @@ export async function setHGRPCharacterVisible(
   character.entity
     ?.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
     ?.setVisible(visible);
+  if (visible) {
+    playHGRPEntrance(character);
+  }
   relayoutHGRPStage();
   emitStageChange();
 }

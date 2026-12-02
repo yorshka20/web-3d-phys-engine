@@ -9,11 +9,18 @@ import { Component } from '@ecs/core/ecs/Component';
  * Pose and playback live in one component because a skeleton has exactly one active clip
  * today; blending would introduce its own state and can split out then.
  */
+// The clip a one-shot clip hands over to when it reaches its end (an entrance into its idle)
+export interface SkeletonClipCue {
+  clipIndex: number;
+  loop: boolean;
+}
+
 export interface SkeletonComponentProps {
   clipIndex?: number;
   speed?: number;
   loop?: boolean;
   playing?: boolean;
+  next?: SkeletonClipCue;
 }
 
 export class SkeletonComponent extends Component {
@@ -25,6 +32,9 @@ export class SkeletonComponent extends Component {
   speed: number;
   loop: boolean;
   playing: boolean;
+  // Taken over by SkeletalAnimationSystem when a non-looping clip ends; whoever picks another
+  // clip clears it, or the old sequence would cut in when the new clip ends
+  next: SkeletonClipCue | undefined;
 
   // Local pose, one entry per document node, initialized from the bind pose and overwritten
   // by the animation channels each frame. Kept as TRS because channels drive them separately.
@@ -54,6 +64,7 @@ export class SkeletonComponent extends Component {
     this.speed = props.speed ?? 1;
     this.loop = props.loop ?? true;
     this.playing = props.playing ?? true;
+    this.next = props.next;
   }
 
   get initialized(): boolean {
@@ -67,6 +78,7 @@ export class SkeletonComponent extends Component {
     this.speed = 1;
     this.loop = true;
     this.playing = true;
+    this.next = undefined;
     this.translations = undefined;
     this.rotations = undefined;
     this.scales = undefined;
