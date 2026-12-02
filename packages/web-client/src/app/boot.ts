@@ -1,0 +1,298 @@
+import { Input3DComponent } from '@ecs/components/interaction/Input3DComponent';
+import { PhysicsComponent } from '@ecs/components/physics/PhysicsComponent';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { StatsComponent } from '@ecs/components/state/StatsComponent';
+import { type Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
+import { FacialSystem } from '@ecs/systems/animation/FacialSystem';
+import { SkeletalAnimationSystem } from '@ecs/systems/animation/SkeletalAnimationSystem';
+import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
+import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
+import { PhysicsSystem } from '@ecs/systems/physics/PhysicsSystem';
+import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
+import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
+import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
+import { rgba } from '@ecs/utils/color';
+import { Vertex3D } from '@renderer/geometry/types';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { Game } from '../game/Game';
+import { createFloor } from '../stages/backdrop';
+import { installCameraViews } from '../ui/camera/views';
+import { registerShortcut } from '../ui/shortcuts';
+
+// What every page entry shares: the engine systems, the camera, the floor and the debug chrome,
+// around one stage the entry picks.
+
+// A stage that mounts its own UI covers what the generic debug chrome (entity/spawn tabs,
+// camera pane, key list) would show, and the two would overlap on screen
+export interface StageSetup {
+  ownsUI?: boolean;
+}
+
+// The generic debug UI, supplied by the entries that ship it so the others never bundle it
+export interface DebugChrome {
+  // Before game.initialize(), once the stage exists
+  register(world: World): void;
+  // After game.initialize()
+  mount(camera: Entity): void;
+}
+
+export interface AppOptions {
+  stage: (world: World) => Promise<StageSetup | undefined>;
+  camera?: CameraConfig;
+  debugChrome?: DebugChrome;
+  // Scene-space debug aids: the world axes at the origin and the orbit target marker
+  coordinate: boolean;
+  targetIndicator: boolean;
+}
+
+export async function bootApp({
+  stage,
+  camera: cameraConfig,
+  debugChrome,
+  coordinate,
+  targetIndicator,
+}: AppOptions): Promise<Game> {
+  document.getElementById('boot-splash')?.remove();
+  const rootElement = document.body;
+
+  const game = new Game();
+  const world = game.getWorld();
+
+  world.addSystem(new Input3DSystem(rootElement));
+  world.addSystem(new Transform3DSystem());
+  world.addSystem(new PhysicsSystem());
+  world.addSystem(new OrbitCameraControlSystem({ targetIndicator }));
+  if (targetIndicator) {
+    registerShortcut({
+      code: 'KeyT',
+      key: 'T',
+      description: 'Show or hide the orbit target marker',
+    });
+  }
+  world.addSystem(new SkeletalAnimationSystem());
+  world.addSystem(new FacialSystem());
+  world.addSystem(new SkeletonPoseSystem());
+  world.addSystem(new WebGPURenderSystem(rootElement));
+
+  const camera = create3DCamera(world, cameraConfig);
+  // Presets, focus and reset through the orbit system's view API, plus their keys; installed
+  // before the stage so a stage can hand it what to focus on
+  installCameraViews(world, camera);
+  createFloor(world);
+  if (coordinate) {
+    createCoordinate(world);
+  }
+
+  const setup = await stage(world);
+
+  const chrome = setup?.ownsUI ? undefined : debugChrome;
+  chrome?.register(world);
+
+  // Initialize the game
+  await game.initialize();
+
+  chrome?.mount(camera);
+
+  game.start();
+
+  // @ts-expect-error - Adding game to window for debugging purposes
+  window.game = game;
+  // @ts-expect-error - Adding game to window for debugging purposes
+  window.assetLoader = AssetLoader;
+
+  return game;
+}
+
+const defaultMaterial = {
+  albedo: rgba('#000000'),
+  metallic: 0,
+  roughness: 0.5,
+  emissive: rgba('#000000'),
+  emissiveIntensity: 0,
+  materialType: 'normal' as const,
+};
+
+// Camera configuration interface for easy parameter adjustment
+export interface CameraConfig {
+  // Position and orientation
+  target?: [number, number, number];
+  distance?: number;
+  azimuthDegrees?: number; // Horizontal angle (0 = front, 90 = right, 180 = back, 270 = left)
+  elevationDegrees?: number; // Vertical angle (0 = horizontal, 90 = straight up, -90 = straight down)
+
+  // Camera properties
+  fov?: number;
+  aspectRatio?: number;
+  near?: number;
+  far?: number;
+
+  // Control sensitivity
+  zoomSensitivity?: number;
+  panSensitivity?: number;
+  rotationSensitivity?: number;
+  moveSpeed?: number;
+
+  // Control options
+  enablePan?: boolean;
+  enableZoom?: boolean;
+  enableRotation?: boolean;
+
+  // Distance limits
+  minDistance?: number;
+  maxDistance?: number;
+}
+
+function create3DCamera(world: World, config: CameraConfig = {}) {
+  // Default configuration with easy-to-adjust parameters
+  const {
+    // Position and orientation
+    target = [0, 10, 8],
+    distance = 26,
+    azimuthDegrees = 0,
+    elevationDegrees = 10,
+
+    // Camera properties
+    fov = 50,
+    aspectRatio = 16 / 9,
+    near = 0.1,
+    far = 1000,
+
+    // Control sensitivity (optimized for better UX)
+    zoomSensitivity = 0.002, // Faster zoom
+    panSensitivity = 0.01, // Faster panning
+    rotationSensitivity = 0.008, // Slightly faster rotation
+    moveSpeed = 15.0, // Faster WASD movement
+
+    // Control options
+    enablePan = true,
+    enableZoom = true,
+    enableRotation = true,
+
+    // Distance limits
+    minDistance = 1,
+    maxDistance = 100,
+  } = config;
+
+  // Convert degrees to radians
+  const azimuth = (azimuthDegrees * Math.PI) / 180;
+  const elevation = (elevationDegrees * Math.PI) / 180;
+
+  // Calculate initial position using spherical coordinates
+  const position: [number, number, number] = [
+    target[0] + distance * Math.cos(elevation) * Math.sin(azimuth),
+    target[1] + distance * Math.sin(elevation),
+    target[2] + distance * Math.cos(elevation) * Math.cos(azimuth),
+  ];
+
+  // Create camera entity
+  const camera = world.createEntity('camera');
+  camera.setLabel('camera');
+
+  // Add camera component
+  camera.addComponent(
+    world.createComponent(Camera3DComponent, {
+      fov,
+      aspectRatio,
+      near,
+      far,
+      projectionMode: 'perspective',
+      cameraMode: 'custom',
+      controlMode: 'orbit',
+      target,
+    }),
+  );
+
+  // Add transform component
+  camera.addComponent(
+    world.createComponent(Transform3DComponent, {
+      position,
+      rotation: [0, 0, 0],
+    }),
+  );
+
+  // Add control component with configured parameters
+  const controlComponent = world.createComponent(CameraControlComponent, {
+    mode: 'orbit',
+    config: {
+      orbit: {
+        target,
+        distance,
+        minDistance,
+        maxDistance,
+        panSensitivity,
+        zoomSensitivity,
+        rotationSensitivity,
+        moveSpeed,
+        enablePan,
+        enableZoom,
+        enableRotation,
+      },
+    },
+  });
+
+  // Set initial orbit state with custom angles before adding to camera, and remember it as
+  // the view a reset returns to
+  (controlComponent as CameraControlComponent).updateOrbitState({ azimuth, elevation, distance });
+  (controlComponent as CameraControlComponent).setOrbitHome();
+
+  camera.addComponent(controlComponent);
+
+  // Add input component
+  camera.addComponent(world.createComponent(Input3DComponent, {}));
+
+  // Mark as active camera
+  camera.addComponent(world.createComponent(ActiveCameraTag, {}));
+
+  // Add additional components for physics and stats
+  camera.addComponent(world.createComponent(PhysicsComponent, { velocity: [0, 0, 0] }));
+  camera.addComponent(world.createComponent(StatsComponent, { moveSpeedMultiplier: 5 }));
+
+  // Add camera to world
+  world.addEntity(camera);
+
+  return camera;
+}
+
+function createCoordinate(world: World) {
+  const coordinate = world.createEntity('object');
+  coordinate.setLabel('coordinate');
+  // prettier-ignore
+  const coordinateVertex3D: Vertex3D[] = [
+    // x axis - red
+    { position: [0.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
+    { position: [1.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
+    // y axis - green
+    { position: [0.0, 0.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
+    { position: [0.0, 1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
+    // z axis - blue
+    { position: [0.0, 0.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
+    { position: [0.0, 0.0, 1.0], color: [0.0, 0.0, 1.0, 1.0] },
+  ];
+  const indices = [0, 1, 2, 3, 4, 5];
+  coordinate.addComponent(
+    world.createComponent(Mesh3DComponent, {
+      descriptor: {
+        type: 'mesh',
+        vertices: coordinateVertex3D,
+        indices,
+        primitiveType: 'line-list',
+      },
+    }),
+  );
+  coordinate.addComponent(world.createComponent(Transform3DComponent, { position: [0, 0, 0] }));
+  coordinate.addComponent(
+    world.createComponent(WebGPU3DRenderComponent, {
+      material: { ...defaultMaterial, customShaderId: 'coordinate_shader' },
+    }),
+  );
+  world.addEntity(coordinate);
+  return coordinate;
+}
+
+// Create camera debug panel

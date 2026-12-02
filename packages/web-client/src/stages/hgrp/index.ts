@@ -2,6 +2,7 @@ import { World } from '@ecs/core/ecs/World';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
+import type { CameraConfig } from '../../app/boot';
 import { cameraViews } from '../../ui/camera/views';
 import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
 import { applyFloorSettings } from '../backdrop';
@@ -15,6 +16,13 @@ import { HGRPWeaponHideSystem } from './weaponHide';
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
 // the row layout all live in characters.ts; this file is the stage's wiring only.
+export const HGRP_CAMERA: CameraConfig = {
+  target: [0, -0.2, 0],
+  distance: 9,
+  elevationDegrees: 8,
+  fov: 30,
+};
+
 export async function createHGRPStage(world: World) {
   // Dark studio backdrop (linear light, pre-tonemap): a bright one washes the picture out and
   // makes the characters' values hard to judge

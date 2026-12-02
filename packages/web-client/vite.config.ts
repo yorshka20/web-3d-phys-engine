@@ -20,15 +20,12 @@ export default defineConfig(({ mode }) => {
     publicDir: 'public',
     build: {
       outDir: resolve(__dirname, './dist'),
-      emptyOutDir: false,
+      emptyOutDir: true,
       assetsDir: 'assets',
       rollupOptions: {
-        output: {
-          manualChunks: {
-            ecs: ['@ecs'],
-            renderer: ['@renderer'],
-          },
-        },
+        // `--mode hgrp` builds the HGRP-only page alone (the published site); every other
+        // build is the development entry with all stages
+        input: resolve(__dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
       },
     },
     resolve: {

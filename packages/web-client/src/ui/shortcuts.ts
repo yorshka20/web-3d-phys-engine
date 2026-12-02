@@ -57,7 +57,6 @@ function dispatch(event: KeyboardEvent): void {
 registerShortcut({ code: 'KeyW', key: 'W A S D', description: 'Move the camera target' });
 registerShortcut({ code: 'Space', key: 'Space / C', description: 'Target up / down' });
 registerShortcut({ code: 'ShiftLeft', key: 'Shift', description: 'Move faster' });
-registerShortcut({ code: 'KeyT', key: 'T', description: 'Show or hide the orbit target marker' });
 
 const HINT_STYLE = `
 #shortcut-hint {
