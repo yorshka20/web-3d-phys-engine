@@ -54,11 +54,20 @@ export function hgrpOptionalLayerFlag(materialName: string): keyof HGRPCharacter
   return /toppotential/i.test(materialName) ? 'maxPotential' : undefined;
 }
 
-// The pipeline's own default material, which the export reports on the effect-overlay copies
-// of a character's meshes (jsspsi's `vfxpart_*`: the horns, wings and fin duplicated for a
-// runtime effect) — the game assigns their real material at run time, from data the export
-// does not carry. Drawn as anything they would be a white film over the authored meshes.
-const HGRP_PLACEHOLDER_SHADER = 'HGRP/Lit';
+// Shaders whose materials load but are never drawn, each with why the game shows nothing
+// for them. Any other unknown shader falls back to CharacterNPR, which draws an untextured
+// surface — for these that is a white shape over the character.
+const HGRP_UNDRAWN_SHADERS: Readonly<Record<string, string>> = {
+  // The pipeline's own default material, which the export reports on the effect-overlay copies
+  // of a character's meshes (jsspsi's `vfxpart_*`: the horns, wings and fin duplicated for a
+  // runtime effect) — the game assigns their real material at run time, from data the export
+  // does not carry. Drawn as anything they would be a white film over the authored meshes.
+  'HGRP/Lit':
+    'the pipeline default material — an effect part whose material the game assigns at run time',
+  // One pass, `Blend Zero One`: it never writes color, only depth (and that only with _ZWrite,
+  // which the one material using it — lastrite's skill mesh — leaves at 0).
+  'HGRP/Effect/VFXTransparentDepthOnly': 'a depth-only effect shader that writes no color',
+};
 
 export interface HGRPPreset {
   schemaVersion: number;
@@ -278,12 +287,9 @@ export function createHGRPMaterialFromPreset(
   // which is the same failure mode as a missing texture quietly resolving to white.
   const variantName = preset.shader.split('/').pop();
   const isKnownVariant = !!variantName && variantName in HGRP_SHADER_ID_BY_VARIANT;
-  const placeholder = preset.shader === HGRP_PLACEHOLDER_SHADER;
-  if (placeholder) {
-    console.log(
-      `[hgrp] ${materialName}: the pipeline default material (${preset.shader}) — an effect part ` +
-        'whose material the game assigns at run time; not drawn',
-    );
+  const undrawnReason = HGRP_UNDRAWN_SHADERS[preset.shader];
+  if (undrawnReason !== undefined) {
+    console.log(`[hgrp] ${materialName}: ${preset.shader} is ${undrawnReason}; not drawn`);
   } else if (!isKnownVariant) {
     console.warn(
       `[hgrp] ${materialName}: shader "${preset.shader}" has no variant implementation, ` +
@@ -326,7 +332,7 @@ export function createHGRPMaterialFromPreset(
     blendMode: overlayShadow ? 'multiply' : hgrpBlendMode(floats),
     eyeLayer: hgrpEyeLayer(variant, floats),
     permutation: { variant, enabled: [] },
-    enabled: !placeholder && (gateFlag === undefined || flags[gateFlag] === true),
+    enabled: undrawnReason === undefined && (gateFlag === undefined || flags[gateFlag] === true),
     gate: gateFlag,
   };
   hgrpRefreshPermutation(material);
