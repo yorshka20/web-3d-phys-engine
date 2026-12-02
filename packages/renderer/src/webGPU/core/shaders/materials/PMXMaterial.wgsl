@@ -246,7 +246,7 @@ fn fs_main(input: PMXVertexOutput) -> @location(0) vec4<f32> {
             normalize(input.world_bitangent),
             normalize(input.world_normal)
         );
-        // mix original normal and tangent space normal, to avoid over strong凹凸效果
+        // mix original normal and tangent space normal, to avoid an overly strong bump effect
         final_normal = normalize(mix(input.world_normal, TBN * tangent_normal, shading_params.normal_strength));
     }
 
@@ -304,7 +304,7 @@ fn fs_main(input: PMXVertexOutput) -> @location(0) vec4<f32> {
     
     // 6. metal/non-metal diffuse processing
     // metal material has almost no diffuse, non-metal material has normal diffuse
-    let diffuse_factor = 1.0 - metallic; // metallic越高，漫反射越少
+    let diffuse_factor = 1.0 - metallic; // the higher the metallic, the less diffuse
     var diffuse_color = base_color.rgb * (ambient + diffuse_strength * shading_params.diffuse_gain) * diffuse_factor;
     
     // 7. Sphere mapping environment reflection - simulate environment lighting
