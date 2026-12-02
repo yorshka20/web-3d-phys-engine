@@ -10,7 +10,11 @@ import { sceneEnvironment } from './sceneEnvironment';
 export type AntiAliasingMode = 'off' | 'fxaa' | 'taa' | 'taa+fxaa';
 
 export const sceneSettings = {
-  antiAliasing: 'taa' as AntiAliasingMode,
+  // The game resolves with TAAU (renderpipeline.json m_desktopTAAUSettings: scale 1, history
+  // 0.95 / 0.85 in motion), which reprojects characters by their motion vectors. Our TAA has no
+  // velocity buffer, so an animated character smears through its history; FXAA is the default
+  // until per-object motion vectors exist.
+  antiAliasing: 'fxaa' as AntiAliasingMode,
 
   // Linear-light multiplier on the HDR scene color: the game's pre-exposure
   // (_ExposureWithMiscParams.y), which its forward pass multiplies into every stored pixel and
