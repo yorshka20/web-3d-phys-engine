@@ -22,10 +22,19 @@ describe('PerformanceSystem', () => {
     vi.useRealTimers();
   });
 
+  // A real frame stream: the clock advances by one frame before each update, so a window of
+  // `fps` frames spans exactly one second
+  function runFrames(fps: number, seconds: number): void {
+    for (let i = 0; i < Math.round(fps * seconds); i++) {
+      vi.advanceTimersByTime(1000 / fps);
+      performanceSystem.update(1 / fps);
+    }
+  }
+
   describe('constructor', () => {
     it('should initialize with correct priority and systemType', () => {
-      expect(performanceSystem.priority).toBe(SystemPriorities.LIFECYCLE);
-      expect(performanceSystem.systemType).toBe('logic');
+      expect(performanceSystem.priority).toBe(SystemPriorities.PERFORMANCE);
+      expect(performanceSystem.systemType).toBe('both');
     });
 
     it('should initialize with default performance thresholds', () => {
@@ -38,16 +47,7 @@ describe('PerformanceSystem', () => {
 
   describe('update', () => {
     it('should track frame count and update FPS', () => {
-      // Simulate multiple frames
-      for (let i = 0; i < 60; i++) {
-        performanceSystem.update(1 / 60); // 60 FPS
-      }
-
-      // Wait for FPS update interval
-      vi.advanceTimersByTime(1000);
-
-      // Update one more time to trigger FPS calculation
-      performanceSystem.update(1 / 60);
+      runFrames(60, 1);
 
       expect(performanceSystem.getFPS()).toBe(60);
     });
@@ -70,47 +70,18 @@ describe('PerformanceSystem', () => {
 
   describe('performance mode', () => {
     it('should enter performance mode when FPS drops below critical threshold', () => {
-      // Simulate low FPS
-      for (let i = 0; i < 25; i++) {
-        performanceSystem.update(1 / 25); // 25 FPS
-      }
-
-      // Wait for FPS update interval
-      vi.advanceTimersByTime(1000);
-
-      // Update to trigger FPS calculation
-      performanceSystem.update(1 / 25);
-
-      // Wait for performance mode cooldown
-      vi.advanceTimersByTime(2000);
-
-      // Update again to trigger performance mode check
-      performanceSystem.update(1 / 25);
+      // Low FPS past the mode-change cooldown
+      runFrames(25, 3);
 
       expect(performanceSystem.isPerformanceMode()).toBe(true);
     });
 
     it('should exit performance mode when FPS improves', () => {
-      // First enter performance mode
-      for (let i = 0; i < 25; i++) {
-        performanceSystem.update(1 / 25);
-      }
-      vi.advanceTimersByTime(1000);
-      performanceSystem.update(1 / 25);
-      vi.advanceTimersByTime(2000);
-      performanceSystem.update(1 / 25);
-
+      runFrames(25, 3);
       expect(performanceSystem.isPerformanceMode()).toBe(true);
 
-      // Now improve FPS
-      for (let i = 0; i < 60; i++) {
-        performanceSystem.update(1 / 60);
-      }
-      vi.advanceTimersByTime(1000);
-      performanceSystem.update(1 / 60);
-      vi.advanceTimersByTime(2000);
-      performanceSystem.update(1 / 60);
-
+      // Now improve FPS, again past the cooldown
+      runFrames(60, 3);
       expect(performanceSystem.isPerformanceMode()).toBe(false);
     });
   });

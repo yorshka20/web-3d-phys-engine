@@ -188,7 +188,8 @@ describe('Object Pool Memory Leak Tests', () => {
 
         expect(transform.position[0]).toBe(index * 10);
         expect(transform.position[1]).toBe(index * 10);
-        expect(shape.getSize()[0]).toBe(20);
+        // getSize() is the circle's diameter
+        expect(shape.getSize()[0]).toBe(40);
         expect(render.getColor().r).toBe(index * 5);
       });
 

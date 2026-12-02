@@ -338,11 +338,12 @@ Current state that is easy to misread as bugs or dead code — check here before
   `.npmrc`, so a phantom dependency fails to resolve instead of silently working). Root
   package.json holds tooling only. ecs/renderer deliberately hold no workspace dependency on
   each other. No peerDependencies — nothing here has host-singleton semantics.
-- Known pre-existing test rot (ecs): the suites load since the ecs systems stopped importing
+- The ecs suites are green as of 2026-12-03: they load since the ecs systems stopped importing
   through the root barrels (2026-12-02; before that every file failed at import on
-  `GPUShaderStage` / an undefined `ComponentPoolList` entry, both barrel-cycle effects). Four
-  assertions remain red: three `PerformanceSystem` expectations drifted from evolved constants,
-  and the pool test "should isolate component states between different entities". The renderer suite is green as of 2026-09-03 — the 12
+  `GPUShaderStage` / an undefined `ComponentPoolList` entry, both barrel-cycle effects), and the
+  last four red assertions were stale tests (PerformanceSystem's priority / system type and a
+  frame loop that never advanced the clock; the pool test read a circle's diameter as its
+  radius). The renderer suite is green as of 2026-09-03 — the 12
   failing `decorators/tests/*` asserted the DI machinery that the same day's refactor removed
   (constructor interception, factory/singleton registration, child containers, service
   metadata), and were replaced by `decorators/__tests__/di.test.ts`.
