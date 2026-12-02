@@ -7,7 +7,7 @@ import { hgrpAssetManifestDevPlugin } from './hgrpAssets';
 
 const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   return {
     base: '/',
     plugins: [react(), wgslLoader(), gltfLoader(), hgrpAssetManifestDevPlugin()],
@@ -17,6 +17,12 @@ export default defineConfig(({ mode }) => {
     esbuild: {
       target: 'es2022',
       keepNames: true,
+      // Builds drop the diagnostic logging; warnings and errors stay, the one trace a deployed
+      // page leaves when something fails
+      pure:
+        command === 'build'
+          ? ['console.log', 'console.info', 'console.debug', 'console.trace', 'console.table']
+          : [],
     },
     publicDir: 'public',
     build: {
