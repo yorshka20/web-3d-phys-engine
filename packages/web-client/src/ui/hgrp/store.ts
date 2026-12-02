@@ -173,6 +173,7 @@ export interface WorkbenchSnapshot {
   cameraLocked: boolean;
   hidden: boolean;
   shortcutsOpen: boolean;
+  aboutOpen: boolean;
   layout: WorkbenchLayoutState;
   revision: number;
 }
@@ -185,6 +186,10 @@ let activeLookId = 'studio';
 let layoutState: WorkbenchLayoutState = readLayoutMemory();
 let snapshotRevision = 0;
 let shortcutsOpen = false;
+// The About notice opens by itself until a visitor has closed it once (NOTICE_STORAGE_KEY); with
+// storage unavailable it opens on every visit, which errs on the side of showing the disclaimer
+const NOTICE_STORAGE_KEY = 'hgrp.notice-acknowledged.v1';
+let aboutOpen = false;
 
 function emitStoreChange(): void {
   snapshotRevision += 1;
@@ -288,6 +293,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     cameraLocked: cameraViews().isLocked(),
     hidden: isUIHidden(),
     shortcutsOpen,
+    aboutOpen,
     layout: layoutState,
     revision: snapshotRevision,
   };
@@ -297,6 +303,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
 export function connectHGRPWorkbench(world: World): () => void {
   connectedWorld = world;
   layoutState = readLayoutMemory();
+  aboutOpen = !noticeAcknowledged();
   emitStoreChange();
 
   const unsubs = [
@@ -440,6 +447,26 @@ export function collapseAllPanels(): void {
     inspectorOpen: false,
   };
   writeLayoutMemory(layoutState);
+  emitStoreChange();
+}
+
+function noticeAcknowledged(): boolean {
+  try {
+    return localStorage.getItem(NOTICE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setAboutOpen(open: boolean): void {
+  aboutOpen = open;
+  if (!open) {
+    try {
+      localStorage.setItem(NOTICE_STORAGE_KEY, '1');
+    } catch {
+      // storage unavailable: the notice shows again next visit
+    }
+  }
   emitStoreChange();
 }
 

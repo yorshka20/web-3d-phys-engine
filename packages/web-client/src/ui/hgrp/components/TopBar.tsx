@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Compass,
   EyeOff,
+  Info,
   Focus,
   Lock,
   LockOpen,
@@ -21,6 +22,7 @@ import {
   collapseAllPanels,
   faceCameraSubject,
   frameCameraSubject,
+  setAboutOpen,
   setCameraLocked,
   hideWorkbenchUI,
   resetCameraView,
@@ -178,6 +180,17 @@ export function TopBar({ snapshot }: TopBarProps) {
         <span className="hgrp-divider-v" />
 
         <div className="hgrp-topbar-group">
+          <Tooltip content="About, disclaimer and credits">
+            <IconButton
+              size="1"
+              variant="ghost"
+              color="gray"
+              onClick={() => setAboutOpen(true)}
+              aria-label="About"
+            >
+              <Info size={14} />
+            </IconButton>
+          </Tooltip>
           <Tooltip content="Collapse all panels">
             <IconButton
               size="1"

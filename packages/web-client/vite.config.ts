@@ -76,6 +76,8 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     define: {
+      // When the page was built, shown as the site's last update (About)
+      'import.meta.env.VITE_BUILD_TIME': JSON.stringify(new Date().toISOString()),
       'import.meta.env.VITE_REPO_URL': JSON.stringify(
         packageJson.repository?.url?.replace('.git', ''),
       ),

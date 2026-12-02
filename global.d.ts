@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_GLTF_SAMPLES_BASE: string;
   readonly VITE_HGRP_HDRI_BASE: string;
   readonly VITE_HGRP_MANIFEST: string;
+  readonly VITE_BUILD_TIME: string;
 }
 
 interface ImportMeta {

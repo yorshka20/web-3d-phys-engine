@@ -1,6 +1,7 @@
 import { Theme } from '@radix-ui/themes';
 import { useSyncExternalStore } from 'react';
-import { getWorkbenchSnapshot, setShortcutsOpen, subscribeWorkbench } from '../store';
+import { getWorkbenchSnapshot, setAboutOpen, setShortcutsOpen, subscribeWorkbench } from '../store';
+import { AboutDialog } from './AboutDialog';
 import { EmptyStageHint } from './EmptyStageHint';
 import { InspectorDrawer } from './InspectorDrawer';
 import { LoadToast } from './LoadProgress';
@@ -28,6 +29,7 @@ export function WorkbenchApp() {
         <InspectorDrawer snapshot={snapshot} onOpenShortcuts={() => setShortcutsOpen(true)} />
         <TransportBar snapshot={snapshot} />
         <ShortcutsDialog open={snapshot.shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <AboutDialog open={snapshot.aboutOpen} onOpenChange={setAboutOpen} />
       </div>
     </Theme>
   );
