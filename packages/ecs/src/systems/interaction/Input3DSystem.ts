@@ -1,9 +1,7 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  CameraControlComponent,
-  Input3DComponent,
-} from '@ecs/components';
+import { Input3DComponent } from '../../components/interaction/Input3DComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';

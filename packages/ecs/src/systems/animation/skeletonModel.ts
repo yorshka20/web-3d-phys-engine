@@ -1,4 +1,4 @@
-import { Mesh3DComponent } from '@ecs/components';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 

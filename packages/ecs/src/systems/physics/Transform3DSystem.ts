@@ -1,13 +1,10 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  CameraControlComponent,
-  Input3DComponent,
-  Input3DState,
-  PhysicsComponent,
-  StatsComponent,
-  Transform3DComponent,
-} from '@ecs/components';
+import { Input3DComponent, Input3DState } from '../../components/interaction/Input3DComponent';
+import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
+import { StatsComponent } from '../../components/state/StatsComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';

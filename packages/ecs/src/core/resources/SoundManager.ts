@@ -1,4 +1,4 @@
-import { SoundEffectComponent } from '@ecs/components';
+import { SoundEffectComponent } from '../../components/state/SoundEffectComponent';
 import { IEntity } from '@ecs/core/ecs/types';
 import { ResourceManager } from './ResourceManager';
 

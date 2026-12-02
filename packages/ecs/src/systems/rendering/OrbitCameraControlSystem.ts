@@ -1,10 +1,8 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  CameraControlComponent,
-  Input3DComponent,
-  Transform3DComponent,
-} from '@ecs/components';
+import { Input3DComponent } from '../../components/interaction/Input3DComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
 import {
   CameraControlConfig,
   CameraControlState,

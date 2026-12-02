@@ -1,4 +1,6 @@
-import { FacialComponent, Mesh3DComponent, SkeletonComponent } from '@ecs/components';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { FacialComponent } from '../../components/rendering/FacialComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import {

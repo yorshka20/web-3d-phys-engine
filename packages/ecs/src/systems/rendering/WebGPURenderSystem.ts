@@ -1,14 +1,12 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  Mesh3DComponent,
-  PMXBoneComponent,
-  PMXMeshComponent,
-  PMXMorphComponent,
-  SkeletonComponent,
-  Transform3DComponent,
-  WebGPU3DRenderComponent,
-} from '@ecs/components';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
+import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
+import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
@@ -19,7 +17,7 @@ import { PMXModel } from '@renderer/assets/PMXModel';
 import { CameraData, FrameData, RenderData } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
-import { createWebGPURenderer } from '@renderer/webGPU';
+import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
 import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/types';
 import { mat3, mat4 } from 'gl-matrix';

@@ -1,5 +1,5 @@
-import { SystemPriorities } from '@ecs';
-import { SpatialGridComponent } from '@ecs/components';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import { SpatialGridComponent } from '../../components/physics/SpatialGridComponent';
 import { Entity } from './Entity';
 import { World } from './World';
 import { ISystem, SystemType } from './types';

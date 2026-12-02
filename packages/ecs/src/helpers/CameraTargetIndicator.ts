@@ -1,4 +1,4 @@
-import { Transform3DComponent } from '@ecs/components';
+import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';

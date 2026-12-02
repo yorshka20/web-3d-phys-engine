@@ -1,37 +1,35 @@
-import {
-  ActiveCameraTag,
-  AIComponent,
-  AnimationComponent,
-  Camera3DComponent,
-  CameraControlComponent,
-  ChaseComponent,
-  ColliderComponent,
-  DamageComponent,
-  DamageTextComponent,
-  DeathMarkComponent,
-  ExperienceComponent,
-  HealthComponent,
-  Input3DComponent,
-  InputComponent,
-  LifecycleComponent,
-  LightSource3DComponent,
-  Mesh3DComponent,
-  PhysicsComponent,
-  PickupComponent,
-  PMXMeshComponent,
-  RenderComponent,
-  ShapeComponent,
-  FacialComponent,
-  SkeletonComponent,
-  SoundEffectComponent,
-  SpiralMovementComponent,
-  StateComponent,
-  StatsComponent,
-  Transform3DComponent,
-  TransformComponent,
-  WeaponComponent,
-  WebGPU3DRenderComponent,
-} from '@ecs/components';
+import { DamageComponent } from '../../components/core/DamageComponent';
+import { ExperienceComponent } from '../../components/core/ExperienceComponent';
+import { HealthComponent } from '../../components/core/HealthComponent';
+import { LifecycleComponent } from '../../components/core/LifecycleComponent';
+import { Input3DComponent } from '../../components/interaction/Input3DComponent';
+import { InputComponent } from '../../components/interaction/InputComponent';
+import { PickupComponent } from '../../components/interaction/PickupComponent';
+import { AIComponent } from '../../components/physics/AIComponent';
+import { ChaseComponent } from '../../components/physics/ChaseComponent';
+import { ColliderComponent } from '../../components/physics/ColliderComponent';
+import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { TransformComponent } from '../../components/physics/TransformComponent';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
+import { ShapeComponent } from '../../components/physics/shape/ShapeComponent';
+import { SpiralMovementComponent } from '../../components/projectile/SpiralProjectileComponent';
+import { AnimationComponent } from '../../components/rendering/AnimationComponent';
+import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
+import { FacialComponent } from '../../components/rendering/FacialComponent';
+import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
+import { RenderComponent } from '../../components/rendering/render/RenderComponent';
+import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { DeathMarkComponent } from '../../components/state/DeathMarkComponent';
+import { SoundEffectComponent } from '../../components/state/SoundEffectComponent';
+import { StateComponent } from '../../components/state/StateComponent';
+import { StatsComponent } from '../../components/state/StatsComponent';
+import { WeaponComponent } from '../../components/weapon/WeaponComponent';
 import { ComponentConstructor, EntityType, IComponent } from '../ecs/types';
 
 export const EntityPoolList: EntityType[] = [

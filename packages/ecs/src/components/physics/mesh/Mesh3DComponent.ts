@@ -1,6 +1,6 @@
 import { Component } from '@ecs/core/ecs/Component';
 import { Vec3 } from '@ecs/types/types';
-import { AssetDescriptor, assetRegistry, AssetType } from '@renderer';
+import { AssetDescriptor, assetRegistry, AssetType } from '@renderer/webGPU/core/AssetRegistry';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import {
   AnyMesh3DShapeDescriptor,

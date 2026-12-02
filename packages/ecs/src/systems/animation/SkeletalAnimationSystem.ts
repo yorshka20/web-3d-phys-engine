@@ -1,4 +1,5 @@
-import { Mesh3DComponent, SkeletonComponent } from '@ecs/components';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';

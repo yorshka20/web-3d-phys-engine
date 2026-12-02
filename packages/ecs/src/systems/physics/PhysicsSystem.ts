@@ -1,9 +1,7 @@
-import {
-  PhysicsComponent,
-  SpiralMovementComponent,
-  Transform3DComponent,
-  TransformComponent,
-} from '@ecs/components';
+import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { TransformComponent } from '../../components/physics/TransformComponent';
+import { SpiralMovementComponent } from '../../components/projectile/SpiralProjectileComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
