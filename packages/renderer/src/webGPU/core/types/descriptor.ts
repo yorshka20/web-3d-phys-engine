@@ -61,6 +61,7 @@ export interface SamplerDescriptor {
   magFilter: GPUFilterMode;
   minFilter: GPUFilterMode;
   mipmapFilter?: GPUMipmapFilterMode;
+  maxAnisotropy?: number;
 }
 
 export interface TextureDescriptor {

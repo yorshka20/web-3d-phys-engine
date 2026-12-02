@@ -8,6 +8,9 @@ import mipmapShader from './shaders/passes/mipmap.wgsl';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
 
+// WebGPU clamps to the adapter's maximum; 16 is the ceiling every desktop GPU supports.
+const SURFACE_MAX_ANISOTROPY = 16;
+
 @Injectable(ServiceTokens.TEXTURE_MANAGER)
 export class TextureManager {
   @Inject(ServiceTokens.RESOURCE_MANAGER)
@@ -32,6 +35,9 @@ export class TextureManager {
     this.createSamplers();
   }
 
+  // The two surface samplers filter anisotropically: a mesh texture seen at a slant (a sleeve,
+  // the back of a gloved hand) otherwise drops to the mip its SHORT footprint axis needs, and
+  // fine surface detail — leather grain, weave — blurs away well before the surface is far.
   private createSamplers() {
     this.samplers.set(
       'linear',
@@ -41,6 +47,7 @@ export class TextureManager {
         minFilter: 'linear',
         mipmapFilter: 'linear',
         addressMode: 'repeat',
+        maxAnisotropy: SURFACE_MAX_ANISOTROPY,
       }),
     );
     this.samplers.set(
@@ -60,6 +67,7 @@ export class TextureManager {
         minFilter: 'linear',
         mipmapFilter: 'linear',
         addressMode: 'clamp-to-edge',
+        maxAnisotropy: SURFACE_MAX_ANISOTROPY,
       }),
     );
   }
@@ -88,6 +96,7 @@ export class TextureManager {
       magFilter: descriptor.magFilter,
       minFilter: descriptor.minFilter,
       mipmapFilter: descriptor.mipmapFilter ?? 'nearest',
+      maxAnisotropy: descriptor.maxAnisotropy ?? 1,
       label: id,
     });
     this.samplers.set(id, sampler);
