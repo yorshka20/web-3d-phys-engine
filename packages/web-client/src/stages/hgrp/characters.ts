@@ -119,9 +119,9 @@ export const hgrpStage = {
 // Clear space between two models' bind-pose bounding boxes, in layout metres.
 const CHARACTER_GAP = 0.5;
 
-// The pair the HGRP shading was calibrated against — on stage from the start so the default
-// picture is the reference one; the rest of the roster is switched on from the Stage tab.
-const DEFAULT_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
+// The characters the HGRP shading was calibrated against lead the roster. The stage opens
+// empty: every character, these included, is switched on from the roster.
+const LEADING_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
 
 // Every asset under assets/hgrp is a roster entry, so a newly converted character
 // (scripts/hgrp/convert.mjs) appears in the Stage tab without a code change. Only URLs are
@@ -288,7 +288,7 @@ function readRoster(): HGRPStageCharacter[] {
             LIGHTING_BINDING_URLS[`../../../assets/hgrp/${folder}/lighting.binding.json`],
         },
         entity: undefined,
-        visible: DEFAULT_CHARACTER_FOLDERS.includes(folder),
+        visible: false,
         anchor: [0, 0, 0],
         width: 0,
         bounds: undefined,
@@ -301,12 +301,12 @@ function readRoster(): HGRPStageCharacter[] {
       },
     });
   }
-  // The default characters lead, in the order they are declared, so the reference picture
-  // keeps the arrangement the calibration screenshots were taken in; the rest follow in
+  // The leading characters come first, in the order they are declared, so switching them on
+  // gives the arrangement the calibration screenshots were taken in; the rest follow in
   // glob order (alphabetical, a character ahead of its own widget).
   const rank = (folder: string) => {
-    const index = DEFAULT_CHARACTER_FOLDERS.indexOf(folder);
-    return index < 0 ? DEFAULT_CHARACTER_FOLDERS.length : index;
+    const index = LEADING_CHARACTER_FOLDERS.indexOf(folder);
+    return index < 0 ? LEADING_CHARACTER_FOLDERS.length : index;
   };
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }

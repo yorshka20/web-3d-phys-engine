@@ -4,7 +4,7 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
 import { applyFloorSettings } from '../backdrop';
-import { hgrpStage, resetHGRPStage, setHGRPCharacterVisible } from './characters';
+import { resetHGRPStage } from './characters';
 import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { HGRPLightRigSystem } from './lightRig';
@@ -33,14 +33,6 @@ export async function createHGRPStage(world: World) {
   installHGRPFocus(world);
   // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
   mountHGRPWorkbench(world);
-
-  // The default line-up goes on stage through the same path as a roster click, so the
-  // workbench sees each load start and finish
-  for (const character of hgrpStage.characters) {
-    if (character.visible) {
-      await setHGRPCharacterVisible(world, character, true);
-    }
-  }
 
   return { ownsUI: true };
 }
