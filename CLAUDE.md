@@ -256,9 +256,13 @@ fields; the uniform struct itself is shared by every permutation of a variant.
 
 ### web-client
 
-Wiring is fully explicit in `main.ts`: construct `Game`, `world.addSystem(...)` each system,
-create camera/plane/coordinate entities, load a stage from `src/stages/`, `game.initialize()`,
-`game.start()`. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
+Wiring is fully explicit in `app/boot.ts` (`bootApp`): construct `Game`, `world.addSystem(...)`
+each system, create camera/floor/coordinate entities, run the stage the entry hands it,
+`game.initialize()`, `game.start()`. **Two page entries** call it: `index.html` → `main.ts`, the
+development entry with every stage behind `?stage=`; `hgrp.html` → `hgrp.ts`, the published
+HGRP-only page — one stage, no switch, no coordinate axes or orbit target marker (`bootApp`'s
+`coordinate`/`targetIndicator`). `vite build` builds `index.html`; `vite build --mode hgrp`
+builds `hgrp.html` alone. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 
 **The HGRP stage's whole UI is a React 19 workbench** (`ui/hgrp/`: top bar, roster, clip
@@ -268,7 +272,7 @@ single source of truth; `ui/hgrp/store.ts` snapshots it for `useSyncExternalStor
 actions. Per-frame values (the playhead) have their own subscription and never enter the
 structural snapshot, or every playing frame re-renders the whole tree. Popovers/dialogs come from
 `@radix-ui/themes` (their portal content is wrapped in the theme), never the bare Radix
-primitives. A stage that mounts its own UI returns `{ ownsUI: true }`, and `main.ts` then skips
+primitives. A stage that mounts its own UI returns `{ ownsUI: true }`, and `bootApp` then skips
 the generic debug chrome (entity/spawn tabs, camera pane, key list). Feature list and design
 notes: learnings `architecture.md` "HGRP React 工作台".
 
@@ -286,7 +290,16 @@ Vite specifics: inline `wgslLoader`/`gltfLoader` plugins inline `.wgsl`/`.gltf` 
 registered for workers); Khronos sample models are never imported — `stages/gltf.ts` builds URLs
 from `import.meta.env.VITE_GLTF_SAMPLES_BASE` (committed default in `web-client/.env`: the
 commit-pinned jsDelivr CDN; local-submodule override via `/@fs` in `.env.development.local`);
-COEP/COOP headers are set for SharedArrayBuffer/workers.
+COEP/COOP headers are set for SharedArrayBuffer/workers (dev server config; `public/_headers`
+for Cloudflare Pages).
+
+**HGRP assets never enter the bundle.** The stage discovers its roster at runtime from an asset
+manifest at `VITE_HGRP_MANIFEST` (contract and the one table of published file kinds:
+`stages/hgrp/assetManifest.ts`). In dev, `hgrpAssets.ts`'s plugin generates it per request from
+the gitignored `assets/hgrp/`, so a newly converted character appears on reload. A deployment
+publishes the set separately under content-hashed names and points the build at its hashed
+manifest, so an unchanged asset keeps its URL and every cache of it across app builds; the
+deploy tooling itself is machine-local (`deploy/`, git-excluded).
 
 `docs/gltf-sample-assets.md` maps the Khronos sample library to renderer feature gaps (core-spec
 gaps, extension tiers, hero-asset requirement checklists) — consult it when picking glTF test
@@ -296,9 +309,10 @@ models or extending glTF rendering.
 
 Current state that is easy to misread as bugs or dead code — check here before "fixing":
 
-- **Only the geometry stage is active.** `main.ts` hardcodes `stages[0]`; the PMX/GLTF/zzz stage
-  branches and imports are commented out (intentional, commits `305753b`, `07028f8`). Touching
-  PMX/glTF paths requires re-enabling a stage first.
+- **The PMX stages are dormant.** `main.ts` defaults to the geometry stage and switches with
+  `?stage=` (`gltfModel`, `hgrp`); the PMX/zzz stage branches and imports are commented out
+  (intentional, commits `305753b`, `07028f8`). Touching PMX paths requires re-enabling a stage
+  first.
 - **The compute pass is disabled**: `// await this.computePass(...)` in
   `WebGPURenderer.renderTick`. The PMX morph-compute path (`PMXAnimationBufferManager`,
   `compute/PMXMorphCompute.wgsl`) is dormant, part of stalled PMX morph animation work.
@@ -546,8 +560,14 @@ Non-obvious specifics that are easy to get wrong:
   independent.
 - **`ObjectPool.return()` deliberately does not reset** — reset happens on `get()`. Its
   `initialSize` parameter is currently accepted but ignored (no prefill).
-- The Vite `manualChunks` config splits `@ecs` and `@renderer` into separate chunks; keep alias
-  keys valid when renaming.
+- **No `manualChunks` split between ecs and renderer.** The two packages import each other, so
+  one chunk each makes a chunk cycle, and whichever evaluates first can run top-level code
+  against the other's uninitialized bindings (seen as `Z is not a constructor`: renderer's
+  module-scope `vec3.create()` before gl-matrix, placed in the ecs chunk, had initialized).
+  Rollup's own chunking — one entry chunk plus the dynamic-import chunks — has no cycle.
+  Code on the `hgrp.html` path imports from defining modules (`@ecs/components/...`), never the
+  `@ecs`/`@renderer` root barrels: a barrel reaches every system, including the worker pool's
+  `?worker` import, which Vite emits as a chunk before tree-shaking can drop it.
 - `.wgsl` imports are inlined strings (wgsl-loader); `.gltf` imports are inlined **unless**
   imported with `?url` (sample models are `?url` + fetched at runtime).
 - **Inside `renderer/webGPU/core`, import decorators from the specific module**
