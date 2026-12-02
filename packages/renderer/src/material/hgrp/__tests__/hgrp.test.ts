@@ -181,6 +181,8 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   color_adjustment_saturation: 242,
   color_adjustment_contrast: 243,
   back_face_normal_flip: 244,
+  fur_strands: 245,
+  fur_flow_base_strength: 246,
 };
 
 const VFX_PARAMS_F32_INDEX: Record<string, number> = {

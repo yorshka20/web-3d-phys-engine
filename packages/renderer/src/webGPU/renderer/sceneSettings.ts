@@ -181,8 +181,8 @@ export const HGRP_CHARACTER_GLOBALS = {
 } as const;
 
 // SceneLighting uniform block (core/uniforms.wgsl): six vec4s, the shadow map's light
-// view-projection (a mat4) and two shadow parameter rows, in struct order.
-export const SCENE_LIGHTING_BYTE_SIZE = 192;
+// view-projection (a mat4), two shadow parameter rows and the frame row, in struct order.
+export const SCENE_LIGHTING_BYTE_SIZE = 208;
 
 export function packSceneLighting(
   out: Float32Array = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4),
@@ -192,6 +192,7 @@ export function packSceneLighting(
     params: readonly [number, number, number, number];
     lookupOffsets: readonly [number, number];
   },
+  ditherFrame = 0,
 ): Float32Array {
   const g = HGRP_CHARACTER_GLOBALS;
   const [dx, dy, dz] = sceneSettings.lightDirection;
@@ -213,5 +214,6 @@ export function packSceneLighting(
   } else {
     out.fill(0, 24, 48);
   }
+  out.set([ditherFrame, 0, 0, 0], 48);
   return out;
 }

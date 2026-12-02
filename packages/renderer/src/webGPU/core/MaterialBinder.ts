@@ -5,10 +5,20 @@ import {
   HGRP_SAMPLER_BINDINGS,
   HGRPMaterialDescriptor,
   hgrpParamsLayoutForVariant,
+  hgrpShadowCutout,
   hgrpTextureBindings,
+  HGRPUnsetTexture,
   packHGRPParams,
 } from '../../material/hgrp';
 import { WebGPUMaterialDescriptor } from '../../material/types';
+
+// The renderer's default textures (WebGPURenderer.createDefaultGLTFTextures) that stand in for
+// an empty HGRP slot; a slot without `unset` falls back to white.
+const HGRP_UNSET_TEXTURE_IDS: Readonly<Record<HGRPUnsetTexture, string>> = {
+  white: 'gltf_default_white',
+  black: 'gltf_default_black',
+  bump: 'gltf_default_bump',
+};
 import { assetRegistry } from './AssetRegistry';
 import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
@@ -17,6 +27,7 @@ import { Inject, Injectable } from './decorators/inject';
 import {
   getOrCreateHGRPMaterialBindGroupLayout,
   getOrCreateHGRPOutlineBindGroupLayout,
+  getOrCreateHGRPShadowCutoutBindGroupLayout,
 } from './HGRPMaterialResources';
 import { MaterialManager } from './MaterialManager';
 import { WebGPUResourceManager } from './ResourceManager';
@@ -114,7 +125,7 @@ export class MaterialBinder {
       hgrpTextureBindings(material.permutation).map(async ({ binding, slot, srgb, unset }) => {
         const texture = await this.resolveTexture(
           material.textures[slot],
-          unset === 'black' ? 'gltf_default_black' : 'gltf_default_white',
+          HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
           srgb,
         );
         return { binding, resource: texture.createView() };
@@ -179,6 +190,50 @@ export class MaterialBinder {
       ],
       label: `${materialId}_outline`,
     });
+  }
+
+  /**
+   * Get or create the cutout bind group (group 2 of the character shadow pass's cutout
+   * pipeline) for an alpha-tested HGRP material, and write its uniform — every frame, so a
+   * threshold dialled in the calibration GUI reaches the shadow on the next frame as it reaches
+   * the surface. The cache id carries the cutout slot, which a permutation change can switch.
+   */
+  async ensureHGRPShadowCutoutBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+    const material = renderable.material as HGRPMaterialDescriptor;
+    const cutout = hgrpShadowCutout(material);
+    const materialId = renderable.materialKey;
+    const buffer = this.bufferManager.createCustomBuffer(`${materialId}_shadow_cutout_buffer`, {
+      type: BufferType.UNIFORM,
+      size: 32,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const texture = await this.resolveTexture(
+      material.textures[cutout.slot],
+      'gltf_default_white',
+      cutout.srgb,
+    );
+    const bindGroupId = `${materialId}_shadow_cutout@${cutout.slot}`;
+    const bindGroup = this.bindGroupManager.createBindGroup(bindGroupId, {
+      layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
+      entries: [
+        { binding: 0, resource: { buffer } },
+        { binding: 1, resource: texture.createView() },
+        { binding: 2, resource: this.textureManager.getSampler('linear') },
+      ],
+      label: bindGroupId,
+    });
+    this.device.queue.writeBuffer(
+      buffer,
+      0,
+      new Float32Array([
+        ...cutout.st,
+        cutout.threshold,
+        cutout.baseAlpha,
+        cutout.uvSet,
+        cutout.mipBias,
+      ]),
+    );
+    return bindGroup;
   }
 
   /**

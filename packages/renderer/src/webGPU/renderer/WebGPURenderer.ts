@@ -51,7 +51,7 @@ import { FXAAPass } from './passes/FXAAPass';
 import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
 import { HGRPHairUnderBrowStage } from './passes/hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './passes/hgrp/HGRPOutlineStage';
-import { TAAPass, taaJitterPixels } from './passes/TAAPass';
+import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
 import { TonemapPass } from './passes/TonemapPass';
 import {
   BindGroup,
@@ -728,6 +728,16 @@ export class WebGPURenderer implements IWebGPURenderer {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
 
+    // Unity's built-in "bump" (0.5, 0.5, 1, 0.5): the Properties default of an HGRP data slot
+    // whose alpha is part of the formula (the fur direction map's strand length)
+    this.textureManager.createTexture('gltf_default_bump', {
+      id: 'gltf_default_bump',
+      width: 1,
+      height: 1,
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+
     // Create default metallic roughness texture (white = no metallic, no roughness)
     this.textureManager.createTexture('gltf_default_metallic_roughness', {
       id: 'gltf_default_metallic_roughness',
@@ -798,6 +808,16 @@ export class WebGPURenderer implements IWebGPURenderer {
       this.device.queue.writeTexture(
         { texture: normalTexture },
         normalData,
+        { bytesPerRow: 4 },
+        { width: 1, height: 1 },
+      );
+    }
+
+    const bumpTexture = this.textureManager.getTexture('gltf_default_bump');
+    if (bumpTexture) {
+      this.device.queue.writeTexture(
+        { texture: bumpTexture },
+        new Uint8Array([128, 128, 255, 128]),
         { bytesPerRow: 4 },
         { width: 1, height: 1 },
       );
@@ -898,7 +918,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // The light rig and the shadow volume first: the SceneLighting uniform carries the rig's
     // count and the shadow map's light camera to the shading.
     const lightCount = packSceneLights(this.punctualLightData);
-    this.characterShadowPass.prepare(frameData);
+    await this.characterShadowPass.prepare(frameData);
     if (lightCount > 0) {
       this.device.queue.writeBuffer(
         this.getPunctualLightBuffer(),
@@ -911,11 +931,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.device.queue.writeBuffer(
       this.getSceneLightingBuffer(),
       0,
-      packSceneLighting(this.sceneLightingData, lightCount, {
-        lightViewProj: this.characterShadowPass.lightViewProj,
-        params: this.characterShadowPass.shadowParams(),
-        lookupOffsets: this.characterShadowPass.lookupOffsets(),
-      }),
+      packSceneLighting(
+        this.sceneLightingData,
+        lightCount,
+        {
+          lightViewProj: this.characterShadowPass.lightViewProj,
+          params: this.characterShadowPass.shadowParams(),
+          lookupOffsets: this.characterShadowPass.lookupOffsets(),
+        },
+        useTaa ? taaFrameIndex(frameData.globalUniforms.frameCount) : 0,
+      ),
     );
     this.device.queue.writeBuffer(
       this.getDebugViewBuffer(),

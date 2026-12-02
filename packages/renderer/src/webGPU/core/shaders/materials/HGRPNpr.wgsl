@@ -14,22 +14,30 @@ fn fs_main(
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
     let input = hgrp_face_frame(raw, front_facing);
+    let surface_uv = hgrp_uv2_surface_uv(input.uv0, input.uv1);
     let n = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
-        input.uv0,
+        surface_uv,
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
     // The fur shells (formulas §6.2): the layer fraction rides in uv1.x; the root AO multiplies
     // the surface occlusion and the transmission lift enters the ramp coordinate.
-    let fur = hgrp_fur(input.uv0, input.uv1.x, normalize(input.world_normal), n, view_dir);
-    var surface = hgrp_metallic_gloss(input.uv0);
+    let fur = hgrp_fur(
+        input.uv0,
+        input.uv1.x,
+        normalize(input.world_normal),
+        n,
+        view_dir,
+        input.position.xy,
+    );
+    var surface = hgrp_metallic_gloss(surface_uv);
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times
     // the character's own shadow — the game's `P.b x _ScreenSpaceShadowMask.y` (formulas §1.5)
     let character_shadow =
-        hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
+        hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = surface.b * fur.ao * character_shadow;
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade

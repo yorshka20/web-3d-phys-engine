@@ -47,7 +47,7 @@ fn fs_main(
     // ...which leaves the ceiling to the character's own shadow, the term the game reads there
     // (lighting/hgrp_shadow.wgsl): hair onto the face, a sleeve onto an arm.
     let character_shadow =
-        hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
+        hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = mix(1.0, character_shadow, inputs.shadow_gate);
     let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
 

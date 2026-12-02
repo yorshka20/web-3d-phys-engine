@@ -27,6 +27,16 @@ struct ShadowCamera {
 
 @group(1) @binding(0) var<uniform> shadow_camera: ShadowCamera;
 
+fn shadow_clip_position(
+    position: vec3<f32>,
+    joints_0: vec4<u32>,
+    weights_0: vec4<f32>,
+    vertex_index: u32,
+) -> vec4<f32> {
+    let skin = gltf_skin_matrix(joints_0, weights_0);
+    return shadow_camera.light_view_proj * mvp.model_matrix * skin * vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
+}
+
 @vertex
 fn vs_main(
     @location(0) position: vec3<f32>,
@@ -34,6 +44,49 @@ fn vs_main(
     @location(6) weights_0: vec4<f32>,
     @builtin(vertex_index) vertex_index: u32,
 ) -> @builtin(position) vec4<f32> {
-    let skin = gltf_skin_matrix(joints_0, weights_0);
-    return shadow_camera.light_view_proj * mvp.model_matrix * skin * vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
+    return shadow_clip_position(position, joints_0, weights_0, vertex_index);
+}
+
+// The cutout pipeline: alpha-tested casters discard where the surface does
+// (material/hgrp hgrpShadowCutout), so a fur card shadows with its strands, not its rectangle.
+struct ShadowCutout {
+    base_map_st: vec4<f32>,
+    // x threshold, y _BaseColor.a, z UV set (0 = uv0 tiled by base_map_st, 1 = raw uv1), w mip bias
+    params: vec4<f32>,
+}
+
+@group(2) @binding(0) var<uniform> cutout: ShadowCutout;
+@group(2) @binding(1) var cutout_map: texture_2d<f32>;
+@group(2) @binding(2) var cutout_sampler: sampler;
+
+struct CutoutVertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv0: vec2<f32>,
+    @location(1) uv1: vec2<f32>,
+}
+
+@vertex
+fn vs_cutout(
+    @location(0) position: vec3<f32>,
+    @location(2) texcoord_0: vec2<f32>,
+    @location(3) texcoord_1: vec2<f32>,
+    @location(5) joints_0: vec4<u32>,
+    @location(6) weights_0: vec4<f32>,
+    @builtin(vertex_index) vertex_index: u32,
+) -> CutoutVertexOutput {
+    var output: CutoutVertexOutput;
+    output.position = shadow_clip_position(position, joints_0, weights_0, vertex_index);
+    output.uv0 = texcoord_0;
+    output.uv1 = texcoord_1;
+    return output;
+}
+
+@fragment
+fn fs_cutout(input: CutoutVertexOutput) {
+    let st = cutout.base_map_st;
+    let uv = select(input.uv0 * st.xy + st.zw, input.uv1, cutout.params.z > 0.5);
+    let alpha = textureSampleBias(cutout_map, cutout_sampler, uv, cutout.params.w).a * cutout.params.y;
+    if alpha < cutout.params.x {
+        discard;
+    }
 }

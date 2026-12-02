@@ -54,6 +54,9 @@ struct SceneLighting {
     // The lookup's offsets in world units before its slope scaling: x along the normal, y
     // toward the light; zw unused
     shadow_params2: vec4<f32>,
+    // x: the frame offset of dithered coverage — the TAA frame index while TAA accumulates
+    // (the game's _TaaFrameInfo.z), 0 otherwise so the pattern holds still; yzw unused
+    frame_params: vec4<f32>,
 }
 
 // The baked environment probe (renderer/passes/EnvironmentBakePass.ts, passes/environment_bake.wgsl

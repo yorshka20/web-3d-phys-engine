@@ -1,4 +1,4 @@
-import type { HGRPShaderVariant } from './descriptor';
+import type { HGRPMaterialDescriptor, HGRPShaderVariant } from './descriptor';
 import type { HGRPPermutation } from './permutation';
 import { hgrpSlotOwners } from './subsystems';
 
@@ -49,9 +49,12 @@ import { hgrpSlotOwners } from './subsystems';
 // main map defaults to white (no pattern, coverage 1 — Laevatian's ember materials set only the
 // blend map) and its blend map to black (no flow, dissolve threshold never reached). A slot
 // without `unset` is required: a gate on without it leaves the subsystem off (permutation.ts).
+// `bump` is Unity's built-in "bump" texture, RGBA (0.5, 0.5, 1, 0.5), read as data.
+export type HGRPUnsetTexture = 'white' | 'black' | 'bump';
+
 export interface HGRPTextureSlot {
   srgb: boolean;
-  unset?: 'white' | 'black';
+  unset?: HGRPUnsetTexture;
 }
 
 export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
@@ -99,7 +102,9 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // stack into an opaque, bumpy solid. The direction xy is insensitive to the decode (it moves
   // the noise lookup by 0.005 uv per layer); the length in A is never decoded. The strand
   // noise is data; the dye is a color screened into the base color.
-  _FurDirMap: { srgb: true },
+  // The Properties default is "bump": no direction offset, full density, half length — a fur
+  // material without a direction map (purrche, aurora, deepfin) still grows strands.
+  _FurDirMap: { srgb: true, unset: 'bump' },
   _FurMap: { srgb: false, unset: 'white' },
   _FurDyeMap: { srgb: true },
 };
@@ -232,7 +237,7 @@ export interface HGRPTextureBinding {
   slot: string;
   wgslName: string;
   srgb: boolean;
-  unset?: 'white' | 'black';
+  unset?: HGRPUnsetTexture;
 }
 
 // Every slot of a variant's table with its binding number (the all-on permutation).
@@ -257,4 +262,47 @@ export function hgrpTextureBindings(permutation: HGRPPermutation): HGRPTextureBi
       (owner) => owner.tier !== 'static' || permutation.enabled.includes(owner.id),
     ),
   );
+}
+
+// What an alpha-tested material's shadow caster cuts with — the game's ShadowCaster pass
+// (characternpr b2415 / b2423) discards where `alpha x _BaseColor.a < _AlphaClipThreshold`, the
+// same cutout the surface shows: _BaseMap's alpha on uv0 tiled by _BaseMap_ST, or under the UV2
+// color the strand mask's alpha on raw UV1 one mip sharper. Casting the cutout geometry solid
+// shades every fur card, lace and hair card under the full rectangles of the ones above it.
+// _ViewFade (only wolfgd's tail sets it) is left out: the caster sees the light, not the camera.
+export interface HGRPShadowCutout {
+  slot: '_BaseMap' | '_ExtraAlphaMask';
+  srgb: boolean;
+  uvSet: 0 | 1;
+  st: [number, number, number, number];
+  mipBias: number;
+  threshold: number;
+  baseAlpha: number;
+}
+
+export function hgrpShadowCutout(material: HGRPMaterialDescriptor): HGRPShadowCutout {
+  const uv2Color = material.permutation.enabled.includes('uv2Color');
+  const slot = uv2Color ? '_ExtraAlphaMask' : '_BaseMap';
+  const st = material.colors._BaseMap_ST ?? [1, 1, 0, 0];
+  return {
+    slot,
+    srgb: hgrpVariantSlot(material.variant, slot).srgb,
+    uvSet: uv2Color ? 1 : 0,
+    st: uv2Color ? [1, 1, 0, 0] : [st[0], st[1], st[2], st[3]],
+    mipBias: uv2Color ? -1 : 0,
+    threshold: material.alphaCutoff,
+    baseAlpha: material.colors._BaseColor?.[3] ?? 1,
+  };
+}
+
+// Whether a material's draws go into the character shadow map. Blend materials do not occlude
+// (the energy wings, the shadow shells). The strand cards — the UV2-color materials (purrche's
+// furcard, dapan's belly, wolfgd's tail) — are left out as well, an inference rather than a
+// read value: the game decides casting per renderer (shadowCastingMode), which the export does
+// not carry, and with the game's own filter and the cards cutting exactly as its ShadowCaster
+// does, their layers still shade one another into a dark speckle the game's fur does not show
+// (workbook 2026-12-02-purrche-fur). They still RECEIVE the shadow: their shaders read
+// _ScreenSpaceShadowMask and _DisableSelfShadow is 0 on all of them.
+export function hgrpCastsCharacterShadow(material: HGRPMaterialDescriptor): boolean {
+  return material.alphaMode !== 'blend' && !material.permutation.enabled.includes('uv2Color');
 }

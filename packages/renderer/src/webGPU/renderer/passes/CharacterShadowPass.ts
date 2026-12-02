@@ -1,10 +1,12 @@
 import { FrameData, RenderData } from '@renderer/frame/types';
-import { HGRPMaterialDescriptor } from '@renderer/material/hgrp';
+import { HGRPMaterialDescriptor, hgrpCastsCharacterShadow } from '@renderer/material/hgrp';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GeometryManager } from '../../core/GeometryManager';
+import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
+import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
@@ -41,7 +43,11 @@ const POSE_PADDING = 1.25;
 
 export class CharacterShadowPass {
   private pipeline?: GPURenderPipeline;
+  private cutoutPipeline?: GPURenderPipeline;
+  private shaderModule?: GPUShaderModule;
   private cameraBindGroup?: GPUBindGroup;
+  // This frame's cutout bind group per alpha-tested material, resolved in prepare
+  private readonly cutoutBindings = new Map<string, GPUBindGroup>();
 
   // The light's view-projection for this frame, which the shading needs to look the map up;
   // identity and `valid` false when nothing casts.
@@ -55,6 +61,7 @@ export class CharacterShadowPass {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
   @Inject(ServiceTokens.BUFFER_MANAGER) private accessor bufferManager!: BufferManager;
+  @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
 
   constructor(private readonly targets: CharacterShadowTargets) {}
 
@@ -78,11 +85,13 @@ export class CharacterShadowPass {
   }
 
   /**
-   * Fits the light volume to this frame's casters and writes the light camera. Runs before the
-   * SceneLighting uniform is packed, because that uniform carries the matrix the shading reads.
+   * Fits the light volume to this frame's casters, writes the light camera and resolves the
+   * alpha-tested casters' cutout bindings. Runs before the SceneLighting uniform is packed,
+   * because that uniform carries the matrix the shading reads.
    */
-  prepare(frameData: FrameData): void {
+  async prepare(frameData: FrameData): Promise<void> {
     this.valid = false;
+    this.cutoutBindings.clear();
     if (!sceneSettings.shadow.enabled) {
       return;
     }
@@ -135,6 +144,15 @@ export class CharacterShadowPass {
     this.valid = true;
 
     this.device.queue.writeBuffer(this.cameraBuffer(), 0, new Float32Array(this.lightViewProj));
+
+    for (const renderable of casters) {
+      if (isCutout(renderable) && !this.cutoutBindings.has(renderable.materialKey)) {
+        this.cutoutBindings.set(
+          renderable.materialKey,
+          await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable),
+        );
+      }
+    }
   }
 
   execute(commandEncoder: GPUCommandEncoder, frameData: FrameData): void {
@@ -157,12 +175,30 @@ export class CharacterShadowPass {
       },
     });
 
-    renderPass.setPipeline(this.ensurePipeline());
     renderPass.setBindGroup(1, this.ensureCameraBindGroup());
 
+    // Solid casters first, then the cutout ones under their own pipeline
+    const ordered = [
+      ...casters.filter((renderable) => !isCutout(renderable)),
+      ...casters.filter(isCutout),
+    ];
+    let boundPipeline: GPURenderPipeline | undefined;
+    let boundCutout: GPUBindGroup | undefined;
     let boundGeometryId: string | undefined;
     let boundMvpKey: string | undefined;
-    for (const renderable of casters) {
+    for (const renderable of ordered) {
+      const cutout = isCutout(renderable)
+        ? this.cutoutBindings.get(renderable.materialKey)
+        : undefined;
+      const pipeline = cutout ? this.ensureCutoutPipeline() : this.ensurePipeline();
+      if (pipeline !== boundPipeline) {
+        renderPass.setPipeline(pipeline);
+        boundPipeline = pipeline;
+      }
+      if (cutout && cutout !== boundCutout) {
+        renderPass.setBindGroup(2, cutout);
+        boundCutout = cutout;
+      }
       const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -185,14 +221,13 @@ export class CharacterShadowPass {
     renderPass.end();
   }
 
-  // Blend materials do not occlude (the energy wings, the shadow shells); everything else the
-  // character is made of does.
+  // Which materials occlude is the contract's call (material/hgrp hgrpCastsCharacterShadow)
   private casters(frameData: FrameData): RenderData[] {
     return frameData.renderables.filter(
       (renderable) =>
         renderable.material.materialType === 'hgrp' &&
         renderable.castShadow &&
-        (renderable.material as HGRPMaterialDescriptor).alphaMode !== 'blend',
+        hgrpCastsCharacterShadow(renderable.material as HGRPMaterialDescriptor),
     );
   }
 
@@ -223,30 +258,47 @@ export class CharacterShadowPass {
   }
 
   private ensurePipeline(): GPURenderPipeline {
-    if (this.pipeline) {
-      return this.pipeline;
-    }
+    this.pipeline ??= this.createPipeline(false);
+    return this.pipeline;
+  }
+
+  private ensureCutoutPipeline(): GPURenderPipeline {
+    this.cutoutPipeline ??= this.createPipeline(true);
+    return this.cutoutPipeline;
+  }
+
+  private createPipeline(cutout: boolean): GPURenderPipeline {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the character shadow pipeline');
     }
 
-    const shaderModule = this.device.createShaderModule({
+    this.shaderModule ??= this.device.createShaderModule({
       label: 'character_shadow_shader',
       code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${characterShadowShader}`,
     });
+    const label = cutout ? 'character_shadow_cutout' : 'character_shadow';
 
-    this.pipeline = this.device.createRenderPipeline({
-      label: 'character_shadow_pipeline',
+    return this.device.createRenderPipeline({
+      label: `${label}_pipeline`,
       layout: this.device.createPipelineLayout({
-        label: 'character_shadow_pipeline_layout',
-        bindGroupLayouts: [mvpLayout, this.cameraLayout()],
+        label: `${label}_pipeline_layout`,
+        bindGroupLayouts: cutout
+          ? [
+              mvpLayout,
+              this.cameraLayout(),
+              getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
+            ]
+          : [mvpLayout, this.cameraLayout()],
       }),
       vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
+        module: this.shaderModule,
+        entryPoint: cutout ? 'vs_cutout' : 'vs_main',
         buffers: [createGltfVertexBufferLayout()],
       },
+      fragment: cutout
+        ? { module: this.shaderModule, entryPoint: 'fs_cutout', targets: [] }
+        : undefined,
       // Cull nothing: hair cards and skirts are open surfaces, and culling either face of them
       // punches holes in the occluder. Acne is handled by the depth bias below plus the
       // shading's normal offset.
@@ -259,7 +311,10 @@ export class CharacterShadowPass {
         depthBiasSlopeScale: 2.5,
       },
     });
-
-    return this.pipeline;
   }
+}
+
+// Alpha-tested materials cast through the cutout pipeline (material/hgrp hgrpShadowCutout)
+function isCutout(renderable: RenderData): boolean {
+  return (renderable.material as HGRPMaterialDescriptor).alphaMode === 'mask';
 }

@@ -35,8 +35,14 @@ function halton(index: number, base: number): number {
 // Sub-pixel projection offset for a frame, in pixels, centred on zero: the Halton (2, 3)
 // sequence over an 8-frame cycle, the standard TAA sample pattern.
 export function taaJitterPixels(frameIndex: number): [number, number] {
-  const i = (frameIndex % JITTER_SEQUENCE_LENGTH) + 1;
+  const i = taaFrameIndex(frameIndex) + 1;
   return [halton(i, 2) - 0.5, halton(i, 3) - 0.5];
+}
+
+// The frame's place in the jitter cycle — also what dithered coverage shifts its pattern by,
+// so the history averages each dither cell over the same cycle (the game's _TaaFrameInfo.z)
+export function taaFrameIndex(frameIndex: number): number {
+  return frameIndex % JITTER_SEQUENCE_LENGTH;
 }
 
 /**

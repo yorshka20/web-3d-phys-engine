@@ -132,6 +132,27 @@ export function getOrCreateHGRPOutlineBindGroupLayout(
   });
 }
 
+// Group 2 of the character shadow pass's cutout pipeline: the cutout uniform (tiling, threshold,
+// UV set, mip bias), the one texture whose alpha cuts (material/hgrp hgrpShadowCutout) and its
+// sampler. Declared by hand in passes/character_shadow.wgsl.
+export const HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID = 'hgrpShadowCutoutBindGroupLayout';
+
+export function getOrCreateHGRPShadowCutoutBindGroupLayout(
+  bindGroupManager: BindGroupManager,
+): GPUBindGroupLayout {
+  return (
+    bindGroupManager.getBindGroupLayout(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID) ??
+    bindGroupManager.createBindGroupLayout(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID, {
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ],
+      label: HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID,
+    })
+  );
+}
+
 // The stencil half of a depth-stencil state for one HGRP stencil role (material/hgrp
 // hgrpStencilRole; the game's PreGBuffer / OverlayShadow stencil blocks, formulas §5). The
 // reference value is pass state the encoder sets per material (hgrpStencilRef).

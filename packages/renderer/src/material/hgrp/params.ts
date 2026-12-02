@@ -49,6 +49,15 @@ function packBaseColor(material: HGRPMaterialDescriptor): HGRPVec4 {
   return [base[0] * tint[0], base[1] * tint[1], base[2] * tint[2], base[3]];
 }
 
+// Both fur kinds cut their shells into strands with the same coverage, at different places: the
+// transparent fur (_ALPHABLEND_ON, b801) in its forward fragment against 0.003, the opaque fur
+// in the depth prepass (PreGBuffer b1901) against interleaved-gradient noise — a dithered
+// coverage — after which its forward pass (b766, _ZTest Equal) shades the survivors solid,
+// with no noise in the transmission lift.
+function packFurStrands(material: HGRPMaterialDescriptor): number {
+  return material.alphaMode === 'blend' ? 1 : 0;
+}
+
 // alpha_cutoff doubles as the clip switch: 0 disables the discard in the shader.
 function packAlphaCutoff(material: HGRPMaterialDescriptor): number {
   return material.alphaMode === 'mask' ? material.alphaCutoff : 0;
@@ -737,6 +746,20 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'surface',
       float('_BackFaceNormalFlip', 0, TOGGLE),
       'Unity enum On = 0 / Off = 1: 0 shades a back face with the reversed normal',
+    ),
+    {
+      name: 'fur_strands',
+      type: 'f32',
+      subsystem: 'fur',
+      params: [],
+      pack: packFurStrands,
+      comment: '1 = transparent fur (blended coverage); 0 = opaque fur (dithered coverage)',
+    },
+    f32(
+      'fur_flow_base_strength',
+      'fur',
+      float('_FurFlowBaseStrength', 0.005),
+      'uv shift per layer along the direction map',
     ),
   ],
 };

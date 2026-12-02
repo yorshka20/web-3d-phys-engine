@@ -39,7 +39,7 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
     let character_shadow =
-        hgrp_character_shadow(input.world_position, normalize(input.world_normal), input.position.xy);
+        hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = surface.b * character_shadow;
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the

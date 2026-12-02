@@ -16,9 +16,12 @@
 //
 // The lookup point moves toward the light and along the normal, both scaled by
 // 1 - clamp(n.l, 0, 0.9): grazing surfaces, where the wide kernel would self-shadow, get the
-// full offset. `geom_n` is the GEOMETRIC normal on purpose: the offset walks the lookup off
-// the surface it belongs to, and doing that along a normal-mapped normal would move it by the
-// texture's detail as well. The game's depths are reversed-Z; ours are zero-to-one from the
+// full offset. `n` is the SHADING normal — normal-mapped and facing-flipped — because that is
+// what the game's resolve reads: its N comes from the PreGBuffer target, which every
+// CharacterNPR-family material writes from the normal map (fur cards from their strand-atlas
+// normals on UV1, characternpr b1907). Offsetting along a fur card's flat geometric normal
+// instead walks each lookup into the neighbouring cards and speckles the fur with
+// strand-sized shadows. The game's depths are reversed-Z; ours are zero-to-one from the
 // light, so its `map - z` is our `reference - map` and its receiver depth z is our 1 - reference.
 
 const HGRP_SHADOW_POISSON = array<vec2<f32>, 16>(
@@ -64,7 +67,7 @@ const HGRP_SHADOW_RADIUS_TEXELS: f32 = 4.0;
 
 fn hgrp_character_shadow(
     world_position: vec3<f32>,
-    geom_n: vec3<f32>,
+    n: vec3<f32>,
     frag_coord: vec2<f32>,
 ) -> f32 {
     let params = scene_lighting.shadow_params;
@@ -72,9 +75,9 @@ fn hgrp_character_shadow(
         return 1.0;
     }
     let to_light = hgrp_light_dir();
-    let slope = 1.0 - clamp(dot(geom_n, to_light), 0.0, 0.9);
+    let slope = 1.0 - clamp(dot(n, to_light), 0.0, 0.9);
     let offset_position = world_position +
-        geom_n * (slope * scene_lighting.shadow_params2.x) +
+        n * (slope * scene_lighting.shadow_params2.x) +
         to_light * (slope * scene_lighting.shadow_params2.y);
     let clip = scene_lighting.light_view_proj * vec4<f32>(offset_position, 1.0);
     let ndc = clip.xyz / clip.w;

@@ -281,7 +281,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     textures: ['_ExtraAlphaMask'],
     wgsl: {
       include: 'lighting/hgrp/uv2_color.wgsl',
-      hooks: [{ fn: 'hgrp_uv2_color', off: 'base' }],
+      hooks: [
+        { fn: 'hgrp_uv2_color', off: 'base' },
+        { fn: 'hgrp_uv2_surface_uv', off: 'uv0' },
+      ],
     },
   },
   {
@@ -311,7 +314,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // Fur (the standard shader's _CHARACTER_FUR keyword; formulas §6.2): the shells baked into the
   // mesh get pushed out per layer in the vertex stage and cut into strands, root-shaded and
   // lit toward the tips in the fragment stage. The noise map falls back to the Properties
-  // white when a preset sets none (Ardelia's does).
+  // white when a preset sets none (Ardelia's does), the direction map to the Properties bump.
   {
     id: 'fur',
     gate: '_UseCharacterFur',

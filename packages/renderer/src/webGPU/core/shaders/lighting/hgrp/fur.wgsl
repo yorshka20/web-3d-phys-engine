@@ -17,7 +17,8 @@
 // order, which is why the material's _ZTest (LessEqual) reaches the pipeline.
 // The fragment stage cuts the shell into strands — the noise map, warped by the direction map
 // and a per-layer hash, against a cutoff that grows from the root value to the tip value —
-// fades it at grazing angles and with the cube of the layer, darkens the roots and lifts the
+// blended on transparent fur, dithered on opaque fur (see hgrp_fur), fades it at grazing
+// angles and with the cube of the layer, darkens the roots and lifts the
 // ramp coordinate toward the tips (transmission, more so against the light). Off-stubs: the
 // untouched clip position; full coverage from the base alpha, no AO, no lift.
 
@@ -53,9 +54,15 @@ fn hgrp_fur(
     n_geo: vec3<f32>,
     n: vec3<f32>,
     view_dir: vec3<f32>,
+    frag_coord: vec2<f32>,
 ) -> HGRPFur {
-    let dir = textureSample(fur_dir_map, base_sampler, uv0);
-    let dir_offset = (dir.xy * 2.0 - 1.0) * (0.005 * hgrp_material.fur_dir_map_enable);
+    // The strand coverage, shared by both fur kinds (characternpr b801 forward / b1901 prepass).
+    // The direction map is read on the UN-tiled uv0, like the vertex stage's length.
+    let base_st = hgrp_material.base_map_st;
+    let uv_raw = (uv0 - base_st.zw) / max(abs(base_st.xy), vec2<f32>(0.001));
+    let dir = textureSample(fur_dir_map, base_sampler, uv_raw);
+    let dir_offset = (dir.xy * 2.0 - 1.0) *
+        (hgrp_material.fur_flow_base_strength * hgrp_material.fur_dir_map_enable);
     let noise_offset = (hgrp_fur_hash(layer) * 2.0 - 1.0) * (0.05 * hgrp_material.fur_noise);
     let st = hgrp_material.fur_map_st;
     let uv_fur = (uv0 - (dir_offset + vec2<f32>(noise_offset)) * layer) * st.xx + st.zw;
@@ -67,9 +74,28 @@ fn hgrp_fur(
     let fade = (1.0 - layer * layer * layer) + (dot(n_geo, view_dir) - hgrp_material.fur_edge_fade);
     // The root shell (layer 0) is solid; the game special-cases it twice (step and ceil).
     let shell = clamp(fade * mix(strands, 1.0, step(layer, 0.01)), 0.0, 1.0);
-    let coverage = mix(1.0, shell, ceil(layer));
-    if coverage - 0.003 < 0.0 {
-        discard;
+    let strand_coverage = mix(1.0, shell, ceil(layer));
+
+    var coverage = strand_coverage;
+    var thinness = smoothstep(0.0, 0.7, 1.0 - noise);
+    if hgrp_material.fur_strands > 0.5 {
+        if strand_coverage - 0.003 < 0.0 {
+            discard;
+        }
+    } else {
+        // The opaque fur's cut is its depth prepass's: coverage against interleaved-gradient
+        // noise per pixel, the survivors shaded solid (b766 reads them through _ZTest Equal), and
+        // the transmission thinning by the cutoff ramp instead of the noise. The pattern shifts
+        // by the TAA frame index (_TaaFrameInfo.z) so the history averages the dither into
+        // soft, partly covered strand tips; without TAA the offset is 0 and it holds still,
+        // since a moving pattern would only flicker.
+        let cell = floor(frag_coord + vec2<f32>(scene_lighting.frame_params.x));
+        let ign = fract(52.982918 * fract(dot(cell, vec2<f32>(0.06711056, 0.00583715))));
+        if strand_coverage - ign < 0.0 {
+            discard;
+        }
+        coverage = 1.0;
+        thinness = smoothstep(0.0, 0.7, 1.0 - cut);
     }
 
     // Root AO reads the normal map's z before _BumpScale. The hook has the world normals, not
@@ -82,14 +108,14 @@ fn hgrp_fur(
     let ao = mix(hgrp_material.fur_ao * root * root, 1.0, layer);
 
     // Transmission: the ramp coordinate rises with the layer, from _FurTTIntensity per unit up
-    // to 1.15 where the noise thins out against a light behind the character.
+    // to 1.15 where the fur thins out against a light behind the character.
     let l = hgrp_light_dir();
     let cam = hgrp_cam_dir();
     let backlight = clamp(-dot(normalize(vec2<f32>(l.x, l.z)), normalize(vec2<f32>(cam.x, cam.z))), 0.0, 1.0);
     let lift = mix(
         hgrp_material.fur_tt_intensity,
         1.15,
-        hgrp_material.fur_noise * backlight * smoothstep(0.0, 0.7, 1.0 - noise),
+        hgrp_material.fur_noise * backlight * thinness,
     );
     return HGRPFur(coverage, 1.0, ao, layer * lift);
 }
