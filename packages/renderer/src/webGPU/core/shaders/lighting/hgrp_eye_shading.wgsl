@@ -16,7 +16,6 @@ fn hgrp_shade_eye(
     world_tangent: vec3<f32>,
     world_bitangent: vec3<f32>,
     world_position: vec3<f32>,
-    frag_coord: vec2<f32>,
 ) -> vec4<f32> {
     let n = normalize(world_normal);
     let t = normalize(world_tangent);
@@ -51,10 +50,11 @@ fn hgrp_shade_eye(
     let shade_nl = clamp(dot(n_shade, light_h) + scene_lighting.light_dir.w, -1.0, 1.0);
     let ramp = hgrp_ramp(shade_nl);
     let ramp_view = hgrp_ramp(dot(n_shade, hgrp_cam_dir())).a;
-    // No surface map on the eye, so its lighting ceiling is the character's own shadow alone
-    // (the hair reaches the eyes as readily as the face); metallic 0
-    let occlusion = hgrp_character_shadow(world_position, n, frag_coord);
-    let blend = hgrp_shade_blend(albedo, shadow_color, ramp, occlusion * ramp_view, occlusion, 0.0);
+    // The eye shader reads no occlusion at all (b28: w2 = min(1, ramp.a)) — neither a surface
+    // map nor the character shadow. The hair's shadow on the iris is the OverlayShadow shell's
+    // stroke over the eye stencil; sampling the shadow map here as well darkens the iris twice
+    // and, through w2, takes its matcap catchlight with it. Metallic 0.
+    let blend = hgrp_shade_blend(albedo, shadow_color, ramp, ramp_view, 1.0, 0.0);
     let light = hgrp_light(hgrp_horizontal(n_shade), hgrp_ambient_tint(n_shade), blend.w2);
 
     let color = light * blend.col + matcap.color * (light * hgrp_shade_spec(blend.w2));
