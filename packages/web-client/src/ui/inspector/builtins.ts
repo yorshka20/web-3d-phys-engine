@@ -1,4 +1,5 @@
-import { Transform3DComponent, WebGPU3DRenderComponent } from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import type { ComponentInspector } from './registry';
 
 // `fixed` is editable because it is what makes the position/rotation/scale widgets above it

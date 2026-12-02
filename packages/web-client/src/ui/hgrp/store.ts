@@ -1,22 +1,22 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  CameraControlComponent,
-  Entity,
-  SkeletonComponent,
-  Transform3DComponent,
-  World,
-} from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+import {
+  hgrpRefreshPermutation,
+  HGRPCharacterFlags,
+  HGRPMaterialDescriptor,
+} from '@renderer/material/hgrp/descriptor';
 import {
   HGRP_SHADING_SCHEMA_VERSION,
   HGRP_TUNABLE_COLORS,
   HGRP_TUNABLE_FLOATS,
   hgrpMaterialTunables,
-  hgrpRefreshPermutation,
-  HGRPCharacterFlags,
-  HGRPMaterialDescriptor,
-} from '@renderer/material/hgrp';
+} from '@renderer/material/hgrp/gui';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
@@ -362,7 +362,8 @@ function readPlayheadTime(): number {
 
 // The animation system owns the clock; this samples it once per frame while something
 // displays it, and wakes subscribers only when it moved. The same sample notices state the
-// system changed on its own (a one-shot clip stopping at its end), which no action reports.
+// system changed on its own (a one-shot clip stopping at its end, an entrance handing over to
+// its idle), which no action reports.
 function samplePlayhead(): void {
   playheadFrame = requestAnimationFrame(samplePlayhead);
   const time = readPlayheadTime();

@@ -1,4 +1,4 @@
-import { World } from '@ecs';
+import { World } from '@ecs/core/ecs/World';
 import '@radix-ui/themes/styles.css';
 import { createRoot } from 'react-dom/client';
 import { registerShortcut } from '../shortcuts';

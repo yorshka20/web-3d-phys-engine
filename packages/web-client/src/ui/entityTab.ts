@@ -1,4 +1,5 @@
-import type { Entity, World } from '@ecs';
+import type { Entity } from '@ecs/core/ecs/Entity';
+import type { World } from '@ecs/core/ecs/World';
 import { FolderApi, Pane } from 'tweakpane';
 import type { DebugTab } from './debugPanel';
 import { buildEntityInspector, hasInspectableComponent } from './inspector/registry';

@@ -1,5 +1,6 @@
-import { Entity, World } from '@ecs';
-import { ActiveCameraTag } from '@ecs/components';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
+import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { onSceneDoubleClick } from '../../ui/camera/pick';
 import { cameraViews, setFocusProvider, WorldSphere } from '../../ui/camera/views';
 import {

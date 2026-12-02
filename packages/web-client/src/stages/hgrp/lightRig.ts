@@ -1,6 +1,7 @@
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
-import { SkeletonComponent, Transform3DComponent } from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { SceneLight, sceneLights } from '@renderer/webGPU/renderer/sceneLights';

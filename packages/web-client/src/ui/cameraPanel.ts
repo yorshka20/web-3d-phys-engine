@@ -1,4 +1,7 @@
-import { Camera3DComponent, CameraControlComponent, Entity, Transform3DComponent } from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
 import type { BindingApi } from '@tweakpane/core';
 import { Pane } from 'tweakpane';
 import { CAMERA_VIEW_PRESETS, cameraViews } from './camera/views';

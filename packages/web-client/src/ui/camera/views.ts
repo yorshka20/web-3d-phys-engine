@@ -1,4 +1,7 @@
-import { CameraControlComponent, Entity, OrbitCameraControlSystem, World } from '@ecs';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
+import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { registerShortcut } from '../shortcuts';
 

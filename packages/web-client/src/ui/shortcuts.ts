@@ -6,6 +6,8 @@
 // Keys are matched on `event.code` (layout-independent: a QWERTZ keyboard still has KeyZ
 // where the hint says), except `?`, which has no code of its own.
 
+import { isTypingTarget } from '@ecs/utils/sceneSurface';
+
 export interface Shortcut {
   code: string;
   // What the hint shows for the key: 'F', 'Home', '1', '?'
@@ -39,12 +41,6 @@ export function registerShortcut(shortcut: Shortcut): () => void {
 
 export function listShortcuts(): readonly Shortcut[] {
   return shortcuts;
-}
-
-// A key typed into a widget belongs to the widget
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return /INPUT|SELECT|TEXTAREA/.test(target.tagName) || target.isContentEditable;
 }
 
 function dispatch(event: KeyboardEvent): void {

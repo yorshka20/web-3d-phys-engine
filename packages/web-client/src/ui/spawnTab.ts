@@ -1,4 +1,4 @@
-import { World } from '@ecs';
+import { World } from '@ecs/core/ecs/World';
 import { Pane } from 'tweakpane';
 import { DEFAULT_SPAWN_CONFIG, SpawnableType, spawnEntity } from '../game/entityFactory';
 import type { DebugTab } from './debugPanel';

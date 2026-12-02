@@ -1,13 +1,11 @@
-import {
-  ActiveCameraTag,
-  Camera3DComponent,
-  CameraControlComponent,
-  Mesh3DComponent,
-  Transform3DComponent,
-  Vec3,
-  WebGPU3DRenderComponent,
-  World,
-} from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { World } from '@ecs/core/ecs/World';
+import { Vec3 } from '@ecs/types/types';
 import { AnyMesh3DShapeDescriptor } from '@renderer/geometry/types';
 import { rgba } from '@ecs/utils/color';
 

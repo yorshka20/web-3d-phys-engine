@@ -1,4 +1,4 @@
-import { SkeletonComponent } from '@ecs';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 

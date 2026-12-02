@@ -1,4 +1,4 @@
-import type { Vec3 } from '@ecs';
+import type { Vec3 } from '@ecs/types/types';
 import type { FolderApi, Pane } from 'tweakpane';
 
 interface FieldBase {

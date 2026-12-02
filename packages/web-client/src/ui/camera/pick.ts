@@ -1,4 +1,7 @@
-import { Camera3DComponent, CameraControlComponent, Entity, orbitRay } from '@ecs';
+import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
+import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { orbitRay } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { isSceneSurfaceEvent } from '@ecs/utils/sceneSurface';
 import type { WorldSphere } from './views';
 

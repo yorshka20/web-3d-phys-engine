@@ -1,8 +1,9 @@
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { World } from '@ecs/core/ecs/World';
-import { ResourceManager, SoundManager } from '@ecs/core/resources';
+import { ResourceManager } from '@ecs/core/resources/ResourceManager';
+import { SoundManager } from '@ecs/core/resources/SoundManager';
 import { GameStore } from '@ecs/core/store/GameStore';
-import { PerformanceSystem } from '@ecs/systems';
+import { PerformanceSystem } from '@ecs/systems/core/PerformanceSystem';
 import { GameLoop } from './GameLoop';
 
 /**

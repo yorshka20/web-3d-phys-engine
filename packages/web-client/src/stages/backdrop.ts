@@ -1,10 +1,8 @@
-import {
-  Entity,
-  Mesh3DComponent,
-  Transform3DComponent,
-  WebGPU3DRenderComponent,
-  World,
-} from '@ecs';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 

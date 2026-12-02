@@ -1,4 +1,4 @@
-import type { Entity } from '@ecs';
+import type { Entity } from '@ecs/core/ecs/Entity';
 import type { FolderApi, Pane } from 'tweakpane';
 import { transform3DInspector, webGPU3DRenderInspector } from './builtins';
 import { buildInspectorFields, type InspectorField } from './fields';
