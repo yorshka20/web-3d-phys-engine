@@ -2,6 +2,7 @@ import { World } from '@ecs/core/ecs/World';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
+import { cameraViews } from '../../ui/camera/views';
 import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
 import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
@@ -31,6 +32,8 @@ export async function createHGRPStage(world: World) {
   world.addSystem(new HGRPLightRigSystem());
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);
+  // A showcase turns around its subject: the camera starts locked on whoever is framed
+  cameraViews().setLocked(true);
   // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
   mountHGRPWorkbench(world);
 

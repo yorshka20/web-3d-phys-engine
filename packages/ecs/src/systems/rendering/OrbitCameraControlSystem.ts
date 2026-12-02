@@ -39,6 +39,13 @@ export interface BoundingSphere {
 export class OrbitCameraControlSystem extends System {
   private targetIndicator: CameraTargetIndicator | null = null;
   private showTargetIndicator: boolean = true;
+  // A lock pins a camera's orbit target to a point its owner tracks (the framed subject).
+  // Every input that would move the target is off while it holds, so turning and zooming keep
+  // the subject in the middle of the frame.
+  private readonly targetLocks = new Map<
+    Entity,
+    () => readonly [number, number, number] | undefined
+  >();
 
   constructor() {
     super('OrbitCameraControlSystem', SystemPriorities.INPUT, 'logic');
@@ -58,6 +65,7 @@ export class OrbitCameraControlSystem extends System {
     // Remove mouse wheel event listener
     document.removeEventListener('wheel', this.handleMouseWheel);
     document.removeEventListener('keydown', this.handleKeyDown);
+    this.targetLocks.clear();
     // Destroy target indicator
     if (this.targetIndicator) {
       this.targetIndicator.destroyIndicator();
@@ -107,11 +115,22 @@ export class OrbitCameraControlSystem extends System {
 
     if (!config || !state) return;
 
-    // Handle mouse input for rotation and zoom
-    this.handleMouseInput(entity, control, input, config, state);
+    const lock = this.targetLocks.get(entity);
 
-    // Handle keyboard input for panning
-    this.handleKeyboardPanning(entity, transform, input, config, deltaTime);
+    // Handle mouse input for rotation and zoom
+    this.handleMouseInput(entity, control, input, config, state, lock !== undefined);
+
+    if (lock) {
+      const point = lock();
+      if (point) {
+        state.goalTarget[0] = point[0];
+        state.goalTarget[1] = point[1];
+        state.goalTarget[2] = point[2];
+      }
+    } else {
+      // Handle keyboard input for panning
+      this.handleKeyboardPanning(entity, transform, input, config, deltaTime);
+    }
 
     this.approachGoal(config, state, deltaTime);
 
@@ -131,6 +150,7 @@ export class OrbitCameraControlSystem extends System {
     input: Input3DComponent,
     config: NonNullable<CameraControlConfig['orbit']>,
     state: NonNullable<CameraControlState['orbit']>,
+    targetLocked: boolean,
   ): void {
     const [mouseDeltaX, mouseDeltaY] = input.getMouseDelta();
     const inputState = input.getState();
@@ -152,7 +172,7 @@ export class OrbitCameraControlSystem extends System {
     }
 
     // Right mouse button: pan the target
-    if (inputState.mouseButtons.has(2) && config.enablePan) {
+    if (inputState.mouseButtons.has(2) && config.enablePan && !targetLocked) {
       this.handleMousePanning(entity, control, mouseDeltaX, mouseDeltaY, config);
     }
 
@@ -344,6 +364,25 @@ export class OrbitCameraControlSystem extends System {
       },
       options,
     );
+  }
+
+  /**
+   * Pin the camera's orbit target to `point` (read every tick) until called with `undefined`.
+   * A tick where the point is unknown keeps the target where it is.
+   */
+  setTargetLock(
+    entity: Entity,
+    point: (() => readonly [number, number, number] | undefined) | undefined,
+  ): void {
+    if (point) {
+      this.targetLocks.set(entity, point);
+    } else {
+      this.targetLocks.delete(entity);
+    }
+  }
+
+  isTargetLocked(entity: Entity): boolean {
+    return this.targetLocks.has(entity);
   }
 
   /** Back to the view the stage set up (CameraControlComponent.setOrbitHome). */
@@ -540,7 +579,7 @@ export class OrbitCameraControlSystem extends System {
       // Dolly toward the cursor: the point under the cursor on the target's plane keeps its
       // place on screen when the target slides toward it by the share of the distance that
       // was removed (a focal-plane dolly, which needs no depth).
-      if (config.zoomToCursor && previous > 0) {
+      if (config.zoomToCursor && previous > 0 && !this.targetLocks.has(entity)) {
         const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
         const surface = event.target as HTMLElement;
         if (camera && surface.getBoundingClientRect) {

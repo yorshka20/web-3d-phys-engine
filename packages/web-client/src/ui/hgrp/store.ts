@@ -170,6 +170,7 @@ export interface WorkbenchSnapshot {
   looks: HGRPLookPreset[];
   activeLookId: string;
   views: typeof CAMERA_VIEW_PRESETS;
+  cameraLocked: boolean;
   hidden: boolean;
   shortcutsOpen: boolean;
   layout: WorkbenchLayoutState;
@@ -284,6 +285,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     looks: lookPresets(),
     activeLookId,
     views: CAMERA_VIEW_PRESETS,
+    cameraLocked: cameraViews().isLocked(),
     hidden: isUIHidden(),
     shortcutsOpen,
     layout: layoutState,
@@ -303,6 +305,7 @@ export function connectHGRPWorkbench(world: World): () => void {
     onLookPresetsChange(emitStoreChange),
     onUIHiddenChange(emitStoreChange),
     onHGRPLoadProgress(scheduleLoadRefresh),
+    cameraViews().onChange(emitStoreChange),
   ];
 
   return () => {
@@ -481,8 +484,9 @@ export async function showCharacter(assetId: string): Promise<void> {
 export async function toggleCharacterOnStage(assetId: string, visible: boolean): Promise<void> {
   const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
   if (!character || !connectedWorld) return;
+  // A character switched on takes the frame (F's view), so it is never added off screen
   if (visible) {
-    await putOnStage(character);
+    if (await putOnStage(character)) focusHGRPCharacter(assetId);
     return;
   }
   if (focusedHGRPCharacter() === character) {
@@ -599,6 +603,10 @@ export function faceCameraSubject(): void {
 
 export function resetCameraView(): void {
   cameraViews().reset();
+}
+
+export function setCameraLocked(locked: boolean): void {
+  cameraViews().setLocked(locked);
 }
 
 export function hideWorkbenchUI(): void {

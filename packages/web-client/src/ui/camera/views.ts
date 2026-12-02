@@ -48,6 +48,10 @@ export function setFocusProvider(next: FocusProvider | undefined): void {
  */
 export class CameraViews {
   private readonly orbit: OrbitCameraControlSystem | null;
+  // What the last framing move aimed at, and so what a lock keeps in the middle: a face
+  // close-up must stay on the face, not snap back to the body's centre
+  private subject: keyof FocusProvider = 'body';
+  private readonly listeners = new Set<() => void>();
 
   constructor(
     world: World,
@@ -62,6 +66,7 @@ export class CameraViews {
   preset(id: string): void {
     const preset = CAMERA_VIEW_PRESETS.find((entry) => entry.id === id);
     if (!preset || !this.orbit) return;
+    this.subject = 'body';
     const sphere = provider?.body();
     if (sphere) {
       this.orbit.frame(this.camera, sphere, preset);
@@ -72,12 +77,14 @@ export class CameraViews {
 
   // Frame the body; the angles stay where the user left them
   focus(): void {
+    this.subject = 'body';
     const sphere = provider?.body();
     if (sphere) this.orbit?.frame(this.camera, sphere);
   }
 
   // A portrait: the head sphere from a slightly raised front three-quarter
   face(): void {
+    this.subject = 'head';
     const sphere = provider?.head();
     if (sphere) {
       this.orbit?.frame(this.camera, sphere, {
@@ -94,6 +101,28 @@ export class CameraViews {
 
   reset(): void {
     this.orbit?.resetView(this.camera);
+  }
+
+  // Locked, the orbit target follows the framed subject (the focused character, or the whole
+  // stage), so turning or zooming never walks it out of the middle; panning is off meanwhile
+  setLocked(locked: boolean): void {
+    if (!this.orbit || locked === this.isLocked()) return;
+    this.orbit.setTargetLock(
+      this.camera,
+      locked ? () => provider?.[this.subject]()?.center : undefined,
+    );
+    for (const listener of this.listeners) listener();
+  }
+
+  isLocked(): boolean {
+    return this.orbit?.isTargetLocked(this.camera) ?? false;
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   current() {
@@ -134,6 +163,12 @@ function registerCameraShortcuts(views: CameraViews): void {
     key: 'G',
     description: 'Face close-up',
     handler: () => views.face(),
+  });
+  registerShortcut({
+    code: 'KeyL',
+    key: 'L',
+    description: 'Lock the camera on the framed character',
+    handler: () => views.setLocked(!views.isLocked()),
   });
   registerShortcut({
     code: 'Home',

@@ -6,6 +6,8 @@ import {
   Compass,
   EyeOff,
   Focus,
+  Lock,
+  LockOpen,
   Minimize2,
   RotateCcw,
   ScanFace,
@@ -18,6 +20,7 @@ import {
   collapseAllPanels,
   faceCameraSubject,
   frameCameraSubject,
+  setCameraLocked,
   hideWorkbenchUI,
   resetCameraView,
   selectLookPreset,
@@ -129,6 +132,24 @@ export function TopBar({ snapshot }: TopBarProps) {
               aria-label="Face close-up"
             >
               <ScanFace size={14} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip
+            content={
+              snapshot.cameraLocked
+                ? 'Camera locked on the framed character (L)'
+                : 'Lock the camera on the framed character (L)'
+            }
+          >
+            <IconButton
+              size="1"
+              variant={snapshot.cameraLocked ? 'soft' : 'ghost'}
+              color={snapshot.cameraLocked ? undefined : 'gray'}
+              onClick={() => setCameraLocked(!snapshot.cameraLocked)}
+              aria-label="Camera lock"
+              aria-pressed={snapshot.cameraLocked}
+            >
+              {snapshot.cameraLocked ? <Lock size={14} /> : <LockOpen size={14} />}
             </IconButton>
           </Tooltip>
           <Tooltip content="Reset camera (Home)">
