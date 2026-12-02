@@ -14,6 +14,7 @@ import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
+import { retainCachedAssets } from '../../app/assetCache';
 import {
   hgrpAssetKind,
   hgrpClipFolderOf,
@@ -143,6 +144,10 @@ async function fetchHGRPAssetManifest(): Promise<{
     throw new Error(`[hgrp] asset manifest ${url}: HTTP ${response.status}`);
   }
   const manifest = (await response.json()) as HGRPAssetManifest;
+  void retainCachedAssets([
+    url,
+    ...Object.values(manifest.files).map((file) => new URL(file, url).href),
+  ]);
   return { manifest, url };
 }
 
