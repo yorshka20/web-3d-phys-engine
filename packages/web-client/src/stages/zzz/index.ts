@@ -1,7 +1,7 @@
 import { PMXMeshComponent, Transform3DComponent, Vec3, WebGPU3DRenderComponent } from '@ecs';
 import { World } from '@ecs/core/ecs/World';
-import { AssetLoader } from '@renderer';
 import { pmxAssetRegistry } from '@renderer/webGPU/core/PMXAssetRegistry';
+import { PMXLoader } from '@renderer/webGPU/core/PMXLoader';
 import { alenDescriptor } from './descriptors/alen';
 import { burniceDescriptor } from './descriptors/burnice';
 import { endministratorDescriptor } from './descriptors/endministrator';
@@ -50,15 +50,15 @@ export async function createZZZPMXModelStage(world: World) {
   pmxAssetRegistry.register(yaojiayinDescriptor);
 
   // Load PMX models (this will also load PMX-specified textures with namespace isolation)
-  await AssetLoader.loadPMXModelFromURL(alenModel, 'alen');
-  await AssetLoader.loadPMXModelFromURL(burniceModel, 'burnice');
-  await AssetLoader.loadPMXModelFromURL(endministratorModel, 'endministrator');
-  await AssetLoader.loadPMXModelFromURL(evelynModel, 'evelyn');
-  await AssetLoader.loadPMXModelFromURL(janeModel, 'jane');
-  await AssetLoader.loadPMXModelFromURL(nahidaModel, 'nahida');
-  await AssetLoader.loadPMXModelFromURL(perlicaModel, 'perlica');
-  await AssetLoader.loadPMXModelFromURL(vivianModel, 'vivian');
-  await AssetLoader.loadPMXModelFromURL(yaojiayinModel, 'yaojiayin');
+  await PMXLoader.loadModelFromURL(alenModel, 'alen');
+  await PMXLoader.loadModelFromURL(burniceModel, 'burnice');
+  await PMXLoader.loadModelFromURL(endministratorModel, 'endministrator');
+  await PMXLoader.loadModelFromURL(evelynModel, 'evelyn');
+  await PMXLoader.loadModelFromURL(janeModel, 'jane');
+  await PMXLoader.loadModelFromURL(nahidaModel, 'nahida');
+  await PMXLoader.loadModelFromURL(perlicaModel, 'perlica');
+  await PMXLoader.loadModelFromURL(vivianModel, 'vivian');
+  await PMXLoader.loadModelFromURL(yaojiayinModel, 'yaojiayin');
 }
 
 interface PMXModel {

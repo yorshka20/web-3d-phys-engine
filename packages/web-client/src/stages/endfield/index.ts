@@ -1,7 +1,7 @@
 import { PMXMeshComponent, Transform3DComponent, Vec3, WebGPU3DRenderComponent } from '@ecs';
 import { World } from '@ecs/core/ecs/World';
-import { AssetLoader } from '@renderer';
 import { pmxAssetRegistry } from '@renderer/webGPU/core/PMXAssetRegistry';
+import { PMXLoader } from '@renderer/webGPU/core/PMXLoader';
 import { siDescriptor } from './descriptors/si';
 import { zhuangfangyiDescriptor } from './descriptors/zhuangfangyi';
 
@@ -17,8 +17,8 @@ export async function createEndfieldStage(world: World) {
   pmxAssetRegistry.register(zhuangfangyiDescriptor);
 
   // Load PMX models (this will also load PMX-specified textures with namespace isolation)
-  await AssetLoader.loadPMXModelFromURL(siModel, 'si');
-  await AssetLoader.loadPMXModelFromURL(zhuangfangyiModel, 'zhuangfangyi');
+  await PMXLoader.loadModelFromURL(siModel, 'si');
+  await PMXLoader.loadModelFromURL(zhuangfangyiModel, 'zhuangfangyi');
 }
 
 interface PMXModel {

@@ -1,7 +1,7 @@
 import { PMXMeshComponent, Transform3DComponent, Vec3, WebGPU3DRenderComponent } from '@ecs';
 import { World } from '@ecs/core/ecs/World';
-import { AssetLoader } from '@renderer';
 import { pmxAssetRegistry } from '@renderer/webGPU/core/PMXAssetRegistry';
+import { PMXLoader } from '@renderer/webGPU/core/PMXLoader';
 import { endministratorDescriptor } from './zzz/descriptors/endministrator';
 import { nahidaDescriptor } from './zzz/descriptors/nahida';
 import { perlicaDescriptor } from './zzz/descriptors/perlica';
@@ -35,9 +35,9 @@ export async function createPMXModelStage(world: World) {
   pmxAssetRegistry.register(perlicaDescriptor);
 
   // Load PMX models (this will also load PMX-specified textures with namespace isolation)
-  await AssetLoader.loadPMXModelFromURL(endministratorModel, 'endministrator');
-  await AssetLoader.loadPMXModelFromURL(nahidaModel, 'nahida');
-  await AssetLoader.loadPMXModelFromURL(perlicaModel, 'perlica');
+  await PMXLoader.loadModelFromURL(endministratorModel, 'endministrator');
+  await PMXLoader.loadModelFromURL(nahidaModel, 'nahida');
+  await PMXLoader.loadModelFromURL(perlicaModel, 'perlica');
 }
 
 interface PMXModel {

@@ -18,8 +18,8 @@ import {
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { PMXAnimationController } from '@ecs/systems/animation/PMXAnimationController';
-import { AssetLoader } from '@renderer';
 import { pmxAssetRegistry } from '@renderer/webGPU/core/PMXAssetRegistry';
+import { PMXLoader } from '@renderer/webGPU/core/PMXLoader';
 import { alenDescriptor } from './zzz/descriptors/alen';
 import { burniceDescriptor } from './zzz/descriptors/burnice';
 import { perlicaDescriptor } from './zzz/descriptors/perlica';
@@ -49,9 +49,9 @@ export async function createPMXAnimationExample(world: World) {
   pmxAssetRegistry.register(perlicaDescriptor);
 
   // Load PMX models
-  await AssetLoader.loadPMXModelFromURL(alenModel, 'alen');
-  await AssetLoader.loadPMXModelFromURL(burniceModel, 'burnice');
-  await AssetLoader.loadPMXModelFromURL(perlicaModel, 'perlica');
+  await PMXLoader.loadModelFromURL(alenModel, 'alen');
+  await PMXLoader.loadModelFromURL(burniceModel, 'burnice');
+  await PMXLoader.loadModelFromURL(perlicaModel, 'perlica');
 
   // Create PMX entities
   const perlicaEntity = createPMXEntity(world, {
