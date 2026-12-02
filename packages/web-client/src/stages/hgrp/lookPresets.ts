@@ -23,7 +23,7 @@ export interface HGRPLook {
     clearColor: Rgb;
     environment: { source: EnvironmentSource; yaw: number; hdri?: HGRPHdriId };
     shadow: { enabled: boolean; strength: number; depthBias: number; normalBias: number };
-    rig: { enabled: boolean; intensityScale: number };
+    rig: { enabled: boolean; intensityScale: number; types?: typeof sceneLights.types };
   };
   post: {
     exposure: number;
@@ -78,7 +78,11 @@ export function currentLook(): HGRPLook {
         hdri: hgrpEnvironment.hdri,
       },
       shadow: { ...sceneSettings.shadow },
-      rig: { enabled: sceneLights.enabled, intensityScale: sceneLights.intensityScale },
+      rig: {
+        enabled: sceneLights.enabled,
+        intensityScale: sceneLights.intensityScale,
+        types: { ...sceneLights.types },
+      },
     },
     post: {
       exposure: sceneSettings.exposure,
@@ -136,6 +140,7 @@ export function applyLook(look: Partial<HGRPLook>): void {
       if (isFinite(lighting.rig.intensityScale)) {
         sceneLights.intensityScale = lighting.rig.intensityScale;
       }
+      if (lighting.rig.types) Object.assign(sceneLights.types, lighting.rig.types);
     }
   }
   const post = look.post;

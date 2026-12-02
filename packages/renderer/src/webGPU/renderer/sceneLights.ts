@@ -52,8 +52,9 @@ export const sceneLights = {
   // (guess ledger): 1 means "the intensity is the radiance", as URP's unitless punctual lights
   // work, which is what the `m_falloffExponent < 0` curve above belongs to.
   intensityScale: 1,
-  // Per-type switches, for telling the four formulas apart on screen.
-  types: { diffuse: true, ramp: true, specular: true, rim: true, fog: true },
+  // Per-type switches, for telling the four formulas apart on screen. Rim and fog start off:
+  // both wash the showcase picture out.
+  types: { diffuse: true, ramp: true, specular: true, rim: false, fog: false },
 };
 
 // vec4s per light in the storage buffer; see packSceneLights for the field order.
