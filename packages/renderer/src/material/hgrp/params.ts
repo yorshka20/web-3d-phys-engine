@@ -732,6 +732,12 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'colorAdjustment',
       float('_ColorAdjustmentContrast', 1, { min: 0, max: 2, step: 0.01 }),
     ),
+    f32(
+      'back_face_normal_flip',
+      'surface',
+      float('_BackFaceNormalFlip', 0, TOGGLE),
+      'Unity enum On = 0 / Off = 1: 0 shades a back face with the reversed normal',
+    ),
   ],
 };
 

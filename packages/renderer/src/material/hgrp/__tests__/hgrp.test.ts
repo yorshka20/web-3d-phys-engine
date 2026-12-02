@@ -180,6 +180,7 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   color_adjustment_brightness: 241,
   color_adjustment_saturation: 242,
   color_adjustment_contrast: 243,
+  back_face_normal_flip: 244,
 };
 
 const VFX_PARAMS_F32_INDEX: Record<string, number> = {
@@ -296,8 +297,8 @@ describe('HGRP material contract', () => {
     expect(() => validateHGRPContract()).not.toThrow();
   });
 
-  it('keeps the HGRPMaterialParams byte layout (976 bytes)', () => {
-    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(976);
+  it('keeps the HGRPMaterialParams byte layout (992 bytes)', () => {
+    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(992);
     const actual = Object.fromEntries(
       HGRP_MATERIAL_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -410,7 +411,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (104 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (105 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -427,6 +428,7 @@ describe('HGRP material contract', () => {
         '_ColorAdjustmentBrightness',
         '_ColorAdjustmentSaturation',
         '_ColorAdjustmentContrast',
+        '_BackFaceNormalFlip',
         '_UseSpecRampMap',
         '_Smoothness',
         '_Specular',
@@ -972,7 +974,7 @@ describe('eye layer role', () => {
 describe('packHGRPParams', () => {
   it('packs defaults when a preset omits every key', () => {
     const packed = packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material('CharacterNPR'));
-    expect(packed).toHaveLength(244);
+    expect(packed).toHaveLength(248);
     expect(Array.from(packed.subarray(0, 8))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.rim_width]).toBeCloseTo(0.35);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.line_amount]).toBe(300);

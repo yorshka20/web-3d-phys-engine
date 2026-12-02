@@ -20,6 +20,21 @@
 // base color for everything else. The ramp coordinate is n.l biased by _CharacterParams11.w;
 // the SDF subsystem substitutes its face-shadow factor.
 
+// A two-sided material shades a back face with the reversed frame unless _BackFaceNormalFlip is
+// Off (Unity enum On = 0 / Off = 1): every CharacterNPR-family fragment multiplies both the
+// mapped and the geometric normal by -1 there (characternpr b773, skin, hair, eye alike).
+// Negating the whole TBN frame is the same operation, so every later read of the input sees the
+// face it is shading. Without it the back of every card, cape and skirt is lit as if facing
+// away — fur cards turn half dark.
+fn hgrp_face_frame(input: GLTFVertexOutput, front_facing: bool) -> GLTFVertexOutput {
+    var faced = input;
+    let s = select(2.0 * hgrp_material.back_face_normal_flip - 1.0, 1.0, front_facing);
+    faced.world_normal = input.world_normal * s;
+    faced.world_tangent = input.world_tangent * s;
+    faced.world_bitangent = input.world_bitangent * s;
+    return faced;
+}
+
 // Base sample, before the alpha clip: a subsystem that rewrites the base (the UV2 color's
 // alpha) runs between the two, so the clip reads the alpha the material ends up with.
 fn hgrp_base_sample(uv0: vec2<f32>) -> vec4<f32> {

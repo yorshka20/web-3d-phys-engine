@@ -9,7 +9,11 @@
 // come from the permutation's generated fragments (material/hgrp).
 
 @fragment
-fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(
+    raw: GLTFVertexOutput,
+    @builtin(front_facing) front_facing: bool,
+) -> @location(0) vec4<f32> {
+    let input = hgrp_face_frame(raw, front_facing);
     let n = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
