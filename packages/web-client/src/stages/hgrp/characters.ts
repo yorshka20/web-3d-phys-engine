@@ -1,20 +1,26 @@
-import {
-  Entity,
-  FacialComponent,
-  Mesh3DComponent,
-  SkeletonComponent,
-  Transform3DComponent,
-  WebGPU3DRenderComponent,
-  World,
-} from '@ecs';
-import { AssetLoader, assetRegistry } from '@renderer';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { World } from '@ecs/core/ecs/World';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { attachFacialRig } from '@renderer/assets/facial/facial';
 import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
-import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp';
+import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
+import {
+  hgrpAssetKind,
+  hgrpClipFolderOf,
+  type HGRPAssetKind,
+  type HGRPAssetManifest,
+  type HGRPClipIndex,
+} from './assetManifest';
 import { loadHGRPLightRig } from './lightRig';
 
 // The HGRP stage roster: which characters exist, which of them are on stage, and where they
@@ -123,124 +129,70 @@ const CHARACTER_GAP = 0.5;
 // empty: every character, these included, is switched on from the roster.
 const LEADING_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
 
-// Every asset under assets/hgrp is a roster entry, so a newly converted character
+// Every character in the asset manifest is a roster entry, so a newly converted character
 // (scripts/hgrp/convert.mjs) appears in the Stage tab without a code change. Only URLs are
-// pulled in here — the preset JSON is fetched at load time rather than inlined, so an
-// unswitched character costs nothing but its row in the list. Vite parses import.meta.glob
-// statically, so the pattern and options must stay literals at the call site.
-const MODEL_URLS = import.meta.glob('../../../assets/hgrp/*/*.glb', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const PRESET_URLS = import.meta.glob('../../../assets/hgrp/*/preset.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const TEXTURE_URLS = import.meta.glob('../../../assets/hgrp/*/textures/*.png', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-// A character with humanoid clips carries its Avatar (the export's avatar.json, verbatim) and
-// the converter's binding of it to the glb; both are fetched with the model, never inlined.
-const AVATAR_URLS = import.meta.glob('../../../assets/hgrp/*/avatar.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const FACIAL_URLS = import.meta.glob('../../../assets/hgrp/*/facial.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const LIGHTING_URLS = import.meta.glob('../../../assets/hgrp/*/lighting.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const LIGHTING_BINDING_URLS = import.meta.glob('../../../assets/hgrp/*/lighting.binding.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const AVATAR_BINDING_URLS = import.meta.glob('../../../assets/hgrp/*/avatar.binding.json', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-// Clips live beside the model they were baked against, one glTF file per clip
-// (scripts/hgrp/convert.mjs, from the export's clip FBX files), and are joined onto a model
-// by node path when first selected — the model glb is never rewritten for a clip. Every clip
-// on the stage is one pool: a character lists its own first, then the shared body-type sets,
-// then everyone else's.
-const CLIP_URLS = {
-  ...(import.meta.glob('../../../assets/hgrp/*/clips/*.glb', {
-    eager: true,
-    query: '?url',
-    import: 'default',
-  }) as Record<string, string>),
-  ...(import.meta.glob('../../../assets/hgrp/_common/*/clips/*.glb', {
-    eager: true,
-    query: '?url',
-    import: 'default',
-  }) as Record<string, string>),
-};
-
-// The converter's per-folder clip index: what the engine knows about a clip before fetching it
-interface HGRPClipIndex {
-  clips: { name: string; duration: number; drivesBody: boolean }[];
+// listed — the preset JSON is fetched at load time, so an unswitched character costs nothing
+// but its row in the list.
+async function fetchHGRPAssetManifest(): Promise<{
+  manifest: HGRPAssetManifest;
+  url: string;
+}> {
+  const url = new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href;
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`[hgrp] asset manifest ${url}: HTTP ${response.status}`);
+  }
+  const manifest = (await response.json()) as HGRPAssetManifest;
+  return { manifest, url };
 }
-
-const CLIP_INDEXES = {
-  ...(import.meta.glob('../../../assets/hgrp/*/clips/index.json', {
-    eager: true,
-    import: 'default',
-  }) as Record<string, HGRPClipIndex>),
-  ...(import.meta.glob('../../../assets/hgrp/_common/*/clips/index.json', {
-    eager: true,
-    import: 'default',
-  }) as Record<string, HGRPClipIndex>),
-};
 
 function folderOf(path: string): string {
-  return path.replace(/^.*\/assets\/hgrp\//, '').split('/')[0];
-}
-
-// The folder a clip belongs to: a character's (`pelica`) or a body-type set's (`_common/boy`)
-function clipFolderOf(path: string): string {
-  return path.replace(/^.*\/assets\/hgrp\//, '').replace(/\/clips\/.*$/, '');
+  return path.split('/')[0];
 }
 
 // A character folder holds `<folder>.glb` and, for the few characters that carry a prop
 // rigged on its own armature, `widget.glb`. Both join the same preset and texture folder,
 // and the widget stands on its own slot because nothing attaches it to a hand joint yet.
-function readRoster(): HGRPStageCharacter[] {
+function readRoster({
+  manifest,
+  url: manifestUrl,
+}: {
+  manifest: HGRPAssetManifest;
+  url: string;
+}): HGRPStageCharacter[] {
+  // Every file of a kind, keyed by its path under the hgrp root, with its URL made absolute
+  const byKind = new Map<HGRPAssetKind, Map<string, string>>();
+  for (const [path, url] of Object.entries(manifest.files)) {
+    const kind = hgrpAssetKind(path);
+    if (!kind) continue;
+    const files = byKind.get(kind) ?? new Map<string, string>();
+    files.set(path, new URL(url, manifestUrl).href);
+    byKind.set(kind, files);
+  }
+  const filesOf = (kind: HGRPAssetKind) => byKind.get(kind) ?? new Map<string, string>();
+  const fileIn = (kind: HGRPAssetKind, folder: string, name: string) =>
+    filesOf(kind).get(`${folder}/${name}`);
+
   const textureUrlsByFolder = new Map<string, Record<string, string>>();
-  for (const [path, url] of Object.entries(TEXTURE_URLS)) {
+  for (const [path, url] of filesOf('texture')) {
     const folder = folderOf(path);
     const urls = textureUrlsByFolder.get(folder) ?? {};
     urls[path.split('/').pop()!] = url;
     textureUrlsByFolder.set(folder, urls);
   }
 
+  // Clips live beside the model they were baked against, one glTF file per clip
+  // (scripts/hgrp/convert.mjs, from the export's clip FBX files), and are joined onto a model
+  // by node path when first selected — the model glb is never rewritten for a clip. Every clip
+  // on the stage is one pool: a character lists its own first, then the shared body-type sets,
+  // then everyone else's.
   const clipInfo = new Map<string, HGRPClipIndex['clips'][number]>();
-  for (const [path, index] of Object.entries(CLIP_INDEXES)) {
-    const folder = clipFolderOf(path);
+  for (const [folder, index] of Object.entries(manifest.clipIndexes)) {
     for (const clip of index.clips) clipInfo.set(`${folder}/${clip.name}`, clip);
   }
-  const clipPool = Object.entries(CLIP_URLS)
+  const clipPool = [...filesOf('clip')]
     .map(([path, url]) => {
-      const folder = clipFolderOf(path);
+      const folder = hgrpClipFolderOf(path);
       const clip = path
         .split('/')
         .pop()!
@@ -261,9 +213,9 @@ function readRoster(): HGRPStageCharacter[] {
   ];
 
   const roster: { folder: string; character: HGRPStageCharacter }[] = [];
-  for (const [path, modelUrl] of Object.entries(MODEL_URLS)) {
+  for (const [path, modelUrl] of filesOf('model')) {
     const folder = folderOf(path);
-    const presetUrl = PRESET_URLS[`../../../assets/hgrp/${folder}/preset.json`];
+    const presetUrl = fileIn('preset', folder, 'preset.json');
     if (!presetUrl) {
       console.warn(`[hgrp] ${folder} has no preset.json, skipped`);
       continue;
@@ -279,13 +231,11 @@ function readRoster(): HGRPStageCharacter[] {
           presetUrl,
           textureUrls: textureUrlsByFolder.get(folder) ?? {},
           clips: clipsFor(folder),
-          avatarUrl: AVATAR_URLS[`../../../assets/hgrp/${folder}/avatar.json`],
-          avatarBindingUrl:
-            AVATAR_BINDING_URLS[`../../../assets/hgrp/${folder}/avatar.binding.json`],
-          facialUrl: FACIAL_URLS[`../../../assets/hgrp/${folder}/facial.json`],
-          lightingUrl: LIGHTING_URLS[`../../../assets/hgrp/${folder}/lighting.json`],
-          lightingBindingUrl:
-            LIGHTING_BINDING_URLS[`../../../assets/hgrp/${folder}/lighting.binding.json`],
+          avatarUrl: fileIn('avatar', folder, 'avatar.json'),
+          avatarBindingUrl: fileIn('avatarBinding', folder, 'avatar.binding.json'),
+          facialUrl: fileIn('facial', folder, 'facial.json'),
+          lightingUrl: fileIn('lighting', folder, 'lighting.json'),
+          lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
         },
         entity: undefined,
         visible: false,
@@ -303,7 +253,7 @@ function readRoster(): HGRPStageCharacter[] {
   }
   // The leading characters come first, in the order they are declared, so switching them on
   // gives the arrangement the calibration screenshots were taken in; the rest follow in
-  // glob order (alphabetical, a character ahead of its own widget).
+  // manifest order (alphabetical, a character ahead of its own widget).
   const rank = (folder: string) => {
     const index = LEADING_CHARACTER_FOLDERS.indexOf(folder);
     return index < 0 ? LEADING_CHARACTER_FOLDERS.length : index;
@@ -311,9 +261,9 @@ function readRoster(): HGRPStageCharacter[] {
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }
 
-export function resetHGRPStage(): void {
+export async function resetHGRPStage(): Promise<void> {
   hgrpStage.globalScale = hgrpScaleFromUrl();
-  hgrpStage.characters = readRoster();
+  hgrpStage.characters = readRoster(await fetchHGRPAssetManifest());
 }
 
 export function hgrpScaleFromUrl(): number {

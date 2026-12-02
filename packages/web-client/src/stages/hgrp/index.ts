@@ -33,7 +33,7 @@ export async function createHGRPStage(world: World) {
   // The calibrated defaults are the Studio look; every other look is a variant of it
   captureStudioLook();
 
-  resetHGRPStage();
+  await resetHGRPStage();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
 
   world.addSystem(new HGRPWeaponHideSystem());

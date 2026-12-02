@@ -3,13 +3,14 @@ import fs from 'fs-extra';
 import { resolve } from 'path';
 import { defineConfig } from 'vite';
 import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders';
+import { hgrpAssetManifestDevPlugin } from './hgrpAssets';
 
 const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 
 export default defineConfig(({ mode }) => {
   return {
     base: '/',
-    plugins: [react(), wgslLoader(), gltfLoader()],
+    plugins: [react(), wgslLoader(), gltfLoader(), hgrpAssetManifestDevPlugin()],
     worker: {
       plugins: () => [wgslLoader(), gltfLoader()],
     },
