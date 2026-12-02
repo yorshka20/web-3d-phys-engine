@@ -10,6 +10,20 @@ export interface DownloadProgress {
 
 export type ByteReport = (loaded: number, total: number | undefined) => void;
 
+// A deployment publishes binary assets gzip-compressed and served as-is, because the host
+// compresses only text types on the fly. The payload is recognized by its magic bytes rather
+// than its name, so a response the browser has already decoded (a host that does add
+// Content-Encoding) passes through unchanged. Progress counts the bytes on the wire.
+const GZIP_MAGIC = [0x1f, 0x8b];
+
+async function decodePayload(bytes: Uint8Array): Promise<Uint8Array> {
+  if (bytes[0] !== GZIP_MAGIC[0] || bytes[1] !== GZIP_MAGIC[1]) {
+    return bytes;
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint8Array> {
   const response = await fetch(url);
   if (!response.ok) {
@@ -18,7 +32,7 @@ export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint
   if (!report || !response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     report?.(bytes.byteLength, bytes.byteLength);
-    return bytes;
+    return decodePayload(bytes);
   }
 
   const header = response.headers.get('Content-Length');
@@ -43,7 +57,7 @@ export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint
     offset += chunk.byteLength;
   }
   report(loaded, loaded);
-  return bytes;
+  return decodePayload(bytes);
 }
 
 /** Sums the downloads of one load into a single progress figure. */

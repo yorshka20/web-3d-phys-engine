@@ -390,7 +390,8 @@ export class AssetLoader {
     }
     const io = this.createGLTFIO();
     for (const entry of clips) {
-      const doc = await io.read(entry.url);
+      // Through fetchBytes like the model, so a published (compressed) clip decodes the same way
+      const doc = await io.readBinary(await fetchBytes(entry.url));
       const { attached, droppedChannels } = attachGLTFClips(model, doc);
       attached.forEach((clip, i) => {
         clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
