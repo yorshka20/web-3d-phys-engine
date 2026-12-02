@@ -46,7 +46,9 @@ struct OutlineVertexOutput {
 // x min(1, 4.58 x depth x halfFov) x 0.005 / depth, in NDC. Past depth x halfFov = 0.218 it
 // falls off as 1/depth — a constant world width of 0.005 x (pi/8) x tan(halfFov)/halfFov
 // metres per unit, about 2 mm; nearer than that it is a constant 0.009 x _OutlineWidth of the
-// screen.
+// screen. Its depth is in the asset's metres: a model drawn at scale s sits s times deeper for
+// the same framing, so the world depth is divided by the model scale, or the stroke would
+// shrink to 1/s of the character it outlines.
 const HGRP_OUTLINE_PI_OVER_8: f32 = 0.39269908;
 const HGRP_OUTLINE_NEAR_KNEE: f32 = 4.58;
 const HGRP_OUTLINE_NDC_SCALE: f32 = 0.005;
@@ -71,7 +73,7 @@ fn vs_main(input: GLTFVertexInput) -> OutlineVertexOutput {
     let view_normal = (mvp.view_matrix * vec4<f32>(world_normal, 0.0)).xyz;
 
     let mask = textureSampleLevel(outline_mask, base_sampler, input.texcoord_0, 0.0).r;
-    let depth = max(-view_pos.z, 0.001);
+    let depth = max(-view_pos.z / hgrp_model_scale(), 0.001);
     let half_fov = atan(1.0 / mvp.projection_matrix[1][1]);
     // P[0][0] / P[1][1] = height / width: the x offset is squeezed so the stroke stays round
     let aspect_fix = mvp.projection_matrix[0][0] / mvp.projection_matrix[1][1];
