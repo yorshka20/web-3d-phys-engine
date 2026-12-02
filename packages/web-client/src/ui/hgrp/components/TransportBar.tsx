@@ -314,6 +314,7 @@ export function TransportBar({ snapshot }: TransportBarProps) {
                 size="1"
                 variant="ghost"
                 color="gray"
+                className="hgrp-transport-collapse"
                 onClick={() => setTransportOpen(false)}
                 aria-label="Collapse playback timeline"
               >

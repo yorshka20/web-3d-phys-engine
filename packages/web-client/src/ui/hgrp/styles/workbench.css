@@ -277,8 +277,14 @@
 
 .hgrp-transport-controls {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 6px;
+}
+
+/* At the row's end whether the controls share the clip's line or wrapped onto their own */
+.hgrp-transport-collapse {
+  margin-left: auto;
 }
 
 .hgrp-timeline-row {
