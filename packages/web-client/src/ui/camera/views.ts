@@ -78,11 +78,22 @@ export class CameraViews {
     }
   }
 
-  // Frame the body; the angles stay where the user left them
-  focus(): void {
+  // Frame the body. The angles stay where the user left them, or, with resetAngles, return to
+  // the home view's (the angles the stage opened with)
+  focus({ resetAngles = false }: { resetAngles?: boolean } = {}): void {
     this.subject = 'body';
     const sphere = provider?.body();
-    if (sphere) this.orbit?.frame(this.camera, sphere);
+    if (!sphere) return;
+    const home = resetAngles
+      ? this.camera
+          .getComponent<CameraControlComponent>(CameraControlComponent.componentName)
+          ?.getOrbitHome()
+      : undefined;
+    this.orbit?.frame(
+      this.camera,
+      sphere,
+      home ? { azimuth: home.azimuth, elevation: home.elevation } : {},
+    );
   }
 
   // A portrait: the head sphere from a slightly raised front three-quarter

@@ -512,9 +512,13 @@ export async function showCharacter(assetId: string): Promise<void> {
 export async function toggleCharacterOnStage(assetId: string, visible: boolean): Promise<void> {
   const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
   if (!character || !connectedWorld) return;
-  // A character switched on takes the frame (F's view), so it is never added off screen
+  // A character switched on takes the frame from the home angles, wherever the camera was
+  // turned, so it is never added off screen or seen from behind
   if (visible) {
-    if (await putOnStage(character)) focusHGRPCharacter(assetId);
+    if (await putOnStage(character)) {
+      focusHGRPCharacter(assetId, false);
+      cameraViews().focus({ resetAngles: true });
+    }
     return;
   }
   if (focusedHGRPCharacter() === character) {
