@@ -5,7 +5,7 @@ import { CameraControlComponent } from '../../components/rendering/camera/Camera
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
-import { isSceneSurfaceEvent } from '@ecs/utils/sceneSurface';
+import { isSceneSurfaceEvent, isTypingTarget } from '../../utils/sceneSurface';
 
 const KEY_MAP_3D = {
   KeyW: 'forward',
@@ -108,6 +108,7 @@ export class Input3DSystem extends System {
   }
 
   private handleKeyDown = (event: KeyboardEvent) => {
+    if (isTypingTarget(event.target)) return;
     const action = KEY_MAP_3D[event.code as keyof KeyMap3D];
     if (action) {
       this.keyState[action] = true;
@@ -123,10 +124,11 @@ export class Input3DSystem extends System {
 
   private handleKeyUp = (event: KeyboardEvent) => {
     const action = KEY_MAP_3D[event.code as keyof KeyMap3D];
+    // Released even when typing, so a key held before a field took focus does not stick
     if (action) {
       this.keyState[action] = false;
       this.updateKeyboardState();
-      event.preventDefault();
+      if (!isTypingTarget(event.target)) event.preventDefault();
     }
   };
 

@@ -11,3 +11,9 @@ export function markSceneSurface(element: HTMLElement): void {
 export function isSceneSurfaceEvent(event: Event): boolean {
   return event.target instanceof HTMLElement && event.target.dataset.sceneSurface === 'true';
 }
+
+// A key typed into a widget belongs to the widget, never to scene input or a shortcut
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return /INPUT|SELECT|TEXTAREA/.test(target.tagName) || target.isContentEditable;
+}

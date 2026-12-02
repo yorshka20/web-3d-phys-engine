@@ -13,7 +13,7 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
 import { CameraTargetIndicator } from '@ecs/helpers/CameraTargetIndicator';
 import { Vec3 } from '@ecs/types/types';
-import { isSceneSurfaceEvent } from '@ecs/utils/sceneSurface';
+import { isSceneSurfaceEvent, isTypingTarget } from '../../utils/sceneSurface';
 
 /**
  * A bounding sphere, what the view API frames.
@@ -529,6 +529,7 @@ export class OrbitCameraControlSystem extends System {
   }
 
   private handleKeyDown = (event: KeyboardEvent): void => {
+    if (isTypingTarget(event.target)) return;
     switch (event.key) {
       case 't':
       case 'T':
