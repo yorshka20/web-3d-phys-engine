@@ -1,14 +1,17 @@
+import { EntityRenderVfxComponent } from '@ecs/components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import type { SocketFollow } from '@ecs/components/rendering/SocketComponent';
+import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
+import type { WeaponDisplayEvent } from '@ecs/systems/animation/weaponDisplayState';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { HGRPStageCharacter } from './characters';
-import { hgrpVfxDisplayConfig, loadHGRPEffect } from './vfx';
+import { hgrpVfxDisplayConfig, loadHGRPEffect, loadHGRPEntityEffect } from './vfx';
 
 // The particle effects a character's display config plays outside its Animator
 // (CharUIModelMono): the weapon change effects, fired when a weapon is put in its hands, and the
@@ -74,6 +77,7 @@ export async function attachHGRPDisplayEffects(
     potentialEntities: [],
   });
   if (character.maxPotential) await setHGRPPotentialEffects(world, character, true);
+  await attachHGRPWeaponVfx(world, character);
 }
 
 /** The character's weapon appear / disappear entity render VFX, if it has a display config. */
@@ -182,4 +186,76 @@ function effectOf(world: World, id: string): ParticleEffectComponent | undefined
   return entity?.hasComponent(ParticleEffectComponent.componentName)
     ? entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName)
     : undefined;
+}
+
+/**
+ * The weapon appear / disappear entity render VFX registered on the character's weapon
+ * entities (the weapon's own EntityRenderHelper in the client). Their clock is the weapon
+ * display timeline's, which HGRPAttachmentSystem drives; call again for new weapon entities.
+ */
+export async function attachHGRPWeaponVfx(
+  world: World,
+  character: HGRPStageCharacter,
+): Promise<void> {
+  const config = byCharacter.get(character.assetId)?.config;
+  const slot = character.weapon;
+  if (!config || !slot) return;
+  const names = [...config.weaponAppear.effects, ...config.weaponDisappear.effects];
+  const loaded = await Promise.all(
+    names.map((name) =>
+      loadHGRPEntityEffect(name).catch((error: unknown) => {
+        console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
+        return undefined;
+      }),
+    ),
+  );
+  for (const entity of slot.entities) {
+    let vfx = entityVfxOf(entity);
+    if (!vfx) {
+      vfx = world.createComponent(EntityRenderVfxComponent, {
+        clock: { kind: 'free', paused: true },
+      }) as EntityRenderVfxComponent;
+      entity.addComponent(vfx);
+    }
+    for (const effect of loaded) if (effect) vfx.register(effect.asset);
+  }
+}
+
+function entityVfxOf(entity: Entity): EntityRenderVfxComponent | undefined {
+  return entity.hasComponent(EntityRenderVfxComponent.componentName)
+    ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
+    : undefined;
+}
+
+/**
+ * WeaponBundle's effect side of the weapon display state machine, on the timeline's clock:
+ * every transition stops both effect lists, then plays the one it names. A restarted timeline
+ * drops the calls it made before.
+ */
+export function playHGRPWeaponTransitions(
+  character: HGRPStageCharacter,
+  time: number,
+  restarted: boolean,
+  events: readonly WeaponDisplayEvent[],
+): void {
+  const config = byCharacter.get(character.assetId)?.config;
+  const slot = character.weapon;
+  if (!config || !slot) return;
+  for (const entity of slot.entities) {
+    const vfx = entityVfxOf(entity);
+    if (!vfx) continue;
+    if (restarted) vfx.clear();
+    vfx.elapsed = time;
+    for (const { at, transition } of events) {
+      for (const name of config.weaponAppear.effects) vfx.stop(name, at);
+      for (const name of config.weaponDisappear.effects) vfx.stop(name, at);
+      const play =
+        transition.play === 'appear'
+          ? config.weaponAppear.effects
+          : transition.play === 'disappear'
+            ? config.weaponDisappear.effects
+            : [];
+      for (const name of play) vfx.play(name, at);
+    }
+  }
 }

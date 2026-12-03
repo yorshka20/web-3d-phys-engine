@@ -13,7 +13,13 @@ import { afterPresentedFrames } from '@renderer/frame/presented';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import type { HGRPStageCharacter } from './characters';
-import { type LoadedVfxEffect, loadVfxEffect, type VfxLibrary } from './vfxLibrary';
+import {
+  type LoadedEntityVfx,
+  loadEntityVfx,
+  type LoadedVfxEffect,
+  loadVfxEffect,
+  type VfxLibrary,
+} from './vfxLibrary';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
@@ -160,10 +166,8 @@ export async function hgrpVfxDisplayConfig(
   return (await triggersOf(character))?.displayConfig;
 }
 
-/** Loads a cooked effect by name; the automation's ready signal waits for it. */
-export function loadHGRPEffect(name: string): Promise<LoadedVfxEffect> {
-  if (!library) return Promise.reject(new Error(`[hgrp] effect ${name}: no effect library`));
-  const load = loadVfxEffect(library, name);
+// A load the automation's ready signal waits for, failed or not
+function tracked<T>(load: Promise<T>): Promise<T> {
   const settled = load.then(
     () => undefined,
     () => undefined,
@@ -171,6 +175,18 @@ export function loadHGRPEffect(name: string): Promise<LoadedVfxEffect> {
   pending.add(settled);
   void settled.finally(() => pending.delete(settled));
   return load;
+}
+
+/** Loads a cooked effect by name; the automation's ready signal waits for it. */
+export function loadHGRPEffect(name: string): Promise<LoadedVfxEffect> {
+  if (!library) return Promise.reject(new Error(`[hgrp] effect ${name}: no effect library`));
+  return tracked(loadVfxEffect(library, name));
+}
+
+/** Loads a cooked entity render VFX by name; the automation's ready signal waits for it. */
+export function loadHGRPEntityEffect(name: string): Promise<LoadedEntityVfx> {
+  if (!library) return Promise.reject(new Error(`[hgrp] entity effect ${name}: no effect library`));
+  return tracked(loadEntityVfx(library, name));
 }
 
 /** The name of the clip the character's skeleton plays, '' before it has one. */

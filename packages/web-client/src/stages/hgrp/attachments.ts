@@ -10,7 +10,11 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import { isHGRPAnimatorClip } from './animatorStates';
 import { hgrpStage, HGRPStageMount } from './characters';
-import { hgrpWeaponTransitions, updateHGRPDisplayEffects } from './displayEffects';
+import {
+  hgrpWeaponTransitions,
+  playHGRPWeaponTransitions,
+  updateHGRPDisplayEffects,
+} from './displayEffects';
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
 // per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
@@ -115,10 +119,11 @@ export class HGRPAttachmentSystem extends System {
       const transitions = hgrpWeaponTransitions(character);
       let wanted = undrivenWeaponVisible(clipName);
       if (clip) {
-        slot.display.update(
+        const { restarted, events } = slot.display.update(
           weaponDisplayClip(clip, skeleton, slot.hideHash),
           transitions?.weaponDisappear.duration ?? 0,
         );
+        playHGRPWeaponTransitions(character, slot.display.time, restarted, events);
         if (slot.display.driven) wanted = weaponDrawn(slot.display.state);
       }
       // Drawn only once the socket has a pose to place it on

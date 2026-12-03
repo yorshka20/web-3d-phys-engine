@@ -30,6 +30,7 @@ import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
 import {
   attachHGRPDisplayEffects,
+  attachHGRPWeaponVfx,
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
@@ -856,6 +857,7 @@ export async function setHGRPWeapon(
     return entity;
   });
   slot.id = weapon.id;
+  await attachHGRPWeaponVfx(world, character);
   // A weapon put in the hands in place of another (the client's Lua calls this on the weapon
   // page); the first weapon a character loads with is no change
   if (previous !== undefined && previous !== weapon.id) {
