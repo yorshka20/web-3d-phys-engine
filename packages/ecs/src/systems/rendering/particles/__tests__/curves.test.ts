@@ -2,7 +2,7 @@ import type { VfxShape } from '@renderer/assets/vfx/types';
 import { describe, expect, it } from 'vitest';
 import { evalCurve, evalCurve3, evalGradient } from '../curves';
 import { fractalNoise } from '../noise';
-import { hash01, ParticleRandom } from '../random';
+import { PARTICLE_RANDOMS, ParticleRandom, systemSeed } from '../random';
 import { resolveShape, sampleShape } from '../shape';
 
 const ramp = (from: number, to: number, n = 64) =>
@@ -71,8 +71,10 @@ describe('randomness and noise', () => {
     const a = new ParticleRandom(42);
     const b = new ParticleRandom(42);
     for (let i = 0; i < 10; i++) expect(a.next()).toBe(b.next());
-    expect(hash01(7, 3)).toBe(hash01(7, 3));
-    expect(hash01(7, 3)).not.toBe(hash01(7, 4));
+    // Neighbouring system seeds give unrelated streams
+    expect(new ParticleRandom(systemSeed(7, 0)).next()).not.toBe(
+      new ParticleRandom(systemSeed(7, 1)).next(),
+    );
   });
 
   it('is smooth, bounded and deterministic', () => {
@@ -109,11 +111,14 @@ describe('shape sampling', () => {
     meshEmitFrom: 'vertex',
   };
   const out = new Float32Array(6);
+  const random = new ParticleRandom(3);
+  // One particle's random values
+  const draw = () => Float32Array.from({ length: PARTICLE_RANDOMS }, () => random.next());
 
   it('emits on a sphere surface, outward', () => {
     const shape = resolveShape(base, undefined);
     for (let s = 1; s < 50; s++) {
-      sampleShape(shape, s * 7919, 0, 1, 0, out);
+      sampleShape(shape, draw(), 0, 0, 1, 0, out);
       expect(Math.hypot(out[0], out[1], out[2])).toBeCloseTo(2, 4);
       expect(out[0] * out[3] + out[1] * out[4] + out[2] * out[5]).toBeCloseTo(2, 4);
     }
@@ -125,7 +130,7 @@ describe('shape sampling', () => {
       undefined,
     );
     for (let s = 1; s < 50; s++) {
-      sampleShape(shape, s * 104729, 0, 1, 0, out);
+      sampleShape(shape, draw(), 0, 0, 1, 0, out);
       expect(out[2]).toBeCloseTo(0, 5);
       expect(Math.hypot(out[0], out[1] - 1)).toBeLessThanOrEqual(1 + 1e-5);
       expect(out[5]).toBeCloseTo(1, 5);
@@ -137,11 +142,11 @@ describe('shape sampling', () => {
       { ...base, type: 'circle', radius: 1, arcMode: 'burstSpread' },
       undefined,
     );
-    sampleShape(shape, 1, 1, 4, 0, out);
+    sampleShape(shape, draw(), 0, 1, 4, 0, out);
     // a quarter turn, mirrored into the engine frame (x negated)
     expect(out[0]).toBeCloseTo(0, 5);
     expect(out[1]).toBeCloseTo(1, 5);
-    sampleShape(shape, 1, 0, 4, 0, out);
+    sampleShape(shape, draw(), 0, 0, 4, 0, out);
     expect(out[0]).toBeCloseTo(-1, 5);
   });
 });

@@ -3,7 +3,7 @@ import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/typ
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
 import { fractalNoise } from './noise';
-import { hash01, ParticleRandom, Salt } from './random';
+import { PARTICLE_RANDOMS, ParticleRandom, Salt } from './random';
 import { resolveShape, sampleShape, type ParticleShapeMesh, type ResolvedShape } from './shape';
 
 const GRAVITY = -9.81;
@@ -92,7 +92,7 @@ export class ParticleSystemSimulation {
   private age = new Float32Array(0);
   private lifetime = new Float32Array(0);
   private flip = new Float32Array(0); // ±1, randomizeRotationDirection
-  private seed = new Uint32Array(0);
+  private randoms = new Float32Array(0); // PARTICLE_RANDOMS, drawn at birth
 
   // Output
   private instances = new Float32Array(0);
@@ -230,7 +230,7 @@ export class ParticleSystemSimulation {
     const nz = this.noise;
     const age = this.age;
     const life = this.lifetime;
-    const seed = this.seed;
+    const rnd = this.randoms;
     let w = 0;
     for (let i = 0; i < this.count; i++) {
       const a = age[i] + dt;
@@ -238,17 +238,17 @@ export class ParticleSystemSimulation {
       if (w !== i) this.move(i, w);
       age[w] = a;
       const p = w * 3;
-      const s = seed[w];
+      const s = w * PARTICLE_RANDOMS;
       const t = a / life[w];
 
       if (gravityOn) {
-        const g = evalCurve(def.gravityModifier, tn, hash01(s, Salt.Gravity)) * dt;
+        const g = evalCurve(def.gravityModifier, tn, rnd[s + Salt.Gravity]) * dt;
         vel[p] += gravitySim[0] * g;
         vel[p + 1] += gravitySim[1] * g;
         vel[p + 2] += gravitySim[2] * g;
       }
       if (force) {
-        const r = hash01(s, Salt.Force);
+        const r = rnd[s + Salt.Force];
         vec3.set(tmp, evalCurve(force.x, t, r), evalCurve(force.y, t, r), evalCurve(force.z, t, r));
         this.toSimulationSpace(tmp, force.space);
         vel[p] += tmp[0] * dt;
@@ -261,7 +261,7 @@ export class ParticleSystemSimulation {
       let ay = 0;
       let az = 0;
       if (volLinear) {
-        const r = hash01(s, Salt.VelocityOverLifetime);
+        const r = rnd[s + Salt.VelocityOverLifetime];
         vec3.set(
           tmp,
           evalCurve(vol!.linear.x, t, r),
@@ -278,7 +278,7 @@ export class ParticleSystemSimulation {
         let oy = 0;
         let oz = 0;
         if (vol!.offset) {
-          const r = hash01(s, Salt.Orbital);
+          const r = rnd[s + Salt.Orbital];
           ox = evalCurve(vol!.offset.x, t, r);
           oy = evalCurve(vol!.offset.y, t, r);
           oz = evalCurve(vol!.offset.z, t, r);
@@ -287,7 +287,7 @@ export class ParticleSystemSimulation {
         const ry = pos[p + 1] - (cy + oy);
         const rz = pos[p + 2] - (cz + oz);
         if (volOrbital) {
-          const r = hash01(s, Salt.Orbital);
+          const r = rnd[s + Salt.Orbital];
           vec3.set(
             tmp,
             evalCurve(vol!.orbital!.x, t, r),
@@ -303,7 +303,7 @@ export class ParticleSystemSimulation {
         if (volRadial) {
           const len = Math.hypot(rx, ry, rz);
           if (len > 1e-6) {
-            const radial = evalCurve(vol!.radial!, t, hash01(s, Salt.Radial)) / len;
+            const radial = evalCurve(vol!.radial!, t, rnd[s + Salt.Radial]) / len;
             ax += rx * radial;
             ay += ry * radial;
             az += rz * radial;
@@ -312,7 +312,7 @@ export class ParticleSystemSimulation {
       }
 
       if (limit) {
-        const r = hash01(s, Salt.LimitVelocity);
+        const r = rnd[s + Salt.LimitVelocity];
         const tx = vel[p] + ax;
         const ty = vel[p + 1] + ay;
         const tz = vel[p + 2] + az;
@@ -337,7 +337,7 @@ export class ParticleSystemSimulation {
           }
         }
         if (!isZeroCurve(limit.drag)) {
-          let drag = evalCurve(limit.drag, t, hash01(s, Salt.Drag));
+          let drag = evalCurve(limit.drag, t, rnd[s + Salt.Drag]);
           if (limit.multiplyDragBySize) {
             const size = Math.max(this.startSize[p], this.startSize[p + 1], this.startSize[p + 2]);
             drag *= size * size;
@@ -352,21 +352,21 @@ export class ParticleSystemSimulation {
 
       let speedModifier = 1;
       if (vol?.speedModifier) {
-        speedModifier = evalCurve(vol.speedModifier, t, hash01(s, Salt.SpeedModifier));
+        speedModifier = evalCurve(vol.speedModifier, t, rnd[s + Salt.SpeedModifier]);
       }
       let mx = (vel[p] + ax) * speedModifier;
       let my = (vel[p + 1] + ay) * speedModifier;
       let mz = (vel[p + 2] + az) * speedModifier;
 
       if (inherit) {
-        const k = evalCurve(inherit.curve, t, hash01(s, Salt.InheritVelocity));
+        const k = evalCurve(inherit.curve, t, rnd[s + Salt.InheritVelocity]);
         mx += emitterVelocity[0] * k;
         my += emitterVelocity[1] * k;
         mz += emitterVelocity[2] * k;
       }
 
       if (noise) {
-        const r = hash01(s, Salt.NoiseStrength);
+        const r = rnd[s + Salt.NoiseStrength];
         const f = noise.frequency;
         const qx = pos[p] * f;
         const qy = pos[p + 1] * f;
@@ -395,7 +395,7 @@ export class ParticleSystemSimulation {
       mot[p + 2] = mz;
 
       if (rotOL) {
-        const r = hash01(s, Salt.RotationOverLifetime);
+        const r = rnd[s + Salt.RotationOverLifetime];
         const k = this.flip[w] * dt;
         if (rotOL.separate) {
           rot[p] += evalCurve3(rotOL, 0, t, r) * k;
@@ -404,7 +404,7 @@ export class ParticleSystemSimulation {
         rot[p + 2] += evalCurve3(rotOL, 2, t, r) * k;
       }
       if (rotBS) {
-        const r = hash01(s, Salt.RotationBySpeed);
+        const r = rnd[s + Salt.RotationBySpeed];
         const [lo, hi] = rotBS.range;
         const speed = Math.hypot(mx, my, mz);
         const u = hi > lo ? Math.min(Math.max((speed - lo) / (hi - lo), 0), 1) : 0;
@@ -442,7 +442,11 @@ export class ParticleSystemSimulation {
     this.age[to] = this.age[from];
     this.lifetime[to] = this.lifetime[from];
     this.flip[to] = this.flip[from];
-    this.seed[to] = this.seed[from];
+    this.randoms.copyWithin(
+      to * PARTICLE_RANDOMS,
+      from * PARTICLE_RANDOMS,
+      (from + 1) * PARTICLE_RANDOMS,
+    );
   }
 
   // --------------------------------------------------------------- emission
@@ -553,9 +557,9 @@ export class ParticleSystemSimulation {
     this.age = grow1(this.age);
     this.lifetime = grow1(this.lifetime);
     this.flip = grow1(this.flip);
-    const seed = new Uint32Array(capacity);
-    seed.set(this.seed);
-    this.seed = seed;
+    const randoms = new Float32Array(capacity * PARTICLE_RANDOMS);
+    randoms.set(this.randoms);
+    this.randoms = randoms;
     this.order = new Uint32Array(capacity);
     this.sortKey = new Float32Array(capacity);
     this.instances = new Float32Array(capacity * PARTICLE_INSTANCE_FLOATS);
@@ -569,32 +573,36 @@ export class ParticleSystemSimulation {
    * with the emitter where it stood at that moment, then advanced by the rest of the step.
    */
   private spawn(u: number, at: number, input: ParticleStepInput, index: number, count: number) {
-    // The seed is drawn whether or not there is room, so a full pool does not shift the
-    // stream of the particles that follow
-    const s = this.random.nextUint32();
-    if (this.count >= this.capacity && !this.grow()) return;
+    if (this.count >= this.capacity && !this.grow()) {
+      // The values are drawn whether or not there is room, so a full pool does not shift
+      // the stream of the particles that follow
+      for (let k = 0; k < PARTICLE_RANDOMS; k++) this.random.next();
+      return;
+    }
     const def = this.def;
     const i = this.count++;
     const p = i * 3;
     const tn = this.normalizedTime(at);
     const remaining = Math.max(0, 1 - u) * this.stepDt;
 
-    this.seed[i] = s;
-    const life = evalCurve(def.startLifetime, tn, hash01(s, Salt.Lifetime));
+    const rnd = this.randoms;
+    const s = i * PARTICLE_RANDOMS;
+    for (let k = 0; k < PARTICLE_RANDOMS; k++) rnd[s + k] = this.random.next();
+    const life = evalCurve(def.startLifetime, tn, rnd[s + Salt.Lifetime]);
     this.lifetime[i] = life > 0 ? life : 1e-6;
     this.age[i] = Math.min(remaining, this.lifetime[i] * 0.999999);
 
-    const speed = evalCurve(def.startSpeed, tn, hash01(s, Salt.Speed));
-    sampleShape(this.shape, s, index, count, at, shapeOut);
-    const rSize = hash01(s, Salt.Size);
+    const speed = evalCurve(def.startSpeed, tn, rnd[s + Salt.Speed]);
+    sampleShape(this.shape, rnd, s, index, count, at, shapeOut);
+    const rSize = rnd[s + Salt.Size];
     for (let k = 0; k < 3; k++) {
       this.startSize[p + k] = def.startSize.separate
         ? evalCurve3(def.startSize, k, tn, rSize)
         : evalCurve(def.startSize.x, tn, rSize);
     }
-    const flip = hash01(s, Salt.RotationFlip) < def.randomizeRotationDirection ? -1 : 1;
+    const flip = rnd[s + Salt.RotationFlip] < def.randomizeRotationDirection ? -1 : 1;
     this.flip[i] = flip;
-    const rRot = hash01(s, Salt.Rotation);
+    const rRot = rnd[s + Salt.Rotation];
     if (def.startRotation.separate) {
       for (let k = 0; k < 3; k++) {
         this.rotation[p + k] = evalCurve3(def.startRotation, k, tn, rRot) * flip;
@@ -604,7 +612,7 @@ export class ParticleSystemSimulation {
       this.rotation[p + 1] = 0;
       this.rotation[p + 2] = evalCurve(def.startRotation.x, tn, rRot) * flip;
     }
-    evalGradient(def.startColor, tn, hash01(s, Salt.Color), this.startColor, i * 4);
+    evalGradient(def.startColor, tn, rnd[s + Salt.Color], this.startColor, i * 4);
 
     vec3.set(tmp, shapeOut[0], shapeOut[1], shapeOut[2]);
     vec3.set(tmp2, shapeOut[3] * speed, shapeOut[4] * speed, shapeOut[5] * speed);
@@ -614,7 +622,7 @@ export class ParticleSystemSimulation {
       vec3.transformQuat(tmp2, tmp2, rotationCurrent);
       const inherit = def.inheritVelocity;
       if (inherit?.mode === 'initial') {
-        const k = evalCurve(inherit.curve, 0, hash01(s, Salt.InheritVelocity));
+        const k = evalCurve(inherit.curve, 0, rnd[s + Salt.InheritVelocity]);
         vec3.scaleAndAdd(tmp2, tmp2, emitterVelocity, k);
       }
     }
@@ -709,6 +717,7 @@ export class ParticleSystemSimulation {
     const custom2 = def.customData?.custom2;
     const noise = def.noise;
     const out = this.instances;
+    const rnd = this.randoms;
     const F = PARTICLE_INSTANCE_FLOATS;
     const I = PARTICLE_INSTANCE;
 
@@ -716,7 +725,7 @@ export class ParticleSystemSimulation {
       const i = order[j];
       const p = i * 3;
       const o = j * F;
-      const s = this.seed[i];
+      const s = i * PARTICLE_RANDOMS;
       const life = this.lifetime[i];
       const age = Math.min(this.age[i] + dt, life);
       const t = age / life;
@@ -727,10 +736,10 @@ export class ParticleSystemSimulation {
 
       let sizeMul = sizeScale;
       if (noise && !isZeroCurve(noise.sizeAmount)) {
-        const amount = evalCurve(noise.sizeAmount, t, hash01(s, Salt.NoiseStrength));
+        const amount = evalCurve(noise.sizeAmount, t, rnd[s + Salt.NoiseStrength]);
         sizeMul *= Math.max(0, 1 + this.noise[p] * amount);
       }
-      const rSol = hash01(s, Salt.SizeOverLifetime);
+      const rSol = rnd[s + Salt.SizeOverLifetime];
       for (let k = 0; k < 3; k++) {
         const over = sol ? evalCurve3(sol, k, t, rSol) : 1;
         out[o + I.size + k] = this.startSize[p + k] * over * sizeMul;
@@ -743,7 +752,7 @@ export class ParticleSystemSimulation {
 
       const c4 = i * 4;
       if (col) {
-        evalGradient(col, t, hash01(s, Salt.ColorOverLifetime), color, 0);
+        evalGradient(col, t, rnd[s + Salt.ColorOverLifetime], color, 0);
         for (let k = 0; k < 4; k++) out[o + I.color + k] = this.startColor[c4 + k] * color[k];
       } else {
         for (let k = 0; k < 4; k++) out[o + I.color + k] = this.startColor[c4 + k];
@@ -762,31 +771,36 @@ export class ParticleSystemSimulation {
         out[o + I.velocity + 2] = vz;
       }
 
-      out[o + I.frame] = sheet ? this.sheetFrame(sheet, t, s) : 0;
-      this.writeCustom(custom1, t, hash01(s, Salt.Custom1), out, o + I.custom1);
-      this.writeCustom(custom2, t, hash01(s, Salt.Custom2), out, o + I.custom2);
-      out[o + I.random] = hash01(s, Salt.Random);
+      out[o + I.frame] = sheet ? this.sheetFrame(sheet, t, rnd, s) : 0;
+      this.writeCustom(custom1, t, rnd[s + Salt.Custom1], out, o + I.custom1);
+      this.writeCustom(custom2, t, rnd[s + Salt.Custom2], out, o + I.custom2);
+      out[o + I.random] = rnd[s + Salt.Random];
     }
 
     if (this.instanceView.length !== n * F) this.instanceView = out.subarray(0, n * F);
     return this.instanceView;
   }
 
-  private sheetFrame(sheet: NonNullable<VfxParticleSystem['textureSheet']>, t: number, s: number) {
+  private sheetFrame(
+    sheet: NonNullable<VfxParticleSystem['textureSheet']>,
+    t: number,
+    rnd: Float32Array,
+    s: number,
+  ) {
     const tilesX = Math.max(1, sheet.tilesX);
     const tilesY = Math.max(1, sheet.tilesY);
     const frames = sheet.mode === 'singleRow' ? tilesX : tilesX * tilesY;
     const phase = t * Math.max(sheet.cycles, 0);
     const cyclePhase = phase >= 1 && phase === Math.floor(phase) ? 1 : phase - Math.floor(phase);
     let frame =
-      evalCurve(sheet.frameOverTime, cyclePhase, hash01(s, Salt.SheetFrame)) * frames +
-      evalCurve(sheet.startFrame, 0, hash01(s, Salt.SheetStartFrame));
+      evalCurve(sheet.frameOverTime, cyclePhase, rnd[s + Salt.SheetFrame]) * frames +
+      evalCurve(sheet.startFrame, 0, rnd[s + Salt.SheetStartFrame]);
     frame = frame - Math.floor(frame / frames) * frames;
     if (frame > frames - 1e-4) frame = frames - 1e-4;
     if (sheet.mode === 'singleRow') {
       const row =
         sheet.rowMode === 'random'
-          ? Math.min(Math.floor(hash01(s, Salt.SheetRow) * tilesY), tilesY - 1)
+          ? Math.min(Math.floor(rnd[s + Salt.SheetRow] * tilesY), tilesY - 1)
           : Math.min(Math.max(sheet.row, 0), tilesY - 1);
       frame += row * tilesX;
     }

@@ -1,59 +1,40 @@
+import { uniformFloat64 } from 'pure-rand/distribution/uniformFloat64';
+import { mersenne } from 'pure-rand/generator/mersenne';
+import type { RandomGenerator } from 'pure-rand/types/RandomGenerator';
+
 /**
  * Deterministic randomness of the particle simulation. Unity's Shuriken RNG is not public, so
  * the goal is "same distributions, reproducible here", not per-particle parity with Unity.
  *
- * A system draws from one sequential stream (start delay, emission decisions, each particle's
- * seed); every per-particle value is a hash of that particle's seed and a fixed salt, so the
- * values a particle uses never depend on how many draws other modules made before it.
+ * A system draws from one sequential stream: its start delay, its emission decisions and, at
+ * each birth, the particle's whole set of random values (one per purpose, in Salt order).
+ * A particle's values are therefore fixed at birth and never depend on which modules read
+ * them later.
  */
-
-const UINT32 = 4294967296;
-
-/** mulberry32: a small, fast 32-bit generator with a full 2^32 period. */
 export class ParticleRandom {
-  private state = 0;
+  private generator: RandomGenerator;
 
   constructor(seed = 0) {
-    this.reset(seed);
+    this.generator = mersenne(seed);
   }
 
   reset(seed: number): void {
-    this.state = seed >>> 0;
-  }
-
-  nextUint32(): number {
-    let t = (this.state = (this.state + 0x6d2b79f5) >>> 0);
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return (t ^ (t >>> 14)) >>> 0;
+    // Mersenne Twister's seeding spreads neighbouring seeds over unrelated streams
+    this.generator = mersenne(seed);
   }
 
   /** Uniform in [0, 1). */
   next(): number {
-    return this.nextUint32() / UINT32;
+    return uniformFloat64(this.generator);
   }
 }
 
-/** lowbias32 (Chris Wellons' integer hash): a well-mixed uint32 from a uint32. */
-export function hashUint32(x: number): number {
-  x = (x ^ (x >>> 16)) >>> 0;
-  x = Math.imul(x, 0x7feb352d);
-  x = (x ^ (x >>> 15)) >>> 0;
-  x = Math.imul(x, 0x846ca68b);
-  return (x ^ (x >>> 16)) >>> 0;
-}
-
-/** A stable value in [0, 1) for one (particle seed, purpose) pair. */
-export function hash01(seed: number, salt: number): number {
-  return hashUint32((seed ^ Math.imul(salt + 1, 0x9e3779b9)) >>> 0) / UINT32;
-}
-
-/** The seed of system `index` of an effect: the cooked seed mixed with the index. */
+/** The seed of system `index` of an effect: the cooked seed offset by the index. */
 export function systemSeed(seed: number, index: number): number {
-  return hashUint32((seed ^ Math.imul(index + 1, 0x85ebca6b)) >>> 0);
+  return (seed + Math.imul(index + 1, 0x9e3779b9)) | 0;
 }
 
-// Salts of the per-particle random values: one per purpose, never shared
+// Slots of a particle's random values, drawn at birth in this order
 export const Salt = {
   Random: 0,
   Lifetime: 1,
@@ -90,5 +71,7 @@ export const Salt = {
   SheetRow: 32,
   Custom1: 33,
   Custom2: 34,
-  ShapeDirC: 35,
 } as const;
+
+/** Random values per particle. */
+export const PARTICLE_RANDOMS = Object.keys(Salt).length;
