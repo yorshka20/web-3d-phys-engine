@@ -11,6 +11,9 @@ importers:
       '@gltf-transform/core':
         specifier: 4.2.1
         version: 4.2.1
+      '@gltf-transform/extensions':
+        specifier: 4.2.1
+        version: 4.2.1
       '@gltf-transform/functions':
         specifier: 4.2.1
         version: 4.2.1(@types/node@24.1.0)
@@ -38,6 +41,9 @@ importers:
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(supports-color@8.1.1)
+      meshoptimizer:
+        specifier: 0.22.0
+        version: 0.22.0
       oxfmt:
         specifier: ^0.66.0
         version: 0.66.0(svelte@5.56.3)
@@ -77,6 +83,9 @@ importers:
       gl-matrix:
         specifier: 3.4.4
         version: 3.4.4
+      meshoptimizer:
+        specifier: 0.22.0
+        version: 0.22.0
       mmd-parser:
         specifier: 1.0.4
         version: 1.0.4
@@ -2365,6 +2374,9 @@ packages:
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
+
+  meshoptimizer@0.22.0:
+    resolution: {integrity: sha512-IebiK79sqIy+E4EgOr+CAw+Ke8hAspXKzBd0JdgEmPHiAwmvEj2S4h1rfvo+o/BnfEYd/jAOg5IeeIjzlzSnDg==}
 
   mime-db@1.52.0:
     resolution: {integrity: sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==}
@@ -4937,6 +4949,8 @@ snapshots:
       semver: 7.7.2
 
   math-intrinsics@1.1.0: {}
+
+  meshoptimizer@0.22.0: {}
 
   mime-db@1.52.0: {}
 

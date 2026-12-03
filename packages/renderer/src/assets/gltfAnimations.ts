@@ -8,6 +8,7 @@ import type {
   GLTFNode,
   GLTFSkin,
 } from './GltfModel';
+import { readAccessorFloats } from './accessor';
 import { readClipParameterExtras } from './clipParameters';
 import { readFacialClipExtras } from './facial/facial';
 import { readHumanoidClipExtras } from './humanoid/clip';
@@ -29,11 +30,13 @@ export function convertGLTFAnimations(
     let duration = 0;
 
     const samplers: GLTFAnimationSampler[] = sourceSamplers.map((sampler) => {
-      const input = new Float32Array((sampler.getInput()?.getArray() as ArrayLike<number>) ?? []);
+      const inputAccessor = sampler.getInput();
+      const outputAccessor = sampler.getOutput();
+      const input = inputAccessor ? readAccessorFloats(inputAccessor) : new Float32Array();
       duration = Math.max(duration, input[input.length - 1] ?? 0);
       return {
         input,
-        output: new Float32Array((sampler.getOutput()?.getArray() as ArrayLike<number>) ?? []),
+        output: outputAccessor ? readAccessorFloats(outputAccessor) : new Float32Array(),
         interpolation: (sampler.getInterpolation() ??
           'LINEAR') as GLTFAnimationSampler['interpolation'],
       };

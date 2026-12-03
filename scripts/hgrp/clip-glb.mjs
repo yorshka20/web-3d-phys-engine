@@ -36,12 +36,26 @@ import {
   fbxTimeline,
   quaternionFromEulerXYZ,
 } from './fbx-anim.mjs';
+import { createClipIO, writeClip } from './clip-io.mjs';
 import { fbxClusterBinds, readFbx } from './fbx-read.mjs';
 import { Humanoid } from './humanoid.mjs';
 
-// Key-reduction tolerances, per component. Rotation is in quaternion units, translation and
-// scale in the asset's metres.
-const TOLERANCE = { rotation: 1e-3, translation: 1e-4, scale: 1e-4 };
+// How far, in metres, key reduction may move any point a joint carries. A bound on a joint's
+// own channel values is not one: the same 0.1° is invisible at a finger and a millimetre at the
+// end of a tail, and every joint of a chain errs independently, so the errors sum into a jitter
+// along hair, tails and the props they hold. Each channel's tolerance is therefore derived from
+// the joint's reach (readJointReach). A unit quaternion whose components are each within δ is
+// within an angle of 4δ, which moves a point at distance r by at most 4δr.
+const ERROR_BOUND = 1e-4;
+const channelTolerance = {
+  rotation: (reach) => Math.min(MAX_ROTATION_TOLERANCE, ERROR_BOUND / (4 * reach)),
+  translation: () => ERROR_BOUND / Math.sqrt(3),
+  scale: (reach) => Math.min(MAX_SCALE_TOLERANCE, ERROR_BOUND / (Math.sqrt(3) * reach)),
+};
+// A joint that carries no geometry may still be read for its orientation (a light rig's
+// follower anchor), so its rotation is held to a tenth of a degree even with nothing to move.
+const MAX_ROTATION_TOLERANCE = 1e-3;
+const MAX_SCALE_TOLERANCE = 1e-4;
 const ACCESSOR_TYPE = { rotation: 'VEC4', translation: 'VEC3', scale: 'VEC3' };
 
 /**
@@ -216,6 +230,112 @@ function glbRestWorlds(top) {
 }
 
 /**
+ * Per node path below the scene root: the distance, in metres at rest, from the node to the
+ * farthest point it moves — its descendants, the vertices it skins, the rigid meshes below it,
+ * and `mounted` (path -> radius of what is mounted on that node at play time, the library
+ * weapon on a socket). The key reduction's tolerance scales with it (ERROR_BOUND). Read it from
+ * the full character glb: the model a clip is baked on has its mounts removed.
+ */
+export async function readJointReach(glbPath, mounted = new Map()) {
+  const { top, reach } = await measureReach(glbPath, mounted);
+  const byPath = new Map();
+  for (const [node, path] of glbPathsBelow(top).byNode) byPath.set(path, reach.get(node));
+  return byPath;
+}
+
+/** The distance from the scene origin to the farthest vertex of a glb at rest (a weapon's). */
+export async function readGeometryRadius(glbPath) {
+  const { top, reach, rest } = await measureReach(glbPath, new Map());
+  const world = rest.get(top);
+  return Math.hypot(world[12], world[13], world[14]) + reach.get(top);
+}
+
+// Per node of the glb's one scene root, the root included: readJointReach's distance
+async function measureReach(glbPath, mounted) {
+  const doc = await new NodeIO().read(glbPath);
+  const root = doc.getRoot();
+  const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
+  if (tops.length !== 1)
+    throw new Error(`${glbPath}: expected one scene root, found ${tops.length}`);
+  const top = tops[0];
+  const { byPath } = glbPathsBelow(top);
+  const rest = glbRestWorlds(top);
+  const position = (node) => {
+    const world = rest.get(node);
+    return [world[12], world[13], world[14]];
+  };
+  // Per node: the farthest point it carries directly, from its own origin
+  const own = new Map();
+  const extend = (node, distance) => own.set(node, Math.max(own.get(node) ?? 0, distance));
+  for (const [path, radius] of mounted) {
+    const node = byPath.get(path);
+    if (!node) throw new Error(`${glbPath}: no node ${path} to mount on`);
+    extend(node, radius);
+  }
+  const point = vec3.create();
+  const transform = mat4.create();
+  for (const node of rest.keys()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const skin = node.getSkin();
+    const joints = skin?.listJoints();
+    const inverseBinds = skin?.getInverseBindMatrices()?.getArray();
+    const jointTransforms = joints?.map((joint, j) =>
+      mat4.multiply(mat4.create(), rest.get(joint), inverseBinds.subarray(j * 16, j * 16 + 16)),
+    );
+    for (const primitive of mesh.listPrimitives()) {
+      const positions = primitive.getAttribute('POSITION');
+      if (!positions) continue;
+      const element = [0, 0, 0];
+      if (!skin) {
+        const origin = position(node);
+        for (let v = 0; v < positions.getCount(); v++) {
+          vec3.transformMat4(point, positions.getElement(v, element), rest.get(node));
+          extend(node, vec3.distance(point, origin));
+        }
+        continue;
+      }
+      const influences = [];
+      for (let set = 0; primitive.getAttribute(`JOINTS_${set}`); set++) {
+        influences.push([
+          primitive.getAttribute(`JOINTS_${set}`),
+          primitive.getAttribute(`WEIGHTS_${set}`),
+        ]);
+      }
+      const ids = [0, 0, 0, 0];
+      const weights = [0, 0, 0, 0];
+      for (let v = 0; v < positions.getCount(); v++) {
+        positions.getElement(v, element);
+        for (const [jointsAccessor, weightsAccessor] of influences) {
+          jointsAccessor.getElement(v, ids);
+          weightsAccessor.getElement(v, weights);
+          for (let k = 0; k < 4; k++) {
+            if (!(weights[k] > 0)) continue;
+            const joint = joints[ids[k]];
+            mat4.copy(transform, jointTransforms[ids[k]]);
+            vec3.transformMat4(point, element, transform);
+            extend(joint, vec3.distance(point, position(joint)));
+          }
+        }
+      }
+    }
+  }
+  const reach = new Map();
+  for (const node of rest.keys()) {
+    const origin = position(node);
+    let farthest = 0;
+    const stack = [node];
+    while (stack.length > 0) {
+      const below = stack.pop();
+      farthest = Math.max(farthest, vec3.distance(position(below), origin) + (own.get(below) ?? 0));
+      stack.push(...below.listChildren());
+    }
+    reach.set(node, farthest);
+  }
+  return { top, reach, rest };
+}
+
+/**
  * The character's bind pose in FBX frames, by node path below the prefab root: a skinned
  * bone's world matrix is its skin cluster's TransformLink; a node nothing is skinned to (IK
  * targets, sockets, nubs) hangs off its parent's bind by its own rest offset. The node
@@ -345,8 +465,9 @@ export function bakeClipOntoModel(
   modelDoc,
   clipFbxPath,
   bindPose,
-  { name, animatorName, humanoid, facial, curves } = {},
+  { name, animatorName, humanoid, facial, curves, reach } = {},
 ) {
+  if (!reach) throw new Error("bakeClipOntoModel needs the joints' reach (readJointReach)");
   const bodyRoot = skinBodyRoot(modelDoc);
   stripToSkeleton(modelDoc);
   const modelRoot = modelDoc.getRoot();
@@ -357,6 +478,13 @@ export function bakeClipOntoModel(
   }
   const modelTop = modelTops[0];
   const modelPaths = glbPathsBelow(modelTop);
+  const reachOf = (node) => {
+    const value = reach.get(modelPaths.byNode.get(node));
+    if (value === undefined) {
+      throw new Error(`no reach for ${modelPaths.byNode.get(node) ?? node.getName()}`);
+    }
+    return value;
+  };
   const modelRest = glbRestWorlds(modelTop);
   const modelParents = new Map();
   for (const node of modelRoot.listNodes()) {
@@ -524,11 +652,11 @@ export function bakeClipOntoModel(
         const rest = node.getScale();
         let moves = false;
         for (let i = 0; i < values.length && !moves; i++) {
-          if (Math.abs(values[i] - rest[i % 3]) > TOLERANCE.scale) moves = true;
+          if (Math.abs(values[i] - rest[i % 3]) > MAX_SCALE_TOLERANCE) moves = true;
         }
         if (!moves) continue;
       }
-      const reduced = reduceKeys(times, values, stride, TOLERANCE[path]);
+      const reduced = reduceKeys(times, values, stride, channelTolerance[path](reachOf(node)));
       const input = modelDoc
         .createAccessor(`${animation.getName()}_${path}_in`)
         .setArray(reduced.times)
@@ -555,7 +683,10 @@ export function bakeClipOntoModel(
     }
   }
   if (humanoid) {
-    keys += writeHumanoidExtras(modelDoc, animation, buffer, humanoid.rig, sidecar, times);
+    keys += writeHumanoidExtras(modelDoc, animation, buffer, humanoid.rig, sidecar, times, {
+      // The root and goal rotations turn the whole body
+      rotation: channelTolerance.rotation(reachOf(bodyRoot)),
+    });
   }
   if (facial) {
     keys += writeFacialExtras(modelDoc, animation, buffer, facial);
@@ -602,7 +733,7 @@ const HUMANOID_TOLERANCE = 1e-4;
  * sampler index. Curves the clip does not key are left out: the engine fills them from the
  * character's default pose. Returns the number of keys written.
  */
-function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times) {
+function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times, tolerance) {
   let keys = 0;
   const addSampler = (label, values, stride, type, tolerance) => {
     const reduced = reduceKeys(times, values, stride, tolerance);
@@ -632,7 +763,7 @@ function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times) {
   };
   const pair = (label, t, q) => ({
     translation: addSampler(`${label}T`, Float32Array.from(t), 3, 'VEC3', HUMANOID_TOLERANCE),
-    rotation: addSampler(`${label}Q`, Float32Array.from(q), 4, 'VEC4', TOLERANCE.rotation),
+    rotation: addSampler(`${label}Q`, Float32Array.from(q), 4, 'VEC4', tolerance.rotation),
   });
   const extras = {
     avatar: rig.name,
@@ -753,9 +884,9 @@ function writeFacialExtras(doc, animation, buffer, facial) {
 
 /** Read the model glb, bake the clip FBX onto it, write `outPath`; returns the bake report. */
 export async function writeClipGlb(modelGlbPath, bindPose, clipFbxPath, outPath, options) {
-  const io = new NodeIO();
+  const io = createClipIO();
   const modelDoc = await io.read(modelGlbPath);
   const report = bakeClipOntoModel(modelDoc, clipFbxPath, bindPose, options);
-  await io.write(outPath, modelDoc);
+  await writeClip(io, modelDoc, outPath);
   return report;
 }

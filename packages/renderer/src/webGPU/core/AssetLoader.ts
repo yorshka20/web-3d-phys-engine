@@ -1,5 +1,7 @@
 import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
 import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
+import { readAccessorFloats } from '../../assets/accessor';
+import { withGLTFCodecs } from '../../assets/gltfIO';
 import { attachGLTFClips, extractGLTFRig } from '../../assets/gltfAnimations';
 import {
   GLTFMaterial,
@@ -21,7 +23,6 @@ import {
 } from '../../material/hgrp';
 import { AlphaMode } from '../../material/types';
 import { Accessor, Document, Material, Mesh, Node, Primitive, WebIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4 } from 'gl-matrix';
 import {
   AssetDescriptor,
@@ -168,7 +169,7 @@ export class AssetLoader {
     console.log(`[AssetLoader] Loading GLTF model from URL: ${url}`);
     let doc: Document;
     try {
-      doc = await this.createGLTFIO().read(url);
+      doc = await (await this.createGLTFIO()).read(url);
     } catch (error) {
       console.error(`[AssetLoader] Failed to load GLTF model ${assetId}:`, error);
       throw error;
@@ -176,9 +177,9 @@ export class AssetLoader {
     await this.registerGLTFDocument(doc, assetId, materialResolver);
   }
 
-  private static createGLTFIO(): WebIO {
+  private static createGLTFIO(): Promise<WebIO> {
     // Register extensions to support texture transforms
-    return new WebIO().registerExtensions(ALL_EXTENSIONS);
+    return withGLTFCodecs(new WebIO());
   }
 
   /**
@@ -350,7 +351,7 @@ export class AssetLoader {
       }),
     );
 
-    const doc = await this.createGLTFIO().readBinary(await modelBytes);
+    const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
     onProgress({ phase: 'processing', ...tally.progress() });
     await this.registerGLTFDocument(doc, assetId, async (mat) => {
       const materialName = mat.getName();
@@ -388,7 +389,7 @@ export class AssetLoader {
     if (!model) {
       throw new Error(`[AssetLoader] ${assetId} is not a loaded glTF model`);
     }
-    const io = this.createGLTFIO();
+    const io = await this.createGLTFIO();
     for (const entry of clips) {
       // Through fetchBytes like the model, so a published (compressed) clip decodes the same way
       const doc = await io.readBinary(await fetchBytes(entry.url));
@@ -486,23 +487,6 @@ export class AssetLoader {
     }
   }
 
-  /**
-   * Convert a glTF primitive to our interleaved GeometryData (pos+normal+uv) format.
-   */
-  private static readAccessorAsFloats(accessor: Accessor): Float32Array {
-    if (!accessor.getNormalized()) {
-      return new Float32Array(accessor.getArray() as ArrayLike<number>);
-    }
-    const size = accessor.getElementSize();
-    const out = new Float32Array(accessor.getCount() * size);
-    const element = new Array<number>(size).fill(0);
-    for (let i = 0; i < accessor.getCount(); i++) {
-      accessor.getElement(i, element);
-      out.set(element, i * size);
-    }
-    return out;
-  }
-
   // A mesh's morph targets are shared by its primitives (glTF 2.0 §3.7.2.2: every primitive of
   // a morphed mesh has the same number of targets); targetNames is the de-facto extras
   // convention the exporters (Blender, three.js) agree on.
@@ -520,6 +504,9 @@ export class AssetLoader {
     return { weights, targetNames };
   }
 
+  /**
+   * Convert a glTF primitive to our interleaved GeometryData (pos+normal+uv) format.
+   */
   private static convertGLTFPrimitiveToGeometry(primitive: Primitive): GeometryData {
     const position = primitive.getAttribute('POSITION');
     if (!position) {
@@ -543,7 +530,7 @@ export class AssetLoader {
     // COLOR_0 is commonly stored as normalized u8/u16 (Blender's exporter does); getArray()
     // would hand back the raw integers, so read through getElement, which applies the
     // normalization. The HGRP converter bakes the outline's smooth normal into this slot.
-    const colorArr = color ? AssetLoader.readAccessorAsFloats(color) : null;
+    const colorArr = color ? readAccessorFloats(color) : null;
     const jointsArr = joints ? new Uint32Array(joints.getArray() as ArrayLike<number>) : null;
     const weightsArr = weights ? new Float32Array(weights.getArray() as ArrayLike<number>) : null;
     const tangentArr = tangent ? new Float32Array(tangent.getArray() as ArrayLike<number>) : null;
@@ -738,8 +725,8 @@ export class AssetLoader {
     targets.forEach((target, t) => {
       const position = target.getAttribute('POSITION');
       const normal = target.getAttribute('NORMAL');
-      const positionArr = position ? AssetLoader.readAccessorAsFloats(position) : null;
-      const normalArr = normal ? AssetLoader.readAccessorAsFloats(normal) : null;
+      const positionArr = position ? readAccessorFloats(position) : null;
+      const normalArr = normal ? readAccessorFloats(normal) : null;
       for (let i = 0; i < vertexCount; i++) {
         const o = (t * vertexCount + i) * 8;
         if (positionArr) deltas.set(positionArr.subarray(i * 3, i * 3 + 3), o);

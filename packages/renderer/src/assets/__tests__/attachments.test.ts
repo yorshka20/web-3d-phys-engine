@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GLTFAnimation, GLTFModel } from '../GltfModel';
+import { withGLTFCodecs } from '../gltfIO';
 import {
   attachGLTFClips,
   extractGLTFRig,
@@ -52,7 +53,7 @@ class PosedCharacter {
   doc!: Document;
 
   async load(files: ReturnType<typeof characterFiles>): Promise<void> {
-    const io = new NodeIO();
+    const io = await withGLTFCodecs(new NodeIO());
     this.doc = await io.read(files.model);
     this.model = extractGLTFRig(this.doc) as GLTFModel;
     this.binding = attachHumanoidRig(
@@ -193,7 +194,7 @@ describe.skipIf(!present({ ...chen, chenSword }))('chen sword', () => {
   let sword: Document;
   beforeAll(async () => {
     await character.load(chen);
-    sword = await new NodeIO().read(chenSword);
+    sword = await (await withGLTFCodecs(new NodeIO())).read(chenSword);
   });
 
   it('sits in the scabbard', () => {

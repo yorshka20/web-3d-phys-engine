@@ -5,6 +5,7 @@ import { basename, resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GLTFAnimation, GLTFModel, GLTFNode } from '../../GltfModel';
 import { attachGLTFClips, extractGLTFRig, sampleGLTFSampler } from '../../gltfAnimations';
+import { withGLTFCodecs } from '../../gltfIO';
 import { attachHumanoidRig, poseHumanoidClip, type HumanoidModelBinding } from '../binding';
 import { sampleHumanoidClip } from '../clip';
 import { clipGoalToRootSpace, HUMAN_BONES, type HumanoidGoal } from '../humanoid';
@@ -35,7 +36,7 @@ describe.skipIf(!present)(`humanoid clip on the bound ${actor} model`, () => {
   let clip: GLTFAnimation;
   let binding: HumanoidModelBinding;
   beforeAll(async () => {
-    const io = new NodeIO();
+    const io = await withGLTFCodecs(new NodeIO());
     model = extractGLTFRig(await io.read(files.model)) as GLTFModel;
     binding = attachHumanoidRig(
       model,

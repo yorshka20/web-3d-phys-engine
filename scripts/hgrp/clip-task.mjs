@@ -19,6 +19,7 @@ export default async function bakeClip({
   clip,
   modelGlbPath,
   bindPose,
+  reach,
   outClipsDir,
   label,
   rig,
@@ -45,7 +46,7 @@ export default async function bakeClip({
     bindPose,
     clip.fbx,
     path.join(outClipsDir, `${clip.name}.glb`),
-    { name: clip.name, animatorName: clip.animator, humanoid, facial, curves },
+    { name: clip.name, animatorName: clip.animator, humanoid, facial, curves, reach },
   );
   const drops =
     report.unmatched.length > 0

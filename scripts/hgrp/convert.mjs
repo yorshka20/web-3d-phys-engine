@@ -101,7 +101,13 @@ import {
   writeSkeletonModel,
   writeWeaponModel,
 } from './attachments.mjs';
-import { describeAmbiguousBinds, glbPathsBelow, readBindPose } from './clip-glb.mjs';
+import {
+  describeAmbiguousBinds,
+  glbPathsBelow,
+  readBindPose,
+  readGeometryRadius,
+  readJointReach,
+} from './clip-glb.mjs';
 import { fbxHierarchy, fbxPathsBelow } from './fbx-anim.mjs';
 import { fbxMeshClusterBinds, fbxRestPose, readFbx } from './fbx-read.mjs';
 import {
@@ -799,6 +805,7 @@ async function convertClips(
   folder,
   modelGlbPath,
   modelFbxPath,
+  reach,
   outClipsDir,
   label,
   face,
@@ -847,7 +854,16 @@ async function convertClips(
   const index = [];
   const results = await Promise.allSettled(
     clips.map((clip) =>
-      pool.run({ clip, modelGlbPath, bindPose, outClipsDir, label, rig: avatar?.rig, face }),
+      pool.run({
+        clip,
+        modelGlbPath,
+        bindPose,
+        reach,
+        outClipsDir,
+        label,
+        rig: avatar?.rig,
+        face,
+      }),
     ),
   );
   results.forEach((result, i) => {
@@ -912,6 +928,7 @@ async function convertCommonClips(pool, src, out) {
             folder,
             skeleton.path,
             findActorFbx(path.join(src, actor), actor).fbx,
+            await characterReach(path.join(out, actor, `${actor}.glb`), path.join(out, actor)),
             path.join(out, '_common', bodyType, 'clips'),
             `_common/${bodyType} (on ${actor})`,
           );
@@ -1045,6 +1062,42 @@ async function skeletonModelOf(glbPath, outDir) {
   return { path: skeletonPath, dispose: () => fs.rmSync(skeletonPath, { force: true }) };
 }
 
+// The reach of every joint of a character (clip-glb.mjs readJointReach), measured on the full glb
+// with its grafted mounts and, on each weapon socket, the largest library weapon of its type.
+const weaponRadii = new Map();
+async function characterReach(glbPath, outDir) {
+  const layoutPath = path.join(outDir, ATTACHMENTS_FILE);
+  const weapon = fs.existsSync(layoutPath)
+    ? JSON.parse(fs.readFileSync(layoutPath, 'utf8')).weapon
+    : undefined;
+  const mounted = new Map();
+  if (weapon) {
+    if (!weaponRadii.has(weapon.type)) weaponRadii.set(weapon.type, weaponRadius(weapon.type));
+    const radius = await weaponRadii.get(weapon.type);
+    for (const socket of weapon.sockets) mounted.set(socket.path, radius);
+  }
+  return readJointReach(glbPath, mounted);
+}
+
+async function weaponRadius(type) {
+  const indexPath = path.join(out, WEAPONS_FOLDER, 'index.json');
+  if (!fs.existsSync(indexPath)) {
+    throw new Error(`no ${indexPath}: the weapon library must be converted before the clips`);
+  }
+  const models = new Set(
+    Object.values(JSON.parse(fs.readFileSync(indexPath, 'utf8')).weapons)
+      .filter((weapon) => weapon.type === type)
+      .map((weapon) => weapon.model),
+  );
+  if (models.size === 0) throw new Error(`the weapon library has no ${type}`);
+  const radii = await Promise.all(
+    [...models].map((model) =>
+      readGeometryRadius(path.join(out, WEAPONS_FOLDER, model, `${model}.glb`)),
+    ),
+  );
+  return Math.max(...radii);
+}
+
 // A character's clips, with the face clip each body clip plays with, then what goes beside the
 // model once the clips are checked against it: the Avatar and its binding, and facial.json.
 async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
@@ -1068,6 +1121,7 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
     actorDir,
     skeleton.path,
     fbx,
+    await characterReach(glbPath, outDir),
     path.join(outDir, 'clips'),
     actor,
     face,
@@ -1201,6 +1255,7 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
     : [];
   const durations = new Map(index.map((row) => [row.name, row.duration]));
   const characterClips = index.map((row) => row.name);
+  const reach = await characterReach(path.join(outDir, `${actor}.glb`), outDir);
   let ok = true;
   const baked = new Map();
   const driven = layout.map(() => new Set());
@@ -1227,6 +1282,15 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
             clip,
             modelGlbPath: attachment.glbPath,
             bindPose: attachment.bindPose,
+            // The prefab's paths are the grafted mount's below its root node
+            reach: new Map(
+              [...reach]
+                .filter(([nodePath]) => nodePath.startsWith(`${layout[mountIndex].path}/`))
+                .map(([nodePath, value]) => [
+                  nodePath.slice(layout[mountIndex].path.length + 1),
+                  value,
+                ]),
+            ),
             outClipsDir,
             label: `${actor}/${mount.name}`,
           }),
@@ -1497,7 +1561,8 @@ async function convertActor(actor, log) {
   }
 }
 
-// The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it
+// The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it, before
+// the actors, whose clips size the weapon sockets from it (characterReach)
 if (weaponsOnly || (!presetOnly && !lightingOnly && !clipsOnly && chars.length === 0)) {
   const log = createLog();
   failed = !(await convertWeaponLibrary(log)) || failed;

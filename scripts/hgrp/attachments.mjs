@@ -18,6 +18,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { mergeDocuments, prune, unpartition } from '@gltf-transform/functions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { glbPathsBelow } from './clip-glb.mjs';
+import { createClipIO, readFloats, writeClip } from './clip-io.mjs';
 
 // The manifest (schemaVersion 2): the prop mounts with their prefabs, the weapon sockets, and
 // the `weapon` block — the character's weapon type, default and signature weapon, which any
@@ -380,7 +381,7 @@ export async function mergeAttachmentClip(
   duration,
   modelGlbPath,
 ) {
-  const io = new NodeIO();
+  const io = createClipIO();
   const doc = await io.read(characterClipPath);
   const attDoc = await io.read(attachmentClipPath);
   const animation = doc.getRoot().listAnimations()[0];
@@ -400,20 +401,20 @@ export async function mergeAttachmentClip(
     if (!sourcePath) throw new Error(`${path.basename(attachmentClipPath)}: channel off the tree`);
     const target = ensureClipNode(clipTop, targets, modelPaths, `${mountPath}/${sourcePath}`, doc);
     const sampler = channel.getSampler();
-    const times = sampler.getInput().getArray();
-    const values = sampler.getOutput().getArray();
+    const times = readFloats(sampler.getInput());
+    const values = readFloats(sampler.getOutput());
     const stride = sampler.getOutput().getElementSize();
     let count = times.length;
     while (count > 1 && times[count - 1] > end) count--;
     const input = doc
       .createAccessor()
       .setType('SCALAR')
-      .setArray(new Float32Array(times.subarray(0, count)))
+      .setArray(times.slice(0, count))
       .setBuffer(buffer);
     const output = doc
       .createAccessor()
       .setType(sampler.getOutput().getType())
-      .setArray(new Float32Array(values.subarray(0, count * stride)))
+      .setArray(values.slice(0, count * stride))
       .setBuffer(buffer);
     const copy = doc
       .createAnimationSampler()
@@ -430,7 +431,7 @@ export async function mergeAttachmentClip(
     );
     merged++;
   }
-  await io.write(characterClipPath, doc);
+  await writeClip(io, doc, characterClipPath);
   return merged;
 }
 
@@ -442,13 +443,13 @@ export async function mergeAttachmentClip(
  * only while a clip animating it plays; one whose clips settle on it is carried at rest.
  */
 export async function clipEndsAtRest(clipPath, tolerance = 0.01) {
-  const doc = await new NodeIO().read(clipPath);
+  const doc = await createClipIO().read(clipPath);
   const animation = doc.getRoot().listAnimations()[0];
   if (!animation) return false;
   const top = sceneTop(doc, clipPath);
   const keyed = new Map();
   for (const channel of animation.listChannels()) {
-    const output = channel.getSampler().getOutput().getArray();
+    const output = readFloats(channel.getSampler().getOutput());
     const size = channel.getTargetPath() === 'rotation' ? 4 : 3;
     const values = keyed.get(channel.getTargetNode()) ?? {};
     values[channel.getTargetPath()] = [output.slice(0, size), output.slice(output.length - size)];

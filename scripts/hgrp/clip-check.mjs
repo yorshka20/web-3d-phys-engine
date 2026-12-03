@@ -9,7 +9,7 @@
  */
 
 import fs from 'node:fs';
-import { NodeIO } from '@gltf-transform/core';
+import { createClipIO, readFloats } from './clip-io.mjs';
 
 const [modelPath, ...clipPaths] = process.argv.slice(2);
 if (!modelPath || clipPaths.length === 0) {
@@ -17,7 +17,7 @@ if (!modelPath || clipPaths.length === 0) {
   process.exit(1);
 }
 
-const io = new NodeIO();
+const io = createClipIO();
 
 function pathsBelowRoot(root) {
   const scene = root.getDefaultScene() ?? root.listScenes()[0];
@@ -120,12 +120,12 @@ for (const clipPath of clipPaths) {
         continue;
       }
       matched++;
-      const input = sampler.getInput().getArray();
+      const input = readFloats(sampler.getInput());
       duration = Math.max(duration, input[input.length - 1]);
       const entry = tracks.get(path) ?? {};
       entry[channel.getTargetPath()] = {
         t: input,
-        v: sampler.getOutput().getArray(),
+        v: readFloats(sampler.getOutput()),
         stride: channel.getTargetPath() === 'rotation' ? 4 : 3,
       };
       tracks.set(path, entry);

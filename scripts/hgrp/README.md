@@ -282,7 +282,22 @@ How a clip FBX is read (`fbx-read.mjs`, `fbx-anim.mjs`; no Blender involved):
   the character FBX's skin clusters (see Known data facts), pairs it with the glb's rest, and
   from that offset re-expresses every driven node's world transform in the glb's frames, frame
   by frame, before decomposing to the joint's local TRS. Keys are then reduced to what LINEAR
-  interpolation cannot reproduce (rotation 1e-3, translation 1e-4).
+  interpolation cannot reproduce, against a **world-space** bound: no point a joint carries may
+  move more than `ERROR_BOUND` (0.1 mm). A joint's rotation tolerance is that bound over its
+  reach (`readJointReach`: the farthest descendant, skinned vertex or rigid mesh, measured on the
+  full character glb with its grafted mounts, plus the largest library weapon of the type on a
+  weapon socket — so the weapon library must exist before clips are baked). A per-channel
+  tolerance (the earlier 1e-3 in quaternion units) is not a bound on what is seen: a tenth of a
+  degree is a millimetre at the end of a tail, and every joint of a chain errs on its own, so
+  the errors summed into a jitter along hair, tails and props (typhoea's tail tip 7 mm off,
+  reversing direction every few frames).
+- Clip glbs are written with `EXT_meshopt_compression` (`clip-io.mjs`): rotations through
+  meshopt's 16-bit quaternion filter, translations / scales through its exponential filter,
+  channel-less samplers (muscles, parameters, face curves) losslessly. Float keys barely shrink
+  under the deploy's gzip; encoded, typhoea's 276 clips publish at 70 MB instead of 105 MB with
+  the denser keys included. The engine decodes once at load (`AssetLoader` registers
+  `MeshoptDecoder`); every script that reads a clip goes through `createClipIO` / `readFloats`
+  (a decoded rotation is a normalized int16 array).
 - A clip node the model lacks is reported (`driven nodes not on the model`); duplicate bone
   names (Pelica's weapon decos each have a `Root`) are matched by hierarchy path, with Blender's
   `.001` renaming stripped. A clip node the curves leave alone is evaluated at the model's bind

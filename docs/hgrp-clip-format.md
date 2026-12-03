@@ -50,6 +50,8 @@ rig through the shared `Bip001` bone chain; bones the target rig lacks are dropp
 | Coverage | Every driven bone gets its channels; undriven bones simply keep the rest pose stored in the clip's nodes (which must equal the model's, §3). |
 | Root motion | Keep it. `Bip001` (pelvis) translation is animated; the scene root is not. |
 | Count | One animation per file. A file with several is accepted (they attach as `<name>#i`) but is not the convention. |
+| Encoding | Plain float accessors, or `EXT_meshopt_compression` (decoded at load; quantized outputs such as normalized int16 rotations are read normalized). The converter writes the latter (`scripts/hgrp/clip-io.mjs`). |
+| Key reduction | If you reduce keys, bound the error in **world space**, not per channel: a joint's error moves everything it carries, and independent per-joint errors sum along a chain into a visible jitter at hair, tails and held props. The converter keeps every point a joint carries within 0.1 mm (`clip-glb.mjs` `ERROR_BOUND`). |
 
 ## 3. Node hierarchy and the path rule
 
