@@ -3,6 +3,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import type { VfxShape } from '@renderer/assets/vfx/types';
 import { counts, effect, IDENTITY, run, simulate, system } from './fixtures';
+import type { EmitterPoses } from '../ParticleEffectSimulation';
 
 const burst = (count: number, time = 0, extra = {}) => ({
   rateOverTime: { kind: 'const' as const, value: 0 },
@@ -173,37 +174,49 @@ describe('determinism', () => {
   });
 
   it('re-simulates a rewind to the same state as a fresh run', () => {
-    const rewound = simulate(effect(busy), true);
+    const rewound = simulate(effect(busy));
     run(rewound, 2, 60);
     rewound.advance(0.5, IDENTITY, undefined);
     rewound.write(undefined);
-    const fresh = run(simulate(effect(busy), true), 0.5, 60);
+    const fresh = run(simulate(effect(busy)), 0.5, 60);
     expect(rewound.batches[0].count).toBeGreaterThan(0);
     expect(instances(rewound)).toEqual(instances(fresh));
   });
 
-  it('replays the recorded emitter path on a rewind', () => {
+  it('places the emitter at each step from its pose source, however the time is reached', () => {
     const moving = { ...busy, simulationSpace: 'world' as const };
-    const root = mat4.create();
-    const play = (sim: ReturnType<typeof simulate>, until: number) => {
-      for (let i = 0; i <= until * 60; i++) {
-        mat4.fromTranslation(root, [i / 60, 0, Math.sin(i / 20)]);
-        sim.advance(i / 60, root, undefined);
-      }
+    const path: EmitterPoses = {
+      rootAt: (time, out) => mat4.fromTranslation(out, [time, 0, Math.sin(time * 3)]),
     };
-    const rewound = simulate(effect(moving), true);
-    play(rewound, 2);
-    // Scrubbed back while the emitter stands somewhere else entirely
-    rewound.advance(0.5, mat4.fromTranslation(mat4.create(), [50, 0, 0]), undefined);
+    // The root this frame draws at, wherever the live pose happens to stand
+    const elsewhere = mat4.fromTranslation(mat4.create(), [50, 0, 0]);
+    const live = simulate(effect(moving));
+    for (let i = 0; i <= 30; i++) live.advance(i / 60, elsewhere, undefined, path);
+    live.write(undefined);
+    // One jump, as after a seek or a late load
+    const jumped = simulate(effect(moving));
+    jumped.advance(0.5, elsewhere, undefined, path);
+    jumped.write(undefined);
+    // Played further, then scrubbed back
+    const rewound = simulate(effect(moving));
+    rewound.advance(2, elsewhere, undefined, path);
+    rewound.advance(0.5, elsewhere, undefined, path);
     rewound.write(undefined);
-    const fresh = simulate(effect(moving), true);
-    play(fresh, 0.5);
-    fresh.write(undefined);
-    expect(rewound.batches[0].count).toBeGreaterThan(0);
-    const a = instances(rewound);
-    const b = instances(fresh);
-    expect(a.length).toBe(b.length);
-    for (let i = 0; i < a.length; i++) expect(a[i]).toBeCloseTo(b[i], 4);
+
+    expect(live.batches[0].count).toBeGreaterThan(5);
+    const expected = instances(live);
+    for (const other of [jumped, rewound]) {
+      const actual = instances(other);
+      expect(actual.length).toBe(expected.length);
+      for (let i = 0; i < actual.length; i++) expect(actual[i]).toBeCloseTo(expected[i], 4);
+    }
+    // Born along the path, not collapsed onto where the emitter stands at the jump
+    const batch = jumped.batches[0];
+    const xs = Array.from(
+      { length: batch.count },
+      (_, i) => batch.instances[i * PARTICLE_INSTANCE_FLOATS + PARTICLE_INSTANCE.position],
+    );
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.3);
   });
 
   it('reaches the same state at 30 and 144 Hz', () => {

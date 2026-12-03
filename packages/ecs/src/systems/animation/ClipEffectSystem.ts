@@ -100,6 +100,12 @@ export class ClipEffectSystem extends System {
       // The effect's own time carries on from where it stands, on the new clip's playhead
       fx.startTime = skeleton.elapsed - fx.time;
       if (trigger.finishOnExit) fx.stopEmitting();
+      fx.emitter?.segments.push({
+        from: fx.time,
+        clip: skeleton.clipIndex,
+        played: skeleton.elapsed,
+        loop: skeleton.loop,
+      });
       return [{ entity, handoff: skeleton.elapsed }];
     });
     clips.spawned = [];
@@ -156,13 +162,13 @@ export class ClipEffectSystem extends System {
       scale: [1, 1, 1],
     }) as Transform3DComponent;
     entity.addComponent(transform);
-    const clip = model.animations?.[skeleton.clipIndex];
-    if (trigger.stationary && clip) {
+    const stationaryOn = trigger.stationary ? model.animations?.[skeleton.clipIndex] : undefined;
+    if (stationaryOn) {
       // The node at the clip's start, kept: host world x node (model space) x local
       const hostTransform = host.getComponent<Transform3DComponent>(
         Transform3DComponent.componentName,
       );
-      this.poses.nodeMatrix(model, clip, 0, trigger.node, this.node);
+      this.poses.nodeMatrix(model, stationaryOn, 0, trigger.node, this.node);
       mat4.multiply(
         this.parent,
         (hostTransform?.getWorldMatrix() ?? mat4.create()) as mat4,
@@ -185,6 +191,16 @@ export class ClipEffectSystem extends System {
         resources: loaded.resources,
         clock: { kind: 'clip', host: host.id },
         startTime: 0,
+        // A carried effect's past poses come from the clip it started on (and any it is
+        // handed over to): its effect time 0 is that clip's start
+        emitter: !stationaryOn
+          ? {
+              host: host.id,
+              node: trigger.node,
+              local: Float32Array.from(trigger.local),
+              segments: [{ from: 0, clip: skeleton.clipIndex, played: 0, loop: skeleton.loop }],
+            }
+          : undefined,
       }),
     );
     entity.addComponent(

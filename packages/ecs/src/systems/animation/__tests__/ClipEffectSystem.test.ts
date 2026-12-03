@@ -1,4 +1,5 @@
 import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { mat4 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -295,6 +296,48 @@ describe('ClipEffectSystem', () => {
       Transform3DComponent.componentName,
     ).parentMatrix!;
     expect([parent[12], parent[13], parent[14]]).toEqual([5, 1, 1]);
+  });
+
+  it('emits world particles along the past path of a carried effect that spawns late', async () => {
+    const trail = effect(
+      system({
+        simulationSpace: 'world',
+        duration: 5,
+        startLifetime: { kind: 'const', value: 5 },
+        emission: {
+          rateOverTime: { kind: 'const', value: 10 },
+          rateOverDistance: { kind: 'const', value: 0 },
+          bursts: [],
+        },
+      }),
+    );
+    clips.effects.delete('burning');
+    clips.byClip = new Map([
+      ['idle', [{ name: 'Base Layer.Overview.Idle', triggers: [trigger({ effect: 'trail' })] }]],
+    ]);
+    skeleton.clipIndex = 1;
+    await frame(0);
+    clips.effects.set('trail', { effect: trail, resources });
+    await frame(2);
+    const [fx] = effects();
+    expect(fx.emitter!.segments).toEqual([{ from: 0, clip: 1, played: 0, loop: true }]);
+    const batch = world
+      .getEntityById(clips.spawned[0].entity)!
+      .getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName).batches[0];
+    const ys = Array.from(
+      { length: batch.count },
+      (_, i) => batch.instances[i * PARTICLE_INSTANCE_FLOATS + PARTICLE_INSTANCE.position + 1],
+    );
+    // The hand rose 1 m a second from 1 m: born between 1 m and 3 m, not all at 3 m
+    expect(batch.count).toBeGreaterThanOrEqual(19);
+    expect(Math.min(...ys)).toBeLessThan(1.2);
+    expect(Math.max(...ys)).toBeGreaterThan(2.8);
+
+    // Handed over to another clip, its path goes on through that clip's poses
+    skeleton.clipIndex = 0;
+    skeleton.time = 0;
+    await world.updateRender(STEP);
+    expect(fx.emitter!.segments[1]).toEqual({ from: fx.time, clip: 0, played: 0, loop: true });
   });
 
   it('restarts from nothing on request, and hides with its host', async () => {

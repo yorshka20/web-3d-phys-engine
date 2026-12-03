@@ -7,6 +7,8 @@ import { Camera3DComponent } from '../../components/rendering/camera/Camera3DCom
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { mat4, vec3 } from 'gl-matrix';
+import { resolveGLTFModel } from '../animation/skeletonModel';
+import { HostEmitterPoses } from './particles/hostEmitterPoses';
 import { ParticleEffectSimulation } from './particles/ParticleEffectSimulation';
 
 /**
@@ -18,6 +20,7 @@ import { ParticleEffectSimulation } from './particles/ParticleEffectSimulation';
 export class ParticleSimulationSystem extends System {
   private readonly camera = vec3.create();
   private readonly identity = mat4.create();
+  private readonly poses = new HostEmitterPoses();
 
   constructor() {
     super('ParticleSimulationSystem', SystemPriorities.PARTICLES, 'render');
@@ -39,12 +42,7 @@ export class ParticleSimulationSystem extends System {
         ParticleRenderComponent.componentName,
       );
       if (!fx.simulation) {
-        fx.simulation = new ParticleEffectSimulation(
-          fx.effect,
-          fx.resources,
-          entity.id,
-          fx.clock.kind === 'clip',
-        );
+        fx.simulation = new ParticleEffectSimulation(fx.effect, fx.resources, entity.id);
       }
       render.batches = fx.simulation.batches;
 
@@ -66,10 +64,23 @@ export class ParticleSimulationSystem extends System {
             .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
             .getWorldMatrix() as mat4)
         : this.identity;
-      fx.simulation.advance(target, root, fx.stopEmittingAt);
+      fx.simulation.advance(target, root, fx.stopEmittingAt, this.emitterPoses(fx));
       fx.simulation.write(camera);
       fx.finished = fx.simulation.finished(fx.stopEmittingAt);
     }
+  }
+
+  // The emitter's past, when the effect rides an animated host that can tell it
+  private emitterPoses(fx: ParticleEffectComponent): HostEmitterPoses | undefined {
+    const emitter = fx.emitter;
+    if (!emitter) return undefined;
+    const host = this.world.getEntityById(emitter.host);
+    const model = host && resolveGLTFModel(host);
+    if (!host || !model) return undefined;
+    const world = host.hasComponent(Transform3DComponent.componentName)
+      ? host.getComponent<Transform3DComponent>(Transform3DComponent.componentName).getWorldMatrix()
+      : this.identity;
+    return this.poses.bind(emitter, model, world) ? this.poses : undefined;
   }
 
   private cameraPosition(): vec3 | undefined {

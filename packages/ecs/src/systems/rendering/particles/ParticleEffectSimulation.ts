@@ -54,15 +54,24 @@ interface SimulatedSystem {
 }
 
 /**
+ * Where an effect's root was at any effect time, evaluated rather than remembered: the same
+ * time gives the same pose whether the simulation reached it frame by frame or in one jump.
+ */
+export interface EmitterPoses {
+  /** The root's world matrix at effect time `time`, into `out`. */
+  rootAt(time: number, out: mat4): void;
+}
+
+/**
  * One effect instance's simulation: its systems, the clock they share and the emitter pose
  * they move with.
  *
  * Every system advances in fixed steps of PARTICLE_STEP effect seconds, so the state at a time
  * is the same whatever frame rate reached it. Going back in time resets and re-simulates from
- * zero. The emitter's world pose at each step is recorded when `recordPoses` is set (a clip
- * clock, which can rewind): a re-simulation replays the poses the emitter had, so world-space
- * particles reappear where they were left; steps never visited are interpolated between the
- * last recorded pose and the current one.
+ * zero. With an EmitterPoses source (an effect carried by an animated host) every step takes
+ * the emitter's pose at its own time, so world-space particles emitted before a jump, a seek
+ * or a late load stand where the emitter was when they were born. Without one (a free effect)
+ * the steps a frame covers move the emitter from the previous frame's root to this one's.
  */
 export class ParticleEffectSimulation {
   readonly effect: VfxEffect;
@@ -73,14 +82,13 @@ export class ParticleEffectSimulation {
 
   steps = 0; // whole steps simulated since time 0
   private remainder = 0;
-  private readonly recordPoses: boolean;
-  private poses = new Float32Array(0); // 16 per recorded step, the root's world matrix
-  private recordedSteps = -1; // highest recorded step index
 
   private readonly rootStart = mat4.create();
   private readonly rootEnd = mat4.create();
   private readonly frameRoot = mat4.create();
   private readonly interpolateFrom = mat4.create();
+  // The root pose of the previous frame (the interpolation origin without a pose source)
+  private lastRoot: mat4 | undefined;
   private readonly stepInput: ParticleStepInput = {
     previous: mat4.create(),
     current: mat4.create(),
@@ -88,14 +96,8 @@ export class ParticleEffectSimulation {
   };
   private readonly systemMatrix = mat4.create();
 
-  constructor(
-    effect: VfxEffect,
-    resources: ParticleEffectResources,
-    batchKeyPrefix: string,
-    recordPoses: boolean,
-  ) {
+  constructor(effect: VfxEffect, resources: ParticleEffectResources, batchKeyPrefix: string) {
     this.effect = effect;
-    this.recordPoses = recordPoses;
     this.skipped = {
       inactiveSystems: 0,
       unresolvedRenderers: 0,
@@ -179,36 +181,41 @@ export class ParticleEffectSimulation {
 
   /**
    * Brings the simulation to effect time `target` with the effect root at `root` (world) now.
-   * Emission stops for steps at or after `stopEmittingAt`.
+   * Emission stops for steps at or after `stopEmittingAt`. `poses`, when given, places the
+   * emitter at every step; `root` is then only the pose this frame draws local systems at.
    */
-  advance(target: number, root: mat4, stopEmittingAt: number | undefined): void {
+  advance(
+    target: number,
+    root: mat4,
+    stopEmittingAt: number | undefined,
+    poses?: EmitterPoses,
+  ): void {
     target = Math.max(0, target);
     const goal = Math.floor(target / PARTICLE_STEP + 1e-6);
     if (goal < this.steps) this.reset();
     mat4.copy(this.frameRoot, root);
 
-    if (this.recordPoses && this.recordedSteps < 0) this.record(0, root);
-    // Interpolation origin for steps never visited: the last known pose
-    const fromStep = this.recordPoses ? this.recordedSteps : this.steps;
-    if (this.recordPoses) this.pose(fromStep, this.rootEnd);
-    else mat4.copy(this.rootEnd, this.lastRoot ?? root);
-    mat4.copy(this.rootStart, this.rootEnd);
-    mat4.copy(this.interpolateFrom, this.rootEnd);
-    const from = this.interpolateFrom;
-
+    const fromStep = this.steps;
     const last = Math.min(goal, this.steps + PARTICLE_MAX_STEPS_PER_FRAME);
+    if (this.steps < last) {
+      if (poses) poses.rootAt(this.steps * PARTICLE_STEP, this.rootEnd);
+      else mat4.copy(this.rootEnd, this.lastRoot ?? root);
+      mat4.copy(this.interpolateFrom, this.rootEnd);
+    }
     const input = this.stepInput;
     while (this.steps < last) {
       const next = this.steps + 1;
-      if (this.recordPoses && next <= this.recordedSteps) {
-        this.pose(this.steps, this.rootStart);
-        this.pose(next, this.rootEnd);
+      mat4.copy(this.rootStart, this.rootEnd);
+      if (poses) {
+        poses.rootAt(next * PARTICLE_STEP, this.rootEnd);
       } else {
-        mat4.copy(this.rootStart, this.rootEnd);
         const span = goal - fromStep;
-        const f = span > 0 ? (next - fromStep) / span : 1;
-        lerpMatrix(this.rootEnd, from, root, f);
-        if (this.recordPoses) this.record(next, this.rootEnd);
+        lerpMatrix(
+          this.rootEnd,
+          this.interpolateFrom,
+          root,
+          span > 0 ? (next - fromStep) / span : 1,
+        );
       }
       input.emitting = stopEmittingAt === undefined || this.steps * PARTICLE_STEP < stopEmittingAt;
       for (const system of this.systems) {
@@ -222,9 +229,6 @@ export class ParticleEffectSimulation {
     this.lastRoot ??= mat4.create();
     mat4.copy(this.lastRoot, root);
   }
-
-  // The root pose of the previous frame (free clock: the interpolation origin)
-  private lastRoot: mat4 | undefined;
 
   /** All systems are done: nothing alive, nothing more to emit. */
   finished(stopEmittingAt: number | undefined): boolean {
@@ -250,19 +254,5 @@ export class ParticleEffectSimulation {
       batch.center[2] = simulation.center[2];
       mat4.copy(batch.worldMatrix, this.systemMatrix);
     }
-  }
-
-  private record(step: number, matrix: mat4): void {
-    if ((step + 1) * 16 > this.poses.length) {
-      const grown = new Float32Array(Math.max(1024, this.poses.length * 2));
-      grown.set(this.poses);
-      this.poses = grown;
-    }
-    this.poses.set(matrix, step * 16);
-    if (step > this.recordedSteps) this.recordedSteps = step;
-  }
-
-  private pose(step: number, out: mat4): void {
-    for (let i = 0; i < 16; i++) out[i] = this.poses[step * 16 + i];
   }
 }

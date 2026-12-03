@@ -15,6 +15,31 @@ export type ParticleEffectClock =
   | { kind: 'free'; paused?: boolean }
   | { kind: 'clip'; host: string };
 
+/** A stretch of the host's clip play in effect time: from `from` on, the host plays `clip`. */
+export interface EffectEmitterSegment {
+  // Effect time the stretch starts at
+  from: number;
+  // Index into the host model's animations
+  clip: number;
+  // The clip's played time at `from` (SkeletonComponent.elapsed)
+  played: number;
+  loop: boolean;
+}
+
+/**
+ * An effect root carried on a node of an animated host, described so that its pose at any
+ * effect time can be evaluated from the host's clips: host world x node (model space) x local.
+ */
+export interface EffectEmitter {
+  host: string;
+  // Index into the host model's nodes
+  node: number;
+  // From the node's frame to the effect root, column-major 4x4
+  local: Float32Array;
+  // In `from` order, the first from 0
+  segments: EffectEmitterSegment[];
+}
+
 export interface ParticleEffectProps {
   effect: VfxEffect;
   resources: ParticleEffectResources;
@@ -24,6 +49,8 @@ export interface ParticleEffectProps {
   startTime?: number;
   // Effect time at which every system stops emitting (finishWhenExit)
   stopEmittingAt?: number;
+  // Where the root was at past effect times, for world-space particles born before a jump
+  emitter?: EffectEmitter;
 }
 
 /**
@@ -40,6 +67,7 @@ export class ParticleEffectComponent extends Component {
   clock: ParticleEffectClock = { kind: 'free' };
   startTime = 0;
   stopEmittingAt: number | undefined = undefined;
+  emitter: EffectEmitter | undefined = undefined;
   // Free clock: effect seconds elapsed
   elapsed = 0;
   // Nothing alive and nothing left to emit; the spawner may remove the entity
@@ -60,6 +88,7 @@ export class ParticleEffectComponent extends Component {
     this.clock = props.clock;
     this.startTime = props.startTime ?? 0;
     this.stopEmittingAt = props.stopEmittingAt;
+    this.emitter = props.emitter;
   }
 
   /** Effect seconds simulated so far. */
@@ -82,6 +111,7 @@ export class ParticleEffectComponent extends Component {
     this.clock = { kind: 'free' };
     this.startTime = 0;
     this.stopEmittingAt = undefined;
+    this.emitter = undefined;
     this.elapsed = 0;
     this.finished = false;
     this.simulation = undefined;
