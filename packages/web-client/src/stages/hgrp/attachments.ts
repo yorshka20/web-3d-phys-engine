@@ -15,6 +15,8 @@ const HIDE_THRESHOLD = 0.1;
 
 // The client's clip naming: `A_actor_<actor>_battle_*` are combat clips
 const BATTLE_CLIP = /_battle_/;
+// The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`)
+const TEAM_CLIP = /_uiteam_/;
 
 /**
  * Whether a prop is drawn this frame. Its parameter decides wherever a clip drives it; a clip
@@ -23,7 +25,8 @@ const BATTLE_CLIP = /_battle_/;
  * - a staticWeapon (ardelia's staff, the held props of the funnel users) stays away: the
  *   Character Info clips (`ui_*`, all of which drive StaticWeaponHide) show it only on the
  *   weapon page, and the combat clips park its socket well off the hand (ardelia's
- *   `battle_loop`: 62 cm), so no world clip holds it;
+ *   `battle_loop`: 62 cm), so no world clip holds it — except the team screen's clips, where it
+ *   is held;
  * - a deco is shown, except one whose rest pose none of its own clips starts or ends on
  *   (`restPosed` false: laevat's ice cream at full size on the floor, ardelia's sheep standing
  *   at her feet), which shows only while a clip carrying its animation plays — that rest pose
@@ -40,7 +43,10 @@ function mountVisible(
   // A clip that drives the parameter is the game's own word, even where the prop's animation
   // for that clip did not survive the export (typhoea's bow on her weapon page)
   if (hide !== undefined) return hide < HIDE_THRESHOLD;
-  if (mount.kind === 'staticWeapon') return false;
+  // The team screen holds it like the weapon (ardelia's team clips drive no hide parameter at
+  // all, and she holds her staff there — user-confirmed); elsewhere a clip without the
+  // parameter is a world clip, where it is not held
+  if (mount.kind === 'staticWeapon') return clipName !== undefined && TEAM_CLIP.test(clipName);
   if (!mount.restPosed) {
     return clipName !== undefined && mount.clips.has(clipName);
   }
@@ -58,6 +64,11 @@ function weaponVisible(
   clipName: string | undefined,
 ): boolean {
   if (!character.weaponVisible) return false;
+  // The team screen shows the weapon (the display config's showWhenIdle) whatever WeaponHide
+  // its clips carry: every character's `uiteam_idle_*` holds WeaponHide at 1 throughout, a
+  // curve the Character Info clips share, while the hands grip as on the weapon page and the
+  // user confirmed laevat holds her sword there. Inferred, not read from client code.
+  if (clipName !== undefined && TEAM_CLIP.test(clipName)) return true;
   const hide = skeleton.parameters.get(hideHash);
   if (hide !== undefined) return hide < HIDE_THRESHOLD;
   return clipName !== undefined && BATTLE_CLIP.test(clipName);
