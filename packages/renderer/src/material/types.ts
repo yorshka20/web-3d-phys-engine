@@ -4,6 +4,17 @@ export type MaterialType = 'normal' | 'pmx' | 'gltf' | 'hgrp';
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
 
+// Which faces a draw discards. glTF materials state only one- or two-sided (doubleSided); a
+// family that carries Unity's Cull state (HGRP) states it exactly, front-face culling included.
+export type FaceCulling = 'none' | 'front' | 'back';
+
+export function materialFaceCulling(material: {
+  cullMode?: FaceCulling;
+  doubleSided?: boolean;
+}): FaceCulling {
+  return material.cullMode ?? (material.doubleSided ? 'none' : 'back');
+}
+
 export interface BaseMaterial {
   materialType: MaterialType;
   // Custom shader support
@@ -24,6 +35,8 @@ export interface MaterialPipelineFacts extends BaseMaterial {
   alphaMode?: AlphaMode;
   alphaCutoff?: number;
   doubleSided?: boolean;
+  // Takes precedence over doubleSided (materialFaceCulling)
+  cullMode?: FaceCulling;
   // Only meaningful when alphaMode is 'blend'; absent = straight alpha
   blendMode?: TransparentBlendMode;
   albedoTexture?: string;
@@ -86,6 +99,8 @@ export interface Material3D extends BaseMaterial {
 
   // Double sided rendering
   doubleSided?: boolean;
+  // Takes precedence over doubleSided (materialFaceCulling)
+  cullMode?: FaceCulling;
 
   shaderParams?: Record<string, unknown>; // Material-specific shader parameters
 }

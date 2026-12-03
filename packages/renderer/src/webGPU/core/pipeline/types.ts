@@ -1,5 +1,11 @@
 import { GeometryData, VertexFormat } from '@renderer/geometry/GeometryFactory';
-import { AlphaMode, MaterialPipelineFacts, TransparentBlendMode } from '../../../material/types';
+import {
+  AlphaMode,
+  FaceCulling,
+  MaterialPipelineFacts,
+  materialFaceCulling,
+  TransparentBlendMode,
+} from '../../../material/types';
 import {
   hgrpDepthWriteProperty,
   HGRPMaterialDescriptor,
@@ -86,7 +92,7 @@ export interface SemanticPipelineKey {
 
   // Material characteristics (business layer concerns)
   alphaMode: AlphaMode;
-  doubleSided: boolean;
+  cullMode: FaceCulling;
   // Depth write of the draw. Opaque materials write; blend materials that still write depth
   // carry the material's own ZWrite state (_ZWrite, the value the game's forward pass binds —
   // its inspector toggle _TransparentDepthWrite usually sets it, but the fur shells override
@@ -323,7 +329,7 @@ export function generateSemanticPipelineKey(
   return {
     renderPass: determineRenderPass(material, options),
     alphaMode: material.alphaMode || 'opaque',
-    doubleSided: material.doubleSided || false,
+    cullMode: materialFaceCulling(material),
     depthWrite: determineDepthWrite(material),
     depthCompare: determineDepthCompare(material),
     blendMode: material.alphaMode === 'blend' ? (material.blendMode ?? 'straight') : 'straight',
@@ -347,7 +353,7 @@ export function generateSemanticCacheKey(key: SemanticPipelineKey): string {
   const keys = [
     key.renderPass,
     key.alphaMode,
-    key.doubleSided,
+    key.cullMode,
     key.depthWrite,
     key.depthCompare,
     key.blendMode,
@@ -494,15 +500,11 @@ function determineBlendState(semanticKey: SemanticPipelineKey): GpuBlendState {
  * Determine cull mode from semantic key
  */
 function determineCullMode(semanticKey: SemanticPipelineKey): 'none' | 'front' | 'back' {
-  if (
-    semanticKey.doubleSided ||
-    semanticKey.renderPass === 'wireframe' ||
-    semanticKey.vertexFormat === 'pmx'
-  ) {
+  if (semanticKey.renderPass === 'wireframe' || semanticKey.vertexFormat === 'pmx') {
     return 'none';
   }
 
-  return 'back';
+  return semanticKey.cullMode;
 }
 
 /**
@@ -595,7 +597,7 @@ function generateShaderDefines(semanticKey: SemanticPipelineKey): string[] {
   defines.push(`PRIMITIVE_TYPE_${semanticKey.primitiveType.toUpperCase()}`);
 
   // Double-sided define
-  if (semanticKey.doubleSided) {
+  if (semanticKey.cullMode === 'none') {
     defines.push('DOUBLE_SIDED');
   }
 

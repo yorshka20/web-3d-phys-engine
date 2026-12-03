@@ -11,6 +11,7 @@ import {
   hgrpTextureAssetId,
   hgrpUndrawnReason,
   hgrpVariantForShader,
+  unityFaceCulling,
 } from '@renderer/material/hgrp/descriptor';
 import { hgrpParticleVariantForShader } from '@renderer/material/hgrp/particle';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
@@ -41,8 +42,6 @@ const VFX_ENTITY_ROOT = `${VFX_ROOT}entity/`;
 const BLEND_ONE = 1;
 const BLEND_SRC_ALPHA = 5;
 const BLEND_ONE_MINUS_SRC_ALPHA = 10;
-// Unity CullMode.Back
-const CULL_BACK = 2;
 
 export interface VfxLibrary {
   manifestUrl: string;
@@ -404,7 +403,7 @@ function vfxStandInMaterial(
     albedoTextureId: textureFile ? hgrpTextureAssetId(owner, textureFile) : undefined,
     alphaMode: 'blend',
     blendMode: 'premultiplied',
-    doubleSided: source.floats._CullMode !== CULL_BACK,
+    cullMode: unityFaceCulling(source.floats._CullMode),
     shaderParams: {
       intensity: source.floats._TintColorIntensity ?? 1,
       additive,

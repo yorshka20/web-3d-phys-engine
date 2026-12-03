@@ -1,4 +1,4 @@
-import { AlphaMode, BaseMaterial, TransparentBlendMode } from '../types';
+import { AlphaMode, BaseMaterial, FaceCulling, TransparentBlendMode } from '../types';
 import {
   HGRP_SHADER_ID_BY_VARIANT,
   HGRPDroppedSubsystem,
@@ -191,9 +191,12 @@ export function hgrpBlendMode(floats: Record<string, number>): HGRPBlendMode {
 
 // Unity's CullMode values. The character shaders keep the state in _Cull, the effect shader
 // in _CullMode — whose inspector enum labels 1 "Back" and 2 "Front", but the value reaches the
-// pass's `Cull` state unchanged, so 2 culls back faces like everywhere else.
-const UNITY_CULL_OFF = 0;
-const UNITY_CULL_FRONT = 1;
+// pass's `Cull` state unchanged, so 2 culls back faces like everywhere else. Unset is Back.
+const UNITY_CULL_MODES: readonly FaceCulling[] = ['none', 'front', 'back'];
+
+export function unityFaceCulling(value: number | undefined): FaceCulling {
+  return (value !== undefined && UNITY_CULL_MODES[value]) || 'back';
+}
 
 const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
   'VFXBaseV2',
@@ -210,19 +213,8 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'Leaf',
 ]);
 
-function hgrpDoubleSided(
-  materialName: string,
-  variant: HGRPShaderVariant,
-  floats: Record<string, number>,
-): boolean {
-  const cull = HGRP_CULL_MODE_VARIANTS.has(variant) ? floats._CullMode : floats._Cull;
-  if (cull === UNITY_CULL_FRONT) {
-    // The semantic pipeline key carries only one- or two-sided: drawn two-sided, the back
-    // faces the material shows stay visible, at the cost of its front faces showing as well.
-    console.warn(`[hgrp] ${materialName}: front-face culling is not supported, drawn two-sided`);
-    return true;
-  }
-  return cull === UNITY_CULL_OFF;
+function hgrpFaceCulling(variant: HGRPShaderVariant, floats: Record<string, number>): FaceCulling {
+  return unityFaceCulling(HGRP_CULL_MODE_VARIANTS.has(variant) ? floats._CullMode : floats._Cull);
 }
 
 // The game's stencil choreography (hgrp-decompiled-formulas.md §5), transplanted from its
@@ -302,7 +294,7 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   colors: Record<string, [number, number, number, number]>;
   alphaMode: AlphaMode;
   alphaCutoff: number;
-  doubleSided: boolean;
+  cullMode: FaceCulling;
   blendMode: HGRPBlendMode;
   // Resolved once at load (hgrpEyeLayer); the draw lists and the shader read this role, never
   // a feature flag or a texture's presence, to tell the iris from the brow.
@@ -462,7 +454,7 @@ export function createHGRPMaterialFromPreset(
     colors,
     alphaMode,
     alphaCutoff: floats._AlphaClipThreshold ?? 0.5,
-    doubleSided: hgrpDoubleSided(materialName, variant, floats),
+    cullMode: hgrpFaceCulling(variant, floats),
     blendMode: overlayShadow ? 'multiply' : hgrpBlendMode(floats),
     eyeLayer: hgrpEyeLayer(variant, floats),
     permutation: { variant, enabled: [] },
@@ -526,7 +518,7 @@ export function createDefaultHGRPMaterial(
           colors: { _BaseColor: [...shell.baseColor] },
           alphaMode: 'blend',
           alphaCutoff: 0.5,
-          doubleSided: false,
+          cullMode: 'back',
           blendMode: 'multiply',
           permutation: { variant: 'CharacterNPR_OverlayShadow', enabled: [] },
           enabled: true,
@@ -543,7 +535,7 @@ export function createDefaultHGRPMaterial(
           colors: { _BaseColor: [0.12, 0.15, 0.25, 0.15] },
           alphaMode: 'blend',
           alphaCutoff: 0.5,
-          doubleSided: false,
+          cullMode: 'back',
           blendMode: 'straight',
           permutation: { variant: 'CharacterNPR', enabled: [] },
           enabled: true,

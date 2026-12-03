@@ -161,7 +161,7 @@ export class HGRPHairUnderBrowStage {
 
   private ensurePipeline(material: HGRPMaterialDescriptor, mode: UnderBrowMode): GPURenderPipeline {
     const shaderId = hgrpPassShaderId('hairUnderBrow', material.permutation);
-    const key = `${shaderId}:${material.doubleSided ? 'none' : 'back'}:${mode}`;
+    const key = `${shaderId}:${material.cullMode}:${mode}`;
     const existing = this.pipelines.get(key);
     if (existing) {
       return existing;
@@ -212,7 +212,7 @@ export class HGRPHairUnderBrowStage {
       },
       primitive: {
         topology: 'triangle-list',
-        cullMode: material.doubleSided ? 'none' : 'back',
+        cullMode: material.cullMode,
         frontFace: 'ccw',
       },
       // The yield is an opaque draw like the hair body's: depth-tested and written against

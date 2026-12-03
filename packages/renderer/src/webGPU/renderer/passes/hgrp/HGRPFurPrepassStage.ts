@@ -115,7 +115,7 @@ export class HGRPFurPrepassStage {
 
   private ensurePipeline(material: HGRPMaterialDescriptor): GPURenderPipeline {
     const shaderId = hgrpPassShaderId('furPrepass', material.permutation);
-    const cullMode: GPUCullMode = material.doubleSided ? 'none' : 'back';
+    const cullMode: GPUCullMode = material.cullMode;
     const key = `${shaderId}:${cullMode}`;
     const existing = this.pipelines.get(key);
     if (existing) {

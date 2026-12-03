@@ -281,7 +281,7 @@ function material(
     colors: {},
     alphaMode: 'opaque',
     alphaCutoff: 0.5,
-    doubleSided: false,
+    cullMode: 'back',
     blendMode: 'straight',
     permutation: { variant, enabled: [] },
     enabled: true,
@@ -1299,7 +1299,7 @@ describe('VFXBaseV2', () => {
     );
     expect(sheet.alphaMode).toBe('blend');
     expect(sheet.blendMode).toBe('premultiplied');
-    expect(sheet.doubleSided).toBe(true);
+    expect(sheet.cullMode).toBe('none');
 
     const multiply = createHGRPMaterialFromPreset(
       'w',
@@ -1312,7 +1312,19 @@ describe('VFXBaseV2', () => {
       }),
     );
     expect(multiply.blendMode).toBe('multiply');
-    expect(multiply.doubleSided).toBe(false);
+    expect(multiply.cullMode).toBe('back');
+    // _CullMode 1 culls the front faces, as the pass's Cull state does
+    const shell = createHGRPMaterialFromPreset(
+      'w',
+      'shell',
+      preset('HGRP/Effect/VFXBaseV2', {
+        _SurfaceType: 1,
+        _SrcBlend: 1,
+        _DstBlend: 10,
+        _CullMode: 1,
+      }),
+    );
+    expect(shell.cullMode).toBe('front');
     // An empty layer samples the Properties white rather than dropping the keyword
     const bare = createHGRPMaterialFromPreset(
       'w',
@@ -1466,7 +1478,7 @@ describe('VFXAdvance', () => {
       expect(sheet.customShaderId).toBe(id);
       expect(sheet.alphaMode).toBe('blend');
       expect(sheet.blendMode).toBe('premultiplied');
-      expect(sheet.doubleSided).toBe(false);
+      expect(sheet.cullMode).toBe('back');
     }
   });
 
