@@ -293,7 +293,7 @@ function direction3(x, y, z) {
   return { x: negateCurve(minMaxCurve(x)), y: minMaxCurve(y), z: minMaxCurve(z) };
 }
 
-class EffectCook {
+export class EffectCook {
   constructor(name, prefab, presetMaterials, stats) {
     this.name = name;
     this.objects = prefab.objects;
@@ -341,16 +341,21 @@ class EffectCook {
       const data = transform.data;
       const gameObject = ref(this.objects, data.m_GameObject);
       const index = nodes.length;
+      // Spawning an effect places its root at the mount: the prefab root's own position and
+      // rotation (where it sat in the authoring scene) are overwritten, its scale is kept
+      const isRoot = parent < 0;
       nodes.push({
         name: gameObject?.data.m_Name ?? '',
         parent,
-        position: mirrorPosition(vec3Of(data.m_LocalPosition)),
-        rotation: mirrorQuat([
-          num(data.m_LocalRotation.X),
-          num(data.m_LocalRotation.Y),
-          num(data.m_LocalRotation.Z),
-          num(data.m_LocalRotation.W),
-        ]),
+        position: isRoot ? [0, 0, 0] : mirrorPosition(vec3Of(data.m_LocalPosition)),
+        rotation: isRoot
+          ? [0, 0, 0, 1]
+          : mirrorQuat([
+              num(data.m_LocalRotation.X),
+              num(data.m_LocalRotation.Y),
+              num(data.m_LocalRotation.Z),
+              num(data.m_LocalRotation.W),
+            ]),
         scale: vec3Of(data.m_LocalScale).map(round),
         // GameObject.m_IsActive is not in the export: every node is taken as active
         active: true,

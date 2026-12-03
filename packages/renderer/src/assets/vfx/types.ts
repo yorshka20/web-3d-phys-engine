@@ -39,7 +39,9 @@ export type VfxCurve3 =
 
 export interface VfxNode {
   name: string;
-  parent: number; // index into VfxEffect.nodes, -1 for the effect root
+  // Index into VfxEffect.nodes, -1 for the effect root. The root is the spawn point: its
+  // position and rotation are identity, the mount supplies them
+  parent: number;
   position: Vec3;
   rotation: Quat;
   scale: Vec3;
