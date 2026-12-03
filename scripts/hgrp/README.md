@@ -182,8 +182,9 @@ tool tolerates exactly that and reports anything else.
    prefab's own clips are baked onto the prefab and merged into the character clip whose
    `A_actor_<actor>_<tail>` tail ends the prop clip's name (longest tail wins:
    `A_item_widget_laevat_relax_sp_01` → `A_actor_laevat_relax_sp_01`); a prop clip whose curves
-   hold one key each while it runs for seconds lost its motion in the export and is skipped with
-   a warning. `attachments.json` records, per grafted mount, its node path, its kind, its hide
+   hold one key each while it runs for seconds is a hold pose (the client's data is constant:
+   the prop kept put away or held in place for that state) and is baked like any other.
+   `attachments.json` records, per grafted mount, its node path, its kind, its hide
    parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under) and
    the character clips that now animate it, plus the weapon slot — what
    `stages/hgrp/attachments.ts` shows and hides by. `--clips-only` reconverts the prefabs to rebake their clips against the

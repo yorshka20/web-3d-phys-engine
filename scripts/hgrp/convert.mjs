@@ -1258,8 +1258,9 @@ const ATTACHMENTS_FILE = 'attachments.json';
  * clip it plays with (attachments.mjs pairAttachmentClips), in the character's baked clips
  * folder. `layout` is graftAttachments' result: where each mount sits in the character glb.
  * A mount's `clips` in the written layout lists the character clips that now drive it, and
- * `restPosed` says one of its own clips starts or ends on the prefab's rest pose
- * (clipEndsAtRest): only such a prop is drawn at rest outside the clips that animate it.
+ * `restPosed` says one of its own motion clips (a hold clip excepted) starts or ends on the
+ * prefab's rest pose (clipEndsAtRest): only such a prop is drawn at rest outside the clips that
+ * animate it.
  */
 async function convertAttachmentClips(log, actor, attachments, layout, outDir, workDir) {
   const clipsDir = path.join(outDir, 'clips');
@@ -1278,13 +1279,7 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
   for (const [mountIndex, mount] of attachments.mounts.entries()) {
     // A weapon socket has no prefab: the weapon is the library's (convertWeaponLibrary)
     if (mount.kind === 'weapon') continue;
-    const { clips, lost } = readAttachmentClips(attachments, mount);
-    if (lost.length > 0 && !baked.has(mount.clips)) {
-      log.warn(
-        `[attach] ${actor}/${mount.name}: ${lost.length} clips carry no motion in the export ` +
-          `(one key per curve), skipped: ${lost.join(', ')}`,
-      );
-    }
+    const { clips } = readAttachmentClips(attachments, mount);
     if (clips.length === 0) continue;
     if (!baked.has(mount.clips)) {
       const attachment = attachments.prepared.get(mount.file);
@@ -1324,7 +1319,10 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
       baked.set(mount.clips, files);
     }
     const files = baked.get(mount.clips);
-    const ends = await Promise.all([...files.values()].map((file) => clipEndsAtRest(file)));
+    // Where the prop rests between performances is shown by how its motion settles; a hold
+    // clip (readAttachmentClips) moves nothing and only places it for its own state
+    const motion = clips.filter((clip) => !clip.hold && files.has(clip.name));
+    const ends = await Promise.all(motion.map((clip) => clipEndsAtRest(files.get(clip.name))));
     restPosed[mountIndex] = ends.length === 0 || ends.some(Boolean);
     const pairs = pairAttachmentClips(characterClips, [...files.keys()]);
     const unpaired = [...files.keys()].filter((name) => !pairs.has(name));

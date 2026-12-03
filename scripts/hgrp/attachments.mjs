@@ -348,35 +348,33 @@ export async function writeWeaponModel(attachment, localTransform, outPath) {
 }
 
 /**
- * The clips of an attachment prefab worth baking: the `ok` rows of its clips/manifest.json,
- * minus the ones whose every curve holds a single key — `keys` at most one per translation /
- * rotation / scale of each track — while the clip runs for seconds: the export lost their
- * motion, and baked they would pin the prop to a constant pose that is no frame of the real
- * animation.
+ * The clips of an attachment prefab: the `ok` rows of its clips/manifest.json. A clip whose
+ * every curve holds one key while it runs for seconds is a hold pose, not a lost animation —
+ * the client's data is constant over the whole clip (the export decodes it sample by sample):
+ * the prop is kept put away (scaled to 0.01 or 0, usually moved 2 m off: laevat's ice cream
+ * through `ui_relax_sp_02`) or held in one place for the state the character plays. It is
+ * baked and played like any other, or the prop would keep the last pose of the clip before.
+ * Such a clip is marked `hold`: it shows where the prop sits in the one state it is paired
+ * with, nothing about where it rests between performances (convert.mjs restPosed).
  */
 export function readAttachmentClips(attachments, mount) {
-  if (!mount.clips) return { animator: undefined, clips: [], lost: [] };
+  if (!mount.clips) return { animator: undefined, clips: [] };
   const dir = path.join(attachments.dir, mount.clips);
   const manifestPath = path.join(dir, 'manifest.json');
-  if (!fs.existsSync(manifestPath)) return { animator: undefined, clips: [], lost: [] };
+  if (!fs.existsSync(manifestPath)) return { animator: undefined, clips: [] };
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const clips = [];
-  const lost = [];
   for (const row of manifest.clips ?? []) {
     if (row.status !== 'ok' || !row.file) continue;
-    const frames = Math.round(row.stopTime * row.sampleRate);
-    if (frames > 1 && row.keys <= row.tracks * 3) {
-      lost.push(row.name);
-      continue;
-    }
     clips.push({
       name: row.name,
+      hold: Math.round(row.stopTime * row.sampleRate) > 1 && row.keys <= row.tracks * 3,
       fbx: path.join(dir, row.file),
       curves: row.curvesFile ? path.join(dir, row.curvesFile) : undefined,
       animator: manifest.animator,
     });
   }
-  return { animator: manifest.animator, clips, lost };
+  return { animator: manifest.animator, clips };
 }
 
 // A character clip's name is `A_actor_<actor>_<tail>`; the tail names the state it plays in
