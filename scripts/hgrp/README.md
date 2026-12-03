@@ -29,6 +29,8 @@ processing is not an engine concern; the engine only ever reads the outputs.
                            local transform, hide parameter per mount), <name>.fbx +
                            <name>.preset.json each, clips/<name>/ for a prefab with its own clips
   _common/<bodyType>/clips/     clip sets shared by body type, baked on one actor's rig
+  _vfx/                         the effects Character Info plays (index.json, effects/, entity/,
+                                meshes/*.obj, textures/), triggered from <actor>/vfx/triggers.json
   _global/renderpipeline.json   the HGRP volume / pipeline settings (copied through)
 ```
 
@@ -43,6 +45,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --clips-only         (rebake the clips only, against the converted models)
 #           --lighting-only      (rewrite lighting.json + lighting.binding.json only, against the converted models)
 #           --weapons-only       (rebuild the weapon library _weapons/ alone)
+#           --vfx-only           (cook the effects alone: _vfx/ and every <actor>/vfx.json)
 #           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
@@ -221,6 +224,12 @@ packages/web-client/assets/hgrp/_weapons/        # the weapon library
   <model>/preset.json   # its materials, `character` = the model (one set shared by its holders)
   <model>/refined.json  # the max-refinement variant: material swaps per node, hidden nodes, its materials
   textures/*.png   # every texture the weapon presets reference, once
+packages/web-client/assets/hgrp/_vfx/            # the effect library (vfx.mjs)
+  <effect>.vfx.json      # VfxEffect (packages/renderer/src/assets/vfx/types.ts)
+  <effect>.preset.json   # its materials, `character` = the effect
+  meshes/<mesh>.glb      # the meshes the effects draw or emit from
+  textures/*.png         # every texture the effect presets reference, once
+packages/web-client/assets/hgrp/<actor>/vfx.json # HGRPVfxTriggers: clip -> states -> effects
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```
 
@@ -380,3 +389,43 @@ but without a character → body-type table, so they are offered to every charac
 other foreign clip; `no_keyframes` rows in a manifest are camera-only clips. To check a shared
 set, pass its folder with the rig actor's FBX and glb:
 `humanoid-check.mjs ~/Downloads/out/_common/loli ~/Downloads/out/typhoea/typhoea_uimodel.fbx packages/web-client/assets/hgrp/typhoea/typhoea.glb`.
+
+## Effects (`vfx.mjs`)
+
+```bash
+node scripts/hgrp/vfx.mjs --src <export-root> [--out <dir>] [--chars laevat,...]
+node --test 'scripts/hgrp/__tests__/*.test.mjs'          # curve, gradient, frame, PathID checks
+```
+
+Runs as the last step of `convert.mjs` (after the actor folders are rebuilt, since each gets its
+`vfx.json`), or alone. Every effect prefab of `_vfx/index.json` becomes a `VfxEffect` — the
+format and its frame rules are `packages/renderer/src/assets/vfx/types.ts`; nothing Unity-shaped
+survives: curves and gradients are sampled (`vfx-curves.mjs`: Unity's weighted-tangent Bézier
+evaluation, stepped keys, wrap modes; gradient key times in 1/65535, fixed mode holding the next
+key), PPtrs are indices or file names, and what the format does not carry is listed per effect in
+`unsupported` and counted in the report the run prints. Entity render VFX (`_vfx/entity/`) are
+not cooked yet.
+
+Facts the cook depends on:
+
+- **PathIDs** are 64-bit and written as JSON numbers; they are rewritten to strings before
+  parsing (`parseUnityJson`).
+- **Meshes**: the export's OBJs are already in the engine frame — vertex for vertex the
+  geometry of the same mesh in a character FBX (`S_item_widget_purrche_04_lod0`, purrche's
+  deco), faces CCW about their normals — so positions, normals and winding are copied; only V
+  is flipped (`1 - v`), the convention every character glb follows (checked against the same
+  mesh in `purrche.glb`). OBJ carries no vertex colors and no second UV set; three meshes have
+  no UVs at all.
+- **Colors**: every ParticleSystemRenderer has `m_ApplyActiveColorSpace`, so Unity linearizes
+  particle colors on the vertex in this linear-space project; start color, color over lifetime
+  and trail gradients are evaluated in the stored values and linearized per sample with
+  `unityGammaToLinear` (the renderer's), alpha kept. Material colors stay as stored in the
+  preset, which the HGRP material packer decodes per param.
+- **Vertex streams** are numbered by the enum that has `UV3` / `UV4`: the systems with Custom
+  Data in vector mode name streams 34 / 38 (`Custom1XYZW` / `Custom2XYZW`). With
+  `m_UseCustomVertexStreams` off, the renderer feeds position, normal, color, uv.
+- The texture sheet's serialized start frame is a fraction of the frames; the format counts
+  frames.
+- `autoRandomSeed` systems get a seed hashed from the effect name and system index.
+- Material names are not unique across effects (40 names carry different materials), so each
+  effect's preset is its own namespace; textures are shared in `_vfx/textures/`.

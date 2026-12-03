@@ -65,12 +65,15 @@
  * Then the _common body-type clip sets, baked on the actor their manifest names (and, for
  * their humanoid clips, solved against that actor's Avatar) — only when no --chars filter is
  * given.
+ * Last, the effects (vfx.mjs): the export's _vfx/ effect prefabs into assets/hgrp/_vfx/ and each
+ * actor's vfx/triggers.json into <actor>/vfx.json.
  *
  * --preset-only rewrites preset.json (and the fur layers) without touching Blender or
  * textures — for a re-exported material set. --clips-only rebakes the clips of the selected
  * characters (and the _common sets) against the already converted models. --lighting-only
  * rewrites lighting.json and lighting.binding.json against the already converted models — for
- * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --jobs N sets how
+ * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --vfx-only cooks
+ * the effects (vfx.mjs) alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
@@ -122,6 +125,7 @@ import {
 } from './humanoid.mjs';
 import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
+import { cookVfx } from './vfx.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const blenderBin = process.env.BLENDER_BIN || 'blender';
@@ -137,11 +141,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--clips-only') args.clipsOnly = true;
     else if (argv[i] === '--lighting-only') args.lightingOnly = true;
     else if (argv[i] === '--weapons-only') args.weaponsOnly = true;
+    else if (argv[i] === '--vfx-only') args.vfxOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
-        '[--chars ardelia[,...]] [--preset-only | --clips-only | --lighting-only | --weapons-only] ' +
+        '[--chars ardelia[,...]] ' +
+        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only] ' +
         '[--jobs N]',
     );
     process.exit(1);
@@ -1022,9 +1028,8 @@ async function verifyGlb(glbPath, log) {
   return problems;
 }
 
-const { src, chars, out, presetOnly, clipsOnly, lightingOnly, weaponsOnly, jobs } = parseArgs(
-  process.argv,
-);
+const { src, chars, out, presetOnly, clipsOnly, lightingOnly, weaponsOnly, vfxOnly, jobs } =
+  parseArgs(process.argv);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -1032,7 +1037,7 @@ function writeAvatar(avatar, outDir) {
   fs.copyFileSync(avatar.path, path.join(outDir, 'avatar.json'));
   fs.writeFileSync(path.join(outDir, 'avatar.binding.json'), JSON.stringify(avatar.binding));
 }
-const actors = weaponsOnly ? [] : chars.length > 0 ? chars : listActors(src);
+const actors = weaponsOnly || vfxOnly ? [] : chars.length > 0 ? chars : listActors(src);
 let failed = false;
 const pool = new Piscina({
   filename: new URL('./clip-task.mjs', import.meta.url).href,
@@ -1041,7 +1046,7 @@ const pool = new Piscina({
 });
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
-if (!presetOnly && !lightingOnly && fs.existsSync(globalConfig)) {
+if (!presetOnly && !lightingOnly && !vfxOnly && fs.existsSync(globalConfig)) {
   fs.mkdirSync(path.join(out, '_global'), { recursive: true });
   fs.copyFileSync(globalConfig, path.join(out, '_global', 'renderpipeline.json'));
   console.log('[convert] copied _global/renderpipeline.json');
@@ -1652,7 +1657,7 @@ async function convertActor(actor, log) {
 
 // The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it, before
 // the actors, whose clips size the weapon sockets from it (characterReach)
-if (weaponsOnly || (!presetOnly && !lightingOnly && !clipsOnly && chars.length === 0)) {
+if (weaponsOnly || (!presetOnly && !lightingOnly && !clipsOnly && !vfxOnly && chars.length === 0)) {
   const log = createLog();
   failed = !(await convertWeaponLibrary(log)) || failed;
   log.flush();
@@ -1668,9 +1673,16 @@ await forEachConcurrent(actors, jobs, async (actor) => {
 
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
-if (!weaponsOnly && !presetOnly && !lightingOnly && chars.length === 0) {
+if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && chars.length === 0) {
   const commonOk = await convertCommonClips(pool, src, out);
   failed = failed || !commonOk;
+}
+
+// The effects come last: a full run rebuilds the actor folders their triggers (vfx.json) are
+// written into. A --chars run cooks those actors' triggers and the effects they use.
+if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly)) {
+  if (fs.existsSync(path.join(src, '_vfx', 'index.json'))) await cookVfx({ src, out, chars });
+  else console.log('\n[vfx] no _vfx/index.json in the export, effects skipped');
 }
 
 console.log(
