@@ -3,6 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
 import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -22,6 +23,8 @@ import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
 import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/types';
 import { mat3, mat4 } from 'gl-matrix';
+import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
+import { instanceEntityVfx } from './EntityRenderVfxSystem';
 
 /**
  * Responsibilities:
@@ -395,6 +398,9 @@ export class WebGPURenderSystem extends System {
     const skeleton = entity.hasComponent(SkeletonComponent.componentName)
       ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
       : undefined;
+    const vfx = entity.hasComponent(EntityRenderVfxComponent.componentName)
+      ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
+      : undefined;
 
     // One renderable per (mesh instance × primitive): each glTF scene node carries its own
     // baked world matrix, composed here with the entity transform. geometryId identifies the
@@ -405,15 +411,11 @@ export class WebGPURenderSystem extends System {
       if (!renderComponent.isInstanceVisible(instanceIndex)) return;
       // A clip may switch the instance's object off (GameObject.m_IsActive)
       if (skeleton && !skeleton.isNodeActive(instance.node)) return;
-      const worldMatrix = mat4.create();
-      const posedNode =
-        instance.skinIndex === undefined && skeleton?.worldMatrices
-          ? skeleton.worldMatrices.subarray(instance.node * 16, instance.node * 16 + 16)
-          : undefined;
-      mat4.multiply(
-        worldMatrix,
-        entityWorldMatrix,
-        (posedNode as unknown as mat4) ?? instance.worldMatrix,
+      const worldMatrix = gltfInstanceWorldMatrix(
+        mat4.create(),
+        entityWorldMatrix as mat4,
+        instance,
+        skeleton,
       );
       const normalMatrix = this.calculateNormalMatrix(worldMatrix as Float32Array);
       const uniformKey = `gltf_${entity.id}_i${instanceIndex}`;
@@ -425,6 +427,7 @@ export class WebGPURenderSystem extends System {
       const mesh = gltfModel.meshes[instance.meshIndex];
       // The posed weights of a model with a skeleton component, else the mesh's defaults
       const morphWeights = skeleton?.morphWeights[instanceIndex] ?? mesh.weights;
+      const instanceVfx = vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined;
       mesh.primitives.forEach((primitive, primitiveIndex) => {
         renderData.push({
           entityId: entity.numericId,
@@ -443,6 +446,10 @@ export class WebGPURenderSystem extends System {
           skinKey,
           boneMatrices,
           morphWeights,
+          vfx: instanceVfx && {
+            ...instanceVfx,
+            key: `vfx_${entity.id}_i${instanceIndex}_p${primitiveIndex}`,
+          },
         });
       });
     });

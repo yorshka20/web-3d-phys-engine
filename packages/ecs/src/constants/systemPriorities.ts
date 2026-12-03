@@ -35,6 +35,7 @@ export enum SystemPriorities {
   CLIP_EFFECTS = 8005, // Spawn what the playing clip brings, before the sockets place it
   ANIMATION_DRIVEN = 8006, // React to what the clips wrote this frame (animator parameters)
   PARTICLES = 8007, // Simulate particle effects on the frame's final transforms (sockets placed)
+  ENTITY_VFX = 8008, // Evaluate entity render VFX on the frame's final transforms
   RENDER = 9999, // Final rendering
 }
 
