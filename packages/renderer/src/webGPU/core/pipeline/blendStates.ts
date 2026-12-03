@@ -26,6 +26,12 @@ export function gpuBlendStateFor(state: GpuBlendState): GPUBlendState | undefine
         color: { srcFactor: 'zero', dstFactor: 'src', operation: 'add' },
         alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
       };
+    case 'additive':
+      // Blend One One: the source is added to what is there, color and alpha alike
+      return {
+        color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+      };
     case 'replace':
       return undefined;
   }

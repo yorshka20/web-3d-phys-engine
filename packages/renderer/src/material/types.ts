@@ -18,7 +18,7 @@ export interface BaseMaterial {
 // one-minus-src-alpha), premultiplied (one / one-minus-src-alpha — the color already carries its
 // coverage) or multiply (zero / src — the color is a per-channel attenuation of the framebuffer,
 // the overlay-shadow shells).
-export type TransparentBlendMode = 'straight' | 'premultiplied' | 'multiply';
+export type TransparentBlendMode = 'straight' | 'premultiplied' | 'multiply' | 'additive';
 
 export interface MaterialPipelineFacts extends BaseMaterial {
   alphaMode?: AlphaMode;

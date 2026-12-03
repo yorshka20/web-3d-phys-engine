@@ -87,7 +87,9 @@ export type HGRPSubsystemId =
   | 'vfxAdvanceDissolve'
   | 'vfxWater'
   | 'waterDisturb'
-  | 'waterVertexOffset';
+  | 'waterVertexOffset'
+  | 'vfxCharacterOutline'
+  | 'vfxCharacterGrowing';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -903,6 +905,13 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_vfxwater_vertex_offset', off: 'vec3<f32>(0.0)' }],
     },
   },
+  // HGRP/Effect/VFXCharacterOutline (materials/HGRPVfxCharacterOutline.wgsl): a tinted inverted
+  // hull. Its _USE_FOCUS_SCREEN_CENTER keyword is a numeric gate here: no preset enables it,
+  // and it only scales the alpha.
+  { id: 'vfxCharacterOutline', shaders: ['VFXCharacterOutline'], textures: [] },
+  // HGRP/Effect/VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl): the surface below
+  // a cut-off plane, opaque only in a band at the plane.
+  { id: 'vfxCharacterGrowing', shaders: ['VFXCharacterGrowing'], textures: [] },
 ];
 
 // One of VFXBaseV2's sampled layers (_SAMPLE_TEXn; the game's keywords are cumulative, so a

@@ -488,6 +488,14 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxWater.wgsl',
     description: 'HGRP/Effect/VFXWater (premultiplied transparent surface, its own forward light)',
   },
+  VFXCharacterOutline: {
+    fileName: 'materials/HGRPVfxCharacterOutline.wgsl',
+    description: 'HGRP/Effect/VFXCharacterOutline (tinted inverted hull of an entity VFX overlay)',
+  },
+  VFXCharacterGrowing: {
+    fileName: 'materials/HGRPVfxCharacterGrowing.wgsl',
+    description: 'HGRP/Effect/VFXCharacterGrowing (lit band at an entity VFX cut-off plane)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -613,7 +621,8 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 //
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
-// call; VFXIce has no particle path. `lit` marks the shaders lit by the game's GGX models: the
+// call; VFXIce and the entity VFX overlay shaders (VFXCharacterOutline / Growing) have no
+// particle path. `lit` marks the shaders lit by the game's GGX models: the
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
 // through its own forward model over the same lobe; all share one varyings struct
 // (core/hgrp_lit_effect.wgsl).
@@ -648,6 +657,8 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     particle: 'core/hgrp_vfxwater_particle_vertex.wgsl',
     lit: true,
   },
+  VFXCharacterOutline: { mesh: 'core/hgrp_vfxcharacteroutline_mesh_vertex.wgsl' },
+  VFXCharacterGrowing: { mesh: 'core/hgrp_vfxcharactergrowing_mesh_vertex.wgsl' },
 };
 
 function hgrpVfxBaseIncludes(
@@ -667,7 +678,12 @@ function hgrpVfxBaseIncludes(
     : [];
   const vertex = particleStreams
     ? [...PARTICLE_VERTEX_INCLUDES, hgrpParticleStreamsFragment(particleStreams), entries.particle!]
-    : ['core/gltf_skinning.wgsl', 'core/hgrp_vertex.wgsl', entries.mesh];
+    : [
+        'core/gltf_skinning.wgsl',
+        'core/hgrp_transform.wgsl',
+        'core/hgrp_vertex.wgsl',
+        entries.mesh,
+      ];
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
@@ -738,6 +754,8 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXDitherAlpha':
     case 'LitEffect':
     case 'VFXWater':
+    case 'VFXCharacterOutline':
+    case 'VFXCharacterGrowing':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
       return hgrpVfxAdvanceIncludes(permutation);

@@ -135,6 +135,7 @@ export type GpuBlendState =
   | 'alpha-blend'
   | 'alpha-blend-premultiplied'
   | 'multiply'
+  | 'additive'
   | 'alpha-to-coverage';
 
 export interface GpuPipelineKey {
@@ -478,6 +479,8 @@ function determineBlendState(semanticKey: SemanticPipelineKey): GpuBlendState {
         return 'alpha-blend-premultiplied';
       case 'multiply':
         return 'multiply';
+      case 'additive':
+        return 'additive';
       default:
         return 'alpha-blend';
     }

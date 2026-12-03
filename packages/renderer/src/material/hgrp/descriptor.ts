@@ -34,7 +34,11 @@ export type HGRPShaderVariant =
   // character's own meshes
   | 'VFXAdvance'
   // HGRP/Effect/VFXWater: a premultiplied transparent surface lit by its own forward model
-  | 'VFXWater';
+  | 'VFXWater'
+  // HGRP/Effect/VFXCharacterOutline and VFXCharacterGrowing: unlit entity render VFX overlays
+  // on a character's meshes — a tinted inverted hull, and a lit band at a moving cut-off plane
+  | 'VFXCharacterOutline'
+  | 'VFXCharacterGrowing';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -149,7 +153,7 @@ export interface HGRPPreset {
 }
 
 // Unity BlendMode enum values that survive in the preset: 1 = One, 5 = SrcAlpha,
-// 10 = OneMinusSrcAlpha. The engine's generic 'blend' alphaMode means straight alpha
+// 10 = OneMinusSrcAlpha. One / One adds (VFXCharacterOutline). The engine's generic 'blend' alphaMode means straight alpha
 // (SrcAlpha/OneMinusSrcAlpha); the effect shaders ask for One/OneMinusSrcAlpha, i.e.
 // premultiplied, which darkens by an extra factor of alpha if rendered as straight. The
 // overlay-shadow shells (Blend Zero SrcColor) multiply; their material JSON did not survive
@@ -173,6 +177,9 @@ export function hgrpBlendMode(floats: Record<string, number>): HGRPBlendMode {
   if (floats._SrcBlend === UNITY_BLEND_DST_COLOR && floats._DstBlend === UNITY_BLEND_ZERO) {
     return 'multiply';
   }
+  if (floats._SrcBlend === UNITY_BLEND_ONE && floats._DstBlend === UNITY_BLEND_ONE) {
+    return 'additive';
+  }
   return 'straight';
 }
 
@@ -191,6 +198,8 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXDitherAlpha',
   'LitEffect',
   'VFXWater',
+  'VFXCharacterOutline',
+  'VFXCharacterGrowing',
 ]);
 
 function hgrpDoubleSided(

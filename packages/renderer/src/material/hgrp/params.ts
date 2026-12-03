@@ -2086,6 +2086,79 @@ export const HGRP_VFXWATER_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPVfxCharacterOutlineParams — HGRP/Effect/VFXCharacterOutline
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXCHARACTEROUTLINE_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxCharacterOutlineParams',
+  uniformVar: 'hgrp_vfxcharacteroutline',
+  variants: ['VFXCharacterOutline'],
+  header:
+    'Uniform block for HGRP/Effect/VFXCharacterOutline (materials/HGRPVfxCharacterOutline.wgsl,\n' +
+    "transcribed from the game's vfxcharacteroutline ForwardOnly pass): the hull's width and depth\n" +
+    'push, and the tint it is filled with.',
+  fields: [
+    vec4('tint_color', 'vfxCharacterOutline', color('_TintColor', WHITE)),
+    f32('tint_intensity', 'vfxCharacterOutline', float('_TintColorIntensity', 1)),
+    f32('tint_alpha', 'vfxCharacterOutline', float('_TintColorAlpha', 1)),
+    f32('ignore_post_exposure', 'vfxCharacterOutline', float('_IgnorePostExposure', 1)),
+    f32(
+      'average_normal',
+      'vfxCharacterOutline',
+      float('_OutlineAverageNormal', 1),
+      'extrude along the baked smooth normal',
+    ),
+    f32('width', 'vfxCharacterOutline', float('_OutlineWidth', 0.05)),
+    f32(
+      'far_width',
+      'vfxCharacterOutline',
+      float('_OutlineFarWidth', 100),
+      'cap of the screen-constant width factor; past it the width is world-constant',
+    ),
+    f32('offset_z', 'vfxCharacterOutline', float('_OutlineOffsetZ', 0), '0.1 m per unit, away'),
+    f32('use_focus', 'vfxCharacterOutline', float('_UseFocusScreenCenter', 0)),
+    f32('focus_inner', 'vfxCharacterOutline', float('_FocusScreenCenterInnerSize', 0.5)),
+    f32('focus_outer', 'vfxCharacterOutline', float('_FocusScreenCenterOuterRange', 0.5)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
+// HGRPVfxCharacterGrowingParams — HGRP/Effect/VFXCharacterGrowing
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXCHARACTERGROWING_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxCharacterGrowingParams',
+  uniformVar: 'hgrp_vfxcharactergrowing',
+  variants: ['VFXCharacterGrowing'],
+  header:
+    'Uniform block for HGRP/Effect/VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl,\n' +
+    "transcribed from the game's vfxcharactergrowing ForwardOnly pass): the cut-off plane and its\n" +
+    'band, the tint and its bloom boost, and the band-masked vertex jitter.',
+  fields: [
+    vec4('tint_color', 'vfxCharacterGrowing', color('_TintColor', WHITE)),
+    vec4(
+      'cut_off_direction',
+      'vfxCharacterGrowing',
+      vector('_CutOffDirection', [0, 1, 0, 0]),
+      'world axis the plane is measured along (xyz)',
+    ),
+    f32('tint_intensity', 'vfxCharacterGrowing', float('_TintColorIntensity', 1)),
+    f32('tint_alpha', 'vfxCharacterGrowing', float('_TintColorAlpha', 1)),
+    f32('ignore_post_exposure', 'vfxCharacterGrowing', float('_IgnorePostExposure', 1)),
+    f32('exp_threshold', 'vfxCharacterGrowing', float('_ExpThreshold', 1)),
+    f32('exp_intensity', 'vfxCharacterGrowing', float('_ExpIntensity', 0)),
+    f32('cut_off_pos', 'vfxCharacterGrowing', float('_CutOffPosY', 1), 'plane position (world)'),
+    f32('cut_off_width', 'vfxCharacterGrowing', float('_CutOffWidth', 1)),
+    f32('cut_off_transition', 'vfxCharacterGrowing', float('_CutOffTransition', 1)),
+    f32('jitter_scale_x', 'vfxCharacterGrowing', float('_VertexAnimationScaleX', 0)),
+    f32('jitter_scale_y', 'vfxCharacterGrowing', float('_VertexAnimationScaleY', 0)),
+    f32('jitter_speed', 'vfxCharacterGrowing', float('_VertexAnimationSpeed', 0)),
+    f32('jitter_uv_scale_x', 'vfxCharacterGrowing', float('_VertexAnimationUVScaleX', 0)),
+    f32('jitter_uv_scale_y', 'vfxCharacterGrowing', float('_VertexAnimationUVScaleY', 0)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2098,6 +2171,8 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXWATER_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
   HGRP_VFXADVANCE_PARAMS,
+  HGRP_VFXCHARACTEROUTLINE_PARAMS,
+  HGRP_VFXCHARACTERGROWING_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {

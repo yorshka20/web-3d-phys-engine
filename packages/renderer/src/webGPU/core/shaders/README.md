@@ -94,7 +94,10 @@ Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFX
 entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
 over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes;
 VFXWater's `core/hgrp_vfxwater_{mesh,particle}_vertex.wgsl` add its vertex offset and feed the
-same varyings.
+same varyings. The entity VFX overlay shaders VFXCharacterOutline and VFXCharacterGrowing
+(`HGRPVfxCharacterOutline`, `HGRPVfxCharacterGrowing`) draw on the host character's mesh only;
+their mesh entries carry their own varyings — the outline's moves the vertex into an inverted
+hull in clip space, the growing one adds a view-plane jitter inside the cut-off band.
 
 `materials/HGRPVfxAdvance.wgsl` (HGRP/Effect/VFXAdvance, the entity effect overlays drawn on a
 host character's mesh): its keywords are `lighting/hgrp/vfxadvance_*.wgsl`,
