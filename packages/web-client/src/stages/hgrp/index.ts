@@ -12,6 +12,7 @@ import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
 import { HGRPAttachmentSystem } from './attachments';
+import { installHGRPAutomation } from './automation';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
@@ -44,6 +45,8 @@ export async function createHGRPStage(world: World) {
   cameraViews().setLocked(true);
   // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
   mountHGRPWorkbench(world);
+  // The URL's scene request and the window.hgrp API an automated client drives the stage with
+  installHGRPAutomation(world);
 
   return { ownsUI: true };
 }

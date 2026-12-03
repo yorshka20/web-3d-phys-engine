@@ -1,0 +1,116 @@
+// What the HGRP page shows, as a URL query or a `window.hgrp.apply()` argument: the one
+// vocabulary an automated client (a screenshot comparison, a VFX test) drives the stage with.
+// Every field is optional; an absent field leaves that part of the stage as it is.
+//
+//   char=pelica,laevat     characters on stage, by folder; the first is focused
+//   clip=3 | clip=<name>   the n-th own clip, or a clip of the pool by name (own first)
+//   t=1.25                 animation time in seconds; the playback pauses there
+//   view=front|...|face    a camera preset (ui/camera/views.ts), landed without a transition
+//   cam=az,el,dist[,x,y,z] an explicit orbit pose, degrees and world units; overrides view
+//   look=studio|...        a look preset (lookPresets.ts)
+//   hdri=<id>              an environment HDRI (environment.ts)
+//   page=overview|...      the Character Info page the light rigs are lit for
+//   clock=3.0 | clock=live the shader clock frozen at this many seconds (time-driven effects),
+//                          or running again
+//   ui=0                   every overlay hidden
+//   scale=4                the layout's global scale
+//   refined=1              weapons in their max-refinement variant (at load)
+//   maxpotential=1         the CharacterNPR_VFX layer on (at load)
+
+export interface HGRPCameraPose {
+  // Degrees
+  azimuth: number;
+  elevation: number;
+  // World units
+  distance: number;
+  target?: [number, number, number];
+}
+
+export interface HGRPSceneRequest {
+  characters?: string[];
+  clip?: number | string;
+  time?: number;
+  view?: string;
+  camera?: HGRPCameraPose;
+  look?: string;
+  hdri?: string;
+  page?: string;
+  clock?: number | 'live';
+  ui?: boolean;
+  scale?: number;
+  refined?: boolean;
+  maxPotential?: boolean;
+}
+
+function number(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) throw new Error(`not a number: "${raw}"`);
+  return value;
+}
+
+function flag(raw: string | null): boolean | undefined {
+  if (raw === null) return undefined;
+  return raw === '1' || raw === 'true';
+}
+
+function cameraPose(raw: string | null): HGRPCameraPose | undefined {
+  if (raw === null) return undefined;
+  const values = raw.split(',').map((part) => number(part));
+  if ((values.length !== 3 && values.length !== 6) || values.some((value) => value === undefined)) {
+    throw new Error(`cam must be az,el,dist or az,el,dist,x,y,z: "${raw}"`);
+  }
+  const [azimuth, elevation, distance, x, y, z] = values as number[];
+  return {
+    azimuth,
+    elevation,
+    distance,
+    target: values.length === 6 ? [x, y, z] : undefined,
+  };
+}
+
+/** The request a query string makes. Throws on a malformed value. */
+export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
+  const params = new URLSearchParams(search);
+  const text = (name: string) => params.get(name) ?? undefined;
+  const clip = text('clip');
+  const request: HGRPSceneRequest = {
+    characters: text('char')
+      ?.split(',')
+      .map((name) => name.trim())
+      .filter(Boolean),
+    clip: clip === undefined ? undefined : /^\d+$/.test(clip) ? Number(clip) : clip,
+    time: number(params.get('t')),
+    view: text('view'),
+    camera: cameraPose(params.get('cam')),
+    look: text('look'),
+    hdri: text('hdri'),
+    page: text('page'),
+    clock: params.get('clock') === 'live' ? 'live' : number(params.get('clock')),
+    ui: flag(params.get('ui')),
+    scale: number(params.get('scale')),
+    refined: flag(params.get('refined')),
+    maxPotential: flag(params.get('maxpotential')),
+  };
+  for (const key of Object.keys(request) as (keyof HGRPSceneRequest)[]) {
+    if (request[key] === undefined) delete request[key];
+  }
+  return request;
+}
+
+let pageRequest: HGRPSceneRequest | undefined;
+
+/**
+ * The page URL's request, parsed once. A malformed URL yields an empty request here (the
+ * automation reports the error); the load-time readers then fall back to their defaults.
+ */
+export function hgrpPageRequest(): HGRPSceneRequest {
+  if (!pageRequest) {
+    try {
+      pageRequest = parseHGRPSceneRequest(window.location.search);
+    } catch {
+      pageRequest = {};
+    }
+  }
+  return pageRequest;
+}

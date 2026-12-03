@@ -279,6 +279,12 @@ primitives. A stage that mounts its own UI returns `{ ownsUI: true }`, and `boot
 the generic debug chrome (entity/spawn tabs, camera pane, key list). Feature list and design
 notes: learnings `architecture.md` "HGRP React 工作台".
 
+**The HGRP stage is drivable by URL** for automated screenshot comparison: one parameter table
+(`stages/hgrp/sceneRequest.ts` — characters, clip + paused time, camera preset/pose, look,
+HDRI, light page, frozen shader clock, UI off), applied by `stages/hgrp/automation.ts`, which
+sets `<html data-hgrp-ready="1">` once the requested picture is on screen and stable and exposes
+`window.hgrp.apply(request)` / `catalog()` for further frames without a reload.
+
 **`main.ts` mounts no tweakpane pane** (user convention, 2026-09-03; applies to the stages that
 use the tweakpane debug panel) — the global camera panel is
 the one exception; every other pane is mounted by the stage that owns its content, via

@@ -1,0 +1,251 @@
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { World } from '@ecs/core/ecs/World';
+import { afterPresentedFrames } from '@renderer/frame/presented';
+import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
+import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
+
+import { CAMERA_VIEW_PRESETS, cameraViews } from '../../ui/camera/views';
+import {
+  seekPlayback,
+  selectClipForCharacter,
+  selectLookPreset,
+  setAboutOpen,
+  setPlaybackPlaying,
+  setStageGlobalScale,
+} from '../../ui/hgrp/store';
+import { setUIHidden } from '../../ui/visibility';
+import {
+  ensureHGRPClip,
+  hgrpClipFor,
+  hgrpStage,
+  HGRPStageCharacter,
+  setHGRPCharacterVisible,
+} from './characters';
+import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
+import { focusHGRPCharacter } from './focus';
+import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
+import { lookPresets } from './lookPresets';
+import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
+
+// The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
+// then a ready signal once the picture it asked for is on screen and stable, so a screenshot
+// taken on the signal is reproducible. Two channels carry the signal:
+//
+//   <html data-hgrp-ready="0|1|error">  (data-hgrp-error holds the message on "error")
+//   window.hgrp.ready                   the page URL's request, applied
+//   window.hgrp.apply(request)          a later request, resolved once it is on screen
+//
+// Requests run one at a time, in call order.
+
+const DEGREES = Math.PI / 180;
+
+// Frames that may still have been in flight when the request finished: a render() started
+// before the last change can complete after it, and the orbit camera lands its pose on the next
+// logic tick.
+const IN_FLIGHT_FRAMES = 4;
+
+// The TAA history weight a converged frame may still carry from before the change
+const TAA_RESIDUE = 1 / 256;
+
+function settleFrames(): number {
+  const aa = sceneSettings.antiAliasing;
+  if (aa !== 'taa' && aa !== 'taa+fxaa') return IN_FLIGHT_FRAMES;
+  const keep = 1 - Math.min(Math.max(taaSettings.blend, 1e-3), 1);
+  const taa = keep <= 0 ? 1 : Math.ceil(Math.log(TAA_RESIDUE) / Math.log(keep));
+  return IN_FLIGHT_FRAMES + taa;
+}
+
+function oneOf<T extends string>(kind: string, value: string, valid: readonly T[]): T {
+  if (!(valid as readonly string[]).includes(value)) {
+    throw new Error(`[hgrp] unknown ${kind} "${value}"; one of: ${valid.join(', ')}`);
+  }
+  return value as T;
+}
+
+function characterNamed(name: string): HGRPStageCharacter {
+  const character = hgrpStage.characters.find(
+    (entry) => entry.label === name || entry.assetId === name,
+  );
+  if (!character) {
+    oneOf(
+      'character',
+      name,
+      hgrpStage.characters.map((entry) => entry.label),
+    );
+  }
+  return character!;
+}
+
+function onStage(): HGRPStageCharacter[] {
+  return hgrpStage.characters.filter((character) => character.entity && character.visible);
+}
+
+async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
+  if (request.scale !== undefined) setStageGlobalScale(request.scale);
+  if (request.look !== undefined) {
+    selectLookPreset(
+      oneOf(
+        'look',
+        request.look,
+        lookPresets().map((preset) => preset.id),
+      ),
+    );
+  }
+  if (request.hdri !== undefined) {
+    hgrpEnvironment.hdri = oneOf<HGRPHdriId>(
+      'hdri',
+      request.hdri,
+      HGRP_HDRIS.map((hdri) => hdri.id),
+    );
+  }
+  // Whatever the request did to the environment, the picture waits for its image; a decoded
+  // image is cached, so an unchanged one costs nothing
+  await selectHGRPEnvironment(hgrpEnvironment.hdri);
+  if (request.page !== undefined) {
+    setHGRPLightPage(oneOf<HGRPLightPage>('page', request.page, HGRP_LIGHT_PAGES), {
+      fade: false,
+    });
+  }
+  if (request.clock !== undefined) {
+    sceneSettings.shaderClock = request.clock === 'live' ? undefined : request.clock;
+  }
+  if (request.ui !== undefined) {
+    setUIHidden(!request.ui);
+    if (!request.ui) setAboutOpen(false, { remember: false });
+  }
+
+  if (request.characters !== undefined) {
+    const wanted = request.characters.map(characterNamed);
+    for (const character of onStage()) {
+      if (!wanted.includes(character)) await setHGRPCharacterVisible(world, character, false);
+    }
+    await Promise.all(wanted.map((character) => setHGRPCharacterVisible(world, character, true)));
+    focusHGRPCharacter(wanted[0]?.assetId, false);
+  }
+
+  const posed = onStage();
+  if (request.clip !== undefined) {
+    for (const character of posed) {
+      const clip = hgrpClipFor(character, request.clip);
+      if (!clip) {
+        throw new Error(`[hgrp] ${character.label} has no clip ${JSON.stringify(request.clip)}`);
+      }
+      // Attached first so a failed fetch surfaces here, not as a log line of the panel action
+      await ensureHGRPClip(character, clip.name);
+      await selectClipForCharacter(character, clip.name);
+    }
+  }
+  if (request.time !== undefined) {
+    for (const character of posed) {
+      const skeleton = character.entity?.getComponent<SkeletonComponent>(
+        SkeletonComponent.componentName,
+      );
+      // A held frame is the clip on screen at that time, not an entrance handing over to idle
+      if (skeleton) skeleton.next = undefined;
+      seekPlayback(request.time, character);
+      setPlaybackPlaying(false, character);
+    }
+  }
+
+  const views = cameraViews();
+  if (request.camera) {
+    const { azimuth, elevation, distance, target } = request.camera;
+    views.setPose(
+      { azimuth: azimuth * DEGREES, elevation: elevation * DEGREES, distance, target },
+      { animate: false },
+    );
+  } else if (request.view === 'face') {
+    views.face({ animate: false });
+  } else if (request.view === 'home') {
+    views.focus({ resetAngles: true, animate: false });
+  } else if (request.view !== undefined) {
+    if (!views.preset(request.view, { animate: false })) {
+      oneOf('view', request.view, [
+        ...CAMERA_VIEW_PRESETS.map((preset) => preset.id),
+        'face',
+        'home',
+      ]);
+    }
+  } else if (request.characters !== undefined) {
+    // A new cast is framed from the home angles, landed rather than flown to
+    views.focus({ resetAngles: true, animate: false });
+  }
+
+  await afterPresentedFrames(settleFrames());
+}
+
+let queue: Promise<void> = Promise.resolve();
+
+function markReady(state: '0' | '1' | 'error', error?: unknown): void {
+  const root = document.documentElement;
+  root.dataset.hgrpReady = state;
+  if (state === 'error') {
+    root.dataset.hgrpError = error instanceof Error ? error.message : String(error);
+  } else {
+    delete root.dataset.hgrpError;
+  }
+}
+
+function apply(world: World, request: HGRPSceneRequest | (() => HGRPSceneRequest)) {
+  const run = queue.then(async () => {
+    markReady('0');
+    try {
+      await applyRequest(world, typeof request === 'function' ? request() : request);
+      markReady('1');
+    } catch (error) {
+      markReady('error', error);
+      console.error(error);
+      throw error;
+    }
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** What a request can name: the roster with each character's own clips, and the presets. */
+function catalog() {
+  return {
+    characters: hgrpStage.characters.map((character) => ({
+      name: character.label,
+      onStage: Boolean(character.entity && character.visible),
+      clips: character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
+    })),
+    looks: lookPresets().map((preset) => preset.id),
+    views: [...CAMERA_VIEW_PRESETS.map((preset) => preset.id), 'face', 'home'],
+    hdris: HGRP_HDRIS.map((hdri) => hdri.id),
+    pages: [...HGRP_LIGHT_PAGES],
+  };
+}
+
+export interface HGRPAutomation {
+  ready: Promise<void>;
+  apply(request: HGRPSceneRequest): Promise<void>;
+  parse(search: string): HGRPSceneRequest;
+  catalog: typeof catalog;
+}
+
+declare global {
+  interface Window {
+    hgrp?: HGRPAutomation;
+  }
+}
+
+/**
+ * Applies the page URL's request once the renderer presents its first frame (the device and
+ * the managers a character load needs exist from then on), and exposes the automation API.
+ */
+export function installHGRPAutomation(world: World): void {
+  markReady('0');
+  const ready = afterPresentedFrames(1).then(() =>
+    apply(world, () => parseHGRPSceneRequest(window.location.search)),
+  );
+  // The rejection is reported through data-hgrp-ready; a client that never awaits `ready`
+  // must not see an unhandled rejection
+  ready.catch(() => undefined);
+  window.hgrp = {
+    ready,
+    apply: (request) => apply(world, request),
+    parse: parseHGRPSceneRequest,
+    catalog,
+  };
+}

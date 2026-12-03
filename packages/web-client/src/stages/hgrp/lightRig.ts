@@ -163,6 +163,19 @@ export const hgrpLightRig = {
   page: 'overview' as HGRPLightPage,
 };
 
+/**
+ * Light every rig for `page`. With `fade` the groups cross-fade over the tween, as a page change
+ * does in game; without, the page's group is lit at once, as when Character Info opens on it.
+ */
+export function setHGRPLightPage(
+  page: HGRPLightPage,
+  { fade = true }: { fade?: boolean } = {},
+): void {
+  hgrpLightRig.page = page;
+  if (fade) return;
+  for (const rig of rigs.values()) rig.target = undefined;
+}
+
 // Unity serializes a light's color as authored (gamma); HDRP-derived pipelines multiply the
 // LINEAR color by the intensity into the light buffer, so decode here. The rig's colors are
 // near-white tints, except the warm point lights where the difference is visible.

@@ -26,6 +26,7 @@ import {
   type HGRPClipIndex,
 } from './assetManifest';
 import { loadHGRPLightRig } from './lightRig';
+import { hgrpPageRequest } from './sceneRequest';
 
 // The HGRP stage roster: which characters exist, which of them are on stage, and where they
 // stand. A character's assets are only fetched when it is first switched on, because one
@@ -457,15 +458,14 @@ export async function resetHGRPStage(): Promise<void> {
 }
 
 export function hgrpScaleFromUrl(): number {
-  const raw = new URLSearchParams(window.location.search).get('scale');
-  const parsed = raw === null ? NaN : Number.parseFloat(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : hgrpStage.globalScale;
+  const scale = hgrpPageRequest().scale;
+  return scale !== undefined && scale > 0 ? scale : hgrpStage.globalScale;
 }
 
 // `?refined=1` mounts every weapon in its max-refinement variant, like `?maxpotential=1`; the
 // character panel switches it per character.
 function refinedFromUrl(): boolean {
-  return new URLSearchParams(window.location.search).get('refined') === '1';
+  return hgrpPageRequest().refined ?? false;
 }
 
 // Optional material layers are per character, so the switch travels with the load call.
@@ -473,7 +473,7 @@ function refinedFromUrl(): boolean {
 // the same way `?clip=` picks an animation.
 function characterFlags(): HGRPCharacterFlags {
   return {
-    maxPotential: new URLSearchParams(window.location.search).get('maxpotential') === '1',
+    maxPotential: hgrpPageRequest().maxPotential ?? false,
   };
 }
 
@@ -861,19 +861,34 @@ export function onHGRPLoadProgress(listener: () => void): () => void {
 const ENTRANCE_CLIP = /_ui_overview_start(?:_01)?$/;
 const IDLE_CLIP = /_ui_overview_(?:start_)?loop(?:_01)?$/;
 
-// The clips a character takes the stage with. `?clip=<n>` loops the n-th own clip instead, for
+/**
+ * A clip of the character's pool by request: a number is the n-th own clip, a name is matched
+ * against the pool names and then the bare clip names, own clips first — so another
+ * character's clip can be asked for by the name it has in its own folder.
+ */
+export function hgrpClipFor(
+  character: HGRPStageCharacter,
+  clip: number | string,
+): HGRPClipSource | undefined {
+  const { clips } = character.source;
+  if (typeof clip === 'number') return clips.filter((entry) => entry.own)[clip];
+  return (
+    clips.find((entry) => entry.name === clip) ??
+    clips.find((entry) => entry.name.slice(entry.name.lastIndexOf('/') + 1) === clip)
+  );
+}
+
+// The clips a character takes the stage with. A requested clip (`?clip=`) loops instead, for
 // look comparison against in-game footage.
 function stageClipsOf(character: HGRPStageCharacter): {
   entrance?: HGRPClipSource;
   idle?: HGRPClipSource;
 } {
   const own = character.source.clips.filter((clip) => clip.own);
-  const requested = Number.parseInt(
-    new URLSearchParams(window.location.search).get('clip') ?? '',
-    10,
-  );
-  if (!Number.isNaN(requested) && own[requested]) {
-    return { idle: own[requested] };
+  const { clip } = hgrpPageRequest();
+  const requested = clip === undefined ? undefined : hgrpClipFor(character, clip);
+  if (requested) {
+    return { idle: requested };
   }
   return {
     entrance: own.find((clip) => ENTRANCE_CLIP.test(clip.name)),

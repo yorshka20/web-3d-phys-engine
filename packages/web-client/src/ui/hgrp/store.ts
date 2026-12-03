@@ -466,9 +466,14 @@ function noticeAcknowledged(): boolean {
   }
 }
 
-export function setAboutOpen(open: boolean): void {
+// `remember: false` closes the notice for this page only: an automated capture hides it
+// without acknowledging it for the visitor
+export function setAboutOpen(
+  open: boolean,
+  { remember = true }: { remember?: boolean } = {},
+): void {
   aboutOpen = open;
-  if (!open) {
+  if (!open && remember) {
     try {
       localStorage.setItem(NOTICE_STORAGE_KEY, '1');
     } catch {
