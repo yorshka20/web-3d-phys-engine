@@ -251,6 +251,9 @@ export interface VfxEffect {
   entityVfx: string[];
   // Effect controller (effectLogicCfg): overall duration / loop / fade, when present
   logic?: { duration: number; loop: boolean; delay: number; fadeOut: number };
+  // The client's EffectAnimation clips the effect plays (start on spawn, loop, end on fade
+  // out), when it has any: they animate its objects and materials, and are not exported
+  effectAnimation?: { start: boolean; loop: boolean; end: boolean };
   preset: string; // material preset file, relative to the _vfx root
   // What the cook dropped (modules, component types), for the conversion report
   unsupported: string[];

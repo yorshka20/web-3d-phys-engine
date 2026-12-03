@@ -180,7 +180,9 @@ async function resolveResources(
  * Registers each mesh renderer that has something to draw as a glTF model of its own — the
  * renderer's mesh, one primitive per submesh, with the material the renderer assigns it — and
  * lists them for EffectMeshSystem. A submesh whose material cannot be drawn is left out, a
- * skinned renderer altogether.
+ * skinned renderer altogether, and so is every renderer of an effect that plays EffectAnimation
+ * clips: those clips scale, move, fade and switch its meshes (perlica's holographic panels
+ * start folded away), and drawn without them a mesh stands at its authored rest, full size.
  */
 async function resolveMeshRenderers(
   library: VfxLibrary,
@@ -200,9 +202,15 @@ async function resolveMeshRenderers(
 
   const drawn = await Promise.all(
     effect.meshRenderers.map(async (def, renderer) => {
+      const node = effect.nodes[def.node]?.name ?? def.node;
       if (def.skinned) {
-        const node = effect.nodes[def.node]?.name ?? def.node;
         report.undrawnMeshRenderers.push(`${node} ${def.mesh}: skinned, bindposes not exported`);
+        return undefined;
+      }
+      if (effect.effectAnimation) {
+        report.undrawnMeshRenderers.push(
+          `${node} ${def.mesh}: shown and shaped by EffectAnimation clips, not exported`,
+        );
         return undefined;
       }
       const model = await loadVfxMesh(library, def.mesh);

@@ -183,6 +183,7 @@ function createStats() {
     triggersSkipped: [],
     unresolvedEffects: new Set(),
     entityVfx: 0,
+    effectAnimations: 0,
     entityNames: new Set(),
     entityVfxNamed: new Set(),
   };
@@ -256,6 +257,10 @@ function printReport(stats) {
   console.log(
     `  entity render VFX: ${stats.entityVfx} in the export, ${stats.entityVfxNamed.size} named by ` +
       `the cooked effects — not cooked (later stage)`,
+  );
+  console.log(
+    `  effects playing EffectAnimation clips (not exported; their mesh renderers are not drawn): ` +
+      `${stats.effectAnimations}`,
   );
   console.log(
     '  colors: startColor, color over lifetime and trail gradients are linearized ' +
@@ -381,6 +386,7 @@ export class EffectCook {
     const meshRenderers = [];
     const entityVfx = new Set();
     let logic;
+    let effectAnimation;
     components.forEach((list, node) => {
       const where = nodes[node].name;
       const byType = new Map();
@@ -426,6 +432,19 @@ export class EffectCook {
               if (cfg.randomDelay) this.drop('effectLogic:randomDelay', where);
               if (cfg.autoFade) this.drop('effectLogic:autoFade', where);
               for (const vfx of data.effectEntityRenderVfxCfg?.vfxNames ?? []) entityVfx.add(vfx);
+            } else if ('startAnimationClip' in data) {
+              // The client's EffectAnimation: plays these clips through a Playable on the
+              // effect's Animator; the export does not carry them
+              const set = (pptr) => !!pptr && String(pptr.m_PathID) !== '0';
+              const clips = {
+                start: set(data.startAnimationClip),
+                loop: set(data.loopAnimationClip),
+                end: set(data.endAnimationClip),
+              };
+              if (clips.start || clips.loop || clips.end) {
+                effectAnimation = clips;
+                this.stats.effectAnimations++;
+              }
             } else {
               const fields = Object.keys(data).filter((k) => !k.startsWith('m_') && k !== 'Name');
               this.drop(`MonoBehaviour{${fields[0] ?? ''}}`, where);
@@ -448,6 +467,7 @@ export class EffectCook {
       meshRenderers,
       entityVfx: [...entityVfx],
       ...(logic ? { logic } : {}),
+      ...(effectAnimation ? { effectAnimation } : {}),
       preset: `${this.name}.preset.json`,
       unsupported: this.unsupported,
     };
