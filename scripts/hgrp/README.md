@@ -30,7 +30,7 @@ processing is not an engine concern; the engine only ever reads the outputs.
                            <name>.preset.json each, clips/<name>/ for a prefab with its own clips
   _common/<bodyType>/clips/     clip sets shared by body type, baked on one actor's rig
   _vfx/                         the effects Character Info plays (index.json, effects/, entity/,
-                                meshes/*.obj, textures/), triggered from <actor>/vfx/triggers.json
+                                meshes/*.obj, textures/), triggered from <actor>/animator/ state machines
   _global/renderpipeline.json   the HGRP volume / pipeline settings (copied through)
 ```
 
@@ -430,10 +430,12 @@ Facts the cook depends on:
 - `autoRandomSeed` systems get a seed hashed from the effect name and system index.
 - Material names are not unique across effects (40 names carry different materials), so each
   effect's preset is its own namespace; textures are shared in `_vfx/textures/`.
-- **Triggers** (`<actor>/vfx.json`) are keyed by the character's clips. A grafted prop's own
-  Animator (`<prefab>_controller`) fires effects too: its clips pair with the character's by name
-  tail (`pairAttachmentClips`, as its animation does) and its states mirror the character's, so
-  its effects join the character clip's state of the same name. Each effect carries the glb node
+- **Triggers** (`<actor>/vfx.json`) come from the actor's Animator state machines
+  (`<actor>/animator/`, read by `animator-controller.mjs`): entering a state spawns its
+  `AnimatorBehaviourPlayEffect` items. They are keyed by the clip the character's state plays.
+  The client plays a state by full path on every Animator, so a grafted prop's state joins
+  the character's state of the same full path; its effects mount on the attachment row that
+  `animator/index.json` names. Each effect carries the glb node
   it hangs on and the transform from that node to the effect root (`vfx-mounts.mjs`): the
   inverse of the node's FBX -> glb frame change, which is not the identity on the scene root and
   on nodes Blender re-oriented (`wep_R`: a quarter turn about x). A character node's change

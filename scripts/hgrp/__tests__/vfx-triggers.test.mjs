@@ -109,100 +109,97 @@ describe('effect mount frames', () => {
 });
 
 describe('cookTriggers', () => {
-  const characterClips = [
-    'A_actor_ardelia_ui_overview_start_01',
-    'A_actor_ardelia_ui_overview_to_weapon',
-    'A_actor_ardelia_relax_sp_02',
-  ];
-  const placeEffect = (controller, mountPoint) => {
+  const placeEffect = (mount, mountPoint) => {
     if (mountPoint === 'missing') throw new Error('node missing found 0 times');
-    const animator = controller.includes('deco') ? 'deco_1' : null;
-    const node = [animator, mountPoint].filter(Boolean).join('/');
-    const animatorScale = animator ? [0.5, 0.5, 0.5] : [1, 1, 1];
-    return [{ animator, node, socket: [...mat4.create()], animatorScale }];
+    const node = [mount, mountPoint].filter(Boolean).join('/');
+    const animatorScale = mount ? [0.5, 0.5, 0.5] : [1, 1, 1];
+    return { animator: mount, node, socket: [...mat4.create()], animatorScale };
   };
-  const triggers = {
-    character: 'ardelia',
-    displayConfigEffects: ['P_display'],
-    controllers: [
-      {
-        controller: 'chr_0025_ardelia_controller',
-        states: [
-          {
-            state: 'Base Layer.Overview.FromOveview',
-            clips: ['A_actor_ardelia_ui_overview_start_01'],
-            effects: [item('P_start'), item('P_lost', 'missing'), item('')],
-          },
-          {
-            state: 'Base Layer.Weapon.FromEquip',
-            clips: ['A_actor_ardelia_ui_overview_to_weapon'],
-            effects: [item('P_weapon', 'wep_R')],
-          },
-          {
-            state: 'Base Layer.Weapon.FromOverview',
-            clips: ['A_actor_ardelia_ui_overview_to_weapon'],
-            effects: [item('P_weapon', 'wep_R')],
-          },
-        ],
-      },
-      {
-        controller: 'chr_0025_ardelia_deco_1_controller',
-        states: [
-          {
-            state: 'Base Layer.Overview.FromOveview',
-            clips: ['A_wpn_misc_0032_ui_overview_start_01'],
-            effects: [item('P_sheep', 'pelvis_jnt', { isStationaryPosition: 1 })],
-          },
-          {
-            state: 'Base Layer.Relax.SP2',
-            clips: ['A_wpn_misc_0032_02_relax_sp_02'],
-            effects: [item('P_relax')],
-          },
-          {
-            state: 'Base Layer.Display.Off',
-            clips: ['A_wpn_misc_0032_ui_display_off_01'],
-            effects: [item('P_off')],
-          },
-        ],
-      },
-    ],
-  };
+  const state = (fullPath, clip, effects = []) => ({
+    layer: 0,
+    fullPath,
+    clip,
+    loop: false,
+    speed: 1,
+    effects,
+  });
+  const animators = [
+    {
+      host: 'model',
+      mount: null,
+      effect: null,
+      controller: 'chr_0025_ardelia_controller',
+      states: [
+        state('Base Layer.Overview.FromOveview', 'A_actor_ardelia_ui_overview_start_01', [
+          item('P_start'),
+          item('P_lost', 'missing'),
+          item(''),
+        ]),
+        state('Base Layer.Weapon.FromEquip', 'A_actor_ardelia_ui_overview_to_weapon', [
+          item('P_weapon', 'wep_R'),
+        ]),
+        state('Base Layer.Weapon.FromOverview', 'A_actor_ardelia_ui_overview_to_weapon', [
+          item('P_weapon', 'wep_R'),
+        ]),
+        state('Base Layer.Relax.SP2', 'A_actor_ardelia_relax_sp_02'),
+        state('Base Layer.Empty', null, [item('P_nowhere')]),
+      ],
+    },
+    {
+      host: 'deco',
+      mount: 'deco_2',
+      effect: null,
+      // Another row's controller: hosts are matched by reference, not by name
+      controller: 'chr_0025_ardelia_deco_1_controller',
+      states: [
+        state('Base Layer.Overview.FromOveview', 'A_wpn_misc_0032_ui_overview_start_01', [
+          item('P_sheep', 'pelvis_jnt', { isStationaryPosition: 1 }),
+        ]),
+        state('Base Layer.Relax.SP2', 'A_wpn_misc_0032_02_relax_sp_02', [item('P_relax')]),
+        state('Base Layer.Display.Off', 'A_wpn_misc_0032_ui_display_off_01', [item('P_off')]),
+      ],
+    },
+  ];
   const known = new Set(['P_start', 'P_lost', 'P_weapon', 'P_sheep', 'P_relax', 'P_off']);
 
-  it('keys every trigger by the character clip it plays with, placed on its node', () => {
+  it('keys every trigger by the character clip of its state, placed on its node', () => {
     const s = stats();
-    const cooked = cookTriggers(triggers, known, s, { characterClips, placeEffect });
+    const cooked = cookTriggers('ardelia', animators, known, s, { placeEffect });
     assert.equal(cooked.schemaVersion, 2);
-    assert.deepEqual(Object.keys(cooked.byClip).sort(), [...characterClips].sort());
+    assert.equal(cooked.character, 'ardelia');
+    assert.deepEqual(Object.keys(cooked.byClip).sort(), [
+      'A_actor_ardelia_relax_sp_02',
+      'A_actor_ardelia_ui_overview_start_01',
+      'A_actor_ardelia_ui_overview_to_weapon',
+    ]);
 
-    // The prop's state joins the character's state of the same name
+    // The prop's state joins the character's state of the same full path, on its own row
     const start = cooked.byClip.A_actor_ardelia_ui_overview_start_01;
     assert.equal(start.length, 1);
     assert.deepEqual(
       start[0].effects.map((e) => [e.effect, e.animator, e.node, e.stationary, e.animatorScale]),
       [
         ['P_start', null, '', false, [1, 1, 1]],
-        ['P_sheep', 'deco_1', 'deco_1/pelvis_jnt', true, [0.5, 0.5, 0.5]],
+        ['P_sheep', 'deco_2', 'deco_2/pelvis_jnt', true, [0.5, 0.5, 0.5]],
       ],
     );
-    // A prop clip carrying an index the character clip lacks still pairs
     assert.equal(cooked.byClip.A_actor_ardelia_relax_sp_02[0].effects[0].effect, 'P_relax');
     // Two states sharing a clip stay apart, in controller order
     assert.deepEqual(
       cooked.byClip.A_actor_ardelia_ui_overview_to_weapon.map((entry) => entry.state),
       ['Base Layer.Weapon.FromEquip', 'Base Layer.Weapon.FromOverview'],
     );
-    assert.equal(cooked.display, undefined);
   });
 
   it('reports what it could not place or pair', () => {
     const s = stats();
-    cookTriggers(triggers, known, s, { characterClips, placeEffect });
+    cookTriggers('ardelia', animators, known, s, { placeEffect });
     assert.equal(s.triggers.unplaced.length, 1);
     assert.match(s.triggers.unplaced[0], /^P_lost:/);
     assert.deepEqual(s.triggers.unpaired, [
-      'chr_0025_ardelia_deco_1_controller: A_wpn_misc_0032_ui_display_off_01',
+      'chr_0025_ardelia_deco_1_controller: Base Layer.Display.Off',
     ]);
+    assert.equal(s.triggers.noClip, 1);
     assert.equal(s.triggers.empty, 1);
   });
 });

@@ -256,7 +256,8 @@ export interface VfxEffect {
   unsupported: string[];
 }
 
-// A character's effect triggers (`<actor>/vfx.json`), cooked from the export's triggers.json.
+// A character's effect triggers (`<actor>/vfx.json`), cooked from the export's Animator state
+// machines (the AnimatorBehaviourPlayEffect behaviours on their states).
 // Entering an Animator state spawns its effects; the viewer plays clips, so they are keyed by
 // the character's clip names. A grafted prop's own Animator plays its clips alongside the
 // character's and its states mirror the character's, so its effects are listed under the

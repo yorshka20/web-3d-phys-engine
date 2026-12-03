@@ -6,7 +6,8 @@
  *                             [--triggers-only]
  *
  * Reads <export-root>/_vfx/ (index.json, effects/<name>.json + .preset.json, meshes/*.obj,
- * textures/) and <export-root>/<actor>/vfx/triggers.json; writes into the hgrp asset root:
+ * textures/) and each actor's Animators (<export-root>/<actor>/animator/, animator-controller.mjs);
+ * writes into the hgrp asset root:
  *
  *   _vfx/<effect>.vfx.json      VfxEffect: nodes in the engine frame, particle systems with
  *                               curves and gradients sampled, mesh renderers, the effect
@@ -28,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { pairAttachmentClips } from './attachments.mjs';
+import { readAnimators } from './animator-controller.mjs';
 import { completePreset } from './material-preset.mjs';
 import {
   minMaxCurve,
@@ -957,27 +958,27 @@ export function objToDocument(text, name) {
 // --- Triggers ----------------------------------------------------------------------------------
 
 /**
- * A character's triggers keyed by the character clips the viewer plays. `placeEffect(controller,
- * mountPoint)` (vfx-mounts.mjs readVfxMounts) says where an effect of that Animator controller
- * mounts, one row per instance of the Animator's object, and throws when it cannot. A grafted
- * prop's Animator plays its own clips alongside the character's (attachments.mjs
- * pairAttachmentClips pairs them by name tail) in a state machine that mirrors the character's,
- * so its effects join the character clip's state of the same name. Triggers that cannot be
- * placed or paired are dropped into `stats`.
+ * A character's triggers keyed by the character clips the viewer plays, from the Animators its
+ * folder exports (animator-controller.mjs readAnimators). Entering a state spawns the state's
+ * AnimatorBehaviourPlayEffect items. The client plays a state by full path on the character's
+ * Animator and every prop's alike, so a prop state's effects join the character state of the
+ * same full path, under that state's clip. `placeEffect(mount, mountPoint)` (vfx-mounts.mjs
+ * readVfxMounts) says where an effect of the Animator on that attachment row (null: the
+ * character's own) mounts, and throws when it cannot. Triggers that cannot be placed or paired
+ * are dropped into `stats`.
  */
-export function cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }) {
+export function cookTriggers(character, animators, effectNames, stats, { placeEffect }) {
   const byClip = {};
-  const seen = new Set();
-  const isCharacterClip = new Set(characterClips);
-  for (const controller of triggers.controllers) {
-    const propClips = controller.states
-      .flatMap((state) => state.clips)
-      .filter((clip) => !isCharacterClip.has(clip));
-    const paired = pairAttachmentClips(characterClips, propClips);
-    for (const clip of characterClips) paired.set(clip, clip);
-    for (const state of controller.states) {
-      if (state.clips.length === 0) {
-        stats.triggers.noClip++;
+  const model = animators.find((animator) => animator.host === 'model');
+  const characterClip = new Map((model?.states ?? []).map((state) => [state.fullPath, state.clip]));
+  for (const animator of animators) {
+    const mount = animator.host === 'model' ? null : animator.mount;
+    for (const state of animator.states) {
+      if (state.effects.length === 0) continue;
+      const clip = characterClip.get(state.fullPath) ?? null;
+      if (clip === null) {
+        if (animator.host === 'model') stats.triggers.noClip++;
+        else stats.triggers.unpaired.push(`${animator.controller}: ${state.fullPath}`);
         continue;
       }
       // An EffectItem left empty in the controller spawns nothing
@@ -987,52 +988,40 @@ export function cookTriggers(triggers, effectNames, stats, { characterClips, pla
         if (!effectNames.has(e.effectName)) stats.unresolvedEffects.add(e.effectName);
         if (e.shouldFollowMainObjRotation) stats.triggers.followMainObjRotation++;
         const mountPoint = e.mountPoint || null;
-        let placements;
+        let placement;
         try {
-          placements = placeEffect(controller.controller, mountPoint);
+          placement = placeEffect(mount, mountPoint);
         } catch (error) {
           stats.triggers.unplaced.push(`${e.effectName}: ${error.message}`);
           return [];
         }
-        return placements.map(({ animator, node, socket, animatorScale }) => ({
-          effect: e.effectName,
-          mountPoint,
-          animator,
-          node,
-          socket: socket.map(round),
-          finishWhenExit: !!e.finishWhenExit,
-          finishWhenTransition: !!e.finishWhenTransition,
-          stationary: !!e.isStationaryPosition,
-          followRotation: !!e.shouldFollowRotation,
-          followScale: !!e.shouldFollowScale,
-          animatorScale: animatorScale.map(round),
-          screenFx: !!e.isScreenFx,
-        }));
+        const { animator: owner, node, socket, animatorScale } = placement;
+        return [
+          {
+            effect: e.effectName,
+            mountPoint,
+            animator: owner,
+            node,
+            socket: socket.map(round),
+            finishWhenExit: !!e.finishWhenExit,
+            finishWhenTransition: !!e.finishWhenTransition,
+            stationary: !!e.isStationaryPosition,
+            followRotation: !!e.shouldFollowRotation,
+            followScale: !!e.shouldFollowScale,
+            animatorScale: animatorScale.map(round),
+            screenFx: !!e.isScreenFx,
+          },
+        ];
       });
-      for (const stateClip of state.clips) {
-        const clip = paired.get(stateClip);
-        if (!clip) {
-          stats.triggers.unpaired.push(`${controller.controller}: ${stateClip}`);
-          continue;
-        }
-        // Controllers of one character repeat states; an identical entry is listed once
-        const key = JSON.stringify([clip, state.state, effects]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const entries = (byClip[clip] ??= []);
-        const entry = entries.find((candidate) => candidate.state === state.state);
-        if (entry) entry.effects.push(...effects);
-        else entries.push({ state: state.state, effects: [...effects] });
-        stats.triggers.effects += effects.length;
-      }
+      const entries = (byClip[clip] ??= []);
+      const entry = entries.find((candidate) => candidate.state === state.fullPath);
+      if (entry) entry.effects.push(...effects);
+      else entries.push({ state: state.fullPath, effects: [...effects] });
+      stats.triggers.effects += effects.length;
     }
   }
   stats.triggers.states += Object.values(byClip).reduce((n, entries) => n + entries.length, 0);
-  return {
-    schemaVersion: 2,
-    character: triggers.character,
-    byClip,
-  };
+  return { schemaVersion: 2, character, byClip };
 }
 
 /**
@@ -1097,7 +1086,7 @@ function listTriggerActors(src) {
     .readdirSync(src, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !e.name.startsWith('_'))
     .map((e) => e.name)
-    .filter((actor) => fs.existsSync(path.join(src, actor, 'vfx', 'triggers.json')))
+    .filter((actor) => fs.existsSync(path.join(src, actor, 'animator', 'index.json')))
     .sort();
 }
 
@@ -1171,9 +1160,6 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
       stats.triggersSkipped.push(actor);
       continue;
     }
-    const triggers = JSON.parse(
-      fs.readFileSync(path.join(src, actor, 'vfx', 'triggers.json'), 'utf8'),
-    );
     const mounts = await readVfxMounts({
       actorDir: path.join(src, actor),
       actor,
@@ -1182,16 +1168,12 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
     });
     stats.triggers.mountWarnings.push(...mounts.warnings.map(({ message }) => message));
     const failed = new Set(mounts.warnings.map(({ animator }) => animator));
-    const clipIndex = path.join(actorOut, 'clips', 'index.json');
-    const characterClips = fs.existsSync(clipIndex)
-      ? JSON.parse(fs.readFileSync(clipIndex, 'utf8')).clips.map((clip) => clip.name)
-      : [];
-    const placeEffect = (controller, mountPoint) => {
-      const placements = mounts.place(controller, mountPoint);
-      if (placements.some(({ animator }) => failed.has(animator))) {
-        throw new Error(`${controller}: the prop's mount frames failed the check`);
+    const placeEffect = (mount, mountPoint) => {
+      const placement = mounts.place(mount, mountPoint);
+      if (failed.has(placement.animator)) {
+        throw new Error(`${mount}: the prop's mount frames failed the check`);
       }
-      return placements;
+      return placement;
     };
     const displayPath = path.join(src, actor, 'attachments', 'display_config.json');
     const display = fs.existsSync(displayPath)
@@ -1208,7 +1190,9 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
       path.join(actorOut, 'vfx.json'),
       JSON.stringify(
         {
-          ...cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }),
+          ...cookTriggers(actor, readAnimators(path.join(src, actor)), effectNames, stats, {
+            placeEffect,
+          }),
           displayConfig: cookDisplayConfig(display, effectNames, stats, { placeDisplay }),
         },
         null,
