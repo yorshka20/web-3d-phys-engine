@@ -418,6 +418,44 @@ describe('effect controller', () => {
     expect(sim.batches[0].count).toBeGreaterThan(0);
   });
 
+  it('fades an auto-fading effect out after its duration, emission off, then ends it', () => {
+    const looping = system({
+      looping: true,
+      startLifetime: { kind: 'const', value: 5 },
+      emission: { ...burst(0), rateOverTime: { kind: 'const', value: 10 } },
+    });
+    const sim = simulate(
+      withLogic(
+        { duration: 1, loop: false, delay: 0, fadeOut: 1, autoFade: { fadeIn: 0, fadeOut: 1 } },
+        looping,
+      ),
+    );
+    run(sim, 0.99, 60);
+    expect(sim.alpha).toBe(1);
+    const atFadeStart = counts(sim)[0];
+    run(sim, 1.5, 60);
+    expect(sim.alpha).toBeCloseTo(0.5, 5);
+    // Emission stopped when the fade began
+    expect(counts(sim)[0]).toBeLessThanOrEqual(atFadeStart + 1);
+    const color = PARTICLE_INSTANCE.color + 3;
+    expect(sim.batches[0].instances[color]).toBeCloseTo(0.5, 5);
+    run(sim, 2.05, 60);
+    expect(sim.ended).toBe(true);
+  });
+
+  it('fades an auto-fading effect in from its start', () => {
+    const sim = simulate(
+      withLogic(
+        { duration: 5, loop: false, delay: 0.5, fadeOut: 1, autoFade: { fadeIn: 1, fadeOut: 1 } },
+        system({ emission: burst(1) }),
+      ),
+    );
+    run(sim, 1, 60);
+    expect(sim.alpha).toBeCloseTo(0.5, 5);
+    run(sim, 2, 60);
+    expect(sim.alpha).toBe(1);
+  });
+
   it('takes the emitter pose at effect time, delay included', () => {
     const seen: number[] = [];
     const poses: EmitterPoses = { rootAt: (time, out) => (seen.push(time), mat4.identity(out)) };

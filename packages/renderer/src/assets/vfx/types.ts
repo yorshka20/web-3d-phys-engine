@@ -249,8 +249,17 @@ export interface VfxEffect {
   meshRenderers: VfxMeshRenderer[];
   // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
   entityVfx: string[];
-  // Effect controller (effectLogicCfg): overall duration / loop / fade, when present
-  logic?: { duration: number; loop: boolean; delay: number; fadeOut: number };
+  // Effect controller (effectLogicCfg), when present. `fadeOut` is how long the effect outlives
+  // its duration (EffectLogicCfg.totalFadeOutTime). `autoFade`: the effect's alpha rises over
+  // `fadeIn` once it starts and falls over `fadeOut` once its duration is up, when the
+  // client also turns its particle systems' emission off
+  logic?: {
+    duration: number;
+    loop: boolean;
+    delay: number;
+    fadeOut: number;
+    autoFade?: { fadeIn: number; fadeOut: number };
+  };
   // The client's EffectAnimation clips the effect plays (start on spawn, loop, end on fade
   // out), when it has any: they animate its objects and materials, and are not exported
   effectAnimation?: { start: boolean; loop: boolean; end: boolean };

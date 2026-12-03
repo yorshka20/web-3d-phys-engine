@@ -423,14 +423,23 @@ export class EffectCook {
             if (data.effectLogicCfg) {
               if (logic) this.drop('effectLogic:second', where);
               const cfg = data.effectLogicCfg;
+              // EffectLogicCfg.totalFadeOutTime: how long the effect outlives its duration
+              const autoFade = !!cfg.autoFade;
               logic = {
                 duration: round(num(cfg.duration)),
                 loop: !!cfg.isLoop,
                 delay: round(num(cfg.delay)),
-                fadeOut: round(num(cfg.fadeoutTime)),
+                fadeOut: round(num(cfg.fadeoutTime) + (autoFade ? num(cfg.endFadeTime) : 0)),
+                ...(autoFade
+                  ? {
+                      autoFade: {
+                        fadeIn: round(num(cfg.startFadeTime)),
+                        fadeOut: round(num(cfg.endFadeTime)),
+                      },
+                    }
+                  : {}),
               };
               if (cfg.randomDelay) this.drop('effectLogic:randomDelay', where);
-              if (cfg.autoFade) this.drop('effectLogic:autoFade', where);
               for (const vfx of data.effectEntityRenderVfxCfg?.vfxNames ?? []) entityVfx.add(vfx);
             } else if ('startAnimationClip' in data) {
               // The client's EffectAnimation: plays these clips through a Playable on the

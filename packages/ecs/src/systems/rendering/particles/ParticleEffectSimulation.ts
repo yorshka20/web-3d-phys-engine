@@ -1,5 +1,9 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
-import type { ParticleBatch } from '@renderer/frame/types';
+import {
+  PARTICLE_INSTANCE,
+  PARTICLE_INSTANCE_FLOATS,
+  type ParticleBatch,
+} from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
@@ -69,7 +73,11 @@ export interface EmitterPoses {
  * The effect's controller (VfxEffect.logic) frames the systems' time the way the client's
  * effect instance does: the systems start `delay` effect seconds in, and an effect that does
  * not loop ends `duration` (+ fadeOut) seconds after that, whatever its particles are still
- * doing — it draws nothing from then on, and its spawner may remove it.
+ * doing — it draws nothing from then on, and its spawner may remove it. An auto-fading effect
+ * (`logic.autoFade`) fades its alpha in over `fadeIn` from its start, and once its duration is
+ * up stops emitting and fades out over `fadeOut` before it ends. The client fades a renderer
+ * through the engine's per-renderer dither (Renderer.manualDitherAlphaValue = 1 - alpha); the
+ * particles' own alpha stands in for it here.
  *
  * Every system advances in fixed steps of PARTICLE_STEP seconds, so the state at a time
  * is the same whatever frame rate reached it. Going back in time resets and re-simulates from
@@ -90,6 +98,10 @@ export class ParticleEffectSimulation {
   // Effect time the systems start at, and the effect's end (Infinity for a looping one)
   readonly delay: number;
   readonly end: number;
+  // Auto fade: the effect time its fade-out starts (and emission stops), and the fade lengths
+  private readonly fadeStart: number;
+  private readonly fadeIn: number;
+  private readonly fadeOut: number;
   // The effect time the last advance reached
   private effectTime = 0;
 
@@ -111,6 +123,10 @@ export class ParticleEffectSimulation {
     const logic = effect.logic;
     this.delay = Math.max(0, logic?.delay ?? 0);
     this.end = logic && !logic.loop ? this.delay + logic.duration + logic.fadeOut : Infinity;
+    const autoFade = logic?.autoFade;
+    this.fadeStart = autoFade && !logic.loop ? this.delay + logic.duration : Infinity;
+    this.fadeIn = autoFade?.fadeIn ?? 0;
+    this.fadeOut = autoFade?.fadeOut ?? 0;
     this.skipped = {
       inactiveSystems: 0,
       unresolvedRenderers: 0,
@@ -198,6 +214,22 @@ export class ParticleEffectSimulation {
     return this.effectTime >= this.end;
   }
 
+  /** The effect's auto-fade alpha now, 0..1 (1 without an auto fade). */
+  get alpha(): number {
+    const t = this.effectTime;
+    let alpha = 1;
+    if (this.fadeIn > 0 && t < this.delay + this.fadeIn) alpha = (t - this.delay) / this.fadeIn;
+    if (t >= this.fadeStart) {
+      alpha = this.fadeOut > 0 ? Math.min(alpha, 1 - (t - this.fadeStart) / this.fadeOut) : 0;
+    }
+    return Math.min(1, Math.max(0, alpha));
+  }
+
+  // Emission stops when the spawner says so, or when the auto fade-out starts
+  private stopsEmittingAt(stopEmittingAt: number | undefined): number {
+    return Math.min(stopEmittingAt ?? Infinity, this.fadeStart);
+  }
+
   reset(): void {
     this.steps = 0;
     this.remainder = 0;
@@ -236,6 +268,7 @@ export class ParticleEffectSimulation {
       mat4.copy(this.interpolateFrom, this.rootEnd);
     }
     const input = this.stepInput;
+    const stopAt = this.stopsEmittingAt(stopEmittingAt);
     while (this.steps < last) {
       const next = this.steps + 1;
       mat4.copy(this.rootStart, this.rootEnd);
@@ -250,8 +283,7 @@ export class ParticleEffectSimulation {
           span > 0 ? (next - fromStep) / span : 1,
         );
       }
-      input.emitting =
-        stopEmittingAt === undefined || delay + this.steps * PARTICLE_STEP < stopEmittingAt;
+      input.emitting = delay + this.steps * PARTICLE_STEP < stopAt;
       for (const system of this.systems) {
         mat4.multiply(input.previous, this.rootStart, system.nodeMatrix);
         mat4.multiply(input.current, this.rootEnd, system.nodeMatrix);
@@ -267,13 +299,14 @@ export class ParticleEffectSimulation {
   finished(stopEmittingAt: number | undefined): boolean {
     if (this.ended) return true;
     if (!this.started) return false;
-    const emitting = stopEmittingAt === undefined || this.time < stopEmittingAt;
+    const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
     return this.systems.every((s) => s.simulation.finished(emitting));
   }
 
   /** Writes this frame's instances into the batches. */
   write(camera: vec3 | undefined): void {
     const drawn = this.started && !this.ended;
+    const alpha = this.alpha;
     for (const system of this.systems) {
       const batch = system.batch;
       if (!batch) continue;
@@ -289,6 +322,12 @@ export class ParticleEffectSimulation {
         camera,
       });
       batch.count = simulation.count;
+      if (alpha < 1) {
+        const instances = batch.instances;
+        for (let i = 0; i < batch.count; i++) {
+          instances[i * PARTICLE_INSTANCE_FLOATS + PARTICLE_INSTANCE.color + 3] *= alpha;
+        }
+      }
       batch.center[0] = simulation.center[0];
       batch.center[1] = simulation.center[1];
       batch.center[2] = simulation.center[2];
