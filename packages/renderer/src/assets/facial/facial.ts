@@ -54,7 +54,6 @@ export interface FacialRig {
   disableBlink: boolean;
   nodes: Int32Array; // face bone -> model node index
   rest: Float32Array; // 9 per bone: translation, Euler XYZ degrees, scale (glb frame)
-  restInverse: Float32Array; // 4 per bone: inverse of the rest rotation
   ctrlNames: readonly string[];
   ctrlIndex: ReadonlyMap<string, number>;
   ctrlRegion: readonly FacialRegion[];
@@ -144,15 +143,11 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
   const boneCount = json.bones.length;
   const nodes = new Int32Array(boneCount);
   const rest = new Float32Array(boneCount * 9);
-  const restInverse = new Float32Array(boneCount * 4);
-  const q = quat.create();
   json.bones.forEach((bone, b) => {
     const node = nodeByName.get(bone.node);
     if (node === undefined) throw new Error(`attachFacialRig: no node ${bone.node} on the model`);
     nodes[b] = node;
     rest.set([...bone.t, ...bone.e, ...bone.s], b * 9);
-    eulerXYZ(q, bone.e[0], bone.e[1], bone.e[2]);
-    restInverse.set(quat.invert(q, q) as Float32Array, b * 4);
   });
   const ctrlNames = Object.keys(json.ctrls);
   const ctrlIndex = new Map(ctrlNames.map((name, i) => [name, i]));
@@ -196,7 +191,6 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     disableBlink: json.disableBlink,
     nodes,
     rest,
-    restInverse,
     ctrlNames,
     ctrlIndex,
     ctrlRegion,
@@ -258,16 +252,15 @@ export function addBlinkWeights(
   }
 }
 
-const restQ = quat.create();
 const faceQ = quat.create();
-const animQ = quat.create();
 let accum = new Float32Array(0);
 
 /**
- * Pose the face bones from `weights`, layered on the animated pose in the local TRS buffers: a
- * bone takes the animated transform plus the face layer's departure from the rig's rest pose.
- * Body clips that hold the face at rest (most of them) end up exactly at the face pose; one
- * that animates the eyelids itself keeps its motion with the expression on top.
+ * Pose the face bones from `weights` in the local TRS buffers: a bone becomes the rig's rest
+ * pose plus the ctrls' offsets, replacing what the body clip keyed on it. The game's face rig
+ * writes the face bones outright — a generic Character Info clip can carry a whole-face turn
+ * in every face bone (laevat's `ui_relax_sp_01`: eyes and jaw ~45° off rest while the head
+ * itself turns 35°), which layered on would turn the face ahead of the head.
  */
 export function applyFacialPose(
   rig: FacialRig,
@@ -293,30 +286,11 @@ export function applyFacialPose(
     const node = rig.nodes[b];
     const a = b * 9;
     for (let k = 0; k < 3; k++) {
-      translations[node * 3 + k] += accum[a + k] - rig.rest[a + k];
-      const restScale = rig.rest[a + 6 + k];
-      if (restScale !== 0) scales[node * 3 + k] *= accum[a + 6 + k] / restScale;
+      translations[node * 3 + k] = accum[a + k];
+      scales[node * 3 + k] = accum[a + 6 + k];
     }
     eulerXYZ(faceQ, accum[a + 3], accum[a + 4], accum[a + 5]);
-    quat.set(
-      restQ,
-      rig.restInverse[b * 4],
-      rig.restInverse[b * 4 + 1],
-      rig.restInverse[b * 4 + 2],
-      rig.restInverse[b * 4 + 3],
-    );
-    quat.set(
-      animQ,
-      rotations[node * 4],
-      rotations[node * 4 + 1],
-      rotations[node * 4 + 2],
-      rotations[node * 4 + 3],
-    );
-    // animated · rest⁻¹ · face: the animated rotation with the face's departure from rest applied
-    quat.multiply(animQ, animQ, restQ);
-    quat.multiply(animQ, animQ, faceQ);
-    quat.normalize(animQ, animQ);
-    rotations.set(animQ as Float32Array, node * 4);
+    rotations.set(faceQ as Float32Array, node * 4);
   }
 }
 

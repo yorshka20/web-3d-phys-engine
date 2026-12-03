@@ -112,15 +112,19 @@ describe('facial layer', () => {
     expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
   });
 
-  it('layers the face on an animated pose that departs from rest', () => {
+  it('replaces the pose a body clip keys on a face bone', () => {
     const rig = attachFacialRig(model(), facialJson);
     const weights = new Float32Array(rig.ctrlNames.length);
     weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
-    // The clip holds the lid at 40° instead of the rest 30°: the face adds its 60° on top
-    const p = pose(quat.setAxisAngle(quat.create(), [1, 0, 0], (40 * Math.PI) / 180));
+    // The clip turns the lid to 75° and moves it: the rig's rest 30° + 60° wins
+    const p = pose(quat.setAxisAngle(quat.create(), [1, 0, 0], (75 * Math.PI) / 180));
+    p.t[4] = 3;
+    p.s[4] = 2;
     applyFacialPose(rig, weights, p.t, p.r, p.s);
-    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], (100 * Math.PI) / 180);
+    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], (90 * Math.PI) / 180);
     expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
+    expect(p.t[4]).toBeCloseTo(1, 6);
+    expect(p.s[4]).toBeCloseTo(0.5, 6);
   });
 
   it('replaces the regions a face clip keys and keeps the emotion elsewhere', () => {
