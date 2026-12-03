@@ -4,9 +4,10 @@ import { SkeletonComponent } from '../../components/rendering/SkeletonComponent'
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import {
-  addBlinkWeights,
+  applyBlinkWeights,
   applyFacialBlendShapes,
   applyFacialPose,
+  clampFacialWeights,
   facialClipWeights,
   type FacialBlink,
 } from '@renderer/assets/facial/facial';
@@ -16,8 +17,8 @@ import { resolveGLTFModel } from './skeletonModel';
  * The facial layer: between the clip sampling (SkeletalAnimationSystem) and the pose
  * composition (SkeletonPoseSystem), sets the face bones of every entity whose model has a face
  * rig (GLTFModel.facial). The weights are the resting emotion, overridden per region by the face
- * clip that accompanies the playing body clip (GLTFAnimation.facial), plus the auto-blink, which
- * the face clip may pause. The same weights drive the rig's blendshapes (the brow morph targets).
+ * clip that accompanies the playing body clip (GLTFAnimation.facial), with the auto-blink laid
+ * over it unless the face clip pauses it. The same weights drive the rig's blendshapes (the brow morph targets).
  */
 export class FacialSystem extends System {
   constructor() {
@@ -49,10 +50,11 @@ export class FacialSystem extends System {
 
       if (rig.blink && !rig.disableBlink && !clip?.pauseAutoBlink) {
         this.advanceBlink(face, rig.blink, deltaTime);
-        if (face.blinkTime >= 0) addBlinkWeights(rig.blink, face.blinkTime, face.weights);
+        if (face.blinkTime >= 0) applyBlinkWeights(rig.blink, face.blinkTime, face.weights);
       } else {
         face.blinkTime = -1;
       }
+      clampFacialWeights(rig, face.weights);
 
       applyFacialPose(
         rig,
@@ -78,8 +80,8 @@ export class FacialSystem extends System {
     if (face.nextBlink <= 0) face.blinkTime = 0;
   }
 
-  // The emotion's interval with its random range applied either way
+  // Uniform in [interval, interval + range] (SkeletalMorphCore._GenerateNextRandomInterval)
   private blinkInterval(blink: FacialBlink): number {
-    return Math.max(0, blink.interval + (Math.random() * 2 - 1) * blink.intervalRandomRange);
+    return blink.interval + Math.random() * blink.intervalRandomRange;
   }
 }

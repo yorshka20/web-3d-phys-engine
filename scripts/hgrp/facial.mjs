@@ -222,7 +222,7 @@ export function facialClipFileFor(actorDir, actor, clipName) {
 }
 
 // The emotion every character rests in: the client's default `idlea` (eye / brow / mouth
-// `normal`, blink_02 every 3 ± 1 s). Which emotion Character Info selects is not in the export.
+// `normal`, blink_02 every 3–4 s). Which emotion Character Info selects is not in the export.
 export const DEFAULT_EMOTION = 'idlea';
 
 /**

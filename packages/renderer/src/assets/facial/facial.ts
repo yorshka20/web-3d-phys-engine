@@ -41,13 +41,18 @@ interface FacialJson {
 }
 
 export interface FacialBlink {
-  interval: number; // seconds between blinks
-  intervalRandomRange: number; // ± seconds of jitter on the interval
+  interval: number; // shortest gap between blinks, in seconds
+  intervalRandomRange: number; // the gap is drawn uniformly from [interval, interval + range]
   speed: number; // playback rate of the blink clip
   duration: number;
   sampleRate: number;
-  curves: { ctrl: number; values: Float32Array }[];
+  // Eye and brow curves only, in clip order. The first curve of each region carries `region`: the
+  // ctrls of that region, which its value fades out
+  curves: { ctrl: number; values: Float32Array; region?: Int32Array }[];
 }
+
+// The regions the client's blink job evaluates (EvaluateBlinkTrackJob: L/R eye, L/R brow)
+const BLINK_REGIONS: ReadonlySet<FacialRegion> = new Set(['eyeR', 'eyeL', 'browR', 'browL']);
 
 export interface FacialRig {
   name: string;
@@ -175,6 +180,7 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     if (c !== undefined) pose[c] = weight;
   }
   const blinkJson = json.emotion.blink;
+  const blinkRegions = new Set<FacialRegion>();
   const blink: FacialBlink | undefined = blinkJson && {
     interval: blinkJson.interval,
     intervalRandomRange: blinkJson.intervalRandomRange,
@@ -183,7 +189,15 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     sampleRate: blinkJson.sampleRate,
     curves: Object.entries(blinkJson.curves).flatMap(([ctrl, values]) => {
       const c = ctrlIndex.get(ctrl);
-      return c === undefined ? [] : [{ ctrl: c, values: Float32Array.from(values) }];
+      if (c === undefined || !BLINK_REGIONS.has(ctrlRegion[c])) return [];
+      const curve: FacialBlink['curves'][number] = { ctrl: c, values: Float32Array.from(values) };
+      if (!blinkRegions.has(ctrlRegion[c])) {
+        blinkRegions.add(ctrlRegion[c]);
+        curve.region = Int32Array.from(
+          ctrlNames.flatMap((_, i) => (ctrlRegion[i] === ctrlRegion[c] ? [i] : [])),
+        );
+      }
+      return [curve];
     }),
   };
   const rig: FacialRig = {
@@ -236,8 +250,15 @@ export function facialClipWeights(
   }
 }
 
-/** Add the blink clip at `blinkTime` (seconds into the blink) on top of `weights`. */
-export function addBlinkWeights(
+const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
+
+/**
+ * Lay the blink clip at `blinkTime` (seconds into the blink) over `weights`, per region as the
+ * client's blink job does (`_EvaluateBlinkCurve`, non-additive): the region's first curve fades
+ * every ctrl of the region out by its value, then each curve sets its ctrl. A closing eye thus
+ * takes over from whatever eye shape the emotion or the face clip holds instead of adding to it.
+ */
+export function applyBlinkWeights(
   blink: FacialBlink,
   blinkTime: number,
   weights: Float32Array,
@@ -245,11 +266,27 @@ export function addBlinkWeights(
   const frame = Math.min(blinkTime, blink.duration) * blink.sampleRate;
   const f0 = Math.floor(frame);
   const u = frame - f0;
-  for (const { ctrl, values } of blink.curves) {
+  const sample = (values: Float32Array) => {
     const a = values[Math.min(f0, values.length - 1)];
     const b = values[Math.min(f0 + 1, values.length - 1)];
-    weights[ctrl] += a + (b - a) * u;
+    return clamp01(a + (b - a) * u);
+  };
+  for (const { values, region } of blink.curves) {
+    if (!region) continue;
+    const keep = 1 - sample(values);
+    for (let i = 0; i < region.length; i++) weights[region[i]] *= keep;
   }
+  for (const { ctrl, values } of blink.curves) weights[ctrl] = sample(values);
+}
+
+/**
+ * Clamp the ctrl weights to [0, 1] before they pose anything, as the client's MorphToBone job
+ * does for every ctrl but the shader ones (EMorphPartType.Other): a face clip and the emotion can
+ * otherwise push a ctrl past its authored extreme.
+ */
+export function clampFacialWeights(rig: FacialRig, weights: Float32Array): void {
+  for (let c = 0; c < weights.length; c++)
+    if (rig.ctrlRegion[c] !== 'shader') weights[c] = clamp01(weights[c]);
 }
 
 const faceQ = quat.create();

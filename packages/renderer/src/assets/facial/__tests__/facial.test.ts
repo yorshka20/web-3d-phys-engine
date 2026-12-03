@@ -2,10 +2,11 @@ import { quat } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import type { GLTFModel } from '../../GltfModel';
 import {
-  addBlinkWeights,
+  applyBlinkWeights,
   applyFacialBlendShapes,
   applyFacialPose,
   attachFacialRig,
+  clampFacialWeights,
   facialClipWeights,
   type GLTFFacialClip,
 } from '../facial';
@@ -161,13 +162,32 @@ describe('facial layer', () => {
     expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0.5);
   });
 
-  it('adds the blink on top of the weights', () => {
+  it('fades the blinking region out by its first curve, then sets the curves', () => {
     const rig = attachFacialRig(model(), facialJson);
     const weights = new Float32Array(rig.ctrlNames.length);
     facialClipWeights(rig, undefined, 0, weights);
-    addBlinkWeights(rig.blink!, 0.25, weights);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.8;
+    applyBlinkWeights(rig.blink!, 0.25, weights);
     expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.5, 6);
-    expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
+    expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBeCloseTo(0.5, 6);
+    expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0.5);
+  });
+
+  it('clamps every ctrl but the shader ones to [0, 1]', () => {
+    const json = structuredClone(facialJson);
+    (json.ctrls as Record<string, { region: string; bones: number[][] }>).shader_ctrl = {
+      region: 'shader',
+      bones: [],
+    };
+    const rig = attachFacialRig(model(), json);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1.4;
+    weights[rig.ctrlIndex.get('brow_down_R_ctrl')!] = -0.3;
+    weights[rig.ctrlIndex.get('shader_ctrl')!] = 2;
+    clampFacialWeights(rig, weights);
+    expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBe(1);
+    expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0);
+    expect(weights[rig.ctrlIndex.get('shader_ctrl')!]).toBe(2);
   });
 
   it('drives a blendshape on every mesh that carries the target, adding ctrl contributions', () => {
