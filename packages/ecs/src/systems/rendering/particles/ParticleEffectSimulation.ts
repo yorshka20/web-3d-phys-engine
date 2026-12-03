@@ -1,5 +1,6 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import type { ParticleBatch } from '@renderer/frame/types';
+import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import {
   lerpMatrix,
@@ -23,8 +24,9 @@ export type ParticleMaterial = ParticleBatch['material'];
 export interface ParticleEffectResources {
   // By VfxRenderer.material name
   materials: Record<string, { material: ParticleMaterial; materialKey: string }>;
-  // By mesh file (VfxRenderer.mesh): the geometry a mesh-mode batch draws
-  meshes?: Record<string, string>;
+  // By mesh file (VfxRenderer.mesh): the geometry a mesh-mode batch draws, under its geometry
+  // identity (ParticleBatch.meshGeometryId / meshGeometry)
+  meshes?: Record<string, { geometryId: string; geometry: GeometryData }>;
   // By mesh file (VfxShape.mesh): vertex data for mesh-shape emission
   shapeMeshes?: Record<string, ParticleShapeMesh>;
 }
@@ -147,9 +149,9 @@ export class ParticleEffectSimulation {
     const renderer = def.renderer;
     if (renderer.mode === 'none') return null;
     const material = renderer.material ? resources.materials[renderer.material] : undefined;
-    const meshGeometryId =
+    const mesh =
       renderer.mode === 'mesh' && renderer.mesh ? resources.meshes?.[renderer.mesh] : undefined;
-    if (!material || (renderer.mode === 'mesh' && !meshGeometryId)) {
+    if (!material || (renderer.mode === 'mesh' && !mesh)) {
       this.skipped.unresolvedRenderers++;
       return null;
     }
@@ -159,7 +161,8 @@ export class ParticleEffectSimulation {
       materialKey: material.materialKey,
       material: material.material,
       mode: renderer.mode,
-      meshGeometryId,
+      meshGeometryId: mesh?.geometryId,
+      meshGeometry: mesh?.geometry,
       alignment: renderer.alignment,
       pivot: [...renderer.pivot],
       flip: [...renderer.flip],

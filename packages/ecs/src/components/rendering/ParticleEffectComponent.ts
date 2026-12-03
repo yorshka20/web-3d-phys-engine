@@ -6,11 +6,14 @@ import type {
 } from '../../systems/rendering/particles/ParticleEffectSimulation';
 
 /**
- * Where an effect's time comes from. `free` advances with the frame time. `clip` follows the
+ * Where an effect's time comes from. `free` advances with the frame time unless `paused` (its
+ * time can still be set through `elapsed`, a rewind re-simulating). `clip` follows the
  * animation playhead of the host entity (SkeletonComponent.time): a paused host freezes the
  * effect, a playhead that moves back (a scrub, a looping clip wrapping) re-simulates it.
  */
-export type ParticleEffectClock = { kind: 'free' } | { kind: 'clip'; host: string };
+export type ParticleEffectClock =
+  | { kind: 'free'; paused?: boolean }
+  | { kind: 'clip'; host: string };
 
 export interface ParticleEffectProps {
   effect: VfxEffect;

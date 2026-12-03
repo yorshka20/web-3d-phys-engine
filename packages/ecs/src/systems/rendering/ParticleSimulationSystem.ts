@@ -50,7 +50,7 @@ export class ParticleSimulationSystem extends System {
 
       let target: number;
       if (fx.clock.kind === 'free') {
-        fx.elapsed += deltaTime;
+        if (!fx.clock.paused) fx.elapsed += deltaTime;
         target = fx.elapsed;
       } else {
         const host = this.world.getEntityById(fx.clock.host);

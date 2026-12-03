@@ -163,8 +163,10 @@ export interface ParticleBatch {
   materialKey: string;
   material: WebGPUMaterialDescriptor | HGRPMaterialDescriptor;
   mode: ParticleRenderMode;
-  // mode === 'mesh': the particle mesh's geometry
+  // mode === 'mesh': the particle mesh — its geometry identity (keys the GPU buffers, as
+  // RenderData.geometryId) and its data, from which the renderer creates them on first use
   meshGeometryId?: string;
+  meshGeometry?: GeometryData;
   alignment: 'view' | 'world' | 'local' | 'facing' | 'velocity';
   pivot: [number, number, number];
   flip: [number, number, number];
