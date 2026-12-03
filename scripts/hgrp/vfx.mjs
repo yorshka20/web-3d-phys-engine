@@ -3,6 +3,7 @@
  * (packages/renderer/src/assets/vfx/types.ts).
  *
  *   node scripts/hgrp/vfx.mjs --src <export-root> [--out <hgrp root>] [--chars laevat,...]
+ *                             [--triggers-only]
  *
  * Reads <export-root>/_vfx/ (index.json, effects/<name>.json + .preset.json, meshes/*.obj,
  * textures/) and <export-root>/<actor>/vfx/triggers.json; writes into the hgrp asset root:
@@ -14,17 +15,20 @@
  *                               material names are not unique across effects
  *   _vfx/meshes/<mesh>.glb      the OBJ meshes the effects draw or emit from
  *   _vfx/textures/*.png         the textures those presets reference
- *   <actor>/vfx.json            HGRPVfxTriggers, for an actor already converted
+ *   <actor>/vfx.json            HGRPVfxTriggers, for an actor already converted: keyed by the
+ *                               character's clips, each effect placed on a glb node
+ *                               (vfx-mounts.mjs)
  *
  * An unfiltered run rebuilds _vfx/ from scratch; --chars cooks those actors' triggers and the
- * effects they use. Entity render VFX (_vfx/entity/) are not cooked yet. Ends with a
- * conversion report.
+ * effects they use; --triggers-only rewrites the actors' vfx.json alone. Entity render VFX
+ * (_vfx/entity/) are not cooked yet. Ends with a conversion report.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
+import { pairAttachmentClips } from './attachments.mjs';
 import { completePreset } from './material-preset.mjs';
 import {
   minMaxCurve,
@@ -40,6 +44,7 @@ import {
   unityEulerToQuat,
   vec3Of,
 } from './vfx-curves.mjs';
+import { readVfxMounts } from './vfx-mounts.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -170,6 +175,9 @@ function createStats() {
       noClip: 0,
       empty: 0,
       followMainObjRotation: 0,
+      unplaced: [],
+      unpaired: [],
+      mountWarnings: [],
     },
     triggersSkipped: [],
     unresolvedEffects: new Set(),
@@ -222,6 +230,16 @@ function printReport(stats) {
       `shouldFollowMainObjRotation set on ` +
       `${t.followMainObjRotation} (not carried)`,
   );
+  for (const [label, rows] of [
+    ['triggers dropped, mount not in the model', t.unplaced],
+    ['prop clips paired with no character clip (their triggers dropped)', t.unpaired],
+    [
+      'props whose recovered mount frames failed the check (their triggers dropped)',
+      t.mountWarnings,
+    ],
+  ]) {
+    if (rows.length) console.log(`  ${label}: ${rows.length}\n    ${rows.join('\n    ')}`);
+  }
   if (stats.triggersSkipped.length) {
     console.log(
       `  triggers not written (actor not converted): ${stats.triggersSkipped.join(', ')}`,
@@ -924,10 +942,25 @@ export function objToDocument(text, name) {
 
 // --- Triggers ----------------------------------------------------------------------------------
 
-export function cookTriggers(triggers, effectNames, stats) {
+/**
+ * A character's triggers keyed by the character clips the viewer plays. `placeEffect(controller,
+ * mountPoint)` (vfx-mounts.mjs readVfxMounts) says where an effect of that Animator controller
+ * mounts, one row per instance of the Animator's object, and throws when it cannot. A grafted
+ * prop's Animator plays its own clips alongside the character's (attachments.mjs
+ * pairAttachmentClips pairs them by name tail) in a state machine that mirrors the character's,
+ * so its effects join the character clip's state of the same name. Triggers that cannot be
+ * placed or paired are dropped into `stats`.
+ */
+export function cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }) {
   const byClip = {};
   const seen = new Set();
+  const isCharacterClip = new Set(characterClips);
   for (const controller of triggers.controllers) {
+    const propClips = controller.states
+      .flatMap((state) => state.clips)
+      .filter((clip) => !isCharacterClip.has(clip));
+    const paired = pairAttachmentClips(characterClips, propClips);
+    for (const clip of characterClips) paired.set(clip, clip);
     for (const state of controller.states) {
       if (state.clips.length === 0) {
         stats.triggers.noClip++;
@@ -936,36 +969,55 @@ export function cookTriggers(triggers, effectNames, stats) {
       // An EffectItem left empty in the controller spawns nothing
       const named = state.effects.filter((e) => e.effectName);
       stats.triggers.empty += state.effects.length - named.length;
-      const effects = named.map((e) => {
+      const effects = named.flatMap((e) => {
         if (!effectNames.has(e.effectName)) stats.unresolvedEffects.add(e.effectName);
         if (e.shouldFollowMainObjRotation) stats.triggers.followMainObjRotation++;
-        return {
+        const mountPoint = e.mountPoint || null;
+        let placements;
+        try {
+          placements = placeEffect(controller.controller, mountPoint);
+        } catch (error) {
+          stats.triggers.unplaced.push(`${e.effectName}: ${error.message}`);
+          return [];
+        }
+        return placements.map(({ animator, node, socket }) => ({
           effect: e.effectName,
-          mountPoint: e.mountPoint || null,
+          mountPoint,
+          animator,
+          node,
+          socket: socket.map(round),
           finishWhenExit: !!e.finishWhenExit,
           finishWhenTransition: !!e.finishWhenTransition,
           stationary: !!e.isStationaryPosition,
           followRotation: !!e.shouldFollowRotation,
           followScale: !!e.shouldFollowScale,
           screenFx: !!e.isScreenFx,
-        };
+        }));
       });
-      for (const clip of state.clips) {
+      for (const stateClip of state.clips) {
+        const clip = paired.get(stateClip);
+        if (!clip) {
+          stats.triggers.unpaired.push(`${controller.controller}: ${stateClip}`);
+          continue;
+        }
         // Controllers of one character repeat states; an identical entry is listed once
         const key = JSON.stringify([clip, state.state, effects]);
         if (seen.has(key)) continue;
         seen.add(key);
-        (byClip[clip] ??= []).push({ state: state.state, effects });
-        stats.triggers.states++;
+        const entries = (byClip[clip] ??= []);
+        const entry = entries.find((candidate) => candidate.state === state.state);
+        if (entry) entry.effects.push(...effects);
+        else entries.push({ state: state.state, effects: [...effects] });
         stats.triggers.effects += effects.length;
       }
     }
   }
+  stats.triggers.states += Object.values(byClip).reduce((n, entries) => n + entries.length, 0);
   for (const name of triggers.displayConfigEffects ?? []) {
     if (!effectNames.has(name)) stats.unresolvedEffects.add(name);
   }
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     character: triggers.character,
     byClip,
     display: [...(triggers.displayConfigEffects ?? [])],
@@ -983,7 +1035,7 @@ function listTriggerActors(src) {
     .sort();
 }
 
-export async function cookVfx({ src, out, chars = [] }) {
+export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
   const stats = createStats();
   const vfxSrc = path.join(src, '_vfx');
   const vfxOut = path.join(out, '_vfx');
@@ -1000,7 +1052,8 @@ export async function cookVfx({ src, out, chars = [] }) {
     )
     .sort();
 
-  if (chars.length === 0) fs.rmSync(vfxOut, { recursive: true, force: true });
+  if (triggersOnly) selected.length = 0;
+  else if (chars.length === 0) fs.rmSync(vfxOut, { recursive: true, force: true });
   fs.mkdirSync(path.join(vfxOut, 'meshes'), { recursive: true });
   fs.mkdirSync(path.join(vfxOut, 'textures'), { recursive: true });
 
@@ -1047,16 +1100,40 @@ export async function cookVfx({ src, out, chars = [] }) {
 
   for (const actor of actors) {
     const actorOut = path.join(out, actor);
-    if (!fs.existsSync(actorOut)) {
+    const glbPath = path.join(actorOut, `${actor}.glb`);
+    if (!fs.existsSync(glbPath)) {
       stats.triggersSkipped.push(actor);
       continue;
     }
     const triggers = JSON.parse(
       fs.readFileSync(path.join(src, actor, 'vfx', 'triggers.json'), 'utf8'),
     );
+    const mounts = await readVfxMounts({
+      actorDir: path.join(src, actor),
+      actor,
+      glbPath,
+      layoutPath: path.join(actorOut, 'attachments.json'),
+    });
+    stats.triggers.mountWarnings.push(...mounts.warnings.map(({ message }) => message));
+    const failed = new Set(mounts.warnings.map(({ animator }) => animator));
+    const clipIndex = path.join(actorOut, 'clips', 'index.json');
+    const characterClips = fs.existsSync(clipIndex)
+      ? JSON.parse(fs.readFileSync(clipIndex, 'utf8')).clips.map((clip) => clip.name)
+      : [];
+    const placeEffect = (controller, mountPoint) => {
+      const placements = mounts.place(controller, mountPoint);
+      if (placements.some(({ animator }) => failed.has(animator))) {
+        throw new Error(`${controller}: the prop's mount frames failed the check`);
+      }
+      return placements;
+    };
     fs.writeFileSync(
       path.join(actorOut, 'vfx.json'),
-      JSON.stringify(cookTriggers(triggers, effectNames, stats), null, 2),
+      JSON.stringify(
+        cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }),
+        null,
+        2,
+      ),
     );
     stats.triggers.actors++;
   }
@@ -1071,10 +1148,11 @@ function parseArgs(argv) {
     if (argv[i] === '--src') args.src = argv[++i];
     else if (argv[i] === '--out') args.out = argv[++i];
     else if (argv[i] === '--chars') args.chars = argv[++i].split(',');
+    else if (argv[i] === '--triggers-only') args.triggersOnly = true;
   }
   if (!args.src) {
     console.error(
-      'Usage: node scripts/hgrp/vfx.mjs --src <export-root> [--out <dir>] [--chars a,b]',
+      'Usage: node scripts/hgrp/vfx.mjs --src <export-root> [--out <dir>] [--chars a,b] [--triggers-only]',
     );
     process.exit(1);
   }

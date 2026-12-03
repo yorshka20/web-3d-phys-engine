@@ -20,6 +20,18 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { glbPathsBelow } from './clip-glb.mjs';
 import { createClipIO, readFloats, writeClip } from './clip-io.mjs';
 
+// The uimodel is the Character Info display model — LOD0 only, and the model the artists
+// tuned materials and lighting against; its material names match the material set one to
+// one. The postmodel adds the LOD chain (its merged `M_actor_lod_*` materials are skipped by
+// the preset) and is the only model a few characters ship.
+export function findActorFbx(actorDir, actor) {
+  for (const kind of ['uimodel', 'postmodel']) {
+    const fbx = path.join(actorDir, `${actor}_${kind}.fbx`);
+    if (fs.existsSync(fbx)) return { fbx, kind };
+  }
+  throw new Error(`No ${actor}_uimodel.fbx or ${actor}_postmodel.fbx under ${actorDir}`);
+}
+
 // The manifest (schemaVersion 2): the prop mounts with their prefabs, the weapon sockets, and
 // the `weapon` block — the character's weapon type, default and signature weapon, which any
 // library weapon of that type may replace (null for a character without a CharacterTable row:
@@ -52,7 +64,7 @@ export function attachmentPresetPaths(attachments) {
 // client's decoItemIndex / staticWeaponIndex, 1-based among the mounts of that kind — not an
 // index into the manifest's list (lizhiyan's funnels name decos 5-7, which carry the
 // `SK_wpn_funnel_0001_01` socket; manifest rows 5-7 are other decos).
-function hostIndexOf(mounts, mount) {
+export function hostIndexOf(mounts, mount) {
   const hosts = mounts.flatMap((candidate, index) =>
     candidate.kind === mount.mountIn ? [index] : [],
   );
@@ -65,7 +77,7 @@ function hostIndexOf(mounts, mount) {
 
 // A mount whose socket lies in another mount is placed after that mount, so the socket exists
 // in the character document when it is grafted.
-function mountOrder(mounts) {
+export function mountOrder(mounts) {
   const order = [];
   const state = new Map();
   const visit = (index) => {
@@ -85,7 +97,7 @@ function mountOrder(mounts) {
 
 // Unity's local TRS in the FBX frame the glb keeps below its scene root: the mirror through the
 // YZ plane every Unity transform of these rigs takes (docs/hgrp-clip-format.md §4, route B).
-function unityLocalToFbx({ position, rotation, scale }) {
+export function unityLocalToFbx({ position, rotation, scale }) {
   const [x, y, z, w] = rotation;
   return mat4.fromRotationTranslationScale(
     mat4.create(),
@@ -95,7 +107,7 @@ function unityLocalToFbx({ position, rotation, scale }) {
   );
 }
 
-function localMatrix(node) {
+export function localMatrix(node) {
   return mat4.fromRotationTranslationScale(
     mat4.create(),
     node.getRotation(),
@@ -104,7 +116,7 @@ function localMatrix(node) {
   );
 }
 
-function maxDifference(a, b) {
+export function maxDifference(a, b) {
   let difference = 0;
   for (let i = 0; i < 16; i++) difference = Math.max(difference, Math.abs(a[i] - b[i]));
   return difference;
@@ -113,7 +125,7 @@ function maxDifference(a, b) {
 // node -> path below `top` by the nodes' own names, the way the engine joins clips onto a model
 // (gltfAnimations.ts gltfNodePaths); glbPathsBelow's paths drop Blender's `.001` suffixes to
 // match the FBX's, which is what a bind pose is keyed by.
-function namePathsBelow(top) {
+export function namePathsBelow(top) {
   const byNode = new Map();
   const visit = (node, prefix) => {
     for (const child of node.listChildren()) {
@@ -126,17 +138,29 @@ function namePathsBelow(top) {
   return { byNode, byPath: new Map([...byNode].map(([node, p]) => [p, node])) };
 }
 
-function sceneTop(doc, label) {
+export function sceneTop(doc, label) {
   const root = doc.getRoot();
   const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
   if (tops.length !== 1) throw new Error(`${label}: expected one scene root, found ${tops.length}`);
   return tops[0];
 }
 
+// attachments.json read back into graftAttachments' rows, in manifest order: what
+// convertAttachmentClips indexes by manifest position and writes out again
+export function layoutRows(attachments, written) {
+  const grafted = [...written.mounts];
+  const sockets = [...(written.weapon?.sockets ?? [])];
+  return attachments.mounts.map((mount) => {
+    if (mount.kind !== 'weapon') return grafted.shift();
+    const { path: socketPath, socket } = sockets.shift();
+    return { kind: mount.kind, socketPath, socket, hideCurve: written.weapon.hideCurve };
+  });
+}
+
 // The fixed change from a node's FBX frame to its glb frame — Blender re-orients bones and
 // some plain nodes on export — measured from a bind pose (clip-glb.mjs readBindPose): the
 // child placed in the FBX frame of the socket is placed under the glb node through its inverse.
-function socketFrame(bindPose, socketPath) {
+export function socketFrame(bindPose, socketPath) {
   const bind = bindPose.byPath.get(socketPath);
   const rest = bindPose.glbRestByPath.get(socketPath);
   if (!bind || !rest) throw new Error(`socket ${socketPath} has no bind pose`);
@@ -145,7 +169,7 @@ function socketFrame(bindPose, socketPath) {
 
 // The same frame change for a glb's scene root: its FBX transform (the prefab root's) against
 // its glb local, which carries Blender's axis conversion on top.
-function rootFrame(bindPose, top) {
+export function rootFrame(bindPose, top) {
   return mat4.multiply(
     mat4.create(),
     mat4.invert(mat4.create(), bindPose.rootWorld),

@@ -230,7 +230,7 @@ packages/web-client/assets/hgrp/_vfx/            # the effect library (vfx.mjs)
   <effect>.preset.json   # its materials, `character` = the effect
   meshes/<mesh>.glb      # the meshes the effects draw or emit from
   textures/*.png         # every texture the effect presets reference, once
-packages/web-client/assets/hgrp/<actor>/vfx.json # HGRPVfxTriggers: clip -> states -> effects
+packages/web-client/assets/hgrp/<actor>/vfx.json # HGRPVfxTriggers: character clip -> states -> effects, each on a glb node
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```
 
@@ -394,8 +394,8 @@ set, pass its folder with the rig actor's FBX and glb:
 ## Effects (`vfx.mjs`)
 
 ```bash
-node scripts/hgrp/vfx.mjs --src <export-root> [--out <dir>] [--chars laevat,...]
-node --test 'scripts/hgrp/__tests__/*.test.mjs'          # curve, gradient, frame, PathID checks
+node scripts/hgrp/vfx.mjs --src <export-root> [--out <dir>] [--chars laevat,...] [--triggers-only]
+node --test 'scripts/hgrp/__tests__/*.test.mjs'          # curve, gradient, frame, PathID, trigger checks
 ```
 
 Runs as the last step of `convert.mjs` (after the actor folders are rebuilt, since each gets its
@@ -430,3 +430,14 @@ Facts the cook depends on:
 - `autoRandomSeed` systems get a seed hashed from the effect name and system index.
 - Material names are not unique across effects (40 names carry different materials), so each
   effect's preset is its own namespace; textures are shared in `_vfx/textures/`.
+- **Triggers** (`<actor>/vfx.json`) are keyed by the character's clips. A grafted prop's own
+  Animator (`<prefab>_controller`) fires effects too: its clips pair with the character's by name
+  tail (`pairAttachmentClips`, as its animation does) and its states mirror the character's, so
+  its effects join the character clip's state of the same name. Each effect carries the glb node
+  it hangs on and the transform from that node to the effect root (`vfx-mounts.mjs`): the
+  inverse of the node's FBX -> glb frame change, which is not the identity on the scene root and
+  on nodes Blender re-oriented (`wep_R`: a quarter turn about x). A character node's change
+  comes from its bind pose; a grafted prop's are recovered from its copy in the character glb
+  and checked on its skinned joints (identity by construction): a prop that fails the check
+  (mimino deco 3, wolfgd deco 1), a mount point missing from the model and a prop clip without a
+  character clip drop their triggers, all listed in the report.

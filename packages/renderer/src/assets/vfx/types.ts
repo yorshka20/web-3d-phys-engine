@@ -253,10 +253,22 @@ export interface VfxEffect {
 
 // A character's effect triggers (`<actor>/vfx.json`), cooked from the export's triggers.json.
 // Entering an Animator state spawns its effects; the viewer plays clips, so they are keyed by
-// clip. Several states can share a clip with different effects (`byClip[clip].length > 1`).
+// the character's clip names. A grafted prop's own Animator plays its clips alongside the
+// character's and its states mirror the character's, so its effects are listed under the
+// character clip and state it plays with. Several states can share a clip with different
+// effects (`byClip[clip].length > 1`).
 export interface VfxTrigger {
   effect: string;
-  mountPoint: string | null; // character node name; null = model root
+  // The Unity transform it hangs under, as authored; null = the firing Animator's own object
+  mountPoint: string | null;
+  // The grafted prop (attachments.json mount name) whose Animator fires it; null = the
+  // character's
+  animator: string | null;
+  // The glb node carrying it: its name path below the scene root, '' for the scene root
+  node: string;
+  // Column-major transform from that node to the effect root: the inverse of the node's FBX ->
+  // glb frame change, since the effect is authored in its mount's FBX frame
+  socket: number[];
   finishWhenExit: boolean;
   finishWhenTransition: boolean;
   stationary: boolean; // isStationaryPosition: spawn at the mount, then stay in world space
@@ -266,7 +278,7 @@ export interface VfxTrigger {
 }
 
 export interface HGRPVfxTriggers {
-  schemaVersion: 1;
+  schemaVersion: 2;
   character: string;
   byClip: Record<string, { state: string; effects: VfxTrigger[] }[]>;
   // Effects named by the display config (weapon appear / disappear, max potential)

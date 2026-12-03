@@ -97,7 +97,9 @@ import {
   attachmentFiles,
   attachmentPresetPaths,
   clipEndsAtRest,
+  findActorFbx,
   graftAttachments,
+  layoutRows,
   poseAtPrefabDefaults,
   mergeAttachmentClip,
   pairAttachmentClips,
@@ -167,18 +169,6 @@ function listActors(src) {
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_'))
     .map((entry) => entry.name)
     .sort();
-}
-
-// The uimodel is the Character Info display model — LOD0 only, and the model the artists
-// tuned materials and lighting against; its material names match the material set one to
-// one. The postmodel adds the LOD chain (its merged `M_actor_lod_*` materials are skipped by
-// the preset) and is the only model a few characters ship.
-function findActorFbx(actorDir, actor) {
-  for (const kind of ['uimodel', 'postmodel']) {
-    const fbx = path.join(actorDir, `${actor}_${kind}.fbx`);
-    if (fs.existsSync(fbx)) return { fbx, kind };
-  }
-  throw new Error(`No ${actor}_uimodel.fbx or ${actor}_postmodel.fbx under ${actorDir}`);
 }
 
 // The export's material set and, beside it, the Unity material objects of the model being
@@ -1392,18 +1382,6 @@ function writeAttachmentLayout(outDir, layout, weaponBlock, driven, restPosed) {
     path.join(outDir, ATTACHMENTS_FILE),
     JSON.stringify({ mounts, ...(weapon ? { weapon } : {}) }, null, 2),
   );
-}
-
-// attachments.json read back into graftAttachments' rows, in manifest order: what
-// convertAttachmentClips indexes by manifest position and writes out again
-function layoutRows(attachments, written) {
-  const grafted = [...written.mounts];
-  const sockets = [...(written.weapon?.sockets ?? [])];
-  return attachments.mounts.map((mount) => {
-    if (mount.kind !== 'weapon') return grafted.shift();
-    const { path: socketPath, socket } = sockets.shift();
-    return { kind: mount.kind, socketPath, socket, hideCurve: written.weapon.hideCurve };
-  });
 }
 
 const WEAPONS_FOLDER = '_weapons';
