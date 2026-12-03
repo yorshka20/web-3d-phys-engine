@@ -10,6 +10,9 @@
 //             renderer vertex streams fill T0/T1 (material/hgrp/particle.ts), on a mesh uv0/uv1
 //   vertex    world position + vertex offset + the pull toward the camera by
 //             min(max(0, distance − 1), VertCameraOffset) + 0.001
+//   UV space  every UV formula below runs in Unity's v-up UV space, as the material's _ST offsets,
+//             V scroll speeds and rotations are authored in it; the engine's v-down UVs are
+//             flipped in (hgrp_vfx_unity_uv) and the result flipped back where it is sampled
 //   uv(layer) = rotate(uv0·w.x + uv1·w.y + polar·w.z + screen·w.w + speed.xy·t + speed.zw·c − ½) + ½,
 //               × ST.xy + ST.zw; c = custom1.x for the main map, custom1.y for a sampled layer;
 //             polar = ((atan2(q.x, q.y) + π) / 2π, |q|·2), q = uv0 − ½; screen: the pixel as
@@ -164,8 +167,8 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxbase;
     let custom1 = input.texcoord1 * p.in_particle;
     var sets: HGRPVfxBaseUvSets;
-    sets.uv0 = input.texcoord0.xy;
-    sets.uv1 = mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle);
+    sets.uv0 = hgrp_vfx_unity_uv(input.texcoord0.xy);
+    sets.uv1 = hgrp_vfx_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
     sets.polar = hgrp_vfxbase_polar_uv(sets.uv0);
     sets.screen = hgrp_vfxbase_screen_uv(input.position, input.world_position);
     sets.custom1 = custom1;
@@ -182,7 +185,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
 
     // Layer 0 is read undisturbed: its disturb role is the offset's source
     let uv_s0 = hgrp_vfxbase_uv(sets, p.sample_tex0_uv_weights, p.sample_tex0_uv_speed, p.sample_tex0_uv_rotate, p.sample_tex0_st, custom1.y);
-    let t0 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex0(uv_s0, p.sample_tex0_mip_bias), p.sample_tex0_as_alpha);
+    let t0 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex0(hgrp_vfx_unity_uv(uv_s0), p.sample_tex0_mip_bias), p.sample_tex0_as_alpha);
     hgrp_vfxbase_feed(&roles, t0, p.sample_tex0_roles, p.sample_tex0_roles_blend, p.sample_tex0_assign);
     var disturb = select(
         vec2<f32>(0.0),
@@ -191,7 +194,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     );
 
     let uv_s1 = hgrp_vfxbase_uv(sets, p.sample_tex1_uv_weights, p.sample_tex1_uv_speed, p.sample_tex1_uv_rotate, p.sample_tex1_st, custom1.y);
-    let t1 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex1(uv_s1 + disturb * p.sample_tex1_use_disturb, p.sample_tex1_mip_bias), p.sample_tex1_as_alpha);
+    let t1 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex1(hgrp_vfx_unity_uv(uv_s1 + disturb * p.sample_tex1_use_disturb), p.sample_tex1_mip_bias), p.sample_tex1_as_alpha);
     hgrp_vfxbase_feed(&roles, t1, p.sample_tex1_roles, p.sample_tex1_roles_blend, p.sample_tex1_assign);
     disturb += select(
         vec2<f32>(0.0),
@@ -201,24 +204,24 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     disturb *= hgrp_vfxbase_disturb_weight(p.disturb_gates.z, roles.weight);
 
     let uv_s2 = hgrp_vfxbase_uv(sets, p.sample_tex2_uv_weights, p.sample_tex2_uv_speed, p.sample_tex2_uv_rotate, p.sample_tex2_st, custom1.y);
-    let t2 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex2(uv_s2 + disturb * p.sample_tex2_use_disturb, p.sample_tex2_mip_bias), p.sample_tex2_as_alpha);
+    let t2 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex2(hgrp_vfx_unity_uv(uv_s2 + disturb * p.sample_tex2_use_disturb), p.sample_tex2_mip_bias), p.sample_tex2_as_alpha);
     hgrp_vfxbase_feed(&roles, t2, p.sample_tex2_roles, p.sample_tex2_roles_blend, p.sample_tex2_assign);
     disturb *= hgrp_vfxbase_disturb_weight(p.disturb_gates.w, roles.weight);
 
     let uv_s3 = hgrp_vfxbase_uv(sets, p.sample_tex3_uv_weights, p.sample_tex3_uv_speed, p.sample_tex3_uv_rotate, p.sample_tex3_st, custom1.y);
-    let t3 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex3(uv_s3 + disturb * p.sample_tex3_use_disturb, p.sample_tex3_mip_bias), p.sample_tex3_as_alpha);
+    let t3 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex3(hgrp_vfx_unity_uv(uv_s3 + disturb * p.sample_tex3_use_disturb), p.sample_tex3_mip_bias), p.sample_tex3_as_alpha);
     hgrp_vfxbase_feed(&roles, t3, p.sample_tex3_roles, p.sample_tex3_roles_blend, p.sample_tex3_assign);
 
     let uv_s4 = hgrp_vfxbase_uv(sets, p.sample_tex4_uv_weights, p.sample_tex4_uv_speed, p.sample_tex4_uv_rotate, p.sample_tex4_st, custom1.y);
-    let t4 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex4(uv_s4 + disturb * p.sample_tex4_use_disturb, p.sample_tex4_mip_bias), p.sample_tex4_as_alpha);
+    let t4 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex4(hgrp_vfx_unity_uv(uv_s4 + disturb * p.sample_tex4_use_disturb), p.sample_tex4_mip_bias), p.sample_tex4_as_alpha);
     hgrp_vfxbase_feed(&roles, t4, p.sample_tex4_roles, p.sample_tex4_roles_blend, p.sample_tex4_assign);
 
     let uv_s5 = hgrp_vfxbase_uv(sets, p.sample_tex5_uv_weights, p.sample_tex5_uv_speed, p.sample_tex5_uv_rotate, p.sample_tex5_st, custom1.y);
-    let t5 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex5(uv_s5 + disturb * p.sample_tex5_use_disturb, p.sample_tex5_mip_bias), p.sample_tex5_as_alpha);
+    let t5 = hgrp_vfxbase_texel(hgrp_vfxbase_sample_tex5(hgrp_vfx_unity_uv(uv_s5 + disturb * p.sample_tex5_use_disturb), p.sample_tex5_mip_bias), p.sample_tex5_as_alpha);
     hgrp_vfxbase_feed(&roles, t5, p.sample_tex5_roles, p.sample_tex5_roles_blend, p.sample_tex5_assign);
 
     let main_uv = hgrp_vfxbase_uv(sets, p.main_uv_weights, p.main_uv_speed, p.main_uv_rotate, p.main_st, custom1.x);
-    let main_sample = textureSampleBias(main_tex, base_sampler, main_uv + disturb * p.main_use_disturb, trunc(p.main_mip_bias));
+    let main_sample = textureSampleBias(main_tex, base_sampler, hgrp_vfx_unity_uv(main_uv + disturb * p.main_use_disturb), trunc(p.main_mip_bias));
 
     let vertex_color = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
     let tint_color = p.tint_color * vertex_color;

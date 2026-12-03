@@ -63,6 +63,13 @@ fn hgrp_vfx_screen_uv(
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
 }
 
+// Engine UVs run v-down (glTF; textures are uploaded top row first), Unity's v-up: texture
+// transforms authored in Unity (an _ST offset, a V scroll, a UV rotation, polar UVs) only mean
+// the same thing evaluated on the flipped UV. The flip is its own inverse.
+fn hgrp_vfx_unity_uv(uv: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(uv.x, 1.0 - uv.y);
+}
+
 // A layer texel as the effect shaders read it: as is, or its red channel as the alpha of white
 // (the "Use … As Alpha" toggles).
 fn hgrp_vfx_as_alpha(texel: vec4<f32>, as_alpha: f32) -> vec4<f32> {
