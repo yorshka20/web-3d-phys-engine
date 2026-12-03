@@ -2,7 +2,7 @@ import type { VfxParticleSystem } from '@renderer/assets/vfx/types';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
-import { fractalNoise3 } from './noise';
+import { fractalNoise } from './noise';
 import { hash01, ParticleRandom, Salt } from './random';
 import { resolveShape, sampleShape, type ParticleShapeMesh, type ResolvedShape } from './shape';
 
@@ -368,15 +368,16 @@ export class ParticleSystemSimulation {
       if (noise) {
         const r = hash01(s, Salt.NoiseStrength);
         const f = noise.frequency;
-        const qx = pos[p] * f + scroll;
+        const qx = pos[p] * f;
         const qy = pos[p + 1] * f;
         const qz = pos[p + 2] * f;
         const o = noise.octaves;
         const om = noise.octaveMultiplier;
         const os = noise.octaveScale;
-        nz[p] = fractalNoise3(qx, qy, qz, o, om, os);
-        nz[p + 1] = fractalNoise3(qx + 31.416, qy + 47.853, qz + 12.793, o, om, os);
-        nz[p + 2] = fractalNoise3(qx + 71.337, qy + 3.172, qz + 59.611, o, om, os);
+        // Three decorrelated channels: the same field, sampled far apart
+        nz[p] = fractalNoise(qx, qy, qz, scroll, o, om, os);
+        nz[p + 1] = fractalNoise(qx + 31.416, qy + 47.853, qz + 12.793, scroll, o, om, os);
+        nz[p + 2] = fractalNoise(qx + 71.337, qy + 3.172, qz + 59.611, scroll, o, om, os);
         const damping = noise.damping && f > 0 ? 1 / f : 1;
         const amount = evalCurve(noise.positionAmount, t, r) * damping;
         mx += nz[p] * evalCurve3(noise.strength, 0, t, r) * amount;

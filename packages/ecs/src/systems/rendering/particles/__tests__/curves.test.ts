@@ -1,7 +1,7 @@
 import type { VfxShape } from '@renderer/assets/vfx/types';
 import { describe, expect, it } from 'vitest';
 import { evalCurve, evalCurve3, evalGradient } from '../curves';
-import { fractalNoise3, noise3 } from '../noise';
+import { fractalNoise } from '../noise';
 import { hash01, ParticleRandom } from '../random';
 import { resolveShape, sampleShape } from '../shape';
 
@@ -75,13 +75,16 @@ describe('randomness and noise', () => {
     expect(hash01(7, 3)).not.toBe(hash01(7, 4));
   });
 
-  it('is smooth, bounded and zero at lattice points', () => {
-    expect(noise3(1, 2, 3)).toBe(0);
+  it('is smooth, bounded and deterministic', () => {
     for (let i = 0; i < 100; i++) {
-      const v = fractalNoise3(i * 0.37, i * 0.11, i * 0.73, 3, 0.5, 2);
+      const v = fractalNoise(i * 0.37, i * 0.11, i * 0.73, i * 0.05, 3, 0.5, 2);
       expect(Math.abs(v)).toBeLessThanOrEqual(1.1);
     }
-    expect(Math.abs(noise3(0.5, 0.5, 0.5) - noise3(0.501, 0.5, 0.5))).toBeLessThan(0.01);
+    const at = (x: number) => fractalNoise(x, 0.5, 0.5, 0, 1, 0.5, 2);
+    expect(Math.abs(at(0.5) - at(0.501))).toBeLessThan(0.01);
+    expect(fractalNoise(0.3, 0.7, 0.1, 0.2, 2, 0.5, 2)).toBe(
+      fractalNoise(0.3, 0.7, 0.1, 0.2, 2, 0.5, 2),
+    );
   });
 });
 

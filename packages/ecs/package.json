@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "chroma-js": "3.1.2",
-    "gl-matrix": "3.4.4"
+    "gl-matrix": "3.4.4",
+    "simplex-noise": "4.0.3"
   }
 }
