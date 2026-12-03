@@ -496,6 +496,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxCharacterGrowing.wgsl',
     description: 'HGRP/Effect/VFXCharacterGrowing (lit band at an entity VFX cut-off plane)',
   },
+  Leaf: {
+    fileName: 'materials/HGRPLeaf.wgsl',
+    description: 'HGRP/Foliage/Leaf (alpha-tested leaves under the two-sided foliage model)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -624,7 +628,8 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 // call; VFXIce and the entity VFX overlay shaders (VFXCharacterOutline / Growing) have no
 // particle path. `lit` marks the shaders lit by the game's GGX models: the
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
-// through its own forward model over the same lobe; all share one varyings struct
+// and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
+// varyings struct
 // (core/hgrp_lit_effect.wgsl).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true }>
@@ -659,6 +664,7 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   },
   VFXCharacterOutline: { mesh: 'core/hgrp_vfxcharacteroutline_mesh_vertex.wgsl' },
   VFXCharacterGrowing: { mesh: 'core/hgrp_vfxcharactergrowing_mesh_vertex.wgsl' },
+  Leaf: { mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl', lit: true },
 };
 
 function hgrpVfxBaseIncludes(
@@ -756,6 +762,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXWater':
     case 'VFXCharacterOutline':
     case 'VFXCharacterGrowing':
+    case 'Leaf':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
       return hgrpVfxAdvanceIncludes(permutation);

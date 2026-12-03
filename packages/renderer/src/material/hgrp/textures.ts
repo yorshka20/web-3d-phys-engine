@@ -131,7 +131,8 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // VFXRefract's offset map
   _DissolveTex: { srgb: false, unset: 'white' },
   _RefractTex: { srgb: false, unset: 'white' },
-  // VFXDitherAlpha's and LitEffect's tangent normal map (AG-packed, as DXT5nm)
+  // VFXDitherAlpha's and LitEffect's tangent normal map (AG-packed, as DXT5nm); Leaf's packs
+  // the normal in rg, the roughness in b and the inverse transmission in a
   _NormalMap: { srgb: false, unset: 'bump' },
   // LitEffect: albedo (a = parallax mask), metallic / roughness / occlusion (/ parallax mask),
   // the emissive channel weights, the parallax color lookup (.g) and its height field (.r,
@@ -241,6 +242,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXWater: ['_MainTex', '_DisturbTex1', '_OffsetTex'],
     VFXCharacterOutline: [],
     VFXCharacterGrowing: [],
+    Leaf: ['_BaseColorMap', '_NormalMap'],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot

@@ -38,7 +38,10 @@ export type HGRPShaderVariant =
   // HGRP/Effect/VFXCharacterOutline and VFXCharacterGrowing: unlit entity render VFX overlays
   // on a character's meshes — a tinted inverted hull, and a lit band at a moving cut-off plane
   | 'VFXCharacterOutline'
-  | 'VFXCharacterGrowing';
+  | 'VFXCharacterGrowing'
+  // HGRP/Foliage/Leaf: alpha-tested two-sided leaves (the scene foliage, and the flowers some
+  // effects hold), drawn through the deferred "Two sided foliage" model
+  | 'Leaf';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -200,6 +203,7 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXWater',
   'VFXCharacterOutline',
   'VFXCharacterGrowing',
+  'Leaf',
 ]);
 
 function hgrpDoubleSided(

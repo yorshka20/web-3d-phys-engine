@@ -89,7 +89,9 @@ export type HGRPSubsystemId =
   | 'waterDisturb'
   | 'waterVertexOffset'
   | 'vfxCharacterOutline'
-  | 'vfxCharacterGrowing';
+  | 'vfxCharacterGrowing'
+  | 'leaf'
+  | 'leafNormalMap';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -912,6 +914,23 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // HGRP/Effect/VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl): the surface below
   // a cut-off plane, opaque only in a band at the plane.
   { id: 'vfxCharacterGrowing', shaders: ['VFXCharacterGrowing'], textures: [] },
+  // HGRP/Foliage/Leaf (materials/HGRPLeaf.wgsl): the alpha-tested base map under the "Two
+  // sided foliage" lighting.
+  { id: 'leaf', shaders: ['Leaf'], textures: ['_BaseColorMap'] },
+  // _NORMAL_MAP: the normal (rg), roughness (b) and transmission mask (1 - a) from _NormalMap.
+  // Off: the texel (0.5, 0.5, 0.5, 0) — the vertex normal, mid roughness, full transmission.
+  {
+    id: 'leafNormalMap',
+    gate: '_EnableNormalMap',
+    keyword: '_NORMAL_MAP',
+    tier: 'static',
+    shaders: ['Leaf'],
+    textures: ['_NormalMap'],
+    wgsl: {
+      include: 'lighting/hgrp/leaf_normal_map.wgsl',
+      hooks: [{ fn: 'hgrp_leaf_normal_map', off: 'vec4<f32>(0.5, 0.5, 0.5, 0.0)' }],
+    },
+  },
 ];
 
 // One of VFXBaseV2's sampled layers (_SAMPLE_TEXn; the game's keywords are cumulative, so a

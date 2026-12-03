@@ -2159,6 +2159,44 @@ export const HGRP_VFXCHARACTERGROWING_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPLeafParams — HGRP/Foliage/Leaf
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_LEAF_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPLeafParams',
+  uniformVar: 'hgrp_leaf',
+  variants: ['Leaf'],
+  header:
+    "Uniform block for HGRP/Foliage/Leaf (materials/HGRPLeaf.wgsl, transcribed from the game's\n" +
+    'leaf GBuffer pass and the deferred two-sided foliage lighting): the alpha-tested base map,\n' +
+    'the packed normal / roughness / transmission map and the foliage light terms.',
+  fields: [
+    vec4('base_color', 'leaf', color('_BaseColor', WHITE)),
+    f32('brighter_scale', 'leaf', float('_BaseColorBrighterScale', 1)),
+    f32('base_tint_cover', 'leaf', float('_BaseColorTintCover', 0)),
+    f32('alpha_test', 'leaf', float('_EnableAlphaTest', 0), '_ALPHATEST_ON'),
+    f32('alpha_clip_threshold', 'leaf', float('_AlphaClipThreshold', 0.5)),
+    f32('normal_scale', 'leaf', float('_NormalScale', 1)),
+    f32('two_sided_normal', 'leaf', float('_TwoSidedNormal', 0)),
+    f32('roughness_min', 'leaf', float('_RoughnessMin', 0)),
+    f32('roughness_max', 'leaf', float('_RoughnessMax', 1)),
+    f32('reflectance', 'leaf', float('_Reflectance', 0), 'F0 = 0.08 (round(7 r) 0.10714 + 0.5)'),
+    f32('transmission', 'leaf', float('_Transmission', 0.2)),
+    f32('subsurface', 'leaf', float('_SubsurfaceIntensity', 0)),
+    f32('backface_gi', 'leaf', float('_backfaceGiIntensity', 0.2)),
+    f32('occlusion_strength', 'leaf', float('_OcclusionStrength', 1)),
+    f32('occlusion_shadow', 'leaf', float('_OcclusionShadow', 0)),
+    f32('ao_transmission_start', 'leaf', float('_AoAffectTransmissionStart', 0)),
+    f32('ao_transmission_range', 'leaf', float('_AoAffectTransmissionRange', 0.01)),
+    f32('ao_subsurface_start', 'leaf', float('_AoAffectSubsurfaceStart', 0)),
+    f32('ao_subsurface_range', 'leaf', float('_AoAffectSubsurfaceRange', 0.01)),
+    f32('fake_shadow_pow', 'leaf', float('_FakeDirectionalShadowPow', 1)),
+    f32('fake_shadow_strength', 'leaf', float('_FakeDirectionalShadowStrength', 0)),
+    f32('diffuse_vertex_normal', 'leaf', float('_DiffuseUseVertexNormal', 1)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2173,6 +2211,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXADVANCE_PARAMS,
   HGRP_VFXCHARACTEROUTLINE_PARAMS,
   HGRP_VFXCHARACTERGROWING_PARAMS,
+  HGRP_LEAF_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {

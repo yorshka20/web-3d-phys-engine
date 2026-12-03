@@ -98,6 +98,9 @@ same varyings. The entity VFX overlay shaders VFXCharacterOutline and VFXCharact
 (`HGRPVfxCharacterOutline`, `HGRPVfxCharacterGrowing`) draw on the host character's mesh only;
 their mesh entries carry their own varyings — the outline's moves the vertex into an inverted
 hull in clip space, the growing one adds a view-plane jitter inside the cut-off band.
+`materials/HGRPLeaf.wgsl` (HGRP/Foliage/Leaf, the leaves and the flowers effects hold) reuses
+the lit mesh entry and shades through its own two-sided foliage model, built on the Default Lit
+lobe; its `_NORMAL_MAP` keyword is `lighting/hgrp/leaf_normal_map.wgsl`.
 
 `materials/HGRPVfxAdvance.wgsl` (HGRP/Effect/VFXAdvance, the entity effect overlays drawn on a
 host character's mesh): its keywords are `lighting/hgrp/vfxadvance_*.wgsl`,
