@@ -13,6 +13,8 @@
 //   fresnel    = f = pow(sat(V·N + bias), power), fres = lerp(1 − f, f, flip):
 //                rgb → lerp(rgb, fresnelColor, fresnelColor.a × fres); α × lerp(1, fres, affect)
 //   α          = sat(base.a) × fresnel × nearFade × soft, soft = sat((sceneDepth − depth + bias) / dist)
+//   dissolve   = VFX_CHARACTER_DISSOLVE (static subsystem): discard past the cut, edge glow added
+//                to the exposure-clamped rgb (b535)
 //   out        = (rgb × α, α × (1 − BlendMode)) under One / OneMinusSrcAlpha — alpha blend at
 //                BlendMode 0, additive at 1
 //
@@ -104,6 +106,15 @@ fn fs_main(
 
     let exposure_scale = mix(1.0, 1.0 / max(scene_lighting.env_params.z, 1e-3), hgrp_vfx.ignore_post_exposure);
     rgb = clamp(rgb * exposure_scale, vec3<f32>(0.0), vec3<f32>(1000.0));
+    // The character dissolve an entity effect switches on (VFX_CHARACTER_DISSOLVE): discards
+    // past its cut, and its edge glow joins after the exposure clamp
+    rgb += hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        mvp.model_matrix[3].xyz,
+    );
 
     // Opacity: the near-camera fade over view depth, and the soft fade where the sheet meets
     // the opaque scene (the depth prepass, cleared to the far plane where nothing was drawn)

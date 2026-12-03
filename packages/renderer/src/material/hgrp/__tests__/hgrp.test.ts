@@ -252,6 +252,18 @@ const VFX_PARAMS_F32_INDEX: Record<string, number> = {
   screen_uv_use_depth: 105,
   local_pivot_space: 106,
   pos_y_as_screen_v: 107,
+  // VFX_CHARACTER_DISSOLVE
+  dissolve_tex_st: 108,
+  dissolve_emissive_color: 112,
+  cut_off_direction: 116,
+  dissolve_use_view_uv: 120,
+  dissolve_edge_sharp: 121,
+  dissolve_schedule_offset: 122,
+  dissolve_emissive_edge: 123,
+  dissolve_uv_set: 124,
+  use_cut_off: 125,
+  cut_off_pos_y: 126,
+  use_dissolve: 127,
 };
 
 function material(
@@ -335,8 +347,8 @@ describe('HGRP material contract', () => {
     ).toEqual({ base_color: 0, use_gray_as_alpha: 4 });
   });
 
-  it('keeps the HGRPVfxParams byte layout (432 bytes)', () => {
-    expect(HGRP_VFX_PARAMS_LAYOUT.byteSize).toBe(432);
+  it('keeps the HGRPVfxParams byte layout (512 bytes)', () => {
+    expect(HGRP_VFX_PARAMS_LAYOUT.byteSize).toBe(512);
     const actual = Object.fromEntries(
       HGRP_VFX_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -392,6 +404,7 @@ describe('HGRP material contract', () => {
       '_BlendTex',
       '_DisturbTex1',
       '_MaskTex',
+      '_DissolveTex',
     ]);
     expect(skin.find((b) => b.slot === '_BaseMap')?.srgb).toBe(true);
     expect(skin.find((b) => b.slot === '_BumpMap')?.srgb).toBe(false);
@@ -697,7 +710,7 @@ describe('permutations', () => {
       'characterDissolve',
     ]);
     expect(ids('CharacterNPR_Hair')).toContain('browThrough');
-    expect(ids('CharacterNPR_VFX')).toEqual([]);
+    expect(ids('CharacterNPR_VFX')).toEqual(['characterDissolve']);
     expect(ids('VFXBaseV2')).toEqual([
       'sampleTex0',
       'sampleTex1',
@@ -1160,10 +1173,12 @@ describe('packHGRPParams', () => {
             /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed)$|Direction$/.test(
               param.key,
             );
-          // The character dissolve's edge color is [HDR] only; VFXBaseV2's is [HDR] [Gamma]
+          // The character dissolve's edge color is [HDR] only (CharacterNPR and
+          // CharacterNPR_VFX); VFXBaseV2's is [HDR] [Gamma]
           const isHdr =
             ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(param.key) ||
-            (param.key === '_DissolveEmissiveColor' && struct.structName === 'HGRPMaterialParams');
+            (param.key === '_DissolveEmissiveColor' &&
+              ['HGRPMaterialParams', 'HGRPVfxParams'].includes(struct.structName));
           expect(param.space, param.key).toBe(isVector || isHdr ? 'linear' : 'srgb');
         }
       }

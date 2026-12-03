@@ -617,6 +617,7 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vertex_main.wgsl',
     'core/hgrp_vfx_common.wgsl',
+    ...hgrpSubsystemIncludes(permutation),
     'core/hgrp_debug.wgsl',
     hgrpDebugViewFragment(permutation),
   ];

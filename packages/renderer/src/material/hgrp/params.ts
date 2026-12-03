@@ -71,6 +71,48 @@ function packAlphaCutoff(material: HGRPMaterialDescriptor): number {
   return material.alphaMode === 'mask' ? material.alphaCutoff : 0;
 }
 
+// VFX_CHARACTER_DISSOLVE's properties, declared alike by the CharacterNPR family and
+// CharacterNPR_VFX (characternpr_vfx Properties lines 126-137): the hook reads the same names
+// from either block.
+const CHARACTER_DISSOLVE_FIELDS: readonly HGRPUniformField[] = [
+  vec4(
+    'dissolve_tex_st',
+    'characterDissolve',
+    vector('_DissolveTex_ST', [1, 1, 0, 0]),
+    'tiling xy, offset zw of the dissolve noise',
+  ),
+  vec4(
+    'dissolve_emissive_color',
+    'characterDissolve',
+    color('_DissolveEmissiveColor', BLACK_OPAQUE, false, 'linear'),
+    '[HDR] edge color, uploaded as stored',
+  ),
+  vec4(
+    'cut_off_direction',
+    'characterDissolve',
+    vector('_CutOffDirection', [0, 1, 0, 0]),
+    'world-space axis the cut runs along',
+  ),
+  f32(
+    'dissolve_use_view_uv',
+    'characterDissolve',
+    float('_DissolveUseViewUV', 0),
+    'lerp from the mesh uv to the view-space offset from the object origin',
+  ),
+  f32('dissolve_edge_sharp', 'characterDissolve', float('_DissolveEdgeSharp', 0)),
+  f32(
+    'dissolve_schedule_offset',
+    'characterDissolve',
+    float('_DissolveScheduleOffset', 0),
+    'dissolve progress: 0 keeps everything, 1 dissolves everything',
+  ),
+  f32('dissolve_emissive_edge', 'characterDissolve', float('_DissolveEmissiveEdge', 0)),
+  f32('dissolve_uv_set', 'characterDissolve', float('_DissolveUVSet', 0), '0 uv0, 1 uv1'),
+  f32('use_cut_off', 'characterDissolve', float('_UseCutOff', 0)),
+  f32('cut_off_pos_y', 'characterDissolve', float('_CutOffPosY', 0)),
+  f32('use_dissolve', 'characterDissolve', float('_UseDissolve', 0)),
+];
+
 export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
   structName: 'HGRPMaterialParams',
   uniformVar: 'hgrp_material',
@@ -770,42 +812,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'uv shift per layer along the direction map',
     ),
     // VFX_CHARACTER_DISSOLVE (characternpr b882 cbuffer c15-c20, Properties lines 254-265)
-    vec4(
-      'dissolve_tex_st',
-      'characterDissolve',
-      vector('_DissolveTex_ST', [1, 1, 0, 0]),
-      'tiling xy, offset zw of the dissolve noise',
-    ),
-    vec4(
-      'dissolve_emissive_color',
-      'characterDissolve',
-      color('_DissolveEmissiveColor', BLACK_OPAQUE, false, 'linear'),
-      '[HDR] edge color, uploaded as stored',
-    ),
-    vec4(
-      'cut_off_direction',
-      'characterDissolve',
-      vector('_CutOffDirection', [0, 1, 0, 0]),
-      'world-space axis the cut runs along',
-    ),
-    f32(
-      'dissolve_use_view_uv',
-      'characterDissolve',
-      float('_DissolveUseViewUV', 0),
-      'lerp from the mesh uv to the view-space offset from the object origin',
-    ),
-    f32('dissolve_edge_sharp', 'characterDissolve', float('_DissolveEdgeSharp', 0)),
-    f32(
-      'dissolve_schedule_offset',
-      'characterDissolve',
-      float('_DissolveScheduleOffset', 0),
-      'dissolve progress: 0 keeps everything, 1 dissolves everything',
-    ),
-    f32('dissolve_emissive_edge', 'characterDissolve', float('_DissolveEmissiveEdge', 0)),
-    f32('dissolve_uv_set', 'characterDissolve', float('_DissolveUVSet', 0), '0 uv0, 1 uv1'),
-    f32('use_cut_off', 'characterDissolve', float('_UseCutOff', 0)),
-    f32('cut_off_pos_y', 'characterDissolve', float('_CutOffPosY', 0)),
-    f32('use_dissolve', 'characterDissolve', float('_UseDissolve', 0)),
+    ...CHARACTER_DISSOLVE_FIELDS,
   ],
 };
 
@@ -979,6 +986,8 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
       "screen uv from the view-space offset to the object's origin",
     ),
     f32('pos_y_as_screen_v', 'vfx', float('_UsePosYAsScreenV', 0)),
+    // VFX_CHARACTER_DISSOLVE (characternpr_vfx b535)
+    ...CHARACTER_DISSOLVE_FIELDS,
   ],
 };
 

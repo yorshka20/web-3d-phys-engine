@@ -207,7 +207,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     // the white default leaves it a no-op), _BlendTex the emissive flow, _DisturbTex1 the noise
     // that warps the others, _MaskTex the alpha stencil. No _BaseMap/_DiffRampMap: the effect
     // shader has no base color and no ramp.
-    CharacterNPR_VFX: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex'],
+    CharacterNPR_VFX: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex', '_DissolveTex'],
     // The shadow shells: one mask, read as the multiply density (materials/HGRPOverlayShadow.wgsl)
     CharacterNPR_OverlayShadow: ['_BaseMap'],
     // The general effect shader binds no role texture by name: the material's _SAMPLE_TEXn

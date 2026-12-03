@@ -814,8 +814,21 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'characterDissolve',
     keyword: 'VFX_CHARACTER_DISSOLVE',
     tier: 'static',
-    shaders: ['CharacterNPR', 'CharacterNPR_Skin', 'CharacterNPR_Hair', 'CharacterNPR_Eye'],
+    shaders: [
+      'CharacterNPR',
+      'CharacterNPR_Skin',
+      'CharacterNPR_Hair',
+      'CharacterNPR_Eye',
+      'CharacterNPR_VFX',
+    ],
     textures: ['_DissolveTex'],
+    // The effect layer runs the same cut on its own uniform block
+    variants: {
+      CharacterNPR_VFX: {
+        textures: ['_DissolveTex'],
+        include: 'lighting/hgrp/vfx_character_dissolve.wgsl',
+      },
+    },
     wgsl: {
       include: 'lighting/hgrp/character_dissolve.wgsl',
       hooks: [{ fn: 'hgrp_character_dissolve', off: 'vec3<f32>(0.0)' }],
