@@ -62,10 +62,12 @@ export function completePreset(exported, rawMaterials, texDir, glbMaterialNames)
       }
     }
 
-    const raw = rawMaterials.get(name);
-    if (!raw) {
+    // null: the export carries no material objects for this set (the effect presets, which
+    // ship their `_ST` themselves)
+    const raw = rawMaterials?.get(name);
+    if (rawMaterials !== null && !raw) {
       console.warn(`[preset] ${name}: no material object in raw/, texture tiling left at identity`);
-    } else {
+    } else if (raw) {
       for (const [key, value] of Object.entries(textureTransforms(raw))) {
         const shipped = material.colors[key];
         if (shipped === undefined) {

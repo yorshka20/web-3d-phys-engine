@@ -75,6 +75,14 @@ export interface VfxShape {
   angle: number; // cone half angle
   arc: number;
   arcMode: 'random' | 'loop' | 'pingPong' | 'burstSpread';
+  // A non-random arc / radius mode walks the emission point around the arc / along the radius
+  // at Unity's own speed value (the Shape module's Speed field, unconverted); spread snaps it to
+  // multiples of that fraction (0 = continuous)
+  arcSpeed?: VfxCurve;
+  arcSpread?: number;
+  radiusMode?: 'loop' | 'pingPong' | 'burstSpread';
+  radiusSpeed?: VfxCurve;
+  radiusSpread?: number;
   length: number; // coneVolume length
   donutRadius: number;
   boxThickness: Vec3;
@@ -117,7 +125,11 @@ export interface VfxRenderer {
   material: string | null; // key into the effect's preset materials
   trailMaterial: string | null;
   mesh?: string; // `meshes/<name>.glb` for mode 'mesh'
+  // Every mesh when there are several: Unity picks one per particle, by weight; `mesh` is the
+  // first
+  meshes?: { mesh: string; weight: number }[];
   alignment: 'view' | 'world' | 'local' | 'facing' | 'velocity';
+  // Unity's OldestInFront / YoungestInFront; its Depth mode arrives as 'distance'
   sortMode: 'none' | 'distance' | 'oldestFirst' | 'youngestFirst';
   sortingOrder: number;
   sortingFudge: number;
@@ -157,7 +169,7 @@ export interface VfxParticleSystem {
   startLifetime: VfxCurve;
   startSpeed: VfxCurve;
   startSize: VfxCurve3;
-  startRotation: VfxCurve3;
+  startRotation: VfxCurve3; // not separate: the one curve is the rotation about z (billboard roll)
   startColor: VfxGradient;
   gravityModifier: VfxCurve;
   randomizeRotationDirection: number; // flipRotation
