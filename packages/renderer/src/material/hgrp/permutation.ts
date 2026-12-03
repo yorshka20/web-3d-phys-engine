@@ -6,7 +6,7 @@ import {
   HGRPSubsystemId,
   hgrpSubsystemTextures,
 } from './subsystems';
-import { HGRP_TEXTURE_SLOTS, HGRP_TEXTURE_SLOTS_BY_VARIANT } from './textures';
+import { HGRP_TEXTURE_SLOTS_BY_VARIANT, hgrpVariantSlot } from './textures';
 
 // A PERMUTATION is a variant plus the static subsystems a material enables. It is resolved once
 // from the preset (descriptor.ts) and serialized into the material's customShaderId, which is
@@ -33,6 +33,7 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   VFXDitherAlpha: 'hgrp_vfxditheralpha_shader',
   LitEffect: 'hgrp_liteffect_shader',
   VFXRadialBlur: 'hgrp_vfxradialblur_shader',
+  VFXAdvance: 'hgrp_vfxadvance_shader',
 } as const satisfies Record<HGRPShaderVariant, string>;
 
 // Base shader id of a variant (the all-off permutation).
@@ -114,7 +115,7 @@ export function hgrpSubsystemMissingTextures(
   textures: Record<string, string>,
 ): string[] {
   return hgrpSubsystemTextures(subsystem, variant).filter(
-    (slot) => textures[slot] === undefined && HGRP_TEXTURE_SLOTS[slot].unset === undefined,
+    (slot) => textures[slot] === undefined && hgrpVariantSlot(variant, slot).unset === undefined,
   );
 }
 

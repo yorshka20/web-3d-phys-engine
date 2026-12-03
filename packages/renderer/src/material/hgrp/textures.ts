@@ -235,6 +235,9 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_ParallaxNoiseMap',
       '_DissolveTex',
     ],
+    // The main map under the tint, and the layers of the features the entity effects use: the
+    // mask (alpha), the blend (additive color flow) and the dissolve noise
+    VFXAdvance: ['_MainTex', '_BlendTex', '_MaskTex', '_DissolveTex'],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot
@@ -247,9 +250,11 @@ const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   Record<HGRPShaderVariant, Readonly<Record<string, Partial<HGRPTextureSlot>>>>
 > = {
   CharacterNPR_OverlayShadow: { _BaseMap: { srgb: false } },
+  // vfxadvance.shader Properties: _BlendTex = "black" (no flow), _MaskTex = "white" (no mask)
+  VFXAdvance: { _BlendTex: { unset: 'black' }, _MaskTex: { unset: 'white' } },
 };
 
-function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPTextureSlot {
+export function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPTextureSlot {
   return { ...HGRP_TEXTURE_SLOTS[slot], ...HGRP_VARIANT_SLOT_OVERRIDES[variant]?.[slot] };
 }
 

@@ -1767,6 +1767,210 @@ export const HGRP_LITEFFECT_PARAMS: HGRPParamsStruct = {
 };
 
 // ---------------------------------------------------------------------------------------
+// HGRPVfxAdvanceParams — HGRP/Effect/VFXAdvance
+// ---------------------------------------------------------------------------------------
+
+// A layer's UV: the UV set weights, the scroll, the rotation matrix the editor bakes from its
+// angle, and the tiling (vfxadvance b310 / b283 / b287: one expression per layer).
+function vfxAdvanceLayerFields(
+  name: string,
+  subsystem: 'vfxAdvance' | 'vfxAdvanceMask' | 'vfxAdvanceBlend' | 'vfxAdvanceDissolve',
+  keys: { speed: string; weights: string; rotate: string; st: string },
+  custom: 'x' | 'y',
+): HGRPUniformField[] {
+  return [
+    vec4(
+      `${name}_uv_speed`,
+      subsystem,
+      vector(keys.speed, ZERO4),
+      `xy scroll per second, zw per unit of custom1.${custom}`,
+    ),
+    vec4(
+      `${name}_uv_weights`,
+      subsystem,
+      vector(keys.weights, [1, 0, 0, 0]),
+      'x uv0, y uv1, z polar uv, w screen uv',
+    ),
+    vec4(
+      `${name}_uv_rotate`,
+      subsystem,
+      vector(keys.rotate, IDENTITY_ROTATION),
+      '2x2 rotation about the UV centre, rows xy / zw',
+    ),
+    vec4(`${name}_st`, subsystem, vector(keys.st, IDENTITY_ST), 'tiling xy, offset zw'),
+  ];
+}
+
+export const HGRP_VFXADVANCE_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxAdvanceParams',
+  uniformVar: 'hgrp_vfxadvance',
+  variants: ['VFXAdvance'],
+  header:
+    'Uniform block for HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl, transcribed from\n' +
+    "the game's vfxadvance ForwardOnly pass): the main map under a tint, and the mask, blend,\n" +
+    'directional cut-off and dissolve the entity effect overlays switch on by keyword.',
+  fields: [
+    vec4('tint_color', 'vfxAdvance', color('_TintColor', WHITE), 'base tint, a = opacity'),
+    ...vfxAdvanceLayerFields(
+      'main',
+      'vfxAdvance',
+      {
+        speed: '_MainTexUVSpeed',
+        weights: '_MainTexUVWeights',
+        rotate: '_MainTexUVRotateMat',
+        st: '_MainTex_ST',
+      },
+      'x',
+    ),
+    {
+      name: 'near_fade',
+      type: 'vec4',
+      subsystem: 'vfxAdvance',
+      params: [NEAR_FADE_START, NEAR_FADE_END, NEAR_FADE_START2, NEAR_FADE_END2],
+      pack: (material) => [
+        readHGRPParam(material, NEAR_FADE_START) as number,
+        readHGRPParam(material, NEAR_FADE_END) as number,
+        readHGRPParam(material, NEAR_FADE_START2) as number,
+        readHGRPParam(material, NEAR_FADE_END2) as number,
+      ],
+      comment: '_NearCameraFadeDistance Start / End / Start2 / End2 (view depth, metres)',
+    },
+    f32(
+      'tint_intensity',
+      'vfxAdvance',
+      float('_TintColorIntensity', 1),
+      'HDR multiplier on the tint rgb',
+    ),
+    f32('tint_alpha', 'vfxAdvance', float('_TintColorAlpha', 1)),
+    f32('blend_mode', 'vfxAdvance', float('_BlendMode', 1), '0 alpha (premultiplied), 1 additive'),
+    f32('disable_vert_color', 'vfxAdvance', float('_DisableVertColor', 0)),
+    f32(
+      'in_particle',
+      'vfxAdvance',
+      float('_InParticle', 1),
+      'uv1 from TEXCOORD0.zw and custom1 from TEXCOORD1 (the particle stream layout)',
+    ),
+    f32('use_main_as_alpha', 'vfxAdvance', float('_UseMainTexAsAlpha', 1)),
+    f32(
+      'ignore_post_exposure',
+      'vfxAdvance',
+      float('_IgnorePostExposure', 1),
+      'written pre-divided by the exposure, so the post pass leaves it as authored',
+    ),
+    f32('use_near_fade', 'vfxAdvance', float('_UseNearCameraFade', 0)),
+    ...vfxAdvanceLayerFields(
+      'mask',
+      'vfxAdvanceMask',
+      {
+        speed: '_MaskTexUVSpeed',
+        weights: '_MaskTexUVWeights',
+        rotate: '_MaskTexUVRotateMat',
+        st: '_MaskTex_ST',
+      },
+      'y',
+    ),
+    f32(
+      'use_mask_as_alpha',
+      'vfxAdvanceMask',
+      float('_UseMaskTexAsAlpha', 1),
+      'read as (1, 1, 1, r)',
+    ),
+    vec4(
+      'blend_tint',
+      'vfxAdvanceBlend',
+      color('_BlendTint', WHITE),
+      'HDR tint on the blend map, a scales its coverage',
+    ),
+    ...vfxAdvanceLayerFields(
+      'blend',
+      'vfxAdvanceBlend',
+      {
+        speed: '_BlendTexUVSpeed',
+        weights: '_BlendTexUVWeights',
+        rotate: '_BlendTexUVRotateMat',
+        st: '_BlendTex_ST',
+      },
+      'y',
+    ),
+    f32('blend_disable_vert_color', 'vfxAdvanceBlend', float('_BlendDisableVertColor', 0)),
+    vec4(
+      'cut_off_direction',
+      'vfxAdvanceCutOff',
+      vector('_CutOffDirection', [0, 1, 0, 0]),
+      'xyz the axis the clip runs along',
+    ),
+    f32(
+      'cut_off_pos_y',
+      'vfxAdvanceCutOff',
+      float('_CutOffPosY', 1),
+      'clip position along the axis',
+    ),
+    f32('cut_off_width', 'vfxAdvanceCutOff', float('_CutOffWidth', 1), 'solid span below the clip'),
+    f32(
+      'cut_off_transition',
+      'vfxAdvanceCutOff',
+      float('_CutOffTransition', 1),
+      'span past the solid one over which the opacity fades out',
+    ),
+    f32('cut_off_affect_opacity', 'vfxAdvanceCutOff', float('_CutOffAffectOpacity', 1)),
+    f32(
+      'cut_off_affect_dissolve',
+      'vfxAdvanceCutOff',
+      float('_CutOffAffectDissolve', 0),
+      'clip distance added to the dissolve progress',
+    ),
+    f32(
+      'cut_off_space',
+      'vfxAdvanceCutOff',
+      float('_CutOffSpace', 0),
+      '0 object-space position, 1 world position',
+    ),
+    vec4(
+      'dissolve_emissive_color',
+      'vfxAdvanceDissolve',
+      color('_DissolveEmissiveColor', ZERO4),
+      'HDR color of the dissolve edge',
+    ),
+    ...vfxAdvanceLayerFields(
+      'dissolve',
+      'vfxAdvanceDissolve',
+      {
+        speed: '_DissolveUVSpeed',
+        weights: '_DissolveUVWeights',
+        rotate: '_DissolveUVRotateMat',
+        st: '_DissolveTex_ST',
+      },
+      'y',
+    ),
+    f32(
+      'dissolve_schedule_offset',
+      'vfxAdvanceDissolve',
+      float('_DissolveScheduleOffset', 0),
+      'dissolve progress, added to custom1.z',
+    ),
+    f32('dissolve_edge_sharp', 'vfxAdvanceDissolve', float('_DissolveEdgeSharp', 1)),
+    f32('dissolve_emissive_edge', 'vfxAdvanceDissolve', float('_DissolveEmissiveEdge', 0)),
+    vec4(
+      'fresnel_color',
+      'fresnel',
+      color('_FresnelColor', WHITE),
+      'HDR rim color, a = how far it replaces the color',
+    ),
+    f32('fresnel_bias', 'fresnel', float('_FresnelBias', 0)),
+    f32('fresnel_power', 'fresnel', float('_FresnelPower', 1)),
+    f32(
+      'fresnel_flip',
+      'fresnel',
+      float('_FresnelFlip', 0.001),
+      'lerp between 1 - f (edges) and f (facing)',
+    ),
+    f32('fresnel_affect_opacity', 'fresnel', float('_FresnelAffectOpacity', 1)),
+    f32('screen_uv_use_depth', 'screenUv', float('_ScreenUVUseDepth', 1)),
+    f32('pos_y_as_screen_v', 'screenUv', float('_UsePosYAsScreenV', 0)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
 // HGRPOverlayShadowParams — HGRP/CharacterNPR_OverlayShadow (the shadow shells)
 // ---------------------------------------------------------------------------------------
 
@@ -1803,6 +2007,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXDITHERALPHA_PARAMS,
   HGRP_LITEFFECT_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
+  HGRP_VFXADVANCE_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {

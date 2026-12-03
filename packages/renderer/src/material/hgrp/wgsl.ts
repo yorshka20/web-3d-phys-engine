@@ -80,6 +80,7 @@ export function hgrpOffStubFragment(subsystem: HGRPSubsystemId): string {
 const HGRP_SHADING_FAMILIES: readonly (readonly HGRPShaderVariant[])[] = [
   ['CharacterNPR', 'CharacterNPR_Skin', 'CharacterNPR_Hair', 'CharacterNPR_Eye'],
   ['VFXBaseV2'],
+  ['VFXAdvance'],
 ];
 
 function hgrpShadingFamily(variant: HGRPShaderVariant): readonly HGRPShaderVariant[] {

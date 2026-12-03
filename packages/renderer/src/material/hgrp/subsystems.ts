@@ -79,7 +79,12 @@ export type HGRPSubsystemId =
   | 'litEmissive'
   | 'litParallax'
   | 'litDissolve'
-  | 'characterDissolve';
+  | 'characterDissolve'
+  | 'vfxAdvance'
+  | 'vfxAdvanceMask'
+  | 'vfxAdvanceBlend'
+  | 'vfxAdvanceCutOff'
+  | 'vfxAdvanceDissolve';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -515,12 +520,17 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     },
   },
   // _USE_FRESNEL: a view rim that repaints toward _FresnelColor and, by _FresnelAffectOpacity,
-  // carries the opacity. Off: the color and opacity as they are.
+  // carries the opacity. Off: the color and opacity as they are. VFXAdvance runs the same rim on
+  // its own uniform block.
   {
     id: 'fresnel',
     gate: '_UseFresnel',
+    keyword: '_USE_FRESNEL',
     tier: 'static',
-    shaders: ['VFXBaseV2'],
+    shaders: ['VFXBaseV2', 'VFXAdvance'],
+    variants: {
+      VFXAdvance: { textures: [], include: 'lighting/hgrp/vfxadvance_fresnel.wgsl' },
+    },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_fresnel.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_fresnel', off: 'color' }],
@@ -533,7 +543,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'polarUv',
     gate: '_UsePolarUV',
     tier: 'static',
-    shaders: ['VFXBaseV2'],
+    shaders: ['VFXBaseV2', 'VFXAdvance'],
     wgsl: {
       include: 'lighting/hgrp/vfxbase_polar_uv.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_polar_uv', off: 'vec2<f32>(0.0)' }],
@@ -543,7 +553,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'screenUv',
     gate: '_UseScreenUV',
     tier: 'static',
-    shaders: ['VFXBaseV2'],
+    shaders: ['VFXBaseV2', 'VFXAdvance'],
+    variants: {
+      VFXAdvance: { textures: [], include: 'lighting/hgrp/vfxadvance_screen_uv.wgsl' },
+    },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_screen_uv.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_screen_uv', off: 'vec2<f32>(0.0)' }],
@@ -796,6 +809,65 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/character_dissolve.wgsl',
       hooks: [{ fn: 'hgrp_character_dissolve', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl): the main map under a tint, with the
+  // features the entity effects' overlays use — each a shader keyword of the game, switched by
+  // its toggle. The polar / screen UV sets and the fresnel are VFXBaseV2's subsystems above.
+  { id: 'vfxAdvance', shaders: ['VFXAdvance'], textures: ['_MainTex'] },
+  // _USE_MASK: the color and opacity multiplied by _MaskTex (read as (1, 1, 1, r) by default).
+  // Off: unmasked.
+  {
+    id: 'vfxAdvanceMask',
+    gate: '_UseMask',
+    keyword: '_USE_MASK',
+    tier: 'static',
+    shaders: ['VFXAdvance'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxadvance_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxadvance_mask', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_BLEND: _BlendTex under _BlendTint added to the color where the coverage reaches.
+  // Off: the color as it is.
+  {
+    id: 'vfxAdvanceBlend',
+    gate: '_UseBlend',
+    keyword: '_USE_BLEND',
+    tier: 'static',
+    shaders: ['VFXAdvance'],
+    textures: ['_BlendTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxadvance_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxadvance_blend', off: 'color.rgb' }],
+    },
+  },
+  // _USE_CUT_OFF: a clip along _CutOffDirection at _CutOffPosY, solid over _CutOffWidth and
+  // fading out over _CutOffTransition, in world or object space. Off: full opacity, distance 0.
+  {
+    id: 'vfxAdvanceCutOff',
+    gate: '_UseCutOff',
+    keyword: '_USE_CUT_OFF',
+    tier: 'static',
+    shaders: ['VFXAdvance'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxadvance_cut_off.wgsl',
+      hooks: [{ fn: 'hgrp_vfxadvance_cut_off', off: 'vec2<f32>(1.0, 0.0)' }],
+    },
+  },
+  // _USE_DISSOLVE: a noise threshold that eats the opacity and lights its edge. Off: nothing
+  // eaten, no edge.
+  {
+    id: 'vfxAdvanceDissolve',
+    gate: '_UseDissolve',
+    keyword: '_USE_DISSOLVE',
+    tier: 'static',
+    shaders: ['VFXAdvance'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxadvance_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_vfxadvance_dissolve', off: 'vec2<f32>(1.0, 0.0)' }],
     },
   },
 ];

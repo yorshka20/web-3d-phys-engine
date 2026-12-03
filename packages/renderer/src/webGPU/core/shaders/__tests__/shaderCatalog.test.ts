@@ -78,6 +78,16 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'CharacterNPR_VFX', enabled: [] },
   // wpn_sword_0021_ink's ink trail quads (M_fx_endminf_shuimo_33 / _34)
   { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'sampleTex1', 'sampleTex2', 'softBlend'] },
+  // The entity effect overlays' VFXAdvance keyword sets (vfxadvance b274 / b283 / b285 / b287 /
+  // b310)
+  { variant: 'VFXAdvance', enabled: [] },
+  { variant: 'VFXAdvance', enabled: ['vfxAdvanceBlend', 'vfxAdvanceCutOff'] },
+  { variant: 'VFXAdvance', enabled: ['fresnel', 'vfxAdvanceBlend'] },
+  { variant: 'VFXAdvance', enabled: ['vfxAdvanceMask'] },
+  {
+    variant: 'VFXAdvance',
+    enabled: ['polarUv', 'screenUv', 'vfxAdvanceCutOff', 'vfxAdvanceDissolve'],
+  },
 ];
 
 // Particle draws of the effect variants with a particle path: no TEXCOORD stream, Unity's default list, the common uv + custom

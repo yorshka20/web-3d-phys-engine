@@ -480,6 +480,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPLitEffect.wgsl',
     description: 'HGRP/LitEffect (metallic-roughness surface under Default Lit, emission)',
   },
+  VFXAdvance: {
+    fileName: 'materials/HGRPVfxAdvance.wgsl',
+    description: 'HGRP Effect/VFXAdvance material shader (entity effect overlays on a mesh)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -672,6 +676,26 @@ function hgrpVfxBaseIncludes(
   ];
 }
 
+// VFXAdvance draws on a mesh only (the host character's, for an entity effect overlay): the
+// HGRP vertex stage under its own entry, the effect helpers and its keyword hooks.
+function hgrpVfxAdvanceIncludes(permutation: HGRPPermutation): string[] {
+  return [
+    'core/constants.wgsl',
+    'core/uniforms.wgsl',
+    'core/gltf_types.wgsl',
+    hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
+    'core/gltf_morphing.wgsl',
+    'core/gltf_skinning.wgsl',
+    'bindings/hgrp_bindings.wgsl',
+    hgrpGroup2BindingsFragment(permutation),
+    'core/hgrp_vertex.wgsl',
+    'core/hgrp_vfx_common.wgsl',
+    ...hgrpSubsystemIncludes(permutation),
+    'core/hgrp_debug.wgsl',
+    hgrpDebugViewFragment(permutation),
+  ];
+}
+
 // The overlay-shadow shells are unlit multiply layers: the shared vertex stage, their own
 // uniform block and one mask — no lighting core, no hooks.
 function hgrpOverlayShadowIncludes(permutation: HGRPPermutation): string[] {
@@ -704,6 +728,8 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXDitherAlpha':
     case 'LitEffect':
       return hgrpVfxBaseIncludes(permutation);
+    case 'VFXAdvance':
+      return hgrpVfxAdvanceIncludes(permutation);
     default:
       return hgrpNprFamilyIncludes(permutation, { vertex: true, shading: true });
   }

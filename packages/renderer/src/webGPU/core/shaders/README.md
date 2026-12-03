@@ -77,7 +77,7 @@ shared by the cloth, skin, hair and eye variants and calls every hook any of the
 general effect shader `materials/HGRPVfxBase.wgsl` (HGRP/Effect/VFXBaseV2) is a family of its
 own, whose hooks are its `_SAMPLE_TEXn` layers (`lighting/hgrp/vfxbase_*.wgsl`). A permutation
 carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfxIce`,
-`HGRPVfxRefract`, `HGRPVfxRadialBlur`) each form a family of their own and share
+`HGRPVfxRefract`, `HGRPVfxRadialBlur`, `HGRPVfxAdvance`) each form a family of their own and share
 `core/hgrp_vfx_common.wgsl` (layer-UV rotation, view depth of the depth prepass, screen UV,
 near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_copy` (group 3
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
@@ -90,6 +90,12 @@ Each effect variant's vertex entries are listed once, in `create.ts`
 Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh
 entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
 over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes.
+
+`materials/HGRPVfxAdvance.wgsl` (HGRP/Effect/VFXAdvance, the entity effect overlays drawn on a
+host character's mesh): its keywords are `lighting/hgrp/vfxadvance_*.wgsl`,
+and it reuses VFXBaseV2's polar UV, screen UV and fresnel subsystems — the hook keeps its name
+and signature, and a variant include (`subsystems.ts` `variants`) reads VFXAdvance's uniform
+block instead.
 
 VFXBaseV2 has two vertex entries over one fragment stage: `core/hgrp_vfxbase_mesh_vertex.wgsl`
 (the glTF mesh stage) and `core/hgrp_vfxbase_particle_vertex.wgsl` (the particle expansion of

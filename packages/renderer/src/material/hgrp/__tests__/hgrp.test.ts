@@ -12,8 +12,10 @@ import {
   HGRP_TUNABLE_COLORS,
   HGRP_TUNABLE_FLOATS,
   HGRP_VFX_PARAMS_LAYOUT,
+  HGRP_VFXADVANCE_PARAMS_LAYOUT,
   HGRP_VFXBASE_PARAMS_LAYOUT,
   hgrpAllTextureBindings,
+  hgrpApplyMaterialOverride,
   hgrpApplicableSubsystems,
   hgrpColorParamValue,
   hgrpDebugSlotId,
@@ -568,6 +570,7 @@ describe('HGRP material contract', () => {
         '_UseDisturb',
         '_EnableEmissiveMap',
         '_EnableParallaxMap',
+        '_UseCutOff',
       ].sort(),
     );
     expect(HGRP_TUNABLE_COLORS.map((d) => d.key).sort()).toEqual(
@@ -1404,5 +1407,79 @@ describe('VFXBaseV2 particle path', () => {
     );
     const none = hgrpGeneratedFragment(hgrpParticleStreamsFragment([]), () => undefined)!;
     expect(none).toContain('out.texcoord0 = vec4<f32>(0.0, 0.0, 0.0, 1.0);');
+  });
+});
+
+describe('VFXAdvance', () => {
+  // vfxadvance.shader Properties: what the game samples for a slot the material leaves empty
+  it('reads an empty slot as the shader Properties default', () => {
+    expect(
+      Object.fromEntries(
+        hgrpAllTextureBindings('VFXAdvance').map((b) => [b.slot, b.unset ?? 'white']),
+      ),
+    ).toEqual({ _MainTex: 'white', _BlendTex: 'black', _MaskTex: 'white', _DissolveTex: 'white' });
+  });
+
+  const field = (name: string) => {
+    const found = HGRP_VFXADVANCE_PARAMS_LAYOUT.fields.find((f) => f.name === name);
+    expect(found, name).toBeDefined();
+    return found!.offset / 4;
+  };
+
+  it('loads the overlay presets as their keyword sets, premultiplied and culled by _CullMode', () => {
+    const sets: [Record<string, number>, string][] = [
+      [{}, 'hgrp_vfxadvance_shader'],
+      [{ _UseBlend: 1, _UseCutOff: 1 }, 'hgrp_vfxadvance_shader+vfxAdvanceBlend+vfxAdvanceCutOff'],
+      [{ _UseBlend: 1, _UseFresnel: 1 }, 'hgrp_vfxadvance_shader+fresnel+vfxAdvanceBlend'],
+      [{ _UseMask: 1 }, 'hgrp_vfxadvance_shader+vfxAdvanceMask'],
+      [
+        { _UseCutOff: 1, _UseDissolve: 1, _UseScreenUV: 1 },
+        'hgrp_vfxadvance_shader+screenUv+vfxAdvanceCutOff+vfxAdvanceDissolve',
+      ],
+    ];
+    for (const [gates, id] of sets) {
+      const sheet = createHGRPMaterialFromPreset(
+        'fx',
+        'sheet',
+        preset(
+          'HGRP/Effect/VFXAdvance',
+          { ...gates, _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _CullMode: 2 },
+          { _DissolveTex: 'noise' },
+        ),
+      );
+      expect(sheet.variant).toBe('VFXAdvance');
+      expect(sheet.customShaderId).toBe(id);
+      expect(sheet.alphaMode).toBe('blend');
+      expect(sheet.blendMode).toBe('premultiplied');
+      expect(sheet.doubleSided).toBe(false);
+    }
+  });
+
+  it('switches a feature on by its keyword and packs its fields', () => {
+    const base = createHGRPMaterialFromPreset(
+      'fx',
+      'sheet',
+      preset('HGRP/Effect/VFXAdvance', { _SurfaceType: 1, _TintColorIntensity: 4 }),
+    );
+    const { material: overlay, unknown } = hgrpApplyMaterialOverride(
+      base,
+      {
+        keywords: ['_USE_CUT_OFF'],
+        floats: { _CutOffPosY: 1.5, _CutOffSpace: 1 },
+        vectors: { _CutOffDirection: [0, 0, 1, 0] },
+        textures: {},
+      },
+      'overlay',
+      () => undefined,
+    );
+    expect(unknown).toEqual([]);
+    expect(overlay.customShaderId).toBe('hgrp_vfxadvance_shader+vfxAdvanceCutOff');
+    const packed = packHGRPParams(HGRP_VFXADVANCE_PARAMS_LAYOUT, overlay);
+    expect(packed[field('cut_off_pos_y')]).toBe(1.5);
+    expect(packed[field('cut_off_space')]).toBe(1);
+    expect(packed[field('tint_intensity')]).toBe(4);
+    expect(
+      Array.from(packed.subarray(field('cut_off_direction'), field('cut_off_direction') + 4)),
+    ).toEqual([0, 0, 1, 0]);
   });
 });

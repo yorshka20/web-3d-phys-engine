@@ -29,7 +29,10 @@ export type HGRPShaderVariant =
   // HGRP/Effect/VFXDitherAlpha and HGRP/LitEffect: effect shaders whose color pass writes the
   // GBuffer, drawn here through the deferred Default Lit model (lighting/hgrp_default_lit.wgsl)
   | 'VFXDitherAlpha'
-  | 'LitEffect';
+  | 'LitEffect'
+  // HGRP/Effect/VFXAdvance: the effect shader of the entity render VFX overlays drawn over a
+  // character's own meshes
+  | 'VFXAdvance';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -179,6 +182,7 @@ const UNITY_CULL_FRONT = 1;
 
 const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
   'VFXBaseV2',
+  'VFXAdvance',
   'VFXIce',
   'VFXRefract',
   'VFXRadialBlur',
