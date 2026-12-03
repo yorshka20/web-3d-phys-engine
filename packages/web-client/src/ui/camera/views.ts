@@ -1,4 +1,5 @@
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
+import type { OrbitView } from '@ecs/components/rendering/camera/CameraControlTypes';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
@@ -41,13 +42,19 @@ export interface FocusProvider {
 
 let provider: FocusProvider | undefined;
 
+export interface CameraMoveOptions {
+  // false lands the view this tick instead of through the damped transition
+  animate?: boolean;
+}
+
 export function setFocusProvider(next: FocusProvider | undefined): void {
   provider = next;
 }
 
 /**
  * The camera moves the UI can ask for: presets, focus and reset, all through the orbit
- * system's view API so each one arrives as a damped transition.
+ * system's view API so each one arrives as a damped transition (or, with `animate: false`,
+ * lands this tick).
  */
 export class CameraViews {
   private readonly orbit: OrbitCameraControlSystem | null;
@@ -66,21 +73,27 @@ export class CameraViews {
     );
   }
 
-  preset(id: string): void {
+  preset(id: string, { animate }: CameraMoveOptions = {}): boolean {
     const preset = CAMERA_VIEW_PRESETS.find((entry) => entry.id === id);
-    if (!preset || !this.orbit) return;
+    if (!preset) return false;
+    if (!this.orbit) return true;
     this.subject = 'body';
+    const angles = { azimuth: preset.azimuth, elevation: preset.elevation };
     const sphere = provider?.body();
     if (sphere) {
-      this.orbit.frame(this.camera, sphere, preset);
+      this.orbit.frame(this.camera, sphere, { ...angles, animate });
     } else {
-      this.orbit.setView(this.camera, preset);
+      this.orbit.setView(this.camera, angles, { animate });
     }
+    return true;
   }
 
   // Frame the body. The angles stay where the user left them, or, with resetAngles, return to
   // the home view's (the angles the stage opened with)
-  focus({ resetAngles = false }: { resetAngles?: boolean } = {}): void {
+  focus({
+    resetAngles = false,
+    animate,
+  }: { resetAngles?: boolean } & CameraMoveOptions = {}): void {
     this.subject = 'body';
     const sphere = provider?.body();
     if (!sphere) return;
@@ -92,12 +105,12 @@ export class CameraViews {
     this.orbit?.frame(
       this.camera,
       sphere,
-      home ? { azimuth: home.azimuth, elevation: home.elevation } : {},
+      home ? { azimuth: home.azimuth, elevation: home.elevation, animate } : { animate },
     );
   }
 
   // A portrait: the head sphere from a slightly raised front three-quarter
-  face(): void {
+  face({ animate }: CameraMoveOptions = {}): void {
     this.subject = 'head';
     const sphere = provider?.head();
     if (sphere) {
@@ -105,6 +118,7 @@ export class CameraViews {
         azimuth: degrees(20),
         elevation: degrees(6),
         padding: 1.4,
+        animate,
       });
     }
   }
@@ -113,8 +127,16 @@ export class CameraViews {
     this.orbit?.frame(this.camera, sphere);
   }
 
-  reset(): void {
-    this.orbit?.resetView(this.camera);
+  reset(options: CameraMoveOptions = {}): void {
+    this.orbit?.resetView(this.camera, options);
+  }
+
+  // An explicit orbit pose; the fields left out keep their current goal
+  setPose(view: Partial<OrbitView>, options: CameraMoveOptions = {}): void {
+    if (!this.orbit) return;
+    // A lock rewrites the target every tick, so an explicit target releases it
+    if (view.target) this.setLocked(false);
+    this.orbit.setView(this.camera, view, options);
   }
 
   // Locked, the orbit target follows the framed subject (the focused character, or the whole
