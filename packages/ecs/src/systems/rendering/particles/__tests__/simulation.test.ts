@@ -361,3 +361,74 @@ describe('instance output', () => {
     expect(meanY).toBeGreaterThan(-7);
   });
 });
+
+describe('effect controller', () => {
+  const withLogic = (
+    logic: NonNullable<ReturnType<typeof effect>['logic']>,
+    ...systems: Parameters<typeof effect>
+  ) => ({
+    ...effect(...systems),
+    logic,
+  });
+
+  it('starts the systems after the controller delay', () => {
+    const sim = simulate(
+      withLogic(
+        { duration: 5, loop: false, delay: 0.5, fadeOut: 0 },
+        system({ emission: burst(6) }),
+      ),
+    );
+    run(sim, 0.4, 60);
+    expect(counts(sim)).toEqual([0]);
+    expect(sim.batches[0].count).toBe(0);
+    expect(sim.finished(undefined)).toBe(false);
+    run(sim, 0.55, 60);
+    expect(counts(sim)).toEqual([6]);
+    expect(sim.time).toBeCloseTo(0.55, 5);
+  });
+
+  it('ends an effect that does not loop after delay + duration, particles alive or not', () => {
+    const looping = system({
+      looping: true,
+      emission: { ...burst(0), rateOverTime: { kind: 'const', value: 10 } },
+    });
+    const sim = simulate(withLogic({ duration: 1, loop: false, delay: 0.5, fadeOut: 0 }, looping));
+    run(sim, 1.45, 60);
+    expect(sim.ended).toBe(false);
+    expect(sim.batches[0].count).toBeGreaterThan(0);
+    run(sim, 1.55, 60);
+    expect(sim.ended).toBe(true);
+    expect(sim.finished(undefined)).toBe(true);
+    expect(sim.batches[0].count).toBe(0);
+    // A seek back before the end brings it back
+    sim.advance(1, IDENTITY, undefined);
+    sim.write(undefined);
+    expect(sim.ended).toBe(false);
+    expect(sim.batches[0].count).toBeGreaterThan(0);
+  });
+
+  it('keeps a looping controller going past its duration', () => {
+    const looping = system({
+      looping: true,
+      emission: { ...burst(0), rateOverTime: { kind: 'const', value: 10 } },
+    });
+    const sim = simulate(withLogic({ duration: 1, loop: true, delay: 0, fadeOut: 0 }, looping));
+    run(sim, 3, 60);
+    expect(sim.ended).toBe(false);
+    expect(sim.batches[0].count).toBeGreaterThan(0);
+  });
+
+  it('takes the emitter pose at effect time, delay included', () => {
+    const seen: number[] = [];
+    const poses: EmitterPoses = { rootAt: (time, out) => (seen.push(time), mat4.identity(out)) };
+    const sim = simulate(
+      withLogic(
+        { duration: 5, loop: false, delay: 0.5, fadeOut: 0 },
+        system({ emission: burst(1) }),
+      ),
+    );
+    sim.advance(0.5 + 2 / 60, IDENTITY, undefined, poses);
+    expect(seen[0]).toBeCloseTo(0.5, 6);
+    expect(seen[seen.length - 1]).toBeCloseTo(0.5 + 2 / 60, 6);
+  });
+});

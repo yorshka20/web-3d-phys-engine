@@ -15,7 +15,8 @@ import { effectNodeToRoot } from './particles/effectNodes';
  * mesh entities: one per drawable renderer the effect's resources list, spawned when the effect
  * first appears (or its resources change), placed every frame on the renderer's node — the
  * effect root's world matrix x the node chain, as the particle systems are — shown while the
- * effect is (ParticleRenderComponent.visible), and removed with the effect, however it goes.
+ * effect is (ParticleRenderComponent.visible) until the effect ends, and removed with the effect,
+ * however it goes.
  *
  * Runs after SocketSystem has placed the frame's effect roots and before extraction.
  */
@@ -43,10 +44,11 @@ export class EffectMeshSystem extends System {
             .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
             .getWorldMatrix() as unknown as mat4)
         : this.identity;
-      const visible = entity.hasComponent(ParticleRenderComponent.componentName)
+      const shown = entity.hasComponent(ParticleRenderComponent.componentName)
         ? entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName)
             .visible
         : true;
+      const visible = shown && !fx.simulation?.ended;
       for (const id of fx.meshes.entities) {
         const mesh = this.world.getEntityById(id);
         if (!mesh) continue;

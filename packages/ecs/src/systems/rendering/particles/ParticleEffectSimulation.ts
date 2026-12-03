@@ -66,7 +66,12 @@ export interface EmitterPoses {
  * One effect instance's simulation: its systems, the clock they share and the emitter pose
  * they move with.
  *
- * Every system advances in fixed steps of PARTICLE_STEP effect seconds, so the state at a time
+ * The effect's controller (VfxEffect.logic) frames the systems' time the way the client's
+ * effect instance does: the systems start `delay` effect seconds in, and an effect that does
+ * not loop ends `duration` (+ fadeOut) seconds after that, whatever its particles are still
+ * doing — it draws nothing from then on, and its spawner may remove it.
+ *
+ * Every system advances in fixed steps of PARTICLE_STEP seconds, so the state at a time
  * is the same whatever frame rate reached it. Going back in time resets and re-simulates from
  * zero. With an EmitterPoses source (an effect carried by an animated host) every step takes
  * the emitter's pose at its own time, so world-space particles emitted before a jump, a seek
@@ -80,8 +85,13 @@ export class ParticleEffectSimulation {
   // Drawable systems' batches, in system order
   readonly batches: ParticleBatch[] = [];
 
-  steps = 0; // whole steps simulated since time 0
+  steps = 0; // whole steps simulated since the systems started (at `delay`)
   private remainder = 0;
+  // Effect time the systems start at, and the effect's end (Infinity for a looping one)
+  readonly delay: number;
+  readonly end: number;
+  // The effect time the last advance reached
+  private effectTime = 0;
 
   private readonly rootStart = mat4.create();
   private readonly rootEnd = mat4.create();
@@ -98,6 +108,9 @@ export class ParticleEffectSimulation {
 
   constructor(effect: VfxEffect, resources: ParticleEffectResources, batchKeyPrefix: string) {
     this.effect = effect;
+    const logic = effect.logic;
+    this.delay = Math.max(0, logic?.delay ?? 0);
+    this.end = logic && !logic.loop ? this.delay + logic.duration + logic.fadeOut : Infinity;
     this.skipped = {
       inactiveSystems: 0,
       unresolvedRenderers: 0,
@@ -170,7 +183,19 @@ export class ParticleEffectSimulation {
 
   /** Effect seconds simulated so far. */
   get time(): number {
-    return this.steps * PARTICLE_STEP + this.remainder;
+    return this.started
+      ? this.delay + this.steps * PARTICLE_STEP + this.remainder
+      : this.effectTime;
+  }
+
+  // The systems run: the effect is past its delay
+  private get started(): boolean {
+    return this.effectTime >= this.delay;
+  }
+
+  /** The effect is over: past its end, it draws nothing. */
+  get ended(): boolean {
+    return this.effectTime >= this.end;
   }
 
   reset(): void {
@@ -190,15 +215,23 @@ export class ParticleEffectSimulation {
     stopEmittingAt: number | undefined,
     poses?: EmitterPoses,
   ): void {
-    target = Math.max(0, target);
+    this.effectTime = Math.max(0, target);
+    mat4.copy(this.frameRoot, root);
+    this.lastRoot ??= mat4.create();
+    if (!this.started) {
+      if (this.steps > 0 || this.remainder > 0) this.reset();
+      mat4.copy(this.lastRoot, root);
+      return;
+    }
+    const delay = this.delay;
+    target = this.effectTime - delay;
     const goal = Math.floor(target / PARTICLE_STEP + 1e-6);
     if (goal < this.steps) this.reset();
-    mat4.copy(this.frameRoot, root);
 
     const fromStep = this.steps;
     const last = Math.min(goal, this.steps + PARTICLE_MAX_STEPS_PER_FRAME);
     if (this.steps < last) {
-      if (poses) poses.rootAt(this.steps * PARTICLE_STEP, this.rootEnd);
+      if (poses) poses.rootAt(delay + this.steps * PARTICLE_STEP, this.rootEnd);
       else mat4.copy(this.rootEnd, this.lastRoot ?? root);
       mat4.copy(this.interpolateFrom, this.rootEnd);
     }
@@ -207,7 +240,7 @@ export class ParticleEffectSimulation {
       const next = this.steps + 1;
       mat4.copy(this.rootStart, this.rootEnd);
       if (poses) {
-        poses.rootAt(next * PARTICLE_STEP, this.rootEnd);
+        poses.rootAt(delay + next * PARTICLE_STEP, this.rootEnd);
       } else {
         const span = goal - fromStep;
         lerpMatrix(
@@ -217,7 +250,8 @@ export class ParticleEffectSimulation {
           span > 0 ? (next - fromStep) / span : 1,
         );
       }
-      input.emitting = stopEmittingAt === undefined || this.steps * PARTICLE_STEP < stopEmittingAt;
+      input.emitting =
+        stopEmittingAt === undefined || delay + this.steps * PARTICLE_STEP < stopEmittingAt;
       for (const system of this.systems) {
         mat4.multiply(input.previous, this.rootStart, system.nodeMatrix);
         mat4.multiply(input.current, this.rootEnd, system.nodeMatrix);
@@ -226,21 +260,27 @@ export class ParticleEffectSimulation {
       this.steps = next;
     }
     this.remainder = this.steps === goal ? target - goal * PARTICLE_STEP : 0;
-    this.lastRoot ??= mat4.create();
     mat4.copy(this.lastRoot, root);
   }
 
-  /** All systems are done: nothing alive, nothing more to emit. */
+  /** The effect is over, or its systems are done: nothing alive, nothing more to emit. */
   finished(stopEmittingAt: number | undefined): boolean {
+    if (this.ended) return true;
+    if (!this.started) return false;
     const emitting = stopEmittingAt === undefined || this.time < stopEmittingAt;
     return this.systems.every((s) => s.simulation.finished(emitting));
   }
 
   /** Writes this frame's instances into the batches. */
   write(camera: vec3 | undefined): void {
+    const drawn = this.started && !this.ended;
     for (const system of this.systems) {
       const batch = system.batch;
       if (!batch) continue;
+      if (!drawn) {
+        batch.count = 0;
+        continue;
+      }
       mat4.multiply(this.systemMatrix, this.frameRoot, system.nodeMatrix);
       const simulation = system.simulation;
       batch.instances = simulation.write({
