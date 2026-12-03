@@ -27,8 +27,9 @@ export interface ParticleEffectProps {
 
 /**
  * One playing instance of a cooked particle effect. ParticleSimulationSystem simulates it and
- * writes its batches into the entity's ParticleRenderComponent; the entity's Transform3D world
- * matrix (parentMatrix included, so a SocketComponent carries it) is the effect root.
+ * writes its batches into the entity's ParticleRenderComponent; EffectMeshSystem draws its mesh
+ * renderers as mesh entities of their own. The entity's Transform3D world matrix (parentMatrix
+ * included, so a SocketComponent carries it) is the effect root.
  */
 export class ParticleEffectComponent extends Component {
   static componentName = 'ParticleEffect';
@@ -44,6 +45,8 @@ export class ParticleEffectComponent extends Component {
   finished = false;
   // Owned by ParticleSimulationSystem, created on the first update
   simulation: ParticleEffectSimulation | undefined = undefined;
+  // Owned by EffectMeshSystem: the mesh renderer entities spawned for `resources`
+  meshes: { resources: ParticleEffectResources; entities: string[] } | undefined = undefined;
 
   constructor(props: ParticleEffectProps) {
     super(ParticleEffectComponent.componentName);
@@ -81,5 +84,6 @@ export class ParticleEffectComponent extends Component {
     this.elapsed = 0;
     this.finished = false;
     this.simulation = undefined;
+    this.meshes = undefined;
   }
 }

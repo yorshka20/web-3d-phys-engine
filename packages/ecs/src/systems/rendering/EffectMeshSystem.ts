@@ -1,0 +1,113 @@
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
+import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
+import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
+import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import { Entity } from '../../core/ecs/Entity';
+import { System } from '../../core/ecs/System';
+import { mat4 } from 'gl-matrix';
+import { effectNodeToRoot } from './particles/effectNodes';
+
+/**
+ * Draws the mesh renderers of every effect instance (ParticleEffectComponent) as regular glTF
+ * mesh entities: one per drawable renderer the effect's resources list, spawned when the effect
+ * first appears (or its resources change), placed every frame on the renderer's node — the
+ * effect root's world matrix x the node chain, as the particle systems are — shown while the
+ * effect is (ParticleRenderComponent.visible), and removed with the effect, however it goes.
+ *
+ * Runs after SocketSystem has placed the frame's effect roots and before extraction.
+ */
+export class EffectMeshSystem extends System {
+  private readonly identity = mat4.create();
+
+  constructor() {
+    super('EffectMeshSystem', SystemPriorities.PARTICLES, 'render');
+  }
+
+  update(): void {
+    const live = new Set<string>();
+    for (const entity of this.world.getEntitiesWithComponents([ParticleEffectComponent])) {
+      const fx = entity.getComponent<ParticleEffectComponent>(
+        ParticleEffectComponent.componentName,
+      );
+      if (fx.meshes?.resources !== fx.resources) {
+        for (const id of fx.meshes?.entities ?? []) this.remove(id);
+        fx.meshes = { resources: fx.resources, entities: this.spawn(entity, fx) };
+      }
+      if (fx.meshes.entities.length === 0) continue;
+
+      const root = entity.hasComponent(Transform3DComponent.componentName)
+        ? (entity
+            .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+            .getWorldMatrix() as unknown as mat4)
+        : this.identity;
+      const visible = entity.hasComponent(ParticleRenderComponent.componentName)
+        ? entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName)
+            .visible
+        : true;
+      for (const id of fx.meshes.entities) {
+        const mesh = this.world.getEntityById(id);
+        if (!mesh) continue;
+        live.add(id);
+        const node = mesh.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName);
+        const transform = mesh.getComponent<Transform3DComponent>(
+          Transform3DComponent.componentName,
+        );
+        const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
+        mat4.multiply(parent, root, node.nodeMatrix as unknown as mat4);
+        mesh
+          .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
+          .setVisible(visible);
+      }
+    }
+
+    // A mesh whose effect is gone (removed by its spawner, or replaced by another load)
+    const orphans = this.world
+      .getEntitiesWithComponents([EffectMeshComponent])
+      .filter((mesh) => !live.has(mesh.id));
+    for (const mesh of orphans) this.world.removeEntity(mesh);
+  }
+
+  private spawn(effectEntity: Entity, fx: ParticleEffectComponent): string[] {
+    const world = this.world;
+    const ids: string[] = [];
+    for (const { renderer, assetId } of fx.resources.meshRenderers ?? []) {
+      const def = fx.effect.meshRenderers[renderer];
+      if (!def) continue;
+      const nodeMatrix = mat4.create();
+      if (!effectNodeToRoot(fx.effect, def.node, nodeMatrix).active) continue;
+
+      const mesh = world.createEntity('object');
+      mesh.setLabel(
+        `${effectEntity.getLabel() || effectEntity.id}/${fx.effect.nodes[def.node]?.name ?? def.node}`,
+      );
+      mesh.addComponent(
+        world.createComponent(Mesh3DComponent, {
+          descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
+        }),
+      );
+      mesh.addComponent(
+        world.createComponent(Transform3DComponent, {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+        }),
+      );
+      // Shown once placed, on this frame's update
+      mesh.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+      mesh.addComponent(
+        world.createComponent(EffectMeshComponent, { effect: effectEntity.id, nodeMatrix }),
+      );
+      world.addEntity(mesh);
+      ids.push(mesh.id);
+    }
+    return ids;
+  }
+
+  private remove(id: string): void {
+    const entity = this.world.getEntityById(id);
+    if (entity) this.world.removeEntity(entity);
+  }
+}

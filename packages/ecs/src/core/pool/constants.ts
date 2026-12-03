@@ -18,6 +18,7 @@ import { SpiralMovementComponent } from '../../components/projectile/SpiralProje
 import { AnimationComponent } from '../../components/rendering/AnimationComponent';
 import { ClipEffectsComponent } from '../../components/rendering/ClipEffectsComponent';
 import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
+import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -89,4 +90,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ParticleRenderComponent,
   ParticleEffectComponent,
   ClipEffectsComponent,
+  EffectMeshComponent,
 ];

@@ -1,7 +1,8 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import type { ParticleBatch } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { mat4, vec3 } from 'gl-matrix';
+import { effectNodeToRoot } from './effectNodes';
 import {
   lerpMatrix,
   ParticleSystemSimulation,
@@ -29,6 +30,10 @@ export interface ParticleEffectResources {
   meshes?: Record<string, { geometryId: string; geometry: GeometryData }>;
   // By mesh file (VfxShape.mesh): vertex data for mesh-shape emission
   shapeMeshes?: Record<string, ParticleShapeMesh>;
+  // The effect's drawable mesh renderers (VfxEffect.meshRenderers[renderer]), each a registered
+  // glTF model asset carrying the renderer's mesh with its materials; EffectMeshSystem draws
+  // them. A renderer left out is not drawn.
+  meshRenderers?: { renderer: number; assetId: string }[];
 }
 
 /** What the simulation could not take on, counted per effect for the conversion report. */
@@ -46,24 +51,6 @@ interface SimulatedSystem {
   // The system's node relative to the effect root
   nodeMatrix: mat4;
   batch: ParticleBatch | null;
-}
-
-function nodeToRoot(effect: VfxEffect, index: number, out: mat4): { active: boolean } {
-  mat4.identity(out);
-  const local = mat4.create();
-  const rotation = quat.create();
-  let active = true;
-  // Walk to the root, prepending each parent; the guard stops a malformed cycle
-  for (let n = index, guard = 0; n >= 0 && guard < effect.nodes.length; guard++) {
-    const node = effect.nodes[n];
-    if (!node) break;
-    active &&= node.active;
-    quat.normalize(rotation, node.rotation);
-    mat4.fromRotationTranslationScale(local, rotation, node.position, node.scale);
-    mat4.multiply(out, local, out);
-    n = node.parent;
-  }
-  return { active };
 }
 
 /**
@@ -118,7 +105,7 @@ export class ParticleEffectSimulation {
     };
     effect.systems.forEach((def, index) => {
       const nodeMatrix = mat4.create();
-      const { active } = nodeToRoot(effect, def.node, nodeMatrix);
+      const { active } = effectNodeToRoot(effect, def.node, nodeMatrix);
       if (!active) {
         this.skipped.inactiveSystems++;
         return;
