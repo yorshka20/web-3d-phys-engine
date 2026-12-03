@@ -369,6 +369,119 @@
   color: var(--hgrp-text-muted);
 }
 
+/* ---- Clip browser: source + category rail + grouped list (ClipBrowser) ---- */
+
+.hgrp-clip-browser-popover {
+  width: min(680px, calc(100vw - 28px));
+}
+
+.hgrp-clip-browser-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--hgrp-border);
+}
+
+.hgrp-clip-browser-head .hgrp-cmdk-input-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom: none;
+}
+
+.hgrp-clip-browser-source {
+  flex: 0 0 auto;
+  max-width: 180px;
+}
+
+/* The source menu opens from inside the browser popover (.hgrp-cmdk-popover, 1200), so its own
+   portal has to stack above it */
+.hgrp-clip-browser-source-menu {
+  z-index: 1300;
+}
+
+.hgrp-clip-browser-body {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  height: min(420px, 60vh);
+}
+
+.hgrp-clip-browser-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--hgrp-border);
+}
+
+.hgrp-clip-browser-category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hgrp-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hgrp-clip-browser-category .hgrp-mono {
+  font-size: 11px;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-clip-browser-category:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hgrp-clip-browser-category[aria-pressed='true'] {
+  color: var(--hgrp-accent);
+  background: var(--hgrp-accent-soft);
+}
+
+.hgrp-clip-browser-category[aria-pressed='true'] .hgrp-mono {
+  color: inherit;
+}
+
+.hgrp-clip-browser-category:focus-visible {
+  outline: 2px solid var(--hgrp-accent);
+  outline-offset: -2px;
+}
+
+.hgrp-clip-browser-list {
+  max-height: none;
+  height: 100%;
+}
+
+.hgrp-clip-browser-folder {
+  margin-right: 6px;
+  color: var(--hgrp-text-muted);
+}
+
+@media (max-width: 560px) {
+  .hgrp-clip-browser-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .hgrp-clip-browser-rail {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--hgrp-border);
+  }
+
+  .hgrp-clip-browser-category {
+    flex: 0 0 auto;
+  }
+}
+
 /* ---- Readout & Tweakpane host ---- */
 
 .hgrp-readout-pill {
