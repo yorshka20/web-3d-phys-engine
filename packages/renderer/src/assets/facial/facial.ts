@@ -59,6 +59,11 @@ export interface FacialRig {
   disableBlink: boolean;
   nodes: Int32Array; // face bone -> model node index
   rest: Float32Array; // 9 per bone: translation, Euler XYZ degrees, scale (glb frame)
+  // Per bone, the model's bind pose relative to the rig's rest: translation offset (3), rotation
+  // bind · rest⁻¹ (4), scale ratio (3). See applyFacialPose
+  toBindT: Float32Array;
+  toBindQ: Float32Array;
+  toBindS: Float32Array;
   ctrlNames: readonly string[];
   ctrlIndex: ReadonlyMap<string, number>;
   ctrlRegion: readonly FacialRegion[];
@@ -148,11 +153,23 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
   const boneCount = json.bones.length;
   const nodes = new Int32Array(boneCount);
   const rest = new Float32Array(boneCount * 9);
+  const toBindT = new Float32Array(boneCount * 3);
+  const toBindQ = new Float32Array(boneCount * 4);
+  const toBindS = new Float32Array(boneCount * 3);
+  const restQ = quat.create();
   json.bones.forEach((bone, b) => {
     const node = nodeByName.get(bone.node);
     if (node === undefined) throw new Error(`attachFacialRig: no node ${bone.node} on the model`);
     nodes[b] = node;
     rest.set([...bone.t, ...bone.e, ...bone.s], b * 9);
+    const bind = model.nodes![node];
+    for (let k = 0; k < 3; k++) {
+      toBindT[b * 3 + k] = bind.translation[k] - bone.t[k];
+      toBindS[b * 3 + k] = bind.scale[k] / bone.s[k];
+    }
+    eulerXYZ(restQ, bone.e[0], bone.e[1], bone.e[2]);
+    const q = quat.multiply(quat.create(), bind.rotation as quat, quat.invert(restQ, restQ));
+    toBindQ.set(q as Float32Array, b * 4);
   });
   const ctrlNames = Object.keys(json.ctrls);
   const ctrlIndex = new Map(ctrlNames.map((name, i) => [name, i]));
@@ -205,6 +222,9 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     disableBlink: json.disableBlink,
     nodes,
     rest,
+    toBindT,
+    toBindQ,
+    toBindS,
     ctrlNames,
     ctrlIndex,
     ctrlRegion,
@@ -293,11 +313,16 @@ const faceQ = quat.create();
 let accum = new Float32Array(0);
 
 /**
- * Pose the face bones from `weights` in the local TRS buffers: a bone becomes the rig's rest
- * pose plus the ctrls' offsets, replacing what the body clip keyed on it. The game's face rig
- * writes the face bones outright — a generic Character Info clip can carry a whole-face turn
- * in every face bone (laevat's `ui_relax_sp_01`: eyes and jaw ~45° off rest while the head
- * itself turns 35°), which layered on would turn the face ahead of the head.
+ * Pose the face bones from `weights` in the local TRS buffers, replacing what the body clip keyed
+ * on them. The game's face rig writes the face bones outright — a generic Character Info clip can
+ * carry a whole-face turn in every face bone (laevat's `ui_relax_sp_01`: eyes and jaw ~45° off
+ * rest while the head itself turns 35°), which layered on would turn the face ahead of the head.
+ *
+ * The rig's pose (rest plus the ctrls' offsets) is carried onto the model's bind pose as a change
+ * from the rig's rest: t = bindT + (pose − rest), q = bind · rest⁻¹ · pose, s = bindS · pose / rest.
+ * The rig's rest is authored in the rig's own frame, which need not be the model's: zhuangfy's
+ * face bones hang under a `face_Head` node 2 cm off `Bip001_Head` that her rig does not account
+ * for, so writing the rig pose as is would open a 2 cm gap between the lids and the eyes.
  */
 export function applyFacialPose(
   rig: FacialRig,
@@ -323,10 +348,11 @@ export function applyFacialPose(
     const node = rig.nodes[b];
     const a = b * 9;
     for (let k = 0; k < 3; k++) {
-      translations[node * 3 + k] = accum[a + k];
-      scales[node * 3 + k] = accum[a + 6 + k];
+      translations[node * 3 + k] = rig.toBindT[b * 3 + k] + accum[a + k];
+      scales[node * 3 + k] = rig.toBindS[b * 3 + k] * accum[a + 6 + k];
     }
     eulerXYZ(faceQ, accum[a + 3], accum[a + 4], accum[a + 5]);
+    quat.multiply(faceQ, rig.toBindQ.subarray(b * 4, b * 4 + 4) as unknown as quat, faceQ);
     rotations.set(faceQ as Float32Array, node * 4);
   }
 }

@@ -36,7 +36,12 @@ const facialJson = {
   },
 };
 
-function model(): GLTFModel {
+function model(
+  lidBind: {
+    t: [number, number, number];
+    r: [number, number, number, number];
+  } = bindMatchingRest(),
+): GLTFModel {
   return {
     meshes: [],
     instances: [],
@@ -51,12 +56,20 @@ function model(): GLTFModel {
       },
       {
         name: 'lid',
-        translation: [0, 1, 0],
-        rotation: [0, 0, 0, 1],
+        translation: lidBind.t,
+        rotation: lidBind.r,
         scale: [1, 1, 1],
         children: [],
       },
     ],
+  };
+}
+
+function bindMatchingRest() {
+  const r = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 6);
+  return {
+    t: [0, 1, 0] as [number, number, number],
+    r: [r[0], r[1], r[2], r[3]] as [number, number, number, number],
   };
 }
 
@@ -125,6 +138,24 @@ describe('facial layer', () => {
     const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], (90 * Math.PI) / 180);
     expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
     expect(p.t[4]).toBeCloseTo(1, 6);
+    expect(p.s[4]).toBeCloseTo(0.5, 6);
+  });
+
+  it("carries the rig's change from its rest onto a model bind the rig was not authored in", () => {
+    // The model hangs the lid 2 cm lower and unrotated; the rig authored it at (0, 1, 0), 30°
+    const rig = attachFacialRig(model({ t: [0, 0.98, 0], r: [0, 0, 0, 1] }), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    const p = pose();
+    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    expect(angleBetween(p.r.subarray(4), [0, 0, 0, 1])).toBeLessThan(FLOAT32_DEGREES);
+    expect(p.t[4]).toBeCloseTo(0.98, 6);
+
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
+    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 3);
+    expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
+    expect(p.t[3]).toBeCloseTo(0.01, 6);
+    expect(p.t[4]).toBeCloseTo(0.98, 6);
     expect(p.s[4]).toBeCloseTo(0.5, 6);
   });
 
