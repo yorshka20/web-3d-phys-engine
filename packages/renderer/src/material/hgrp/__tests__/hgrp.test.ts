@@ -424,7 +424,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (123 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (127 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -550,6 +550,10 @@ describe('HGRP material contract', () => {
         '_UseDissolve',
         '_UseRBOffset',
         '_UseRGBOffset',
+        '_EnableNormalMap',
+        '_UseDisturb',
+        '_EnableEmissiveMap',
+        '_EnableParallaxMap',
       ].sort(),
     );
     expect(HGRP_TUNABLE_COLORS.map((d) => d.key).sort()).toEqual(
@@ -1103,7 +1107,7 @@ describe('packHGRPParams', () => {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
           const isVector =
-            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset)$/.test(
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed)$/.test(
               param.key,
             );
           const isHdr = ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(

@@ -80,12 +80,16 @@ carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfx
 `HGRPVfxRefract`, `HGRPVfxRadialBlur`) each form a family of their own and share
 `core/hgrp_vfx_common.wgsl` (layer-UV rotation, view depth of the depth prepass, screen UV,
 near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_copy` (group 3
-binding 9), the scene color copied before the distortion pass draws them.
+binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
+LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are GBuffer shaders in the game; here they
+shade forward through `lighting/hgrp_default_lit.wgsl`, the game's Default Lit BRDF over the
+scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`.
 
 Each effect variant's vertex entries are listed once, in `create.ts`
 `HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the game draws the shader on particles, particle).
 Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh
-entry only.
+entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
+over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes.
 
 VFXBaseV2 has two vertex entries over one fragment stage: `core/hgrp_vfxbase_mesh_vertex.wgsl`
 (the glTF mesh stage) and `core/hgrp_vfxbase_particle_vertex.wgsl` (the particle expansion of
@@ -131,7 +135,9 @@ shaders/
 │   ├── phong.wgsl         # Phong lighting
 │   ├── pbr.wgsl           # Physically-based rendering
 │   ├── toon.wgsl          # Toon shading
+│   ├── hgrp_scene_light.wgsl # HGRP scene light direction and baked environment (SH, cube, BRDF fit)
 │   ├── hgrp_lighting.wgsl # HGRP hook-free formulas: light(N), shade blend, GGX, IBL, object frame
+│   ├── hgrp_default_lit.wgsl # The game's Default Lit BRDF for the GBuffer effect shaders
 │   ├── hgrp_npr.wgsl      # HGRP shading core (calls the subsystem hooks)
 │   ├── hgrp_eye_shading.wgsl        # CharacterNPR_Eye: UV-disc normals, matcap, HDR multipliers
 │   └── hgrp/              # HGRP static subsystem hooks, one per subsystem (ramp, sdf, ...)

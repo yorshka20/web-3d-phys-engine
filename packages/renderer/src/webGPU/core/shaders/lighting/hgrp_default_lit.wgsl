@@ -1,0 +1,49 @@
+// The game's deferred "Default Lit" model (lighting/deferredlighting b48), evaluated in the
+// forward pass for the effect shaders whose only color pass writes the GBuffer (VFXDitherAlpha,
+// LitEffect — both stamp stencil shading model 0): metallic GGX with a fixed 0.04 dielectric F0
+// (the materials' _Specular never reaches the GBuffer), height-correlated Smith visibility,
+// Schlick Fresnel, Lambert diffuse — neither lobe divided by π, which the light intensity
+// carries. The GBuffer occlusion darkens only the indirect terms.
+//
+// Left out, as no capture carries them: the key light's stylized extras
+// (_DirectionalLightCustomData2: a specular scale and a direction bent toward a disk), the
+// cascade shadow and its ramp tint (effect geometry is outside the character shadow map), the
+// screen-space AO, fog, and the local lights. The multiple-scattering LUT is stood in for by
+// the split-sum fit's own energy compensation, on the indirect lobe only.
+
+struct HGRPDefaultLitSurface {
+    albedo: vec3<f32>,
+    metallic: f32,
+    // perceptual; alpha = roughness^2
+    roughness: f32,
+    occlusion: f32,
+    normal: vec3<f32>,
+}
+
+fn hgrp_default_lit(s: HGRPDefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
+    let diffuse = s.albedo * (1.0 - s.metallic);
+    let f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
+    let l = hgrp_light_dir();
+    let h = normalize(l + view);
+    let ndotl = clamp(dot(s.normal, l), 0.0, 1.0);
+    let ndotv = clamp(dot(s.normal, view), 1e-4, 1.0);
+    let ndoth = clamp(dot(s.normal, h), 0.0, 1.0);
+    let vdoth = clamp(dot(view, h), 0.0, 1.0);
+
+    let alpha = s.roughness * s.roughness;
+    let a2 = alpha * alpha;
+    let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    let d = a2 / max(denom * denom, 1e-8);
+    let vis = 0.5 /
+        max(ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2) + ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2), 1e-5);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
+    let specular = min(fresnel * (d * vis), vec3<f32>(1000.0));
+    let direct = (diffuse + specular) * (ndotl * scene_lighting.light_color.rgb);
+
+    let ab = hgrp_env_brdf(ndotv, s.roughness);
+    let e = ab.x + ab.y;
+    let reflected = hgrp_env_cube(reflect(-view, s.normal), s.roughness) *
+        ((f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e)));
+    let indirect = (hgrp_env_irradiance(s.normal) * diffuse + reflected) * s.occlusion;
+    return direct + indirect;
+}

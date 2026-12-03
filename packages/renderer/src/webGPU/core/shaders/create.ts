@@ -470,6 +470,14 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxRadialBlur.wgsl',
     description: 'HGRP Effect/VFXRadialBlur material shader (zoom blur, distortion phase)',
   },
+  VFXDitherAlpha: {
+    fileName: 'materials/HGRPVfxDitherAlpha.wgsl',
+    description: 'HGRP/Effect/VFXDitherAlpha (dithered alpha cut, Default Lit or emissive)',
+  },
+  LitEffect: {
+    fileName: 'materials/HGRPLitEffect.wgsl',
+    description: 'HGRP/LitEffect (metallic-roughness surface under Default Lit, emission)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -554,6 +562,7 @@ function hgrpNprFamilyIncludes(
     ...(options.shading
       ? [
           ...hgrpSubsystemIncludes(permutation),
+          'lighting/hgrp_scene_light.wgsl',
           'lighting/hgrp_lighting.wgsl',
           'lighting/hgrp_shadow.wgsl',
           'lighting/hgrp_punctual.wgsl',
@@ -594,9 +603,11 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 //
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
-// call; VFXIce has no particle path.
+// call; VFXIce has no particle path. `lit` marks the shaders whose game pass writes the GBuffer:
+// they shade through the Default Lit model (lighting/hgrp_default_lit.wgsl) and share one
+// varyings struct (core/hgrp_lit_effect.wgsl).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
-  Record<HGRPShaderVariant, { mesh: string; particle?: string }>
+  Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true }>
 > = {
   VFXBaseV2: {
     mesh: 'core/hgrp_vfxbase_mesh_vertex.wgsl',
@@ -611,6 +622,16 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     mesh: 'core/hgrp_effect_mesh_vertex.wgsl',
     particle: 'core/hgrp_effect_particle_vertex.wgsl',
   },
+  VFXDitherAlpha: {
+    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    lit: true,
+  },
+  LitEffect: {
+    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    lit: true,
+  },
 };
 
 function hgrpVfxBaseIncludes(
@@ -621,6 +642,13 @@ function hgrpVfxBaseIncludes(
   if (!entries || (particleStreams && !entries.particle)) {
     throw new Error(`HGRP ${permutation.variant}: no effect vertex entry for this renderer`);
   }
+  const lit = entries.lit
+    ? [
+        'core/hgrp_lit_effect.wgsl',
+        'lighting/hgrp_scene_light.wgsl',
+        'lighting/hgrp_default_lit.wgsl',
+      ]
+    : [];
   const vertex = particleStreams
     ? [...PARTICLE_VERTEX_INCLUDES, hgrpParticleStreamsFragment(particleStreams), entries.particle!]
     : ['core/gltf_skinning.wgsl', 'core/hgrp_vertex.wgsl', entries.mesh];
@@ -633,6 +661,7 @@ function hgrpVfxBaseIncludes(
     'core/gltf_morphing.wgsl',
     'bindings/hgrp_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
+    ...lit,
     ...vertex,
     'core/hgrp_vfx_common.wgsl',
     ...hgrpSubsystemIncludes(permutation),
@@ -670,6 +699,8 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXIce':
     case 'VFXRefract':
     case 'VFXRadialBlur':
+    case 'VFXDitherAlpha':
+    case 'LitEffect':
       return hgrpVfxBaseIncludes(permutation);
     default:
       return hgrpNprFamilyIncludes(permutation, { vertex: true, shading: true });
@@ -772,6 +803,7 @@ export function createHGRPOutlineShaderModule(): ShaderModule {
       'core/gltf_skinning.wgsl',
       'core/hgrp_transform.wgsl',
       'math/color.wgsl',
+      'lighting/hgrp_scene_light.wgsl',
       'lighting/hgrp_lighting.wgsl',
     ],
     compilationOptions: {

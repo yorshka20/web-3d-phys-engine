@@ -5,11 +5,14 @@
  * on the character's Animator and every prop's alike; each Animator then plays the clip of its
  * own state of that path.
  *
- * Returns one row per Animator: `{ host, mount, effect, controller, parameters, states }`, where
- * `host` is
- * the index's kind (`model`, `deco`, `staticWeapon`, `weapon`, `effect`), `mount` the attachment
- * row it runs on (null for the model), `effect` the effect prefab (an effect's own Animator),
- * `controller` the controller's file name without extension, `parameters` its parameters as
+ * Returns one row per Animator: `{ host, mount, effect, gameObject, controller, defaultState,
+ * clips, parameters, states }`, where `host` is the index's kind (`model`, `deco`,
+ * `staticWeapon`, `weapon`, `effect`), `mount` the attachment row it runs on (null for the
+ * model), `effect` the effect prefab (an effect's own Animator), `gameObject` the name of the
+ * object the Animator sits on (its clips' bindings are relative to it), `controller` the
+ * controller's file name without extension, `defaultState` the full path of the state its first
+ * layer enters when it starts, `clips` the folder (relative to `hostDir`) of its exported clips
+ * (a `manifest.json` and the clip files), `parameters` its parameters as
  * `{ name, hash, type, default }`, and `states` every state of every
  * layer as `{ layer, fullPath, clip, loop, speed, effects }`: `clip` the clip the state's motion
  * plays on this Animator (an override controller's swap applied; null for a state without a
@@ -45,7 +48,10 @@ export function readAnimators(hostDir) {
       host: animator.host,
       mount: animator.mount ?? null,
       effect: animator.effect ?? null,
+      gameObject: animator.gameObjectName ?? null,
       controller: controller.name,
+      defaultState: controller.defaultState,
+      clips: animator.clips ?? null,
       parameters: controller.parameters,
       states: controller.states.map((state) => ({
         ...state,
@@ -56,13 +62,21 @@ export function readAnimators(hostDir) {
   return rows;
 }
 
-/** One controller file: `{ name, parameters, states }` (see readAnimators; no override applied). */
+/**
+ * One controller file: `{ name, parameters, states, defaultState }` (see readAnimators; no
+ * override applied).
+ */
 export function readController(file) {
   const controller = JSON.parse(fs.readFileSync(file, 'utf8'));
   const behaviours = controller.m_StateMachineBehaviours ?? [];
   const byState = controller.behavioursByState ?? {};
   const states = [];
+  let defaultState = null;
   (controller.m_Controller?.m_StateMachineArray ?? []).forEach((machine, layer) => {
+    if (layer === 0) {
+      const { m_StateConstantArray: layerStates = [], m_DefaultState: index = 0 } = unwrap(machine);
+      defaultState = unwrap(layerStates[index])?.m_FullPathIDName ?? null;
+    }
     for (const wrapped of unwrap(machine).m_StateConstantArray ?? []) {
       const state = unwrap(wrapped);
       const fullPath = state.m_FullPathIDName;
@@ -84,5 +98,5 @@ export function readController(file) {
     type,
     default: value,
   }));
-  return { name: path.basename(file, '.json'), parameters, states };
+  return { name: path.basename(file, '.json'), parameters, states, defaultState };
 }

@@ -25,7 +25,11 @@ export type HGRPShaderVariant =
   // HGRP/Effect/VFXRefract and VFXRadialBlur: the distortion shaders, which redraw the scene
   // color they sample (hgrpRenderPhase)
   | 'VFXRefract'
-  | 'VFXRadialBlur';
+  | 'VFXRadialBlur'
+  // HGRP/Effect/VFXDitherAlpha and HGRP/LitEffect: effect shaders whose color pass writes the
+  // GBuffer, drawn here through the deferred Default Lit model (lighting/hgrp_default_lit.wgsl)
+  | 'VFXDitherAlpha'
+  | 'LitEffect';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -178,6 +182,8 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXIce',
   'VFXRefract',
   'VFXRadialBlur',
+  'VFXDitherAlpha',
+  'LitEffect',
 ]);
 
 function hgrpDoubleSided(

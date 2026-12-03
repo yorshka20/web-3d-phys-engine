@@ -71,7 +71,14 @@ export type HGRPSubsystemId =
   | 'refractRgbOffset'
   | 'refractSoftBlend'
   | 'vfxRadialBlur'
-  | 'radialBlurMask';
+  | 'radialBlurMask'
+  | 'vfxDitherAlpha'
+  | 'ditherNormalMap'
+  | 'ditherDisturb'
+  | 'litEffect'
+  | 'litEmissive'
+  | 'litParallax'
+  | 'litDissolve';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -695,6 +702,77 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxradialblur_mask.wgsl',
       hooks: [{ fn: 'hgrp_vfxradialblur_mask', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl): an opaque surface cut by a
+  // screen-space dither of its alpha, emissive or lit (_UseLighting, a uniform).
+  { id: 'vfxDitherAlpha', shaders: ['VFXDitherAlpha'], textures: ['_MainTex'] },
+  // _NORMAL_MAP: the tangent normal map. Off: the vertex normal.
+  {
+    id: 'ditherNormalMap',
+    gate: '_EnableNormalMap',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha'],
+    textures: ['_NormalMap'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_normal.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_normal', off: 'normal' }],
+    },
+  },
+  // _USE_DISTURB: a scrolling offset map displacing the main map's UV. Off: no offset.
+  {
+    id: 'ditherDisturb',
+    gate: '_UseDisturb',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha'],
+    textures: ['_DisturbTex1'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_disturb.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_disturb', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  // HGRP/LitEffect (materials/HGRPLitEffect.wgsl): an opaque metallic-roughness surface lit by
+  // the Default Lit model, plus emission.
+  {
+    id: 'litEffect',
+    shaders: ['LitEffect'],
+    textures: ['_BaseColorMap', '_NormalMap', '_MROMap'],
+  },
+  // _EMISSIVE_MAP: emission from the map's four channels. Off: none.
+  {
+    id: 'litEmissive',
+    gate: '_EnableEmissiveMap',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    textures: ['_EmissiveMap'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_emissive.wgsl',
+      hooks: [{ fn: 'hgrp_liteffect_emissive', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // _PARALLAX_MAP: a marched interior layer added to the emission. Off: none.
+  {
+    id: 'litParallax',
+    gate: '_EnableParallaxMap',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    textures: ['_ParallaxMap', '_ParallaxNoiseMap'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_parallax.wgsl',
+      hooks: [{ fn: 'hgrp_liteffect_parallax', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // _USE_DISSOLVE: a noise-and-scan dissolve that discards and glows at its edge. Off: no cut,
+  // no edge.
+  {
+    id: 'litDissolve',
+    gate: '_UseDissolve',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_liteffect_dissolve', off: 'vec2<f32>(0.0, 1.0)' }],
     },
   },
 ];

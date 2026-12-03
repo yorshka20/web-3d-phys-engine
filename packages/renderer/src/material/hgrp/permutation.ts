@@ -30,6 +30,8 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   VFXBaseV2: 'hgrp_vfxbase_shader',
   VFXIce: 'hgrp_vfxice_shader',
   VFXRefract: 'hgrp_vfxrefract_shader',
+  VFXDitherAlpha: 'hgrp_vfxditheralpha_shader',
+  LitEffect: 'hgrp_liteffect_shader',
   VFXRadialBlur: 'hgrp_vfxradialblur_shader',
 } as const satisfies Record<HGRPShaderVariant, string>;
 

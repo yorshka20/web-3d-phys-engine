@@ -1561,6 +1561,175 @@ export const HGRP_VFXRADIALBLUR_PARAMS: HGRPParamsStruct = {
 };
 
 // ---------------------------------------------------------------------------------------
+// HGRPVfxDitherAlphaParams — HGRP/Effect/VFXDitherAlpha
+// ---------------------------------------------------------------------------------------
+
+// A layer's UV inputs as the effect shaders state them: the weights of the two UV sets, the
+// scroll (xy per second, zw per unit of a custom-data channel), the rotation matrix and the
+// tiling. The material carries the rotation as a matrix (`_<layer>UVRotateMat`).
+function ditherLayerFields(
+  prefix: string,
+  subsystem: HGRPSubsystemId,
+  keys: { weights: string; speed: string; rotate: string; st: string },
+): HGRPUniformField[] {
+  return [
+    vec4(`${prefix}_uv_weights`, subsystem, vector(keys.weights, [1, 0, 0, 0]), 'x uv0, y uv1'),
+    vec4(
+      `${prefix}_uv_speed`,
+      subsystem,
+      vector(keys.speed, ZERO4),
+      'xy scroll per second, zw per unit of custom data',
+    ),
+    vec4(`${prefix}_uv_rotate`, subsystem, vector(keys.rotate, [1, 0, 0, 1]), 'rows xy / zw'),
+    vec4(`${prefix}_st`, subsystem, vector(keys.st, IDENTITY_ST)),
+  ];
+}
+
+export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxDitherAlphaParams',
+  uniformVar: 'hgrp_vfxditheralpha',
+  variants: ['VFXDitherAlpha'],
+  header:
+    'Uniform block for HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl, transcribed\n' +
+    "from the game's vfxditheralpha DepthOnly and HGBuffer passes): the tinted main map, the\n" +
+    'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.',
+  fields: [
+    vec4('tint_color', 'vfxDitherAlpha', color('_TintColor', WHITE)),
+    ...ditherLayerFields('main', 'vfxDitherAlpha', {
+      weights: '_MainTexUVWeights',
+      speed: '_MainTexUVSpeed',
+      rotate: '_MainTexUVRotateMat',
+      st: '_MainTex_ST',
+    }),
+    nearFadeField('vfxDitherAlpha'),
+    f32(
+      'in_particle',
+      'vfxDitherAlpha',
+      float('_InParticle', 0),
+      'uv1 from TEXCOORD0.zw, custom1 from TEXCOORD1',
+    ),
+    f32('disable_vert_color', 'vfxDitherAlpha', float('_DisableVertColor', 0)),
+    f32('tint_intensity', 'vfxDitherAlpha', float('_TintColorIntensity', 1)),
+    f32('tint_alpha', 'vfxDitherAlpha', float('_TintColorAlpha', 1)),
+    f32(
+      'main_as_alpha',
+      'vfxDitherAlpha',
+      float('_UseMainTexAsAlpha', 0),
+      'alpha from the main map red',
+    ),
+    f32('use_near_fade', 'vfxDitherAlpha', float('_UseNearCameraFade', 0)),
+    f32('ignore_post_exposure', 'vfxDitherAlpha', float('_IgnorePostExposure', 0)),
+    f32('use_lighting', 'vfxDitherAlpha', float('_UseLighting', 0), '1 lit albedo, 0 emission'),
+    f32('metallic', 'vfxDitherAlpha', float('_Metallic', 0)),
+    f32('roughness', 'vfxDitherAlpha', float('_Roughness', 1), 'perceptual'),
+    f32('dither_exp', 'vfxDitherAlpha', float('_DitherAlphaExp', 1)),
+    f32('dither_mode', 'vfxDitherAlpha', float('_DitherAlphaMode', 0)),
+    f32('dither_edge', 'vfxDitherAlpha', float('_DitherAlphaEdge', 0.04), 'mode 1 only'),
+    f32('dither_tiling', 'vfxDitherAlpha', float('_DitherTilling', 1)),
+    ...ditherLayerFields('normal', 'ditherNormalMap', {
+      weights: '_NormalMapUVWeights',
+      speed: '_NormalMapUVSpeed',
+      rotate: '_NormalMapUVRotateMat',
+      st: '_NormalMap_ST',
+    }),
+    f32('normal_scale', 'ditherNormalMap', float('_NormalScale', 1)),
+    ...ditherLayerFields('disturb', 'ditherDisturb', {
+      weights: '_DisturbUVWeights1',
+      speed: '_DisturbUVSpeed1',
+      rotate: '_DisturbUVRotateMat1',
+      st: '_DisturbTex1_ST',
+    }),
+    f32('bi_disturb', 'ditherDisturb', float('_Bi_Disturb', 0), 'the map read as signed'),
+    f32(
+      'disturb_normal',
+      'ditherDisturb',
+      float('_DisturbTex1Normal', 0),
+      'offset from the AG pair',
+    ),
+    f32('disturb_u', 'ditherDisturb', float('_DisturbUIntensity1', 0)),
+    f32('disturb_v', 'ditherDisturb', float('_DisturbVIntensity1', 0)),
+    f32('main_use_disturb', 'ditherDisturb', float('_MainTexUseDisturb', 1)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
+// HGRPLitEffectParams — HGRP/LitEffect
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_LITEFFECT_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPLitEffectParams',
+  uniformVar: 'hgrp_liteffect',
+  variants: ['LitEffect'],
+  header:
+    "Uniform block for HGRP/LitEffect (materials/HGRPLitEffect.wgsl, transcribed from the game's\n" +
+    'liteffect HGBuffer pass): the metallic-roughness surface, the emissive map, the parallax\n' +
+    'interior layer and the scan dissolve.',
+  fields: [
+    vec4('base_color', 'litEffect', color('_BaseColor', WHITE)),
+    vec4('base_st', 'litEffect', vector('_BaseColorMap_ST', IDENTITY_ST)),
+    vec4('normal_st', 'litEffect', vector('_NormalMap_ST', IDENTITY_ST), 'also the MRO map'),
+    f32('normal_scale', 'litEffect', float('_NormalScale', 1)),
+    f32('roughness_min', 'litEffect', float('_RoughnessMin', 0)),
+    f32('roughness_max', 'litEffect', float('_RoughnessMax', 1)),
+    f32('occlusion_strength', 'litEffect', float('_OcclusionStrength', 1)),
+    f32('two_sided_normal', 'litEffect', float('_TwoSidedNormal', 0)),
+    f32('base_uv_set', 'litEffect', float('_BaseUVSet', 0)),
+    f32('pbr_uv_set', 'litEffect', float('_BasePbrMapUVSet', 0)),
+    f32(
+      'base_texture_map_count',
+      'litEffect',
+      float('_BaseTextureMapCount', 0),
+      '0 / 1 metallic from MRO.r, 2 from _Metallic',
+    ),
+    f32('base_tint_cover', 'litEffect', float('_BaseColorTintCover', 0)),
+    f32('metallic', 'litEffect', float('_Metallic', 0)),
+    f32('brighter_scale', 'litEffect', float('_BaseColorBrighterScale', 1)),
+    f32('ignore_post_exposure', 'litEffect', float('_IgnorePostExposure', 0)),
+    vec4('emissive_color', 'litEmissive', color('_EmissiveColor', WHITE), 'HDR, × map.r'),
+    vec4('emissive_color_g', 'litEmissive', color('_EmissiveColorG', BLACK_OPAQUE), 'HDR, × map.g'),
+    vec4('emissive_color_b', 'litEmissive', color('_EmissiveColorB', BLACK_OPAQUE), 'HDR, × map.b'),
+    vec4('emissive_color_a', 'litEmissive', color('_EmissiveColorA', BLACK_OPAQUE), 'HDR, × map.a'),
+    vec4('emissive_st', 'litEmissive', vector('_EmissiveMap_ST', IDENTITY_ST)),
+    vec4('emissive_speed', 'litEmissive', vector('_EmissiveSpeed', ZERO4), 'xy scroll per second'),
+    f32('emissive_uv_set', 'litEmissive', float('_EmissiveUVSet', 0)),
+    f32('emissive_type', 'litEmissive', float('_EmissiveType', 0), '1 adds the g / b / a colors'),
+    f32('albedo_affect_emissive', 'litEmissive', float('_AlbedoAffectEmissive', 1), '0 × albedo'),
+    f32('emissive_remap', 'litEmissive', float('_EmissiveRemap', 1)),
+    vec4('parallax_color', 'litParallax', color('_ParallaxColor', WHITE), 'HDR'),
+    vec4('parallax_color_dark', 'litParallax', color('_ParallaxColorDark', BLACK_OPAQUE), 'HDR'),
+    f32('parallax_strength', 'litParallax', float('_ParallaxStrength', 0)),
+    f32('parallax_march_num', 'litParallax', float('_ParallaxMarchNum', 2), 'steps, at most 20'),
+    f32('parallax_tiling', 'litParallax', float('_ParallaxTilling', 1)),
+    f32('parallax_anim_speed', 'litParallax', float('_ParallaxAnimSpeed', 0)),
+    f32('parallax_anim_random', 'litParallax', float('_ParallaxAnimRandom', 0)),
+    f32('parallax_min_brightness', 'litParallax', float('_ParallaxMinBrightness', 0)),
+    f32('parallax_fresnel_strength', 'litParallax', float('_ParallaxFresnelStrength', 1)),
+    f32('parallax_ignore_post_exposure', 'litParallax', float('_ParallaxIgnorePostExposure', 0)),
+    f32('parallax_mask_channel', 'litParallax', float('_ParallaxMaskChannel', 0), '≥ 2: MRO.a'),
+    f32('parallax_uv_type', 'litParallax', float('_ParallaxMapUVType', 0)),
+    f32('parallax_mask_by_layer_blend', 'litParallax', float('_ParallaxMaskByLayerBlend', 0)),
+    f32('parallax_noise_tiling', 'litParallax', float('_ParallaxNoiseMapTilling', 1)),
+    f32('parallax_intensity', 'litParallax', float('_ParallaxIntensity', 1)),
+    vec4('dissolve_st', 'litDissolve', vector('_DissolveTex_ST', IDENTITY_ST)),
+    vec4('dissolve_uv_speed', 'litDissolve', vector('_DissolveUVSpeed', ZERO4)),
+    vec4('dissolve_dir', 'litDissolve', vector('_DissolveDir', ZERO4), 'object-space scan axis'),
+    vec4(
+      'dissolve_emissive_color',
+      'litDissolve',
+      color('_DissolveEmissiveColor', BLACK_OPAQUE),
+      'HDR',
+    ),
+    rotationField('dissolve_uv_rotate', 'litDissolve', '_DissolveUVRotate'),
+    f32('dissolve_uv_set', 'litDissolve', float('_DissolveUVSet', 0)),
+    f32('dissolve_schedule_offset', 'litDissolve', float('_DissolveScheduleOffset', 0)),
+    f32('dissolve_scan_width', 'litDissolve', float('_DissolveScanWidth', 1)),
+    f32('dissolve_scan_schedule', 'litDissolve', float('_DissolveScanSchedule', 0)),
+    f32('dissolve_edge_sharp', 'litDissolve', float('_DissolveEdgeSharp', 1)),
+    f32('dissolve_emissive_edge', 'litDissolve', float('_DissolveEmissiveEdge', 0)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
 // HGRPOverlayShadowParams — HGRP/CharacterNPR_OverlayShadow (the shadow shells)
 // ---------------------------------------------------------------------------------------
 
@@ -1594,6 +1763,8 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXICE_PARAMS,
   HGRP_VFXREFRACT_PARAMS,
   HGRP_VFXRADIALBLUR_PARAMS,
+  HGRP_VFXDITHERALPHA_PARAMS,
+  HGRP_LITEFFECT_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
 ];
 

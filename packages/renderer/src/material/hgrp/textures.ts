@@ -130,6 +130,16 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // VFXIce's and VFXRefract's dissolve noise (.r), VFXRefract's offset map
   _DissolveTex: { srgb: false, unset: 'white' },
   _RefractTex: { srgb: false, unset: 'white' },
+  // VFXDitherAlpha's and LitEffect's tangent normal map (AG-packed, as DXT5nm)
+  _NormalMap: { srgb: false, unset: 'bump' },
+  // LitEffect: albedo (a = parallax mask), metallic / roughness / occlusion (/ parallax mask),
+  // the emissive channel weights, the parallax color lookup (.g) and its height field (.r,
+  // Properties default "black": no preset assigns it)
+  _BaseColorMap: { srgb: true },
+  _MROMap: { srgb: false },
+  _EmissiveMap: { srgb: true },
+  _ParallaxMap: { srgb: false },
+  _ParallaxNoiseMap: { srgb: false, unset: 'black' },
 };
 
 // Slots each variant can bind, in binding order (3..): the texture slots the ripped presets
@@ -211,6 +221,16 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXIce: ['_MainTex', '_NREMap', '_ParallaxTex', '_DissolveTex'],
     VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex'],
     VFXRadialBlur: ['_MaskTex'],
+    VFXDitherAlpha: ['_MainTex', '_NormalMap', '_DisturbTex1'],
+    LitEffect: [
+      '_BaseColorMap',
+      '_NormalMap',
+      '_MROMap',
+      '_EmissiveMap',
+      '_ParallaxMap',
+      '_ParallaxNoiseMap',
+      '_DissolveTex',
+    ],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot

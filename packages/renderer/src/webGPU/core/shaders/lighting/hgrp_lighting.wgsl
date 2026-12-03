@@ -4,16 +4,14 @@
 // (hgrp_material, scene_lighting, mvp, joint_matrices) — never a subsystem hook or a texture
 // slot — so both the material shaders (through lighting/hgrp_npr.wgsl) and the outline pass
 // include it.
+// The key light and the baked environment it reads come from hgrp_scene_light.wgsl, which
+// every includer of this file includes first.
 
 // Rec.709 luma weights of the decompiled shader (§0).
 const HGRP_LUMA: vec3<f32> = vec3<f32>(0.212673, 0.715152, 0.072175);
 
 fn hgrp_luma(c: vec3<f32>) -> f32 {
     return dot(c, HGRP_LUMA);
-}
-
-fn hgrp_light_dir() -> vec3<f32> {
-    return normalize(scene_lighting.light_dir.xyz);
 }
 
 // The view axis toward the camera (the shader's `camDir`, InvView x (0, 0, 1)): the
@@ -303,37 +301,6 @@ fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec
 
 // --- Image-based lighting (§1.10) ----------------------------------------------------------
 
-// The game reads two environment sources the rip did not carry — the character cubemap
-// `_CharMaxCubemap` and the scene's irradiance-volume probe (L1 SH). Both are baked here from
-// one environment (renderer/passes/EnvironmentBakePass.ts) and scaled together so the probe
-// path's ambient intensity — its peak irradiance x _EnvironmentGlobalParams0.x — comes out as
-// sceneSettings.ambientIntensity (scene_lighting.light_color.w).
-
-// _EnvironmentGlobalParams0.x as captured (formulas §0); _CharacterParams12.w = 0 and
-// _ExposureWithMiscParams.x = 1 leave it as the probe path's envI
-const HGRP_ENV_GLOBAL_INTENSITY: f32 = 1.67;
-
-// World direction to the environment's frame: the inverse of its rotation about the up axis
-fn hgrp_env_dir(dir: vec3<f32>) -> vec3<f32> {
-    let c = scene_lighting.env_params.x;
-    let s = scene_lighting.env_params.y;
-    return vec3<f32>(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
-}
-
-// The factor that brings the baked environment to the requested ambient intensity
-fn hgrp_env_scale() -> f32 {
-    return scene_lighting.light_color.w /
-        max(hgrp_environment.peak.x * HGRP_ENV_GLOBAL_INTENSITY, 1e-4);
-}
-
-// The probe's irradiance along n as the shader's probe path takes it: max(SH . (n, 1), 0) x envI
-fn hgrp_env_irradiance(n: vec3<f32>) -> vec3<f32> {
-    let d = vec4<f32>(hgrp_env_dir(n), 1.0);
-    let sh = hgrp_environment;
-    return max(vec3<f32>(dot(sh.r, d), dot(sh.g, d), dot(sh.b, d)), vec3<f32>(0.0)) *
-        (HGRP_ENV_GLOBAL_INTENSITY * hgrp_env_scale());
-}
-
 // The ambient tint of the probe path (§1.4; 1.7.2 cloth b1002 lines 607-631): the hue of the
 // irradiance along n at value 1, its saturation capped — at 0.7 for warm hues, 0.35 for cool
 // ones, and by the irradiance's own brightness — then rescaled by 2 / (2 - s) so a saturated
@@ -350,33 +317,6 @@ fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
     );
     let rgb = clamp(abs(fract(vec3<f32>(hue) + vec3<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
     return mix(vec3<f32>(1.0), rgb, saturation) * (2.0 / (2.0 - saturation));
-}
-
-// The character cubemap along `dir`, at the mip the shader picks for `roughness`:
-// 1.2 log2(r) + 5 (§1.10) — the bake prefilters each mip for exactly that roughness
-fn hgrp_env_cube(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    let mip = max(1.2 * log2(max(roughness, 0.001)) + 5.0, 0.0);
-    return textureSampleLevel(hgrp_env_map, hgrp_env_sampler, hgrp_env_dir(dir), mip).rgb *
-        hgrp_env_scale();
-}
-
-// The split-sum environment BRDF as the decompiled shader fits it: two rational functions of
-// n.v and roughness giving the F0 scale A and the bias B (specular = cube x (F0 A + B)).
-// Coefficients transcribed from cloth variant b451 lines 968-969.
-fn hgrp_env_brdf(ndotv: f32, roughness: f32) -> vec2<f32> {
-    let nv2 = ndotv * ndotv;
-    let nv3 = nv2 * ndotv;
-    let r2 = roughness * roughness;
-    let r6 = r2 * r2 * r2;
-    let a_num = (0.0365463 + 3.32707 * ndotv) + (9.0632 - 9.04756 * ndotv) * r2;
-    let a_den = (1.0 + 3.59685 * nv2 - 1.36772 * nv3) +
-        (9.04401 - 16.3174 * nv2 + 9.22949 * nv3) * r2 +
-        (5.56589 + 19.7886 * nv2 - 20.2123 * nv3) * r6;
-    let b_num = (0.99044 - 1.28514 * ndotv) + (1.29678 - 0.755907 * ndotv) * r2;
-    let b_den = (1.0 + 2.92338 * ndotv + 59.4188 * nv3) +
-        (20.3225 - 27.0302 * ndotv + 222.592 * nv3) * r2 +
-        (121.563 + 626.13 * ndotv + 316.627 * nv3) * r6;
-    return vec2<f32>(a_num / a_den, b_num / b_den);
 }
 
 // IBL specular for every material, weighted by its F0 (metal reflects its albedo, a dielectric
