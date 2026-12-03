@@ -126,6 +126,18 @@ export class BindGroupManager {
   }
 
   /**
+   * The bind group cached under `id`, or one created from `describe()` on a miss. A
+   * descriptor resolves textures and creates views, and the cache keys on `id` alone, so the
+   * descriptor is built only when it will be used.
+   */
+  async ensureBindGroup(
+    id: string,
+    describe: () => BindGroupDescriptor | Promise<BindGroupDescriptor>,
+  ): Promise<GPUBindGroup> {
+    return this.bindGroups.get(id) ?? this.createBindGroup(id, await describe());
+  }
+
+  /**
    * Get bind group by ID
    * @param id Bind group ID
    * @returns Bind group or undefined

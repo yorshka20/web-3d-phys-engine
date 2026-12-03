@@ -130,32 +130,33 @@ export class MaterialBinder {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
-    const textureEntries: GPUBindGroupEntry[] = await Promise.all(
-      hgrpTextureBindings(material.permutation).map(async ({ binding, slot, srgb, unset }) => {
-        const texture = await this.resolveTexture(
-          material.textures[slot],
-          HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
-          srgb,
-        );
-        return { binding, resource: texture.createView() };
-      }),
-    );
-
-    const bindGroup = this.bindGroupManager.createBindGroup(bindGroupId, {
-      layout,
-      entries: [
-        { binding: 0, resource: { buffer: materialBuffer } },
-        ...textureEntries,
-        {
-          binding: HGRP_SAMPLER_BINDINGS.base,
-          resource: this.textureManager.getSampler('linear'),
-        },
-        {
-          binding: HGRP_SAMPLER_BINDINGS.ramp,
-          resource: this.textureManager.getSampler('clamp'),
-        },
-      ],
-      label: bindGroupId,
+    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
+      const textureEntries: GPUBindGroupEntry[] = await Promise.all(
+        hgrpTextureBindings(material.permutation).map(async ({ binding, slot, srgb, unset }) => {
+          const texture = await this.resolveTexture(
+            material.textures[slot],
+            HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
+            srgb,
+          );
+          return { binding, resource: texture.createView() };
+        }),
+      );
+      return {
+        layout,
+        entries: [
+          { binding: 0, resource: { buffer: materialBuffer } },
+          ...textureEntries,
+          {
+            binding: HGRP_SAMPLER_BINDINGS.base,
+            resource: this.textureManager.getSampler('linear'),
+          },
+          {
+            binding: HGRP_SAMPLER_BINDINGS.ramp,
+            resource: this.textureManager.getSampler('clamp'),
+          },
+        ],
+        label: bindGroupId,
+      };
     });
 
     this.device.queue.writeBuffer(materialBuffer, 0, packHGRPParams(paramsLayout, material));
@@ -183,34 +184,31 @@ export class MaterialBinder {
       size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const baseMap = await this.resolveTexture(
-      material.textures._BaseMap,
-      'gltf_default_white',
-      true,
-    );
-    // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
-    const outlineMask = await this.resolveTexture(
-      material.textures._OutlineMask,
-      'gltf_default_white',
-    );
+    return this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
+      const baseMap = await this.resolveTexture(
+        material.textures._BaseMap,
+        'gltf_default_white',
+        true,
+      );
+      // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
+      const outlineMask = await this.resolveTexture(
+        material.textures._OutlineMask,
+        'gltf_default_white',
+      );
 
-    const entries: GPUBindGroupEntry[] = [
-      { binding: 0, resource: { buffer: materialBuffer } },
-      { binding: 1, resource: baseMap.createView() },
-      { binding: 2, resource: this.textureManager.getSampler('linear') },
-      { binding: 3, resource: outlineMask.createView() },
-    ];
-    if (dissolve) {
-      entries.push({
-        binding: 4,
-        resource: (await this.resolveDissolveTexture(material)).createView(),
-      });
-    }
-
-    return this.bindGroupManager.createBindGroup(bindGroupId, {
-      layout,
-      entries,
-      label: bindGroupId,
+      const entries: GPUBindGroupEntry[] = [
+        { binding: 0, resource: { buffer: materialBuffer } },
+        { binding: 1, resource: baseMap.createView() },
+        { binding: 2, resource: this.textureManager.getSampler('linear') },
+        { binding: 3, resource: outlineMask.createView() },
+      ];
+      if (dissolve) {
+        entries.push({
+          binding: 4,
+          resource: (await this.resolveDissolveTexture(material)).createView(),
+        });
+      }
+      return { layout, entries, label: bindGroupId };
     });
   }
 
@@ -230,7 +228,7 @@ export class MaterialBinder {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const bindGroupId = `${materialId}_dissolve_clip`;
-    const bindGroup = this.bindGroupManager.createBindGroup(bindGroupId, {
+    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => ({
       layout: getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
       entries: [
         { binding: 0, resource: { buffer: materialBuffer } },
@@ -238,7 +236,7 @@ export class MaterialBinder {
         { binding: 2, resource: this.textureManager.getSampler('linear') },
       ],
       label: bindGroupId,
-    });
+    }));
     this.device.queue.writeBuffer(
       materialBuffer,
       0,
@@ -276,20 +274,22 @@ export class MaterialBinder {
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const texture = await this.resolveTexture(
-      material.textures[cutout.slot],
-      'gltf_default_white',
-      cutout.srgb,
-    );
     const bindGroupId = `${materialId}_shadow_cutout@${cutout.slot}`;
-    const bindGroup = this.bindGroupManager.createBindGroup(bindGroupId, {
-      layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
-      entries: [
-        { binding: 0, resource: { buffer } },
-        { binding: 1, resource: texture.createView() },
-        { binding: 2, resource: this.textureManager.getSampler('linear') },
-      ],
-      label: bindGroupId,
+    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
+      const texture = await this.resolveTexture(
+        material.textures[cutout.slot],
+        'gltf_default_white',
+        cutout.srgb,
+      );
+      return {
+        layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
+        entries: [
+          { binding: 0, resource: { buffer } },
+          { binding: 1, resource: texture.createView() },
+          { binding: 2, resource: this.textureManager.getSampler('linear') },
+        ],
+        label: bindGroupId,
+      };
     });
     this.device.queue.writeBuffer(
       buffer,
@@ -330,73 +330,78 @@ export class MaterialBinder {
     // Get GLTF material from renderable
     const gltfMaterial = renderable.material as GLTFMaterial;
 
-    // Get textures from material properties, fallback to defaults if not found
-    // Color-space classification per glTF 2.0: baseColor/emissive are sRGB, the rest are data
-    const baseColorTexture = await this.resolveTexture(
-      gltfMaterial.baseColorTexture,
-      'gltf_default_white',
-      true,
-    );
-    const metallicRoughnessTexture = await this.resolveTexture(
-      gltfMaterial.metallicRoughnessTexture,
-      'gltf_default_metallic_roughness',
-    );
-    const normalTexture = await this.resolveTexture(
-      gltfMaterial.normalTexture,
-      'gltf_default_normal',
-    );
-    const occlusionTexture = await this.resolveTexture(
-      gltfMaterial.occlusionTexture,
-      'gltf_default_occlusion',
-    );
-    const emissiveTexture = await this.resolveTexture(
-      gltfMaterial.emissiveTexture,
-      'gltf_default_emissive',
-      true,
-    );
+    const gltfMaterialBindGroup = await this.bindGroupManager.ensureBindGroup(
+      materialId,
+      async () => {
+        // Get textures from material properties, fallback to defaults if not found
+        // Color-space classification per glTF 2.0: baseColor/emissive are sRGB, the rest are data
+        const baseColorTexture = await this.resolveTexture(
+          gltfMaterial.baseColorTexture,
+          'gltf_default_white',
+          true,
+        );
+        const metallicRoughnessTexture = await this.resolveTexture(
+          gltfMaterial.metallicRoughnessTexture,
+          'gltf_default_metallic_roughness',
+        );
+        const normalTexture = await this.resolveTexture(
+          gltfMaterial.normalTexture,
+          'gltf_default_normal',
+        );
+        const occlusionTexture = await this.resolveTexture(
+          gltfMaterial.occlusionTexture,
+          'gltf_default_occlusion',
+        );
+        const emissiveTexture = await this.resolveTexture(
+          gltfMaterial.emissiveTexture,
+          'gltf_default_emissive',
+          true,
+        );
 
-    const gltfSampler = this.textureManager.getSampler('linear');
+        const gltfSampler = this.textureManager.getSampler('linear');
 
-    if (
-      !baseColorTexture ||
-      !metallicRoughnessTexture ||
-      !normalTexture ||
-      !occlusionTexture ||
-      !emissiveTexture ||
-      !gltfSampler
-    ) {
-      throw new Error('GLTF textures or samplers not found');
-    }
+        if (
+          !baseColorTexture ||
+          !metallicRoughnessTexture ||
+          !normalTexture ||
+          !occlusionTexture ||
+          !emissiveTexture ||
+          !gltfSampler
+        ) {
+          throw new Error('GLTF textures or samplers not found');
+        }
 
-    // Create GLTF material bind group
-    const gltfMaterialBindGroup = this.bindGroupManager.createBindGroup(materialId, {
-      layout: gltfMaterialLayout,
-      entries: [
-        // Material uniforms (binding 0)
-        { binding: 0, resource: { buffer: materialBuffer } },
-        // Base color texture (binding 1)
-        { binding: 1, resource: baseColorTexture.createView() },
-        // Base color sampler (binding 2)
-        { binding: 2, resource: gltfSampler },
-        // Metallic roughness texture (binding 3)
-        { binding: 3, resource: metallicRoughnessTexture.createView() },
-        // Metallic roughness sampler (binding 4)
-        { binding: 4, resource: gltfSampler },
-        // Normal texture (binding 5)
-        { binding: 5, resource: normalTexture.createView() },
-        // Normal sampler (binding 6)
-        { binding: 6, resource: gltfSampler },
-        // Occlusion texture (binding 7)
-        { binding: 7, resource: occlusionTexture.createView() },
-        // Occlusion sampler (binding 8)
-        { binding: 8, resource: gltfSampler },
-        // Emissive texture (binding 9)
-        { binding: 9, resource: emissiveTexture.createView() },
-        // Emissive sampler (binding 10)
-        { binding: 10, resource: gltfSampler },
-      ],
-      label: materialId,
-    });
+        // Create GLTF material bind group
+        return {
+          layout: gltfMaterialLayout,
+          entries: [
+            // Material uniforms (binding 0)
+            { binding: 0, resource: { buffer: materialBuffer } },
+            // Base color texture (binding 1)
+            { binding: 1, resource: baseColorTexture.createView() },
+            // Base color sampler (binding 2)
+            { binding: 2, resource: gltfSampler },
+            // Metallic roughness texture (binding 3)
+            { binding: 3, resource: metallicRoughnessTexture.createView() },
+            // Metallic roughness sampler (binding 4)
+            { binding: 4, resource: gltfSampler },
+            // Normal texture (binding 5)
+            { binding: 5, resource: normalTexture.createView() },
+            // Normal sampler (binding 6)
+            { binding: 6, resource: gltfSampler },
+            // Occlusion texture (binding 7)
+            { binding: 7, resource: occlusionTexture.createView() },
+            // Occlusion sampler (binding 8)
+            { binding: 8, resource: gltfSampler },
+            // Emissive texture (binding 9)
+            { binding: 9, resource: emissiveTexture.createView() },
+            // Emissive sampler (binding 10)
+            { binding: 10, resource: gltfSampler },
+          ],
+          label: materialId,
+        };
+      },
+    );
 
     // Update material buffer with GLTF PBR material data from renderable
     const materialData = new Float32Array(16); // 16 floats for GLTFPBRMaterial
@@ -516,27 +521,28 @@ export class MaterialBinder {
     const regularMaterial = renderable.material as WebGPUMaterialDescriptor;
     const textureId = regularMaterial.albedoTextureId || regularMaterial.albedoTexture;
 
-    // Always provide a texture bind group for regular materials, even if no specific texture.
-    // A named texture is any image registered with the AssetRegistry, uploaded on first use.
-    const texture = await this.resolveTexture(textureId, 'default_white_texture');
-
-    // Get sampler and bind group layout
-    const sampler = this.textureManager.getSampler('linear');
-    const textureBindGroupLayout =
-      this.bindGroupManager.getBindGroupLayout('textureBindGroupLayout');
-    if (!textureBindGroupLayout) {
-      throw new Error('Texture bind group layout not found');
-    }
-
     // Create texture bind group
     const bindGroupId = textureId ? `${textureId}_textureBindGroup` : 'default_textureBindGroup';
-    return this.bindGroupManager.createBindGroup(bindGroupId, {
-      layout: textureBindGroupLayout,
-      entries: [
-        { binding: 0, resource: texture.createView() },
-        { binding: 1, resource: sampler },
-      ],
-      label: bindGroupId,
+    return this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
+      // Always provide a texture bind group for regular materials, even if no specific texture.
+      // A named texture is any image registered with the AssetRegistry, uploaded on first use.
+      const texture = await this.resolveTexture(textureId, 'default_white_texture');
+
+      // Get sampler and bind group layout
+      const sampler = this.textureManager.getSampler('linear');
+      const textureBindGroupLayout =
+        this.bindGroupManager.getBindGroupLayout('textureBindGroupLayout');
+      if (!textureBindGroupLayout) {
+        throw new Error('Texture bind group layout not found');
+      }
+      return {
+        layout: textureBindGroupLayout,
+        entries: [
+          { binding: 0, resource: texture.createView() },
+          { binding: 1, resource: sampler },
+        ],
+        label: bindGroupId,
+      };
     });
   }
 
