@@ -50,7 +50,7 @@ export interface ParticleEffectProps {
   // Clip clock: the host's played time the effect started at (effect time = elapsed -
   // startTime)
   startTime?: number;
-  // Effect time at which every system stops emitting (finishWhenExit)
+  // Effect time at which every system stops emitting
   stopEmittingAt?: number;
   // Where the root was at past effect times, for world-space particles born before a jump
   emitter?: EffectEmitter;

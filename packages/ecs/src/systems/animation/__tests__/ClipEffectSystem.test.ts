@@ -205,20 +205,22 @@ describe('ClipEffectSystem', () => {
     expect(liveCount(late)).toBe(6);
   });
 
-  it("lets the previous clip's effects play out on the new playhead", async () => {
+  it("removes the previous clip's finishing effects and lets the others play out", async () => {
     clips.effects.set('looping', { effect: looping, resources });
     await frame(0);
     await frame(0.5);
     const [first, second] = effects();
+    const finishing = clips.spawned[0].entity;
     skeleton.clipIndex = 1;
     await frame(0.1);
-    // Rebased: their own time carries on from 0.5 instead of jumping back to the new playhead
-    expect(first.startTime).toBeCloseTo(0.1 - 0.5, 6);
-    expect(first.time).toBeCloseTo(0.5, 6);
-    // finishOnExit stops emitting; the other keeps going
-    expect(first.stopEmittingAt).toBeCloseTo(0.5, 6);
+    // finishOnExit goes with its clip, live particles and all
+    expect(world.getEntityById(finishing)).toBeUndefined();
+    // The other is rebased: its own time carries on from 0.5 instead of jumping back to the new
+    // playhead, still emitting
+    expect(second.startTime).toBeCloseTo(0.1 - 0.5, 6);
+    expect(second.time).toBeCloseTo(0.5, 6);
     expect(second.stopEmittingAt).toBeUndefined();
-    expect(clips.leftovers).toHaveLength(2);
+    expect(clips.leftovers).toHaveLength(1);
     // The new clip's own effect is stationary: placed where the node is, not socketed
     const spawned = world.getEntityById(clips.spawned[0].entity)!;
     expect(spawned.hasComponent(SocketComponent.componentName)).toBe(false);
@@ -227,14 +229,17 @@ describe('ClipEffectSystem', () => {
     ).parentMatrix!;
     expect([parent[12], parent[13], parent[14]]).toEqual([5, 1, 1]);
 
-    // The finished one goes once its particles are dead; the looping one stays
+    // It outlives a later change too, rebased again; the stationary one finishes on exit
     for (let t = 0.2; t <= 1.3; t += 0.1) await frame(t);
-    expect(clips.leftovers).toHaveLength(1);
-    expect(world.getEntityById(clips.leftovers[0].entity)).toBeDefined();
-    // A playhead back before the change leaves that clip's past: the leftover goes
+    const survivor = clips.leftovers[0].entity;
+    const time = second.time;
+    skeleton.clipIndex = 0;
+    await frame(0.1);
+    expect(clips.leftovers.map(({ entity }) => entity)).toEqual([survivor]);
+    expect(second.time).toBeCloseTo(time, 6);
+    // A playhead back before the latest change leaves that clip's past: the leftovers go
     await frame(0.05);
     expect(clips.leftovers).toHaveLength(0);
-    expect(effects()).toHaveLength(1);
   });
 
   it("plays a shared clip as its chosen state, swapping a playing clip's effects", async () => {
@@ -315,7 +320,15 @@ describe('ClipEffectSystem', () => {
     );
     clips.effects.delete('burning');
     clips.byClip = new Map([
-      ['idle', [{ name: 'Base Layer.Overview.Idle', triggers: [trigger({ effect: 'trail' })] }]],
+      [
+        'idle',
+        [
+          {
+            name: 'Base Layer.Overview.Idle',
+            triggers: [trigger({ effect: 'trail', finishOnExit: false })],
+          },
+        ],
+      ],
     ]);
     skeleton.clipIndex = 1;
     await frame(0);
@@ -347,7 +360,8 @@ describe('ClipEffectSystem', () => {
     await frame(0);
     skeleton.clipIndex = 1;
     await frame(0.1);
-    expect(effects()).toHaveLength(3);
+    // The looping leftover and the new clip's effect; the finishing one went with its clip
+    expect(effects()).toHaveLength(2);
     clips.restart = true;
     await frame(0.1);
     expect(clips.leftovers).toHaveLength(0);

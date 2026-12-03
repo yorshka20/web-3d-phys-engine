@@ -33,10 +33,10 @@ const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] }
  * clock is the time the clip has played (SkeletonComponent.elapsed), not its wrapping playhead:
  * an Animator state fires its effects when it is entered, and a looping motion does not
  * re-enter it, so a looping clip's effects run on through its loops on their own timing. When
- * the clip changes, its effects stay on as leftovers the way Unity lets them outlive the state
- * that fired them: rebased onto the new clip's playhead so their own time runs on, emission
- * stopped where the trigger finishes on exit, removed once they are done, when the playhead
- * goes back before the change, or at the next change.
+ * the clip changes, the effects whose trigger finishes on exit go with it, and the others stay
+ * on as leftovers the way the client lets them outlive the state that fired them: rebased onto
+ * the new clip's playhead so their own time runs on (again at every later change), removed
+ * once they are done or when the playhead goes back before the latest change.
  *
  * A stationary effect is placed where its node is when its state is entered — the clip's start
  * — evaluated from the clip, not taken from the live pose: an effect can spawn late (its file
@@ -98,13 +98,20 @@ export class ClipEffectSystem extends System {
     skeleton: SkeletonComponent,
     clip: string | undefined,
   ): void {
-    for (const { entity } of clips.leftovers) this.remove(entity);
-    clips.leftovers = clips.spawned.flatMap(({ entity, trigger }) => {
+    // A trigger that finishes on exit is destroyed with its state; the rest outlive it
+    const carried = [
+      ...clips.leftovers.map(({ entity }) => entity),
+      ...clips.spawned.flatMap(({ entity, trigger }) => {
+        if (!trigger.finishOnExit) return [entity];
+        this.remove(entity);
+        return [];
+      }),
+    ];
+    clips.leftovers = carried.flatMap((entity) => {
       const fx = this.effectOf(entity);
       if (!fx) return [];
       // The effect's own time carries on from where it stands, on the new clip's playhead
       fx.startTime = skeleton.elapsed - fx.time;
-      if (trigger.finishOnExit) fx.stopEmitting();
       fx.emitter?.segments.push({
         from: fx.time,
         clip: skeleton.clipIndex,

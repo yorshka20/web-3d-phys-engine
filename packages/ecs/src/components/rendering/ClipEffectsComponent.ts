@@ -17,7 +17,8 @@ export interface ClipEffectTrigger {
   // Animator object's local scale (`animatorScale`) — then left in world space
   stationary: boolean;
   animatorScale: readonly [number, number, number];
-  // Stops emitting when its clip is left; its live particles play out either way
+  // Removed with its live particles when its clip is left (finishWhenExit /
+  // finishWhenTransition); otherwise it plays out on its own
   finishOnExit: boolean;
 }
 
