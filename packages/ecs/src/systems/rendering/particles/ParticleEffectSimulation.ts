@@ -1,7 +1,11 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import type { ParticleBatch } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { ParticleSystemSimulation, type ParticleStepInput } from './ParticleSystemSimulation';
+import {
+  lerpMatrix,
+  ParticleSystemSimulation,
+  type ParticleStepInput,
+} from './ParticleSystemSimulation';
 import { systemSeed } from './random';
 import type { ParticleShapeMesh } from './shape';
 
@@ -212,7 +216,7 @@ export class ParticleEffectSimulation {
         mat4.copy(this.rootStart, this.rootEnd);
         const span = goal - fromStep;
         const f = span > 0 ? (next - fromStep) / span : 1;
-        for (let i = 0; i < 16; i++) this.rootEnd[i] = from[i] + (root[i] - from[i]) * f;
+        lerpMatrix(this.rootEnd, from, root, f);
         if (this.recordPoses) this.record(next, this.rootEnd);
       }
       input.emitting = stopEmittingAt === undefined || this.steps * PARTICLE_STEP < stopEmittingAt;

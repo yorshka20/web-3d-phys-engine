@@ -1,6 +1,6 @@
 import type { VfxParticleSystem } from '@renderer/assets/vfx/types';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
 import { fractalNoise } from './noise';
 import { PARTICLE_RANDOMS, ParticleRandom, Salt } from './random';
@@ -39,16 +39,20 @@ const tmp2 = vec3.create();
 const color = new Float32Array(4);
 const emitterVelocity = vec3.create();
 
-function lerpMatrix(out: mat4, a: mat4, b: mat4, t: number): mat4 {
-  for (let i = 0; i < 16; i++) out[i] = a[i] + (b[i] - a[i]) * t;
-  return out;
+const tmp3 = vec3.create();
+const boundsMin = vec3.create();
+const boundsMax = vec3.create();
+const linear = mat3.create();
+
+/** Elementwise blend of two matrices: the emitter pose partway through a step. */
+export function lerpMatrix(out: mat4, a: mat4, b: mat4, t: number): mat4 {
+  mat4.subtract(out, b, a);
+  return mat4.multiplyScalarAndAdd(out, a, out, t);
 }
 
 function axisScale(m: mat4): number {
-  const sx = Math.hypot(m[0], m[1], m[2]);
-  const sy = Math.hypot(m[4], m[5], m[6]);
-  const sz = Math.hypot(m[8], m[9], m[10]);
-  return (sx + sy + sz) / 3;
+  mat4.getScaling(tmp3, m);
+  return (tmp3[0] + tmp3[1] + tmp3[2]) / 3;
 }
 
 /**
@@ -295,10 +299,10 @@ export class ParticleSystemSimulation {
             evalCurve(vol!.orbital!.z, t, r),
           );
           this.toSimulationSpace(tmp, vol!.space);
-          // ω × r
-          ax += tmp[1] * rz - tmp[2] * ry;
-          ay += tmp[2] * rx - tmp[0] * rz;
-          az += tmp[0] * ry - tmp[1] * rx;
+          vec3.cross(tmp, tmp, vec3.set(tmp2, rx, ry, rz));
+          ax += tmp[0];
+          ay += tmp[1];
+          az += tmp[2];
         }
         if (volRadial) {
           const len = Math.hypot(rx, ry, rz);
@@ -657,38 +661,27 @@ export class ParticleSystemSimulation {
     const world = this.worldPosition;
 
     // World positions, bounds
-    let minX = Infinity;
-    let minY = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let maxZ = -Infinity;
+    vec3.set(boundsMin, Infinity, Infinity, Infinity);
+    vec3.set(boundsMax, -Infinity, -Infinity, -Infinity);
     for (let i = 0; i < n; i++) {
       const p = i * 3;
-      let x = this.position[p] + this.motion[p] * dt;
-      let y = this.position[p + 1] + this.motion[p + 1] * dt;
-      let z = this.position[p + 2] + this.motion[p + 2] * dt;
-      if (this.local) {
-        const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
-        const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
-        const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
-        x = wx;
-        y = wy;
-        z = wz;
-      }
-      world[p] = x;
-      world[p + 1] = y;
-      world[p + 2] = z;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (z < minZ) minZ = z;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-      if (z > maxZ) maxZ = z;
+      vec3.set(
+        tmp,
+        this.position[p] + this.motion[p] * dt,
+        this.position[p + 1] + this.motion[p + 1] * dt,
+        this.position[p + 2] + this.motion[p + 2] * dt,
+      );
+      if (this.local) vec3.transformMat4(tmp, tmp, m);
+      world[p] = tmp[0];
+      world[p + 1] = tmp[1];
+      world[p + 2] = tmp[2];
+      vec3.min(boundsMin, boundsMin, tmp);
+      vec3.max(boundsMax, boundsMax, tmp);
     }
-    this.center[0] = (minX + maxX) / 2;
-    this.center[1] = (minY + maxY) / 2;
-    this.center[2] = (minZ + maxZ) / 2;
+    vec3.lerp(tmp, boundsMin, boundsMax, 0.5);
+    this.center[0] = tmp[0];
+    this.center[1] = tmp[1];
+    this.center[2] = tmp[2];
 
     // Draw order
     const order = this.order;
@@ -698,8 +691,10 @@ export class ParticleSystemSimulation {
       const c = input.camera;
       for (let i = 0; i < n; i++) {
         const p = i * 3;
-        this.sortKey[i] =
-          (world[p] - c[0]) ** 2 + (world[p + 1] - c[1]) ** 2 + (world[p + 2] - c[2]) ** 2;
+        this.sortKey[i] = vec3.squaredDistance(
+          vec3.set(tmp, world[p], world[p + 1], world[p + 2]),
+          c,
+        );
       }
       order.subarray(0, n).sort(this.byDistance);
     }
@@ -718,6 +713,7 @@ export class ParticleSystemSimulation {
     const noise = def.noise;
     const out = this.instances;
     const rnd = this.randoms;
+    mat3.fromMat4(linear, m);
     const F = PARTICLE_INSTANCE_FLOATS;
     const I = PARTICLE_INSTANCE;
 
@@ -758,18 +754,11 @@ export class ParticleSystemSimulation {
         for (let k = 0; k < 4; k++) out[o + I.color + k] = this.startColor[c4 + k];
       }
 
-      const vx = this.motion[p];
-      const vy = this.motion[p + 1];
-      const vz = this.motion[p + 2];
-      if (this.local) {
-        out[o + I.velocity] = m[0] * vx + m[4] * vy + m[8] * vz;
-        out[o + I.velocity + 1] = m[1] * vx + m[5] * vy + m[9] * vz;
-        out[o + I.velocity + 2] = m[2] * vx + m[6] * vy + m[10] * vz;
-      } else {
-        out[o + I.velocity] = vx;
-        out[o + I.velocity + 1] = vy;
-        out[o + I.velocity + 2] = vz;
-      }
+      vec3.set(tmp, this.motion[p], this.motion[p + 1], this.motion[p + 2]);
+      if (this.local) vec3.transformMat3(tmp, tmp, linear);
+      out[o + I.velocity] = tmp[0];
+      out[o + I.velocity + 1] = tmp[1];
+      out[o + I.velocity + 2] = tmp[2];
 
       out[o + I.frame] = sheet ? this.sheetFrame(sheet, t, rnd, s) : 0;
       this.writeCustom(custom1, t, rnd[s + Salt.Custom1], out, o + I.custom1);

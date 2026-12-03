@@ -39,6 +39,8 @@ export function resolveShape(shape: VfxShape, mesh: ParticleShapeMesh | undefine
 const TAU = Math.PI * 2;
 const p = vec3.create();
 const d = vec3.create();
+const edge1 = vec3.create();
+const edge2 = vec3.create();
 
 function radiusIn(radius: number, thickness: number, u: number, dims: number): number {
   const inner = radius * (1 - Math.min(Math.max(thickness, 0), 1));
@@ -109,7 +111,12 @@ function sampleMesh(
     const e = Math.floor(v * 3);
     const i0 = e === 0 ? a : e === 1 ? b : c;
     const i1 = e === 0 ? b : e === 1 ? c : a;
-    for (let k = 0; k < 3; k++) p[k] = pos[i0 + k] + (pos[i1 + k] - pos[i0 + k]) * u;
+    vec3.lerp(
+      p,
+      vec3.set(edge1, pos[i0], pos[i0 + 1], pos[i0 + 2]),
+      vec3.set(edge2, pos[i1], pos[i1 + 1], pos[i1 + 2]),
+      u,
+    );
   } else {
     if (u + v > 1) {
       u = 1 - u;
@@ -119,13 +126,9 @@ function sampleMesh(
       p[k] = pos[a + k] + (pos[b + k] - pos[a + k]) * u + (pos[c + k] - pos[a + k]) * v;
     }
   }
-  const e1x = pos[b] - pos[a];
-  const e1y = pos[b + 1] - pos[a + 1];
-  const e1z = pos[b + 2] - pos[a + 2];
-  const e2x = pos[c] - pos[a];
-  const e2y = pos[c + 1] - pos[a + 1];
-  const e2z = pos[c + 2] - pos[a + 2];
-  vec3.set(d, e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
+  vec3.set(edge1, pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]);
+  vec3.set(edge2, pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]);
+  vec3.cross(d, edge1, edge2);
   if (vec3.length(d) < 1e-12) vec3.set(d, 0, 0, 1);
   vec3.normalize(d, d);
 }
@@ -252,18 +255,12 @@ export function sampleShape(
   }
 
   if (shape.sphericalDirection > 0 && vec3.length(p) > 1e-6) {
-    const len = vec3.length(p);
-    for (let k = 0; k < 3; k++) d[k] += (p[k] / len - d[k]) * shape.sphericalDirection;
+    vec3.lerp(d, d, vec3.normalize(edge1, p), shape.sphericalDirection);
   }
   if (shape.randomDirection > 0) {
     const u = randoms[base + Salt.ShapeDirA];
     const v = randoms[base + Salt.ShapeDirB];
-    const z = 2 * u - 1;
-    const s = Math.sqrt(Math.max(0, 1 - z * z));
-    const phi = TAU * v;
-    d[0] += (s * Math.cos(phi) - d[0]) * shape.randomDirection;
-    d[1] += (s * Math.sin(phi) - d[1]) * shape.randomDirection;
-    d[2] += (z - d[2]) * shape.randomDirection;
+    vec3.lerp(d, d, randomUnit(edge1, u, v), shape.randomDirection);
   }
   if (vec3.length(d) < 1e-6) vec3.set(d, 0, 0, 1);
   vec3.normalize(d, d);
@@ -271,12 +268,7 @@ export function sampleShape(
     const u = randoms[base + Salt.ShapePosA];
     const v = randoms[base + Salt.ShapePosB];
     const w = Math.cbrt(randoms[base + Salt.ShapePosC]) * shape.randomPosition;
-    const z = 2 * u - 1;
-    const s = Math.sqrt(Math.max(0, 1 - z * z));
-    const phi = TAU * v;
-    p[0] += s * Math.cos(phi) * w;
-    p[1] += s * Math.sin(phi) * w;
-    p[2] += z * w;
+    vec3.scaleAndAdd(p, p, randomUnit(edge1, u, v), w);
   }
 
   vec3.transformMat4(p, p, resolved.matrix);
