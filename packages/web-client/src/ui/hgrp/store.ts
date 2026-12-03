@@ -70,6 +70,7 @@ import {
   removeLookPreset,
   saveLookPreset,
 } from '../../stages/hgrp/lookPresets';
+import { chooseHGRPClipState, hgrpClipStates, hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
@@ -100,6 +101,10 @@ export interface WorkbenchClip {
 // (subscribePlayhead), so a playing clip re-renders the timeline, not the workbench
 export interface WorkbenchPlayback {
   clip: string;
+  // The Animator states that share the clip with different effects, and the one it plays as;
+  // fewer than two leave nothing to choose
+  states: string[];
+  state: number;
   playing: boolean;
   loop: boolean;
   speed: number;
@@ -249,15 +254,18 @@ function readPlayback(): WorkbenchPlayback {
   const subject = subjectHGRPCharacter();
   const skeleton = skeletonOf(subject);
   if (!subject || !skeleton) {
-    return { clip: '', playing: false, loop: true, speed: 1, duration: 0 };
+    return { clip: '', states: [], state: 0, playing: false, loop: true, speed: 1, duration: 0 };
   }
   const clip = attachedClipName(subject, skeleton.clipIndex);
   const duration =
     subject.source.clips.find((entry) => entry.name === clip)?.duration ??
     animationClipsOf(subject.assetId)[skeleton.clipIndex]?.duration ??
     0;
+  const { names, chosen } = hgrpClipStates(subject, clip);
   return {
     clip,
+    states: names,
+    state: chosen,
     playing: skeleton.playing,
     loop: skeleton.loop,
     speed: skeleton.speed,
@@ -601,6 +609,14 @@ export async function selectSubjectClip(name: string): Promise<void> {
   const subject = subjectHGRPCharacter();
   if (!subject) return;
   await selectClipForCharacter(subject, name);
+}
+
+/** Plays the subject's clip as the n-th of the states that share it. */
+export function selectClipState(index: number): void {
+  const subject = subjectHGRPCharacter();
+  if (!subject) return;
+  chooseHGRPClipState(subject, hgrpPlayingClip(subject), index);
+  emitStoreChange();
 }
 
 export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {

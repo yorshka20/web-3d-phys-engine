@@ -282,6 +282,14 @@
   gap: 6px;
 }
 
+/* A clip shared by several states: which one it plays as, beside the clip's name */
+.hgrp-clip-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--hgrp-text-muted);
+}
+
 /* At the row's end whether the controls share the clip's line or wrapped onto their own */
 .hgrp-transport-collapse {
   margin-left: auto;

@@ -1,6 +1,6 @@
 import {
   ClipEffectsComponent,
-  type ClipEffectTrigger,
+  type ClipEffectState,
 } from '@ecs/components/rendering/ClipEffectsComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
@@ -10,6 +10,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import type { HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import type { HGRPStageCharacter } from './characters';
 import { loadVfxEffect, type VfxLibrary } from './vfxLibrary';
@@ -21,9 +22,9 @@ import { loadVfxEffect, type VfxLibrary } from './vfxLibrary';
 // effects are there from its first frame.
 //
 // Of the states that share a clip (laevat's overview_to_weapon from the equip page or from the
-// overview), the first one's effects play.
+// overview), the first one's effects play unless another is chosen (chooseHGRPClipState); the
+// effects of every state are loaded with the clip, so a choice swaps them in at once.
 
-const STATE_INDEX = 0;
 // Frames the ready signal waits at most for the effects to catch up with their clips
 const CATCH_UP_FRAMES = 120;
 
@@ -83,30 +84,32 @@ export async function attachHGRPVfx(
   if (!entity || !triggers || !model.nodes || !model.roots) return;
   const paths = gltfNodePaths(model.nodes, model.roots);
   const nodeOf = (path: string) => (path === '' ? model.roots![0] : paths.get(path));
-  const byClip = new Map<string, ClipEffectTrigger[]>();
+  const byClip = new Map<string, ClipEffectState[]>();
   for (const [clip, states] of Object.entries(triggers.byClip)) {
-    const state = states[STATE_INDEX];
-    if (!state) continue;
+    if (states.length === 0) continue;
     byClip.set(
       clip,
-      state.effects.flatMap((trigger) => {
-        const node = nodeOf(trigger.node);
-        if (node === undefined) {
-          console.warn(
-            `[hgrp] ${character.label}: effect ${trigger.effect} mounts on missing node ${trigger.node}`,
-          );
-          return [];
-        }
-        return [
-          {
-            effect: trigger.effect,
-            node,
-            local: Float32Array.from(trigger.socket),
-            stationary: trigger.stationary,
-            finishOnExit: trigger.finishWhenExit || trigger.finishWhenTransition,
-          },
-        ];
-      }),
+      states.map(({ state, effects }) => ({
+        name: state,
+        triggers: effects.flatMap((trigger) => {
+          const node = nodeOf(trigger.node);
+          if (node === undefined) {
+            console.warn(
+              `[hgrp] ${character.label}: effect ${trigger.effect} mounts on missing node ${trigger.node}`,
+            );
+            return [];
+          }
+          return [
+            {
+              effect: trigger.effect,
+              node,
+              local: Float32Array.from(trigger.socket),
+              stationary: trigger.stationary,
+              finishOnExit: trigger.finishWhenExit || trigger.finishWhenTransition,
+            },
+          ];
+        }),
+      })),
     );
   }
   entity.addComponent(world.createComponent(ClipEffectsComponent, { byClip }));
@@ -118,12 +121,12 @@ export async function attachHGRPVfx(
  */
 export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: string): Promise<void> {
   const clips = clipEffectsOf(character);
-  const triggers = clips?.byClip.get(clipName);
-  if (!clips || !triggers || !library) return Promise.resolve();
+  const states = clips?.statesOf(clipName) ?? [];
+  if (!clips || states.length === 0 || !library) return Promise.resolve();
   const vfx = library;
-  const names = [...new Set(triggers.map((trigger) => trigger.effect))].filter(
-    (name) => !clips.effects.has(name),
-  );
+  const names = [
+    ...new Set(states.flatMap((state) => state.triggers.map((trigger) => trigger.effect))),
+  ].filter((name) => !clips.effects.has(name));
   const load = Promise.all(
     names.map((name) =>
       loadVfxEffect(vfx, name)
@@ -141,6 +144,56 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   pending.add(load);
   void load.finally(() => pending.delete(load));
   return load;
+}
+
+/** The name of the clip the character's skeleton plays, '' before it has one. */
+export function hgrpPlayingClip(character: HGRPStageCharacter): string {
+  const skeleton = character.entity?.getComponent<SkeletonComponent>(
+    SkeletonComponent.componentName,
+  );
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+  return (skeleton && model?.animations?.[skeleton.clipIndex]?.name) || '';
+}
+
+/** The states that play `clipName` on the character, and the one it plays as. */
+export function hgrpClipStates(
+  character: HGRPStageCharacter,
+  clipName: string,
+): { names: string[]; chosen: number } {
+  const clips = clipEffectsOf(character);
+  if (!clips) return { names: [], chosen: 0 };
+  return {
+    names: clips.statesOf(clipName).map((state) => state.name),
+    chosen: clips.stateOf(clipName),
+  };
+}
+
+/**
+ * Plays `clipName` on the character as one of the states that share it: its index, or its
+ * controller path or a dotted tail of it (`Weapon.FromEquip`). Throws on a state the clip does
+ * not have; a clip that brings no effects has no states and takes no choice.
+ */
+export function chooseHGRPClipState(
+  character: HGRPStageCharacter,
+  clipName: string,
+  state: number | string,
+): void {
+  const clips = clipEffectsOf(character);
+  const names = clips?.statesOf(clipName).map((entry) => entry.name) ?? [];
+  if (!clips || names.length === 0) return;
+  const index =
+    typeof state === 'number'
+      ? state
+      : names.findIndex((name) => name === state || name.endsWith(`.${state}`));
+  if (index < 0 || index >= names.length) {
+    throw new Error(
+      `[hgrp] ${character.label}: clip ${clipName} has no state ${JSON.stringify(state)}; ` +
+        `one of: ${names.map((name, i) => `${i} ${name}`).join(', ')}`,
+    );
+  }
+  clips.chooseState(clipName, index);
 }
 
 /**

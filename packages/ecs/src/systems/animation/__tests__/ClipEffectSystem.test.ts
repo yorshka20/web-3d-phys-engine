@@ -118,8 +118,20 @@ describe('ClipEffectSystem', () => {
     host.addComponent(skeleton);
     clips = world.createComponent(ClipEffectsComponent, {
       byClip: new Map([
-        ['entrance', [trigger(), trigger({ effect: 'looping', finishOnExit: false })]],
-        ['idle', [trigger({ stationary: true })]],
+        [
+          'entrance',
+          [
+            {
+              name: 'Base Layer.Overview.Start',
+              triggers: [trigger(), trigger({ effect: 'looping', finishOnExit: false })],
+            },
+            {
+              name: 'Base Layer.Overview.FromEquip',
+              triggers: [trigger({ node: 0, finishOnExit: false })],
+            },
+          ],
+        ],
+        ['idle', [{ name: 'Base Layer.Overview.Idle', triggers: [trigger({ stationary: true })] }]],
       ]),
     }) as ClipEffectsComponent;
     clips.effects.set('burning', { effect: burning, resources });
@@ -207,6 +219,31 @@ describe('ClipEffectSystem', () => {
     await frame(0.05);
     expect(clips.leftovers).toHaveLength(0);
     expect(effects()).toHaveLength(1);
+  });
+
+  it("plays a shared clip as its chosen state, swapping a playing clip's effects", async () => {
+    clips.effects.set('looping', { effect: looping, resources });
+    await frame(0);
+    await frame(0.5);
+    expect(clips.stateOf('entrance')).toBe(0);
+    expect(effects()).toHaveLength(2);
+
+    clips.chooseState('entrance', 1);
+    await frame(0.55);
+    // The first state's effects are gone at once; the second's stands at the playhead
+    expect(clips.leftovers).toHaveLength(0);
+    expect(effects()).toHaveLength(1);
+    expect(clips.spawned[0].trigger.node).toBe(0);
+    expect(effects()[0].startTime).toBe(0);
+    expect(liveCount(effects()[0])).toBe(5);
+
+    // The choice stays with the clip across a change and back
+    skeleton.clipIndex = 1;
+    await frame(0.1);
+    skeleton.clipIndex = 0;
+    await frame(0.1);
+    expect(clips.spawned.map(({ trigger }) => trigger.node)).toEqual([0]);
+    expect(() => clips.chooseState('entrance', 2)).toThrow(RangeError);
   });
 
   it('restarts from nothing on request, and hides with its host', async () => {

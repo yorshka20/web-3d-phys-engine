@@ -1,11 +1,12 @@
 import { ToggleIconButton } from './ToggleIconButton';
-import { IconButton, Popover, SegmentedControl, Slider, Tooltip } from '@radix-ui/themes';
+import { IconButton, Popover, SegmentedControl, Select, Slider, Tooltip } from '@radix-ui/themes';
 import { ChevronDown, ChevronUp, ChevronsUpDown, Film, Pause, Play, Repeat } from 'lucide-react';
 import { ReactNode, useRef, useState, useSyncExternalStore } from 'react';
 import { ClipBrowser } from './ClipBrowser';
 import {
   getPlayheadTime,
   seekPlayback,
+  selectClipState,
   selectSubjectClip,
   setPlaybackLoop,
   setPlaybackPlaying,
@@ -16,6 +17,12 @@ import {
 } from '../store';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
+
+// 'Base Layer.Weapon.FromEquip' -> 'Weapon.FromEquip': the layer is the same for every state
+function stateLabel(state: string): string {
+  const dot = state.indexOf('.');
+  return dot >= 0 ? state.slice(dot + 1) : state;
+}
 
 function formatClock(seconds: number): string {
   const safe = Math.max(0, seconds);
@@ -125,6 +132,28 @@ export function TransportBar({ snapshot }: TransportBarProps) {
               </span>
               <ChevronsUpDown size={13} style={{ flexShrink: 0, opacity: 0.65 }} />
             </button>,
+          )}
+
+          {playback.states.length > 1 && (
+            <Select.Root
+              size="1"
+              value={String(playback.state)}
+              onValueChange={(value) => selectClipState(Number(value))}
+            >
+              <Select.Trigger
+                variant="ghost"
+                className="hgrp-clip-state"
+                title="The Animator state the clip plays as, which picks its effects"
+                aria-label="Clip state"
+              />
+              <Select.Content position="popper">
+                {playback.states.map((state, index) => (
+                  <Select.Item key={state} value={String(index)}>
+                    {stateLabel(state)}
+                  </Select.Item>
+                ))}
+              </Select.Content>
+            </Select.Root>
           )}
 
           <div className="hgrp-transport-controls">

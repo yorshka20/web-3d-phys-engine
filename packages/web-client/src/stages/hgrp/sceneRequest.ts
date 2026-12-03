@@ -4,6 +4,8 @@
 //
 //   char=pelica,laevat     characters on stage, by folder; the first is focused
 //   clip=3 | clip=<name>   the n-th own clip, or a clip of the pool by name (own first)
+//   state=1 | state=<name> which of the Animator states sharing the clip its effects are
+//                          those of: the n-th, or by path or dotted tail (Weapon.FromEquip)
 //   t=1.25                 animation time in seconds; the playback pauses there
 //   view=front|...|face    a camera preset (ui/camera/views.ts), landed without a transition
 //   cam=az,el,dist[,x,y,z] an explicit orbit pose, degrees and world units; overrides view
@@ -29,6 +31,7 @@ export interface HGRPCameraPose {
 export interface HGRPSceneRequest {
   characters?: string[];
   clip?: number | string;
+  state?: number | string;
   time?: number;
   view?: string;
   camera?: HGRPCameraPose;
@@ -74,12 +77,14 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
   const params = new URLSearchParams(search);
   const text = (name: string) => params.get(name) ?? undefined;
   const clip = text('clip');
+  const state = text('state');
   const request: HGRPSceneRequest = {
     characters: text('char')
       ?.split(',')
       .map((name) => name.trim())
       .filter(Boolean),
     clip: clip === undefined ? undefined : /^\d+$/.test(clip) ? Number(clip) : clip,
+    state: state === undefined ? undefined : /^\d+$/.test(state) ? Number(state) : state,
     time: number(params.get('t')),
     view: text('view'),
     camera: cameraPose(params.get('cam')),

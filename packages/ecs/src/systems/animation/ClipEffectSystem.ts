@@ -17,7 +17,8 @@ import { resolveGLTFModel } from './skeletonModel';
 
 /**
  * Spawns the effects a host's playing clip brings (ClipEffectsComponent) and retires the
- * previous clip's.
+ * previous clip's. Of the states that share a clip, the chosen one's effects play; choosing
+ * another swaps them in on the clip clock, so they stand where that entry would have them.
  *
  * The effects on stage are a function of the clip each host plays, however it came to play it
  * (a pick, an entrance handing over to its idle): the system compares the playing clip with
@@ -103,8 +104,14 @@ export class ClipEffectSystem extends System {
   }
 
   private spawnReady(host: Entity, clips: ClipEffectsComponent, skeleton: SkeletonComponent) {
-    const triggers = clips.clip === undefined ? undefined : clips.byClip.get(clips.clip);
-    if (!triggers) return;
+    const triggers = clips.clip === undefined ? [] : clips.triggersOf(clips.clip);
+    // The spawned effects are the chosen state's: another state's go with no play-out, the
+    // clip now stands for an entry that never fired them
+    clips.spawned = clips.spawned.filter(({ entity, trigger }) => {
+      if (triggers.includes(trigger)) return true;
+      this.remove(entity);
+      return false;
+    });
     for (const trigger of triggers) {
       if (clips.spawned.some((spawned) => spawned.trigger === trigger)) continue;
       const loaded = clips.effects.get(trigger.effect);
