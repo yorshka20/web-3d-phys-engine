@@ -6,7 +6,7 @@
 fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     var output = hgrp_vertex_output(input);
     let st = hgrp_material.base_map_st;
-    output.uv0 = input.texcoord_0 * st.xy + st.zw;
+    output.uv0 = hgrp_unity_st(input.texcoord_0, st);
     output.position = hgrp_fur_extrude(
         output.position,
         output.world_normal,

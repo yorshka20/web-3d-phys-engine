@@ -85,7 +85,7 @@ fn vs_cutout(
 
 fn shadow_cutout_clip(uv0: vec2<f32>, uv1: vec2<f32>) {
     let st = cutout.base_map_st;
-    let uv = select(uv0 * st.xy + st.zw, uv1, cutout.params.z > 0.5);
+    let uv = select(hgrp_unity_st(uv0, st), uv1, cutout.params.z > 0.5);
     let alpha = textureSampleBias(cutout_map, cutout_sampler, uv, cutout.params.w).a * cutout.params.y;
     if alpha < cutout.params.x {
         discard;

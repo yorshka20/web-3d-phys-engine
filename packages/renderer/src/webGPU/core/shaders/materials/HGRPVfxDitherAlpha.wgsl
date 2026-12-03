@@ -25,8 +25,9 @@
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxditheralpha;
-    let uv_a = input.texcoord0.xy;
-    let uv_b = mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle);
+    // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
+    let uv_a = hgrp_unity_uv(input.texcoord0.xy);
+    let uv_b = hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
     let custom1 = input.texcoord1 * p.in_particle;
     let vcol = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
 
@@ -40,7 +41,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.main_uv_rotate,
         p.main_st,
     );
-    let main = hgrp_vfx_as_alpha(textureSample(main_tex, base_sampler, main_uv + disturb), p.main_as_alpha);
+    let main = hgrp_vfx_as_alpha(textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb)), p.main_as_alpha);
     let normal = hgrp_vfxditheralpha_normal(input.world_normal, input.world_tangent, uv_a, uv_b, custom1.y);
 
     let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
@@ -71,5 +72,5 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     );
     let view = normalize(mvp.camera_pos - input.world_position);
     let color = hgrp_default_lit(surface, view) + rgb * (1.0 - p.use_lighting);
-    return hgrp_debug_view(vec4<f32>(color, 1.0), uv_a);
+    return hgrp_debug_view(vec4<f32>(color, 1.0), input.texcoord0.xy);
 }

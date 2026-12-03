@@ -10,7 +10,8 @@ fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
 }
 
 // A layer's UV as VFXDitherAlpha and VFXWater build it: two UV sets weighted (x, y), scrolled by
-// time (speed.xy) and by a custom-data channel (speed.zw), rotated about the centre, tiled.
+// time (speed.xy) and by a custom-data channel (speed.zw), rotated about the centre, tiled. In
+// and out in Unity's v-up UV space (core/hgrp_uv.wgsl).
 fn hgrp_vfx_layer_uv(
     uv_a: vec2<f32>,
     uv_b: vec2<f32>,
@@ -61,13 +62,6 @@ fn hgrp_vfx_screen_uv(
     let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2];
     let origin_depth = -(mvp.view_matrix * origin).z;
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
-}
-
-// Engine UVs run v-down (glTF; textures are uploaded top row first), Unity's v-up: texture
-// transforms authored in Unity (an _ST offset, a V scroll, a UV rotation, polar UVs) only mean
-// the same thing evaluated on the flipped UV. The flip is its own inverse.
-fn hgrp_vfx_unity_uv(uv: vec2<f32>) -> vec2<f32> {
-    return vec2<f32>(uv.x, 1.0 - uv.y);
 }
 
 // A layer texel as the effect shaders read it: as is, or its red channel as the alpha of white

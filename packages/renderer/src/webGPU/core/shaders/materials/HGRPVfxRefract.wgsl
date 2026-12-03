@@ -15,7 +15,10 @@
 //             → × blend factor; clamped to 0..1000
 //   alpha     mask.a × blend.a × soft × near fade × lerp(1, dissolve, DissolveAffectBlend)
 //
-// Rotations are the material's degrees packed as matrices (params.ts). Left out: the saturation,
+// The layer UVs run in Unity's v-up space (core/hgrp_uv.wgsl), the screen UV top-down as the
+// game's own (its fragment position is top-left based too); the refract offset is added to both
+// unchanged, as the game does. Rotations are the material's degrees packed as matrices
+// (params.ts). Left out: the saturation,
 // color-ramp, fresnel-mask, spread, trail and polar-UV variants (no shipped material enables
 // them), _DISABLE_OCCLUDED_REFRACT (none does either), and the stencil test (every material's
 // _StencilComp is Always). Engine globals read as their neutral values: the effect clock is the
@@ -57,7 +60,7 @@ fn hgrp_vfxrefract_layer_uv(uv: vec2<f32>, speed: vec4<f32>, custom: f32, rotate
 @fragment
 fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxrefract;
-    let uv = input.texcoord0.xy;
+    let uv = hgrp_unity_uv(input.texcoord0.xy);
     let custom1 = input.texcoord1;
     let screen_uv = input.position.xy / vec2<f32>(textureDimensions(scene_color_copy));
 
@@ -65,7 +68,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let r = textureSample(
         refract_tex,
         base_sampler,
-        hgrp_vfxrefract_layer_uv(uv, p.refract_uv_speed, custom1.x, p.refract_uv_rotate, p.refract_st),
+        hgrp_unity_uv(hgrp_vfxrefract_layer_uv(uv, p.refract_uv_speed, custom1.x, p.refract_uv_rotate, p.refract_st)),
     );
     let h = r.x * (1.0 + p.bi_refract) - p.bi_refract;
     let normal_offset = ((vec2<f32>(r.w * h, r.y) * 2.0 - vec2<f32>(1.0)) * k) * p.refract_dir.xy;
@@ -92,5 +95,5 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
         0.0,
         1.0,
     );
-    return hgrp_debug_view(vec4<f32>(rgb, alpha), uv);
+    return hgrp_debug_view(vec4<f32>(rgb, alpha), input.texcoord0.xy);
 }

@@ -576,6 +576,7 @@ function hgrpNprFamilyIncludes(
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
+    'core/hgrp_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
@@ -608,6 +609,7 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
+    'core/hgrp_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
@@ -698,6 +700,7 @@ function hgrpVfxBaseIncludes(
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
+    'core/hgrp_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     // Declares the morph-target storage type hgrp_bindings binds in group 1
@@ -719,6 +722,7 @@ function hgrpVfxAdvanceIncludes(permutation: HGRPPermutation): string[] {
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
+    'core/hgrp_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
@@ -739,6 +743,7 @@ function hgrpOverlayShadowIncludes(permutation: HGRPPermutation): string[] {
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
+    'core/hgrp_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
@@ -873,6 +878,7 @@ export function createHGRPOutlineShaderModule(dissolve = false): ShaderModule {
     sourceCode: shaderFragmentRegistry.get('passes/hgrp_outline.wgsl') || '',
     includes: [
       'core/uniforms.wgsl',
+      'core/hgrp_uv.wgsl',
       'core/gltf_types.wgsl',
       HGRP_MATERIAL_PARAMS_LAYOUT.fragmentPath,
       'core/gltf_morphing.wgsl',

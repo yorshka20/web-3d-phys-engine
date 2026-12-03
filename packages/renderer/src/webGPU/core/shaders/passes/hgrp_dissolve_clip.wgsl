@@ -23,7 +23,7 @@ fn hgrp_dissolve_clip(
 ) {
     let st = hgrp_material.base_map_st;
     _ = hgrp_character_dissolve(
-        input.texcoord_0 * st.xy + st.zw,
+        hgrp_unity_st(input.texcoord_0, st),
         input.texcoord_1,
         input.world_position,
         view_matrix,

@@ -59,8 +59,9 @@ fn hgrp_vfxwater_lighting(
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxwater;
-    let uv_a = input.texcoord0.xy;
-    let uv_b = mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle);
+    // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
+    let uv_a = hgrp_unity_uv(input.texcoord0.xy);
+    let uv_b = hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
     let custom1 = input.texcoord1 * p.in_particle;
 
     let origin = mvp.model_matrix[3].xyz;
@@ -77,7 +78,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     main_uv.y = main_uv.y * (1.0 + min(random, 0.5));
     let disturb = hgrp_vfxwater_disturb(uv_a, uv_b, custom1.y);
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, base_sampler, main_uv + vec2<f32>(random) + disturb),
+        textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + vec2<f32>(random) + disturb)),
         p.main_as_alpha,
     );
     let vcol = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
@@ -103,5 +104,5 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let normal = select(-input.world_normal, input.world_normal, front_facing);
     let color = hgrp_vfxwater_lighting(rgb * p.use_lighting, normal, view, alpha) +
         rgb * (1.0 - p.use_lighting);
-    return hgrp_debug_view(vec4<f32>(color * alpha, alpha), uv_a);
+    return hgrp_debug_view(vec4<f32>(color * alpha, alpha), input.texcoord0.xy);
 }

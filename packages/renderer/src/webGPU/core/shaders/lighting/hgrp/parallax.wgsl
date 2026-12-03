@@ -22,7 +22,9 @@ fn hgrp_parallax_glow(
     ));
     let v = normalize(tbn * view_dir);
     let st = m.parallax_tex_st;
-    let uv = uv0 * st.xy + st.zw;
+    // The tangent frame is the exported Unity one (its bitangent runs along Unity's +v), so the
+    // march offsets UVs in Unity's space
+    let uv = hgrp_unity_uv(uv0) * st.xy + st.zw;
     // Gradients of the unscaled UV, taken before the march: the loop's control flow is not uniform
     let ddx_uv = dpdx(uv0);
     let ddy_uv = dpdy(uv0);
@@ -40,7 +42,7 @@ fn hgrp_parallax_glow(
             hit = previous;
             break;
         }
-        let height = textureSampleGrad(parallax_tex, base_sampler, uv + offset, ddx_uv, ddy_uv).r;
+        let height = textureSampleGrad(parallax_tex, base_sampler, hgrp_unity_uv(uv + offset), ddx_uv, ddy_uv).r;
         if height > layer {
             hit = height;
             break;
@@ -53,6 +55,6 @@ fn hgrp_parallax_glow(
     // The final read interpolates between the last two heights along ONE step from the surface,
     // not along the accumulated offset — the game's shader as compiled (formulas §1.17)
     let t = (previous - 1.0) / ((previous - hit) + layer - 1.0);
-    let glow = textureSampleGrad(parallax_tex, base_sampler, uv_step * t + uv, ddx_uv, ddy_uv).r;
+    let glow = textureSampleGrad(parallax_tex, base_sampler, hgrp_unity_uv(uv_step * t + uv), ddx_uv, ddy_uv).r;
     return m.parallax_color.rgb * glow;
 }

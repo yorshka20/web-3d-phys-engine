@@ -96,7 +96,7 @@ fn vs_main(input: GLTFVertexInput) -> OutlineVertexOutput {
     let pushed = mvp.projection_matrix * vec4<f32>(view_pos.xyz + normalize(view_pos.xyz) * push, 1.0);
     output.position = vec4<f32>(ndc_xy * pushed.w, pushed.z, pushed.w);
     let st = hgrp_material.base_map_st;
-    output.uv0 = input.texcoord_0 * st.xy + st.zw;
+    output.uv0 = hgrp_unity_st(input.texcoord_0, st);
     output.world_normal = world_normal;
     output.uv1 = input.texcoord_1;
     output.world_position = world_position.xyz;

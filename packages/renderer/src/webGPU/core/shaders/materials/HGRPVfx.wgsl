@@ -5,7 +5,8 @@
 // is a Unity keyword there and a uniform toggle here, so one module covers the permutations):
 //
 //   uv(layer)  = rotate(uv0·w.x + uv1·w.y + screen·w.w + speed·t − ½) + ½, then × ST.xy + ST.zw,
-//                plus the noise offset × the layer's UseDisturb
+//                plus the noise offset × the layer's UseDisturb — in Unity's v-up UV space
+//                (core/hgrp_uv.wgsl): the mesh UVs are flipped in, each sample flipped back
 //   disturb    = noise texture: plain (r·(bi+1) − bi) × (U, V) intensity, or as a normal map
 //                ((a·r, g) × 2 − 1) × U intensity
 //   base       = tint × (I, I, I, A) × main' × mask'      (a layer read AsAlpha is (1, 1, 1, .r))
@@ -52,38 +53,41 @@ fn fs_main(
         hgrp_vfx.screen_uv_use_depth,
     );
 
+    let uv0 = hgrp_unity_uv(input.uv0);
+    let uv1 = hgrp_unity_uv(input.uv1);
+
     // The noise field, sampled on its own UV set and read either as a scalar offset or as a
     // normal map's xy (the export packs x in alpha, y in green)
     let disturb_uv = hgrp_vfx_uv(
-        input.uv0, input.uv1, screen_uv,
+        uv0, uv1, screen_uv,
         hgrp_vfx.disturb_uv_weights, hgrp_vfx.disturb_uv_speed,
         hgrp_vfx.disturb_uv_rotate, hgrp_vfx.disturb_st,
     );
-    let noise = textureSample(disturb_tex1, base_sampler, disturb_uv);
+    let noise = textureSample(disturb_tex1, base_sampler, hgrp_unity_uv(disturb_uv));
     let signed = noise.r * (hgrp_vfx.bi_disturb + 1.0) - hgrp_vfx.bi_disturb;
     let plain_offset = vec2<f32>(signed * hgrp_vfx.disturb_intensity.x, signed * hgrp_vfx.disturb_intensity.y);
     let normal_offset = (vec2<f32>(noise.a * signed, noise.g) * 2.0 - vec2<f32>(1.0)) * hgrp_vfx.disturb_intensity.x;
     let disturb = mix(plain_offset, normal_offset, hgrp_vfx.disturb_is_normal) * hgrp_vfx.use_disturb;
 
     let main_uv = hgrp_vfx_uv(
-        input.uv0, input.uv1, screen_uv,
+        uv0, uv1, screen_uv,
         hgrp_vfx.main_uv_weights, hgrp_vfx.main_uv_speed,
         hgrp_vfx.main_uv_rotate, hgrp_vfx.main_st,
     ) + disturb * hgrp_vfx.main_use_disturb;
     let mask_uv = hgrp_vfx_uv(
-        input.uv0, input.uv1, screen_uv,
+        uv0, uv1, screen_uv,
         hgrp_vfx.mask_uv_weights, hgrp_vfx.mask_uv_speed,
         hgrp_vfx.mask_uv_rotate, hgrp_vfx.mask_st,
     ) + disturb * hgrp_vfx.mask_use_disturb;
     let blend_uv = hgrp_vfx_uv(
-        input.uv0, input.uv1, screen_uv,
+        uv0, uv1, screen_uv,
         hgrp_vfx.blend_uv_weights, hgrp_vfx.blend_uv_speed,
         hgrp_vfx.blend_uv_rotate, hgrp_vfx.blend_st,
     ) + disturb * hgrp_vfx.blend_use_disturb;
 
-    let main_sample = textureSample(main_tex, base_sampler, main_uv);
-    let mask_sample = textureSample(mask_tex, base_sampler, mask_uv);
-    let blend_sample = textureSample(blend_tex, base_sampler, blend_uv);
+    let main_sample = textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv));
+    let mask_sample = textureSample(mask_tex, base_sampler, hgrp_unity_uv(mask_uv));
+    let blend_sample = textureSample(blend_tex, base_sampler, hgrp_unity_uv(blend_uv));
 
     let tint = hgrp_vfx.tint_color
         * vec4<f32>(hgrp_vfx.tint_intensity, hgrp_vfx.tint_intensity, hgrp_vfx.tint_intensity, hgrp_vfx.tint_alpha);

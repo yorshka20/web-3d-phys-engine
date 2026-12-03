@@ -88,6 +88,13 @@ scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`. VFXWa
 Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
 `hgrp_vfx_disturb_offset` in `core/hgrp_vfx_common.wgsl`.
 
+Every HGRP UV formula runs in Unity's v-up UV space, because the materials' `_ST` offsets, scroll
+speeds, rotations and texture-read offsets are authored there while engine UVs run v-down.
+`core/hgrp_uv.wgsl` (in every HGRP module) holds the flip, `hgrp_unity_uv`, and
+`hgrp_unity_st` for a plain tiling: a shader flips its UV sets in, writes the game's formula
+as is, and flips each sample coordinate back. Screen-space UVs are not flipped: the game's
+fragment position is top-left based, like WebGPU's.
+
 Each effect variant's vertex entries are listed once, in `create.ts`
 `HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the game draws the shader on particles, particle).
 Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh

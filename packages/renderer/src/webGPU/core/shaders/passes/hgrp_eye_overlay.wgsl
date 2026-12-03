@@ -40,7 +40,7 @@ fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     }
 
     let st = hgrp_material.base_map_st;
-    output.uv0 = input.texcoord_0 * st.xy + st.zw;
+    output.uv0 = hgrp_unity_st(input.texcoord_0, st);
     output.uv1 = input.texcoord_1;
     output.color = input.color_0;
 

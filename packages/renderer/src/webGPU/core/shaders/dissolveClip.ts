@@ -2,7 +2,8 @@ import { HGRP_MATERIAL_PARAMS_LAYOUT, hgrpSubsystem } from '../../../material/hg
 import { resolveShaderFragment } from './registry';
 
 // The WGSL a depth-only pass splices in for its dissolve pipeline: the uniform struct, the
-// group-3 declarations and vertex output, and the subsystem's hook include itself.
+// group-3 declarations and vertex output, the UV-space helpers and the subsystem's hook include
+// itself.
 export function hgrpDissolveClipWgsl(): string {
   const fragment = (path: string): string => {
     const source = resolveShaderFragment(path);
@@ -13,6 +14,7 @@ export function hgrpDissolveClipWgsl(): string {
   };
   return [
     HGRP_MATERIAL_PARAMS_LAYOUT.wgsl,
+    fragment('core/hgrp_uv.wgsl'),
     fragment('passes/hgrp_dissolve_clip.wgsl'),
     fragment(hgrpSubsystem('characterDissolve').wgsl!.include),
   ].join('\n');

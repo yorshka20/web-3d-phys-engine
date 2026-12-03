@@ -5,5 +5,5 @@
 // wave along u, ceil(sat(frac(u x _LineAmount) - 0.5)).
 fn hgrp_hair_line_pattern(uv0: vec2<f32>) -> f32 {
     let st = hgrp_material.line_map_st;
-    return 1.0 - textureSample(line_map, base_sampler, uv0 * st.xy + st.zw).r;
+    return 1.0 - textureSample(line_map, base_sampler, hgrp_unity_st(uv0, st)).r;
 }
