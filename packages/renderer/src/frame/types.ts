@@ -136,6 +136,41 @@ export interface RenderData {
   morphWeights?: Float32Array;
   morphCount?: number; // Actual morph count for shader
   vertexCount?: number; // Vertex count for morph data layout
+
+  // Entity render VFX playing on this draw (a weapon's appear dissolve, an overlay fading out)
+  vfx?: RenderEntityVfx;
+}
+
+/**
+ * Material state an entity render VFX puts on a draw, in the client's terms: shader keywords
+ * enabled and material properties set by their HLSL names (Unity's material instance /
+ * MaterialPropertyBlock writes). Colors are linear. Properties not named keep the material's
+ * own values.
+ */
+export interface RenderMaterialOverride {
+  keywords: readonly string[];
+  floats: Readonly<Record<string, number>>;
+  vectors: Readonly<Record<string, readonly [number, number, number, number]>>;
+  // Property name -> texture URL
+  textures: Readonly<Record<string, string>>;
+}
+
+/** An extra material drawn over a draw's geometry (an additive-material entity VFX). */
+export interface RenderOverlay {
+  // Material identity, as RenderData.materialKey
+  materialKey: string;
+  material: HGRPMaterialDescriptor;
+  override: RenderMaterialOverride;
+}
+
+export interface RenderEntityVfx {
+  // Identity of this draw's VFX state, unique per draw instance: keys whatever the renderer
+  // caches per overridden material (its parameters change every frame)
+  key: string;
+  // Applied to the draw's own material
+  override?: RenderMaterialOverride;
+  // Drawn after the draw, over the same geometry and pose, in this order
+  overlays: readonly RenderOverlay[];
 }
 
 // Per-particle instance record of a ParticleBatch, float32, world space. The simulation
