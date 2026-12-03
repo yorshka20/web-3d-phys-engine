@@ -281,6 +281,7 @@ export class WebGPURenderSystem extends System {
         },
       },
       renderables, // all renderable entities
+      particles: [],
       config: {
         viewport: viewportData,
         renderMode: this.renderMode,

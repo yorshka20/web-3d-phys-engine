@@ -1,0 +1,19 @@
+// Vertex input of a particle draw (frame/types.ts ParticleBatch). Buffer 0 is the per-vertex
+// shape: the unit quad (position in [-0.5, 0.5]², normal +z) for billboard modes, the particle
+// mesh for mesh mode. Buffer 1 is the per-instance record, laid out as PARTICLE_INSTANCE —
+// the locations below must match its offsets (webGPU/renderer/particles builds the layout).
+struct ParticleVertexInput {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) inst_position: vec3<f32>,
+    @location(4) inst_size: vec3<f32>,
+    @location(5) inst_rotation: vec3<f32>,
+    @location(6) inst_age_percent: f32,
+    @location(7) inst_color: vec4<f32>,
+    @location(8) inst_velocity: vec3<f32>,
+    @location(9) inst_frame: f32,
+    @location(10) inst_custom1: vec4<f32>,
+    @location(11) inst_custom2: vec4<f32>,
+    @location(12) inst_random: f32,
+}

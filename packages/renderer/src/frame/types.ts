@@ -137,6 +137,49 @@ export interface RenderData {
   vertexCount?: number; // Vertex count for morph data layout
 }
 
+// Per-particle instance record of a ParticleBatch, float32, world space. The simulation
+// writes it, the particle draw binds it as a per-instance vertex buffer.
+export const PARTICLE_INSTANCE = {
+  position: 0, // vec3
+  size: 3, // vec3; billboards read xy
+  rotation: 6, // vec3, radians; billboards read z (roll)
+  agePercent: 9, // age / lifetime, 0..1
+  color: 10, // vec4, linear RGB, straight alpha
+  velocity: 14, // vec3, world space (stretched billboards)
+  frame: 17, // texture-sheet frame index (fractional: the blend to the next frame)
+  custom1: 18, // vec4
+  custom2: 22, // vec4
+  random: 26, // stable per particle, 0..1
+} as const;
+export const PARTICLE_INSTANCE_FLOATS = 28;
+
+export type ParticleRenderMode = 'billboard' | 'stretched' | 'horizontal' | 'vertical' | 'mesh';
+
+// One particle system's live particles for this frame: one instanced draw.
+export interface ParticleBatch {
+  // Instance-buffer cache identity: one per (effect instance, system)
+  batchKey: string;
+  // Material identity, as RenderData.materialKey
+  materialKey: string;
+  material: WebGPUMaterialDescriptor | HGRPMaterialDescriptor;
+  mode: ParticleRenderMode;
+  // mode === 'mesh': the particle mesh's geometry
+  meshGeometryId?: string;
+  alignment: 'view' | 'world' | 'local' | 'facing' | 'velocity';
+  pivot: [number, number, number];
+  flip: [number, number, number];
+  lengthScale: number;
+  velocityScale: number;
+  count: number;
+  instances: Float32Array; // count × PARTICLE_INSTANCE_FLOATS
+  // Transparent ordering, as Unity: sortingOrder, then sortingFudge, then camera distance
+  sortingOrder: number;
+  sortingFudge: number;
+  center: [number, number, number]; // world-space bounds center for the distance key
+  // The system's world matrix (local alignment, mesh particles in local space)
+  worldMatrix: mat4;
+}
+
 export interface EnvironmentData {
   // ambient light
   ambientColor: Vec3;
@@ -176,6 +219,7 @@ export interface RenderConfig {
 export interface FrameData {
   scene: SceneData;
   renderables: RenderData[];
+  particles: ParticleBatch[];
   config: RenderConfig;
   globalUniforms: GlobalUniforms;
 }

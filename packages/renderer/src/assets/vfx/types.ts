@@ -1,0 +1,262 @@
+// The engine's particle-effect format (`<hgrp root>/_vfx/<effect>.vfx.json`), cooked offline
+// from the Unity effect prefabs by scripts/hgrp/vfx.mjs. Nothing Unity-shaped survives the
+// cook: transforms are in the engine's right-handed frame, curves and gradients are sampled,
+// references are indices or file names.
+//
+// Frame conversion (the one scripts/hgrp/attachments.mjs applies to Unity transforms): a
+// position or direction (x, y, z) becomes (-x, y, z); a quaternion (x, y, z, w) becomes
+// (x, -y, -z, w); a rotation angle about x is kept and about y or z is negated.
+// Units: metres, radians, seconds.
+
+export type Vec3 = [number, number, number];
+export type Quat = [number, number, number, number];
+export type RGBA = [number, number, number, number];
+
+// Samples are evenly spaced over the curve's normalized time [0, 1], first and last included.
+export const VFX_CURVE_SAMPLES = 64;
+
+// Unity MinMaxCurve. `scale` multiplies the sampled values (Unity's curve multiplier).
+// Random modes pick one lerp factor per particle (or per emission for emitter-level curves).
+export type VfxCurve =
+  | { kind: 'const'; value: number }
+  | { kind: 'randomConst'; min: number; max: number }
+  | { kind: 'curve'; samples: number[]; scale: number }
+  | { kind: 'randomCurve'; min: number[]; max: number[]; scale: number };
+
+// Unity MinMaxGradient, linear RGB, straight alpha. Gradient samples are RGBA interleaved
+// (VFX_CURVE_SAMPLES × 4).
+export type VfxGradient =
+  | { kind: 'color'; color: RGBA }
+  | { kind: 'randomColor'; min: RGBA; max: RGBA }
+  | { kind: 'gradient'; samples: number[] }
+  | { kind: 'randomGradient'; min: number[]; max: number[] }
+  // Unity's "Random Color": one random sample of the gradient per particle
+  | { kind: 'randomFromGradient'; samples: number[] };
+
+export type VfxCurve3 =
+  | { separate: false; x: VfxCurve }
+  | { separate: true; x: VfxCurve; y: VfxCurve; z: VfxCurve };
+
+export interface VfxNode {
+  name: string;
+  parent: number; // index into VfxEffect.nodes, -1 for the effect root
+  position: Vec3;
+  rotation: Quat;
+  scale: Vec3;
+  active: boolean;
+}
+
+export interface VfxBurst {
+  time: number;
+  count: VfxCurve;
+  cycles: number; // 0 = infinite
+  interval: number;
+  probability: number;
+}
+
+export type VfxShapeType =
+  | 'sphere'
+  | 'hemisphere'
+  | 'cone'
+  | 'coneVolume'
+  | 'box'
+  | 'boxShell'
+  | 'boxEdge'
+  | 'circle'
+  | 'edge'
+  | 'donut'
+  | 'rectangle'
+  | 'mesh';
+
+export interface VfxShape {
+  type: VfxShapeType;
+  radius: number;
+  radiusThickness: number; // 0 = surface, 1 = volume
+  angle: number; // cone half angle
+  arc: number;
+  arcMode: 'random' | 'loop' | 'pingPong' | 'burstSpread';
+  length: number; // coneVolume length
+  donutRadius: number;
+  boxThickness: Vec3;
+  position: Vec3;
+  rotation: Quat;
+  scale: Vec3;
+  alignToDirection: boolean;
+  randomDirection: number; // randomizeDirectionAmount
+  sphericalDirection: number;
+  randomPosition: number;
+  mesh?: string; // `meshes/<name>.glb`, relative to the _vfx root
+  meshEmitFrom: 'vertex' | 'edge' | 'triangle';
+}
+
+export type VfxRenderMode = 'billboard' | 'stretched' | 'horizontal' | 'vertical' | 'mesh' | 'none';
+
+// What the renderer packs into the shader's per-vertex streams (ParticleSystemRenderer
+// m_VertexStreams, in order). The material shader reads TEXCOORDn by this list.
+export type VfxVertexStream =
+  | 'position'
+  | 'normal'
+  | 'color'
+  | 'uv'
+  | 'uv2'
+  | 'animBlend'
+  | 'animFrame'
+  | 'center'
+  | 'size'
+  | 'rotation'
+  | 'velocity'
+  | 'ageLifetime' // agePercent
+  | 'random'
+  | 'custom1'
+  | 'custom2'
+  | 'tangent'
+  | string; // anything else the cook could name but the engine does not feed (reported)
+
+export interface VfxRenderer {
+  mode: VfxRenderMode;
+  material: string | null; // key into the effect's preset materials
+  trailMaterial: string | null;
+  mesh?: string; // `meshes/<name>.glb` for mode 'mesh'
+  alignment: 'view' | 'world' | 'local' | 'facing' | 'velocity';
+  sortMode: 'none' | 'distance' | 'oldestFirst' | 'youngestFirst';
+  sortingOrder: number;
+  sortingFudge: number;
+  pivot: Vec3;
+  flip: Vec3;
+  lengthScale: number; // stretched
+  velocityScale: number; // stretched
+  cameraVelocityScale: number;
+  minParticleSize: number; // fraction of viewport
+  maxParticleSize: number;
+  vertexStreams: VfxVertexStream[];
+}
+
+export interface VfxTextureSheet {
+  tilesX: number;
+  tilesY: number;
+  mode: 'wholeSheet' | 'singleRow';
+  rowMode: 'custom' | 'random' | 'meshIndex';
+  row: number;
+  frameOverTime: VfxCurve; // normalized 0..1 over the sheet
+  startFrame: VfxCurve; // in frames
+  cycles: number;
+}
+
+export interface VfxParticleSystem {
+  node: number; // index into VfxEffect.nodes
+  duration: number;
+  looping: boolean;
+  prewarm: boolean;
+  startDelay: VfxCurve;
+  simulationSpeed: number;
+  simulationSpace: 'local' | 'world';
+  scalingMode: 'hierarchy' | 'local' | 'shape';
+  seed: number; // randomSeed; autoRandomSeed systems get a stable seed from the cook
+  maxParticles: number;
+
+  startLifetime: VfxCurve;
+  startSpeed: VfxCurve;
+  startSize: VfxCurve3;
+  startRotation: VfxCurve3;
+  startColor: VfxGradient;
+  gravityModifier: VfxCurve;
+  randomizeRotationDirection: number; // flipRotation
+
+  emission: { rateOverTime: VfxCurve; rateOverDistance: VfxCurve; bursts: VfxBurst[] };
+  shape?: VfxShape;
+  velocityOverLifetime?: {
+    linear: { x: VfxCurve; y: VfxCurve; z: VfxCurve };
+    space: 'local' | 'world';
+    orbital?: { x: VfxCurve; y: VfxCurve; z: VfxCurve };
+    offset?: { x: VfxCurve; y: VfxCurve; z: VfxCurve };
+    radial?: VfxCurve;
+    speedModifier?: VfxCurve;
+  };
+  limitVelocityOverLifetime?: {
+    separateAxes: boolean;
+    speed: VfxCurve3;
+    space: 'local' | 'world';
+    dampen: number;
+    drag: VfxCurve;
+    multiplyDragBySize: boolean;
+    multiplyDragByVelocity: boolean;
+  };
+  inheritVelocity?: { mode: 'initial' | 'current'; curve: VfxCurve };
+  forceOverLifetime?: { x: VfxCurve; y: VfxCurve; z: VfxCurve; space: 'local' | 'world' };
+  noise?: {
+    separateAxes: boolean;
+    strength: VfxCurve3;
+    frequency: number;
+    scrollSpeed: VfxCurve;
+    damping: boolean;
+    octaves: number;
+    octaveMultiplier: number;
+    octaveScale: number;
+    positionAmount: VfxCurve;
+    rotationAmount: VfxCurve;
+    sizeAmount: VfxCurve;
+  };
+  colorOverLifetime?: VfxGradient;
+  sizeOverLifetime?: VfxCurve3;
+  rotationOverLifetime?: VfxCurve3;
+  rotationBySpeed?: { curve: VfxCurve3; range: [number, number] };
+  textureSheet?: VfxTextureSheet;
+  // Per-particle shader data (VFXBaseV2 reads it through the custom1 / custom2 vertex streams)
+  customData?: {
+    custom1?: { mode: 'vector'; components: VfxCurve[] } | { mode: 'color'; color: VfxGradient };
+    custom2?: { mode: 'vector'; components: VfxCurve[] } | { mode: 'color'; color: VfxGradient };
+  };
+  subEmitters?: {
+    system: number;
+    type: 'birth' | 'death' | 'collision' | 'trigger' | 'manual';
+    inherit: string[];
+    probability: number;
+  }[];
+  trails?: Record<string, unknown>; // shape decided with the trail renderer (task 12 V5); cook passes the module through
+  renderer: VfxRenderer;
+}
+
+// A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. Their own Animator clips
+// (material fades, dissolves) are not in the export, so they render with their authored values.
+export interface VfxMeshRenderer {
+  node: number;
+  mesh: string; // `meshes/<name>.glb`
+  materials: (string | null)[];
+}
+
+export interface VfxEffect {
+  schemaVersion: 1;
+  name: string;
+  nodes: VfxNode[];
+  systems: VfxParticleSystem[];
+  meshRenderers: VfxMeshRenderer[];
+  // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
+  entityVfx: string[];
+  // Effect controller (effectLogicCfg): overall duration / loop / fade, when present
+  logic?: { duration: number; loop: boolean; delay: number; fadeOut: number };
+  preset: string; // material preset file, relative to the _vfx root
+  // What the cook dropped (modules, component types), for the conversion report
+  unsupported: string[];
+}
+
+// A character's effect triggers (`<actor>/vfx.json`), cooked from the export's triggers.json.
+// Entering an Animator state spawns its effects; the viewer plays clips, so they are keyed by
+// clip. Several states can share a clip with different effects (`byClip[clip].length > 1`).
+export interface VfxTrigger {
+  effect: string;
+  mountPoint: string | null; // character node name; null = model root
+  finishWhenExit: boolean;
+  finishWhenTransition: boolean;
+  stationary: boolean; // isStationaryPosition: spawn at the mount, then stay in world space
+  followRotation: boolean;
+  followScale: boolean;
+  screenFx: boolean;
+}
+
+export interface HGRPVfxTriggers {
+  schemaVersion: 1;
+  character: string;
+  byClip: Record<string, { state: string; effects: VfxTrigger[] }[]>;
+  // Effects named by the display config (weapon appear / disappear, max potential)
+  display: string[];
+}
