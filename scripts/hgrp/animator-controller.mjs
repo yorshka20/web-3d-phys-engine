@@ -5,10 +5,12 @@
  * on the character's Animator and every prop's alike; each Animator then plays the clip of its
  * own state of that path.
  *
- * Returns one row per Animator: `{ host, mount, effect, controller, states }`, where `host` is
+ * Returns one row per Animator: `{ host, mount, effect, controller, parameters, states }`, where
+ * `host` is
  * the index's kind (`model`, `deco`, `staticWeapon`, `weapon`, `effect`), `mount` the attachment
  * row it runs on (null for the model), `effect` the effect prefab (an effect's own Animator),
- * `controller` the controller's file name without extension, and `states` every state of every
+ * `controller` the controller's file name without extension, `parameters` its parameters as
+ * `{ name, hash, type, default }`, and `states` every state of every
  * layer as `{ layer, fullPath, clip, loop, speed, effects }`: `clip` the clip the state's motion
  * plays on this Animator (an override controller's swap applied; null for a state without a
  * motion), `effects` the AnimatorBehaviourPlayEffect items the state spawns on entry, verbatim.
@@ -44,6 +46,7 @@ export function readAnimators(hostDir) {
       mount: animator.mount ?? null,
       effect: animator.effect ?? null,
       controller: controller.name,
+      parameters: controller.parameters,
       states: controller.states.map((state) => ({
         ...state,
         clip: state.clip === null ? null : (swap.get(state.clip) ?? state.clip),
@@ -53,7 +56,7 @@ export function readAnimators(hostDir) {
   return rows;
 }
 
-/** One controller file: `{ name, states }` (see readAnimators; no override applied). */
+/** One controller file: `{ name, parameters, states }` (see readAnimators; no override applied). */
 export function readController(file) {
   const controller = JSON.parse(fs.readFileSync(file, 'utf8'));
   const behaviours = controller.m_StateMachineBehaviours ?? [];
@@ -75,5 +78,11 @@ export function readController(file) {
       });
     }
   });
-  return { name: path.basename(file, '.json'), states };
+  const parameters = (controller.parameters ?? []).map(({ name, hash, type, default: value }) => ({
+    name,
+    hash,
+    type,
+    default: value,
+  }));
+  return { name: path.basename(file, '.json'), parameters, states };
 }
