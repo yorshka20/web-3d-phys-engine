@@ -49,6 +49,9 @@ import { hgrpSlotOwners } from './subsystems';
 // main map defaults to white (no pattern, coverage 1 — Laevatian's ember materials set only the
 // blend map) and its blend map to black (no flow, dissolve threshold never reached). A slot
 // without `unset` is required: a gate on without it leaves the subsystem off (permutation.ts).
+// The ramps' white is the same kind of stand-in: a material that switches its ramp on without
+// a strip (ardelia's sheep, yvonne's prop) samples white — no hue nudge, the lit weight 1, a
+// fully lit surface — where leaving the subsystem off would draw the smoothstep terminator.
 // `bump` is Unity's built-in "bump" texture, RGBA (0.5, 0.5, 1, 0.5), read as data.
 export type HGRPUnsetTexture = 'white' | 'black' | 'bump';
 
@@ -59,7 +62,7 @@ export interface HGRPTextureSlot {
 
 export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _BaseMap: { srgb: true },
-  _DiffRampMap: { srgb: false },
+  _DiffRampMap: { srgb: false, unset: 'white' },
   _BumpMap: { srgb: false },
   _ShadowLutTex: { srgb: true },
   _SDFLightmap: { srgb: false },
@@ -80,7 +83,7 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // Per-strand shift of the hair bands in .r (0.5 = none); the Properties default is linearGrey,
   // which a missing map leaves the subsystem off to match
   _StrokeMap: { srgb: false },
-  _SpecRampMap: { srgb: false },
+  _SpecRampMap: { srgb: false, unset: 'white' },
   _MetallicGlossMap: { srgb: false },
   _SplitNormalMap: { srgb: false },
   _HairBrowMask: { srgb: false },
