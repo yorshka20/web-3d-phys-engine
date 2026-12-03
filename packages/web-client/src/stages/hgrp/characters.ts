@@ -2,6 +2,7 @@ import { Transform3DComponent } from '@ecs/components/physics/Transform3DCompone
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
@@ -11,6 +12,7 @@ import { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { attachFacialRig } from '@renderer/assets/facial/facial';
 import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
+import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
@@ -86,11 +88,102 @@ interface HGRPCharacterSource {
   lightingUrl?: string;
   // The converter's binding of the rig's follower anchors to the glb (lightRig.ts)
   lightingBindingUrl?: string;
+  // Where the weapons and props the character mounts sit in its glb (scripts/hgrp/attachments.mjs)
+  attachmentsUrl?: string;
+}
+
+// attachments.json, as scripts/hgrp/convert.mjs writes it
+interface HGRPAttachmentLayout {
+  mounts: {
+    name: string;
+    kind: 'staticWeapon' | 'deco';
+    // Node path of the mounted prefab root below the scene root
+    path: string;
+    // Animator parameter that hides it while >= 0.1 (StaticWeaponHide, Deco<n>Hide), by name
+    // and by the hash the clips carry it under
+    hideCurve: string | null;
+    hideHash: number | null;
+    // The character's own clips its animation was merged into
+    clips: string[];
+    // One of its own clips starts or ends on the prefab's rest pose: drawn at rest outside the
+    // clips that animate it
+    restPosed: boolean;
+  }[];
+  // The weapon slot: any weapon of `type` from the library mounts on every socket
+  weapon?: {
+    type: string;
+    default: string;
+    hideCurve: string;
+    hideHash: number;
+    // Node path of the socket, and the transform from it to the weapon model's origin
+    sockets: { path: string; socket: number[] }[];
+  };
+}
+
+// One prop the character always carries (the client's CharacterDisplayConfig decoItemData /
+// staticWeaponData), grafted into the character's glb by the converter
+export interface HGRPStageMount {
+  name: string;
+  kind: HGRPAttachmentLayout['mounts'][number]['kind'];
+  // Node path of its prefab root below the scene root
+  path: string;
+  hideCurve: string | null;
+  hideHash: number | null;
+  // The character clips that animate it, by attached animation name
+  clips: ReadonlySet<string>;
+  // Drawn at rest outside the clips that animate it; otherwise only while one plays (laevat's
+  // ice cream, ardelia's sheep)
+  restPosed: boolean;
+  // Mesh instances of the mount itself (a mount nested in it owns its own), as
+  // WebGPU3DRenderComponent addresses them
+  instances: readonly number[];
+  // Index of the mount this one is mounted in (lizhiyan's funnels sit in her decos), in
+  // HGRPStageCharacter.mounts; a hidden host hides what it carries
+  host?: number;
 }
 
 // Whether a humanoid clip moves this character's body: it needs the Avatar and its binding
 export function hasHGRPAvatar(character: HGRPStageCharacter): boolean {
   return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
+}
+
+// A weapon of the library (assets/hgrp/_weapons/<id>/), shared by every character that mounts
+// it: one asset, one entity per socket it fills
+export interface HGRPWeaponSource {
+  id: string;
+  // The client's weapon type (`sword`, `funnel`, ...): weapons of one type fit the same sockets
+  type: string;
+  modelUrl: string;
+  presetUrl: string;
+  textureUrls: Record<string, string>;
+}
+
+// The character's weapon slot: its sockets, filled with one weapon of the slot's type
+export interface HGRPStageWeaponSlot {
+  type: string;
+  defaultId: string;
+  hideCurve: string;
+  hideHash: number;
+  sockets: readonly {
+    // The carrying node, as an index into the character model's nodes
+    node: number;
+    local: Float32Array;
+    // The mount whose prefab holds the socket (typhoea's bow), in HGRPStageCharacter.mounts
+    host?: number;
+  }[];
+  // The weapon mounted now, and the entities that draw it, one per socket
+  id: string | undefined;
+  entities: Entity[];
+}
+
+export function hgrpWeaponAssetId(id: string): string {
+  return `hgrp_weapon_${id}`;
+}
+
+// The weapons a character's slot accepts
+export function hgrpWeaponsFor(character: HGRPStageCharacter): HGRPWeaponSource[] {
+  const type = character.weapon?.type;
+  return type ? hgrpStage.weapons.filter((weapon) => weapon.type === type) : [];
 }
 
 export interface HGRPStageCharacter {
@@ -112,13 +205,14 @@ export interface HGRPStageCharacter {
   offset: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number };
   scale: number;
-  // Whether the weapon meshes rigged into the character document are drawn, as far as the user
-  // is concerned: a clip's WeaponHide parameter hides them on top of this (weaponHide.ts), the
-  // way the game does per clip; the photo mode's own rule has no counterpart here.
+  // Whether the weapon mounts are drawn, as far as the user is concerned: a clip's WeaponHide
+  // parameter hides them on top of this (attachments.ts), the way the game does per clip; the
+  // photo mode's own rule has no counterpart here.
   weaponVisible: boolean;
-  // Mesh instances of the weapon (`S_wpn_*`), as WebGPU3DRenderComponent addresses them; known
-  // once the model is loaded
-  weaponInstances: readonly number[];
+  // The props mounted on the character; known once the model is loaded
+  mounts: readonly HGRPStageMount[];
+  // Known once the model is loaded; absent for a character without a weapon
+  weapon: HGRPStageWeaponSlot | undefined;
 }
 
 export const hgrpStage = {
@@ -129,6 +223,8 @@ export const hgrpStage = {
   // Ground plane height (main.ts createPlane); the characters' feet sit here.
   groundY: -1,
   characters: [] as HGRPStageCharacter[],
+  // The weapon library, by id
+  weapons: [] as HGRPWeaponSource[],
 };
 
 // Clear space between two models' bind-pose bounding boxes, in layout metres.
@@ -163,9 +259,6 @@ function folderOf(path: string): string {
   return path.split('/')[0];
 }
 
-// A character folder holds `<folder>.glb` and, for the few characters that carry a prop
-// rigged on its own armature, `widget.glb`. Both join the same preset and texture folder,
-// and the widget stands on its own slot because nothing attaches it to a hand joint yet.
 function readRoster({
   manifest,
   url: manifestUrl,
@@ -240,12 +333,11 @@ function readRoster({
       console.warn(`[hgrp] ${folder} has no preset.json, skipped`);
       continue;
     }
-    const isWidget = path.endsWith('/widget.glb');
     roster.push({
       folder,
       character: {
-        assetId: `hgrp_${folder}${isWidget ? '_widget' : ''}`,
-        label: isWidget ? `${folder}-widget` : folder,
+        assetId: `hgrp_${folder}`,
+        label: folder,
         source: {
           modelUrl,
           presetUrl,
@@ -256,6 +348,7 @@ function readRoster({
           facialUrl: fileIn('facial', folder, 'facial.json'),
           lightingUrl: fileIn('lighting', folder, 'lighting.json'),
           lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
+          attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
         },
         entity: undefined,
         visible: false,
@@ -267,13 +360,14 @@ function readRoster({
         rotation: { x: 0, y: 0, z: 0 },
         scale: 1,
         weaponVisible: true,
-        weaponInstances: [],
+        mounts: [],
+        weapon: undefined,
       },
     });
   }
   // The leading characters come first, in the order they are declared, so switching them on
   // gives the arrangement the calibration screenshots were taken in; the rest follow in
-  // manifest order (alphabetical, a character ahead of its own widget).
+  // manifest order (alphabetical).
   const rank = (folder: string) => {
     const index = LEADING_CHARACTER_FOLDERS.indexOf(folder);
     return index < 0 ? LEADING_CHARACTER_FOLDERS.length : index;
@@ -281,9 +375,44 @@ function readRoster({
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }
 
+// The weapon library: one entry per `_weapons/<id>/` holding a model and its preset
+function readWeapons({
+  manifest,
+  url: manifestUrl,
+}: {
+  manifest: HGRPAssetManifest;
+  url: string;
+}): HGRPWeaponSource[] {
+  const weapons = new Map<
+    string,
+    Partial<HGRPWeaponSource> & { textureUrls: Record<string, string> }
+  >();
+  for (const [path, url] of Object.entries(manifest.files)) {
+    const kind = hgrpAssetKind(path);
+    if (kind !== 'weaponModel' && kind !== 'weaponPreset' && kind !== 'weaponTexture') continue;
+    const id = path.split('/')[1];
+    const weapon = weapons.get(id) ?? { id, textureUrls: {} };
+    const href = new URL(url, manifestUrl).href;
+    if (kind === 'weaponModel') weapon.modelUrl = href;
+    else if (kind === 'weaponPreset') weapon.presetUrl = href;
+    else weapon.textureUrls[path.split('/').pop()!] = href;
+    weapons.set(id, weapon);
+  }
+  return [...weapons.values()].flatMap((weapon) => {
+    const type = /^wpn_([a-z]+)_/.exec(weapon.id!)?.[1];
+    if (!weapon.modelUrl || !weapon.presetUrl || !type) {
+      console.warn(`[hgrp] weapon ${weapon.id} is incomplete in the asset manifest, skipped`);
+      return [];
+    }
+    return [{ ...weapon, type } as HGRPWeaponSource];
+  });
+}
+
 export async function resetHGRPStage(): Promise<void> {
   hgrpStage.globalScale = hgrpScaleFromUrl();
-  hgrpStage.characters = readRoster(await fetchHGRPAssetManifest());
+  const manifest = await fetchHGRPAssetManifest();
+  hgrpStage.characters = readRoster(manifest);
+  hgrpStage.weapons = readWeapons(manifest);
 }
 
 export function hgrpScaleFromUrl(): number {
@@ -388,18 +517,24 @@ export function hgrpCharacterHeadSphere(character: HGRPStageCharacter): WorldSph
 }
 
 /**
- * Union of every primitive's bind-pose bounds.
+ * Union of the character's own primitives' bind-pose bounds — a mounted weapon or prop is left
+ * out: its geometry is in its own node's frame, and a prop parked at the feet must not move
+ * where the character stands.
  *
  * Placement must be derived rather than authored per character: the rip's bind pose sits
  * wherever the source scene put it — Pelica's is offset (bounds centre x/z ≈ [-2.07, 4.97],
  * feet at y=0.69) while Laevatian's is already origin-centred with feet at y=0. Hardcoding
  * one character's offset silently misplaces every other.
  */
-function modelBounds(model: GLTFModel): ModelBounds {
+function modelBounds(model: GLTFModel, mounts: readonly HGRPStageMount[]): ModelBounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const mesh of model.meshes) {
-    for (const primitive of mesh.primitives) {
+  const mounted = new Set(mounts.flatMap((mount) => mount.instances));
+  const meshes = new Set(
+    model.instances.flatMap((instance, index) => (mounted.has(index) ? [] : [instance.meshIndex])),
+  );
+  for (const meshIndex of meshes) {
+    for (const primitive of model.meshes[meshIndex].primitives) {
       const { min: pMin, max: pMax } = primitive.geometry.bounds;
       for (let axis = 0; axis < 3; axis++) {
         min[axis] = Math.min(min[axis], pMin[axis]);
@@ -444,41 +579,177 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   );
 
   world.addEntity(entity);
-  applyHGRPWeaponVisibility(character, entity);
   return entity;
 }
 
-// The export names a weapon's meshes `S_wpn_*` (a pen, a staff, a bow), rigged into the
-// character document on the hand sockets or the IK weapon targets; every other mesh is the
-// character. Instance indices, as WebGPU3DRenderComponent addresses them.
-function weaponInstancesOf(model: GLTFModel): number[] {
-  return model.instances.flatMap((instance, index) =>
-    /^S_wpn_/i.test(model.meshes[instance.meshIndex].name) ? [index] : [],
-  );
+// The mounts of attachments.json resolved onto the loaded model: a mount owns the mesh
+// instances below its root down to the root of any mount nested in it.
+function resolveMounts(
+  model: GLTFModel,
+  layout: HGRPAttachmentLayout | undefined,
+): HGRPStageMount[] {
+  if (!layout || !model.nodes || !model.roots) return [];
+  const nodes = model.nodes;
+  const paths = gltfNodePaths(nodes, model.roots);
+  const placed = layout.mounts.flatMap((mount) => {
+    const root = paths.get(mount.path);
+    if (root === undefined) {
+      console.warn(`[hgrp] mount ${mount.name}: no node ${mount.path} in the model`);
+      return [];
+    }
+    return [{ mount, root }];
+  });
+  const mountOfRoot = new Map(placed.map(({ root }, index) => [root, index]));
+  const owner = new Map<number, number>();
+  const hosts: (number | undefined)[] = placed.map(() => undefined);
+  placed.forEach(({ root }, index) => {
+    const stack = [...nodes[root].children];
+    owner.set(root, index);
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      const nested = mountOfRoot.get(node);
+      if (nested !== undefined) {
+        hosts[nested] = index;
+        continue;
+      }
+      owner.set(node, index);
+      stack.push(...nodes[node].children);
+    }
+  });
+  return placed.map(({ mount }, index) => ({
+    name: mount.name,
+    kind: mount.kind,
+    path: mount.path,
+    hideCurve: mount.hideCurve,
+    hideHash: mount.hideHash,
+    clips: new Set(mount.clips),
+    restPosed: mount.restPosed,
+    instances: model.instances.flatMap((instance, i) =>
+      owner.get(instance.node) === index ? [i] : [],
+    ),
+    host: hosts[index],
+  }));
 }
 
-/**
- * Draw or hide the character's weapon instances: shown only when the user's switch is on and
- * the playing clip does not hide it (`clipHides`, the WeaponHide parameter — weaponHide.ts).
- */
-export function applyHGRPWeaponVisibility(
-  character: HGRPStageCharacter,
-  entity: Entity,
-  clipHides = false,
-): void {
-  const render = entity.getComponent<WebGPU3DRenderComponent>(
-    WebGPU3DRenderComponent.componentName,
-  );
-  if (!render) return;
-  const visible = character.weaponVisible && !clipHides;
-  for (const index of character.weaponInstances) {
-    render.setInstanceVisible(index, visible);
-  }
+// The weapon slot of attachments.json resolved onto the loaded model; a socket inside a grafted
+// prop (typhoea's bow) is carried by that prop
+function resolveWeaponSlot(
+  model: GLTFModel,
+  layout: HGRPAttachmentLayout | undefined,
+  mounts: readonly HGRPStageMount[],
+): HGRPStageWeaponSlot | undefined {
+  const weapon = layout?.weapon;
+  if (!weapon || !model.nodes || !model.roots) return undefined;
+  const paths = gltfNodePaths(model.nodes, model.roots);
+  const sockets = weapon.sockets.flatMap(({ path, socket }) => {
+    const node = paths.get(path);
+    if (node === undefined) {
+      console.warn(`[hgrp] weapon socket ${path}: not in the model`);
+      return [];
+    }
+    // The innermost mount containing the socket
+    let host: number | undefined;
+    mounts.forEach((mount, index) => {
+      if (
+        path.startsWith(`${mount.path}/`) &&
+        (host === undefined || mount.path.length > mounts[host].path.length)
+      ) {
+        host = index;
+      }
+    });
+    return [{ node, local: Float32Array.from(socket), host }];
+  });
+  return {
+    type: weapon.type,
+    defaultId: weapon.default,
+    hideCurve: weapon.hideCurve,
+    hideHash: weapon.hideHash,
+    sockets,
+    id: undefined,
+    entities: [],
+  };
 }
 
 export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boolean): void {
   character.weaponVisible = visible;
-  if (character.entity) applyHGRPWeaponVisibility(character, character.entity);
+}
+
+// A weapon's model is loaded once and shared by every character that mounts it
+const weaponLoads = new Map<string, Promise<void>>();
+
+function loadHGRPWeapon(weapon: HGRPWeaponSource): Promise<void> {
+  let load = weaponLoads.get(weapon.id);
+  if (!load) {
+    load = (async () => {
+      const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
+      await AssetLoader.loadHGRPCharacter({
+        url: weapon.modelUrl,
+        assetId: hgrpWeaponAssetId(weapon.id),
+        preset,
+        textureUrls: weapon.textureUrls,
+        flags: characterFlags(),
+      });
+    })();
+    load.catch(() => weaponLoads.delete(weapon.id));
+    weaponLoads.set(weapon.id, load);
+  }
+  return load;
+}
+
+/**
+ * Mount `weaponId` (a library weapon of the slot's type) in every socket of the character's
+ * weapon slot, replacing what was there. Each socket gets an entity of its own, carried by the
+ * character's posed socket node (SocketComponent); attachments.ts shows and hides them.
+ */
+export async function setHGRPWeapon(
+  world: World,
+  character: HGRPStageCharacter,
+  weaponId: string,
+): Promise<void> {
+  const slot = character.weapon;
+  const host = character.entity;
+  const weapon = hgrpStage.weapons.find((candidate) => candidate.id === weaponId);
+  if (!slot || !host) throw new Error(`[hgrp] ${character.label} has no weapon slot`);
+  if (!weapon || weapon.type !== slot.type) {
+    throw new Error(`[hgrp] ${weaponId} is not a ${slot.type} of the weapon library`);
+  }
+  await loadHGRPWeapon(weapon);
+  const assetId = hgrpWeaponAssetId(weapon.id);
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
+  for (const entity of slot.entities) world.removeEntity(entity);
+  slot.entities = slot.sockets.map((socket) => {
+    const entity = world.createEntity('object');
+    entity.setLabel(`${character.label}/${weapon.id}`);
+    entity.addComponent(
+      world.createComponent(Mesh3DComponent, {
+        descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
+      }),
+    );
+    entity.addComponent(
+      world.createComponent(Transform3DComponent, {
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      }),
+    );
+    entity.addComponent(
+      world.createComponent(SocketComponent, {
+        host: host.id,
+        node: socket.node,
+        local: socket.local,
+      }),
+    );
+    // A skinned weapon (the funnels) is posed from its own skeleton, in its bind pose
+    if (model?.nodes) {
+      entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
+    }
+    // Shown by HGRPAttachmentSystem once the socket has placed it
+    entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+    world.addEntity(entity);
+    return entity;
+  });
+  slot.id = weapon.id;
+  emitStageChange();
 }
 
 // Concurrent switch-ons of the same character (a double click, or the stage's own default
@@ -621,20 +892,36 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (stageClips.length > 0) {
       await AssetLoader.loadGLTFClips(character.assetId, stageClips);
     }
-    const { min, max } = modelBounds(model);
+    const { attachmentsUrl } = character.source;
+    const layout = attachmentsUrl
+      ? ((await fetch(attachmentsUrl).then((response) => response.json())) as HGRPAttachmentLayout)
+      : undefined;
+    character.mounts = resolveMounts(model, layout);
+    character.weapon = resolveWeaponSlot(model, layout, character.mounts);
+    const { min, max } = modelBounds(model, character.mounts);
     character.bounds = { min, max };
     character.anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
     character.width = max[0] - min[0];
     // After the anchor: the light rig's ground origin is placed on the model's feet
     await loadHGRPLightRig(character, model);
-    character.weaponInstances = weaponInstancesOf(model);
     character.entity = createCharacterEntity(world, character);
+    const { weapon } = character;
+    if (weapon) {
+      if (hgrpStage.weapons.some((candidate) => candidate.id === weapon.defaultId)) {
+        await setHGRPWeapon(world, character, weapon.defaultId);
+      } else {
+        console.warn(`[hgrp] ${character.label}: weapon ${weapon.defaultId} is not in the library`);
+      }
+    }
 
     console.log(
       `[hgrp] ${character.label}: ${own.length} own clips, ${character.source.clips.length} in the pool` +
         (entrance ? `, entering with ${entrance.name}` : '') +
         (idle ? `, idling in ${idle.name}` : entrance ? '' : ', bind pose') +
-        (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : ''),
+        (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : '') +
+        (character.mounts.length > 0
+          ? `, mounts ${character.mounts.map((mount) => mount.name).join(', ')}`
+          : ''),
     );
   })()
     .catch((error: unknown) => {

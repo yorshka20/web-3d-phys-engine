@@ -82,6 +82,13 @@ Rules:
   hierarchy path with that suffix stripped, so a clip keeps the plain names; a clip written as
   glTF directly (route B) has to use the model glb's names.
 
+A character's fixed props (`attachments.json` mounts, scripts/hgrp/README.md step 8: deco and
+staticWeapon) are part of its node hierarchy, so their nodes appear in every clip of the
+character, at rest when undriven. Its weapon is not: a weapon of the library is a model of its
+own, carried by the posed socket node. A prop's own animation is not a separate file: its channels are merged into the
+character clip it plays with, targeting the grafted nodes by their paths below the mount
+(`chr_0016_laevat_deco_1/Root/bingqilin_move_jnt`).
+
 ## 4. Coordinate frames — the part that is easy to get wrong
 
 The model glb was produced by Blender (FBX import → glTF export). Blender parks the Z-up → Y-up
@@ -197,6 +204,9 @@ animation's `extras.HGRP_parameters`:
 ```
 
 `hash` is CRC32 of the parameter name (Unity's `Animator.StringToHash`); `name` is present where
-the converter knows it (`scripts/hgrp/humanoid.mjs` PARAMETER_NAMES). The source is the humanoid
+the converter knows it (`scripts/hgrp/humanoid.mjs` PARAMETER_NAMES), as a label only. The engine
+reads parameters by `hash` (SkeletonComponent.parameters), the identity the Animator itself
+uses, so a consumer that names a parameter (attachments.json `hideHash`: `StaticWeaponHide` =
+3506614431) finds it whether or not the clip's converter knew the name. The source is the humanoid
 sidecar's `otherCurves`, or for a generic clip the export's `clips/<clip>.curves.json` (manifest
 `curvesFile`), on that file's frame grid.

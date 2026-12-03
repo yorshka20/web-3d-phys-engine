@@ -305,6 +305,8 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
   for (const [path, node] of glbPaths.byPath) glbRestByPath.set(path, glbRest.get(node));
   return {
     rootName: hierarchy.roots[0].name,
+    // The prefab root's own FBX transform: the frame the glb's scene root stands for
+    rootWorld: worlds.get(hierarchy.roots[0].id),
     byPath,
     restByPath,
     glbRestByPath,

@@ -12,6 +12,7 @@ import { World } from '@ecs/core/ecs/World';
 import { FacialSystem } from '@ecs/systems/animation/FacialSystem';
 import { SkeletalAnimationSystem } from '@ecs/systems/animation/SkeletalAnimationSystem';
 import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
+import { SocketSystem } from '@ecs/systems/animation/SocketSystem';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
 import { PhysicsSystem } from '@ecs/systems/physics/PhysicsSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
@@ -78,6 +79,7 @@ export async function bootApp({
   world.addSystem(new SkeletalAnimationSystem());
   world.addSystem(new FacialSystem());
   world.addSystem(new SkeletonPoseSystem());
+  world.addSystem(new SocketSystem());
   world.addSystem(new WebGPURenderSystem(rootElement));
 
   const camera = create3DCamera(world, cameraConfig);

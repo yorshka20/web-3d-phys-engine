@@ -552,7 +552,9 @@ Non-obvious specifics that are easy to get wrong:
   resets the local TRS to the bind pose and applies the clip at its current time — every frame,
   playing or paused — then layers edit that local pose (`FacialSystem`, FACIAL), then
   `SkeletonPoseSystem` (SKELETON_POSE) composes world matrices and palettes; `ANIMATION_DRIVEN`
-  systems read the result. A layer adds to the sampled pose, so the sampling stage must define
+  systems read the result. One of them, `SocketSystem`, carries an entity on a node of another
+  entity's pose (`SocketComponent`: an HGRP weapon in a hand) by writing
+  `Transform3DComponent.parentMatrix` — the frame that entity's own TRS is expressed in. A layer adds to the sampled pose, so the sampling stage must define
   the whole pose each frame — a node keeping last frame's value would accumulate the layer.
 - **`world.getSystem(name, priority)`'s ordering check is advisory** — it warns on
   priority-order violations but still returns the system.

@@ -28,6 +28,9 @@ export class Transform3DComponent extends Component {
    * Defaults to true. Obstacles/static entities should set to false.
    */
   recyclable: boolean;
+  // The world matrix of the frame position / rotation / scale are expressed in — a node of
+  // another entity's skeleton (SocketSystem); absent, they are in world space
+  parentMatrix: Float32Array | undefined = undefined;
 
   constructor(props: Transform3DProps) {
     super('Transform3D');
@@ -146,6 +149,9 @@ export class Transform3DComponent extends Component {
       this.position,
       this.scale,
     );
+    if (this.parentMatrix) {
+      mat4.multiply(worldMatrix, this.parentMatrix as unknown as mat4, worldMatrix);
+    }
 
     return new Float32Array(worldMatrix);
   }
@@ -159,5 +165,6 @@ export class Transform3DComponent extends Component {
     this.rotationVelocity = [0, 0, 0];
     this.fixed = false;
     this.recyclable = true;
+    this.parentMatrix = undefined;
   }
 }

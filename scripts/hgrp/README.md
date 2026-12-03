@@ -25,6 +25,9 @@ processing is not an engine concern; the engine only ever reads the outputs.
     clips/manifest.json    every clip requested from the client and what became of it
                            (`animator` = the prefab root the clips were baked on)
     raw/                   the Unity objects behind the above, for reference
+    attachments/           the weapons and props Character Info mounts: manifest.json (socket,
+                           local transform, hide parameter per mount), <name>.fbx +
+                           <name>.preset.json each, clips/<name>/ for a prefab with its own clips
   _common/<bodyType>/clips/     clip sets shared by body type, baked on one actor's rig
   _global/renderpipeline.json   the HGRP volume / pipeline settings (copied through)
 ```
@@ -133,7 +136,36 @@ tool tolerates exactly that and reports anything else.
    baked onto the character's skeleton as `clips/<clip>.glb`, with the face clip it plays with
    (`facial/anim/<suffix>.json`) in the same file (`docs/hgrp-clip-format.md` §7). After the last
    character, the `_common/<bodyType>` sets are baked on the actor their manifest names.
-8. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
+8. **Attachments** (`attachments.mjs`): every prefab `attachments/manifest.json` mounts goes
+   through the same Blender step and bind-frame alignment into a scratch `.attachments/`
+   folder. Placement: the client parents the prefab with `SetParent(socket, false)` keeping
+   its `localTransform`; the socket transform is `frame(socket)⁻¹ · localTransform`, where
+   `frame` is the socket's FBX → GLB frame change from the bind pose (Blender re-orients
+   bones), and the prefab's own scene root takes its frame change (`rootFrame`, Blender's
+   axis conversion) on top. `socket` is a model node, or a node of another mount for
+   `mountIn` deco / staticWeapon; null = the scene root.
+   - The **fixed** mounts (`staticWeapon`, `deco`) are grafted into the character GLB under
+     their socket, so the engine poses, skins and draws them as part of the character; their
+     material sets join `preset.json` (their textures are already in the character's
+     `textures/`).
+   - The **weapon** is not grafted: the user may swap it for any library weapon of the same
+     type (`wpn_<type>_<n>`: sword, claym, lance, pistol, funnel). Its prefab is written once
+     per run to the library, `_weapons/<weaponId>/` — the GLB with its origin at the prefab
+     root, `preset.json` under the weapon id's namespace, the textures it references — and
+     `attachments.json` records each socket it fills (node path + socket transform). The
+     engine mounts the weapon as an entity of its own per socket (`SocketComponent`).
+
+   This runs before the clips, so every character clip carries the grafted nodes at rest. Then the
+   prefab's own clips are baked onto the prefab and merged into the character clip whose
+   `A_actor_<actor>_<tail>` tail ends the prop clip's name (longest tail wins:
+   `A_item_widget_laevat_relax_sp_01` → `A_actor_laevat_relax_sp_01`); a prop clip whose curves
+   hold one key each while it runs for seconds lost its motion in the export and is skipped with
+   a warning. `attachments.json` records, per grafted mount, its node path, its kind, its hide
+   parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under) and
+   the character clips that now animate it, plus the weapon slot — what
+   `stages/hgrp/attachments.ts` shows and hides by. `--clips-only` reconverts the prefabs to rebake their clips against the
+   layout already written.
+9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
    into `facial.json` — face bones with their rest pose, every controller's region and per-bone
    offsets (positions mirrored to the glb, Euler offsets kept), the resting emotion
    (`_global/facial/emotion/data_facialmorph_emotion_idlea.json`) and its blink clip sampled at
@@ -148,6 +180,10 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
                    #   keywords, renderQueue?, disabledPasses?, tags? }
   lighting.json    # the Character Info light rig, as exported
   lighting.binding.json  # per follower anchor (Bip001, Head_Local): the node's FBX -> glb frame rotation
+  attachments.json # mounts: per grafted prop (staticWeapon / deco): name, kind, node path of its
+                   #   root, hideCurve + hideHash (StaticWeaponHide, Deco<n>Hide), the clips that
+                   #   animate it, restPosed (drawn at rest outside them); weapon: type, default weapon id, hideCurve + hideHash
+                   #   (WeaponHide), sockets [{ path, socket (4x4, socket node -> weapon origin) }]
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid
@@ -158,6 +194,10 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   avatar.binding.json  # the Avatar bound to this glb: per joint frame change + prefab local
                    #   transform, default pose in muscle space (docs/hgrp-humanoid-animation.md §4)
 packages/web-client/assets/hgrp/_common/<bodyType>/clips/<clip>.glb (+ index.json)
+packages/web-client/assets/hgrp/_weapons/<weaponId>/   # the weapon library, one per weapon id
+  <weaponId>.glb   # the weapon prefab, origin at the prefab root
+  preset.json      # its materials, `character` = the weapon id (one set shared by its holders)
+  textures/*.png   # the textures preset.json references
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```
 

@@ -248,7 +248,7 @@ export class AssetLoader {
         const skin = node.getSkin();
         const worldMatrix = skin ? mat4.create() : mat4.clone(node.getWorldMatrix());
         const skinIndex = skin ? root.listSkins().indexOf(skin) : undefined;
-        instances.push({ meshIndex, worldMatrix, skinIndex });
+        instances.push({ meshIndex, worldMatrix, skinIndex, node: root.listNodes().indexOf(node) });
       }
 
       const rig = extractGLTFRig(doc);

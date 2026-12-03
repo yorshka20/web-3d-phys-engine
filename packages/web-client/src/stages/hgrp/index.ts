@@ -11,7 +11,7 @@ import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
-import { HGRPWeaponHideSystem } from './weaponHide';
+import { HGRPAttachmentSystem } from './attachments';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
@@ -36,7 +36,7 @@ export async function createHGRPStage(world: World) {
   await resetHGRPStage();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
 
-  world.addSystem(new HGRPWeaponHideSystem());
+  world.addSystem(new HGRPAttachmentSystem());
   world.addSystem(new HGRPLightRigSystem());
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);

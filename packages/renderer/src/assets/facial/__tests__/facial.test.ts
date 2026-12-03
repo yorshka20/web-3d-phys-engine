@@ -185,7 +185,11 @@ describe('facial layer', () => {
       { name: 'body', primitives: [] },
       browMesh(['other', 'brow_R_max']),
     ];
-    m.instances = [0, 1, 2].map((meshIndex) => ({ meshIndex, worldMatrix: new Float32Array(16) }));
+    m.instances = [0, 1, 2].map((meshIndex) => ({
+      meshIndex,
+      worldMatrix: new Float32Array(16),
+      node: meshIndex,
+    }));
     const rig = attachFacialRig(m, json);
     expect(rig.blendShapes).toHaveLength(4);
 

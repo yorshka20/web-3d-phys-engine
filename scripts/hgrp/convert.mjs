@@ -28,6 +28,10 @@
  *                                                beside a humanoid clip's FBX (which then holds
  *                                                only the secondary bones): its muscle curves,
  *                                                docs/hgrp-humanoid-animation.md
+ *   <rip-root>/<actor>/attachments/             the weapons and props Character Info mounts on
+ *                                                the character: manifest.json (socket, local
+ *                                                transform, hide parameter), one FBX + material
+ *                                                set each, and their own clips
  *   <rip-root>/_common/<bodyType>/clips/        clip sets shared by body type, baked on one
  *                                                actor's rig (the manifest's `animator`), whose
  *                                                Avatar solves their humanoid clips
@@ -38,6 +42,11 @@
  *      TEXCOORD_<Unity channel> (slotUvSets)
  *   2. copy the character's texture PNGs — the GLB itself carries no images: the engine binds
  *      every texture from textures/ through preset.json
+ *   2b. attachments (attachments.mjs): each prefab through the same Blender step; the fixed
+ *      ones (staticWeapon, deco) grafted into the GLB under their socket, their material sets
+ *      joining preset.json; the weapon, which the user may swap for another of its type, written
+ *      to the weapon library (_weapons/<id>/: glb, preset.json, textures/) once per run, its
+ *      sockets recorded in attachments.json
  *   3. write preset.json: the export's, scoped to the GLB's materials and completed with the
  *      texture tiling (material-preset.mjs)
  *   4. rebuild the fur shells' layer fraction into TEXCOORD_1 where the source has no UV1
@@ -50,7 +59,9 @@
  *      duration, whether the clip moves the body); the engine joins them onto the model by
  *      node path. Humanoid clips are baked into the same files with their body solved from
  *      the muscle curves against the actor's Avatar (humanoid.mjs), and avatar.json is copied
- *      beside the model once its node paths are checked against the glb.
+ *      beside the model once its node paths are checked against the glb. Then each attachment's
+ *      own clips, baked on its prefab and merged into the character clip of the same name
+ *      tail, and attachments.json (where each mount sits, what hides it, which clips drive it).
  * Then the _common body-type clip sets, baked on the actor their manifest names (and, for
  * their humanoid clips, solved against that actor's Avatar) — only when no --chars filter is
  * given.
@@ -63,7 +74,8 @@
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
- * textures/, clips/} and assets/hgrp/_common/<bodyType>/clips/. A full run rebuilds a
+ * attachments.json, textures/, clips/}, assets/hgrp/_weapons/<weaponId>/ and
+ * assets/hgrp/_common/<bodyType>/clips/. A full run rebuilds a
  * character's output folder from scratch, so nothing stale survives. The rip root is
  * machine-local and always passed as an argument.
  */
@@ -72,10 +84,23 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { Piscina } from 'piscina';
+import {
+  attachmentPresetPaths,
+  clipEndsAtRest,
+  graftAttachments,
+  mergeAttachmentClip,
+  pairAttachmentClips,
+  readAttachmentClips,
+  readAttachmentManifest,
+  weaponTypeOf,
+  writeSkeletonModel,
+  writeWeaponModel,
+} from './attachments.mjs';
 import { describeAmbiguousBinds, glbPathsBelow, readBindPose } from './clip-glb.mjs';
 import { fbxHierarchy, fbxPathsBelow } from './fbx-anim.mjs';
 import { fbxMeshClusterBinds, fbxRestPose, readFbx } from './fbx-read.mjs';
@@ -211,11 +236,12 @@ function runBlender(fbx, glbPath, log) {
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
-function copyTextures(srcTexDir, outTexDir) {
+// `only`: the file names to copy, when not the whole folder
+function copyTextures(srcTexDir, outTexDir, only) {
   fs.mkdirSync(outTexDir, { recursive: true });
   let copied = 0;
   let converted = 0;
-  for (const file of fs.readdirSync(srcTexDir)) {
+  for (const file of only ?? fs.readdirSync(srcTexDir)) {
     if (!file.toLowerCase().endsWith('.png')) continue;
     const srcPath = path.join(srcTexDir, file);
     const outPath = path.join(outTexDir, file);
@@ -328,6 +354,8 @@ async function alignBindFrames(glbPath, fbxPath) {
   }
   const glbPaths = glbPathsBelow(tops[0]);
   const skins = root.listSkins();
+  // A rigid prop (a weapon with no armature) has no bind frames to align
+  if (skins.length === 0) return [];
   if (skins.length !== 1) {
     throw new Error(`${glbPath}: expected one skin from Blender, found ${skins.length}`);
   }
@@ -872,15 +900,20 @@ async function convertCommonClips(pool, src, out) {
           );
           ok = false;
         } else {
+          const skeleton = await skeletonModelOf(
+            path.join(out, actor, `${actor}.glb`),
+            path.join(out, actor),
+          );
           const converted = await convertClips(
             pool,
             log,
             folder,
-            path.join(out, actor, `${actor}.glb`),
+            skeleton.path,
             findActorFbx(path.join(src, actor), actor).fbx,
             path.join(out, '_common', bodyType, 'clips'),
             `_common/${bodyType} (on ${actor})`,
           );
+          skeleton.dispose();
           ok = ok && converted.ok;
         }
         log.flush();
@@ -991,9 +1024,27 @@ if (!presetOnly && !lightingOnly && fs.existsSync(globalConfig)) {
   console.log('[convert] copied _global/renderpipeline.json');
 }
 
+// The model a character's clips are baked on: its glb without the mounts (attachments.mjs
+// writeSkeletonModel) when attachments.json lists any, else the glb itself.
+let skeletonCount = 0;
+async function skeletonModelOf(glbPath, outDir) {
+  const layoutPath = path.join(outDir, 'attachments.json');
+  if (!fs.existsSync(layoutPath)) return { path: glbPath, dispose: () => {} };
+  const mounts = JSON.parse(fs.readFileSync(layoutPath, 'utf8')).mounts;
+  // Unique per call: the _common sets baked on one actor run concurrently
+  const skeletonPath = path.join(outDir, `.skeleton-${++skeletonCount}-${path.basename(glbPath)}`);
+  // A mount nested in another goes with its host
+  const roots = mounts
+    .map((mount) => mount.path)
+    .filter((p, _, all) => !all.some((other) => other !== p && p.startsWith(`${other}/`)));
+  await writeSkeletonModel(glbPath, roots, skeletonPath);
+  return { path: skeletonPath, dispose: () => fs.rmSync(skeletonPath, { force: true }) };
+}
+
 // A character's clips, with the face clip each body clip plays with, then what goes beside the
 // model once the clips are checked against it: the Avatar and its binding, and facial.json.
 async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
+  const skeleton = await skeletonModelOf(glbPath, outDir);
   const rigFile = path.join(actorDir, 'facial', 'facemorph_avatar.json');
   let face;
   let nodeNames;
@@ -1011,12 +1062,13 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
     pool,
     log,
     actorDir,
-    glbPath,
+    skeleton.path,
     fbx,
     path.join(outDir, 'clips'),
     actor,
     face,
   );
+  skeleton.dispose();
   writeAvatar(clips.avatar, outDir);
   if (face) {
     const report = writeFacialJson(
@@ -1068,9 +1120,25 @@ async function writeLighting(log, actorDir, fbx, glbPath, outDir) {
   log.log(`[lighting] follower anchors: ${Object.keys(anchors).join(', ')}`);
 }
 
-async function writePreset(log, { exported, raw }, texDir, glbPath, outDir) {
+async function writePreset(log, { exported, raw }, texDir, glbPath, outDir, attachments) {
   const names = new Set(await readMaterialNames(glbPath));
   const { preset, completed } = completePreset(exported, raw, texDir, names);
+  // The attachments' material sets ship complete (texture tiling included) and have no raw/
+  // objects to complete from; their textures are in the character's textures/
+  for (const file of attachments ? attachmentPresetPaths(attachments) : []) {
+    const set = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const [name, material] of Object.entries(set.materials ?? {})) {
+      if (!names.has(name)) continue;
+      const known = preset.materials[name];
+      if (known && JSON.stringify(known) !== JSON.stringify(material)) {
+        log.warn(
+          `[preset] ${name}: ${path.basename(file)} differs from the character's entry, kept the character's`,
+        );
+        continue;
+      }
+      preset.materials[name] = material;
+    }
+  }
   const presetPath = path.join(outDir, 'preset.json');
   fs.writeFileSync(presetPath, JSON.stringify(preset, null, 2));
   log.log(
@@ -1085,6 +1153,217 @@ async function writePreset(log, { exported, raw }, texDir, glbPath, outDir) {
   for (const line of await rebuildFurLayers(glbPath, preset)) log.log(`[fur] ${line}`);
 }
 
+// The attachment prefabs of a character (attachments.mjs), each converted through the same
+// Blender step as the model into `workDir`, with its bind pose for placing what mounts on it
+// and for baking its clips.
+async function prepareAttachments(log, actorDir, workDir) {
+  const attachments = readAttachmentManifest(actorDir);
+  if (!attachments || attachments.mounts.length === 0) return undefined;
+  resetDir(workDir);
+  const prepared = new Map();
+  for (const file of new Set(attachments.mounts.map((mount) => mount.file))) {
+    const fbx = path.join(attachments.dir, file);
+    const glbPath = path.join(workDir, file.replace(/\.fbx$/i, '.glb'));
+    const error = await runBlender(fbx, glbPath, log);
+    if (error !== undefined) throw new Error(`blender failed for attachment ${file}:\n${error}`);
+    for (const line of await alignBindFrames(glbPath, fbx)) log.log(`[attach] ${file}: ${line}`);
+    for (const line of await slotUvSets(glbPath)) log.log(`[attach] ${file}: ${line}`);
+    prepared.set(file, { fbx, glbPath, bindPose: await readBindPose(fbx, glbPath) });
+  }
+  return { ...attachments, prepared };
+}
+
+const ATTACHMENTS_FILE = 'attachments.json';
+
+/**
+ * Bake every attachment's own clips onto its converted glb and merge each into the character
+ * clip it plays with (attachments.mjs pairAttachmentClips), in the character's baked clips
+ * folder. `layout` is graftAttachments' result: where each mount sits in the character glb.
+ * A mount's `clips` in the written layout lists the character clips that now drive it, and
+ * `restPosed` says one of its own clips starts or ends on the prefab's rest pose
+ * (clipEndsAtRest): only such a prop is drawn at rest outside the clips that animate it.
+ */
+async function convertAttachmentClips(log, actor, attachments, layout, outDir, workDir) {
+  const clipsDir = path.join(outDir, 'clips');
+  const indexPath = path.join(clipsDir, 'index.json');
+  const index = fs.existsSync(indexPath)
+    ? JSON.parse(fs.readFileSync(indexPath, 'utf8')).clips
+    : [];
+  const durations = new Map(index.map((row) => [row.name, row.duration]));
+  const characterClips = index.map((row) => row.name);
+  let ok = true;
+  const baked = new Map();
+  const driven = layout.map(() => new Set());
+  const restPosed = layout.map(() => true);
+
+  for (const [mountIndex, mount] of attachments.mounts.entries()) {
+    // A weapon is not part of the character model: its clips are its own (writeWeapon)
+    if (mount.kind === 'weapon') continue;
+    const { clips, lost } = readAttachmentClips(attachments, mount);
+    if (lost.length > 0 && !baked.has(mount.clips)) {
+      log.warn(
+        `[attach] ${actor}/${mount.name}: ${lost.length} clips carry no motion in the export ` +
+          `(one key per curve), skipped: ${lost.join(', ')}`,
+      );
+    }
+    if (clips.length === 0) continue;
+    if (!baked.has(mount.clips)) {
+      const attachment = attachments.prepared.get(mount.file);
+      const outClipsDir = path.join(workDir, 'clips', mount.clips.replace(/[\\/]/g, '_'));
+      resetDir(outClipsDir);
+      const results = await Promise.allSettled(
+        clips.map((clip) =>
+          pool.run({
+            clip,
+            modelGlbPath: attachment.glbPath,
+            bindPose: attachment.bindPose,
+            outClipsDir,
+            label: `${actor}/${mount.name}`,
+          }),
+        ),
+      );
+      const files = new Map();
+      results.forEach((result, i) => {
+        if (result.status === 'fulfilled') {
+          files.set(clips[i].name, path.join(outClipsDir, `${clips[i].name}.glb`));
+        } else {
+          ok = false;
+          log.error(
+            `[attach] ${actor}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
+          );
+        }
+      });
+      baked.set(mount.clips, files);
+    }
+    const files = baked.get(mount.clips);
+    const ends = await Promise.all([...files.values()].map((file) => clipEndsAtRest(file)));
+    restPosed[mountIndex] = ends.length === 0 || ends.some(Boolean);
+    const pairs = pairAttachmentClips(characterClips, [...files.keys()]);
+    const unpaired = [...files.keys()].filter((name) => !pairs.has(name));
+    if (unpaired.length > 0) {
+      log.warn(
+        `[attach] ${actor}/${mount.name}: no character clip to play with: ${unpaired.join(', ')}`,
+      );
+    }
+    for (const [clip, characterClip] of pairs) {
+      const channels = await mergeAttachmentClip(
+        path.join(clipsDir, `${characterClip}.glb`),
+        files.get(clip),
+        layout[mountIndex].path,
+        durations.get(characterClip),
+        path.join(outDir, `${actor}.glb`),
+      );
+      driven[mountIndex].add(characterClip);
+      log.log(
+        `[attach] ${actor}/${mount.name}: ${clip} -> ${characterClip} (${channels} channels)`,
+      );
+    }
+  }
+
+  writeAttachmentLayout(outDir, layout, driven, restPosed);
+  return ok;
+}
+
+// The Animator identifies a parameter by Animator.StringToHash(name) = CRC32, which is what a
+// clip's curves carry; the name alone would have to be known to the clip's converter too.
+function hideOf(hideCurve) {
+  return { hideCurve, hideHash: hideCurve === null ? null : zlib.crc32(hideCurve) };
+}
+
+// attachments.json (read by stages/hgrp/characters.ts): per grafted mount, where it sits, what
+// hides it, the character clips that animate it and whether it is drawn at rest outside them;
+// and the weapon slot — the type, the default weapon and where each copy of it
+// mounts — which the engine fills with any weapon of that type from the library (_weapons/).
+function writeAttachmentLayout(outDir, layout, driven, restPosed) {
+  const mounts = layout.flatMap((mount, i) =>
+    mount.kind === 'weapon'
+      ? []
+      : [
+          {
+            name: mount.name,
+            kind: mount.kind,
+            path: mount.path,
+            ...hideOf(mount.hideCurve),
+            clips: driven ? [...driven[i]].sort() : [],
+            restPosed: restPosed ? restPosed[i] : true,
+          },
+        ],
+  );
+  const weapons = layout.filter((mount) => mount.kind === 'weapon');
+  let weapon;
+  if (weapons.length > 0) {
+    const ids = new Set(weapons.map((mount) => mount.weaponId));
+    const hides = new Set(weapons.map((mount) => mount.hideCurve));
+    if (ids.size !== 1 || hides.size !== 1) {
+      throw new Error(`weapon mounts disagree: ${[...ids]} / ${[...hides]}`);
+    }
+    const [weaponId] = ids;
+    weapon = {
+      type: weaponTypeOf(weaponId),
+      default: weaponId,
+      ...hideOf(weapons[0].hideCurve),
+      sockets: weapons.map((mount) => ({ path: mount.socketPath, socket: mount.socket })),
+    };
+  }
+  fs.writeFileSync(
+    path.join(outDir, ATTACHMENTS_FILE),
+    JSON.stringify({ mounts, ...(weapon ? { weapon } : {}) }, null, 2),
+  );
+}
+
+// attachments.json read back into graftAttachments' rows, in manifest order: what
+// convertAttachmentClips indexes by manifest position and writes out again
+function layoutRows(attachments, written) {
+  const grafted = [...written.mounts];
+  const sockets = [...(written.weapon?.sockets ?? [])];
+  return attachments.mounts.map((mount) => {
+    if (mount.kind !== 'weapon') return grafted.shift();
+    const { path: socketPath, socket } = sockets.shift();
+    const { default: weaponId, hideCurve } = written.weapon;
+    return { name: mount.name, kind: mount.kind, weaponId, socketPath, socket, hideCurve };
+  });
+}
+
+const WEAPONS_FOLDER = '_weapons';
+// One write per weapon per run, shared by every actor that carries it (actors convert
+// concurrently, and the same prefab ships in each of their exports)
+const weaponWrites = new Map();
+
+/**
+ * A weapon of the library: `_weapons/<id>/<id>.glb` (origin at the prefab root), its
+ * materials as preset.json under its own namespace (the weapon id, so every character that
+ * mounts it shares one set) and the textures they reference, from the actor whose export
+ * carried it first.
+ */
+function writeWeapon(log, actor, actorDir, attachments, mount) {
+  const id = mount.weaponId;
+  if (!weaponWrites.has(id)) {
+    weaponWrites.set(
+      id,
+      (async () => {
+        const dir = path.join(out, WEAPONS_FOLDER, id);
+        resetDir(dir);
+        await writeWeaponModel(attachments.prepared.get(mount.file), path.join(dir, `${id}.glb`));
+        const set = JSON.parse(fs.readFileSync(path.join(attachments.dir, mount.preset), 'utf8'));
+        const preset = {
+          schemaVersion: set.schemaVersion,
+          character: id,
+          materials: set.materials,
+        };
+        fs.writeFileSync(path.join(dir, 'preset.json'), JSON.stringify(preset, null, 2));
+        const textures = [
+          ...new Set(
+            Object.values(set.materials).flatMap((material) => Object.values(material.textures)),
+          ),
+        ].sort();
+        copyTextures(path.join(actorDir, 'textures'), path.join(dir, 'textures'), textures);
+        log.log(`[weapon] ${id} (${weaponTypeOf(id)}) from ${actor} -> ${dir}`);
+      })(),
+    );
+  }
+  return weaponWrites.get(id);
+}
+
 // One character, start to end; returns whether it converted cleanly
 async function convertActor(actor, log) {
   const actorDir = path.join(src, actor);
@@ -1096,13 +1375,24 @@ async function convertActor(actor, log) {
   try {
     const { fbx, kind } = findActorFbx(actorDir, actor);
     const materials = readExportMaterials(actorDir, kind);
+    // Scratch space for the attachments' own glbs and clips, inside the output folder (never
+    // published: no asset kind matches it) and removed once the character is done
+    const workDir = path.join(outDir, '.attachments');
 
     if (presetOnly) {
-      await writePreset(log, materials, texDir, glbPath, outDir);
+      await writePreset(log, materials, texDir, glbPath, outDir, readAttachmentManifest(actorDir));
       return true;
     }
     if (clipsOnly) {
-      return await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir);
+      let ok = await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir);
+      const layoutPath = path.join(outDir, ATTACHMENTS_FILE);
+      const attachments = await prepareAttachments(log, actorDir, workDir);
+      if (attachments && fs.existsSync(layoutPath)) {
+        const layout = layoutRows(attachments, JSON.parse(fs.readFileSync(layoutPath, 'utf8')));
+        ok = (await convertAttachmentClips(log, actor, attachments, layout, outDir, workDir)) && ok;
+      }
+      fs.rmSync(workDir, { recursive: true, force: true });
+      return ok;
     }
     if (lightingOnly) {
       await writeLighting(log, actorDir, fbx, glbPath, outDir);
@@ -1125,7 +1415,25 @@ async function convertActor(actor, log) {
     const { copied, converted } = copyTextures(path.join(actorDir, 'textures'), texDir);
     log.log(`[convert] copied ${copied} textures (${converted} TGA-mislabeled, converted to PNG)`);
 
-    await writePreset(log, materials, texDir, glbPath, outDir);
+    // The attachments join the model before anything reads it: the preset joins their
+    // materials. The clips are baked on the model without them (skeletonModelOf), which finds
+    // the mounts in attachments.json — written here, and again once their clips are merged.
+    const attachments = await prepareAttachments(log, actorDir, workDir);
+    const layout = attachments
+      ? await graftAttachments(
+          glbPath,
+          await readBindPose(fbx, glbPath),
+          attachments,
+          attachments.prepared,
+          log,
+        )
+      : undefined;
+    if (layout) writeAttachmentLayout(outDir, layout);
+    for (const mount of attachments?.mounts ?? []) {
+      if (mount.kind === 'weapon') await writeWeapon(log, actor, actorDir, attachments, mount);
+    }
+
+    await writePreset(log, materials, texDir, glbPath, outDir, attachments);
 
     await writeLighting(log, actorDir, fbx, glbPath, outDir);
 
@@ -1138,7 +1446,12 @@ async function convertActor(actor, log) {
       log.log('[verify] OK');
     }
 
-    return (await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir)) && ok;
+    ok = (await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir)) && ok;
+    if (attachments) {
+      ok = (await convertAttachmentClips(log, actor, attachments, layout, outDir, workDir)) && ok;
+      fs.rmSync(workDir, { recursive: true, force: true });
+    }
+    return ok;
   } catch (error) {
     log.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);
     return false;

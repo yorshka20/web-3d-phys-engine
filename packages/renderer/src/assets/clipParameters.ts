@@ -39,18 +39,19 @@ export function readClipParameterExtras(
 const scratch = new Float32Array(1);
 
 /**
- * The clip's Animator parameters at `time`, by name (`#<hash>` for one the export could not
- * name). `out` is cleared first: a parameter the clip does not carry has no value, which is how
- * a clip without a WeaponHide curve leaves the weapon shown.
+ * The clip's Animator parameters at `time`, by hash — Animator.StringToHash(name), the identity
+ * the Animator itself keys them by, so a consumer finds a parameter whether or not the clip's
+ * converter knew its name. `out` is cleared first: a parameter the clip does not carry has no
+ * value, which is how a clip without a WeaponHide curve leaves the weapon shown.
  */
 export function sampleClipParameters(
   parameters: readonly GLTFClipParameter[],
   time: number,
-  out: Map<string, number>,
+  out: Map<number, number>,
 ): void {
   out.clear();
   for (const parameter of parameters) {
     sampleGLTFSampler(parameter.sampler, time, 1, false, scratch, 0);
-    out.set(parameter.name ?? `#${parameter.hash}`, scratch[0]);
+    out.set(parameter.hash, scratch[0]);
   }
 }

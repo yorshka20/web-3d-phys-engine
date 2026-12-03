@@ -49,6 +49,7 @@ import {
   onHGRPStageChange,
   resetHGRPPlacement,
   setHGRPCharacterVisible,
+  setHGRPWeapon,
   setHGRPWeaponVisible,
 } from '../../stages/hgrp/characters';
 import {
@@ -276,7 +277,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
       onStage: Boolean(character.entity && character.visible),
       loading: isHGRPCharacterLoading(character),
       focused: character === focused,
-      hasWeapons: character.weaponInstances.length > 0,
+      hasWeapons: character.weapon !== undefined,
       weaponVisible: character.weaponVisible,
     })),
     subjectId: subject?.assetId,
@@ -537,6 +538,20 @@ export function toggleCharacterWeapon(assetId: string): void {
   const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
   if (!character) return;
   setHGRPWeaponVisible(character, !character.weaponVisible);
+  emitStoreChange();
+}
+
+// Mount another weapon of the character's slot type
+export async function selectCharacterWeapon(
+  character: HGRPStageCharacter,
+  weaponId: string,
+): Promise<void> {
+  if (!connectedWorld) return;
+  try {
+    await setHGRPWeapon(connectedWorld, character, weaponId);
+  } catch (error) {
+    console.warn(`[hgrp] ${character.label}: weapon ${weaponId} not mounted`, error);
+  }
   emitStoreChange();
 }
 

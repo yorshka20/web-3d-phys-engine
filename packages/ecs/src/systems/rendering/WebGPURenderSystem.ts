@@ -376,8 +376,11 @@ export class WebGPURenderSystem extends System {
     const gltfModel = assetResolver.rawData as GLTFModel;
     const entityWorldMatrix = transformComponent.getWorldMatrix();
     const assetId = meshComponent.descriptor.assetId;
-    // Palettes are posed by SkeletalAnimationSystem earlier in this same render tick
-    const skeleton = entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+    // Palettes are posed by SkeletalAnimationSystem earlier in this same render tick. A rigid
+    // model (a sword carried on a socket) has no skeleton of its own.
+    const skeleton = entity.hasComponent(SkeletonComponent.componentName)
+      ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
+      : undefined;
 
     // One renderable per (mesh instance × primitive): each glTF scene node carries its own
     // baked world matrix, composed here with the entity transform. geometryId identifies the
@@ -387,7 +390,15 @@ export class WebGPURenderSystem extends System {
     gltfModel.instances.forEach((instance, instanceIndex) => {
       if (!renderComponent.isInstanceVisible(instanceIndex)) return;
       const worldMatrix = mat4.create();
-      mat4.multiply(worldMatrix, entityWorldMatrix, instance.worldMatrix);
+      const posedNode =
+        instance.skinIndex === undefined && skeleton?.worldMatrices
+          ? skeleton.worldMatrices.subarray(instance.node * 16, instance.node * 16 + 16)
+          : undefined;
+      mat4.multiply(
+        worldMatrix,
+        entityWorldMatrix,
+        (posedNode as unknown as mat4) ?? instance.worldMatrix,
+      );
       const normalMatrix = this.calculateNormalMatrix(worldMatrix as Float32Array);
       const uniformKey = `gltf_${entity.id}_i${instanceIndex}`;
       // One palette per (entity, skin): every primitive of a character shares the upload

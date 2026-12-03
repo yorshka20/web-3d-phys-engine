@@ -8,3 +8,4 @@ export * from './PMXMorphComponent';
 export * from './render';
 export * from './FacialComponent';
 export * from './SkeletonComponent';
+export * from './SocketComponent';

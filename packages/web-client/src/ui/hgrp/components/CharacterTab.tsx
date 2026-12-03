@@ -1,7 +1,7 @@
 import { Badge, Button, TextField } from '@radix-ui/themes';
 import { Download, RotateCcw, Save, Search, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { HGRPStageCharacter } from '../../../stages/hgrp/characters';
+import { HGRPStageCharacter, hgrpWeaponsFor } from '../../../stages/hgrp/characters';
 import {
   applyHGRPPlacement,
   collectHGRPMaterials,
@@ -17,6 +17,7 @@ import {
   resetCharacterOverrides,
   resetHGRPPlacement,
   saveCharacterOverrides,
+  selectCharacterWeapon,
   setHGRPWeaponVisible,
   WorkbenchSnapshot,
 } from '../store';
@@ -24,6 +25,7 @@ import {
   ColorField,
   LazyAccordion,
   SectionDefinition,
+  SelectField,
   SliderField,
   SwitchField,
   Vec3Field,
@@ -117,7 +119,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
       title: 'Placement & weapon',
       render: () => (
         <div className="hgrp-field-list">
-          {character.weaponInstances.length > 0 && (
+          {character.weapon && (
             <SwitchField
               label="Show weapon"
               checked={character.weaponVisible}
@@ -125,6 +127,20 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
                 setHGRPWeaponVisible(character, next);
                 notifyInspectorChange();
                 bump();
+              }}
+            />
+          )}
+          {character.weapon && (
+            <SelectField
+              label={`Weapon (${character.weapon.type})`}
+              value={character.weapon.id ?? ''}
+              options={hgrpWeaponsFor(character).map((weapon) => ({
+                value: weapon.id,
+                label:
+                  weapon.id === character.weapon?.defaultId ? `${weapon.id} (default)` : weapon.id,
+              }))}
+              onValueChange={(next) => {
+                void selectCharacterWeapon(character, next).then(bump);
               }}
             />
           )}

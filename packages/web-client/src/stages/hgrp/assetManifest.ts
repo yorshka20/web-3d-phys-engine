@@ -20,8 +20,10 @@ export interface HGRPAssetManifest {
 }
 
 // Every file the stage consumes, by kind; anything else under the hgrp root is not published.
-// A character folder holds `<folder>.glb` (plus `widget.glb` for a prop on its own armature);
-// shared body-type clip sets live under `_common/<bodyType>/clips/`.
+// A character folder holds `<folder>.glb`, with the props it always carries grafted in
+// (`attachments.json` says where, and where its weapon mounts); the weapons, which any
+// character of their type can hold, live in the library `_weapons/<weaponId>/`; shared
+// body-type clip sets live under `_common/<bodyType>/clips/`.
 export const HGRP_ASSET_KINDS = {
   model: /^[^/]+\/[^/]+\.glb$/,
   preset: /^[^/]+\/preset\.json$/,
@@ -31,7 +33,11 @@ export const HGRP_ASSET_KINDS = {
   facial: /^[^/]+\/facial\.json$/,
   lighting: /^[^/]+\/lighting\.json$/,
   lightingBinding: /^[^/]+\/lighting\.binding\.json$/,
+  attachments: /^[^/]+\/attachments\.json$/,
   clip: /^(?:_common\/)?[^/]+\/clips\/[^/]+\.glb$/,
+  weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,
+  weaponPreset: /^_weapons\/[^/]+\/preset\.json$/,
+  weaponTexture: /^_weapons\/[^/]+\/textures\/[^/]+\.png$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;

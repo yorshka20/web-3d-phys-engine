@@ -53,10 +53,10 @@ export class SkeletonComponent extends Component {
   // local pose, so a layer that adds to them (the face rig's blendshapes) never accumulates.
   morphWeights: (Float32Array | undefined)[] = [];
 
-  // The Animator float parameters a humanoid clip carries, sampled at the current time, by
-  // name (`WeaponHide`, `FootIKWeight`, …; `#<hash>` for an unnamed one). Rewritten every
+  // The Animator float parameters a clip carries, sampled at the current time, by
+  // Animator.StringToHash of the name (CRC32: `WeaponHide` = 2765131272). Rewritten every
   // frame the clip is applied: a clip without a parameter leaves it absent.
-  readonly parameters = new Map<string, number>();
+  readonly parameters = new Map<number, number>();
 
   constructor(props: SkeletonComponentProps = {}) {
     super(SkeletonComponent.componentName);

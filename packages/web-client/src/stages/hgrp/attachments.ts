@@ -1,0 +1,115 @@
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { SystemPriorities } from '@ecs/constants/systemPriorities';
+import { System } from '@ecs/core/ecs/System';
+import { GLTFModel } from '@renderer/assets/GltfModel';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+
+import { hgrpStage, HGRPStageCharacter, HGRPStageMount } from './characters';
+
+// The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
+// per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
+// carry the parameters, which SkeletalAnimationSystem samples into SkeletonComponent.parameters
+// each frame; a clip that does not drive one leaves it absent.
+const HIDE_THRESHOLD = 0.1;
+
+// The client's clip naming: `A_actor_<actor>_battle_*` are combat clips
+const BATTLE_CLIP = /_battle_/;
+
+/**
+ * Whether a prop is drawn this frame. Its parameter decides wherever a clip drives it; a clip
+ * that does not is one of the world's (or a character whose clips never drive it), whose own
+ * rule the export lacks:
+ * - a staticWeapon (ardelia's staff, the held props of the funnel users) stays away: the
+ *   Character Info clips (`ui_*`, all of which drive StaticWeaponHide) show it only on the
+ *   weapon page, and the combat clips park its socket well off the hand (ardelia's
+ *   `battle_loop`: 62 cm), so no world clip holds it;
+ * - a deco is shown, except one whose rest pose none of its own clips starts or ends on
+ *   (`restPosed` false: laevat's ice cream at full size on the floor, ardelia's sheep standing
+ *   at her feet), which shows only while a clip carrying its animation plays — that rest pose
+ *   is no frame the game shows. The props carried at rest (lizhiyan's funnel holders) settle
+ *   on it exactly.
+ * Both rules are inferred from the clips, not from client code.
+ */
+function mountVisible(
+  mount: HGRPStageMount,
+  skeleton: SkeletonComponent,
+  clipName: string | undefined,
+): boolean {
+  const hide = mount.hideHash === null ? undefined : skeleton.parameters.get(mount.hideHash);
+  // A clip that drives the parameter is the game's own word, even where the prop's animation
+  // for that clip did not survive the export (typhoea's bow on her weapon page)
+  if (hide !== undefined) return hide < HIDE_THRESHOLD;
+  if (mount.kind === 'staticWeapon') return false;
+  if (!mount.restPosed) {
+    return clipName !== undefined && mount.clips.has(clipName);
+  }
+  return true;
+}
+
+// The weapon by the same parameter rule, plus the user's switch. Its Character Info clips
+// (`ui_*`, 813 of 863) all carry WeaponHide; in a world clip the display config's
+// showWhenFight puts it in the combat clips, and the relax and interaction clips play with
+// empty hands (laevat's ice cream is eaten without the sword) — inferred from the clip set.
+function weaponVisible(
+  character: HGRPStageCharacter,
+  hideHash: number,
+  skeleton: SkeletonComponent,
+  clipName: string | undefined,
+): boolean {
+  if (!character.weaponVisible) return false;
+  const hide = skeleton.parameters.get(hideHash);
+  if (hide !== undefined) return hide < HIDE_THRESHOLD;
+  return clipName !== undefined && BATTLE_CLIP.test(clipName);
+}
+
+/**
+ * Shows and hides the props mounted on each character on stage and the weapon entities it
+ * carries, after the animation step (which samples the clip's parameters) and before
+ * extraction.
+ */
+export class HGRPAttachmentSystem extends System {
+  constructor() {
+    super('HGRPAttachmentSystem', SystemPriorities.ANIMATION_DRIVEN, 'render');
+  }
+
+  update(): void {
+    for (const character of hgrpStage.characters) {
+      const entity = character.entity;
+      if (!entity) continue;
+      const render = entity.getComponent<WebGPU3DRenderComponent>(
+        WebGPU3DRenderComponent.componentName,
+      );
+      const skeleton = entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+      if (!render || !skeleton) continue;
+      const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+        | GLTFModel
+        | undefined;
+      const clipName = model?.animations?.[skeleton.clipIndex]?.name;
+      const own = character.mounts.map((mount) => mountVisible(mount, skeleton, clipName));
+      // A hidden host hides what it carries
+      const shown = (index: number | undefined): boolean => {
+        for (let host = index; host !== undefined; host = character.mounts[host].host) {
+          if (!own[host]) return false;
+        }
+        return true;
+      };
+      character.mounts.forEach((mount, index) => {
+        for (const instance of mount.instances) render.setInstanceVisible(instance, shown(index));
+      });
+
+      const slot = character.weapon;
+      if (!slot) continue;
+      // Drawn only once the socket has a pose to place it on
+      const weapon =
+        character.visible &&
+        skeleton.initialized &&
+        weaponVisible(character, slot.hideHash, skeleton, clipName);
+      slot.entities.forEach((weaponEntity, index) => {
+        weaponEntity
+          .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
+          ?.setVisible(weapon && shown(slot.sockets[index].host));
+      });
+    }
+  }
+}

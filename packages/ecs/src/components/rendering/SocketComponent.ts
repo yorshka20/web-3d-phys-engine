@@ -1,0 +1,46 @@
+import { Component } from '@ecs/core/ecs/Component';
+
+export interface SocketComponentProps {
+  // Id of the entity whose skeleton carries this one
+  host: string;
+  // The carrying node, as an index into the host model's nodes (its posed world matrix is
+  // SkeletonComponent.worldMatrices[node])
+  node: number;
+  // From the node's frame to this entity's model origin, column-major 4x4
+  local: ArrayLike<number>;
+}
+
+/**
+ * Carries an entity on a node of another entity's posed skeleton — a weapon in a hand — while
+ * the carried entity keeps its own model, materials and skeleton. SocketSystem places it every
+ * frame through Transform3DComponent.parentMatrix, so the entity's own position / rotation /
+ * scale remain an offset in the socket's frame.
+ */
+export class SocketComponent extends Component {
+  static componentName = 'Socket';
+
+  host: string;
+  node: number;
+  local: Float32Array;
+
+  constructor(props: SocketComponentProps) {
+    super(SocketComponent.componentName);
+    this.host = props.host;
+    this.node = props.node;
+    this.local = Float32Array.from(props.local);
+  }
+
+  recreate(props: SocketComponentProps): void {
+    this.reset();
+    this.host = props.host;
+    this.node = props.node;
+    this.local = Float32Array.from(props.local);
+  }
+
+  reset(): void {
+    super.reset();
+    this.host = '';
+    this.node = 0;
+    this.local = new Float32Array(16);
+  }
+}

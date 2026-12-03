@@ -57,6 +57,10 @@ export interface GLTFMeshInstance {
   // Index into GLTFModel.skins. A skinned instance is posed entirely by its joint palette:
   // worldMatrix is identity for it (glTF 2.0 §3.7.3.2 ignores the node transform).
   skinIndex?: number;
+  // The node referencing the mesh, as an index into GLTFModel.nodes (the document's node
+  // order). A rigid instance of a posed model follows this node's posed world matrix instead
+  // of worldMatrix, which is its bind-pose value: a weapon parented to an animated hand joint.
+  node: number;
 }
 
 export interface GLTFMaterial extends BaseMaterial {

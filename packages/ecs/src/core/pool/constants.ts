@@ -20,6 +20,7 @@ import { DamageTextComponent } from '../../components/rendering/DamageTextCompon
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
@@ -81,4 +82,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   PMXMeshComponent,
   FacialComponent,
   SkeletonComponent,
+  SocketComponent,
 ];
