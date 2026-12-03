@@ -10,6 +10,7 @@
 //   layout.ts       byte layouts of the uniform structs + the packer
 //   wgsl.ts         generated shader fragments (struct declarations, group-2 bindings, off-stubs)
 //   particle.ts     the particle path: vertex streams -> TEXCOORD mapping, particle shader ids
+//   override.ts     an entity VFX's runtime material override applied to a descriptor
 //   gui.ts          calibration GUI schema
 //   validate.ts     cross-table self-check, run below at module load
 //
@@ -20,6 +21,7 @@
 export * from './descriptor';
 export * from './gui';
 export * from './layout';
+export * from './override';
 export * from './params';
 export * from './particle';
 export * from './permutation';

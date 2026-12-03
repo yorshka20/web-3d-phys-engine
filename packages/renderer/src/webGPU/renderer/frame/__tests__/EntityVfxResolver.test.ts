@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import type { FrameData, RenderData, RenderMaterialOverride } from '../../../../frame/types';
+import { createHGRPMaterialFromPreset, HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import { EntityVfxResolver } from '../EntityVfxResolver';
+
+function override(partial: Partial<RenderMaterialOverride>): RenderMaterialOverride {
+  return { keywords: [], floats: {}, vectors: {}, textures: {}, ...partial };
+}
+
+const cloth = createHGRPMaterialFromPreset('c', 'cloth', {
+  shader: 'HGRP/CharacterNPR',
+  textures: {},
+  floats: {},
+  ints: {},
+  colors: {},
+});
+
+const sheet = createHGRPMaterialFromPreset('fx', 'sheet', {
+  shader: 'HGRP/Effect/VFXBaseV2',
+  textures: {},
+  floats: { _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _BlendMode: 1 },
+  ints: {},
+  colors: {},
+});
+
+function draw(partial: Partial<RenderData>): RenderData {
+  return {
+    entityId: 1,
+    type: 'gltf',
+    geometryId: 'geo',
+    uniformKey: 'slot',
+    skinKey: 'skin',
+    material: cloth,
+    materialKey: cloth.materialKey,
+    renderOrder: 0,
+    castShadow: true,
+    receiveShadow: true,
+    ...partial,
+  } as RenderData;
+}
+
+const NO_TEXTURES = { has: () => false, load: async () => {} };
+
+const frame = (renderables: RenderData[]) => ({ renderables }) as unknown as FrameData;
+
+describe('EntityVfxResolver', () => {
+  it('leaves a frame without entity VFX as it is', async () => {
+    const input = frame([draw({})]);
+    expect(await new EntityVfxResolver(NO_TEXTURES).resolve(input)).toBe(input);
+  });
+
+  it('gives an overridden draw its own material and draws the overlays after it on its geometry', async () => {
+    const other = draw({ uniformKey: 'other' });
+    const input = frame([
+      draw({
+        vfx: {
+          key: 'e1',
+          override: override({ keywords: ['VFX_CHARACTER_DISSOLVE'], floats: { _UseDissolve: 1 } }),
+          overlays: [
+            { materialKey: sheet.materialKey, material: sheet, override: override({}) },
+            {
+              materialKey: sheet.materialKey,
+              material: sheet,
+              override: override({ floats: { _TintColorAlpha: 0.5 } }),
+            },
+          ],
+        },
+      }),
+      other,
+    ]);
+    const { renderables } = await new EntityVfxResolver(NO_TEXTURES).resolve(input);
+
+    expect(renderables.map((r) => r.materialKey)).toEqual([
+      'hgrp_c_cloth#vfx:e1',
+      'hgrp_fx_sheet#vfx:e1/0',
+      'hgrp_fx_sheet#vfx:e1/1',
+      'hgrp_c_cloth',
+    ]);
+    const [host, first, second, untouched] = renderables;
+    expect((host.material as HGRPMaterialDescriptor).customShaderId).toBe(
+      'hgrp_npr_shader+characterDissolve',
+    );
+    for (const overlay of [first, second]) {
+      expect([overlay.geometryId, overlay.uniformKey, overlay.skinKey]).toEqual([
+        'geo',
+        'slot',
+        'skin',
+      ]);
+      expect((overlay.material as HGRPMaterialDescriptor).alphaMode).toBe('blend');
+      expect(overlay.vfx).toBeUndefined();
+    }
+    expect((second.material as HGRPMaterialDescriptor).floats._TintColorAlpha).toBe(0.5);
+    expect(untouched).toBe(other);
+    // The shared base materials are never written
+    expect(cloth.customShaderId).toBe('hgrp_npr_shader');
+    expect(sheet.floats._TintColorAlpha).toBeUndefined();
+  });
+});

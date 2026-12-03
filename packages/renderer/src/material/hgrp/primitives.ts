@@ -97,6 +97,17 @@ export function unityGammaToLinear(value: number): number {
   return Math.pow(value, 2.2);
 }
 
+// The inverse: the value Unity serializes for a color the shader is to read as `value`.
+export function unityLinearToGamma(value: number): number {
+  if (value <= 0.0031308) {
+    return value * 12.92;
+  }
+  if (value < 1) {
+    return 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+  }
+  return Math.pow(value, 1 / 2.2);
+}
+
 // The value the shader reads for a vec4 param: decoded per its color space; alpha is never
 // decoded (Unity leaves it alone too).
 export function hgrpColorParamValue(param: HGRPColorParam, stored: HGRPVec4): HGRPVec4 {

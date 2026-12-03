@@ -47,6 +47,9 @@ import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
 import { DepthPrepass } from './passes/DepthPrepass';
+import { EntityVfxResolver } from './frame/EntityVfxResolver';
+import { AssetLoader } from '../core/AssetLoader';
+import { assetRegistry } from '../core/AssetRegistry';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
 import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
@@ -148,6 +151,10 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly sharpenPass: SharpenPass;
   private readonly characterShadowPass: CharacterShadowPass;
   private readonly depthPrepass: DepthPrepass;
+  private readonly entityVfxResolver = new EntityVfxResolver({
+    has: (url) => !!assetRegistry.getAssetDescriptor(url)?.rawData,
+    load: (url) => AssetLoader.loadTextureFromURL(url, url),
+  });
   private readonly forwardPass: ForwardPass;
   private readonly bloomPass: BloomPass;
   private readonly tonemapPass: TonemapPass;
@@ -919,7 +926,9 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
   }
 
-  private async renderTick(deltaTime: number, frameData: FrameData): Promise<void> {
+  private async renderTick(deltaTime: number, sourceFrame: FrameData): Promise<void> {
+    // Entity VFX become plain draws first, so every pass reads the same draw list
+    const frameData = await this.entityVfxResolver.resolve(sourceFrame);
     // create command encoder
     const commandEncoder = this.device.createCommandEncoder();
 

@@ -284,7 +284,8 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   // a feature flag or a texture's presence, to tell the iris from the brow.
   eyeLayer?: HGRPEyeLayer;
   // The static subsystems this material enables (permutation.ts). customShaderId is its
-  // serialization; both are written together by hgrpRefreshPermutation and nowhere else, so
+  // serialization; both are written together by hgrpRefreshPermutation (and, for a material
+  // under an entity VFX, hgrpApplyMaterialOverride) and nowhere else, so
   // the draw lists, the binder and the pipeline key never disagree about what is on.
   permutation: HGRPPermutation;
   // Shader keywords switched on beside the preset's gates — the ones no material property

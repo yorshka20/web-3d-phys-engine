@@ -1,0 +1,174 @@
+import {
+  FrameData,
+  RenderData,
+  RenderEntityVfx,
+  RenderMaterialOverride,
+} from '../../../frame/types';
+import { hgrpApplyMaterialOverride, HGRPMaterialDescriptor } from '../../../material/hgrp';
+
+/** Where override textures come from: the asset registry, keyed by the texture's URL. */
+export interface EntityVfxTextureSource {
+  // Whether the URL is registered and decoded
+  has(url: string): boolean;
+  // Fetch, decode and register the URL under itself
+  load(url: string): Promise<void>;
+}
+
+/**
+ * Entity VFX Resolver
+ *
+ * Turns the entity render VFX on a frame's draws (RenderData.vfx) into plain draws, before any
+ * pass reads the frame: a draw under a material override becomes the same draw with the
+ * overridden material, and each overlay becomes one more draw of the host's geometry, pose and
+ * transform slot (its geometryId, uniformKey and skinKey) under the overlay's material, right
+ * after the host — the blend state of that material sorts it into the transparent list, whose
+ * stable sort keeps the overlays in their declared order over their host.
+ *
+ * An overridden material is a material of its own: its parameters change every frame and must
+ * not reach the other draws that share the base material, so it gets its own materialKey —
+ * the base key plus the draw's vfx.key — and every GPU cache keyed by materialKey (the uniform
+ * buffer the binder rewrites each frame, the bind groups) follows. A bind group is built once
+ * per key, with the textures the material named then, so a change of the override's texture
+ * set moves the material to a fresh key rather than leaving the old textures bound.
+ *
+ * Override textures are URLs. Each is loaded into the asset registry once, under its URL, and
+ * the frame waits for the load: a bind group built before it would keep the fallback texture.
+ * Renderer-private, constructor-wired — same rules as the passes.
+ */
+export class EntityVfxResolver {
+  // Per derived material (by base key + vfx key): its texture set and the generation that
+  // set put into its materialKey
+  private readonly textureGenerations = new Map<
+    string,
+    { signature: string; generation: number }
+  >();
+  private readonly loads = new Map<string, Promise<boolean>>();
+  private readonly reported = new Set<string>();
+
+  constructor(private readonly textures: EntityVfxTextureSource) {}
+
+  async resolve(frameData: FrameData): Promise<FrameData> {
+    if (!frameData.renderables.some((renderable) => renderable.vfx)) {
+      return frameData;
+    }
+    await this.loadTextures(frameData.renderables);
+
+    const renderables: RenderData[] = [];
+    for (const renderable of frameData.renderables) {
+      const vfx = renderable.vfx;
+      if (!vfx) {
+        renderables.push(renderable);
+        continue;
+      }
+      renderables.push(this.hostDraw(renderable, vfx));
+      vfx.overlays.forEach((overlay, index) => {
+        const material = this.derive(
+          overlay.material,
+          overlay.override,
+          `${overlay.materialKey}#vfx:${vfx.key}/${index}`,
+        );
+        renderables.push({
+          ...renderable,
+          material,
+          materialKey: material.materialKey,
+          vfx: undefined,
+        });
+      });
+    }
+    return { ...frameData, renderables };
+  }
+
+  private hostDraw(renderable: RenderData, vfx: RenderEntityVfx): RenderData {
+    if (!vfx.override) {
+      return { ...renderable, vfx: undefined };
+    }
+    if (renderable.material.materialType !== 'hgrp') {
+      this.reportOnce(
+        `host:${renderable.materialKey}`,
+        `[EntityVfx] ${renderable.materialKey}: a material override applies to HGRP materials only`,
+      );
+      return { ...renderable, vfx: undefined };
+    }
+    const material = this.derive(
+      renderable.material as HGRPMaterialDescriptor,
+      vfx.override,
+      `${renderable.materialKey}#vfx:${vfx.key}`,
+    );
+    return { ...renderable, material, materialKey: material.materialKey, vfx: undefined };
+  }
+
+  private derive(
+    base: HGRPMaterialDescriptor,
+    override: RenderMaterialOverride,
+    key: string,
+  ): HGRPMaterialDescriptor {
+    const signature = Object.entries(override.textures)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([slot, url]) => `${slot}=${url}`)
+      .join('|');
+    let entry = this.textureGenerations.get(key);
+    if (!entry) {
+      entry = { signature, generation: 0 };
+      this.textureGenerations.set(key, entry);
+    } else if (entry.signature !== signature) {
+      entry.signature = signature;
+      entry.generation++;
+    }
+    const materialKey = entry.generation === 0 ? key : `${key}~${entry.generation}`;
+
+    const { material, unknown, dropped } = hgrpApplyMaterialOverride(
+      base,
+      override,
+      materialKey,
+      (url) => (this.textures.has(url) ? url : undefined),
+    );
+    for (const name of unknown) {
+      this.reportOnce(
+        `${base.variant}:${name}`,
+        `[EntityVfx] ${base.variant} does not read ${name} (set by an entity VFX override)`,
+      );
+    }
+    for (const entry of dropped) {
+      this.reportOnce(
+        `${base.materialKey}:${entry.subsystem}`,
+        `[EntityVfx] ${base.materialName}: ${entry.subsystem} switched on without ${entry.missing.join('/')}, left off`,
+      );
+    }
+    return material;
+  }
+
+  private async loadTextures(renderables: readonly RenderData[]): Promise<void> {
+    const urls = new Set<string>();
+    for (const { vfx } of renderables) {
+      for (const override of [vfx?.override, ...(vfx?.overlays ?? []).map((o) => o.override)]) {
+        Object.values(override?.textures ?? {}).forEach((url) => urls.add(url));
+      }
+    }
+    await Promise.all([...urls].map((url) => this.load(url)));
+  }
+
+  // Resolves false on a failed load: the material keeps its own texture for that slot.
+  private load(url: string): Promise<boolean> {
+    let load = this.loads.get(url);
+    if (!load) {
+      load = this.textures.has(url)
+        ? Promise.resolve(true)
+        : this.textures.load(url).then(
+            () => true,
+            (error) => {
+              console.warn(`[EntityVfx] override texture ${url} failed to load`, error);
+              return false;
+            },
+          );
+      this.loads.set(url, load);
+    }
+    return load;
+  }
+
+  private reportOnce(id: string, message: string): void {
+    if (!this.reported.has(id)) {
+      this.reported.add(id);
+      console.warn(message);
+    }
+  }
+}
