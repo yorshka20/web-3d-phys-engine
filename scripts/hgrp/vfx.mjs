@@ -461,9 +461,18 @@ export class EffectCook {
     const pptr = component.type === 'MeshRenderer' ? meshFilter?.data.m_Mesh : data.m_Mesh;
     const mesh = this.mesh(pptr, where);
     if (!mesh) return undefined;
-    if (component.type === 'SkinnedMeshRenderer') this.drop('SkinnedMeshRenderer:unskinned', where);
+    // A SkinnedMeshRenderer ignores its GameObject's transform: bones x bindposes place its
+    // vertices, and the export carries neither the bindposes nor the bone weights (no Mesh
+    // object data). Kept, marked, so the engine lists it instead of drawing it at a guess.
+    const skinned = component.type === 'SkinnedMeshRenderer';
+    if (skinned) this.drop('SkinnedMeshRenderer:bindposesNotExported', where);
     this.stats.meshRenderers++;
-    return { node, mesh, materials: data.m_Materials.map((m) => this.material(m)) };
+    return {
+      node,
+      mesh,
+      materials: data.m_Materials.map((m) => this.material(m)),
+      ...(skinned ? { skinned: true } : {}),
+    };
   }
 
   system(ps, renderer, node, index, systemIndex, where) {

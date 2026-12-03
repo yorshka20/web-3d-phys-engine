@@ -236,6 +236,9 @@ export interface VfxMeshRenderer {
   node: number;
   mesh: string; // `meshes/<name>.glb`
   materials: (string | null)[];
+  // A SkinnedMeshRenderer: placed by bones x bindposes, not by its node, and the export carries
+  // no bindposes — its placement is unknown
+  skinned?: true;
 }
 
 export interface VfxEffect {
