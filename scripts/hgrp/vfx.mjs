@@ -17,7 +17,7 @@
  *   _vfx/textures/*.png         the textures those presets reference
  *   <actor>/vfx.json            HGRPVfxTriggers, for an actor already converted: keyed by the
  *                               character's clips, each effect placed on a glb node
- *                               (vfx-mounts.mjs)
+ *                               (vfx-mounts.mjs), plus its display config's effects
  *
  * An unfiltered run rebuilds _vfx/ from scratch; --chars cooks those actors' triggers and the
  * effects they use; --triggers-only rewrites the actors' vfx.json alone. Entity render VFX
@@ -227,8 +227,8 @@ function printReport(stats) {
   console.log(
     `  triggers: ${t.actors} actors, ${t.states} state entries, ${t.effects} effect spawns; ` +
       `${t.noClip} states without a clip and ${t.empty} empty effect items dropped; ` +
-      `shouldFollowMainObjRotation set on ` +
-      `${t.followMainObjRotation} (not carried)`,
+      `shouldFollowMainObjRotation set on ${t.followMainObjRotation} ` +
+      `(the character's axes, which a root that does not follow its mount keeps anyway)`,
   );
   for (const [label, rows] of [
     ['triggers dropped, mount not in the model', t.unplaced],
@@ -994,7 +994,7 @@ export function cookTriggers(triggers, effectNames, stats, { characterClips, pla
           stats.triggers.unplaced.push(`${e.effectName}: ${error.message}`);
           return [];
         }
-        return placements.map(({ animator, node, socket }) => ({
+        return placements.map(({ animator, node, socket, animatorScale }) => ({
           effect: e.effectName,
           mountPoint,
           animator,
@@ -1005,6 +1005,7 @@ export function cookTriggers(triggers, effectNames, stats, { characterClips, pla
           stationary: !!e.isStationaryPosition,
           followRotation: !!e.shouldFollowRotation,
           followScale: !!e.shouldFollowScale,
+          animatorScale: animatorScale.map(round),
           screenFx: !!e.isScreenFx,
         }));
       });
@@ -1027,14 +1028,65 @@ export function cookTriggers(triggers, effectNames, stats, { characterClips, pla
     }
   }
   stats.triggers.states += Object.values(byClip).reduce((n, entries) => n + entries.length, 0);
-  for (const name of triggers.displayConfigEffects ?? []) {
-    if (!effectNames.has(name)) stats.unresolvedEffects.add(name);
-  }
   return {
     schemaVersion: 2,
     character: triggers.character,
     byClip,
-    display: [...(triggers.displayConfigEffects ?? [])],
+  };
+}
+
+/**
+ * The effects a character's display config (`attachments/display_config.json`, the client's
+ * CharacterDisplayData) plays outside its Animator: the weapon change effects
+ * (CharUIModelMono.PlayWeaponChangeEffect) and the max-potential effects (LoadPotentialEffects),
+ * each placed on a glb node by `placeDisplay(entry)` (vfx-mounts.mjs), with its follow flags and
+ * its offset in the mount's frame; and the weapon appear / disappear effects, which are entity
+ * render VFX the weapon's EntityRenderHelper plays (listed by name, not drawn yet). Entries that
+ * cannot be placed are dropped into `stats`.
+ */
+export function cookDisplayConfig(config, effectNames, stats, { placeDisplay }) {
+  const placed = (entries, label) =>
+    (entries ?? []).flatMap((entry) => {
+      if (!entry.name) return [];
+      if (!effectNames.has(entry.name)) stats.unresolvedEffects.add(entry.name);
+      let placement;
+      try {
+        placement = placeDisplay({
+          mountType: entry.mountType ?? 0,
+          decoItemIndex: entry.decoItemIndex,
+          staticWeaponIndex: entry.staticWeaponIndex,
+          mountPoint: entry.mountPoint || null,
+        });
+      } catch (error) {
+        stats.triggers.unplaced.push(`${label} ${entry.name}: ${error.message}`);
+        return [];
+      }
+      const { x = 0, y = 0, z = 0 } = entry.offset ?? {};
+      return [
+        {
+          effect: entry.name,
+          mountPoint: entry.mountPoint || null,
+          animator: placement.animator,
+          node: placement.node,
+          socket: placement.socket.map(round),
+          followRotation: !!entry.followRotation,
+          followScale: !!entry.followScale,
+          offset: mirrorPosition([x, y, z]),
+        },
+      ];
+    });
+  const weapon = config?.weaponConfig ?? {};
+  return {
+    weaponChange: placed(weapon.weaponChangeEffects, 'weapon change'),
+    potential: placed(config?.potentialEffectConfig?.potentialEffects, 'potential'),
+    weaponAppear: {
+      effects: [...(weapon.weaponAppearEffectName ?? [])],
+      duration: weapon.weaponAppearEffectDuration ?? 0,
+    },
+    weaponDisappear: {
+      effects: [...(weapon.weaponDisappearEffectName ?? [])],
+      duration: weapon.weaponDisappearEffectDuration ?? 0,
+    },
   };
 }
 
@@ -1141,10 +1193,24 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
       }
       return placements;
     };
+    const displayPath = path.join(src, actor, 'attachments', 'display_config.json');
+    const display = fs.existsSync(displayPath)
+      ? JSON.parse(fs.readFileSync(displayPath, 'utf8')).data
+      : undefined;
+    const placeDisplay = (entry) => {
+      const placement = mounts.placeDisplay(entry);
+      if (failed.has(placement.animator)) {
+        throw new Error(`the prop's mount frames failed the check`);
+      }
+      return placement;
+    };
     fs.writeFileSync(
       path.join(actorOut, 'vfx.json'),
       JSON.stringify(
-        cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }),
+        {
+          ...cookTriggers(triggers, effectNames, stats, { characterClips, placeEffect }),
+          displayConfig: cookDisplayConfig(display, effectNames, stats, { placeDisplay }),
+        },
         null,
         2,
       ),

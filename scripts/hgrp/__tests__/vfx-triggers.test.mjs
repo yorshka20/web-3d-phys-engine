@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { cookTriggers } from '../vfx.mjs';
+import { cookDisplayConfig, cookTriggers } from '../vfx.mjs';
 import { effectSocket, recoverPropFrames } from '../vfx-mounts.mjs';
 
 const TURN_X = mat4.fromRotation(mat4.create(), Math.PI / 2, [1, 0, 0]);
@@ -118,7 +118,8 @@ describe('cookTriggers', () => {
     if (mountPoint === 'missing') throw new Error('node missing found 0 times');
     const animator = controller.includes('deco') ? 'deco_1' : null;
     const node = [animator, mountPoint].filter(Boolean).join('/');
-    return [{ animator, node, socket: [...mat4.create()] }];
+    const animatorScale = animator ? [0.5, 0.5, 0.5] : [1, 1, 1];
+    return [{ animator, node, socket: [...mat4.create()], animatorScale }];
   };
   const triggers = {
     character: 'ardelia',
@@ -178,10 +179,10 @@ describe('cookTriggers', () => {
     const start = cooked.byClip.A_actor_ardelia_ui_overview_start_01;
     assert.equal(start.length, 1);
     assert.deepEqual(
-      start[0].effects.map((e) => [e.effect, e.animator, e.node, e.stationary]),
+      start[0].effects.map((e) => [e.effect, e.animator, e.node, e.stationary, e.animatorScale]),
       [
-        ['P_start', null, '', false],
-        ['P_sheep', 'deco_1', 'deco_1/pelvis_jnt', true],
+        ['P_start', null, '', false, [1, 1, 1]],
+        ['P_sheep', 'deco_1', 'deco_1/pelvis_jnt', true, [0.5, 0.5, 0.5]],
       ],
     );
     // A prop clip carrying an index the character clip lacks still pairs
@@ -191,7 +192,7 @@ describe('cookTriggers', () => {
       cooked.byClip.A_actor_ardelia_ui_overview_to_weapon.map((entry) => entry.state),
       ['Base Layer.Weapon.FromEquip', 'Base Layer.Weapon.FromOverview'],
     );
-    assert.deepEqual(cooked.display, ['P_display']);
+    assert.equal(cooked.display, undefined);
   });
 
   it('reports what it could not place or pair', () => {
@@ -203,6 +204,85 @@ describe('cookTriggers', () => {
       'chr_0025_ardelia_deco_1_controller: A_wpn_misc_0032_ui_display_off_01',
     ]);
     assert.equal(s.triggers.empty, 1);
-    assert.ok(s.unresolvedEffects.has('P_display'));
+  });
+});
+
+describe('cookDisplayConfig', () => {
+  const placeDisplay = ({ mountType, decoItemIndex, mountPoint }) => {
+    if (mountPoint === 'missing') throw new Error('node missing found 0 times');
+    const animator = mountType === 1 ? `deco_${decoItemIndex}` : null;
+    return {
+      animator,
+      node: [animator, mountPoint].filter(Boolean).join('/'),
+      socket: [...TURN_X],
+    };
+  };
+  const config = {
+    weaponConfig: {
+      weaponAppearEffectName: ['P_appear'],
+      weaponDisappearEffectName: ['P_disappear'],
+      weaponAppearEffectDuration: 0.01,
+      weaponDisappearEffectDuration: 0.5,
+      weaponChangeEffects: [
+        {
+          name: 'P_change',
+          mountType: 0,
+          decoItemIndex: 1,
+          staticWeaponIndex: 1,
+          mountPoint: 'wep_R',
+          followScale: 0,
+          followRotation: 1,
+          offset: { x: 0.5, y: 0.25, z: 0 },
+        },
+        {
+          name: 'P_funnel',
+          mountType: 1,
+          decoItemIndex: 5,
+          staticWeaponIndex: 1,
+          mountPoint: 'SK_wpn_funnel_0001_01',
+          followScale: 0,
+          followRotation: 1,
+          offset: { x: 0, y: 0, z: 0 },
+        },
+        { name: 'P_lost', mountType: 0, mountPoint: 'missing' },
+      ],
+    },
+    potentialEffectConfig: {
+      potentialEffects: [
+        {
+          name: 'P_potential',
+          mountPoint: 'slot_potency_vfx_01',
+          followScale: 1,
+          followRotation: 1,
+          offset: { x: 0, y: 0, z: 0 },
+        },
+      ],
+    },
+  };
+
+  it('places the display effects with their follow flags and mirrored offsets', () => {
+    const s = stats();
+    const known = new Set(['P_change', 'P_funnel', 'P_potential']);
+    const cooked = cookDisplayConfig(config, known, s, { placeDisplay });
+    assert.deepEqual(
+      cooked.weaponChange.map((e) => [e.effect, e.animator, e.node, e.followRotation, e.offset]),
+      [
+        ['P_change', null, 'wep_R', true, [-0.5, 0.25, 0]],
+        ['P_funnel', 'deco_5', 'deco_5/SK_wpn_funnel_0001_01', true, [0, 0, 0]],
+      ],
+    );
+    assert.deepEqual(
+      cooked.potential.map((e) => [e.effect, e.node, e.followScale]),
+      [['P_potential', 'slot_potency_vfx_01', true]],
+    );
+    assert.deepEqual(cooked.weaponAppear, { effects: ['P_appear'], duration: 0.01 });
+    assert.deepEqual(cooked.weaponDisappear, { effects: ['P_disappear'], duration: 0.5 });
+    assert.equal(s.triggers.unplaced.length, 1);
+    assert.match(s.triggers.unplaced[0], /^weapon change P_lost:/);
+  });
+
+  it('cooks a character without a display config to nothing', () => {
+    const cooked = cookDisplayConfig(undefined, new Set(), stats(), { placeDisplay });
+    assert.deepEqual([cooked.weaponChange, cooked.potential], [[], []]);
   });
 });

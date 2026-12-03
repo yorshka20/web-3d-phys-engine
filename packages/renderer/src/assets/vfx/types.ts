@@ -277,8 +277,13 @@ export interface VfxTrigger {
   finishWhenExit: boolean;
   finishWhenTransition: boolean;
   stationary: boolean; // isStationaryPosition: spawn at the mount, then stay in world space
+  // A carried root takes the mount's rotation / lossy scale only where these are set, else the
+  // character's axes (shouldFollowMainObjRotation's rotation, and the Unity world's under the
+  // convention that it is the character's model space) and unit scale
   followRotation: boolean;
   followScale: boolean;
+  // The firing Animator object's local scale, a stationary effect's scale
+  animatorScale: [number, number, number];
   screenFx: boolean;
 }
 
@@ -286,6 +291,29 @@ export interface HGRPVfxTriggers {
   schemaVersion: 2;
   character: string;
   byClip: Record<string, { state: string; effects: VfxTrigger[] }[]>;
-  // Effects named by the display config (weapon appear / disappear, max potential)
-  display: string[];
+  // Absent from a vfx.json cooked before the display config was
+  displayConfig?: HGRPVfxDisplayConfig;
+}
+
+// An effect the display config places outside the Animator, on a glb node as a trigger is
+export interface VfxDisplayEffect {
+  effect: string;
+  mountPoint: string | null;
+  animator: string | null;
+  node: string;
+  socket: number[];
+  followRotation: boolean;
+  followScale: boolean;
+  // In the mount's frame, applied before the follow flags (the client's TransformPoint)
+  offset: [number, number, number];
+}
+
+// The character display config's effects (the client's CharacterDisplayData): weapon change
+// and max-potential particle effects, and the weapon's appear / disappear entity render VFX
+// (names only; a dissolve on the weapon's renderers, not a particle effect)
+export interface HGRPVfxDisplayConfig {
+  weaponChange: VfxDisplayEffect[];
+  potential: VfxDisplayEffect[];
+  weaponAppear: { effects: string[]; duration: number };
+  weaponDisappear: { effects: string[]; duration: number };
 }

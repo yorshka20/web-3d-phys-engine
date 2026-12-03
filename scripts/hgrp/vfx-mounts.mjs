@@ -135,9 +135,10 @@ function readPrefab(fbxPath) {
 /**
  * The mount resolver of one converted character: `place(controller, mountPoint)` lists where
  * an effect fired by that Animator controller at that mount point is carried — one row per
- * instance of the Animator's object — as `{ animator, node, socket }`: the grafted mount's name
- * (null for the character's own Animator), the raw glb node path below the scene root ('' =
- * the scene root) and the column-major transform from that node to the effect root. Throws
+ * instance of the Animator's object — as `{ animator, node, socket, animatorScale }`: the
+ * grafted mount's name (null for the character's own Animator), the raw glb node path below the
+ * scene root ('' = the scene root), the column-major transform from that node to the effect
+ * root and the Animator object's local scale (a stationary effect's scale). Throws
  * when the controller or the mount point is not in the model. `warnings` lists props whose
  * recovered frames failed the skinned-joint check, as `{ animator, message }`.
  */
@@ -152,14 +153,18 @@ export async function readVfxMounts({ actorDir, actor, glbPath, layoutPath }) {
   const characterPaths = [...bindPose.byPath.keys()];
   const character = {
     animator: null,
+    // The character root's local scale: the model space is its frame
+    scale: [1, 1, 1],
     paths: characterPaths,
     node: (nodePath) => nodes.get(nodePath)?.node,
     frame: (nodePath) =>
       nodePath === '' ? rootFrame(bindPose, top) : socketFrame(bindPose, nodePath),
   };
 
-  // Every grafted prop by prefab name (several mounts may graft one prefab)
+  // Every grafted prop by prefab name (several mounts may graft one prefab), and by kind in
+  // manifest order (a display config's decoItemIndex / staticWeaponIndex, 1-based)
   const props = new Map();
+  const byKind = new Map();
   const attachments = readAttachmentManifest(actorDir);
   if (attachments && fs.existsSync(layoutPath)) {
     const layout = layoutRows(attachments, JSON.parse(fs.readFileSync(layoutPath, 'utf8')));
@@ -205,6 +210,7 @@ export async function readVfxMounts({ actorDir, actor, glbPath, layoutPath }) {
       }
       const entry = {
         animator: layout[index].name,
+        scale: mount.localTransform.scale.map((axis) => axis * scale),
         paths: [...frames.keys()].filter((nodePath) => nodePath !== ''),
         node: (nodePath) => below.get(nodePath)?.node,
         frame: (nodePath) => {
@@ -217,6 +223,10 @@ export async function readVfxMounts({ actorDir, actor, glbPath, layoutPath }) {
       const prefabName = path.basename(mount.file, path.extname(mount.file));
       props.set(prefabName, [...(props.get(prefabName) ?? []), entry]);
     }
+    attachments.mounts.forEach((mount, index) => {
+      if (mount.kind === 'weapon') return;
+      byKind.set(mount.kind, [...(byKind.get(mount.kind) ?? []), placed[index]]);
+    });
   }
 
   // The character's controller is named after its prefab (`chr_0016_laevat_controller` for
@@ -233,8 +243,51 @@ export async function readVfxMounts({ actorDir, actor, glbPath, layoutPath }) {
         mountPoint === null ? '' : uniquePath(owner.paths, mountPoint, `${actor} ${controller}`);
       const node = owner.node(nodePath);
       if (node === undefined) throw new Error(`${actor}: ${nodePath} is not in the glb`);
-      return { animator: owner.animator, node, socket: effectSocket(owner.frame(nodePath)) };
+      return {
+        animator: owner.animator,
+        node,
+        socket: effectSocket(owner.frame(nodePath)),
+        animatorScale: owner.scale,
+      };
     });
   };
-  return { place, characterController, warnings };
+  // A display config effect (CharUIModelMono._FindEffectMountPoint): the mount point is
+  // searched recursively below the character's object (mountType 0), the decoItemIndex-th deco
+  // (1) or the staticWeaponIndex-th static weapon (2); an empty one is that object itself. The
+  // character's object holds the props mounted in it too (typhoea's funnel point is in her
+  // bow); the engine's native search order is not in the client code, so a name the character
+  // itself has (pograni's wep_R, which her props repeat) is taken as the character's.
+  const placeDisplay = ({ mountType, decoItemIndex, staticWeaponIndex, mountPoint }) => {
+    const kinds = { 1: ['deco', decoItemIndex], 2: ['staticWeapon', staticWeaponIndex] };
+    let tiers = [[character], [...props.values()].flat()];
+    if (mountType !== 0) {
+      const [kind, number] = kinds[mountType] ?? [];
+      if (!kind) throw new Error(`${actor}: display effect mountType ${mountType}`);
+      const owner = byKind.get(kind)?.[number - 1];
+      if (!owner) throw new Error(`${actor}: no grafted ${kind} #${number}`);
+      tiers = [[owner]];
+    }
+    let owner = tiers[0][0];
+    let nodePath = '';
+    if (mountPoint) {
+      const tier = tiers
+        .map((owners) =>
+          owners.flatMap((candidate) =>
+            candidate.paths
+              .filter((candidatePath) => candidatePath.split('/').pop() === mountPoint)
+              .map((candidatePath) => ({ candidate, candidatePath })),
+          ),
+        )
+        .find((found) => found.length > 0);
+      if (tier?.length !== 1) {
+        throw new Error(`${actor} display: node ${mountPoint} found ${tier?.length ?? 0} times`);
+      }
+      owner = tier[0].candidate;
+      nodePath = tier[0].candidatePath;
+    }
+    const node = owner.node(nodePath);
+    if (node === undefined) throw new Error(`${actor}: ${nodePath} is not in the glb`);
+    return { animator: owner.animator, node, socket: effectSocket(owner.frame(nodePath)) };
+  };
+  return { place, placeDisplay, characterController, warnings };
 }
