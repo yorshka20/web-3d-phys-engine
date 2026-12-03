@@ -3,6 +3,7 @@ import { bootApp, type CameraConfig, type DebugChrome, type StageSetup } from '.
 import { createGeometryStage } from './stages/geometry';
 import { createGLTFStage } from './stages/gltf';
 import { createHGRPStage, HGRP_CAMERA } from './stages/hgrp';
+import { createParticlesStage, PARTICLES_CAMERA } from './stages/particles';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
@@ -34,7 +35,8 @@ type Stage =
   | 'endfield'
   | 'pmxAnimationExample'
   | 'gltfModel'
-  | 'hgrp';
+  | 'hgrp'
+  | 'particles';
 
 const stages: Stage[] = [
   'geometry',
@@ -44,6 +46,7 @@ const stages: Stage[] = [
   'pmxAnimationExample',
   'gltfModel',
   'hgrp',
+  'particles',
 ];
 
 function resolveStage(): Stage {
@@ -68,6 +71,7 @@ const stageCameraConfig: Partial<Record<Stage, CameraConfig>> = {
   gltfModel: { target: [0, 0.5, 0], distance: 34, elevationDegrees: 18 },
   endfield: { target: [0, 10, 0], distance: 60, elevationDegrees: 8 },
   hgrp: HGRP_CAMERA,
+  particles: PARTICLES_CAMERA,
 };
 
 // For the stages without UI of their own
@@ -102,6 +106,9 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
     // await createEndfieldStage(world);
     case 'gltfModel':
       await createGLTFStage(world);
+      break;
+    case 'particles':
+      await createParticlesStage(world);
       break;
     case 'endfield':
     case 'hgrp':
