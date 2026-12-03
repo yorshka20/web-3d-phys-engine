@@ -22,33 +22,44 @@ export interface HGRPAssetManifest {
 // Every file the stage consumes, by kind; anything else under the hgrp root is not published.
 // A character folder holds `<folder>.glb`, with the props it always carries grafted in
 // (`attachments.json` says where, and where its weapon mounts); the weapons, which any
-// character of their type can hold, live in the library `_weapons/<weaponId>/`; shared
+// character of their type can hold, live in the library `_weapons/` (`index.json`, one
+// `<model>/` folder per weapon model, their textures shared in `textures/`); shared
 // body-type clip sets live under `_common/<bodyType>/clips/`.
+// A character folder; `_`-prefixed folders are shared (`_common`, `_weapons`, `_global`), so a
+// character kind must not claim their files.
+const CHARACTER = String.raw`[^_/][^/]*`;
+const inCharacter = (rest: string) => new RegExp(`^${CHARACTER}/${rest}$`);
+
 export const HGRP_ASSET_KINDS = {
-  model: /^[^/]+\/[^/]+\.glb$/,
-  preset: /^[^/]+\/preset\.json$/,
-  texture: /^[^/]+\/textures\/[^/]+\.png$/,
-  avatar: /^[^/]+\/avatar\.json$/,
-  avatarBinding: /^[^/]+\/avatar\.binding\.json$/,
-  facial: /^[^/]+\/facial\.json$/,
-  lighting: /^[^/]+\/lighting\.json$/,
-  lightingBinding: /^[^/]+\/lighting\.binding\.json$/,
-  attachments: /^[^/]+\/attachments\.json$/,
-  clip: /^(?:_common\/)?[^/]+\/clips\/[^/]+\.glb$/,
+  model: inCharacter(String.raw`[^/]+\.glb`),
+  preset: inCharacter(String.raw`preset\.json`),
+  texture: inCharacter(String.raw`textures/[^/]+\.png`),
+  avatar: inCharacter(String.raw`avatar\.json`),
+  avatarBinding: inCharacter(String.raw`avatar\.binding\.json`),
+  facial: inCharacter(String.raw`facial\.json`),
+  lighting: inCharacter(String.raw`lighting\.json`),
+  lightingBinding: inCharacter(String.raw`lighting\.binding\.json`),
+  attachments: inCharacter(String.raw`attachments\.json`),
+  clip: new RegExp(String.raw`^(?:_common/[^/]+|${CHARACTER})/clips/[^/]+\.glb$`),
+  weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,
   weaponPreset: /^_weapons\/[^/]+\/preset\.json$/,
-  weaponTexture: /^_weapons\/[^/]+\/textures\/[^/]+\.png$/,
+  weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;
 
 export type HGRPAssetKind = keyof typeof HGRP_ASSET_KINDS;
 
+// The kinds are disjoint: a file of two kinds would be read by whichever is listed first
 export function hgrpAssetKind(path: string): HGRPAssetKind | undefined {
-  for (const [kind, pattern] of Object.entries(HGRP_ASSET_KINDS)) {
-    if (pattern.test(path)) return kind as HGRPAssetKind;
+  const kinds = (Object.keys(HGRP_ASSET_KINDS) as HGRPAssetKind[]).filter((kind) =>
+    HGRP_ASSET_KINDS[kind].test(path),
+  );
+  if (kinds.length > 1) {
+    throw new Error(`HGRP asset ${path} matches several kinds: ${kinds.join(', ')}`);
   }
-  return undefined;
+  return kinds[0];
 }
 
 // The folder a clip belongs to: a character's (`pelica`) or a body-type set's (`_common/boy`)

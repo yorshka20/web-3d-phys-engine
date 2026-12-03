@@ -113,6 +113,8 @@ interface HGRPAttachmentLayout {
   weapon?: {
     type: string;
     default: string;
+    // The character's signature weapon (专武), 6-star characters only
+    signature: string | null;
     hideCurve: string;
     hideHash: number;
     // Node path of the socket, and the transform from it to the weapon model's origin
@@ -147,12 +149,34 @@ export function hasHGRPAvatar(character: HGRPStageCharacter): boolean {
   return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
 }
 
-// A weapon of the library (assets/hgrp/_weapons/<id>/), shared by every character that mounts
-// it: one asset, one entity per socket it fills
+// _weapons/index.json, as scripts/hgrp/convert.mjs writes it: every equippable weapon of the
+// client's WeaponBasicTable
+interface HGRPWeaponIndex {
+  weapons: Record<
+    string,
+    {
+      type: string;
+      rarity: number;
+      name: { en: string; cn: string };
+      // The weapon model folder: two weapons may share one (`wpn_funnel_0008` / `_0010` swap
+      // prefabs in the client's table)
+      model: string;
+      signatureOf: string[];
+    }
+  >;
+}
+
+// A weapon of the library (assets/hgrp/_weapons/), shared by every character that mounts it:
+// one asset per model, one entity per socket it fills
 export interface HGRPWeaponSource {
   id: string;
   // The client's weapon type (`sword`, `funnel`, ...): weapons of one type fit the same sockets
   type: string;
+  rarity: number;
+  name: { en: string; cn: string };
+  model: string;
+  // The characters it is the signature weapon of
+  signatureOf: readonly string[];
   modelUrl: string;
   presetUrl: string;
   textureUrls: Record<string, string>;
@@ -162,6 +186,7 @@ export interface HGRPWeaponSource {
 export interface HGRPStageWeaponSlot {
   type: string;
   defaultId: string;
+  signatureId: string | undefined;
   hideCurve: string;
   hideHash: number;
   sockets: readonly {
@@ -176,14 +201,18 @@ export interface HGRPStageWeaponSlot {
   entities: Entity[];
 }
 
-export function hgrpWeaponAssetId(id: string): string {
-  return `hgrp_weapon_${id}`;
+export function hgrpWeaponAssetId(weapon: HGRPWeaponSource): string {
+  return `hgrp_weapon_${weapon.model}`;
 }
 
-// The weapons a character's slot accepts
+// The weapons a character's slot accepts, rarest first
 export function hgrpWeaponsFor(character: HGRPStageCharacter): HGRPWeaponSource[] {
   const type = character.weapon?.type;
-  return type ? hgrpStage.weapons.filter((weapon) => weapon.type === type) : [];
+  return type
+    ? hgrpStage.weapons
+        .filter((weapon) => weapon.type === type)
+        .sort((a, b) => b.rarity - a.rarity || a.name.en.localeCompare(b.name.en))
+    : [];
 }
 
 export interface HGRPStageCharacter {
@@ -375,36 +404,34 @@ function readRoster({
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }
 
-// The weapon library: one entry per `_weapons/<id>/` holding a model and its preset
-function readWeapons({
+// The weapon library: every weapon of _weapons/index.json, with the files of its model
+async function readWeapons({
   manifest,
   url: manifestUrl,
 }: {
   manifest: HGRPAssetManifest;
   url: string;
-}): HGRPWeaponSource[] {
-  const weapons = new Map<
-    string,
-    Partial<HGRPWeaponSource> & { textureUrls: Record<string, string> }
-  >();
+}): Promise<HGRPWeaponSource[]> {
+  const urls = new Map<string, string>();
+  const textureUrls: Record<string, string> = {};
+  let indexUrl: string | undefined;
   for (const [path, url] of Object.entries(manifest.files)) {
     const kind = hgrpAssetKind(path);
-    if (kind !== 'weaponModel' && kind !== 'weaponPreset' && kind !== 'weaponTexture') continue;
-    const id = path.split('/')[1];
-    const weapon = weapons.get(id) ?? { id, textureUrls: {} };
     const href = new URL(url, manifestUrl).href;
-    if (kind === 'weaponModel') weapon.modelUrl = href;
-    else if (kind === 'weaponPreset') weapon.presetUrl = href;
-    else weapon.textureUrls[path.split('/').pop()!] = href;
-    weapons.set(id, weapon);
+    if (kind === 'weaponIndex') indexUrl = href;
+    else if (kind === 'weaponTexture') textureUrls[path.split('/').pop()!] = href;
+    else if (kind === 'weaponModel' || kind === 'weaponPreset') urls.set(path, href);
   }
-  return [...weapons.values()].flatMap((weapon) => {
-    const type = /^wpn_([a-z]+)_/.exec(weapon.id!)?.[1];
-    if (!weapon.modelUrl || !weapon.presetUrl || !type) {
-      console.warn(`[hgrp] weapon ${weapon.id} is incomplete in the asset manifest, skipped`);
+  if (!indexUrl) return [];
+  const index = (await (await fetch(indexUrl)).json()) as HGRPWeaponIndex;
+  return Object.entries(index.weapons).flatMap(([id, weapon]) => {
+    const modelUrl = urls.get(`_weapons/${weapon.model}/${weapon.model}.glb`);
+    const presetUrl = urls.get(`_weapons/${weapon.model}/preset.json`);
+    if (!modelUrl || !presetUrl) {
+      console.warn(`[hgrp] weapon ${id}: model ${weapon.model} is not in the asset manifest`);
       return [];
     }
-    return [{ ...weapon, type } as HGRPWeaponSource];
+    return [{ id, ...weapon, modelUrl, presetUrl, textureUrls }];
   });
 }
 
@@ -412,7 +439,7 @@ export async function resetHGRPStage(): Promise<void> {
   hgrpStage.globalScale = hgrpScaleFromUrl();
   const manifest = await fetchHGRPAssetManifest();
   hgrpStage.characters = readRoster(manifest);
-  hgrpStage.weapons = readWeapons(manifest);
+  hgrpStage.weapons = await readWeapons(manifest);
 }
 
 export function hgrpScaleFromUrl(): number {
@@ -662,6 +689,7 @@ function resolveWeaponSlot(
   return {
     type: weapon.type,
     defaultId: weapon.default,
+    signatureId: weapon.signature ?? undefined,
     hideCurve: weapon.hideCurve,
     hideHash: weapon.hideHash,
     sockets,
@@ -678,20 +706,21 @@ export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boo
 const weaponLoads = new Map<string, Promise<void>>();
 
 function loadHGRPWeapon(weapon: HGRPWeaponSource): Promise<void> {
-  let load = weaponLoads.get(weapon.id);
+  const assetId = hgrpWeaponAssetId(weapon);
+  let load = weaponLoads.get(assetId);
   if (!load) {
     load = (async () => {
       const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
       await AssetLoader.loadHGRPCharacter({
         url: weapon.modelUrl,
-        assetId: hgrpWeaponAssetId(weapon.id),
+        assetId,
         preset,
         textureUrls: weapon.textureUrls,
         flags: characterFlags(),
       });
     })();
-    load.catch(() => weaponLoads.delete(weapon.id));
-    weaponLoads.set(weapon.id, load);
+    load.catch(() => weaponLoads.delete(assetId));
+    weaponLoads.set(assetId, load);
   }
   return load;
 }
@@ -714,7 +743,7 @@ export async function setHGRPWeapon(
     throw new Error(`[hgrp] ${weaponId} is not a ${slot.type} of the weapon library`);
   }
   await loadHGRPWeapon(weapon);
-  const assetId = hgrpWeaponAssetId(weapon.id);
+  const assetId = hgrpWeaponAssetId(weapon);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket) => {
@@ -907,10 +936,12 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     character.entity = createCharacterEntity(world, character);
     const { weapon } = character;
     if (weapon) {
-      if (hgrpStage.weapons.some((candidate) => candidate.id === weapon.defaultId)) {
-        await setHGRPWeapon(world, character, weapon.defaultId);
+      // Character Info shows the signature weapon (专武) where the character has one
+      const first = weapon.signatureId ?? weapon.defaultId;
+      if (hgrpStage.weapons.some((candidate) => candidate.id === first)) {
+        await setHGRPWeapon(world, character, first);
       } else {
-        console.warn(`[hgrp] ${character.label}: weapon ${weapon.defaultId} is not in the library`);
+        console.warn(`[hgrp] ${character.label}: weapon ${first} is not in the library`);
       }
     }
 

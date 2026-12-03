@@ -137,7 +137,12 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               options={hgrpWeaponsFor(character).map((weapon) => ({
                 value: weapon.id,
                 label:
-                  weapon.id === character.weapon?.defaultId ? `${weapon.id} (default)` : weapon.id,
+                  `${'★'.repeat(weapon.rarity)} ${weapon.name.en}` +
+                  (weapon.id === character.weapon?.signatureId
+                    ? ' (signature)'
+                    : weapon.id === character.weapon?.defaultId
+                      ? ' (default)'
+                      : ''),
               }))}
               onValueChange={(next) => {
                 void selectCharacterWeapon(character, next).then(bump);

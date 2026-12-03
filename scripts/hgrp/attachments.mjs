@@ -19,12 +19,26 @@ import { mergeDocuments, prune, unpartition } from '@gltf-transform/functions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { glbPathsBelow } from './clip-glb.mjs';
 
+// The manifest (schemaVersion 2): the prop mounts with their prefabs, the weapon sockets, and
+// the `weapon` block — the character's weapon type, default and signature weapon, which any
+// library weapon of that type may replace (null for a character without a CharacterTable row:
+// its sockets then hold nothing)
 export function readAttachmentManifest(actorDir) {
   const dir = path.join(actorDir, 'attachments');
   const file = path.join(dir, 'manifest.json');
   if (!fs.existsSync(file)) return undefined;
-  const { mounts } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  return { dir, mounts: mounts ?? [] };
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (manifest.schemaVersion !== 2) {
+    throw new Error(`${file}: schemaVersion ${manifest.schemaVersion}, expected 2`);
+  }
+  const weapon = manifest.weapon ?? null;
+  const mounts = (manifest.mounts ?? []).filter((mount) => mount.kind !== 'weapon' || weapon);
+  return { dir, mounts, weapon };
+}
+
+// The prefab files of a character's prop mounts (a weapon row is a socket only)
+export function attachmentFiles(attachments) {
+  return [...new Set(attachments.mounts.flatMap((mount) => (mount.file ? [mount.file] : [])))];
 }
 
 export function attachmentPresetPaths(attachments) {
@@ -168,17 +182,22 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
 
   for (const index of mountOrder(mounts)) {
     const mount = mounts[index];
-    const attachment = prepared.get(mount.file);
-    const attDoc = await io.read(attachment.glbPath);
-    const attTop = sceneTop(attDoc, attachment.glbPath);
+    const isWeapon = mount.kind === 'weapon';
+    const label = mount.name ?? `weapon socket ${mount.socket}`;
+    const attachment = isWeapon ? undefined : prepared.get(mount.file);
+    const attDoc = attachment && (await io.read(attachment.glbPath));
+    const attTop = attDoc && sceneTop(attDoc, attachment.glbPath);
 
     // The prefab root's own transform is localTransform (the README: SetParent keeps it), and
     // its FBX root carries it. A mismatch means the FBX and the manifest disagree about where
-    // the prefab sits; the manifest's, what the client applies, is used.
-    const local = unityLocalToFbx(mount.localTransform);
+    // the prefab sits; the manifest's, what the client applies, is used. A weapon socket has
+    // none: the weapon's own (identity for every library weapon) is in its model
+    // (writeWeaponModel), and the socket carries the row's weaponScale.
+    const local = isWeapon ? mat4.create() : unityLocalToFbx(mount.localTransform);
     const scale = mount.scale ?? 1;
     mat4.scale(local, local, [scale, scale, scale]);
     if (
+      attachment &&
       maxDifference(attachment.bindPose.rootWorld, unityLocalToFbx(mount.localTransform)) > 1e-4
     ) {
       log.warn(
@@ -197,34 +216,34 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
         parentPath = '';
         frame = rootFrame(bindPose, top);
       } else {
-        parentPath = uniquePathOf(top, mount.socket, mount.name);
+        parentPath = uniquePathOf(top, mount.socket, label);
         parent = glbPathsBelow(top).byPath.get(parentPath);
         frame = socketFrame(bindPose, parentPath);
       }
     } else {
       const hostIndex = hostIndexOf(mounts, mount);
       const owner = placed[hostIndex];
-      if (!owner.node) throw new Error(`${mount.name}: mounted in a weapon, which is not grafted`);
+      if (!owner.node) throw new Error(`${label}: mounted in a weapon, which is not grafted`);
       const ownerAttachment = prepared.get(mounts[hostIndex].file);
       const ownerDoc = await io.read(ownerAttachment.glbPath);
       const inOwner = uniquePathOf(
         sceneTop(ownerDoc, ownerAttachment.glbPath),
         mount.socket,
-        mount.name,
+        label,
       );
       parentPath = `${owner.path}/${inOwner}`;
       parent = glbPathsBelow(owner.node).byPath.get(inOwner);
       frame = socketFrame(ownerAttachment.bindPose, inOwner);
     }
-    if (!parent) throw new Error(`${mount.name}: socket node ${parentPath} not in the glb`);
+    if (!parent) throw new Error(`${label}: socket node ${parentPath} not in the glb`);
 
     // The prefab's scene root is re-framed like any node (Blender parks its Z-up -> Y-up
     // conversion there), and what hangs below it is laid out in that glb frame: placed in the
     // socket's FBX frame at localTransform, the root takes its own frame change on top.
     const socket = mat4.multiply(mat4.create(), mat4.invert(mat4.create(), frame), local);
-    if (mount.kind === 'weapon') {
+    if (isWeapon) {
       placed[index] = { socketPath: parentPath, socket };
-      log.log(`[attach] ${mount.name} (weapon socket) -> ${parentPath}`);
+      log.log(`[attach] weapon socket -> ${parentPath}`);
       continue;
     }
     const graft = mat4.multiply(mat4.create(), socket, rootFrame(attachment.bindPose, attTop));
@@ -254,11 +273,7 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
     name: mount.name,
     kind: mount.kind,
     ...(mount.kind === 'weapon'
-      ? {
-          weaponId: mount.weaponId,
-          socketPath: placed[index].socketPath,
-          socket: [...placed[index].socket],
-        }
+      ? { socketPath: placed[index].socketPath, socket: [...placed[index].socket] }
       : { path: placed[index].path }),
     hideCurve: mount.visibility?.hideCurve ?? null,
     file: mount.file,
@@ -268,26 +283,23 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
 
 /**
  * A weapon prefab as a model of its own, written to `outPath`: the converted glb with its
- * scene root re-framed the way graftAttachments re-frames a grafted prefab's, so the model's
- * origin is the prefab root and a socket transform (graftAttachments' weapon rows) places it.
+ * scene root re-framed the way graftAttachments re-frames a grafted prefab's, behind the
+ * prefab's `localTransform` (Unity's values), so the model's origin is the socket a weapon
+ * socket transform (graftAttachments' weapon rows) places.
  */
-export async function writeWeaponModel(attachment, outPath) {
+export async function writeWeaponModel(attachment, localTransform, outPath) {
   const io = new NodeIO();
   const doc = await io.read(attachment.glbPath);
   const top = sceneTop(doc, attachment.glbPath);
-  const frame = rootFrame(attachment.bindPose, top);
+  const frame = mat4.multiply(
+    mat4.create(),
+    unityLocalToFbx(localTransform),
+    rootFrame(attachment.bindPose, top),
+  );
   top.setTranslation([...mat4.getTranslation(vec3.create(), frame)]);
   top.setRotation([...quat.normalize(quat.create(), mat4.getRotation(quat.create(), frame))]);
   top.setScale([...mat4.getScaling(vec3.create(), frame)]);
   await io.write(outPath, doc);
-}
-
-// The client's weapon type, by its prefab naming (`wpn_sword_0003`): weapons of one type share
-// the character animations that hold them, so any of them fits the same sockets.
-export function weaponTypeOf(weaponId) {
-  const match = /^wpn_([a-z]+)_/.exec(weaponId);
-  if (!match) throw new Error(`weapon ${weaponId}: no type in its name`);
-  return match[1];
 }
 
 /**

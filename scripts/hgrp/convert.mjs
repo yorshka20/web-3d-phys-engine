@@ -70,7 +70,7 @@
  * textures — for a re-exported material set. --clips-only rebakes the clips of the selected
  * characters (and the _common sets) against the already converted models. --lighting-only
  * rewrites lighting.json and lighting.binding.json against the already converted models — for
- * a re-exported light rig. --jobs N sets how
+ * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
@@ -90,6 +90,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { Piscina } from 'piscina';
 import {
+  attachmentFiles,
   attachmentPresetPaths,
   clipEndsAtRest,
   graftAttachments,
@@ -97,7 +98,6 @@ import {
   pairAttachmentClips,
   readAttachmentClips,
   readAttachmentManifest,
-  weaponTypeOf,
   writeSkeletonModel,
   writeWeaponModel,
 } from './attachments.mjs';
@@ -128,11 +128,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--preset-only') args.presetOnly = true;
     else if (argv[i] === '--clips-only') args.clipsOnly = true;
     else if (argv[i] === '--lighting-only') args.lightingOnly = true;
+    else if (argv[i] === '--weapons-only') args.weaponsOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
-        '[--chars ardelia[,...]] [--preset-only | --clips-only | --lighting-only] [--jobs N]',
+        '[--chars ardelia[,...]] [--preset-only | --clips-only | --lighting-only | --weapons-only] ' +
+        '[--jobs N]',
     );
     process.exit(1);
   }
@@ -1001,7 +1003,9 @@ async function verifyGlb(glbPath, log) {
   return problems;
 }
 
-const { src, chars, out, presetOnly, clipsOnly, lightingOnly, jobs } = parseArgs(process.argv);
+const { src, chars, out, presetOnly, clipsOnly, lightingOnly, weaponsOnly, jobs } = parseArgs(
+  process.argv,
+);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -1009,7 +1013,7 @@ function writeAvatar(avatar, outDir) {
   fs.copyFileSync(avatar.path, path.join(outDir, 'avatar.json'));
   fs.writeFileSync(path.join(outDir, 'avatar.binding.json'), JSON.stringify(avatar.binding));
 }
-const actors = chars.length > 0 ? chars : listActors(src);
+const actors = weaponsOnly ? [] : chars.length > 0 ? chars : listActors(src);
 let failed = false;
 const pool = new Piscina({
   filename: new URL('./clip-task.mjs', import.meta.url).href,
@@ -1161,16 +1165,22 @@ async function prepareAttachments(log, actorDir, workDir) {
   if (!attachments || attachments.mounts.length === 0) return undefined;
   resetDir(workDir);
   const prepared = new Map();
-  for (const file of new Set(attachments.mounts.map((mount) => mount.file))) {
-    const fbx = path.join(attachments.dir, file);
+  for (const file of attachmentFiles(attachments)) {
     const glbPath = path.join(workDir, file.replace(/\.fbx$/i, '.glb'));
-    const error = await runBlender(fbx, glbPath, log);
-    if (error !== undefined) throw new Error(`blender failed for attachment ${file}:\n${error}`);
-    for (const line of await alignBindFrames(glbPath, fbx)) log.log(`[attach] ${file}: ${line}`);
-    for (const line of await slotUvSets(glbPath)) log.log(`[attach] ${file}: ${line}`);
-    prepared.set(file, { fbx, glbPath, bindPose: await readBindPose(fbx, glbPath) });
+    prepared.set(file, await preparePrefab(log, path.join(attachments.dir, file), glbPath));
   }
   return { ...attachments, prepared };
+}
+
+// A prefab FBX (attachment or weapon) through the model's Blender step and bind-frame
+// alignment, with its bind pose for placing what mounts on it and for baking its clips
+async function preparePrefab(log, fbx, glbPath) {
+  const file = path.basename(fbx);
+  const error = await runBlender(fbx, glbPath, log);
+  if (error !== undefined) throw new Error(`blender failed for ${file}:\n${error}`);
+  for (const line of await alignBindFrames(glbPath, fbx)) log.log(`[prefab] ${file}: ${line}`);
+  for (const line of await slotUvSets(glbPath)) log.log(`[prefab] ${file}: ${line}`);
+  return { fbx, glbPath, bindPose: await readBindPose(fbx, glbPath) };
 }
 
 const ATTACHMENTS_FILE = 'attachments.json';
@@ -1197,7 +1207,7 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
   const restPosed = layout.map(() => true);
 
   for (const [mountIndex, mount] of attachments.mounts.entries()) {
-    // A weapon is not part of the character model: its clips are its own (writeWeapon)
+    // A weapon socket has no prefab: the weapon is the library's (convertWeaponLibrary)
     if (mount.kind === 'weapon') continue;
     const { clips, lost } = readAttachmentClips(attachments, mount);
     if (lost.length > 0 && !baked.has(mount.clips)) {
@@ -1260,7 +1270,7 @@ async function convertAttachmentClips(log, actor, attachments, layout, outDir, w
     }
   }
 
-  writeAttachmentLayout(outDir, layout, driven, restPosed);
+  writeAttachmentLayout(outDir, layout, attachments.weapon, driven, restPosed);
   return ok;
 }
 
@@ -1274,7 +1284,7 @@ function hideOf(hideCurve) {
 // hides it, the character clips that animate it and whether it is drawn at rest outside them;
 // and the weapon slot — the type, the default weapon and where each copy of it
 // mounts — which the engine fills with any weapon of that type from the library (_weapons/).
-function writeAttachmentLayout(outDir, layout, driven, restPosed) {
+function writeAttachmentLayout(outDir, layout, weaponBlock, driven, restPosed) {
   const mounts = layout.flatMap((mount, i) =>
     mount.kind === 'weapon'
       ? []
@@ -1289,20 +1299,17 @@ function writeAttachmentLayout(outDir, layout, driven, restPosed) {
           },
         ],
   );
-  const weapons = layout.filter((mount) => mount.kind === 'weapon');
+  const sockets = layout.filter((mount) => mount.kind === 'weapon');
   let weapon;
-  if (weapons.length > 0) {
-    const ids = new Set(weapons.map((mount) => mount.weaponId));
-    const hides = new Set(weapons.map((mount) => mount.hideCurve));
-    if (ids.size !== 1 || hides.size !== 1) {
-      throw new Error(`weapon mounts disagree: ${[...ids]} / ${[...hides]}`);
-    }
-    const [weaponId] = ids;
+  if (weaponBlock && sockets.length > 0) {
+    const hides = new Set(sockets.map((mount) => mount.hideCurve));
+    if (hides.size !== 1) throw new Error(`weapon sockets disagree on their hide parameter`);
     weapon = {
-      type: weaponTypeOf(weaponId),
-      default: weaponId,
-      ...hideOf(weapons[0].hideCurve),
-      sockets: weapons.map((mount) => ({ path: mount.socketPath, socket: mount.socket })),
+      type: weaponBlock.type,
+      default: weaponBlock.default,
+      signature: weaponBlock.signature,
+      ...hideOf(sockets[0].hideCurve),
+      sockets: sockets.map((mount) => ({ path: mount.socketPath, socket: mount.socket })),
     };
   }
   fs.writeFileSync(
@@ -1319,49 +1326,84 @@ function layoutRows(attachments, written) {
   return attachments.mounts.map((mount) => {
     if (mount.kind !== 'weapon') return grafted.shift();
     const { path: socketPath, socket } = sockets.shift();
-    const { default: weaponId, hideCurve } = written.weapon;
-    return { name: mount.name, kind: mount.kind, weaponId, socketPath, socket, hideCurve };
+    return { kind: mount.kind, socketPath, socket, hideCurve: written.weapon.hideCurve };
   });
 }
 
 const WEAPONS_FOLDER = '_weapons';
-// One write per weapon per run, shared by every actor that carries it (actors convert
-// concurrently, and the same prefab ships in each of their exports)
-const weaponWrites = new Map();
 
 /**
- * A weapon of the library: `_weapons/<id>/<id>.glb` (origin at the prefab root), its
- * materials as preset.json under its own namespace (the weapon id, so every character that
- * mounts it shares one set) and the textures they reference, from the actor whose export
- * carried it first.
+ * The weapon library (the export's `_weapons/`, every equippable weapon once): each weapon
+ * model through the prefab step into `_weapons/<model>/<model>.glb` (origin at the socket:
+ * writeWeaponModel), its materials as `preset.json` under the model's own namespace (one set
+ * however many characters mount it), the textures every preset references once in
+ * `_weapons/textures/`, and `index.json`: weapon id -> type, rarity, names, model, the
+ * characters it is the signature weapon of. Weapons of one type fit the same sockets, so the
+ * engine offers any of them to a character of that type.
  */
-function writeWeapon(log, actor, actorDir, attachments, mount) {
-  const id = mount.weaponId;
-  if (!weaponWrites.has(id)) {
-    weaponWrites.set(
-      id,
-      (async () => {
-        const dir = path.join(out, WEAPONS_FOLDER, id);
-        resetDir(dir);
-        await writeWeaponModel(attachments.prepared.get(mount.file), path.join(dir, `${id}.glb`));
-        const set = JSON.parse(fs.readFileSync(path.join(attachments.dir, mount.preset), 'utf8'));
-        const preset = {
-          schemaVersion: set.schemaVersion,
-          character: id,
-          materials: set.materials,
-        };
-        fs.writeFileSync(path.join(dir, 'preset.json'), JSON.stringify(preset, null, 2));
-        const textures = [
-          ...new Set(
-            Object.values(set.materials).flatMap((material) => Object.values(material.textures)),
-          ),
-        ].sort();
-        copyTextures(path.join(actorDir, 'textures'), path.join(dir, 'textures'), textures);
-        log.log(`[weapon] ${id} (${weaponTypeOf(id)}) from ${actor} -> ${dir}`);
-      })(),
-    );
+async function convertWeaponLibrary(log) {
+  const srcDir = path.join(src, WEAPONS_FOLDER);
+  const indexPath = path.join(srcDir, 'index.json');
+  if (!fs.existsSync(indexPath)) {
+    log.warn(`[weapons] no ${indexPath}: the weapon library is not converted`);
+    return true;
   }
-  return weaponWrites.get(id);
+  const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  const outDir = path.join(out, WEAPONS_FOLDER);
+  resetDir(outDir);
+  const workDir = path.join(outDir, '.prefabs');
+  resetDir(workDir);
+  const textures = new Set();
+  let ok = true;
+  await forEachConcurrent(Object.entries(index.models), jobs, async ([model, row]) => {
+    try {
+      const prepared = await preparePrefab(
+        log,
+        path.join(srcDir, row.file),
+        path.join(workDir, `${model}.glb`),
+      );
+      const dir = path.join(outDir, model);
+      fs.mkdirSync(dir, { recursive: true });
+      await writeWeaponModel(prepared, row.localTransform, path.join(dir, `${model}.glb`));
+      const set = JSON.parse(fs.readFileSync(path.join(srcDir, row.preset), 'utf8'));
+      const preset = {
+        schemaVersion: set.schemaVersion,
+        character: model,
+        materials: set.materials,
+      };
+      fs.writeFileSync(path.join(dir, 'preset.json'), JSON.stringify(preset, null, 2));
+      for (const material of Object.values(set.materials)) {
+        for (const file of Object.values(material.textures)) textures.add(file);
+      }
+    } catch (error) {
+      ok = false;
+      log.error(`[weapons] ${model}: ${error instanceof Error ? error.message : error}`);
+    }
+  });
+  copyTextures(
+    path.join(srcDir, index.textures),
+    path.join(outDir, 'textures'),
+    [...textures].sort(),
+  );
+  const weapons = Object.fromEntries(
+    Object.entries(index.weapons).map(([id, weapon]) => [
+      id,
+      {
+        type: weapon.type,
+        rarity: weapon.rarity,
+        name: weapon.name,
+        model: weapon.model,
+        signatureOf: weapon.signatureOf ?? [],
+      },
+    ]),
+  );
+  fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify({ weapons }, null, 2));
+  fs.rmSync(workDir, { recursive: true, force: true });
+  log.log(
+    `[weapons] ${Object.keys(index.models).length} models, ${Object.keys(weapons).length} weapons, ` +
+      `${textures.size} textures -> ${outDir}`,
+  );
+  return ok;
 }
 
 // One character, start to end; returns whether it converted cleanly
@@ -1428,10 +1470,7 @@ async function convertActor(actor, log) {
           log,
         )
       : undefined;
-    if (layout) writeAttachmentLayout(outDir, layout);
-    for (const mount of attachments?.mounts ?? []) {
-      if (mount.kind === 'weapon') await writeWeapon(log, actor, actorDir, attachments, mount);
-    }
+    if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
 
     await writePreset(log, materials, texDir, glbPath, outDir, attachments);
 
@@ -1458,6 +1497,13 @@ async function convertActor(actor, log) {
   }
 }
 
+// The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it
+if (weaponsOnly || (!presetOnly && !lightingOnly && !clipsOnly && chars.length === 0)) {
+  const log = createLog();
+  failed = !(await convertWeaponLibrary(log)) || failed;
+  log.flush();
+}
+
 // Actors run `jobs` at a time — enough to keep the clip pool fed while others are in Blender
 const t0 = Date.now();
 await forEachConcurrent(actors, jobs, async (actor) => {
@@ -1468,7 +1514,7 @@ await forEachConcurrent(actors, jobs, async (actor) => {
 
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
-if (!presetOnly && !lightingOnly && chars.length === 0) {
+if (!weaponsOnly && !presetOnly && !lightingOnly && chars.length === 0) {
   const commonOk = await convertCommonClips(pool, src, out);
   failed = failed || !commonOk;
 }

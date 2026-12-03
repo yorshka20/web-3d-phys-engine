@@ -42,6 +42,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --preset-only        (rewrite preset.json + fur layers only; no Blender, no textures)
 #           --clips-only         (rebake the clips only, against the converted models)
 #           --lighting-only      (rewrite lighting.json + lighting.binding.json only, against the converted models)
+#           --weapons-only       (rebuild the weapon library _weapons/ alone)
 #           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
@@ -148,12 +149,18 @@ tool tolerates exactly that and reports anything else.
      their socket, so the engine poses, skins and draws them as part of the character; their
      material sets join `preset.json` (their textures are already in the character's
      `textures/`).
-   - The **weapon** is not grafted: the user may swap it for any library weapon of the same
-     type (`wpn_<type>_<n>`: sword, claym, lance, pistol, funnel). Its prefab is written once
-     per run to the library, `_weapons/<weaponId>/` — the GLB with its origin at the prefab
-     root, `preset.json` under the weapon id's namespace, the textures it references — and
-     `attachments.json` records each socket it fills (node path + socket transform). The
-     engine mounts the weapon as an entity of its own per socket (`SocketComponent`).
+   - The **weapon** rows are sockets only (manifest schemaVersion 2): any weapon of the
+     character's type (manifest `weapon` block: type, default, signature 专武) fits them, so
+     `attachments.json` records each socket (node path + socket transform
+     `frame(socket)⁻¹ · weaponScale`) and the engine mounts a weapon of the library as an
+     entity of its own per socket (`SocketComponent`).
+   - The **weapon library** (export `_weapons/`, all 87 equippable weapons) converts once per
+     full run (or `--weapons-only`): each model through the same prefab step into
+     `_weapons/<model>/<model>.glb` (scene root re-framed behind the weapon's own
+     `localTransform`, so its origin is the socket), `preset.json` under the model's
+     namespace, every referenced texture once in `_weapons/textures/`, and `index.json`
+     (weapon id → type, rarity, names, model, signatureOf). Look a weapon's model up through
+     `model`: `wpn_funnel_0008` / `_0010` share each other's prefab.
 
    This runs before the clips, so every character clip carries the grafted nodes at rest. Then the
    prefab's own clips are baked onto the prefab and merged into the character clip whose
@@ -182,7 +189,8 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   lighting.binding.json  # per follower anchor (Bip001, Head_Local): the node's FBX -> glb frame rotation
   attachments.json # mounts: per grafted prop (staticWeapon / deco): name, kind, node path of its
                    #   root, hideCurve + hideHash (StaticWeaponHide, Deco<n>Hide), the clips that
-                   #   animate it, restPosed (drawn at rest outside them); weapon: type, default weapon id, hideCurve + hideHash
+                   #   animate it, restPosed (drawn at rest outside them); weapon: type, default and
+                   #   signature weapon id, hideCurve + hideHash
                    #   (WeaponHide), sockets [{ path, socket (4x4, socket node -> weapon origin) }]
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
@@ -194,10 +202,11 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   avatar.binding.json  # the Avatar bound to this glb: per joint frame change + prefab local
                    #   transform, default pose in muscle space (docs/hgrp-humanoid-animation.md §4)
 packages/web-client/assets/hgrp/_common/<bodyType>/clips/<clip>.glb (+ index.json)
-packages/web-client/assets/hgrp/_weapons/<weaponId>/   # the weapon library, one per weapon id
-  <weaponId>.glb   # the weapon prefab, origin at the prefab root
-  preset.json      # its materials, `character` = the weapon id (one set shared by its holders)
-  textures/*.png   # the textures preset.json references
+packages/web-client/assets/hgrp/_weapons/        # the weapon library
+  index.json       # weapon id -> type, rarity, name {en, cn}, model, signatureOf
+  <model>/<model>.glb   # the weapon prefab, origin at the socket
+  <model>/preset.json   # its materials, `character` = the model (one set shared by its holders)
+  textures/*.png   # every texture the weapon presets reference, once
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```
 
