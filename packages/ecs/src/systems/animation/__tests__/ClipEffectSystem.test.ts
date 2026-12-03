@@ -94,7 +94,20 @@ describe('ClipEffectSystem', () => {
       meshes: [],
       animations: [
         { name: 'entrance', duration: 3, channels: [], samplers: [] },
-        { name: 'idle', duration: 3, channels: [], samplers: [] },
+        // The hand rises from 1 m to 4 m over the clip
+        {
+          name: 'idle',
+          duration: 3,
+          channels: [{ node: 1, path: 'translation', sampler: 0 }],
+          samplers: [
+            {
+              input: new Float32Array([0, 3]),
+              output: new Float32Array([0, 1, 0, 0, 4, 0]),
+              interpolation: 'LINEAR',
+            },
+          ],
+          parameters: [],
+        },
       ],
     } as unknown as GLTFModel;
     assetRegistry.register<'gltf'>(ASSET, model as never, {
@@ -267,6 +280,21 @@ describe('ClipEffectSystem', () => {
     await world.updateRender(STEP);
     expect(skeleton.elapsed).toBe(0.25);
     expect(liveCount(fx)).toBe(2);
+  });
+
+  it("places a stationary effect at its clip's start pose, however late it spawns", async () => {
+    clips.effects.delete('burning');
+    skeleton.clipIndex = 1;
+    await frame(0);
+    // The effect arrives two seconds in, the live hand 3 m up by then
+    skeleton.worldMatrices!.set(mat4.fromTranslation(mat4.create(), [0, 3, 0]), 16);
+    clips.effects.set('burning', { effect: burning, resources });
+    await frame(2);
+    const spawned = world.getEntityById(clips.spawned[0].entity)!;
+    const parent = spawned.getComponent<Transform3DComponent>(
+      Transform3DComponent.componentName,
+    ).parentMatrix!;
+    expect([parent[12], parent[13], parent[14]]).toEqual([5, 1, 1]);
   });
 
   it('restarts from nothing on request, and hides with its host', async () => {

@@ -12,6 +12,8 @@ import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGP
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import { ClipPoseSampler } from '@renderer/assets/clipPose';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
 
@@ -32,12 +34,18 @@ import { resolveGLTFModel } from './skeletonModel';
  * stopped where the trigger finishes on exit, removed once they are done, when the playhead
  * goes back before the change, or at the next change.
  *
- * Runs after the pose is composed (a stationary effect is placed on it) and before SocketSystem
- * places the frame's carried entities, so an effect is emitted from its node the frame it
- * spawns.
+ * A stationary effect is placed where its node is when its state is entered — the clip's start
+ * — evaluated from the clip, not taken from the live pose: an effect can spawn late (its file
+ * arriving after the clip started, a seek into the middle of the clip) and must stand where it
+ * would have been placed.
+ *
+ * Runs after the pose is composed and before SocketSystem places the frame's carried entities,
+ * so an effect is emitted from its node the frame it spawns.
  */
 export class ClipEffectSystem extends System {
   private readonly parent = mat4.create();
+  private readonly node = mat4.create();
+  private readonly poses = new ClipPoseSampler();
 
   constructor() {
     super('ClipEffectSystem', SystemPriorities.CLIP_EFFECTS, 'render');
@@ -51,8 +59,9 @@ export class ClipEffectSystem extends System {
       const clips = host.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName);
       const skeleton = host.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
       // The pose places the effects: nothing spawns before the host's first one
-      if (!skeleton.initialized) continue;
-      const clip = resolveGLTFModel(host)?.animations?.[skeleton.clipIndex]?.name;
+      const model = resolveGLTFModel(host);
+      if (!skeleton.initialized || !model) continue;
+      const clip = model.animations?.[skeleton.clipIndex]?.name;
 
       if (clips.restart) {
         clips.restart = false;
@@ -63,7 +72,7 @@ export class ClipEffectSystem extends System {
       }
       if (clip !== clips.clip) this.changeClip(clips, skeleton, clip);
       this.retireLeftovers(clips, skeleton);
-      this.spawnReady(host, clips, skeleton);
+      this.spawnReady(host, model, clips, skeleton);
 
       const visible = host.hasComponent(WebGPU3DRenderComponent.componentName)
         ? host
@@ -106,7 +115,12 @@ export class ClipEffectSystem extends System {
     });
   }
 
-  private spawnReady(host: Entity, clips: ClipEffectsComponent, skeleton: SkeletonComponent) {
+  private spawnReady(
+    host: Entity,
+    model: GLTFModel,
+    clips: ClipEffectsComponent,
+    skeleton: SkeletonComponent,
+  ) {
     const triggers = clips.clip === undefined ? [] : clips.triggersOf(clips.clip);
     // The spawned effects are the chosen state's: another state's go with no play-out, the
     // clip now stands for an entry that never fired them
@@ -119,12 +133,16 @@ export class ClipEffectSystem extends System {
       if (clips.spawned.some((spawned) => spawned.trigger === trigger)) continue;
       const loaded = clips.effects.get(trigger.effect);
       if (!loaded) continue;
-      clips.spawned.push({ entity: this.spawn(host, skeleton, trigger, loaded), trigger });
+      clips.spawned.push({
+        entity: this.spawn(host, model, skeleton, trigger, loaded),
+        trigger,
+      });
     }
   }
 
   private spawn(
     host: Entity,
+    model: GLTFModel,
     skeleton: SkeletonComponent,
     trigger: ClipEffectTrigger,
     loaded: LoadedClipEffect,
@@ -138,16 +156,17 @@ export class ClipEffectSystem extends System {
       scale: [1, 1, 1],
     }) as Transform3DComponent;
     entity.addComponent(transform);
-    if (trigger.stationary) {
-      // The node's world pose now, kept: host world x node (model space) x local
+    const clip = model.animations?.[skeleton.clipIndex];
+    if (trigger.stationary && clip) {
+      // The node at the clip's start, kept: host world x node (model space) x local
       const hostTransform = host.getComponent<Transform3DComponent>(
         Transform3DComponent.componentName,
       );
-      const node = skeleton.worldMatrices!.subarray(trigger.node * 16, trigger.node * 16 + 16);
+      this.poses.nodeMatrix(model, clip, 0, trigger.node, this.node);
       mat4.multiply(
         this.parent,
         (hostTransform?.getWorldMatrix() ?? mat4.create()) as mat4,
-        node as unknown as mat4,
+        this.node,
       );
       mat4.multiply(this.parent, this.parent, trigger.local as unknown as mat4);
       transform.parentMatrix = Float32Array.from(this.parent);
