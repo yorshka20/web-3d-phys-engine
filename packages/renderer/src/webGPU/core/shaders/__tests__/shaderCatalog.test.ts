@@ -7,7 +7,10 @@ import {
   HGRP_UNIMPLEMENTED_SLOTS,
   hgrpAllTextureBindings,
   hgrpApplicableSubsystems,
+  hgrpGroup2BindingsFragment,
+  hgrpParticleShaderId,
   HGRPPermutation,
+  hgrpPermutationForShaderId,
   hgrpPermutationShaderId,
   HGRPShaderVariant,
   hgrpSlotOwners,
@@ -21,6 +24,7 @@ import {
   hgrpPassShaderId,
 } from '../create';
 import { resolveShaderFragment, shaderFragmentRegistry } from '../registry';
+import { shaderParamsLayout, shaderParamsWGSL } from '../params';
 import { ShaderModule } from '../types/shader';
 
 const VARIANTS = Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[];
@@ -71,7 +75,28 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'CharacterNPR_Eye', enabled: ['ramp', 'shadowLut'] },
   { variant: 'CharacterNPR_Eye', enabled: ['ramp', 'eyeMatcap'] },
   { variant: 'CharacterNPR_VFX', enabled: [] },
+  // wpn_sword_0021_ink's ink trail quads (M_fx_endminf_shuimo_33 / _34)
+  { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'sampleTex1', 'sampleTex2', 'softBlend'] },
 ];
+
+// Particle draws of VFXBaseV2: no TEXCOORD stream, Unity's default list, the common uv + custom
+// data (with and without the next sheet frame), and streams that straddle TEXCOORD0/1 with
+// single-component sources.
+const PARTICLE_STREAM_LAYOUTS: string[][] = [
+  ['position', 'color'],
+  ['position', 'normal', 'color', 'uv'],
+  ['position', 'normal', 'color', 'uv', 'uv2', 'custom1'],
+  ['position', 'normal', 'color', 'uv', 'custom1', 'custom2'],
+  ['position', 'color', 'uv', 'animBlend', 'center', 'ageLifetime', 'animFrame'],
+];
+
+function particleShaderIds(): string[] {
+  return [allOff('VFXBaseV2'), allOn('VFXBaseV2')].flatMap((permutation) =>
+    PARTICLE_STREAM_LAYOUTS.map((streams) =>
+      hgrpParticleShaderId(hgrpPermutationShaderId(permutation), streams),
+    ),
+  );
+}
 
 // WGSL forbids two declarations of one name in the SAME scope (a nested scope may shadow).
 // Worth checking here because a permutation's shader is spliced together from a material body
@@ -115,6 +140,21 @@ function compose(module: ShaderModule): string {
       return source!;
     })
     .join('\n');
+}
+
+// As compose, plus the runtimeParams block ShaderCompiler generates ahead of the main file —
+// for the fixed modules that read shader_params.
+function composeWithParams(module: ShaderModule): string {
+  const fragment = (path: string) => {
+    const source = resolveShaderFragment(path);
+    expect(source, `${module.id}: fragment ${path} unresolved`).toBeDefined();
+    return source!;
+  };
+  return [
+    ...(module.includes ?? []).map(fragment),
+    shaderParamsWGSL(shaderParamsLayout(module.runtimeParams)),
+    fragment(module.fileName),
+  ].join('\n');
 }
 
 // Every sampled or loaded texture must be declared in the same composed source, as a binding
@@ -255,10 +295,25 @@ describe('HGRP derived shader modules', () => {
     expect(createDerivedShaderModule('hgrp_outline_shader')).toBeUndefined();
   });
 
+  it('derives a particle module: the material fragment stage over the particle vertex entry', () => {
+    const module = derive(
+      hgrpParticleShaderId('hgrp_vfxbase_shader+sampleTex0+softBlend', ['position', 'uv']),
+    );
+    const material = derive('hgrp_vfxbase_shader+sampleTex0+softBlend');
+    expect(module.fileName).toBe(material.fileName);
+    expect(module.includes).toContain('core/particle_expand.wgsl');
+    expect(module.includes).toContain('core/hgrp_vfxbase_particle_vertex.wgsl');
+    expect(module.includes).not.toContain('core/hgrp_vfxbase_mesh_vertex.wgsl');
+    expect(module.includes).toContain(
+      hgrpGroup2BindingsFragment(hgrpPermutationForShaderId(material.id)),
+    );
+  });
+
   // No WGSL compiler runs under Node, so syntax and type errors in a hook surface only when a
   // browser compiles the permutation. HGRP_WGSL_OUT=<dir> writes every composed module there for
   // an offline validator (`naga <file>.wgsl`); without it the test is skipped. Only the HGRP
-  // modules — material permutations, the pass shaders of each, and the outline: their composed
+  // modules — material permutations, the pass shaders of each, the outline and the VFXBaseV2
+  // particle modules: their composed
   // source is final, while the other fixed modules still carry the #ifdef blocks and
   // shader_params splice ShaderCompiler resolves at compile time. The outline and the passes
   // include the shared HGRP libraries without the material's hooks, so a library that calls a
@@ -280,6 +335,7 @@ describe('HGRP derived shader modules', () => {
           );
         }),
         createShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
+        ...particleShaderIds().map(derive),
       ];
       for (const module of modules) {
         fs.writeFileSync(
@@ -287,6 +343,9 @@ describe('HGRP derived shader modules', () => {
           compose(module),
         );
       }
+      // The particle shaders: final once their runtimeParams block is spliced in
+      const particle = createShaderModules().find((m) => m.id === 'particle_unlit_shader')!;
+      fs.writeFileSync(path.join(dir, `${particle.id}.wgsl`), composeWithParams(particle));
     },
   );
 

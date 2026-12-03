@@ -1,3 +1,6 @@
+import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '../../../frame/types';
+import { VertexFormat } from '../../../geometry/GeometryFactory';
+
 /**
  * The fixed glTF vertex buffer layout: 26 floats per vertex, matching the packing order in
  * AssetLoader.convertGLTFPrimitiveToGeometry. Single definition shared by PipelineManager
@@ -43,4 +46,74 @@ export function createGltfVertexBufferLayout(): GPUVertexBufferLayout {
     arrayStride: offset, // 26 * 4 = 104 bytes
     attributes,
   };
+}
+
+// Shader locations of the per-instance attributes, in core/particle_instance.wgsl
+// ParticleVertexInput order. Offsets and formats are derived from PARTICLE_INSTANCE, so the
+// buffer layout cannot drift from the record the simulation writes.
+const PARTICLE_INSTANCE_ATTRIBUTES: ReadonlyArray<{
+  field: keyof typeof PARTICLE_INSTANCE;
+  location: number;
+  components: 1 | 3 | 4;
+}> = [
+  { field: 'position', location: 3, components: 3 },
+  { field: 'size', location: 4, components: 3 },
+  { field: 'rotation', location: 5, components: 3 },
+  { field: 'agePercent', location: 6, components: 1 },
+  { field: 'color', location: 7, components: 4 },
+  { field: 'velocity', location: 8, components: 3 },
+  { field: 'frame', location: 9, components: 1 },
+  { field: 'custom1', location: 10, components: 4 },
+  { field: 'custom2', location: 11, components: 4 },
+  { field: 'random', location: 12, components: 1 },
+];
+
+const FLOAT_FORMATS: Record<1 | 3 | 4, GPUVertexFormat> = {
+  1: 'float32',
+  3: 'float32x3',
+  4: 'float32x4',
+};
+
+/** Buffer 1 of a particle draw: one ParticleBatch instance record per instance. */
+export function createParticleInstanceBufferLayout(): GPUVertexBufferLayout {
+  return {
+    arrayStride: PARTICLE_INSTANCE_FLOATS * 4,
+    stepMode: 'instance',
+    attributes: PARTICLE_INSTANCE_ATTRIBUTES.map(({ field, location, components }) => ({
+      format: FLOAT_FORMATS[components],
+      offset: PARTICLE_INSTANCE[field] * 4,
+      shaderLocation: location,
+    })),
+  };
+}
+
+/**
+ * Buffer 0 of a particle draw: the shape's position / normal / uv at locations 0-2, read out
+ * of the geometry's own vertex format. Only those three: locations 3 and up belong to the
+ * instance buffer, so a glTF mesh's remaining attributes must stay out of the layout.
+ */
+export function createParticleShapeBufferLayout(vertexFormat: VertexFormat): GPUVertexBufferLayout {
+  switch (vertexFormat) {
+    case 'full':
+      // GeometryFactory's interleaved position(3) + normal(3) + uv(2)
+      return {
+        arrayStride: 32,
+        attributes: [
+          { format: 'float32x3', offset: 0, shaderLocation: 0 },
+          { format: 'float32x3', offset: 12, shaderLocation: 1 },
+          { format: 'float32x2', offset: 24, shaderLocation: 2 },
+        ],
+      };
+    case 'gltf': {
+      const gltf = createGltfVertexBufferLayout();
+      return {
+        arrayStride: gltf.arrayStride,
+        attributes: Array.from(gltf.attributes).filter((a) => a.shaderLocation <= 2),
+      };
+    }
+    default:
+      throw new Error(
+        `A particle shape needs a 'full' or 'gltf' vertex format, got '${vertexFormat}'`,
+      );
+  }
 }

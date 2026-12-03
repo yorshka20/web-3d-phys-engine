@@ -1,10 +1,13 @@
 import { HGRP_PARAMS_LAYOUTS, hgrpParamsLayoutForVariant } from './layout';
+import type { HGRPShaderVariant } from './descriptor';
 import {
   HGRP_STATIC_SUBSYSTEMS,
   HGRPPermutation,
   hgrpPermutationForShaderId,
   hgrpPermutationShaderId,
+  hgrpSubsystemAppliesTo,
 } from './permutation';
+import { hgrpParticleGeneratedFragment } from './particle';
 import { hgrpSubsystem, HGRPSubsystem, HGRPSubsystemId, hgrpSubsystemInclude } from './subsystems';
 import { HGRP_SAMPLER_BINDINGS, hgrpDebugSlotId, hgrpTextureBindings } from './textures';
 
@@ -15,6 +18,7 @@ import { HGRP_SAMPLER_BINDINGS, hgrpDebugSlotId, hgrpTextureBindings } from './t
 //   generated/hgrp_group2_<shaderId>.wgsl    @group(2) bindings of one permutation
 //   generated/hgrp_off_<subsystem>.wgsl      off-stub of one static subsystem's hook
 //   generated/hgrp_debug_<shaderId>.wgsl     material debug view over the permutation's slots
+//   generated/hgrp_particle_streams_<streams>.wgsl  particle TEXCOORD builder (particle.ts)
 //
 // Nothing here is enumerated up front: a permutation's fragment is generated the first time a
 // module including it is compiled.
@@ -69,12 +73,27 @@ export function hgrpOffStubFragment(subsystem: HGRPSubsystemId): string {
   return `${OFF_STUB_PREFIX}${subsystem}.wgsl`;
 }
 
-// The hook fragments of a permutation: every static subsystem with a hook contributes either
-// its include (enabled) or its generated off-stub, so the shading core always finds the hook
-// declared, and a disabled subsystem's texture is neither declared nor sampled.
+// Variants that share one shading core. A core calls the hooks of every subsystem that applies
+// to any variant of its family — the CharacterNPR core calls the fur and the SDF hooks whether
+// it shades cloth, a face or an eye — so a permutation carries each of those hooks, real or
+// stubbed, and none of another family's.
+const HGRP_SHADING_FAMILIES: readonly (readonly HGRPShaderVariant[])[] = [
+  ['CharacterNPR', 'CharacterNPR_Skin', 'CharacterNPR_Hair', 'CharacterNPR_Eye'],
+  ['VFXBaseV2'],
+];
+
+function hgrpShadingFamily(variant: HGRPShaderVariant): readonly HGRPShaderVariant[] {
+  return HGRP_SHADING_FAMILIES.find((family) => family.includes(variant)) ?? [variant];
+}
+
+// The hook fragments of a permutation: every static subsystem with a hook in the variant's
+// shading family contributes either its include (enabled) or its generated off-stub, so the
+// shading core always finds the hook declared, and a disabled subsystem's texture is neither
+// declared nor sampled.
 export function hgrpSubsystemIncludes(permutation: HGRPPermutation): string[] {
+  const family = hgrpShadingFamily(permutation.variant);
   return HGRP_STATIC_SUBSYSTEMS.flatMap((subsystem) => {
-    if (!subsystem.wgsl) {
+    if (!subsystem.wgsl || !family.some((variant) => hgrpSubsystemAppliesTo(subsystem, variant))) {
       return [];
     }
     return permutation.enabled.includes(subsystem.id)
@@ -158,6 +177,10 @@ export function hgrpGeneratedFragment(
   if (path.startsWith(DEBUG_VIEW_PREFIX) && path.endsWith('.wgsl')) {
     const shaderId = path.slice(DEBUG_VIEW_PREFIX.length, -'.wgsl'.length);
     return debugViewWgsl(hgrpPermutationForShaderId(shaderId));
+  }
+  const particleStreams = hgrpParticleGeneratedFragment(path);
+  if (particleStreams !== undefined) {
+    return particleStreams;
   }
   if (path.startsWith(OFF_STUB_PREFIX) && path.endsWith('.wgsl')) {
     const subsystem = hgrpSubsystem(

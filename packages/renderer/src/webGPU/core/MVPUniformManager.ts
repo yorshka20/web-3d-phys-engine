@@ -7,6 +7,8 @@ import { Inject, Injectable } from './decorators/inject';
 import { BufferType } from './types';
 import { GeometryCacheItem } from './types/geometry';
 
+const IDENTITY = mat4.create();
+
 /**
  * MVP Uniform Manager
  *
@@ -52,6 +54,9 @@ export class MVPUniformManager {
   // all see the same jittered camera; the camera data itself stays unjittered for the TAA
   // reprojection.
   private projectionJitter: [number, number] = [0, 0];
+
+  private worldSpaceBuffer?: GPUBuffer;
+  private worldSpaceUploadFrame?: number;
   private readonly jitteredProjection = mat4.create();
 
   // Constants for uniform buffer layout
@@ -270,7 +275,11 @@ export class MVPUniformManager {
     );
 
     // Calculate MVP matrix and camera data
-    const uniformData = this.calculateMVPUniformData(renderable, frameData);
+    const uniformData = this.calculateMVPUniformData(
+      renderable.worldMatrix,
+      renderable.normalMatrix,
+      frameData,
+    );
 
     // Update the buffer
     this.device.queue.writeBuffer(mvpBuffer, 0, uniformData.buffer);
@@ -329,14 +338,38 @@ export class MVPUniformManager {
   }
 
   /**
-   * Calculate complete MVP uniform data for a renderable
+   * The frame's camera with an identity model, written once per frame into one buffer: the
+   * MVP binding of every draw whose vertices arrive in world space (particle batches). Same
+   * layout and the same jittered projection as a per-object slot.
    */
-  private calculateMVPUniformData(renderable: RenderData, frameData: FrameData): Float32Array {
+  updateWorldSpaceUniforms(frameData: FrameData): GPUBuffer {
+    if (!this.worldSpaceBuffer) {
+      this.worldSpaceBuffer = this.bufferManager.createCustomBuffer('MVP_Buffer_world_space', {
+        type: BufferType.UNIFORM,
+        size: this.MVP_BUFFER_SIZE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+    }
+    const frame = frameData.globalUniforms.frameCount;
+    if (this.worldSpaceUploadFrame !== frame) {
+      const data = this.calculateMVPUniformData(IDENTITY, IDENTITY, frameData);
+      this.device.queue.writeBuffer(this.worldSpaceBuffer, 0, data.buffer);
+      this.worldSpaceUploadFrame = frame;
+    }
+    return this.worldSpaceBuffer;
+  }
+
+  /**
+   * Calculate complete MVP uniform data for one model matrix
+   */
+  private calculateMVPUniformData(
+    modelMatrix: mat4,
+    normalMatrix: mat4,
+    frameData: FrameData,
+  ): Float32Array {
     const camera = frameData.scene.camera;
     const projectionMatrix = this.projectionFor(camera);
     const viewMatrix = camera.viewMatrix;
-    const modelMatrix = renderable.worldMatrix;
-    const normalMatrix = renderable.normalMatrix;
 
     // Calculate MVP matrix: Projection × View × Model
     const mvpMatrix = mat4.create();

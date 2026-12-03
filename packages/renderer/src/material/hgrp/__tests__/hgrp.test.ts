@@ -12,6 +12,7 @@ import {
   HGRP_TUNABLE_COLORS,
   HGRP_TUNABLE_FLOATS,
   HGRP_VFX_PARAMS_LAYOUT,
+  HGRP_VFXBASE_PARAMS_LAYOUT,
   hgrpAllTextureBindings,
   hgrpApplicableSubsystems,
   hgrpColorParamValue,
@@ -24,6 +25,11 @@ import {
   hgrpMaterialTunables,
   hgrpOffStubFragment,
   hgrpOffStubWgsl,
+  hgrpParticleShaderForId,
+  hgrpParticleShaderId,
+  hgrpParticleStreamsFragment,
+  hgrpParticleTexcoordStreams,
+  hgrpParticleVariantForShader,
   hgrpParamsLayoutForVariant,
   HGRPPermutation,
   hgrpPermutationForShaderId,
@@ -334,13 +340,18 @@ describe('HGRP material contract', () => {
   });
 
   it('keeps no static gate in the uniform and every numeric gate in it', () => {
-    const fieldKeys = new Set(
+    for (const variant of Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[]) {
+      const fieldKeys = new Set(
+        hgrpParamsLayoutForVariant(variant).fields.flatMap((f) => f.params.map((p) => p.key)),
+      );
+      for (const subsystem of hgrpApplicableSubsystems(variant)) {
+        expect(fieldKeys.has(subsystem.gate!), `${variant} ${subsystem.gate}`).toBe(false);
+      }
+    }
+    const allKeys = new Set(
       HGRP_PARAMS_STRUCTS.flatMap((s) => s.fields.flatMap((f) => f.params.map((p) => p.key))),
     );
-    for (const subsystem of HGRP_STATIC_SUBSYSTEMS) {
-      expect(fieldKeys.has(subsystem.gate!), subsystem.gate).toBe(false);
-    }
-    expect(fieldKeys.has('_EyeHighLight')).toBe(true);
+    expect(allKeys.has('_EyeHighLight')).toBe(true);
   });
 
   it('derives texture binding numbers: samplers at 1..2, the variant slots from 3', () => {
@@ -413,7 +424,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (105 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (117 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -521,6 +532,18 @@ describe('HGRP material contract', () => {
         '_SilkStockingsAdvance',
         '_DrawUnderBrow',
         '_HairBrowMaskThreshold',
+        '_UseSampleTex0',
+        '_UseSampleTex1',
+        '_UseSampleTex2',
+        '_UseSampleTex3',
+        '_UseSampleTex4',
+        '_UseSampleTex5',
+        '_UseSoftBlend',
+        '_UseFresnel',
+        '_UsePolarUV',
+        '_UseScreenUV',
+        '_UseVertexOffset',
+        '_UseVertexOffsetMask',
       ].sort(),
     );
     expect(HGRP_TUNABLE_COLORS.map((d) => d.key).sort()).toEqual(
@@ -642,6 +665,20 @@ describe('permutations', () => {
     expect(ids('CharacterNPR_Eye')).toEqual(['ramp', 'shadowLut', 'eyeMatcap']);
     expect(ids('CharacterNPR_Hair')).toContain('browThrough');
     expect(ids('CharacterNPR_VFX')).toEqual([]);
+    expect(ids('VFXBaseV2')).toEqual([
+      'sampleTex0',
+      'sampleTex1',
+      'sampleTex2',
+      'sampleTex3',
+      'sampleTex4',
+      'sampleTex5',
+      'softBlend',
+      'fresnel',
+      'polarUv',
+      'screenUv',
+      'vertexOffset',
+      'vertexOffsetMask',
+    ]);
     // outline's mask lives in the outline pass's private layout: never in a permutation
     for (const variant of Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[]) {
       expect(ids(variant)).not.toContain('outline');
@@ -901,7 +938,20 @@ describe('generated WGSL', () => {
     expect(includes).not.toContain(hgrpOffStubFragment('ramp'));
     // hook-less static subsystems (emotion, outline) add nothing
     expect(includes.some((p) => p.includes('emotion'))).toBe(false);
-    expect(includes).toHaveLength(HGRP_STATIC_SUBSYSTEMS.filter((s) => s.wgsl).length);
+    // the CharacterNPR core's hooks only: another family's never enter its modules
+    expect(includes).not.toContain(hgrpOffStubFragment('sampleTex0'));
+    const vfxBase = new Set(hgrpApplicableSubsystems('VFXBaseV2'));
+    const npr = HGRP_STATIC_SUBSYSTEMS.filter((s) => s.wgsl && !vfxBase.has(s));
+    expect(includes).toHaveLength(npr.length);
+    expect(hgrpSubsystemIncludes({ variant: 'VFXBaseV2', enabled: ['sampleTex0'] })).toEqual(
+      [...vfxBase]
+        .filter((s) => s.wgsl)
+        .map((s) =>
+          s.id === 'sampleTex0'
+            ? 'lighting/hgrp/vfxbase_sample_tex0.wgsl'
+            : hgrpOffStubFragment(s.id),
+        ),
+    );
   });
 });
 
@@ -1041,9 +1091,10 @@ describe('packHGRPParams', () => {
       for (const field of struct.fields) {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
-          const isVector = /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam/.test(
-            param.key,
-          );
+          const isVector =
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$/.test(
+              param.key,
+            );
           const isHdr = ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(
             param.key,
           );
@@ -1072,6 +1123,7 @@ describe('packHGRPParams', () => {
       ['CharacterNPR', HGRP_MATERIAL_PARAMS_LAYOUT],
       ['CharacterNPR_VFX', HGRP_VFX_PARAMS_LAYOUT],
       ['CharacterNPR_OverlayShadow', HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT],
+      ['VFXBaseV2', HGRP_VFXBASE_PARAMS_LAYOUT],
     ] as const) {
       const packed = packHGRPParams(layout, material(variant, { floats, colors }));
       for (const field of layout.fields) {
@@ -1097,5 +1149,195 @@ describe('packHGRPParams', () => {
         }
       }
     }
+  });
+});
+
+describe('VFXBaseV2', () => {
+  // vfxbasev2.shader Properties: what the game samples for a slot the material leaves empty.
+  // An empty _MainTex is white, so `_UseMainTexAsAlpha` then covers the whole quad; the
+  // _SampleTexNUse enum (Disturb1, Disturb2, Weight, Mask, Blend, Dissolve) never routes a layer
+  // into the main map.
+  it('reads an empty slot as the shader Properties default', () => {
+    const PROPERTIES_DEFAULT: Record<string, string> = {
+      _MainTex: 'white',
+      _SampleTex0: 'white',
+      _SampleTex1: 'white',
+      _SampleTex2: 'white',
+      _SampleTex3: 'white',
+      _SampleTex4: 'white',
+      _SampleTex5: 'white',
+      _OffsetTex: 'white',
+      _OffsetMaskTex: 'white',
+    };
+    expect([...HGRP_TEXTURE_SLOTS_BY_VARIANT.VFXBaseV2].sort()).toEqual(
+      Object.keys(PROPERTIES_DEFAULT).sort(),
+    );
+    for (const slot of HGRP_TEXTURE_SLOTS_BY_VARIANT.VFXBaseV2) {
+      expect(HGRP_TEXTURE_SLOTS[slot].unset ?? 'white', slot).toBe(PROPERTIES_DEFAULT[slot]);
+    }
+  });
+
+  const field = (name: string) => {
+    const found = HGRP_VFXBASE_PARAMS_LAYOUT.fields.find((f) => f.name === name);
+    expect(found, name).toBeDefined();
+    return found!.offset / 4;
+  };
+  const read = (packed: Float32Array, name: string, length: number) =>
+    Array.from(packed.subarray(field(name), field(name) + length));
+  const layers = (count: number, floats: Record<string, number> = {}) => {
+    const enabled = (
+      ['sampleTex0', 'sampleTex1', 'sampleTex2', 'sampleTex3', 'sampleTex4'] as const
+    ).slice(0, count);
+    return material('VFXBaseV2', { floats, permutation: { variant: 'VFXBaseV2', enabled } });
+  };
+
+  it('loads a preset as its own variant: layer keywords as subsystems, the render state from its floats', () => {
+    const sheet = createHGRPMaterialFromPreset(
+      'w',
+      'M_fx_endminf_shuimo_33',
+      preset(
+        'HGRP/Effect/VFXBaseV2',
+        {
+          _UseSampleTex0: 1,
+          _UseSampleTex1: 1,
+          _UseSampleTex2: 1,
+          _UseSoftBlend: 1,
+          // the character effect's uniform name, a gate here, left off by the material
+          _UseFresnel: 0,
+          _SurfaceType: 1,
+          _SrcBlend: 1,
+          _DstBlend: 10,
+          _CullMode: 0,
+        },
+        { _MainTex: 'm', _SampleTex0: 'n', _SampleTex1: 'w', _SampleTex2: 'k' },
+      ),
+    );
+    expect(sheet.variant).toBe('VFXBaseV2');
+    expect(sheet.customShaderId).toBe(
+      'hgrp_vfxbase_shader+sampleTex0+sampleTex1+sampleTex2+softBlend',
+    );
+    expect(sheet.alphaMode).toBe('blend');
+    expect(sheet.blendMode).toBe('premultiplied');
+    expect(sheet.doubleSided).toBe(true);
+
+    const multiply = createHGRPMaterialFromPreset(
+      'w',
+      'darken',
+      preset('HGRP/Effect/VFXBaseV2', {
+        _SurfaceType: 1,
+        _SrcBlend: 2,
+        _DstBlend: 0,
+        _CullMode: 2,
+      }),
+    );
+    expect(multiply.blendMode).toBe('multiply');
+    expect(multiply.doubleSided).toBe(false);
+    // An empty layer samples the Properties white rather than dropping the keyword
+    const bare = createHGRPMaterialFromPreset(
+      'w',
+      'bare',
+      preset('HGRP/Effect/VFXBaseV2', { _UseSampleTex0: 1 }),
+    );
+    expect(bare.permutation.enabled).toEqual(['sampleTex0']);
+  });
+
+  it("packs each layer's roles as its layer count's variant declares them", () => {
+    // Three layers: layer 0 takes roles 0, 2, 3; layer 1 roles 1..4; layer 2 roles 2..5
+    const packed = packHGRPParams(
+      HGRP_VFXBASE_PARAMS_LAYOUT,
+      layers(3, {
+        _SampleTex0UseWeight0: 1,
+        _SampleTex0UseWeight4: 1,
+        _SampleTex1UseWeight2: 1,
+        _SampleTex1UseWeight5: 1,
+        _SampleTex2UseWeight3: 1,
+      }),
+    );
+    expect(read(packed, 'sample_tex0_roles', 4)).toEqual([1, 0, 0, 0]);
+    expect(read(packed, 'sample_tex0_roles_blend', 2)).toEqual([0, 0]);
+    expect(read(packed, 'sample_tex1_roles', 4)).toEqual([0, 0, 1, 0]);
+    expect(read(packed, 'sample_tex1_roles_blend', 2)).toEqual([0, 0]);
+    expect(read(packed, 'sample_tex2_roles', 4)).toEqual([0, 0, 0, 1]);
+    expect(read(packed, 'sample_tex2_assign', 1)).toEqual([0]);
+    expect(read(packed, 'sample_tex3_roles', 4)).toEqual([0, 0, 0, 0]);
+    expect(read(packed, 'disturb_gates', 4)).toEqual([1, 0, 1, 0]);
+
+    // Five layers: layer 0 is left the first disturb alone and stores it
+    const five = packHGRPParams(HGRP_VFXBASE_PARAMS_LAYOUT, layers(5));
+    expect(read(five, 'sample_tex0_roles', 4)).toEqual([1, 0, 0, 0]);
+    expect(read(five, 'sample_tex0_assign', 1)).toEqual([1]);
+    expect(read(five, 'sample_tex4_roles_blend', 2)).toEqual([0, 0]);
+    expect(read(five, 'sample_tex4_assign', 1)).toEqual([0]);
+  });
+
+  it("tiles a layer by the roles it feeds and zeroes a disabled layer's gates", () => {
+    const sheet = layers(2, { _SampleTex1UseWeight2: 1, _SampleTex0UseWeight0: 1 });
+    sheet.colors = { _WeightTex_ST: [2, 3, 0.5, 0], _DisturbTex1_ST: [1.25, 0.5, 0, 0] };
+    const packed = packHGRPParams(HGRP_VFXBASE_PARAMS_LAYOUT, sheet);
+    expect(read(packed, 'sample_tex1_st', 4)).toEqual([2, 3, 0.5, 0]);
+    expect(read(packed, 'sample_tex0_st', 4)).toEqual([1.25, 0.5, 0, 0]);
+    const off = layers(0, { _SampleTex0UseWeight0: 1 });
+    expect(read(packHGRPParams(HGRP_VFXBASE_PARAMS_LAYOUT, off), 'disturb_gates', 4)).toEqual([
+      0, 0, 0, 0,
+    ]);
+  });
+});
+
+describe('VFXBaseV2 particle path', () => {
+  const sheet = 'hgrp_vfxbase_shader+sampleTex0+softBlend';
+
+  it('names the preset shaders a particle system can draw with', () => {
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXBaseV2')).toBe('VFXBaseV2');
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRefract')).toBeUndefined();
+    expect(hgrpParticleVariantForShader('HGRP/CharacterNPR')).toBeUndefined();
+  });
+
+  it('packs the TEXCOORD streams in list order across TEXCOORD boundaries', () => {
+    expect(
+      hgrpParticleTexcoordStreams(['position', 'normal', 'color', 'uv', 'custom1', 'custom2']),
+    ).toEqual(['uv', 'custom1', 'custom2']);
+    // Streams past the eight read components are never placed, whatever they are
+    expect(hgrpParticleTexcoordStreams(['uv', 'uv2', 'custom1', 'size', 'tangent'])).toEqual([
+      'uv',
+      'uv2',
+      'custom1',
+    ]);
+    expect(() => hgrpParticleTexcoordStreams(['uv', 'size', 'custom1'])).toThrow(/size/);
+    expect(() => hgrpParticleTexcoordStreams(['uv', 'vertexID'])).toThrow(/vertexID/);
+  });
+
+  it('serializes the material permutation and the streams into one id and parses it back', () => {
+    const id = hgrpParticleShaderId(sheet, ['position', 'color', 'uv', 'custom1']);
+    expect(id).toBe('hgrp_vfxbase_particle_shader@uv-custom1+sampleTex0+softBlend');
+    expect(hgrpParticleShaderForId(id)).toEqual({
+      permutation: { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'softBlend'] },
+      streams: ['uv', 'custom1'],
+    });
+    expect(hgrpParticleShaderId('hgrp_vfxbase_shader', ['position', 'color'])).toBe(
+      'hgrp_vfxbase_particle_shader@none',
+    );
+    expect(hgrpParticleShaderForId(sheet)).toBeUndefined();
+    expect(() => hgrpParticleShaderId('hgrp_npr_shader+normal', ['uv'])).toThrow(/particle path/);
+    expect(() =>
+      hgrpParticleShaderForId('hgrp_vfxbase_particle_shader@uv-custom1-custom2-uv2'),
+    ).toThrow(/canonical/);
+    expect(() => hgrpParticleShaderForId('hgrp_vfxbase_particle_shader@uv+ramp')).toThrow(
+      /does not apply/,
+    );
+  });
+
+  it('builds TEXCOORD0/1 from the stream sources, widening missing components to (0, 0, 0, 1)', () => {
+    const wgsl = hgrpGeneratedFragment(
+      hgrpParticleStreamsFragment(['uv', 'custom1']),
+      () => undefined,
+    )!;
+    expect(wgsl).toContain(
+      'out.texcoord0 = vec4<f32>(particle.uv.x, particle.uv.y, input.inst_custom1.x, input.inst_custom1.y);',
+    );
+    expect(wgsl).toContain(
+      'out.texcoord1 = vec4<f32>(input.inst_custom1.z, input.inst_custom1.w, 0.0, 1.0);',
+    );
+    const none = hgrpGeneratedFragment(hgrpParticleStreamsFragment([]), () => undefined)!;
+    expect(none).toContain('out.texcoord0 = vec4<f32>(0.0, 0.0, 0.0, 1.0);');
   });
 });

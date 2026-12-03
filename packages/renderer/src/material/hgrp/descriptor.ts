@@ -17,7 +17,9 @@ export type HGRPShaderVariant =
   | 'CharacterNPR_Hair'
   | 'CharacterNPR_Eye'
   | 'CharacterNPR_VFX'
-  | 'CharacterNPR_OverlayShadow';
+  | 'CharacterNPR_OverlayShadow'
+  // HGRP/Effect/VFXBaseV2: the general effect shader of weapons, skills and scene effects
+  | 'VFXBaseV2';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -83,14 +85,45 @@ export interface HGRPPreset {
 // the rip, so that mode is assigned by the default-fill factory, never derived from a preset.
 export type HGRPBlendMode = TransparentBlendMode;
 
+const UNITY_BLEND_ZERO = 0;
 const UNITY_BLEND_ONE = 1;
+const UNITY_BLEND_DST_COLOR = 2;
 const UNITY_BLEND_ONE_MINUS_SRC_ALPHA = 10;
 
+// VFXBaseV2's multiply mode (_BlendMode 2) sets DstColor / Zero: dst × src, the same product
+// as the shells' Zero / SrcColor.
 export function hgrpBlendMode(floats: Record<string, number>): HGRPBlendMode {
-  return floats._SrcBlend === UNITY_BLEND_ONE &&
+  if (
+    floats._SrcBlend === UNITY_BLEND_ONE &&
     floats._DstBlend === UNITY_BLEND_ONE_MINUS_SRC_ALPHA
-    ? 'premultiplied'
-    : 'straight';
+  ) {
+    return 'premultiplied';
+  }
+  if (floats._SrcBlend === UNITY_BLEND_DST_COLOR && floats._DstBlend === UNITY_BLEND_ZERO) {
+    return 'multiply';
+  }
+  return 'straight';
+}
+
+// Unity's CullMode values. The character shaders keep the state in _Cull, the effect shader
+// in _CullMode — whose inspector enum labels 1 "Back" and 2 "Front", but the value reaches the
+// pass's `Cull` state unchanged, so 2 culls back faces like everywhere else.
+const UNITY_CULL_OFF = 0;
+const UNITY_CULL_FRONT = 1;
+
+function hgrpDoubleSided(
+  materialName: string,
+  variant: HGRPShaderVariant,
+  floats: Record<string, number>,
+): boolean {
+  const cull = variant === 'VFXBaseV2' ? floats._CullMode : floats._Cull;
+  if (cull === UNITY_CULL_FRONT) {
+    // The semantic pipeline key carries only one- or two-sided: drawn two-sided, the back
+    // faces the material shows stay visible, at the cost of its front faces showing as well.
+    console.warn(`[hgrp] ${materialName}: front-face culling is not supported, drawn two-sided`);
+    return true;
+  }
+  return cull === UNITY_CULL_OFF;
 }
 
 // The game's stencil choreography (hgrp-decompiled-formulas.md §5), transplanted from its
@@ -328,7 +361,7 @@ export function createHGRPMaterialFromPreset(
     colors,
     alphaMode,
     alphaCutoff: floats._AlphaClipThreshold ?? 0.5,
-    doubleSided: floats._Cull === 0,
+    doubleSided: hgrpDoubleSided(materialName, variant, floats),
     blendMode: overlayShadow ? 'multiply' : hgrpBlendMode(floats),
     eyeLayer: hgrpEyeLayer(variant, floats),
     permutation: { variant, enabled: [] },

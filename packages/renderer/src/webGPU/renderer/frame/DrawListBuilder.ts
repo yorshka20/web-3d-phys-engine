@@ -1,4 +1,4 @@
-import { FrameData, RenderData } from '../../../frame/types';
+import { FrameData, ParticleBatch, RenderData } from '../../../frame/types';
 import {
   HGRPMaterialDescriptor,
   HGRP_STENCIL_EYE_BIT,
@@ -9,6 +9,11 @@ import {
   hgrpStencilRole,
 } from '../../../material/hgrp';
 import { vec3 } from 'gl-matrix';
+import {
+  particlePipelineKey,
+  particlePipelineState,
+  ParticlePipelineState,
+} from '../../core/pipeline/particlePipeline';
 import { generateSemanticCacheKey, generateSemanticPipelineKey } from '../../core/pipeline/types';
 import { GeometryCacheItem } from '../../core/types';
 import { sceneSettings } from '../sceneSettings';
@@ -46,6 +51,34 @@ export interface DrawItem {
 }
 
 /**
+ * One particle batch's instanced draw (FrameData.particles), sorted into the transparent list
+ * with the blend meshes. Its order keys mirror a mesh item's — `order` stands where a mesh's
+ * renderOrder does — so the transparent comparator reads both kinds alike.
+ */
+export interface ParticleDrawItem {
+  particle: ParticleBatch;
+  pipelineState: ParticlePipelineState;
+  /** particlePipelineKey: the particle stage's pipeline cache key. */
+  pipelineKey: string;
+  /** The batch's sortingOrder. */
+  order: number;
+  sortPriority: number;
+  /** View-space distance of the batch center plus its sortingFudge. */
+  viewDepth: number;
+  /** Resolved in the prepare phase (ParticleStage.prepare). */
+  pipeline?: GPURenderPipeline;
+  shape?: GeometryCacheItem;
+  instanceBuffer?: GPUBuffer;
+  transform?: GPUBindGroup;
+}
+
+export type TransparentDrawItem = DrawItem | ParticleDrawItem;
+
+export function isParticleDraw(item: TransparentDrawItem): item is ParticleDrawItem {
+  return 'particle' in item;
+}
+
+/**
  * The frame's draws, split by the order ForwardPass has to encode them in.
  *
  * A renderable lands in exactly one of `opaque` / `transparent` / `eyeOverlay` (its main
@@ -67,9 +100,10 @@ export interface DrawLists {
   /**
    * Main draws of every blend material, encoded after the opaque walk and the stages that
    * depend on opaque depth. Sorted strictly back-to-front — blending correctness outranks
-   * state dedup.
+   * state dedup. Every particle batch draws here too, in the same order (Unity's transparent
+   * queue: sorting order, then render-queue priority, then distance).
    */
-  transparent: DrawItem[];
+  transparent: TransparentDrawItem[];
   /**
    * Inverted-hull outline draws of the non-blend materials with `_EnableOutline`, encoded
    * right after the opaque walk. One pipeline per distinct `_OutlineZTest`
@@ -167,6 +201,35 @@ function computeViewDepth(renderable: RenderData, viewMatrix: Float32Array): num
   return -scratchBoundsCenter[2];
 }
 
+// A mesh's renderOrder and a batch's sortingOrder are the same key: Unity's sortingOrder,
+// which ranks ahead of the render queue and the distance.
+function transparentOrder(item: TransparentDrawItem): number {
+  return isParticleDraw(item) ? item.order : item.renderable.renderOrder;
+}
+
+/**
+ * A batch's transparent draw. Unity applies sortingFudge as a bias on the camera distance, not
+ * as a key of its own: a lower fudge reads as nearer, so the batch draws later, over what it
+ * overlaps.
+ */
+function particleDraw(batch: ParticleBatch, viewMatrix: Float32Array): ParticleDrawItem | null {
+  const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
+  if (batch.count === 0 || material?.enabled === false) {
+    return null;
+  }
+  vec3.set(scratchBoundsCenter, batch.center[0], batch.center[1], batch.center[2]);
+  vec3.transformMat4(scratchBoundsCenter, scratchBoundsCenter, viewMatrix);
+  const pipelineState = particlePipelineState(batch);
+  return {
+    particle: batch,
+    pipelineState,
+    pipelineKey: particlePipelineKey(pipelineState),
+    order: batch.sortingOrder,
+    sortPriority: material?.floats._TransparentSortPriority ?? 0,
+    viewDepth: -scratchBoundsCenter[2] + batch.sortingFudge,
+  };
+}
+
 /** The HGRP descriptor behind a renderable, or undefined for every other material family. */
 function hgrpMaterialOf(renderable: RenderData): HGRPMaterialDescriptor | undefined {
   return renderable.material.materialType === 'hgrp'
@@ -209,6 +272,10 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
     if (hideShells && isShadowShell(renderable)) continue;
     route(renderable, lists, viewMatrix);
   }
+  for (const batch of frameData.particles) {
+    const item = particleDraw(batch, viewMatrix);
+    if (item) lists.transparent.push(item);
+  }
 
   lists.opaque.sort(
     (a, b) =>
@@ -219,7 +286,7 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
   );
   lists.transparent.sort(
     (a, b) =>
-      a.renderable.renderOrder - b.renderable.renderOrder ||
+      transparentOrder(a) - transparentOrder(b) ||
       (a.sortPriority ?? 0) - (b.sortPriority ?? 0) ||
       b.viewDepth - a.viewDepth,
   );

@@ -12,6 +12,7 @@ import { ShaderManager } from '../shaders/ShaderManager';
 import { CompiledShader } from '../shaders/types/shader';
 import { BindGroupLayoutDescriptor } from '../types';
 import { WebGPUContext } from '../WebGPUContext';
+import { gpuBlendStateFor } from './blendStates';
 import { createGltfVertexBufferLayout } from './vertexLayouts';
 import {
   BindGroupLayoutName,
@@ -929,90 +930,14 @@ export class PipelineManager {
   private createColorTargetsFromGpuKey(gpuKey: GpuPipelineKey): GPUColorTargetState[] {
     // Material pipelines render into the HDR scene-color target; only the tonemap pass
     // (pass-private pipeline) targets the swapchain format.
-    const format = this.context.getSceneColorFormat();
-
-    if (gpuKey.blendState === 'alpha-blend') {
-      // Alpha blending
-      return [
-        {
-          format,
-          blend: {
-            color: {
-              srcFactor: 'src-alpha',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-            alpha: {
-              srcFactor: 'one',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-          },
-          writeMask: GPUColorWrite.ALL,
-        },
-      ];
-    } else if (gpuKey.blendState === 'alpha-blend-premultiplied') {
-      // Colour already scaled by coverage: no second multiply by src alpha
-      return [
-        {
-          format,
-          blend: {
-            color: {
-              srcFactor: 'one',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-            alpha: {
-              srcFactor: 'one',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-          },
-          writeMask: GPUColorWrite.ALL,
-        },
-      ];
-    } else if (gpuKey.blendState === 'multiply') {
-      // The color is a per-channel attenuation of what is already there (dst x src); alpha
-      // accumulates. The overlay-shadow shells' Blend Zero SrcColor, One One.
-      return [
-        {
-          format,
-          blend: {
-            color: { srcFactor: 'zero', dstFactor: 'src', operation: 'add' },
-            alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-          },
-          writeMask: GPUColorWrite.ALL,
-        },
-      ];
-    } else if (gpuKey.blendState === 'alpha-to-coverage') {
-      // Alpha to coverage
-      return [
-        {
-          format,
-          blend: {
-            color: {
-              srcFactor: 'src-alpha',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-            alpha: {
-              srcFactor: 'one',
-              dstFactor: 'one-minus-src-alpha',
-              operation: 'add',
-            },
-          },
-          writeMask: GPUColorWrite.ALL,
-        },
-      ];
-    } else {
-      // Replace (opaque)
-      return [
-        {
-          format,
-          writeMask: GPUColorWrite.ALL,
-        },
-      ];
-    }
+    // Replace (opaque) leaves blend undefined; the blend factors live in blendStates.ts.
+    return [
+      {
+        format: this.context.getSceneColorFormat(),
+        blend: gpuBlendStateFor(gpuKey.blendState),
+        writeMask: GPUColorWrite.ALL,
+      },
+    ];
   }
 
   /**

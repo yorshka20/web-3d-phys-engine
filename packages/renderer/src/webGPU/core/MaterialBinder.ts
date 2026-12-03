@@ -45,6 +45,10 @@ export interface MaterialBindings {
   group3?: GPUBindGroup;
 }
 
+// What material resolution reads off a draw: the material and its identity key. A mesh
+// RenderData and a ParticleBatch both carry it.
+export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'>;
+
 /**
  * Material Binder
  *
@@ -78,7 +82,7 @@ export class MaterialBinder {
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame)
    */
-  async ensureMaterialBindings(renderable: RenderData): Promise<MaterialBindings> {
+  async ensureMaterialBindings(renderable: MaterialSource): Promise<MaterialBindings> {
     if (renderable.material.materialType === 'gltf') {
       return { group2: await this.ensureGLTFMaterialBindGroup(renderable) };
     }
@@ -105,7 +109,7 @@ export class MaterialBinder {
    * (_BaseMap on the default-fill materials, the VFX layers): an enabled subsystem has every
    * texture it samples by construction (hgrpResolvePermutation).
    */
-  private async ensureHGRPMaterialBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+  private async ensureHGRPMaterialBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     const material = renderable.material as HGRPMaterialDescriptor;
     const layout = getOrCreateHGRPMaterialBindGroupLayout(
       this.bindGroupManager,
@@ -159,7 +163,7 @@ export class MaterialBinder {
    * material: the same uniform buffer as the variant bind group (created above, cached by
    * label) plus the base map that drives the outline color.
    */
-  async ensureHGRPOutlineBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+  async ensureHGRPOutlineBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     const material = renderable.material as HGRPMaterialDescriptor;
     const layout = getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
     const materialId = renderable.materialKey;
@@ -198,7 +202,7 @@ export class MaterialBinder {
    * threshold dialled in the calibration GUI reaches the shadow on the next frame as it reaches
    * the surface. The cache id carries the cutout slot, which a permutation change can switch.
    */
-  async ensureHGRPShadowCutoutBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+  async ensureHGRPShadowCutoutBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     const material = renderable.material as HGRPMaterialDescriptor;
     const cutout = hgrpShadowCutout(material);
     const materialId = renderable.materialKey;
@@ -239,7 +243,7 @@ export class MaterialBinder {
   /**
    * Get or create the GLTF PBR material bind group (group 2) and write its factor data
    */
-  private async ensureGLTFMaterialBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+  private async ensureGLTFMaterialBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     // Get GLTF PBR material bind group layout
     const gltfMaterialLayout = this.bindGroupManager.getBindGroupLayout(
       'gltfPbrMaterialBindGroupLayout',
@@ -443,7 +447,7 @@ export class MaterialBinder {
   /**
    * Get or create the texture bind group (group 2) for a regular material
    */
-  private async ensureTextureBindGroup(renderable: RenderData): Promise<GPUBindGroup> {
+  private async ensureTextureBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     const regularMaterial = renderable.material as WebGPUMaterialDescriptor;
     const textureId = regularMaterial.albedoTextureId || regularMaterial.albedoTexture;
 
@@ -474,7 +478,7 @@ export class MaterialBinder {
   /**
    * Get or create the material bind group (group 3) for a regular material
    */
-  private ensureRegularMaterialBindGroup(renderable: RenderData): GPUBindGroup | null {
+  private ensureRegularMaterialBindGroup(renderable: MaterialSource): GPUBindGroup | null {
     const regularMaterial = renderable.material as WebGPUMaterialDescriptor;
 
     // Regular material handling - always provide a material bind group

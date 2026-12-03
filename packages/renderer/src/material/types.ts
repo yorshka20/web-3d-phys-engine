@@ -81,6 +81,8 @@ export interface Material3D extends BaseMaterial {
   // Alpha blending
   alphaMode?: AlphaMode;
   alphaCutoff?: number; // Alpha cutoff for mask mode
+  // Only meaningful when alphaMode is 'blend'; absent = straight alpha
+  blendMode?: TransparentBlendMode;
 
   // Double sided rendering
   doubleSided?: boolean;

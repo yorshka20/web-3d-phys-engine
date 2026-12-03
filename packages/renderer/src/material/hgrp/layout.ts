@@ -4,11 +4,12 @@ import {
   HGRP_MATERIAL_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
   HGRP_VFX_PARAMS,
+  HGRP_VFXBASE_PARAMS,
   hgrpParamsStructForVariant,
 } from './params';
 import { HGRPParamsStruct, HGRPUniformField, readHGRPParam } from './primitives';
 
-// Byte layouts of the two uniform structs and the packer that fills them from a descriptor.
+// Byte layouts of the uniform structs and the packer that fills them from a descriptor.
 // Offsets come from the WGSL alignment rules applied to the field tables (uniformStruct.ts),
 // so the CPU side and the generated WGSL struct agree by construction.
 
@@ -36,6 +37,11 @@ export const HGRP_VFX_PARAMS_LAYOUT = layoutParams(
   'generated/hgrp_vfx_params.wgsl',
 );
 
+export const HGRP_VFXBASE_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXBASE_PARAMS,
+  'generated/hgrp_vfxbase_params.wgsl',
+);
+
 export const HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT = layoutParams(
   HGRP_OVERLAY_SHADOW_PARAMS,
   'generated/hgrp_overlay_shadow_params.wgsl',
@@ -44,6 +50,7 @@ export const HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT = layoutParams(
 const LAYOUT_BY_STRUCT = new Map<HGRPParamsStruct, HGRPParamsLayout>([
   [HGRP_MATERIAL_PARAMS, HGRP_MATERIAL_PARAMS_LAYOUT],
   [HGRP_VFX_PARAMS, HGRP_VFX_PARAMS_LAYOUT],
+  [HGRP_VFXBASE_PARAMS, HGRP_VFXBASE_PARAMS_LAYOUT],
   [HGRP_OVERLAY_SHADOW_PARAMS, HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT],
 ]);
 

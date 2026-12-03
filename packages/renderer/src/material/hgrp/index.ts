@@ -9,6 +9,7 @@
 //   params.ts       the uniform field tables (with composite pack rules)
 //   layout.ts       byte layouts of the uniform structs + the packer
 //   wgsl.ts         generated shader fragments (struct declarations, group-2 bindings, off-stubs)
+//   particle.ts     the particle path: vertex streams -> TEXCOORD mapping, particle shader ids
 //   gui.ts          calibration GUI schema
 //   validate.ts     cross-table self-check, run below at module load
 //
@@ -20,6 +21,7 @@ export * from './descriptor';
 export * from './gui';
 export * from './layout';
 export * from './params';
+export * from './particle';
 export * from './permutation';
 export * from './primitives';
 export * from './subsystems';

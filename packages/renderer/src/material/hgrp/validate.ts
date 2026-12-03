@@ -1,5 +1,6 @@
 import { HGRP_PARAMS_STRUCTS } from './params';
 import type { HGRPShaderVariant } from './descriptor';
+import { hgrpSubsystemAppliesTo } from './permutation';
 import { HGRP_SUBSYSTEMS, HGRPSubsystemId } from './subsystems';
 import {
   HGRP_TEXTURE_SLOTS,
@@ -117,7 +118,21 @@ export function validateHGRPContract(): void {
     if ((subsystem.gate === undefined) !== (subsystem.tier === undefined)) {
       throw new Error(`HGRP contract: subsystem ${subsystem.id} needs both a gate and a tier`);
     }
-    if (subsystem.tier === 'static' && fieldParamKeys.has(subsystem.gate!)) {
+    // A property name means something only within a shader: the character effect's uniform
+    // _UseFresnel is no copy of VFXBaseV2's static one, so the check runs per struct the
+    // subsystem's variants read.
+    if (
+      subsystem.tier === 'static' &&
+      HGRP_PARAMS_STRUCTS.some(
+        (struct) =>
+          struct.variants.some(
+            (variant) =>
+              hgrpSubsystemAppliesTo(subsystem, variant) ||
+              !!subsystem.drawList?.variants.includes(variant),
+          ) &&
+          struct.fields.some((field) => field.params.some((param) => param.key === subsystem.gate)),
+      )
+    ) {
       throw new Error(
         `HGRP contract: static gate ${subsystem.gate} of ${subsystem.id} is also a uniform field`,
       );

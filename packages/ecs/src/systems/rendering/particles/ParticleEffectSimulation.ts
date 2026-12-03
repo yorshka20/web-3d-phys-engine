@@ -169,6 +169,7 @@ export class ParticleEffectSimulation {
       lengthScale: renderer.lengthScale,
       velocityScale: renderer.velocityScale,
       sheetTiles: sheet ? [Math.max(1, sheet.tilesX), Math.max(1, sheet.tilesY)] : [1, 1],
+      vertexStreams: [...renderer.vertexStreams],
       count: 0,
       instances: new Float32Array(0),
       sortingOrder: renderer.sortingOrder,

@@ -42,7 +42,23 @@ export type HGRPSubsystemId =
   | 'eyeLayer'
   | 'silkStockings'
   | 'browThrough'
-  | 'vfx';
+  | 'vfx'
+  | 'vfxBase'
+  | 'vfxBaseDisturb'
+  | 'vfxBaseDissolve'
+  | 'vfxBaseNearFade'
+  | 'sampleTex0'
+  | 'sampleTex1'
+  | 'sampleTex2'
+  | 'sampleTex3'
+  | 'sampleTex4'
+  | 'sampleTex5'
+  | 'softBlend'
+  | 'fresnel'
+  | 'polarUv'
+  | 'screenUv'
+  | 'vertexOffset'
+  | 'vertexOffsetMask';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -97,7 +113,9 @@ export interface HGRPSubsystem {
   drawList?: { variants: readonly HGRPShaderVariant[] };
   // The variants whose game shader declares the gate. A subsystem with textures is placed by
   // the variant slot tables; a hook-only one names its variants here, or a stale toggle left on
-  // another shader's material would switch it on.
+  // another shader's material would switch it on. A slot name two shaders both bind (_MainTex
+  // is the character effect's layer and the VFXBaseV2 main map) belongs on each variant to the
+  // subsystem that names that variant here.
   shaders?: readonly HGRPShaderVariant[];
 }
 
@@ -437,8 +455,111 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_brow_cutout', off: '1.0' }],
     },
   },
-  { id: 'vfx', textures: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex'] },
+  {
+    id: 'vfx',
+    shaders: ['CharacterNPR_VFX'],
+    textures: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex'],
+  },
+  // HGRP/Effect/VFXBaseV2, the game's general effect shader (materials/HGRPVfxBase.wgsl): the
+  // main map under a tint, and up to six sampled layers (_SAMPLE_TEX0.._5) each assigned to a
+  // role — disturb, second disturb, weight, mask, blend, dissolve. The role switches
+  // (_UseDisturb, _UseDissolve, _UseNearCameraFade) are runtime toggles in the game, so numeric.
+  { id: 'vfxBase', shaders: ['VFXBaseV2'], textures: ['_MainTex'] },
+  { id: 'vfxBaseDisturb', gate: '_UseDisturb', tier: 'numeric' },
+  { id: 'vfxBaseDissolve', gate: '_UseDissolve', tier: 'numeric' },
+  { id: 'vfxBaseNearFade', gate: '_UseNearCameraFade', tier: 'numeric' },
+  vfxBaseSampleTex(0),
+  vfxBaseSampleTex(1),
+  vfxBaseSampleTex(2),
+  vfxBaseSampleTex(3),
+  vfxBaseSampleTex(4),
+  vfxBaseSampleTex(5),
+  // _USE_SOFTBLEND: the sheet fades out where it meets the opaque scene, over _SoftDistance of
+  // view depth (the depth prepass). Off: opaque.
+  {
+    id: 'softBlend',
+    gate: '_UseSoftBlend',
+    tier: 'static',
+    shaders: ['VFXBaseV2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_soft_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_soft_blend', off: '1.0' }],
+    },
+  },
+  // _USE_FRESNEL: a view rim that repaints toward _FresnelColor and, by _FresnelAffectOpacity,
+  // carries the opacity. Off: the color and opacity as they are.
+  {
+    id: 'fresnel',
+    gate: '_UseFresnel',
+    tier: 'static',
+    shaders: ['VFXBaseV2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_fresnel.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_fresnel', off: 'color' }],
+    },
+  },
+  // The polar and screen UV sets a layer's uv weights .z / .w mix in. The game compiles both
+  // under one keyword pair (_USE_POLARUV _USE_SCREENUV, on when either toggle is) and branches
+  // on each toggle inside, so each is its own gate here. Off: the set reads zero.
+  {
+    id: 'polarUv',
+    gate: '_UsePolarUV',
+    tier: 'static',
+    shaders: ['VFXBaseV2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_polar_uv.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_polar_uv', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  {
+    id: 'screenUv',
+    gate: '_UseScreenUV',
+    tier: 'static',
+    shaders: ['VFXBaseV2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_screen_uv.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_screen_uv', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  // _USE_VERTOFFSET: the vertex pushed along an axis or its normal by _OffsetTex.r, and
+  // _USE_VERTOFFSETMASK, a second map that scales the push. Off: no push, an unmasked push.
+  {
+    id: 'vertexOffset',
+    gate: '_UseVertexOffset',
+    tier: 'static',
+    textures: ['_OffsetTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_vertex_offset.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_vertex_offset', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  {
+    id: 'vertexOffsetMask',
+    gate: '_UseVertexOffsetMask',
+    tier: 'static',
+    textures: ['_OffsetMaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_vertex_offset_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_vertex_offset_mask', off: '1.0' }],
+    },
+  },
 ];
+
+// One of VFXBaseV2's sampled layers (_SAMPLE_TEXn; the game's keywords are cumulative, so a
+// material enables a prefix of them). Off: a texel of zero, which the layer's role weights —
+// packed zero for a disabled slot (params.ts) — never read anyway.
+function vfxBaseSampleTex(slot: 0 | 1 | 2 | 3 | 4 | 5): HGRPSubsystem {
+  return {
+    id: `sampleTex${slot}`,
+    gate: `_UseSampleTex${slot}`,
+    tier: 'static',
+    textures: [`_SampleTex${slot}`],
+    wgsl: {
+      include: `lighting/hgrp/vfxbase_sample_tex${slot}.wgsl`,
+      hooks: [{ fn: `hgrp_vfxbase_sample_tex${slot}`, off: 'vec4<f32>(0.0)' }],
+    },
+  };
+}
 
 export function hgrpSubsystem(id: HGRPSubsystemId): HGRPSubsystem {
   const subsystem = HGRP_SUBSYSTEMS.find((candidate) => candidate.id === id);

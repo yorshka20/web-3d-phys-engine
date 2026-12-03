@@ -44,14 +44,17 @@ interface HGRPGuiParam {
   gate: boolean;
 }
 
-// Every param in GUI order: subsystem declaration order; within a subsystem its static gate
-// (a toggle that is not a uniform field, shown only when a hook or the draw lists consume it),
-// then its uniform fields in struct order. A key appears once even if several fields read it.
+// Every tunable param in GUI order: subsystem declaration order; within a subsystem its static
+// gate (a toggle that is not a uniform field, shown only when a hook or the draw lists consume
+// it), then its uniform fields in struct order. A key appears once even if several fields read
+// it. A param without a GUI range is passed over before it can claim its key: the effect
+// shaders share property names (_UseFresnel is a uniform toggle of the character effect and a
+// static gate of VFXBaseV2), and the uniform copy must not hide the gate's toggle.
 function paramsInGuiOrder(): HGRPGuiParam[] {
   const seen = new Set<string>();
   const ordered: HGRPGuiParam[] = [];
   const add = (param: HGRPParam, subsystem: HGRPSubsystem) => {
-    if (!seen.has(param.key)) {
+    if (param.gui && !seen.has(param.key)) {
       seen.add(param.key);
       ordered.push({ param, subsystem: subsystem.id, gate: param.key === subsystem.gate });
     }

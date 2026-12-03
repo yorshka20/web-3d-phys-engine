@@ -16,6 +16,7 @@ import { GPUResourceCoordinator } from './GPUResourceCoordinator';
 import { MaterialBinder } from './MaterialBinder';
 import { MaterialManager } from './MaterialManager';
 import { MVPUniformManager } from './MVPUniformManager';
+import { ParticleBufferManager } from './ParticleBufferManager';
 import { PipelineFactory } from './pipeline/PipelineFactory';
 import { PipelineManager } from './pipeline/PipelineManager';
 import { PMXAnimationBufferManager } from './PMXAnimationBufferManager';
@@ -51,6 +52,7 @@ const RENDERER_SERVICES = [
   ShadingParamsManager,
   PMXMaterialProcessor,
   PMXAnimationBufferManager,
+  ParticleBufferManager,
 ] as const;
 
 export function provideRendererServices(device: GPUDevice, context: WebGPUContext) {

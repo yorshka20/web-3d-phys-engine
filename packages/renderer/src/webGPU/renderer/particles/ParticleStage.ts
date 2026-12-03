@@ -1,0 +1,133 @@
+import { FrameData } from '../../../frame/types';
+import { HGRPMaterialDescriptor } from '../../../material/hgrp';
+import { BindGroupManager } from '../../core/BindGroupManager';
+import { Inject, ServiceTokens } from '../../core/decorators';
+import {
+  getOrCreateHGRPFrameBindGroupLayout,
+  getOrCreateHGRPMaterialBindGroupLayout,
+} from '../../core/HGRPMaterialResources';
+import { ParticleBufferManager } from '../../core/ParticleBufferManager';
+import { gpuBlendStateFor } from '../../core/pipeline/blendStates';
+import {
+  createParticleInstanceBufferLayout,
+  createParticleShapeBufferLayout,
+} from '../../core/pipeline/vertexLayouts';
+import { ShaderManager } from '../../core/shaders/ShaderManager';
+import { MATERIAL_BIND_GROUP_LAYOUT_ID } from '../../core/standardMaterialLayout';
+import { WebGPUContext } from '../../core/WebGPUContext';
+import { ParticleDrawItem } from '../frame/DrawListBuilder';
+
+/**
+ * Particle Stage
+ *
+ * Resolves and draws ParticleBatch items inside the forward pass's transparent walk (same
+ * attachments, interleaved with the transparent meshes in sort order — so a draw stage, not
+ * a pass). One instanced draw per batch: buffer 0 is the shape (unit quad or particle mesh),
+ * buffer 1 the batch's instance records, group 1 the world-space camera plus the batch
+ * uniforms. Groups 2/3 are the material family's, bound by the walk by materialKey like a
+ * mesh's. The pipelines are built here because a particle pipeline differs from a mesh one
+ * in exactly what the semantic mesh key cannot express (an instance buffer, depth read-only);
+ * they are cached by particlePipelineKey.
+ */
+export class ParticleStage {
+  @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
+  @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
+  @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
+  @Inject(ServiceTokens.PARTICLE_BUFFER_MANAGER)
+  private accessor particleBuffers!: ParticleBufferManager;
+
+  private pipelines = new Map<string, GPURenderPipeline>();
+
+  /** Resolve the item's pipeline, shape and group 1, and upload its instances. */
+  prepare(item: ParticleDrawItem, frameData: FrameData): void {
+    item.pipeline = this.ensurePipeline(item);
+    item.shape = this.particleBuffers.getShape(item.particle);
+    item.instanceBuffer = this.particleBuffers.uploadInstances(item.particle);
+    item.transform = this.particleBuffers.updateTransformBindGroup(item.particle, frameData);
+  }
+
+  /**
+   * Encode one prepared batch. Sets the pipeline, group 1, both vertex buffers and the index
+   * buffer — the caller's cached state for those is invalid afterwards; groups 2/3 (the
+   * material) are the caller's.
+   */
+  encode(renderPass: GPURenderPassEncoder, item: ParticleDrawItem): void {
+    const shape = item.shape!;
+    renderPass.setPipeline(item.pipeline!);
+    renderPass.setBindGroup(1, item.transform!);
+    renderPass.setVertexBuffer(0, shape.vertexBuffer);
+    renderPass.setVertexBuffer(1, item.instanceBuffer!);
+    renderPass.setIndexBuffer(shape.indexBuffer, shape.indexFormat);
+    renderPass.drawIndexed(shape.indexCount, item.particle.count);
+  }
+
+  private ensurePipeline(item: ParticleDrawItem): GPURenderPipeline {
+    const cached = this.pipelines.get(item.pipelineKey);
+    if (cached) {
+      return cached;
+    }
+    const state = item.pipelineState;
+    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+    if (!timeLayout) {
+      throw new Error('Time bind group layout not found for the particle pipeline');
+    }
+    const shaderModule = this.shaderManager.getShaderModule(state.shaderId);
+    const pipeline = this.device.createRenderPipeline({
+      label: `particle_pipeline_${item.pipelineKey}`,
+      layout: this.device.createPipelineLayout({
+        label: `particle_pipeline_layout_${item.pipelineKey}`,
+        bindGroupLayouts: [
+          timeLayout,
+          this.particleBuffers.getTransformBindGroupLayout(),
+          ...this.materialLayouts(item),
+        ],
+      }),
+      vertex: {
+        module: shaderModule,
+        entryPoint: 'vs_main',
+        buffers: [
+          createParticleShapeBufferLayout(state.shapeFormat),
+          createParticleInstanceBufferLayout(),
+        ],
+      },
+      fragment: {
+        module: shaderModule,
+        entryPoint: 'fs_main',
+        targets: [
+          {
+            format: this.context.getSceneColorFormat(),
+            blend: gpuBlendStateFor(state.blendState),
+            writeMask: GPUColorWrite.ALL,
+          },
+        ],
+      },
+      primitive: { topology: 'triangle-list', cullMode: state.cullMode, frontFace: 'ccw' },
+      // Sorted, not depth-resolved: test against the scene, never write
+      depthStencil: {
+        format: this.context.getDepthStencilFormat(),
+        depthWriteEnabled: false,
+        depthCompare: state.depthCompare,
+      },
+    });
+    this.pipelines.set(item.pipelineKey, pipeline);
+    return pipeline;
+  }
+
+  // Groups 2 and 3 by material family, as the mesh pipelines lay them out
+  private materialLayouts(item: ParticleDrawItem): GPUBindGroupLayout[] {
+    if (item.pipelineState.family === 'hgrp') {
+      const material = item.particle.material as HGRPMaterialDescriptor;
+      return [
+        getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
+        getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+      ];
+    }
+    const textureLayout = this.bindGroupManager.getBindGroupLayout('textureBindGroupLayout');
+    const materialLayout = this.bindGroupManager.getBindGroupLayout(MATERIAL_BIND_GROUP_LAYOUT_ID);
+    if (!textureLayout || !materialLayout) {
+      throw new Error('Regular material bind group layouts not found for the particle pipeline');
+    }
+    return [textureLayout, materialLayout];
+  }
+}

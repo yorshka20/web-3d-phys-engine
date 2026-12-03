@@ -3,6 +3,9 @@ import {
   hgrpDebugViewFragment,
   hgrpGroup2BindingsFragment,
   hgrpParamsLayoutForVariant,
+  HGRPParticleStream,
+  hgrpParticleShaderForId,
+  hgrpParticleStreamsFragment,
   hgrpPermutation,
   hgrpPermutationForShaderId,
   HGRPPermutation,
@@ -24,6 +27,8 @@ import {
   FireMaterialShaderModule,
   GLTFMaterialShaderModule,
   HGRPMaterialShaderModule,
+  PARTICLE_UNLIT_DEFAULT_PARAMS,
+  ParticleUnlitShaderModule,
   PMX_MATERIAL_DEFAULT_PARAMS,
   PMXMaterialShaderModule,
   PMXMorphComputeShaderModule,
@@ -448,6 +453,11 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPOverlayShadow.wgsl',
     description: 'HGRP CharacterNPR_OverlayShadow material shader (multiply shadow shells)',
   },
+  VFXBaseV2: {
+    fileName: 'materials/HGRPVfxBase.wgsl',
+    description:
+      'HGRP Effect/VFXBaseV2 material shader (general effect: trails, sheets, particles)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -559,6 +569,39 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vertex_main.wgsl',
+    'core/hgrp_vfx_common.wgsl',
+    'core/hgrp_debug.wgsl',
+    hgrpDebugViewFragment(permutation),
+  ];
+}
+
+// VFXBaseV2 shares the effect helpers and, on a mesh, the HGRP vertex stage, under its own
+// entry; its keywords are subsystem hooks like the character shaders'. On a particle system
+// the vertex entry expands the particle instead and builds TEXCOORD0/1 from the renderer's
+// vertex streams (material/hgrp/particle.ts); the fragment stage is the same.
+function hgrpVfxBaseIncludes(
+  permutation: HGRPPermutation,
+  particleStreams?: readonly HGRPParticleStream[],
+): string[] {
+  const vertex = particleStreams
+    ? [
+        ...PARTICLE_VERTEX_INCLUDES,
+        hgrpParticleStreamsFragment(particleStreams),
+        'core/hgrp_vfxbase_particle_vertex.wgsl',
+      ]
+    : ['core/gltf_skinning.wgsl', 'core/hgrp_vertex.wgsl', 'core/hgrp_vfxbase_mesh_vertex.wgsl'];
+  return [
+    'core/constants.wgsl',
+    'core/uniforms.wgsl',
+    'core/gltf_types.wgsl',
+    hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
+    // Declares the morph-target storage type hgrp_bindings binds in group 1
+    'core/gltf_morphing.wgsl',
+    'bindings/hgrp_bindings.wgsl',
+    hgrpGroup2BindingsFragment(permutation),
+    ...vertex,
+    'core/hgrp_vfx_common.wgsl',
+    ...hgrpSubsystemIncludes(permutation),
     'core/hgrp_debug.wgsl',
     hgrpDebugViewFragment(permutation),
   ];
@@ -589,6 +632,8 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
       return hgrpVfxIncludes(permutation);
     case 'CharacterNPR_OverlayShadow':
       return hgrpOverlayShadowIncludes(permutation);
+    case 'VFXBaseV2':
+      return hgrpVfxBaseIncludes(permutation);
     default:
       return hgrpNprFamilyIncludes(permutation, { vertex: true, shading: true });
   }
@@ -620,6 +665,30 @@ function createHGRPMaterialShaderModule(shaderId: string): HGRPMaterialShaderMod
     version: '1.0.0',
     author: 'WebGPU 3D Physics Engine',
     tags: ['hgrp', 'npr', 'character', permutation.variant, ...permutation.enabled],
+  };
+}
+
+function createHGRPParticleShaderModule(
+  id: string,
+  permutation: HGRPPermutation,
+  streams: readonly HGRPParticleStream[],
+): ShaderModule {
+  const main = HGRP_VARIANT_MAIN[permutation.variant];
+  return {
+    id,
+    name: `HGRP ${permutation.variant} Particle Shader`,
+    description: `${main.description}, particle vertex stage`,
+    type: 'render',
+    fileName: main.fileName,
+    sourceCode: shaderFragmentRegistry.get(main.fileName) || '',
+    includes: hgrpVfxBaseIncludes(permutation, streams),
+    compilationOptions: { vertexFormat: ['full'] },
+    runtimeParams: {},
+    // The particle stage owns its pipelines and render state; this block is descriptive only.
+    renderState: HGRP_RENDER_STATE,
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['hgrp', 'particle', permutation.variant, ...permutation.enabled],
   };
 }
 
@@ -692,6 +761,10 @@ export function createDerivedShaderModule(id: string): ShaderModule | undefined 
   if (!isHGRPShaderId(id)) {
     return undefined;
   }
+  const particle = hgrpParticleShaderForId(id);
+  if (particle) {
+    return createHGRPParticleShaderModule(id, particle.permutation, particle.streams);
+  }
   const { base, enabled } = hgrpSplitShaderId(id);
   if (hgrpVariantForShaderId(base)) {
     return createHGRPMaterialShaderModule(id);
@@ -700,6 +773,49 @@ export function createDerivedShaderModule(id: string): ShaderModule | undefined 
     (key) => HGRP_PASS_SHADERS[key].id === base,
   );
   return pass ? createHGRPPassShaderModule(pass, enabled) : undefined;
+}
+
+// The vertex input and expansion every particle shader shares (core/particle_expand.wgsl):
+// the per-batch group-1 block is declared by particle_bindings, the camera `mvp` by the
+// shader's own group-0/1 bindings fragment.
+export const PARTICLE_VERTEX_INCLUDES = [
+  'core/particle_instance.wgsl',
+  'bindings/particle_bindings.wgsl',
+  'core/particle_expand.wgsl',
+] as const;
+
+export function createParticleUnlitShaderModule(): ParticleUnlitShaderModule {
+  return {
+    id: 'particle_unlit_shader',
+    name: 'Particle Unlit Shader',
+    description: 'Unlit particle: texture-sheet texture x instance color, premultiplied output',
+    type: 'render',
+    fileName: 'materials/ParticleUnlit.wgsl',
+    sourceCode: shaderFragmentRegistry.get('materials/ParticleUnlit.wgsl') || '',
+    includes: [
+      'core/constants.wgsl',
+      'core/uniforms.wgsl',
+      'bindings/simple_bindings.wgsl',
+      ...PARTICLE_VERTEX_INCLUDES,
+    ],
+    compilationOptions: {
+      vertexFormat: ['full'],
+    },
+    runtimeParams: PARTICLE_UNLIT_DEFAULT_PARAMS,
+    // The particle stage owns the pipeline (depth read-only, blend from the material); this
+    // block is descriptive only.
+    renderState: {
+      blendMode: 'alpha-blend',
+      depthTest: true,
+      depthWrite: false,
+      cullMode: 'none',
+      frontFace: 'ccw',
+      sampleCount: 1,
+    },
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['particle', 'unlit', 'transparent'],
+  };
 }
 
 export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
@@ -752,5 +868,6 @@ export function createShaderModules(): ShaderModule[] {
     createFireMaterialShaderModule(),
     createGLTFMaterialShaderModule(),
     createHGRPOutlineShaderModule(),
+    createParticleUnlitShaderModule(),
   ];
 }

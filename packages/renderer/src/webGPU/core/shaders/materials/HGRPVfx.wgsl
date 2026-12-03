@@ -23,12 +23,6 @@
 // "Ignore post exposure" divides by the scene exposure that the post pass multiplies back.
 // Group-2 bindings come from the permutation's generated fragment (material/hgrp).
 
-fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
-    // HLSL mul(row vector, float2x2(m.xy, m.zw)) about the UV centre
-    let c = uv - vec2<f32>(0.5);
-    return vec2<f32>(c.x * m.x + c.y * m.z, c.x * m.y + c.y * m.w) + vec2<f32>(0.5);
-}
-
 fn hgrp_vfx_uv(
     uv0: vec2<f32>,
     uv1: vec2<f32>,
@@ -42,41 +36,19 @@ fn hgrp_vfx_uv(
     return hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw;
 }
 
-// View-space depth (metres in front of the camera) of a stored depth value, for the standard
-// 0..1 perspective projection the renderer uses: clip.z = a·z + b, clip.w = −z.
-fn hgrp_vfx_view_depth(depth: f32) -> f32 {
-    let a = mvp.projection_matrix[2][2];
-    let b = mvp.projection_matrix[3][2];
-    return b / (depth + a);
-}
-
-// The screen-space UV set (weights.w): pixel position as −1..1 with the aspect folded into v,
-// or the view-space offset to the object's origin (LocalPivortSpace), optionally the world y
-// as v, scaled by the origin's view depth past the near plane so the pattern keeps its size
-// as the camera moves (ScreenUVUseDepth).
-fn hgrp_vfx_screen_uv(frag_position: vec4<f32>, world_position: vec3<f32>) -> vec2<f32> {
-    let screen_size = vec2<f32>(textureDimensions(scene_depth));
-    let ndc = frag_position.xy / screen_size * 2.0 - vec2<f32>(1.0);
-    let origin = mvp.model_matrix * vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    let view_offset = (mvp.view_matrix * vec4<f32>(world_position - origin.xyz, 0.0)).xy;
-    var uv = mix(
-        vec2<f32>(ndc.x, ndc.y * screen_size.y / screen_size.x),
-        view_offset,
-        hgrp_vfx.local_pivot_space,
-    );
-    uv.y = mix(uv.y, world_position.y, hgrp_vfx.pos_y_as_screen_v);
-    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2];
-    let origin_depth = -(mvp.view_matrix * origin).z;
-    let depth_scale = mix(1.0, max(1.0, origin_depth - near), hgrp_vfx.screen_uv_use_depth);
-    return uv * depth_scale;
-}
-
 @fragment
 fn fs_main(
     input: GLTFVertexOutput,
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
-    let screen_uv = hgrp_vfx_screen_uv(input.position, input.world_position);
+    // The screen-space UV set (weights.w)
+    let screen_uv = hgrp_vfx_screen_uv(
+        input.position,
+        input.world_position,
+        hgrp_vfx.local_pivot_space,
+        hgrp_vfx.pos_y_as_screen_v,
+        hgrp_vfx.screen_uv_use_depth,
+    );
 
     // The noise field, sampled on its own UV set and read either as a scalar offset or as a
     // normal map's xy (the export packs x in alpha, y in green)

@@ -404,3 +404,41 @@ export interface HGRPMaterialShaderModule extends ShaderModule {
     defines?: Record<string, never>;
   };
 }
+
+export const PARTICLE_UNLIT_DEFAULT_PARAMS = {
+  intensity: {
+    type: 'f32' as const,
+    defaultValue: 1.0,
+    description: 'Color multiplier (HDR: above 1 feeds the bloom)',
+    min: 0.0,
+    max: 20.0,
+    step: 0.1,
+  },
+  additive: {
+    type: 'f32' as const,
+    defaultValue: 0.0,
+    description:
+      '0 = alpha-blended, 1 = additive (the written alpha under the premultiplied blend)',
+    min: 0.0,
+    max: 1.0,
+    step: 0.01,
+  },
+  frameBlending: {
+    type: 'f32' as const,
+    defaultValue: 0.0,
+    description: '1 cross-fades texture-sheet frames (Unity animBlend), 0 snaps to the frame',
+    min: 0.0,
+    max: 1.0,
+    step: 1.0,
+  },
+};
+
+/**
+ * Unlit particle shader (materials/ParticleUnlit.wgsl): the regular-family material of a
+ * ParticleBatch, drawn by the particle stage rather than through the mesh pipelines.
+ */
+export interface ParticleUnlitShaderModule extends ShaderModule {
+  id: 'particle_unlit_shader';
+  type: 'render';
+  runtimeParams: typeof PARTICLE_UNLIT_DEFAULT_PARAMS;
+}

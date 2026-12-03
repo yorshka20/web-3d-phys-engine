@@ -5,6 +5,7 @@ import type { GPUResourceCoordinator } from '../GPUResourceCoordinator';
 import type { MaterialBinder } from '../MaterialBinder';
 import type { MaterialManager } from '../MaterialManager';
 import type { MVPUniformManager } from '../MVPUniformManager';
+import type { ParticleBufferManager } from '../ParticleBufferManager';
 import type { PipelineFactory } from '../pipeline/PipelineFactory';
 import type { PipelineManager } from '../pipeline/PipelineManager';
 import type { PMXAnimationBufferManager } from '../PMXAnimationBufferManager';
@@ -59,6 +60,7 @@ export const ServiceTokens = {
   PMX_MATERIAL_PROCESSOR: token<PMXMaterialProcessor>('PMXMaterialProcessor'),
   SHADING_PARAMS_MANAGER: token<ShadingParamsManager>('ShadingParamsManager'),
   PMX_ANIMATION_BUFFER_MANAGER: token<PMXAnimationBufferManager>('PMXAnimationBufferManager'),
+  PARTICLE_BUFFER_MANAGER: token<ParticleBufferManager>('ParticleBufferManager'),
   WEBGPU_DEVICE: token<GPUDevice>('WebGPUDevice'),
   WEBGPU_CONTEXT: token<WebGPUContext>('WebGPUContext'),
 } as const;

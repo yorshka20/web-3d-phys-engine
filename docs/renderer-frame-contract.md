@@ -51,6 +51,45 @@ Key formats by extract path (`WebGPURenderSystem`):
 - Skinned glTF/HGRP: `skinKey = gltf_{entityId}_s{skinIndex}` (PMX drives its bones through its
   own group-3 animation bind group and sets no `skinKey`).
 
+## Particle batches (`FrameData.particles`)
+
+A particle system's live particles reach the renderer as one `ParticleBatch` (written each
+frame by whatever simulates them, gathered from `ParticleRenderComponent`s), not as
+`RenderData`: one batch is one instanced draw. Its identity keys follow the same rule — each
+cache is keyed by exactly one of them:
+
+| Key | Identifies | Keys these caches |
+| --- | --- | --- |
+| `batchKey` | The batch (one effect instance × one system) | `ParticleBufferManager` instance vertex buffer (grown geometrically, rewritten per frame) and the batch-uniform buffer + group-1 bind group |
+| `materialKey` | The material, as for `RenderData` | The same material bind groups (`MaterialBinder`), shared with meshes of that key |
+| `meshGeometryId` | The particle mesh's data (mesh mode) | `GeometryManager` buffers, created from `meshGeometry`; billboard modes share one unit quad |
+
+`batchKey` must be unique per frame (the instance and uniform writes are last-write-wins, as
+for `uniformKey`). Instances are world space: group 1 binding 0 is a single per-frame camera
+slot with an identity model (`MVPUniformManager.updateWorldSpaceUniforms`), binding 4 the batch
+uniforms (`core/particle_instance.wgsl` `ParticleBatchUniforms`). The instance record layout is
+`PARTICLE_INSTANCE`; the vertex buffer layout is derived from it
+(`pipeline/vertexLayouts.ts`), and a test pins it to the WGSL locations.
+
+**Ordering.** Every batch joins the `transparent` list (an HGRP material with `enabled: false`
+or a batch with `count` 0 joins nothing). The list's comparator reads meshes and batches alike,
+as Unity orders its transparent queue: `renderOrder` / `sortingOrder` (the same key), then
+`sortPriority` (`_TransparentSortPriority`, the render-queue offset; 0 for regular materials),
+then view distance back to front — for a batch, the distance of its `center` **plus**
+`sortingFudge`. Unity applies the fudge as a bias on the sorting distance rather than as a
+separate key, so a negative fudge draws a system later, over what it overlaps.
+
+**Drawing.** The transparent walk hands a batch to `renderer/particles/ParticleStage`: the
+material groups (2/3, by family as for meshes) go through the walk's state cache, the stage
+binds its pipeline, group 1, the shape (buffer 0 + index) and the instances (buffer 1). Particle
+pipelines are cached by `particlePipelineKey` (shader id, shape vertex format, blend, cull,
+depth compare — derived from the material through the mesh key derivation); they test the
+scene depth and never write it. The render mode and alignment are uniforms, not pipeline state.
+A batch's `vertexStreams` (the renderer's Unity stream list) decide what an HGRP effect
+shader's TEXCOORD0/1 carry, so for an HGRP material they are part of the shader id
+(`material/hgrp/particle.ts` `hgrpParticleShaderId`); the regular-family particle shader reads
+the instance record directly and ignores them.
+
 ## Visibility is an entry condition, not a draw-list filter
 
 `WebGPU3DRenderComponent.visible` is read once, in `extractEntityRenderData`, before any mesh
@@ -85,7 +124,8 @@ opaque:  sort by renderOrder → HGRP stencil group (eye stamps → body stamps 
          → pipelineKey (semantic cache key) → materialKey → geometryId
 transp.: sort by renderOrder → sortPriority → view-space depth, back to front (correctness over
          state dedup); the overlay-shadow shells multiply here, gated on the stencil the
-         opaque walk left
+         opaque walk left; particle batches sort in alongside (sortingOrder as renderOrder,
+         sortingFudge added to the depth — see Particle batches)
 prepare: async — resolve pipelines (once per pipelineKey), geometry, material bind groups
          (once per materialKey per frame), PMX animation buffers (once per asset per frame)
 encode:  fully synchronous state-cached walk over opaque then transparent, one pass encoder;
@@ -155,6 +195,9 @@ per asset (two entities sharing one PMX asset would fight); uniforms are rewritt
 - `webGPU/renderer/passes/FXAAPass.ts` — final anti-aliasing over the encoded LDR output,
   written to the swapchain's plain view (values are already sRGB-encoded; a second encode
   would wash the image).
+- `webGPU/renderer/particles/ParticleStage.ts` — the particle draw stage of the forward
+  pass's transparent walk (see Particle batches above); its GPU buffers live in the
+  `ParticleBufferManager` service, its pipeline state in `core/pipeline/particlePipeline.ts`.
 - `webGPU/core/MaterialBinder.ts` — `@Injectable` DI service resolving material-tier bind
   groups by `materialKey` (regular + glTF + HGRP families; PMX material bind groups come
   pre-built from `PMXMaterialProcessor`). The HGRP material bind group's cache id is

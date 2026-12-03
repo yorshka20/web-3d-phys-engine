@@ -2,14 +2,21 @@ import { PMXModel } from '../../../assets/PMXModel';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { FrameData, RenderData } from '../../../frame/types';
 import { GeometryManager } from '../../core/GeometryManager';
-import { MaterialBinder, MaterialBindings } from '../../core/MaterialBinder';
+import { MaterialBinder, MaterialBindings, MaterialSource } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { PipelineFactory } from '../../core/pipeline/PipelineFactory';
 import { PMXAnimationBufferManager } from '../../core/PMXAnimationBufferManager';
 import { PMXMaterialProcessor } from '../../core/PMXMaterialProcessor';
 import { WebGPUResourceManager } from '../../core/ResourceManager';
 import { GeometryCacheItem } from '../../core/types';
-import { buildDrawLists, DrawItem } from '../frame/DrawListBuilder';
+import {
+  buildDrawLists,
+  DrawItem,
+  isParticleDraw,
+  ParticleDrawItem,
+  TransparentDrawItem,
+} from '../frame/DrawListBuilder';
+import { ParticleStage } from '../particles/ParticleStage';
 import { sceneSettings } from '../sceneSettings';
 import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
@@ -50,6 +57,7 @@ export interface ForwardPassStages {
   outlineStage: HGRPOutlineStage;
   eyeOverlayStage: HGRPEyeOverlayStage;
   hairUnderBrowStage: HGRPHairUnderBrowStage;
+  particleStage: ParticleStage;
 }
 
 /**
@@ -98,8 +106,8 @@ export class ForwardPass {
       materials: new Map(),
       pmxAnimations: new Map(),
     };
-    await this.prepare(opaque, frame);
-    await this.prepare(transparent, frame);
+    await this.prepare(opaque, frame, frameData);
+    await this.prepare(transparent, frame, frameData);
     await this.stages.furPrepassStage.prepare(furPrepass);
     // One prepare over both hull lists: the stage's per-frame bind groups are keyed by
     // materialKey and cleared on entry, so preparing them separately would drop the first set.
@@ -135,7 +143,8 @@ export class ForwardPass {
     // DrawLists.opaque), then the hair strands inside the brow cut-out with the stencil yield
     // that lets the brow show through them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
     // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
-    // they yielded, then transparent (back-to-front) on top of everything — the
+    // they yielded, then transparent (back-to-front, the particle batches sorted in among the
+    // blend meshes and drawn by the particle stage) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
     // earlier walks left. The stages bind their own pipeline/groups and stencil reference, so
     // the transparent walk starts from a fresh state cache.
@@ -175,8 +184,17 @@ export class ForwardPass {
    * Prepare phase: resolve pipeline, geometry, and material bind groups for every draw item.
    * All async work lives here; per-key resources are resolved once per frame via `frame`.
    */
-  private async prepare(items: DrawItem[], frame: FrameResources): Promise<void> {
+  private async prepare(
+    items: TransparentDrawItem[],
+    frame: FrameResources,
+    frameData: FrameData,
+  ): Promise<void> {
     for (const item of items) {
+      if (isParticleDraw(item)) {
+        this.stages.particleStage.prepare(item, frameData);
+        await this.prepareMaterial(item.particle, frame);
+        continue;
+      }
       const { renderable } = item;
 
       // PMX renderables carry the entity's component material at this point: the pipeline key
@@ -225,18 +243,24 @@ export class ForwardPass {
           { geometryData: renderable.geometryData },
         );
 
-        if (!frame.materials.has(renderable.materialKey)) {
-          const bindings = await this.materialBinder.ensureMaterialBindings(renderable);
-          // Group 3 of HGRP pipelines is pass-level state (per-frame globals: prepass
-          // depth), so the pass completes the binding plan here — the encode walk below
-          // binds whatever prepare resolved, with no per-family knowledge.
-          if (renderable.material.materialType === 'hgrp') {
-            bindings.group3 = this.targets.getHGRPFrameBindGroup();
-          }
-          frame.materials.set(renderable.materialKey, bindings);
-        }
+        await this.prepareMaterial(renderable, frame);
       }
     }
+  }
+
+  /** The material bind groups of a non-PMX draw, once per materialKey per frame. */
+  private async prepareMaterial(source: MaterialSource, frame: FrameResources): Promise<void> {
+    if (frame.materials.has(source.materialKey)) {
+      return;
+    }
+    const bindings = await this.materialBinder.ensureMaterialBindings(source);
+    // Group 3 of HGRP pipelines is pass-level state (per-frame globals: prepass
+    // depth), so the pass completes the binding plan here — the encode walk below
+    // binds whatever prepare resolved, with no per-family knowledge.
+    if (source.material.materialType === 'hgrp') {
+      bindings.group3 = this.targets.getHGRPFrameBindGroup();
+    }
+    frame.materials.set(source.materialKey, bindings);
   }
 
   /**
@@ -244,12 +268,16 @@ export class ForwardPass {
    */
   private encode(
     renderPass: GPURenderPassEncoder,
-    items: DrawItem[],
+    items: TransparentDrawItem[],
     frameData: FrameData,
     frame: FrameResources,
     cache: EncodeStateCache,
   ): void {
     for (const item of items) {
+      if (isParticleDraw(item)) {
+        this.encodeParticle(renderPass, item, frame, cache);
+        continue;
+      }
       const renderable = item.renderable;
       const geometry = item.geometry!;
 
@@ -265,16 +293,7 @@ export class ForwardPass {
         cache.stencilRef = item.stencilRef;
       }
 
-      if (renderable.materialKey !== cache.materialKey) {
-        const bindings = frame.materials.get(renderable.materialKey);
-        if (bindings?.group2) {
-          renderPass.setBindGroup(2, bindings.group2);
-        }
-        if (bindings?.group3) {
-          renderPass.setBindGroup(3, bindings.group3);
-        }
-        cache.materialKey = renderable.materialKey;
-      }
+      this.bindMaterial(renderPass, renderable.materialKey, frame, cache);
 
       if (renderable.geometryId !== cache.geometryId) {
         renderPass.setVertexBuffer(0, geometry.vertexBuffer);
@@ -296,6 +315,43 @@ export class ForwardPass {
 
       renderPass.drawIndexed(geometry.indexCount);
     }
+  }
+
+  private bindMaterial(
+    renderPass: GPURenderPassEncoder,
+    materialKey: string,
+    frame: FrameResources,
+    cache: EncodeStateCache,
+  ): void {
+    if (materialKey === cache.materialKey) {
+      return;
+    }
+    const bindings = frame.materials.get(materialKey);
+    if (bindings?.group2) {
+      renderPass.setBindGroup(2, bindings.group2);
+    }
+    if (bindings?.group3) {
+      renderPass.setBindGroup(3, bindings.group3);
+    }
+    cache.materialKey = materialKey;
+  }
+
+  /**
+   * One particle batch inside the transparent walk. The material groups go through the walk's
+   * cache (a run of batches or meshes sharing a material binds it once); the stage binds the
+   * rest, so the cached pipeline, geometry and group-1 keys are void afterwards.
+   */
+  private encodeParticle(
+    renderPass: GPURenderPassEncoder,
+    item: ParticleDrawItem,
+    frame: FrameResources,
+    cache: EncodeStateCache,
+  ): void {
+    this.bindMaterial(renderPass, item.particle.materialKey, frame, cache);
+    this.stages.particleStage.encode(renderPass, item);
+    cache.pipelineKey = undefined;
+    cache.geometryId = undefined;
+    cache.mvpKey = undefined;
   }
 
   /**

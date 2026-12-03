@@ -72,9 +72,34 @@ generated off-stub whose signature is copied from that fragment and whose body r
 neutral value declared in `material/hgrp/subsystems.ts`. No `#ifdef`, no `select(..., gate)`:
 a disabled subsystem's texture is not declared, not bound and never sampled.
 
+Hooks belong to a **shading family** (`material/hgrp/wgsl.ts`): the CharacterNPR core is
+shared by the cloth, skin, hair and eye variants and calls every hook any of them has; the
+general effect shader `materials/HGRPVfxBase.wgsl` (HGRP/Effect/VFXBaseV2) is a family of its
+own, whose hooks are its `_SAMPLE_TEXn` layers (`lighting/hgrp/vfxbase_*.wgsl`). A permutation
+carries its own family's hooks only. The two effect shaders share `core/hgrp_vfx_common.wgsl`
+(layer-UV rotation, view depth of the depth prepass, screen UV).
+
+VFXBaseV2 has two vertex entries over one fragment stage: `core/hgrp_vfxbase_mesh_vertex.wgsl`
+(the glTF mesh stage) and `core/hgrp_vfxbase_particle_vertex.wgsl` (the particle expansion of
+`core/particle_expand.wgsl`). A particle draw's id is
+`hgrp_vfxbase_particle_shader@<streams><permutation suffix>`; the streams are the renderer
+vertex streams that land in TEXCOORD0/1, and `material/hgrp/particle.ts` — the one place that
+maps them — generates the TEXCOORD builder (`generated/hgrp_particle_streams_<streams>.wgsl`).
+
 Only those permutation-specific sources may call a hook. `lighting/hgrp_lighting.wgsl` stays
 hook-free because the outline pass includes it without any hook or off-stub — a library
 function that needs a hook's result takes it as a parameter (`hgrp_ibl`'s `cube`).
+
+### 5. Particle shaders
+
+A particle shader's vertex stage takes `ParticleVertexInput` (`core/particle_instance.wgsl`) and
+calls `particle_expand` (`core/particle_expand.wgsl`), which places the shape — unit quad or
+particle mesh — around the instance in world space for the batch's render mode and alignment and
+maps its uv onto the texture-sheet frame. It reads the camera from group 1 binding 0 (the MVP
+struct with an identity model) and the batch from group 1 binding 4
+(`bindings/particle_bindings.wgsl`); `create.ts` `PARTICLE_VERTEX_INCLUDES` is the include set.
+Groups 2/3 are the material family's. Pipelines are built by the particle stage
+(`webGPU/renderer/particles/`), not through the semantic mesh pipeline key.
 
 ## Directory Structure
 
@@ -86,6 +111,8 @@ shaders/
 │   ├── constants.wgsl      # Global constants
 │   ├── gltf_morphing.wgsl  # glTF morph targets (group-1 bindings 2/3, applied before skinning)
 │   ├── gltf_skinning.wgsl  # glTF linear-blend skinning (group-1 joint palette)
+│   ├── particle_instance.wgsl # Particle vertex input (shape + instance record), batch uniforms
+│   ├── particle_expand.wgsl   # particle_expand(): Shuriken's per-mode vertex expansion to world space
 │   └── types.wgsl          # Type aliases
 ├── math/                   # Mathematical utilities
 │   ├── color.wgsl         # Color space conversions
@@ -104,7 +131,8 @@ shaders/
 │   ├── pmx_bindings.wgsl  # PMX model bindings
 │   ├── water_bindings.wgsl # Water material bindings
 │   ├── fire_bindings.wgsl # Fire material bindings
-│   └── simple_bindings.wgsl # Basic bindings
+│   ├── simple_bindings.wgsl # Basic bindings
+│   └── particle_bindings.wgsl # Group-1 binding 4: the particle batch uniforms
 ├── materials/              # Complete material shaders
 │   ├── PMXMaterial.wgsl   # PMX model material
 │   ├── WaterMaterial.wgsl # Water animation material
@@ -112,7 +140,8 @@ shaders/
 │   ├── Coordinate.wgsl    # Coordinate visualization
 │   ├── Checkerboard.wgsl  # Checkerboard pattern
 │   ├── Emissive.wgsl      # Emissive material
-│   └── Pulsewave.wgsl     # Pulsewave effect
+│   ├── Pulsewave.wgsl     # Pulsewave effect
+│   └── ParticleUnlit.wgsl # Unlit particle (texture sheet x instance color, premultiplied)
 ├── passes/                 # Rendering passes
 │   ├── forward.wgsl       # Forward rendering
 │   ├── mipmap.wgsl        # One mip level from the one above (TextureManager.generateMipmaps)

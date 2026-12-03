@@ -945,6 +945,404 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
 };
 
 // ---------------------------------------------------------------------------------------
+// HGRPVfxBaseParams — HGRP/Effect/VFXBaseV2
+// ---------------------------------------------------------------------------------------
+
+// The roles a sampled layer can take, in the game's role index order (_SampleTexnUse), each
+// with the tiling the game's shader applies to a layer in that role.
+const VFXBASE_ROLE_ST = [
+  '_DisturbTex1_ST',
+  '_DisturbTex2_ST',
+  '_WeightTex_ST',
+  '_MaskTex_ST',
+  '_BlendTex_ST',
+  '_DissolveTex_ST',
+].map((key) => vector(key, IDENTITY_ST));
+
+const VFXBASE_SLOTS = [0, 1, 2, 3, 4, 5] as const;
+type VfxBaseSlot = (typeof VFXBASE_SLOTS)[number];
+
+// The layer count the game's _SAMPLE_TEXn keywords select: they are cumulative, so the
+// highest enabled layer decides it.
+function vfxBaseLayerCount(material: HGRPMaterialDescriptor): number {
+  let count = 0;
+  for (const slot of VFXBASE_SLOTS) {
+    if (hgrpPermutationEnables(material.permutation, `sampleTex${slot}`)) {
+      count = slot + 1;
+    }
+  }
+  return count;
+}
+
+interface VfxBaseLayerRoles {
+  weights: number[]; // per role 0..5
+  // The layer's band holds one role, and the game's shader then stores the texel as that
+  // role's accumulator instead of adding it under a weight.
+  assign: boolean;
+}
+
+// The roles layer `slot` of `count` can take: the game's variant for `count` layers gives
+// layer i the roles i .. 5 - (count - 1 - i), so every later layer keeps a role of its own, and
+// never gives layer 0 the second disturb (its disturb offset is read before layer 1 exists).
+// A _SampleTexnUseWeightr outside that band is a property the variant does not declare, so it
+// reads as 0 whatever the material serialized; a one-role band assigns.
+function vfxBaseLayerRoles(material: HGRPMaterialDescriptor, slot: VfxBaseSlot): VfxBaseLayerRoles {
+  const count = vfxBaseLayerCount(material);
+  const weights = [0, 0, 0, 0, 0, 0];
+  if (!hgrpPermutationEnables(material.permutation, `sampleTex${slot}`)) {
+    return { weights, assign: false };
+  }
+  const band: number[] = [];
+  for (let role = slot; role <= 5 - (count - 1 - slot); role++) {
+    if (!(slot === 0 && role === 1)) {
+      band.push(role);
+    }
+  }
+  if (band.length === 1) {
+    weights[band[0]] = 1;
+    return { weights, assign: true };
+  }
+  for (const role of band) {
+    weights[role] = material.floats[`_SampleTex${slot}UseWeight${role}`] ?? 0;
+  }
+  return { weights, assign: false };
+}
+
+// One sampled layer: its UV (set weights, scroll, rotation, the tiling of the roles it feeds)
+// and how its texel enters the role accumulators.
+function vfxBaseSampleTexFields(slot: VfxBaseSlot): HGRPUniformField[] {
+  const subsystem = `sampleTex${slot}` as const;
+  const name = `sample_tex${slot}`;
+  const key = `_SampleTex${slot}`;
+  const useWeights = VFXBASE_ROLE_ST.map((_, role) => float(`${key}UseWeight${role}`, 0));
+  return [
+    vec4(
+      `${name}_uv_speed`,
+      subsystem,
+      vector(`${key}UVSpeed`, ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    vec4(
+      `${name}_uv_weights`,
+      subsystem,
+      vector(`${key}UVWeights`, [1, 0, 0, 0]),
+      'x uv0, y uv1, z polar uv, w screen uv',
+    ),
+    vec4(
+      `${name}_uv_rotate`,
+      subsystem,
+      vector(`${key}UVRotateMat`, IDENTITY_ROTATION),
+      '2x2 rotation about the UV centre, rows xy / zw',
+    ),
+    {
+      name: `${name}_st`,
+      type: 'vec4',
+      subsystem,
+      params: VFXBASE_ROLE_ST,
+      pack: (material) => {
+        const { weights } = vfxBaseLayerRoles(material, slot);
+        const st = [0, 0, 0, 0];
+        VFXBASE_ROLE_ST.forEach((param, role) => {
+          const value = readHGRPParam(material, param) as HGRPVec4;
+          for (let c = 0; c < 4; c++) {
+            st[c] += weights[role] * value[c];
+          }
+        });
+        return st;
+      },
+      comment: 'tiling / offset: the role tilings, weighted as the layer feeds the roles',
+    },
+    {
+      name: `${name}_roles`,
+      type: 'vec4',
+      subsystem,
+      params: useWeights,
+      pack: (material) => vfxBaseLayerRoles(material, slot).weights.slice(0, 4),
+      comment: 'weight into the disturb1 / disturb2 / weight / mask accumulators',
+    },
+    {
+      name: `${name}_roles_blend`,
+      type: 'vec2',
+      subsystem,
+      params: useWeights,
+      pack: (material) => vfxBaseLayerRoles(material, slot).weights.slice(4, 6),
+      comment: 'weight into the blend / dissolve accumulators',
+    },
+    f32(
+      `${name}_use_disturb`,
+      subsystem,
+      float(`${key}UseDisturb`, 0),
+      'how far the disturb offset warps the layer',
+    ),
+    f32(
+      `${name}_as_alpha`,
+      subsystem,
+      float(`_Use${key.slice(1)}AsAlpha`, 1),
+      'read as (1, 1, 1, r)',
+    ),
+    f32(`${name}_mip_bias`, subsystem, float(`${key}MipmapBias`, 0)),
+    {
+      name: `${name}_assign`,
+      type: 'f32',
+      subsystem,
+      params: useWeights,
+      pack: (material) => (vfxBaseLayerRoles(material, slot).assign ? 1 : 0),
+      comment: '1: the layer stores its role accumulator instead of adding to it',
+    },
+  ];
+}
+
+const DISTURB_U_INTENSITY2 = float('_DisturbUIntensity2', 0);
+const DISTURB_V_INTENSITY2 = float('_DisturbVIntensity2', 0);
+
+export const HGRP_VFXBASE_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxBaseParams',
+  uniformVar: 'hgrp_vfxbase',
+  variants: ['VFXBaseV2'],
+  header:
+    'Uniform block for HGRP/Effect/VFXBaseV2 (materials/HGRPVfxBase.wgsl, transcribed from the\n' +
+    "game's vfxbasev2 ForwardOnly pass): the main map under a tint, and the sampled layers that\n" +
+    'feed the disturb / weight / mask / blend / dissolve roles. The per-layer role weights are\n' +
+    "packed as the layer count's shader variant declares them (params.ts vfxBaseLayerRoles).",
+  fields: [
+    vec4('tint_color', 'vfxBase', color('_TintColor', WHITE), 'base tint, a = opacity'),
+    vec4(
+      'blend_tint',
+      'vfxBase',
+      color('_BlendTint', WHITE),
+      'HDR tint on the blend role, a scales its coverage',
+    ),
+    vec4(
+      'main_uv_speed',
+      'vfxBase',
+      vector('_MainTexUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.x',
+    ),
+    vec4(
+      'main_uv_weights',
+      'vfxBase',
+      vector('_MainTexUVWeights', [1, 0, 0, 0]),
+      'x uv0, y uv1, z polar uv, w screen uv',
+    ),
+    vec4(
+      'main_uv_rotate',
+      'vfxBase',
+      vector('_MainTexUVRotateMat', IDENTITY_ROTATION),
+      '2x2 rotation about the UV centre, rows xy / zw',
+    ),
+    vec4('main_st', 'vfxBase', vector('_MainTex_ST', IDENTITY_ST), 'tiling xy, offset zw'),
+    {
+      name: 'disturb_intensity',
+      type: 'vec4',
+      subsystem: 'vfxBaseDisturb',
+      params: [
+        DISTURB_U_INTENSITY,
+        DISTURB_V_INTENSITY,
+        DISTURB_U_INTENSITY2,
+        DISTURB_V_INTENSITY2,
+      ],
+      pack: (material) => [
+        readHGRPParam(material, DISTURB_U_INTENSITY) as number,
+        readHGRPParam(material, DISTURB_V_INTENSITY) as number,
+        readHGRPParam(material, DISTURB_U_INTENSITY2) as number,
+        readHGRPParam(material, DISTURB_V_INTENSITY2) as number,
+      ],
+      comment: '_DisturbUIntensity1 / V1 / U2 / V2',
+    },
+    {
+      name: 'disturb_gates',
+      type: 'vec4',
+      subsystem: 'vfxBaseDisturb',
+      params: [
+        float('_SampleTex0UseWeight0', 0),
+        float('_SampleTex1UseWeight1', 0),
+        float('_SampleTex1UseWeight2', 0),
+        float('_SampleTex2UseWeight2', 0),
+      ],
+      pack: (material) =>
+        (
+          [
+            [0, 0],
+            [1, 1],
+            [1, 2],
+            [2, 2],
+          ] as const
+        ).map(([slot, role]) =>
+          hgrpPermutationEnables(material.permutation, `sampleTex${slot}`)
+            ? (material.floats[`_SampleTex${slot}UseWeight${role}`] ?? 0)
+            : 0,
+        ),
+      comment:
+        'layer 0 disturbs, layer 1 disturbs, layers 1 / 2 weight the disturb: the properties as ' +
+        'serialized (a one-role layer still reads them)',
+    },
+    vec4(
+      'dissolve_emissive_color',
+      'vfxBaseDissolve',
+      color('_DissolveEmissiveColor', ZERO4),
+      'HDR color of the dissolve edge',
+    ),
+    {
+      name: 'near_fade',
+      type: 'vec4',
+      subsystem: 'vfxBaseNearFade',
+      params: [NEAR_FADE_START, NEAR_FADE_END, NEAR_FADE_START2, NEAR_FADE_END2],
+      pack: (material) => [
+        readHGRPParam(material, NEAR_FADE_START) as number,
+        readHGRPParam(material, NEAR_FADE_END) as number,
+        readHGRPParam(material, NEAR_FADE_START2) as number,
+        readHGRPParam(material, NEAR_FADE_END2) as number,
+      ],
+      comment: '_NearCameraFadeDistance Start / End / Start2 / End2 (view depth, metres)',
+    },
+    f32(
+      'tint_intensity',
+      'vfxBase',
+      float('_TintColorIntensity', 1),
+      'HDR multiplier on the tint rgb',
+    ),
+    f32('tint_alpha', 'vfxBase', float('_TintColorAlpha', 1)),
+    f32(
+      'blend_mode',
+      'vfxBase',
+      float('_BlendMode', 1),
+      '0 alpha (premultiplied), 1 additive, 2 multiply',
+    ),
+    f32('disable_vert_color', 'vfxBase', float('_DisableVertColor', 0)),
+    f32(
+      'in_particle',
+      'vfxBase',
+      float('_InParticle', 1),
+      'uv1 from TEXCOORD0.zw and custom1 from TEXCOORD1 (the particle stream layout)',
+    ),
+    f32('use_main_as_alpha', 'vfxBase', float('_UseMainTexAsAlpha', 1)),
+    f32('main_use_disturb', 'vfxBase', float('_MainTexUseDisturb', 1)),
+    f32('main_mip_bias', 'vfxBase', float('_MainTexMipmapBias', 0)),
+    f32('use_mask', 'vfxBase', float('_UseMask', 0)),
+    f32('use_weight_tex', 'vfxBase', float('_UseWeightTex', 0)),
+    f32('weight_tex_intensity', 'vfxBase', float('_WeightTexIntensity', 1)),
+    f32('exp_threshold', 'vfxBase', float('_ExpThreshold', 1)),
+    f32('exp_intensity', 'vfxBase', float('_ExpIntensity', 0)),
+    f32(
+      'ignore_post_exposure',
+      'vfxBase',
+      float('_IgnorePostExposure', 1),
+      'written pre-divided by the exposure, so the post pass leaves it as authored',
+    ),
+    f32(
+      'vert_camera_offset',
+      'vfxBase',
+      float('_VertCameraOffset', 0),
+      'pull toward the camera, metres (capped at the distance past 1 m)',
+    ),
+    f32('use_disturb', 'vfxBaseDisturb', float('_UseDisturb', 0)),
+    f32('use_disturb2', 'vfxBaseDisturb', float('_UseDisturb2', 0)),
+    f32(
+      'use_particle_disturb',
+      'vfxBaseDisturb',
+      float('_UseParticleDisturb', 0),
+      'scale the disturb offset by custom1.w',
+    ),
+    f32(
+      'bi_disturb',
+      'vfxBaseDisturb',
+      float('_Bi_Disturb', 0),
+      'noise read as signed (2x - 1) instead of [0, 1]',
+    ),
+    f32(
+      'disturb_tex1_normal',
+      'vfxBaseDisturb',
+      float('_DisturbTex1Normal', 0),
+      'disturb layer is a normal map: offset from its (a, g)',
+    ),
+    f32('disturb_tex2_normal', 'vfxBaseDisturb', float('_DisturbTex2Normal', 0)),
+    f32(
+      'disturb_use_weight',
+      'vfxBaseDisturb',
+      float('_DisturbUseWeight', 1),
+      'the weight role scales the disturb offset',
+    ),
+    f32('use_dissolve', 'vfxBaseDissolve', float('_UseDissolve', 0)),
+    f32('dissolve_edge_sharp', 'vfxBaseDissolve', float('_DissolveEdgeSharp', 1)),
+    f32(
+      'dissolve_schedule_offset',
+      'vfxBaseDissolve',
+      float('_DissolveScheduleOffset', 0),
+      'dissolve progress, added to custom1.z',
+    ),
+    f32('dissolve_emissive_edge', 'vfxBaseDissolve', float('_DissolveEmissiveEdge', 0)),
+    f32(
+      'dissolve_use_weight',
+      'vfxBaseDissolve',
+      float('_DissolveUseWeight', 0),
+      'the weight role scales the dissolve progress',
+    ),
+    f32('use_near_fade', 'vfxBaseNearFade', float('_UseNearCameraFade', 0)),
+    f32(
+      'soft_distance',
+      'softBlend',
+      float('_SoftDistance', 0.001),
+      'view-depth span of the fade against the scene depth, metres',
+    ),
+    f32('soft_bias', 'softBlend', float('_SoftBias', 0)),
+    vec4(
+      'fresnel_color',
+      'fresnel',
+      color('_FresnelColor', WHITE),
+      'HDR rim color, a = how far it replaces the color',
+    ),
+    f32('fresnel_bias', 'fresnel', float('_FresnelBias', 0)),
+    f32('fresnel_power', 'fresnel', float('_FresnelPower', 1)),
+    f32(
+      'fresnel_flip',
+      'fresnel',
+      float('_FresnelFlip', 0.001),
+      'lerp between 1 - f (edges) and f (facing)',
+    ),
+    f32('fresnel_affect_opacity', 'fresnel', float('_FresnelAffectOpacity', 1)),
+    f32('screen_uv_use_depth', 'screenUv', float('_ScreenUVUseDepth', 1)),
+    f32(
+      'local_pivot_space',
+      'screenUv',
+      float('_LocalPivortSpace', 0),
+      "screen uv from the view-space offset to the object's origin",
+    ),
+    f32('pos_y_as_screen_v', 'screenUv', float('_UsePosYAsScreenV', 0)),
+    vec4(
+      'offset_dir',
+      'vertexOffset',
+      vector('_OffsetDir', ZERO4),
+      'xyz push axis, w push per unit of custom1.y',
+    ),
+    vec4(
+      'offset_speed',
+      'vertexOffset',
+      vector('_OffsetSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    vec4('offset_tex_st', 'vertexOffset', vector('_OffsetTex_ST', IDENTITY_ST)),
+    f32(
+      'offset_switch_dir',
+      'vertexOffset',
+      float('_OffsetSwitchDir', 0),
+      '0 object axis, 1 world axis, 2 normal',
+    ),
+    f32('offset_intensity', 'vertexOffset', float('_OffsetIntensity', 0)),
+    f32('bi_offset', 'vertexOffset', float('_Bi_Offset', 0)),
+    f32('offset_uv_set', 'vertexOffset', float('_OffsetUVSet', 0), '0 uv0, 1 uv1'),
+    f32(
+      'offset_vertex_alpha_weight',
+      'vertexOffset',
+      float('_UseVertexColorAlphaAsVertOffsetWeight', 0),
+    ),
+    vec4('offset_mask_speed', 'vertexOffsetMask', vector('_OffsetMaskSpeed', ZERO4)),
+    vec4('offset_mask_st', 'vertexOffsetMask', vector('_OffsetMaskTex_ST', IDENTITY_ST)),
+    f32('offset_mask_power', 'vertexOffsetMask', float('_OffsetMaskPower', 0)),
+    ...VFXBASE_SLOTS.flatMap(vfxBaseSampleTexFields),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
 // HGRPOverlayShadowParams — HGRP/CharacterNPR_OverlayShadow (the shadow shells)
 // ---------------------------------------------------------------------------------------
 
@@ -974,6 +1372,7 @@ export const HGRP_OVERLAY_SHADOW_PARAMS: HGRPParamsStruct = {
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
+  HGRP_VFXBASE_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
 ];
 

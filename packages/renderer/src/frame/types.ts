@@ -1,5 +1,6 @@
 import { mat4 } from 'gl-matrix';
 import { GLTFMaterial } from '../assets/GltfModel';
+import { VfxVertexStream } from '../assets/vfx/types';
 import { GeometryData } from '../geometry/GeometryFactory';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '../material/types';
@@ -174,9 +175,13 @@ export interface ParticleBatch {
   velocityScale: number;
   // Texture-sheet grid; [1, 1] when the system has no texture-sheet animation
   sheetTiles: [number, number];
+  // The renderer's vertex streams (Unity's ParticleSystemRenderer stream list, in order): what
+  // an effect shader's TEXCOORDs carry. Unity's default is position, normal, color, uv.
+  vertexStreams: VfxVertexStream[];
   count: number;
   instances: Float32Array; // count × PARTICLE_INSTANCE_FLOATS
-  // Transparent ordering, as Unity: sortingOrder, then sortingFudge, then camera distance
+  // Transparent ordering, as Unity: sortingOrder, then camera distance biased by sortingFudge
+  // (added to the distance — a lower fudge draws later, over what it overlaps)
   sortingOrder: number;
   sortingFudge: number;
   center: [number, number, number]; // world-space bounds center for the distance key

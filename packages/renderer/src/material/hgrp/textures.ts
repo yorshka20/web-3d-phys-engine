@@ -110,6 +110,20 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _FurDirMap: { srgb: true, unset: 'bump' },
   _FurMap: { srgb: false, unset: 'white' },
   _FurDyeMap: { srgb: true },
+  // VFXBaseV2's sampled layers. Each holds whatever its role takes — a disturb normal map, a
+  // weight or mask ramp, a blend color, a dissolve noise — and the export carries no texture
+  // import settings, so they are read as data, like the roles' own slots on the character
+  // effect (_DisturbTex1, _MaskTex). The Properties default of every one is white, which is also
+  // what the game samples for a layer whose role texture the material leaves empty.
+  _SampleTex0: { srgb: false, unset: 'white' },
+  _SampleTex1: { srgb: false, unset: 'white' },
+  _SampleTex2: { srgb: false, unset: 'white' },
+  _SampleTex3: { srgb: false, unset: 'white' },
+  _SampleTex4: { srgb: false, unset: 'white' },
+  _SampleTex5: { srgb: false, unset: 'white' },
+  // VFXBaseV2's vertex push (.r) and its mask (.r); white by default
+  _OffsetTex: { srgb: false, unset: 'white' },
+  _OffsetMaskTex: { srgb: false, unset: 'white' },
 };
 
 // Slots each variant can bind, in binding order (3..): the texture slots the ripped presets
@@ -175,6 +189,19 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     CharacterNPR_VFX: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex'],
     // The shadow shells: one mask, read as the multiply density (materials/HGRPOverlayShadow.wgsl)
     CharacterNPR_OverlayShadow: ['_BaseMap'],
+    // The general effect shader binds no role texture by name: the material's _SAMPLE_TEXn
+    // layers carry them (_DisturbTex1 and friends are only what its editor copied there).
+    VFXBaseV2: [
+      '_MainTex',
+      '_SampleTex0',
+      '_SampleTex1',
+      '_SampleTex2',
+      '_SampleTex3',
+      '_SampleTex4',
+      '_SampleTex5',
+      '_OffsetTex',
+      '_OffsetMaskTex',
+    ],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot

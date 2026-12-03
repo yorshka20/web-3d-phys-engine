@@ -53,6 +53,7 @@ import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './passes/hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './passes/hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './passes/hgrp/HGRPOutlineStage';
+import { ParticleStage } from './particles/ParticleStage';
 import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
 import { TonemapPass } from './passes/TonemapPass';
 import {
@@ -379,7 +380,13 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     const forwardPass = new ForwardPass(
-      { furPrepassStage, outlineStage, eyeOverlayStage, hairUnderBrowStage },
+      {
+        furPrepassStage,
+        outlineStage,
+        eyeOverlayStage,
+        hairUnderBrowStage,
+        particleStage: new ParticleStage(),
+      },
       {
         getColorView: () => this.sizedTextures.sceneColor.createView(),
         getDepthView: () => this.sizedTextures.depth.createView(),
