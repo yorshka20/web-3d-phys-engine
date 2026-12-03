@@ -60,6 +60,11 @@ export const sceneSettings = {
   // rules out.
   ambientIntensity: 0.5,
 
+  // Seconds the group-0 time uniform reports instead of the wall clock, with a zero delta:
+  // freezes time-driven shading (scrolling VFX) so a captured frame is reproducible.
+  // undefined runs the real clock.
+  shaderClock: undefined as number | undefined,
+
   // Character self-shadow (passes/CharacterShadowPass.ts). The game's shading multiplies its
   // lighting ceiling by `_ScreenSpaceShadowMask.y`, so a character's own shadows — hair on the
   // face, a sleeve on an arm — enter through that term; the captured frame turns the

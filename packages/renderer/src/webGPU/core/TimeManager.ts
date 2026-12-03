@@ -34,9 +34,12 @@ export class TimeManager {
     return buffer;
   }
 
-  updateTime(now: number) {
-    const time = (now - this.startTime) * 0.001; // convert to seconds
-    const deltaTime = (now - this.lastTime) * 0.001;
+  // A frozen clock (seconds) pins `time` and zeroes `deltaTime`, so time-driven shading
+  // renders the same picture on every frame.
+  updateTime(now: number, frozenSeconds?: number) {
+    const frozen = frozenSeconds !== undefined;
+    const time = frozen ? frozenSeconds : (now - this.startTime) * 0.001; // convert to seconds
+    const deltaTime = frozen ? 0 : (now - this.lastTime) * 0.001;
 
     // Create a buffer that matches the shader struct layout exactly
     // We need to handle the mixed data types properly

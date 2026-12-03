@@ -1,3 +1,4 @@
+import { notifyFramePresented } from '../../frame/presented';
 import { FrameData } from '../../frame/types';
 import { RectArea } from '../../types/base';
 import { MVPUniformManager, TimeManager, WebGPUContext, WebGPUResourceManager } from '../core';
@@ -288,7 +289,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
   beginFrame(): void {
     // Update time manager
-    this.timeManager.updateTime(performance.now());
+    this.timeManager.updateTime(performance.now(), sceneSettings.shaderClock);
 
     // Begin frame for buffer manager
     this.bufferManager.beginFrame();
@@ -884,6 +885,8 @@ export class WebGPURenderer implements IWebGPURenderer {
 
       // End frame
       this.endFrame();
+
+      notifyFramePresented();
     } catch (error) {
       console.error('Render loop error:', error);
     }
