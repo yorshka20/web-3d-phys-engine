@@ -19,7 +19,7 @@ interface Mesh3DProps {
 export class Mesh3DComponent extends Component {
   static componentName = 'Mesh3D';
 
-  descriptor: AnyMesh3DShapeDescriptor;
+  descriptor!: AnyMesh3DShapeDescriptor;
   geometryData?: GeometryData;
   vertices: Vertex3D[] = []; // vertex cache
   indices: number[] = []; // indices cache
@@ -32,6 +32,18 @@ export class Mesh3DComponent extends Component {
 
   constructor(props: Mesh3DProps) {
     super('Mesh3D');
+    this.applyProps(props);
+  }
+
+  // A pooled component is reset and handed new props on reuse (ObjectPool.get): it must end up
+  // exactly as the constructor leaves it, its asset resolved anew — a glTF mesh keeping the
+  // previous owner's asset would draw that model on the new entity.
+  recreate(props: Mesh3DProps): void {
+    this.reset();
+    this.applyProps(props);
+  }
+
+  private applyProps(props: Mesh3DProps): void {
     this.descriptor = this.normalizeDescriptor(props.descriptor);
 
     if (props.vertices) {
@@ -166,6 +178,9 @@ export class Mesh3DComponent extends Component {
 
   reset(): void {
     super.reset();
+    if (this.assetDescriptor) assetRegistry.releaseRef(this.assetId);
+    this.assetDescriptor = undefined;
+    this.assetId = '';
     this.vertices = [];
     this.indices = [];
     this.bounds = null;
