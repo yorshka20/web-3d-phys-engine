@@ -3,6 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
 import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
@@ -14,7 +15,7 @@ import { RectArea, Vec3 } from '@ecs/types/types';
 import { markSceneSurface } from '@ecs/utils/sceneSurface';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { PMXModel } from '@renderer/assets/PMXModel';
-import { CameraData, FrameData, RenderData } from '@renderer/frame/types';
+import { CameraData, FrameData, ParticleBatch, RenderData } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
 import { createWebGPURenderer } from '@renderer/webGPU/create';
@@ -281,7 +282,7 @@ export class WebGPURenderSystem extends System {
         },
       },
       renderables, // all renderable entities
-      particles: [],
+      particles: this.gatherParticles(),
       config: {
         viewport: viewportData,
         renderMode: this.renderMode,
@@ -294,6 +295,18 @@ export class WebGPURenderSystem extends System {
 
     // call renderer update, passing the new RenderContext
     this.renderer.render(deltaTime, frameData);
+  }
+
+  private gatherParticles(): ParticleBatch[] {
+    const batches: ParticleBatch[] = [];
+    for (const entity of this.world.getEntitiesWithComponents([ParticleRenderComponent])) {
+      const particles = entity.getComponent<ParticleRenderComponent>(
+        ParticleRenderComponent.componentName,
+      );
+      if (!particles?.visible) continue;
+      for (const batch of particles.batches) if (batch.count > 0) batches.push(batch);
+    }
+    return batches;
   }
 
   /**

@@ -20,6 +20,7 @@ import { DamageTextComponent } from '../../components/rendering/DamageTextCompon
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
@@ -83,4 +84,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   FacialComponent,
   SkeletonComponent,
   SocketComponent,
+  ParticleRenderComponent,
 ];

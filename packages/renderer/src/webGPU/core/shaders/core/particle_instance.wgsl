@@ -17,3 +17,26 @@ struct ParticleVertexInput {
     @location(11) inst_custom2: vec4<f32>,
     @location(12) inst_random: f32,
 }
+
+// Per-batch parameters (one per ParticleBatch), bound with the draw's transform in group 1.
+struct ParticleBatchUniforms {
+    // The system's world matrix (local alignment; mesh particles simulated in local space)
+    world_matrix: mat4x4<f32>,
+    // xyz: renderer pivot; w: render mode (0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh)
+    pivot_mode: vec4<f32>,
+    // xyz: renderer flip; w: alignment (0 view, 1 world, 2 local, 3 facing, 4 velocity)
+    flip_alignment: vec4<f32>,
+    // x: lengthScale, y: velocityScale (stretched); zw: texture-sheet tiles
+    stretch_sheet: vec4<f32>,
+}
+
+// A particle vertex after expansion (core/particle_expand.wgsl `particle_expand`): world
+// space, with the quad / mesh uv already mapped onto the current texture-sheet frame.
+struct ParticleVertex {
+    position_ws: vec3<f32>,
+    normal_ws: vec3<f32>,
+    uv: vec2<f32>,
+    // uv of the next texture-sheet frame and the blend toward it (Unity's animBlend stream)
+    uv_next: vec2<f32>,
+    frame_blend: f32,
+}

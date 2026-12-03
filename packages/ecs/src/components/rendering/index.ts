@@ -5,6 +5,7 @@ export * from './LightSource3DComponent';
 export * from './PMXAnimationComponent';
 export * from './PMXBoneComponent';
 export * from './PMXMorphComponent';
+export * from './ParticleRenderComponent';
 export * from './render';
 export * from './FacialComponent';
 export * from './SkeletonComponent';

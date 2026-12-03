@@ -170,6 +170,8 @@ export interface ParticleBatch {
   flip: [number, number, number];
   lengthScale: number;
   velocityScale: number;
+  // Texture-sheet grid; [1, 1] when the system has no texture-sheet animation
+  sheetTiles: [number, number];
   count: number;
   instances: Float32Array; // count × PARTICLE_INSTANCE_FLOATS
   // Transparent ordering, as Unity: sortingOrder, then sortingFudge, then camera distance
