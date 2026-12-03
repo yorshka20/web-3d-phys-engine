@@ -110,6 +110,7 @@ describe('ClipEffectSystem', () => {
             },
           ],
           parameters: [],
+          objects: { activation: [], blendShapes: [] },
         },
       ],
     } as unknown as GLTFModel;

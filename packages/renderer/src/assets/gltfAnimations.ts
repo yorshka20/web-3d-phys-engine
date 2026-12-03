@@ -9,6 +9,7 @@ import type {
   GLTFSkin,
 } from './GltfModel';
 import { readAccessorFloats } from './accessor';
+import { readClipObjectExtras } from './clipObjects';
 import { readClipParameterExtras } from './clipParameters';
 import { readFacialClipExtras } from './facial/facial';
 import { readHumanoidClipExtras } from './humanoid/clip';
@@ -22,6 +23,7 @@ import { readHumanoidClipExtras } from './humanoid/clip';
 export function convertGLTFAnimations(
   animations: readonly Animation[],
   nodeIndexOf: (node: Node) => number | undefined,
+  nodeAt: (path: string) => number | undefined,
 ): { animations: GLTFAnimation[]; droppedChannels: number } {
   let droppedChannels = 0;
   const converted = animations.map((animation) => {
@@ -63,6 +65,8 @@ export function convertGLTFAnimations(
       ];
     });
 
+    const { objects, dropped } = readClipObjectExtras(animation.getExtras(), samplers, nodeAt);
+    droppedChannels += dropped;
     return {
       name: animation.getName(),
       channels,
@@ -71,6 +75,7 @@ export function convertGLTFAnimations(
       humanoid: readHumanoidClipExtras(animation.getExtras(), samplers),
       facial: readFacialClipExtras(animation.getExtras(), samplers),
       parameters: readClipParameterExtras(animation.getExtras(), samplers),
+      objects,
     };
   });
   return { animations: converted, droppedChannels };
@@ -111,7 +116,12 @@ export function extractGLTFRig(doc: Document): Partial<GLTFModel> {
     ),
   }));
 
-  const { animations } = convertGLTFAnimations(sourceAnimations, (node) => nodeIndices.get(node));
+  const paths = gltfNodePaths(nodes, roots);
+  const { animations } = convertGLTFAnimations(
+    sourceAnimations,
+    (node) => nodeIndices.get(node),
+    (path) => paths.get(path),
+  );
 
   return { nodes, roots, skins, animations };
 }
@@ -299,6 +309,7 @@ export function attachGLTFClips(
       const path = clipPaths.get(node);
       return path === undefined ? undefined : modelPaths.get(path);
     },
+    (path) => modelPaths.get(path),
   );
   model.animations = [...(model.animations ?? []), ...animations];
   return { attached: animations, droppedChannels };

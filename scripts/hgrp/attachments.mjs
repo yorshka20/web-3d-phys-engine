@@ -1,15 +1,16 @@
 /**
  * Character Info attachments (the export's `<actor>/attachments/`, README "Attachments"):
  * the weapon and prop prefabs the client mounts on a character, grafted into the character's
- * glb and their own clips merged into the character clips they play with.
+ * glb, and their own clips rewritten onto the grafted node paths.
  *
  * The client parents each prefab under a socket node with SetParent(socket, false), keeping the
- * prefab root's local transform (`localTransform`), and drives a prop's own Animator with the
- * clip named after the character clip. Both are fixed per character, so the converter does
- * the composition once: the attachment's node tree becomes a subtree of the character glb
- * under its socket, and its clip's channels join the character clip of the same name tail.
- * The engine then poses, skins and animates it as part of the character; which mount a draw
- * belongs to, and the parameter that hides it, ship in `attachments.json`.
+ * prefab root's local transform (`localTransform`). That is fixed per character, so the
+ * converter does the composition once: the attachment's node tree becomes a subtree of the
+ * character glb under its socket, and the engine poses and skins it as part of the character;
+ * which mount a draw belongs to, and the parameter that hides it, ship in `attachments.json`.
+ * A prop with an Animator plays the clip of its own state of the character's state's path
+ * (convert.mjs convertAnimator): its clips are baked on the prefab and moved under the mount
+ * (writePropClip), to be played beside the character's clip on the prop's own clock.
  */
 
 import fs from 'node:fs';
@@ -18,7 +19,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { mergeDocuments, prune, unpartition } from '@gltf-transform/functions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { glbPathsBelow } from './clip-glb.mjs';
-import { createClipIO, readFloats, writeClip } from './clip-io.mjs';
+import { createClipIO, writeClip } from './clip-io.mjs';
 
 // The uimodel is the Character Info display model — LOD0 only, and the model the artists
 // tuned materials and lighting against; its material names match the material set one to
@@ -46,7 +47,25 @@ export function readAttachmentManifest(actorDir) {
   }
   const weapon = manifest.weapon ?? null;
   const mounts = (manifest.mounts ?? []).filter((mount) => mount.kind !== 'weapon' || weapon);
+  checkDecoHideCurves(file, mounts);
   return { dir, mounts, weapon };
+}
+
+// The client names a deco's hide parameter `Deco{n}Hide` with n the count of decos loaded so far
+// plus one (CharUIModelMono.LoadDecoItems, `decoItems.Count + 1`): config order, a deco without
+// a prefab skipped and not counted. The manifest states the result; it is checked, not trusted.
+function checkDecoHideCurves(file, mounts) {
+  let loaded = 0;
+  for (const mount of mounts) {
+    if (mount.kind !== 'deco' || !mount.file) continue;
+    loaded++;
+    const hideCurve = mount.visibility?.hideCurve ?? null;
+    if (hideCurve !== `Deco${loaded}Hide`) {
+      throw new Error(
+        `${file}: ${mount.name} is loaded deco #${loaded}, but its hide parameter is ${hideCurve}`,
+      );
+    }
+  }
 }
 
 // The prefab files of a character's prop mounts (a weapon row is a socket only)
@@ -372,14 +391,11 @@ export async function writeWeaponModel(attachment, localTransform, outPath) {
 }
 
 /**
- * The clips of an attachment prefab: the `ok` rows of its clips/manifest.json. A clip whose
- * every curve holds one key while it runs for seconds is a hold pose, not a lost animation —
- * the client's data is constant over the whole clip (the export decodes it sample by sample):
- * the prop is kept put away (scaled to 0.01 or 0, usually moved 2 m off: laevat's ice cream
- * through `ui_relax_sp_02`) or held in one place for the state the character plays. It is
- * baked and played like any other, or the prop would keep the last pose of the clip before.
- * Such a clip is marked `hold`: it shows where the prop sits in the one state it is paired
- * with, nothing about where it rests between performances (convert.mjs restPosed).
+ * The clips of an attachment prefab: the `ok` rows of its clips/manifest.json, in the shape
+ * clip-task.mjs bakes. A row with no FBX is its curves file alone (pelica's notebook switched on
+ * and off through `Mesh_all`'s m_IsActive). A clip whose every curve holds one key while it runs
+ * for seconds is a held pose, not lost motion — the client's data is constant over the clip:
+ * the prop kept put away (scaled to 0.01 or 0) or held in one place for the state it plays in.
  */
 export function readAttachmentClips(attachments, mount) {
   if (!mount.clips) return { animator: undefined, clips: [] };
@@ -389,11 +405,10 @@ export function readAttachmentClips(attachments, mount) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const clips = [];
   for (const row of manifest.clips ?? []) {
-    if (row.status !== 'ok' || !row.file) continue;
+    if (row.status !== 'ok' || !(row.file || row.curvesFile)) continue;
     clips.push({
       name: row.name,
-      hold: Math.round(row.stopTime * row.sampleRate) > 1 && row.keys <= row.tracks * 3,
-      fbx: path.join(dir, row.file),
+      fbx: row.file ? path.join(dir, row.file) : undefined,
       curves: row.curvesFile ? path.join(dir, row.curvesFile) : undefined,
       animator: manifest.animator,
     });
@@ -401,153 +416,61 @@ export function readAttachmentClips(attachments, mount) {
   return { animator: manifest.animator, clips };
 }
 
-// A character clip's name is `A_actor_<actor>_<tail>`; the tail names the state it plays in
-const CHARACTER_CLIP = /^A_actor_[^_]+_(.+)$/;
-
 /**
- * The character clip an attachment clip plays with: its name ends with the character clip's
- * tail (`A_item_widget_laevat_ui_relax_sp_02` with `A_actor_laevat_ui_relax_sp_02`); of
- * several tails that fit (`relax_loop` and `ui_relax_loop`), the longest.
+ * A prop clip baked on its prefab (`propClipPath`, the prefab root as its scene root) moved onto
+ * the character's node layout, written to `outPath`: the prefab root becomes the grafted mount
+ * node at `mountPath` below a scene root named like the character's, with the mount's ancestors
+ * between them as the character model at `modelGlbPath` has them — so the engine joins it onto
+ * the character by node path like any clip. Object curves (`HGRP_activation`,
+ * `HGRP_blendShapes`) are re-addressed the same way. The prop's own Animator parameters are
+ * dropped: what hides a prop is the character Animator's parameter. The animation is renamed
+ * `name`: two props running one controller play clips of one name, and a model's animations are
+ * found by name.
  */
-export function pairAttachmentClips(characterClipNames, attachmentClipNames) {
-  const tails = characterClipNames.flatMap((name) => {
-    const tail = CHARACTER_CLIP.exec(name)?.[1];
-    return tail ? [{ name, tail }] : [];
-  });
-  const pairs = new Map();
-  const bestFor = (clipName) => {
-    let best;
-    for (const { name, tail } of tails) {
-      if (clipName.endsWith(`_${tail}`) && (!best || tail.length > best.tail.length)) {
-        best = { name, tail };
+export async function writePropClip(propClipPath, mountPath, modelGlbPath, outPath, name) {
+  const io = createClipIO();
+  const doc = await io.read(propClipPath);
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  const prefabTop = sceneTop(doc, propClipPath);
+  const model = await io.read(modelGlbPath);
+  const modelTop = sceneTop(model, modelGlbPath);
+  const modelPaths = namePathsBelow(modelTop).byPath;
+  const mountNode = modelPaths.get(mountPath);
+  if (!mountNode) throw new Error(`${modelGlbPath}: no mount node ${mountPath}`);
+
+  const top = doc
+    .createNode(modelTop.getName())
+    .setTranslation(modelTop.getTranslation())
+    .setRotation(modelTop.getRotation())
+    .setScale(modelTop.getScale());
+  const clipPaths = new Map();
+  const cut = mountPath.lastIndexOf('/');
+  const parent =
+    cut < 0 ? top : ensureClipNode(top, clipPaths, modelPaths, mountPath.slice(0, cut), doc);
+  scene.removeChild(prefabTop);
+  prefabTop
+    .setName(mountNode.getName())
+    .setTranslation(mountNode.getTranslation())
+    .setRotation(mountNode.getRotation())
+    .setScale(mountNode.getScale());
+  parent.addChild(prefabTop);
+  scene.addChild(top);
+
+  for (const animation of doc.getRoot().listAnimations()) {
+    animation.setName(name);
+    const extras = { ...animation.getExtras() };
+    delete extras.HGRP_parameters;
+    for (const key of ['HGRP_activation', 'HGRP_blendShapes']) {
+      if (extras[key]) {
+        extras[key] = extras[key].map((entry) => ({
+          ...entry,
+          node: `${mountPath}/${entry.node}`,
+        }));
       }
     }
-    return best;
-  };
-  for (const clip of attachmentClipNames) {
-    // A prop clip may carry an index its character clip lacks (ardelia's sheep plays
-    // `..._ui_overview_to_upgrade_01` with `A_actor_ardelia_ui_overview_to_upgrade`)
-    const best = bestFor(clip) ?? bestFor(clip.replace(/_\d+$/, ''));
-    if (best) pairs.set(clip, best.name);
+    animation.setExtras(extras);
   }
-  return pairs;
-}
-
-/**
- * Merge a baked attachment clip's channels into the character clip glb it plays with: each
- * channel retargeted from the attachment's node path to the grafted copy under `mountPath`
- * (the node and its missing ancestors added from the grafted model at `modelGlbPath`),
- * keys past the character clip's end dropped (the two clips share one timeline; the character
- * clip's length is the one the engine plays). Returns the number of channels merged.
- */
-export async function mergeAttachmentClip(
-  characterClipPath,
-  attachmentClipPath,
-  mountPath,
-  duration,
-  modelGlbPath,
-) {
-  const io = createClipIO();
-  const doc = await io.read(characterClipPath);
-  const attDoc = await io.read(attachmentClipPath);
-  const animation = doc.getRoot().listAnimations()[0];
-  const attAnimation = attDoc.getRoot().listAnimations()[0];
-  if (!animation || !attAnimation) return 0;
-  const clipTop = sceneTop(doc, characterClipPath);
-  const targets = namePathsBelow(clipTop).byPath;
-  const model = await io.read(modelGlbPath);
-  const modelPaths = namePathsBelow(sceneTop(model, modelGlbPath)).byPath;
-  const sources = namePathsBelow(sceneTop(attDoc, attachmentClipPath)).byNode;
-  const buffer = doc.getRoot().listBuffers()[0];
-  const end = duration + 1e-4;
-
-  let merged = 0;
-  for (const channel of attAnimation.listChannels()) {
-    const sourcePath = sources.get(channel.getTargetNode());
-    if (!sourcePath) throw new Error(`${path.basename(attachmentClipPath)}: channel off the tree`);
-    const target = ensureClipNode(clipTop, targets, modelPaths, `${mountPath}/${sourcePath}`, doc);
-    const sampler = channel.getSampler();
-    const times = readFloats(sampler.getInput());
-    const values = readFloats(sampler.getOutput());
-    const stride = sampler.getOutput().getElementSize();
-    let count = times.length;
-    while (count > 1 && times[count - 1] > end) count--;
-    const input = doc
-      .createAccessor()
-      .setType('SCALAR')
-      .setArray(times.slice(0, count))
-      .setBuffer(buffer);
-    const output = doc
-      .createAccessor()
-      .setType(sampler.getOutput().getType())
-      .setArray(values.slice(0, count * stride))
-      .setBuffer(buffer);
-    const copy = doc
-      .createAnimationSampler()
-      .setInput(input)
-      .setOutput(output)
-      .setInterpolation(sampler.getInterpolation());
-    animation.addSampler(copy);
-    animation.addChannel(
-      doc
-        .createAnimationChannel()
-        .setTargetNode(target)
-        .setTargetPath(channel.getTargetPath())
-        .setSampler(copy),
-    );
-    merged++;
-  }
-  await writeClip(io, doc, characterClipPath);
-  return merged;
-}
-
-/**
- * Whether a baked prop clip starts or ends on the prefab's rest pose: every node below the
- * prefab root within `tolerance` metres of its rest position (relative to the root) at the first
- * or the last key. A prop none of whose clips does so has a rest pose the game never shows — a
- * sheep standing at the character's feet, an ice cream at full size on the floor — and is drawn
- * only while a clip animating it plays; one whose clips settle on it is carried at rest.
- */
-export async function clipEndsAtRest(clipPath, tolerance = 0.01) {
-  const doc = await createClipIO().read(clipPath);
-  const animation = doc.getRoot().listAnimations()[0];
-  if (!animation) return false;
-  const top = sceneTop(doc, clipPath);
-  const keyed = new Map();
-  for (const channel of animation.listChannels()) {
-    const output = readFloats(channel.getSampler().getOutput());
-    const size = channel.getTargetPath() === 'rotation' ? 4 : 3;
-    const values = keyed.get(channel.getTargetNode()) ?? {};
-    values[channel.getTargetPath()] = [output.slice(0, size), output.slice(output.length - size)];
-    keyed.set(channel.getTargetNode(), values);
-  }
-  // Positions relative to `top` of every node below it: at rest, or at the clip's first / last key
-  const positions = (key) => {
-    const out = [];
-    const visit = (node, parentWorld) => {
-      for (const child of node.listChildren()) {
-        const values = key === undefined ? {} : (keyed.get(child) ?? {});
-        const world = mat4.multiply(
-          mat4.create(),
-          parentWorld,
-          mat4.fromRotationTranslationScale(
-            mat4.create(),
-            values.rotation?.[key] ?? child.getRotation(),
-            values.translation?.[key] ?? child.getTranslation(),
-            values.scale?.[key] ?? child.getScale(),
-          ),
-        );
-        out.push(mat4.getTranslation(vec3.create(), world));
-        visit(child, world);
-      }
-    };
-    visit(top, mat4.create());
-    return out;
-  };
-  const rest = positions(undefined);
-  return [0, 1].some((key) =>
-    positions(key).every((position, i) => vec3.distance(position, rest[i]) <= tolerance),
-  );
+  await writeClip(io, doc, outPath);
 }
 
 /**

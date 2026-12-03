@@ -2,6 +2,7 @@ import { AlphaMode, BaseMaterial } from '../material/types';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { mat4 } from 'gl-matrix';
 import { GeometryData } from '../geometry/GeometryFactory';
+import type { GLTFClipObjects } from './clipObjects';
 import type { GLTFClipParameter } from './clipParameters';
 import type { FacialRig, GLTFFacialClip } from './facial/facial';
 import type { HumanoidModelBinding } from './humanoid/binding';
@@ -151,4 +152,7 @@ export interface GLTFAnimation {
   facial?: GLTFFacialClip;
   // The Animator float parameters the clip drives (extras.HGRP_parameters: WeaponHide, …)
   parameters: GLTFClipParameter[];
+  // Objects switched on and off and blend shape weights (extras.HGRP_activation /
+  // HGRP_blendShapes)
+  objects: GLTFClipObjects;
 }

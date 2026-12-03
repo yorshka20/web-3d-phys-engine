@@ -16,6 +16,7 @@ import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent
 import { ShapeComponent } from '../../components/physics/shape/ShapeComponent';
 import { SpiralMovementComponent } from '../../components/projectile/SpiralProjectileComponent';
 import { AnimationComponent } from '../../components/rendering/AnimationComponent';
+import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { ClipEffectsComponent } from '../../components/rendering/ClipEffectsComponent';
 import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
@@ -90,5 +91,6 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ParticleRenderComponent,
   ParticleEffectComponent,
   ClipEffectsComponent,
+  AnimatorStateComponent,
   EffectMeshComponent,
 ];

@@ -96,24 +96,24 @@ import { Piscina } from 'piscina';
 import {
   attachmentFiles,
   attachmentPresetPaths,
-  clipEndsAtRest,
   findActorFbx,
   graftAttachments,
   layoutRows,
   poseAtPrefabDefaults,
-  mergeAttachmentClip,
-  pairAttachmentClips,
   readAttachmentClips,
   readAttachmentManifest,
+  writePropClip,
   writeSkeletonModel,
   writeWeaponModel,
 } from './attachments.mjs';
+import { readAnimators } from './animator-controller.mjs';
 import {
   describeAmbiguousBinds,
   glbPathsBelow,
   readBindPose,
   readGeometryRadius,
   readJointReach,
+  readMeshTargets,
 } from './clip-glb.mjs';
 import { fbxHierarchy, fbxPathsBelow } from './fbx-anim.mjs';
 import { fbxMeshClusterBinds, fbxRestPose, readFbx } from './fbx-read.mjs';
@@ -743,13 +743,15 @@ function readClipManifest(clipDir) {
   const manifestPath = path.join(clipDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) return undefined;
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  // A row whose `file` is null moves no bone: its curves file is the whole clip (a prop's child
+  // switched on and off, blend shapes, Animator parameters)
   const clips = (manifest.clips ?? [])
-    .filter((row) => row.status === 'ok' && row.file)
+    .filter((row) => row.status === 'ok' && (row.file || row.curvesFile))
     .map((row) => ({
       name: row.name,
-      fbx: path.join(clipDir, row.file),
+      fbx: row.file ? path.join(clipDir, row.file) : undefined,
       sidecar: row.humanoid && row.humanoidFile ? path.join(clipDir, row.humanoidFile) : undefined,
-      // A generic clip's Animator parameters (WeaponHide, Deco<n>Hide, …)
+      // A generic clip's Animator parameters (WeaponHide, Deco<n>Hide, …) and object curves
       curves: !row.humanoid && row.curvesFile ? path.join(clipDir, row.curvesFile) : undefined,
     }));
   // An `ok` row whose files are not there is a broken delivery, not a clip to drop: a humanoid
@@ -761,7 +763,10 @@ function readClipManifest(clipDir) {
   return {
     animator: manifest.animator,
     clips: clips.filter(
-      (row) => ![row.fbx, row.sidecar].some((file) => file && missing.includes(file)),
+      (row) =>
+        ![row.fbx, row.sidecar, row.fbx ? undefined : row.curves].some(
+          (file) => file && missing.includes(file),
+        ),
     ),
     skipped,
     missing,
@@ -807,6 +812,7 @@ async function convertClips(
   outClipsDir,
   label,
   face,
+  meshTargets,
 ) {
   const manifest = readClipManifest(path.join(folder, 'clips'));
   if (!manifest) {
@@ -861,13 +867,14 @@ async function convertClips(
         label,
         rig: avatar?.rig,
         face,
+        meshTargets,
       }),
     ),
   );
   results.forEach((result, i) => {
     if (result.status === 'fulfilled') {
       for (const { level, text } of result.value.lines) log[level](text);
-      index.push(result.value.row);
+      if (result.value.row) index.push(result.value.row);
       return;
     }
     ok = false;
@@ -929,6 +936,11 @@ async function convertCommonClips(pool, src, out) {
             await characterReach(path.join(out, actor, `${actor}.glb`), path.join(out, actor)),
             path.join(out, '_common', bodyType, 'clips'),
             `_common/${bodyType} (on ${actor})`,
+            undefined,
+            await readMeshTargets(
+              path.join(out, actor, `${actor}.glb`),
+              findActorFbx(path.join(src, actor), actor).fbx,
+            ),
           );
           skeleton.dispose();
           ok = ok && converted.ok;
@@ -1122,6 +1134,7 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
     path.join(outDir, 'clips'),
     actor,
     face,
+    await readMeshTargets(glbPath, fbx),
   );
   skeleton.dispose();
   writeAvatar(clips.avatar, outDir);
@@ -1242,101 +1255,155 @@ async function preparePrefab(log, fbx, glbPath) {
 }
 
 const ATTACHMENTS_FILE = 'attachments.json';
+const ANIMATOR_FILE = 'animator.json';
+// Prop clips live below the character's clips, one folder per mount: `clips/props/<mount>/`
+const PROP_CLIPS = 'props';
 
 /**
- * Bake every attachment's own clips onto its converted glb and merge each into the character
- * clip it plays with (attachments.mjs pairAttachmentClips), in the character's baked clips
- * folder. `layout` is graftAttachments' result: where each mount sits in the character glb.
- * A mount's `clips` in the written layout lists the character clips that now drive it, and
- * `restPosed` says one of its own motion clips (a hold clip excepted) starts or ends on the
- * prefab's rest pose (clipEndsAtRest): only such a prop is drawn at rest outside the clips that
- * animate it.
+ * The character's Animator state machine and its props' clips (export README "Animator state
+ * machines"). The client plays a state by full path on the character's Animator and on every
+ * prop's alike, and each Animator plays the clip of its own state of that path — so which clip a
+ * prop plays is a property of the character's STATE, not of the character's clip (camille's
+ * `ui_overview_to_weapon_01` plays in Weapon.FromOverview with the prop's own entrance and in
+ * Weapon.FromDocument with its disappear clip). Each prop clip a state names is baked on the
+ * prop's converted glb (its object curves included: pelica's notebook is switched off through
+ * Mesh_all's m_IsActive in the Relax states) and rewritten onto the prop's grafted node path
+ * (writePropClip) as `clips/props/<mount>/<clip>.glb`; `animator.json` lists every state with
+ * its motion, the state it hands over to on exit time, and the clip each prop plays in it.
  */
-async function convertAttachmentClips(log, actor, attachments, layout, outDir, workDir) {
-  const clipsDir = path.join(outDir, 'clips');
-  const indexPath = path.join(clipsDir, 'index.json');
-  const index = fs.existsSync(indexPath)
-    ? JSON.parse(fs.readFileSync(indexPath, 'utf8')).clips
-    : [];
-  const durations = new Map(index.map((row) => [row.name, row.duration]));
-  const characterClips = index.map((row) => row.name);
+async function convertAnimator(log, actor, actorDir, attachments, layout, outDir, workDir) {
+  const animators = readAnimators(actorDir);
+  const model = animators.find((animator) => animator.host === 'model');
+  const propsDir = path.join(outDir, 'clips', PROP_CLIPS);
+  resetDir(propsDir);
+  fs.rmSync(path.join(outDir, ANIMATOR_FILE), { force: true });
+  if (!model) {
+    log.warn(`[animator] ${actor}: no Animator on the model, no states; props stay at rest`);
+    if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
+    return true;
+  }
   const reach = await characterReach(path.join(outDir, `${actor}.glb`), outDir);
+  const modelGlbPath = path.join(outDir, `${actor}.glb`);
   let ok = true;
-  const baked = new Map();
-  const driven = layout.map(() => new Set());
-  const restPosed = layout.map(() => true);
+  // Per mount with an Animator: its state machine and the clips baked for it, by clip name
+  const props = [];
 
-  for (const [mountIndex, mount] of attachments.mounts.entries()) {
+  for (const [mountIndex, mount] of (attachments?.mounts ?? []).entries()) {
     // A weapon socket has no prefab: the weapon is the library's (convertWeaponLibrary)
     if (mount.kind === 'weapon') continue;
-    const { clips } = readAttachmentClips(attachments, mount);
-    if (clips.length === 0) continue;
-    if (!baked.has(mount.clips)) {
-      const attachment = attachments.prepared.get(mount.file);
-      const outClipsDir = path.join(workDir, 'clips', mount.clips.replace(/[\\/]/g, '_'));
-      resetDir(outClipsDir);
-      const results = await Promise.allSettled(
-        clips.map((clip) =>
-          pool.run({
-            clip,
-            modelGlbPath: attachment.glbPath,
-            bindPose: attachment.bindPose,
-            // The prefab's paths are the grafted mount's below its root node
-            reach: new Map(
-              [...reach]
-                .filter(([nodePath]) => nodePath.startsWith(`${layout[mountIndex].path}/`))
-                .map(([nodePath, value]) => [
-                  nodePath.slice(layout[mountIndex].path.length + 1),
-                  value,
-                ]),
-            ),
-            outClipsDir,
-            label: `${actor}/${mount.name}`,
-          }),
-        ),
-      );
-      const files = new Map();
-      results.forEach((result, i) => {
-        if (result.status === 'fulfilled') {
-          files.set(clips[i].name, path.join(outClipsDir, `${clips[i].name}.glb`));
-        } else {
-          ok = false;
-          log.error(
-            `[attach] ${actor}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
-          );
-        }
-      });
-      baked.set(mount.clips, files);
-    }
-    const files = baked.get(mount.clips);
-    // Where the prop rests between performances is shown by how its motion settles; a hold
-    // clip (readAttachmentClips) moves nothing and only places it for its own state
-    const motion = clips.filter((clip) => !clip.hold && files.has(clip.name));
-    const ends = await Promise.all(motion.map((clip) => clipEndsAtRest(files.get(clip.name))));
-    restPosed[mountIndex] = ends.length === 0 || ends.some(Boolean);
-    const pairs = pairAttachmentClips(characterClips, [...files.keys()]);
-    const unpaired = [...files.keys()].filter((name) => !pairs.has(name));
-    if (unpaired.length > 0) {
+    const animator = animators.find((candidate) => candidate.mount === mount.name);
+    if (!animator) continue;
+    const mountPath = layout[mountIndex].path;
+    const wanted = new Set(animator.states.map((state) => state.clip).filter(Boolean));
+    const { clips: delivered } = readAttachmentClips(attachments, mount);
+    const clips = delivered.filter((clip) => wanted.has(clip.name));
+    const lacking = [...wanted].filter((name) => !delivered.some((clip) => clip.name === name));
+    if (lacking.length > 0) {
       log.warn(
-        `[attach] ${actor}/${mount.name}: no character clip to play with: ${unpaired.join(', ')}`,
+        `[animator] ${actor}/${mount.name}: states name clips not delivered: ${lacking.join(', ')}`,
       );
     }
-    for (const [clip, characterClip] of pairs) {
-      const channels = await mergeAttachmentClip(
-        path.join(clipsDir, `${characterClip}.glb`),
-        files.get(clip),
-        layout[mountIndex].path,
-        durations.get(characterClip),
-        path.join(outDir, `${actor}.glb`),
+    const attachment = attachments.prepared.get(mount.file);
+    const bakeDir = path.join(workDir, 'clips', mount.name);
+    const outClipsDir = path.join(propsDir, mount.name);
+    resetDir(bakeDir);
+    fs.mkdirSync(outClipsDir, { recursive: true });
+    const meshTargets = await readMeshTargets(attachment.glbPath, attachment.fbx);
+    const results = await Promise.allSettled(
+      clips.map((clip) =>
+        pool.run({
+          clip,
+          modelGlbPath: attachment.glbPath,
+          bindPose: attachment.bindPose,
+          // The prefab's paths are the grafted mount's below its root node
+          reach: new Map(
+            [...reach]
+              .filter(([nodePath]) => nodePath.startsWith(`${mountPath}/`))
+              .map(([nodePath, value]) => [nodePath.slice(mountPath.length + 1), value]),
+          ),
+          outClipsDir: bakeDir,
+          label: `${actor}/${mount.name}`,
+          meshTargets,
+        }),
+      ),
+    );
+    const baked = new Set();
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        ok = false;
+        log.error(
+          `[animator] ${actor}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
+        );
+        continue;
+      }
+      for (const { level, text } of result.value.lines) log[level](text);
+      if (!result.value.row) continue;
+      await writePropClip(
+        path.join(bakeDir, `${clips[i].name}.glb`),
+        mountPath,
+        modelGlbPath,
+        path.join(outClipsDir, `${clips[i].name}.glb`),
+        `${PROP_CLIPS}/${mount.name}/${clips[i].name}`,
       );
-      driven[mountIndex].add(characterClip);
-      log.log(
-        `[attach] ${actor}/${mount.name}: ${clip} -> ${characterClip} (${channels} channels)`,
-      );
+      baked.add(clips[i].name);
     }
+    props.push({ mount: mount.name, animator, baked });
   }
 
-  writeAttachmentLayout(outDir, layout, attachments.weapon, driven, restPosed);
+  const states = model.states
+    .filter((state) => state.clip !== null)
+    .map((state) => {
+      // The state Unity moves on to once the motion has played: the first transition with an
+      // exit time and no condition (an entrance into its idle)
+      const exit = state.transitions.find(
+        (transition) =>
+          transition.hasExitTime && transition.conditions.length === 0 && transition.destination,
+      );
+      return {
+        path: state.fullPath,
+        clip: state.clip,
+        loop: state.loop,
+        speed: state.speed,
+        ...(exit
+          ? {
+              next: {
+                state: exit.destination,
+                exitTime: exit.exitTime,
+                duration: exit.duration,
+                fixedDuration: exit.fixedDuration,
+              },
+            }
+          : {}),
+        props: props.flatMap(({ mount, animator, baked }) => {
+          const own = animator.states.find((candidate) => candidate.fullPath === state.fullPath);
+          if (!own) {
+            // Unity leaves an Animator without the state in the state it was in
+            log.warn(
+              `[animator] ${actor}/${mount}: no state ${state.fullPath}, the prop keeps its own`,
+            );
+            return [];
+          }
+          const clip = own.clip !== null && baked.has(own.clip) ? own.clip : null;
+          return [
+            {
+              mount,
+              clip: clip && `${PROP_CLIPS}/${mount}/${clip}`,
+              loop: own.loop,
+              speed: own.speed,
+            },
+          ];
+        }),
+      };
+    });
+  fs.writeFileSync(
+    path.join(outDir, ANIMATOR_FILE),
+    JSON.stringify({ schemaVersion: 1, parameters: model.parameters, states }, null, 2),
+  );
+  log.log(
+    `[animator] ${actor}: ${states.length} states, ${props.length} animated props, ` +
+      `${props.reduce((sum, prop) => sum + prop.baked.size, 0)} prop clips`,
+  );
+  if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
   return ok;
 }
 
@@ -1346,24 +1413,14 @@ function hideOf(hideCurve) {
   return { hideCurve, hideHash: hideCurve === null ? null : zlib.crc32(hideCurve) };
 }
 
-// attachments.json (read by stages/hgrp/characters.ts): per grafted mount, where it sits, what
-// hides it, the character clips that animate it and whether it is drawn at rest outside them;
-// and the weapon slot — the type, the default weapon and where each copy of it
+// attachments.json (read by stages/hgrp/characters.ts): per grafted mount, where it sits and
+// what hides it; and the weapon slot — the type, the default weapon and where each copy of it
 // mounts — which the engine fills with any weapon of that type from the library (_weapons/).
-function writeAttachmentLayout(outDir, layout, weaponBlock, driven, restPosed) {
-  const mounts = layout.flatMap((mount, i) =>
+function writeAttachmentLayout(outDir, layout, weaponBlock) {
+  const mounts = layout.flatMap((mount) =>
     mount.kind === 'weapon'
       ? []
-      : [
-          {
-            name: mount.name,
-            kind: mount.kind,
-            path: mount.path,
-            ...hideOf(mount.hideCurve),
-            clips: driven ? [...driven[i]].sort() : [],
-            restPosed: restPosed ? restPosed[i] : true,
-          },
-        ],
+      : [{ name: mount.name, kind: mount.kind, path: mount.path, ...hideOf(mount.hideCurve) }],
   );
   const sockets = layout.filter((mount) => mount.kind === 'weapon');
   let weapon;
@@ -1563,10 +1620,20 @@ async function convertActor(actor, log) {
       let ok = await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir);
       const layoutPath = path.join(outDir, ATTACHMENTS_FILE);
       const attachments = await prepareAttachments(log, actorDir, workDir);
-      if (attachments && fs.existsSync(layoutPath)) {
-        const layout = layoutRows(attachments, JSON.parse(fs.readFileSync(layoutPath, 'utf8')));
-        ok = (await convertAttachmentClips(log, actor, attachments, layout, outDir, workDir)) && ok;
-      }
+      const layout =
+        attachments && fs.existsSync(layoutPath)
+          ? layoutRows(attachments, JSON.parse(fs.readFileSync(layoutPath, 'utf8')))
+          : undefined;
+      ok =
+        (await convertAnimator(
+          log,
+          actor,
+          actorDir,
+          layout && attachments,
+          layout,
+          outDir,
+          workDir,
+        )) && ok;
       fs.rmSync(workDir, { recursive: true, force: true });
       return ok;
     }
@@ -1620,10 +1687,8 @@ async function convertActor(actor, log) {
     }
 
     ok = (await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir)) && ok;
-    if (attachments) {
-      ok = (await convertAttachmentClips(log, actor, attachments, layout, outDir, workDir)) && ok;
-      fs.rmSync(workDir, { recursive: true, force: true });
-    }
+    ok = (await convertAnimator(log, actor, actorDir, attachments, layout, outDir, workDir)) && ok;
+    fs.rmSync(workDir, { recursive: true, force: true });
     return ok;
   } catch (error) {
     log.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);

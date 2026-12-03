@@ -69,13 +69,57 @@ export function readAnimatorParameters(json, frames) {
       }
       return {
         hash: curve.attribute,
-        name: PARAMETER_NAMES.get(curve.attribute),
+        name: curve.attributeName ?? PARAMETER_NAMES.get(curve.attribute),
         values: Float32Array.from(curve.values),
       };
     });
 }
 
-/** A generic clip's curves.json: its frame grid and Animator parameters. */
+/**
+ * The object curves of a clip curves file the engine plays besides the pose, by the Unity
+ * path of their target below the Animator's GameObject (`pathName`): `activation` —
+ * GameObject.m_IsActive, which switches the object and its whole subtree on or off (pelica's
+ * notebook `Mesh_all`) — and `blendShapes` — SkinnedMeshRenderer `blendShape.<channel>` weights,
+ * 0..100. A binding to something the exporting rig does not have (no `pathName`) has nothing to
+ * act on and is counted in `unbound`; camera and renderer-material curves are counted in
+ * `ignored` by kind.
+ */
+export function readObjectCurves(json, frames) {
+  const activation = [];
+  const blendShapes = [];
+  const unbound = [];
+  const ignored = {};
+  for (const curve of json.otherCurves ?? []) {
+    if (curve.typeID === 'Animator' || !Array.isArray(curve.values)) continue;
+    if (curve.values.length !== frames) {
+      throw new Error(
+        `${json.name}: curve ${curve.attributeName ?? curve.attribute} has ${curve.values.length} values for ${frames} frames`,
+      );
+    }
+    const values = Float32Array.from(curve.values);
+    const isActivation = curve.typeID === 'GameObject' && curve.attributeName === 'm_IsActive';
+    const blendShape =
+      curve.customType === 20
+        ? /^blendShape\.(.+)$/.exec(curve.attributeName ?? '')?.[1]
+        : undefined;
+    if (!isActivation && blendShape === undefined) {
+      const kind = `${curve.typeID}/${curve.attributeName ?? curve.attribute}`;
+      ignored[kind] = (ignored[kind] ?? 0) + 1;
+    } else if (curve.pathName === null || curve.pathName === undefined) {
+      unbound.push(curve.attributeName ?? String(curve.attribute));
+    } else if (isActivation) {
+      activation.push({ path: curve.pathName, values });
+    } else {
+      blendShapes.push({ path: curve.pathName, channel: blendShape, values });
+    }
+  }
+  return { activation, blendShapes, unbound, ignored };
+}
+
+/**
+ * A generic clip's curves.json: its frame grid, Animator parameters and object curves
+ * (readObjectCurves). A clip that moves no bone is this file alone (manifest `file: null`).
+ */
 export function readClipCurves(json) {
   const frames = json.frameCount;
   return {
@@ -83,6 +127,7 @@ export function readClipCurves(json) {
     sampleRate: json.sampleRate,
     start: json.startTime ?? 0,
     parameters: readAnimatorParameters(json, frames),
+    objects: readObjectCurves(json, frames),
   };
 }
 
@@ -163,6 +208,7 @@ export function readHumanoidSidecar(json) {
   const parameters = readAnimatorParameters(json, frames);
   return {
     name: json.name,
+    objects: readObjectCurves(json, frames),
     frames,
     sampleRate: json.sampleRate,
     start: json.startTime ?? 0,

@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeClipGlb } from './clip-glb.mjs';
+import { writeClipGlb, writeCurvesClipGlb } from './clip-glb.mjs';
 import { facialClipFileFor, readFacialClip } from './facial.mjs';
 import { readClipCurves, readHumanoidSidecar } from './humanoid.mjs';
 
@@ -24,6 +24,7 @@ export default async function bakeClip({
   label,
   rig,
   face,
+  meshTargets,
 }) {
   const lines = [];
   const humanoid = clip.sidecar
@@ -41,13 +42,31 @@ export default async function bakeClip({
     clip.curves && fs.existsSync(clip.curves)
       ? readClipCurves(JSON.parse(fs.readFileSync(clip.curves, 'utf8')))
       : undefined;
-  const report = await writeClipGlb(
-    modelGlbPath,
-    bindPose,
-    clip.fbx,
-    path.join(outClipsDir, `${clip.name}.glb`),
-    { name: clip.name, animatorName: clip.animator, humanoid, facial, curves, reach },
-  );
+  const outPath = path.join(outClipsDir, `${clip.name}.glb`);
+  // A clip that moves no bone is its curves file alone
+  const report = clip.fbx
+    ? await writeClipGlb(modelGlbPath, bindPose, clip.fbx, outPath, {
+        name: clip.name,
+        animatorName: clip.animator,
+        humanoid,
+        facial,
+        curves,
+        reach,
+        meshTargets,
+      })
+    : await writeCurvesClipGlb(modelGlbPath, outPath, { name: clip.name, curves, meshTargets });
+  for (const note of report.notes ?? []) {
+    lines.push({ level: 'log', text: `[clips] ${label}/${clip.name}: ${note}` });
+  }
+  // A gacha camera's clip drives only what the engine has no counterpart for
+  if (report.curvesOnly && report.keys === 0) {
+    fs.rmSync(outPath);
+    lines.push({
+      level: 'log',
+      text: `[clips] ${label}/${clip.name}: drives nothing played, skipped`,
+    });
+    return { row: undefined, lines };
+  }
   const drops =
     report.unmatched.length > 0
       ? ` (${report.unmatched.length} driven nodes not on the model, first ${report.unmatched[0]})`
@@ -57,7 +76,8 @@ export default async function bakeClip({
     text:
       `[clips] ${label}/${clip.name}: ${report.duration.toFixed(2)}s @ ${report.fps} fps, ` +
       `${report.driven} joints${report.drivesBody ? '' : ' (overlay: body not driven)'}` +
-      `${report.humanoid ? ' (humanoid)' : ''}${report.facial ? ' (face)' : ''}, ` +
+      `${report.humanoid ? ' (humanoid)' : ''}${report.facial ? ' (face)' : ''}` +
+      `${report.curvesOnly ? ' (curves only)' : ''}, ` +
       `${report.channels} channels, ${report.keys} keys${drops}`,
   });
   return {

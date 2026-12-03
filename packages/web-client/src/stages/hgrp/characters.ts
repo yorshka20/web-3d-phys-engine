@@ -33,6 +33,7 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
+import { attachHGRPAnimator, loadHGRPPropClips } from './animatorStates';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
 
@@ -102,6 +103,10 @@ interface HGRPCharacterSource {
   attachmentsUrl?: string;
   // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
   vfxUrl?: string;
+  // Its Animator states and what its props play in each (animatorStates.ts)
+  animatorUrl?: string;
+  // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
+  propClipUrls: Record<string, string>;
 }
 
 // attachments.json, as scripts/hgrp/convert.mjs writes it
@@ -115,11 +120,6 @@ interface HGRPAttachmentLayout {
     // and by the hash the clips carry it under
     hideCurve: string | null;
     hideHash: number | null;
-    // The character's own clips its animation was merged into
-    clips: string[];
-    // One of its own clips starts or ends on the prefab's rest pose: drawn at rest outside the
-    // clips that animate it
-    restPosed: boolean;
   }[];
   // The weapon slot: any weapon of `type` from the library mounts on every socket
   weapon?: {
@@ -143,11 +143,6 @@ export interface HGRPStageMount {
   path: string;
   hideCurve: string | null;
   hideHash: number | null;
-  // The character clips that animate it, by attached animation name
-  clips: ReadonlySet<string>;
-  // Drawn at rest outside the clips that animate it; otherwise only while one plays (laevat's
-  // ice cream, ardelia's sheep)
-  restPosed: boolean;
   // Mesh instances of the mount itself (a mount nested in it owns its own), as
   // WebGPU3DRenderComponent addresses them
   instances: readonly number[];
@@ -335,6 +330,14 @@ function readRoster({
   const fileIn = (kind: HGRPAssetKind, folder: string, name: string) =>
     filesOf(kind).get(`${folder}/${name}`);
 
+  const propClipUrlsByFolder = new Map<string, Record<string, string>>();
+  for (const [path, url] of filesOf('propClip')) {
+    const folder = folderOf(path);
+    const urls = propClipUrlsByFolder.get(folder) ?? {};
+    urls[path.slice(`${folder}/clips/`.length).replace(/\.glb$/, '')] = url;
+    propClipUrlsByFolder.set(folder, urls);
+  }
+
   const textureUrlsByFolder = new Map<string, Record<string, string>>();
   for (const [path, url] of filesOf('texture')) {
     const folder = folderOf(path);
@@ -406,6 +409,8 @@ function readRoster({
           lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
           attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
           vfxUrl: fileIn('vfxTriggers', folder, 'vfx.json'),
+          animatorUrl: fileIn('animator', folder, 'animator.json'),
+          propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
         },
         entity: undefined,
         visible: false,
@@ -687,8 +692,6 @@ function resolveMounts(
     path: mount.path,
     hideCurve: mount.hideCurve,
     hideHash: mount.hideHash,
-    clips: new Set(mount.clips),
-    restPosed: mount.restPosed,
     instances: model.instances.flatMap((instance, i) =>
       owner.get(instance.node) === index ? [i] : [],
     ),
@@ -1042,6 +1045,8 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     // After the anchor: the light rig's ground origin is placed on the model's feet
     await loadHGRPLightRig(character, model);
     character.entity = createCharacterEntity(world, character);
+    await attachHGRPAnimator(world, character);
+    await Promise.all(stageClips.map((clip) => loadHGRPPropClips(character, clip.name)));
     await attachHGRPVfx(world, character, model);
     await attachHGRPDisplayEffects(world, character, model);
     await Promise.all(stageClips.map((clip) => prepareHGRPClipVfx(character, clip.name)));
@@ -1095,8 +1100,11 @@ export function ensureHGRPClip(character: HGRPStageCharacter, clipName: string):
   if (!model) {
     return Promise.reject(new Error(`[hgrp] ${character.assetId} is not loaded`));
   }
-  // A clip's effects load with it, so they are there from the clip's first frame
-  const effects = prepareHGRPClipVfx(character, clipName);
+  // A clip's effects and its props' clips load with it, so they are there from its first frame
+  const effects = Promise.all([
+    prepareHGRPClipVfx(character, clipName),
+    loadHGRPPropClips(character, clipName),
+  ]);
   const attached = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
   if (attached >= 0) {
     return effects.then(() => attached);

@@ -14,9 +14,10 @@
  * layer enters when it starts, `clips` the folder (relative to `hostDir`) of its exported clips
  * (a `manifest.json` and the clip files), `parameters` its parameters as
  * `{ name, hash, type, default }`, and `states` every state of every
- * layer as `{ layer, fullPath, clip, loop, speed, effects }`: `clip` the clip the state's motion
- * plays on this Animator (an override controller's swap applied; null for a state without a
- * motion), `effects` the AnimatorBehaviourPlayEffect items the state spawns on entry, verbatim.
+ * layer as `{ layer, fullPath, clip, loop, speed, effects, transitions }`: `clip` the clip the
+ * state's motion plays on this Animator (an override controller's swap applied; null for a state
+ * without a motion), `effects` the AnimatorBehaviourPlayEffect items the state spawns on entry,
+ * verbatim, `transitions` the state's own transitions in the order Unity tries them (readTransition).
  * A host without an Animator (`controller: null`) is left out. Returns [] when the folder has no
  * `animator/`.
  */
@@ -77,6 +78,7 @@ export function readController(file) {
       const { m_StateConstantArray: layerStates = [], m_DefaultState: index = 0 } = unwrap(machine);
       defaultState = unwrap(layerStates[index])?.m_FullPathIDName ?? null;
     }
+    const selectors = (unwrap(machine).m_SelectorStateConstantArray ?? []).map(unwrap);
     for (const wrapped of unwrap(machine).m_StateConstantArray ?? []) {
       const state = unwrap(wrapped);
       const fullPath = state.m_FullPathIDName;
@@ -89,6 +91,9 @@ export function readController(file) {
         loop: !!state.m_Loop,
         speed: state.m_Speed ?? 1,
         effects: (byState[fullPath] ?? []).flatMap((i) => unwrap(behaviours[i])?._effects ?? []),
+        transitions: (state.m_TransitionConstantArray ?? []).map((transition) =>
+          readTransition(unwrap(transition), selectors),
+        ),
       });
     }
   });
@@ -99,4 +104,41 @@ export function readController(file) {
     default: value,
   }));
   return { name: path.basename(file, '.json'), parameters, states, defaultState };
+}
+
+// A transition's destination is a state, or a selector node (a sub-machine's entry or exit),
+// which leads on through its own transitions; such a hop is followed to the state its
+// unconditional transition reaches (null when none does: the choice then rests on parameters).
+function destinationOf(destination, selectors, seen = new Set()) {
+  if (!destination) return null;
+  if (destination.fullPath) return destination.fullPath;
+  const index = destination.selector;
+  if (index === undefined || seen.has(index)) return null;
+  seen.add(index);
+  const onward = (selectors[index]?.m_TransitionConstantArray ?? [])
+    .map(unwrap)
+    .find((transition) => (transition.m_ConditionConstantArray ?? []).length === 0);
+  return onward ? destinationOf(onward.destination, selectors, seen) : null;
+}
+
+/**
+ * One transition as `{ destination, conditions, hasExitTime, exitTime, duration, fixedDuration,
+ * offset }`: `destination` the full path of the state it enters (selectors followed), every
+ * condition `{ mode, parameter, threshold }` must hold, `exitTime` is normalized state time,
+ * `duration` in seconds when `fixedDuration`, else normalized.
+ */
+function readTransition(transition, selectors) {
+  return {
+    destination: destinationOf(transition.destination, selectors),
+    conditions: (transition.m_ConditionConstantArray ?? []).map(unwrap).map((condition) => ({
+      mode: condition.conditionMode,
+      parameter: condition.m_EventIDName,
+      threshold: condition.m_EventThreshold,
+    })),
+    hasExitTime: !!transition.m_HasExitTime,
+    exitTime: transition.m_ExitTime ?? 0,
+    duration: transition.m_TransitionDuration ?? 0,
+    fixedDuration: !!transition.m_HasFixedDuration,
+    offset: transition.m_TransitionOffset ?? 0,
+  };
 }

@@ -3,6 +3,7 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { clipTimeAt } from '../clipPose';
 import type { GLTFAnimation, GLTFModel } from '../GltfModel';
 import { withGLTFCodecs } from '../gltfIO';
 import {
@@ -18,15 +19,16 @@ import {
 } from '../humanoid/binding';
 
 // The mounts scripts/hgrp/convert.mjs writes (attachments.mjs), checked on the machine-local
-// assets when present: a prop grafted into the character glb and animated by its own clip
-// merged into the character clip it plays with, and a weapon of the library placed on its
+// assets when present: a prop grafted into the character glb and animated by the clip its own
+// Animator plays in the state the character plays (animator.json), on the same clock as the
+// character clip, and a weapon of the library placed on its
 // socket the way the engine places it (SocketSystem: the posed socket node x the socket
 // transform x the weapon model). Each pose is built the way the engine poses a character —
 // rest TRS, the clip's channels, the humanoid body solved from its muscles.
 const root = resolve(__dirname, '../../../../web-client/assets/hgrp');
 
 interface Layout {
-  mounts: { name: string; path: string; clips: string[] }[];
+  mounts: { name: string; path: string }[];
   weapon?: { type: string; default: string; sockets: { path: string; socket: number[] }[] };
 }
 
@@ -37,8 +39,16 @@ function characterFiles(actor: string, clip: string) {
     avatar: resolve(folder, 'avatar.json'),
     binding: resolve(folder, 'avatar.binding.json'),
     layout: resolve(folder, 'attachments.json'),
+    animator: resolve(folder, 'animator.json'),
     clip: resolve(folder, `clips/${clip}.glb`),
   };
+}
+
+interface AnimatorFile {
+  states: {
+    clip: string;
+    props: { mount: string; clip: string | null; loop: boolean; speed: number }[];
+  }[];
 }
 
 const present = (files: Record<string, string>) =>
@@ -48,6 +58,8 @@ class PosedCharacter {
   model!: GLTFModel;
   binding!: HumanoidModelBinding;
   clip!: GLTFAnimation;
+  // The props' clips of the state the clip plays as (its first), by mount
+  props = new Map<string, { clip: GLTFAnimation; loop: boolean; speed: number }>();
   paths!: Map<string, number>;
   layout!: Layout;
   doc!: Document;
@@ -65,6 +77,20 @@ class PosedCharacter {
     this.clip = this.model.animations![0];
     this.paths = gltfNodePaths(this.model.nodes!, this.model.roots!);
     this.layout = JSON.parse(readFileSync(files.layout, 'utf8'));
+    const animator: AnimatorFile = JSON.parse(readFileSync(files.animator, 'utf8'));
+    const clipName = files.clip
+      .split('/')
+      .pop()!
+      .replace(/\.glb$/, '');
+    const state = animator.states.find((candidate) => candidate.clip === clipName);
+    for (const prop of state?.props ?? []) {
+      if (prop.clip === null) continue;
+      const { attached } = attachGLTFClips(
+        this.model,
+        await io.read(resolve(files.clip, `../${prop.clip}.glb`)),
+      );
+      this.props.set(prop.mount, { clip: attached[0], loop: prop.loop, speed: prop.speed });
+    }
   }
 
   // Model-space world matrices of every node at `time`
@@ -78,14 +104,23 @@ class PosedCharacter {
       rotations.set(node.rotation, i * 4);
       scales.set(node.scale, i * 3);
     });
-    for (const channel of this.clip.channels) {
-      const sampler = this.clip.samplers[channel.sampler];
-      if (channel.path === 'translation') {
-        sampleGLTFSampler(sampler, time, 3, false, translations, channel.node * 3);
-      } else if (channel.path === 'rotation') {
-        sampleGLTFSampler(sampler, time, 4, true, rotations, channel.node * 4);
-      } else if (channel.path === 'scale') {
-        sampleGLTFSampler(sampler, time, 3, false, scales, channel.node * 3);
+    const layers = [
+      { clip: this.clip, time },
+      ...[...this.props.values()].map(({ clip, loop, speed }) => ({
+        clip,
+        time: clipTimeAt(clip, time * speed, loop),
+      })),
+    ];
+    for (const { clip, time: at } of layers) {
+      for (const channel of clip.channels) {
+        const sampler = clip.samplers[channel.sampler];
+        if (channel.path === 'translation') {
+          sampleGLTFSampler(sampler, at, 3, false, translations, channel.node * 3);
+        } else if (channel.path === 'rotation') {
+          sampleGLTFSampler(sampler, at, 4, true, rotations, channel.node * 4);
+        } else if (channel.path === 'scale') {
+          sampleGLTFSampler(sampler, at, 3, false, scales, channel.node * 3);
+        }
       }
     }
     if (this.clip.humanoid) {
@@ -149,19 +184,19 @@ function longAxis(doc: Document, meshNodeName: string, world: mat4) {
   return { direction: vec3.normalize(direction, direction), centre };
 }
 
-const laevat = characterFiles('laevat', 'A_actor_laevat_relax_sp_01');
+const laevat = characterFiles('laevat', 'A_actor_laevat_ui_relax_sp_01');
 
 describe.skipIf(!present(laevat))('laevat mounts', () => {
   const character = new PosedCharacter();
   beforeAll(() => character.load(laevat));
 
-  it('lists the sword slot on wep_R and the ice cream driven by relax_sp_01', () => {
+  it('lists the sword slot on wep_R and the ice cream played in relax_sp_01', () => {
     const { weapon, mounts } = character.layout;
     expect(weapon?.type).toBe('sword');
     expect(weapon?.sockets.map((socket) => socket.path.split('/').pop())).toEqual(['wep_R']);
     expect(character.paths.has(weapon!.sockets[0].path)).toBe(true);
     const prop = mounts.find((mount) => mount.name === 'chr_0016_laevat_deco_1')!;
-    expect(prop.clips).toContain('A_actor_laevat_relax_sp_01');
+    expect(character.props.has(prop.name)).toBe(true);
     expect(character.paths.has(`${prop.path}/Root/bingqilin_move_jnt`)).toBe(true);
   });
 

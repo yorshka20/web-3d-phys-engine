@@ -87,9 +87,11 @@ Rules:
 A character's fixed props (`attachments.json` mounts, scripts/hgrp/README.md step 8: deco and
 staticWeapon) are part of its node hierarchy, so their nodes appear in every clip of the
 character, at rest when undriven. Its weapon is not: a weapon of the library is a model of its
-own, carried by the posed socket node. A prop's own animation is not a separate file: its channels are merged into the
-character clip it plays with, targeting the grafted nodes by their paths below the mount
-(`chr_0016_laevat_deco_1/Root/bingqilin_move_jnt`).
+own, carried by the posed socket node. A prop's own animation is a file of its own,
+`clips/props/<mount>/<clip>.glb`, whose channels target the grafted nodes by their full paths
+(`chr_0016_laevat_deco_1/Root/bingqilin_move_jnt`); the Animator state the
+character plays decides which prop clip plays beside it (`animator.json`, scripts/hgrp/README.md
+step 8).
 
 ## 4. Coordinate frames — the part that is easy to get wrong
 
@@ -212,3 +214,22 @@ uses, so a consumer that names a parameter (attachments.json `hideHash`: `Static
 3506614431) finds it whether or not the clip's converter knew the name. The source is the humanoid
 sidecar's `otherCurves`, or for a generic clip the export's `clips/<clip>.curves.json` (manifest
 `curvesFile`), on that file's frame grid.
+
+## 9. Object curves: activation and blend shapes
+
+A clip may switch meshes on and off (`GameObject.m_IsActive`) and drive blend shapes
+(`SkinnedMeshRenderer.blendShape.<name>`). Both ship as channel-less samplers named from the
+animation's extras, by node path below the scene root (the root excluded, as for channels):
+
+```jsonc
+"HGRP_activation": [ { "node": "Root/.../S_wpn_misc_0004_02_lod0", "sampler": 7 } ],
+"HGRP_blendShapes": [ { "node": "Body/face_lod0", "target": "mouth_a", "sampler": 8 } ]
+```
+
+An activation sampler is SCALAR with STEP interpolation: the node draws while the value is above
+0.5. A blend-shape sampler is SCALAR, LINEAR, on Unity's 0..100 scaled to the glTF 0..1 weight
+of the morph target `target` (matched by the mesh's target names). The converter resolves a
+curve's Unity path to the glb mesh node by name (Blender lifts skinned meshes out of
+`Mesh_all/lod0`); a curve that resolves to no node is reported and dropped. A clip that only
+carries such curves (the export's `curves.json` without an FBX) is written on the stripped
+skeleton with no channels.

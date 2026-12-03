@@ -54,6 +54,10 @@ export class SkeletonComponent extends Component {
   // local pose, so a layer that adds to them (the face rig's blendshapes) never accumulates.
   morphWeights: (Float32Array | undefined)[] = [];
 
+  // Per document node, whether its object is active (GameObject.m_IsActive): 1 unless a clip
+  // playing this frame switches it off. Reset every frame, like the local pose.
+  nodeActive?: Uint8Array;
+
   // The Animator float parameters a clip carries, sampled at the current time, by
   // Animator.StringToHash of the name (CRC32: `WeaponHide` = 2765131272). Rewritten every
   // frame the clip is applied: a clip without a parameter leaves it absent.
@@ -97,6 +101,11 @@ export class SkeletonComponent extends Component {
     this.playedTime += delta;
   }
 
+  /** Whether the node's object is active this frame; true before the first pose. */
+  isNodeActive(node: number): boolean {
+    return this.nodeActive === undefined || this.nodeActive[node] !== 0;
+  }
+
   get initialized(): boolean {
     return this.worldMatrices !== undefined;
   }
@@ -109,6 +118,7 @@ export class SkeletonComponent extends Component {
     this.loop = true;
     this.playing = true;
     this.next = undefined;
+    this.nodeActive = undefined;
     this.translations = undefined;
     this.rotations = undefined;
     this.scales = undefined;

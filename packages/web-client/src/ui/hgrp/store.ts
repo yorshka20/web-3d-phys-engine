@@ -71,7 +71,8 @@ import {
   removeLookPreset,
   saveLookPreset,
 } from '../../stages/hgrp/lookPresets';
-import { chooseHGRPClipState, hgrpClipStates, hgrpPlayingClip } from '../../stages/hgrp/vfx';
+import { chooseHGRPClipState, hgrpClipStates } from '../../stages/hgrp/animatorStates';
+import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 

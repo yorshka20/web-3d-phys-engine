@@ -1,4 +1,5 @@
 export * from './AnimationComponent';
+export * from './AnimatorStateComponent';
 export * from './camera';
 export * from './ClipEffectsComponent';
 export * from './DamageTextComponent';

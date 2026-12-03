@@ -178,17 +178,23 @@ tool tolerates exactly that and reports anything else.
      logged: added effect subtrees (claym_0018, funnel_0019, sword_0025 — the engine draws no
      effects yet), the pistols' muzzle moving a few mm, an empty component.
 
-   This runs before the clips, so every character clip carries the grafted nodes at rest. Then the
-   prefab's own clips are baked onto the prefab and merged into the character clip whose
-   `A_actor_<actor>_<tail>` tail ends the prop clip's name (longest tail wins:
-   `A_item_widget_laevat_relax_sp_01` → `A_actor_laevat_relax_sp_01`); a prop clip whose curves
-   hold one key each while it runs for seconds is a hold pose (the client's data is constant:
-   the prop kept put away or held in place for that state) and is baked like any other.
-   `attachments.json` records, per grafted mount, its node path, its kind, its hide
-   parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under) and
-   the character clips that now animate it, plus the weapon slot — what
-   `stages/hgrp/attachments.ts` shows and hides by. `--clips-only` reconverts the prefabs to rebake their clips against the
-   layout already written.
+   This runs before the clips, so every character clip carries the grafted nodes at rest.
+   `attachments.json` records, per grafted mount, its node path, its kind and its hide
+   parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under; a
+   deco's is `Deco<n>Hide`, n its 1-based index among the decos that loaded, checked), plus the
+   weapon slot — what `stages/hgrp/attachments.ts` shows and hides by.
+   Then the **Animator state machines** (`animator-controller.mjs#readAnimators`:
+   `<actor>/animator/<controller>.json`, one per Animator — the character's and each prop's).
+   The client plays one state hash on the character's Animator and on every prop's, and each
+   plays the clip of its own state of that full path; a prop without that state keeps its
+   own. So each prop clip a state plays is baked onto the prefab and written as its own file,
+   `clips/props/<mount>/<clip>.glb`, rooted at the character's scene root (animation
+   `props/<mount>/<clip>`), and `animator.json` lists every state of the character's Animator
+   that plays a clip with what each prop plays there — the engine plays the prop clips as
+   layers on the prop's own clock (`SkeletalAnimationSystem`, `AnimatorStateComponent`). A
+   prop clip whose curves hold one key each is a hold pose (the client's data is constant) and
+   is baked like any other. `--clips-only` reconverts the prefabs to rebake their clips
+   against the layout already written.
 9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
    into `facial.json` — face bones with their rest pose, every controller's region and per-bone
    offsets (positions mirrored to the glb, Euler offsets kept), the resting emotion
@@ -205,12 +211,16 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   lighting.json    # the Character Info light rig, as exported
   lighting.binding.json  # per follower anchor (Bip001, Head_Local): the node's FBX -> glb frame rotation
   attachments.json # mounts: per grafted prop (staticWeapon / deco): name, kind, node path of its
-                   #   root, hideCurve + hideHash (StaticWeaponHide, Deco<n>Hide), the clips that
-                   #   animate it, restPosed (drawn at rest outside them); weapon: type, default and
+                   #   root, hideCurve + hideHash (StaticWeaponHide, Deco<n>Hide); weapon: type, default and
                    #   signature weapon id, hideCurve + hideHash
                    #   (WeaponHide), sockets [{ path, socket (4x4, socket node -> weapon origin) }]
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
+  clips/props/<mount>/<clip>.glb  # a prop's own clip, rooted at the character's scene root
+  animator.json    # the character Animator's states: { schemaVersion: 1, parameters [{ name, hash,
+                   #   type, default }], states [{ path, clip, loop, speed, next? (exit-time
+                   #   transition: state, exitTime, duration, fixedDuration), props [{ mount,
+                   #   clip: "props/<mount>/<clip>" | null, loop, speed }] }] }
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid
                    #   (the body rides as muscle curves the engine solves, not as channels),
                    #   facial (the clip carries its face clip's controller curves)

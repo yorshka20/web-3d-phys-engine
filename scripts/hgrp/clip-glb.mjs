@@ -465,7 +465,7 @@ export function bakeClipOntoModel(
   modelDoc,
   clipFbxPath,
   bindPose,
-  { name, animatorName, humanoid, facial, curves, reach } = {},
+  { name, animatorName, humanoid, facial, curves, reach, meshTargets } = {},
 ) {
   if (!reach) throw new Error("bakeClipOntoModel needs the joints' reach (readJointReach)");
   const bodyRoot = skinBodyRoot(modelDoc);
@@ -704,6 +704,15 @@ export function bakeClipOntoModel(
   if (parameterSource?.parameters.length) {
     keys += writeParameterExtras(modelDoc, animation, buffer, parameterSource);
   }
+  const objects = writeObjectExtras(
+    modelDoc,
+    animation,
+    buffer,
+    (humanoid ? sidecar : curves)?.objects,
+    parameterSource?.times,
+    meshTargets,
+  );
+  keys += objects.keys;
 
   return {
     name: animation.getName(),
@@ -719,6 +728,7 @@ export function bakeClipOntoModel(
     keys,
     unmatched,
     clipTop: clipTop.name,
+    notes: objects.notes,
   };
 }
 
@@ -880,6 +890,167 @@ function writeFacialExtras(doc, animation, buffer, facial) {
     },
   });
   return keys;
+}
+
+/**
+ * The meshes of a converted model as the clips' object curves address them: per glb node with
+ * a mesh, its node path below the scene root (the path the engine joins clips by), the Unity
+ * path of the same object below the prefab root, and its morph target names. Blender lifts a
+ * skinned mesh out of its FBX parents (pelica's `Mesh_all/lod0/S_wpn_misc_0004_02_lod0` lands
+ * under the prefab root), so the Unity path is looked up in the FBX by the mesh node's name,
+ * which is unique among a prefab's objects.
+ */
+export async function readMeshTargets(glbPath, fbxPath) {
+  const doc = await new NodeIO().read(glbPath);
+  const root = doc.getRoot();
+  const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
+  if (tops.length !== 1) throw new Error(`${glbPath}: expected one scene root`);
+  const { roots } = fbxHierarchy(readFbx(fbxPath));
+  if (roots.length !== 1) throw new Error(`${fbxPath}: expected one root node`);
+  const fbxByName = new Map();
+  for (const [fbxPath_, node] of fbxPathsBelow(roots[0])) {
+    fbxByName.set(node.name, fbxByName.has(node.name) ? null : fbxPath_);
+  }
+  const targets = [];
+  const visit = (node, prefix) => {
+    for (const child of node.listChildren()) {
+      const nodePath = prefix ? `${prefix}/${child.getName()}` : child.getName();
+      const mesh = child.getMesh();
+      if (mesh) {
+        const unityPath = fbxByName.get(plainName(child));
+        if (unityPath) {
+          targets.push({
+            node: nodePath,
+            unityPath,
+            targetNames: mesh.getExtras()?.targetNames ?? [],
+          });
+        }
+      }
+      visit(child, nodePath);
+    }
+  };
+  visit(tops[0], '');
+  return targets;
+}
+
+/**
+ * Ship a clip's object curves (humanoid.mjs readObjectCurves) as channel-less SCALAR samplers:
+ * `extras.HGRP_activation` = [{ node, sampler }] — the object is active while the value is
+ * above 0.5; one entry per mesh node the Unity object's subtree holds (`meshTargets`,
+ * readMeshTargets), since deactivating an object hides everything below it — and
+ * `extras.HGRP_blendShapes` = [{ node, target, sampler }] — the weight of morph target `target`
+ * of the mesh at `node`, 0..1 (Unity's 0..100 scaled). `node` is a path below the scene root.
+ * Returns the keys written and notes on curves nothing in the model answers to.
+ */
+function writeObjectExtras(doc, animation, buffer, objects, times, meshTargets) {
+  const notes = [];
+  if (!objects) return { keys: 0, notes };
+  if (objects.unbound.length > 0) {
+    notes.push(`${objects.unbound.length} object curves bound to nothing on the rig, dropped`);
+  }
+  const ignored = Object.entries(objects.ignored);
+  if (ignored.length > 0) {
+    notes.push(`not played: ${ignored.map(([kind, count]) => `${count} ${kind}`).join(', ')}`);
+  }
+  if (objects.activation.length === 0 && objects.blendShapes.length === 0)
+    return { keys: 0, notes };
+  if (!meshTargets) throw new Error('object curves need the model mesh targets (readMeshTargets)');
+  let keys = 0;
+  const addSampler = (label, values, interpolation) => {
+    const reduced = reduceKeys(times, values, 1, PARAMETER_TOLERANCE);
+    const sampler = doc
+      .createAnimationSampler()
+      .setInput(
+        doc
+          .createAccessor(`${label}_in`)
+          .setArray(reduced.times)
+          .setType('SCALAR')
+          .setBuffer(buffer),
+      )
+      .setOutput(
+        doc
+          .createAccessor(`${label}_out`)
+          .setArray(reduced.values)
+          .setType('SCALAR')
+          .setBuffer(buffer),
+      )
+      .setInterpolation(interpolation);
+    animation.addSampler(sampler);
+    keys += reduced.times.length;
+    return animation.listSamplers().indexOf(sampler);
+  };
+  const activation = [];
+  objects.activation.forEach((curve, i) => {
+    const below = meshTargets.filter(
+      (target) => target.unityPath === curve.path || target.unityPath.startsWith(`${curve.path}/`),
+    );
+    if (below.length === 0) {
+      notes.push(`m_IsActive on ${curve.path}: no mesh below it, dropped`);
+      return;
+    }
+    // A switch holds its value until the next key
+    const sampler = addSampler(`${animation.getName()}_active${i}`, curve.values, 'STEP');
+    for (const target of below) activation.push({ node: target.node, sampler });
+  });
+  const blendShapes = [];
+  objects.blendShapes.forEach((curve, i) => {
+    const target = meshTargets.find((candidate) => candidate.unityPath === curve.path);
+    const index = target?.targetNames.indexOf(curve.channel) ?? -1;
+    if (!target || index < 0) {
+      notes.push(`blendShape.${curve.channel} on ${curve.path}: no such morph target, dropped`);
+      return;
+    }
+    const sampler = addSampler(
+      `${animation.getName()}_shape${i}`,
+      curve.values.map((value) => value / 100),
+      'LINEAR',
+    );
+    blendShapes.push({ node: target.node, target: index, sampler });
+  });
+  const extras = { ...animation.getExtras() };
+  if (activation.length > 0) extras.HGRP_activation = activation;
+  if (blendShapes.length > 0) extras.HGRP_blendShapes = blendShapes;
+  animation.setExtras(extras);
+  return { keys, notes };
+}
+
+/**
+ * A clip that moves no bone (manifest `file: null`: its curves.json alone) as a clip glb: the
+ * model's skeleton, no channels, and the curves' Animator parameters and object curves on the
+ * file's frame grid. Returns the bake report writeClipGlb's caller reads.
+ */
+export async function writeCurvesClipGlb(modelGlbPath, outPath, { name, curves, meshTargets }) {
+  const io = createClipIO();
+  const doc = await io.read(modelGlbPath);
+  stripToSkeleton(doc);
+  const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+  const animation = doc.createAnimation(name);
+  const times = Float32Array.from(
+    { length: curves.frames },
+    (_, f) => curves.start + f / curves.sampleRate,
+  );
+  let keys = 0;
+  if (curves.parameters.length > 0) {
+    keys += writeParameterExtras(doc, animation, buffer, { parameters: curves.parameters, times });
+  }
+  const objects = writeObjectExtras(doc, animation, buffer, curves.objects, times, meshTargets);
+  keys += objects.keys;
+  await writeClip(io, doc, outPath);
+  return {
+    name,
+    duration: times[times.length - 1],
+    fps: curves.sampleRate,
+    frames: curves.frames,
+    humanoid: false,
+    facial: false,
+    driven: 0,
+    drivesBody: false,
+    channels: 0,
+    keys,
+    unmatched: [],
+    notes: objects.notes,
+    curvesOnly: true,
+  };
 }
 
 /** Read the model glb, bake the clip FBX onto it, write `outPath`; returns the bake report. */

@@ -1,8 +1,13 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import {
+  AnimatorStateComponent,
+  type AnimatorStateLayer,
+} from '../../components/rendering/AnimatorStateComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+import { applyClipObjects } from '@renderer/assets/clipObjects';
 import { sampleClipParameters } from '@renderer/assets/clipParameters';
 import { bindPoseOf, clipTimeAt, sampleClipPose } from '@renderer/assets/clipPose';
 import { resolveGLTFModel } from './skeletonModel';
@@ -48,6 +53,7 @@ export class SkeletalAnimationSystem extends System {
       }
 
       const bind = bindPoseOf(model);
+      skeleton.nodeActive!.fill(1);
       skeleton.translations!.set(bind.translations);
       skeleton.rotations!.set(bind.rotations);
       skeleton.scales!.set(bind.scales);
@@ -76,6 +82,17 @@ export class SkeletalAnimationSystem extends System {
       if (clip) {
         this.applyClip(skeleton, clip, model);
       }
+      // The props' own Animators play the clips of the chosen state of the clip
+      const state =
+        clip && entity.hasComponent(AnimatorStateComponent.componentName)
+          ? entity
+              .getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
+              .stateOf(clip.name)
+          : undefined;
+      for (const layer of state?.layers ?? []) {
+        const layerClip = animationNamed(model, layer.clip);
+        if (layerClip) this.applyLayer(skeleton, layerClip, layer, model);
+      }
     }
   }
 
@@ -91,6 +108,7 @@ export class SkeletalAnimationSystem extends System {
     skeleton.rotations = new Float32Array(count * 4);
     skeleton.scales = new Float32Array(count * 3);
     skeleton.worldMatrices = new Float32Array(count * 16);
+    skeleton.nodeActive = new Uint8Array(count).fill(1);
 
     skeleton.palettes = (model.skins ?? []).map(
       (skin) => new Float32Array(skin.joints.length * 16),
@@ -120,5 +138,69 @@ export class SkeletalAnimationSystem extends System {
       );
     }
     sampleClipParameters(clip.parameters, skeleton.time, skeleton.parameters);
+    this.applyObjects(skeleton, clip, skeleton.time, model);
   }
+
+  // A layer's own Animator parameters are not the character's: only its pose and objects apply
+  private applyLayer(
+    skeleton: SkeletonComponent,
+    clip: GLTFAnimation,
+    layer: AnimatorStateLayer,
+    model: GLTFModel,
+  ): void {
+    const time = clipTimeAt(clip, skeleton.elapsed * layer.speed, layer.loop);
+    const pose = {
+      translations: skeleton.translations!,
+      rotations: skeleton.rotations!,
+      scales: skeleton.scales!,
+    };
+    sampleClipPose(model, clip, time, pose);
+    this.applyObjects(skeleton, clip, time, model);
+  }
+
+  private applyObjects(
+    skeleton: SkeletonComponent,
+    clip: GLTFAnimation,
+    time: number,
+    model: GLTFModel,
+  ): void {
+    if (clip.objects.activation.length === 0 && clip.objects.blendShapes.length === 0) return;
+    applyClipObjects(clip.objects, time, skeleton.nodeActive!, (node) =>
+      instancesOfNode(model, node).map((instance) => skeleton.morphWeights[instance]),
+    );
+  }
+}
+
+// Animations by name, per model; rebuilt as clips are attached
+const animationsByName = new WeakMap<GLTFModel, { count: number; byName: Map<string, number> }>();
+
+function animationNamed(model: GLTFModel, name: string): GLTFAnimation | undefined {
+  const animations = model.animations ?? [];
+  let entry = animationsByName.get(model);
+  if (!entry || entry.count !== animations.length) {
+    entry = {
+      count: animations.length,
+      byName: new Map(animations.map((animation, index) => [animation.name, index])),
+    };
+    animationsByName.set(model, entry);
+  }
+  const index = entry.byName.get(name);
+  return index === undefined ? undefined : animations[index];
+}
+
+// Mesh instances by the node referencing them, per model
+const instancesByNode = new WeakMap<GLTFModel, Map<number, number[]>>();
+
+function instancesOfNode(model: GLTFModel, node: number): readonly number[] {
+  let byNode = instancesByNode.get(model);
+  if (!byNode) {
+    byNode = new Map();
+    model.instances.forEach((instance, index) => {
+      const list = byNode!.get(instance.node) ?? [];
+      list.push(index);
+      byNode!.set(instance.node, list);
+    });
+    instancesByNode.set(model, byNode);
+  }
+  return byNode.get(node) ?? [];
 }

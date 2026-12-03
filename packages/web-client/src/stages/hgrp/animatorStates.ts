@@ -1,0 +1,149 @@
+import {
+  type AnimatorState,
+  AnimatorStateComponent,
+} from '@ecs/components/rendering/AnimatorStateComponent';
+import { World } from '@ecs/core/ecs/World';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+
+import type { HGRPStageCharacter } from './characters';
+import { chooseHGRPClipState as chooseHGRPVfxState, hgrpClipStates as hgrpVfxStates } from './vfx';
+
+// The character's Animator controller as scripts/hgrp/convert.mjs writes it (`animator.json`):
+// every state that plays a clip, and what each mounted prop's own Animator plays in the state
+// of the same path. The client plays one state hash on the character's Animator and on every
+// prop's; a prop clip is its own animation on the prop's own clock, attached to the character
+// model as `props/<mount>/<clip>` (clips/props/<mount>/<clip>.glb).
+export interface HGRPAnimatorFile {
+  schemaVersion: 1;
+  parameters: { name: string; hash: number; type: string; default: number | boolean }[];
+  states: {
+    path: string;
+    clip: string;
+    loop: boolean;
+    speed: number;
+    // The exit-time transition the state leaves by when it ends on its own
+    next?: { state: string; exitTime: number; duration: number; fixedDuration: boolean };
+    // The prop Animators that have a state of this path; `clip` null where it plays none
+    props: { mount: string; clip: string | null; loop: boolean; speed: number }[];
+  }[];
+}
+
+function animatorOf(character: HGRPStageCharacter): AnimatorStateComponent | undefined {
+  const entity = character.entity;
+  return entity?.hasComponent(AnimatorStateComponent.componentName)
+    ? entity.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
+    : undefined;
+}
+
+/** Reads animator.json onto the character entity; a character without one plays bare clips. */
+export async function attachHGRPAnimator(
+  world: World,
+  character: HGRPStageCharacter,
+): Promise<void> {
+  const { animatorUrl } = character.source;
+  const entity = character.entity;
+  if (!animatorUrl || !entity) return;
+  const response = await fetch(animatorUrl);
+  if (!response.ok) throw new Error(`${animatorUrl}: HTTP ${response.status}`);
+  const file = (await response.json()) as HGRPAnimatorFile;
+  if (file.schemaVersion !== 1) {
+    console.warn(
+      `[hgrp] ${character.label}: animator.json schema ${file.schemaVersion}, expected 1 ` +
+        `(re-run scripts/hgrp/convert.mjs); props play no clips`,
+    );
+    return;
+  }
+  const byClip = new Map<string, AnimatorState[]>();
+  for (const state of file.states) {
+    const layers = state.props.flatMap(({ clip, loop, speed }) =>
+      clip === null ? [] : [{ clip, loop, speed }],
+    );
+    const list = byClip.get(state.clip) ?? [];
+    list.push({ path: state.path, layers });
+    byClip.set(state.clip, list);
+  }
+  entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip }));
+}
+
+const propLoads = new Map<string, Promise<void>>();
+
+/**
+ * Attaches the prop clips every state of `clipName` plays, so a state choice swaps them in at
+ * once; a clip no state plays brings none.
+ */
+export function loadHGRPPropClips(character: HGRPStageCharacter, clipName: string): Promise<void> {
+  const animator = animatorOf(character);
+  if (!animator) return Promise.resolve();
+  const key = `${character.assetId}\n${clipName}`;
+  let load = propLoads.get(key);
+  if (!load) {
+    const names = new Set(
+      animator.statesOf(clipName).flatMap((state) => state.layers.map((layer) => layer.clip)),
+    );
+    const clips = [...names].flatMap((name) => {
+      const url = character.source.propClipUrls[name];
+      if (!url) {
+        console.warn(`[hgrp] ${character.label}: prop clip ${name} is not in the asset set`);
+        return [];
+      }
+      return [{ name, url }];
+    });
+    load =
+      clips.length > 0 ? AssetLoader.loadGLTFClips(character.assetId, clips) : Promise.resolve();
+    load.catch(() => propLoads.delete(key));
+    propLoads.set(key, load);
+  }
+  return load;
+}
+
+/** Whether `clipName` plays as a state of the character's own Animator (Character Info). */
+export function isHGRPAnimatorClip(character: HGRPStageCharacter, clipName: string): boolean {
+  return (animatorOf(character)?.statesOf(clipName).length ?? 0) > 0;
+}
+
+/** The states that play `clipName`, by controller path, and the one it plays as. */
+export function hgrpClipStates(
+  character: HGRPStageCharacter,
+  clipName: string,
+): { names: string[]; chosen: number } {
+  const animator = animatorOf(character);
+  if (!animator) return hgrpVfxStates(character, clipName);
+  return {
+    names: animator.statesOf(clipName).map((state) => state.path),
+    chosen: animator.indexOf(clipName),
+  };
+}
+
+/**
+ * Plays `clipName` on the character as one of the states that share it: its index, or its
+ * controller path or a dotted tail of it (`Weapon.FromEquip`). Throws on a state the clip does
+ * not have. The props and the effects follow the same state.
+ */
+export function chooseHGRPClipState(
+  character: HGRPStageCharacter,
+  clipName: string,
+  state: number | string,
+): void {
+  const animator = animatorOf(character);
+  if (!animator) {
+    chooseHGRPVfxState(character, clipName, state);
+    return;
+  }
+  const names = animator.statesOf(clipName).map((entry) => entry.path);
+  if (names.length === 0) return;
+  const index =
+    typeof state === 'number'
+      ? state
+      : names.findIndex((name) => name === state || name.endsWith(`.${state}`));
+  if (index < 0 || index >= names.length) {
+    throw new Error(
+      `[hgrp] ${character.label}: clip ${clipName} has no state ${JSON.stringify(state)}; ` +
+        `one of: ${names.map((name, i) => `${i} ${name}`).join(', ')}`,
+    );
+  }
+  animator.chooseState(clipName, index);
+  // The effects list only the states that fire any
+  if (hgrpVfxStates(character, clipName).names.includes(names[index])) {
+    chooseHGRPVfxState(character, clipName, names[index]);
+  }
+}

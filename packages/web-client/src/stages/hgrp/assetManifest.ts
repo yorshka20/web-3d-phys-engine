@@ -40,6 +40,9 @@ export const HGRP_ASSET_KINDS = {
   lighting: inCharacter(String.raw`lighting\.json`),
   lightingBinding: inCharacter(String.raw`lighting\.binding\.json`),
   attachments: inCharacter(String.raw`attachments\.json`),
+  // The character's Animator states (scripts/hgrp/convert.mjs) and its props' own clips
+  animator: inCharacter(String.raw`animator\.json`),
+  propClip: inCharacter(String.raw`clips/props/[^/]+/[^/]+\.glb`),
   clip: new RegExp(String.raw`^(?:_common/[^/]+|${CHARACTER})/clips/[^/]+\.glb$`),
   weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,

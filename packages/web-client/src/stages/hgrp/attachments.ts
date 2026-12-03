@@ -8,6 +8,7 @@ import { clipTimeAt } from '@renderer/assets/clipPose';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
+import { isHGRPAnimatorClip } from './animatorStates';
 import { hgrpStage, HGRPStageMount } from './characters';
 import { hgrpWeaponTransitions, updateHGRPDisplayEffects } from './displayEffects';
 
@@ -23,38 +24,19 @@ const BATTLE_CLIP = /_battle_/;
 const TEAM_CLIP = /_uiteam_/;
 
 /**
- * Whether a prop is drawn this frame. Its parameter decides wherever a clip drives it; a clip
- * that does not is one of the world's (or a character whose clips never drive it), whose own
- * rule the export lacks:
- * - a staticWeapon (ardelia's staff, the held props of the funnel users) stays away: the
- *   Character Info clips (`ui_*`, all of which drive StaticWeaponHide) show it only on the
- *   weapon page, and the combat clips park its socket well off the hand (ardelia's
- *   `battle_loop`: 62 cm), so no world clip holds it — except the team screen's clips, where it
- *   is held;
- * - a deco is shown, except one whose rest pose none of its own clips starts or ends on
- *   (`restPosed` false: laevat's ice cream at full size on the floor, ardelia's sheep standing
- *   at her feet), which shows only while a clip carrying its animation plays — that rest pose
- *   is no frame the game shows. The props carried at rest (lizhiyan's funnel holders) settle
- *   on it exactly.
- * Both rules are inferred from the clips, not from client code.
+ * Whether a prop is drawn this frame. The client loads the decos and the static weapon only in
+ * Character Info (CharUIModelMono), so they show only while the clip plays as a state of the
+ * character's own Animator, and there under the client's rule: while its hide parameter is
+ * below 0.1, where a clip that does not drive it leaves it at the controller's default, 0.
  */
 function mountVisible(
   mount: HGRPStageMount,
   skeleton: SkeletonComponent,
-  clipName: string | undefined,
+  characterInfo: boolean,
 ): boolean {
+  if (!characterInfo) return false;
   const hide = mount.hideHash === null ? undefined : skeleton.parameters.get(mount.hideHash);
-  // A clip that drives the parameter is the game's own word, even where the prop's animation
-  // for that clip did not survive the export (typhoea's bow on her weapon page)
-  if (hide !== undefined) return hide < HIDE_THRESHOLD;
-  // The team screen holds it like the weapon (ardelia's team clips drive no hide parameter at
-  // all, and she holds her staff there — user-confirmed); elsewhere a clip without the
-  // parameter is a world clip, where it is not held
-  if (mount.kind === 'staticWeapon') return clipName !== undefined && TEAM_CLIP.test(clipName);
-  if (!mount.restPosed) {
-    return clipName !== undefined && mount.clips.has(clipName);
-  }
-  return true;
+  return (hide ?? 0) < HIDE_THRESHOLD;
 }
 
 // The weapon follows the client's state machine over the clip's WeaponHide
@@ -114,7 +96,8 @@ export class HGRPAttachmentSystem extends System {
         | GLTFModel
         | undefined;
       const clipName = model?.animations?.[skeleton.clipIndex]?.name;
-      const own = character.mounts.map((mount) => mountVisible(mount, skeleton, clipName));
+      const characterInfo = clipName !== undefined && isHGRPAnimatorClip(character, clipName);
+      const own = character.mounts.map((mount) => mountVisible(mount, skeleton, characterInfo));
       // A hidden host hides what it carries
       const shown = (index: number | undefined): boolean => {
         for (let host = index; host !== undefined; host = character.mounts[host].host) {

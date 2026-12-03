@@ -403,6 +403,8 @@ export class WebGPURenderSystem extends System {
     const renderData: RenderData[] = [];
     gltfModel.instances.forEach((instance, instanceIndex) => {
       if (!renderComponent.isInstanceVisible(instanceIndex)) return;
+      // A clip may switch the instance's object off (GameObject.m_IsActive)
+      if (skeleton && !skeleton.isNodeActive(instance.node)) return;
       const worldMatrix = mat4.create();
       const posedNode =
         instance.skinIndex === undefined && skeleton?.worldMatrices

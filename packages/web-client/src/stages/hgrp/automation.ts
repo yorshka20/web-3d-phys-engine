@@ -26,7 +26,8 @@ import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { chooseHGRPClipState, hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
+import { chooseHGRPClipState } from './animatorStates';
+import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
 // then a ready signal once the picture it asked for is on screen and stable, so a screenshot
