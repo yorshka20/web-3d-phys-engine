@@ -18,6 +18,15 @@ export interface ParticleStepInput {
   emitting: boolean;
 }
 
+/**
+ * An emitter's running emission state: the fractional particles owed by rate over time and
+ * over distance. A system has its own; every particle a birth sub-emitter rides has one.
+ */
+export interface EmitterState {
+  rate: number;
+  distance: number;
+}
+
 /** What a system needs to write this frame's instances. */
 export interface ParticleWriteInput {
   // The system's world matrix now
@@ -38,6 +47,12 @@ const tmp = vec3.create();
 const tmp2 = vec3.create();
 const color = new Float32Array(4);
 const emitterVelocity = vec3.create();
+const subInput: ParticleStepInput = {
+  previous: mat4.create(),
+  current: mat4.create(),
+  emitting: true,
+};
+const inverseCurrent = mat4.create();
 
 const tmp3 = vec3.create();
 const boundsMin = vec3.create();
@@ -76,12 +91,20 @@ export class ParticleSystemSimulation {
   // Emitter
   private time = 0; // system seconds since the effect started (simulationSpeed applied)
   private delay = 0;
-  private rateAccumulator = 0;
-  private distanceAccumulator = 0;
+  private readonly own: EmitterState = { rate: 0, distance: 0 };
   private prewarmPending = false;
   private stepDt = 0; // system seconds of the step being simulated
   // The emitter's world origin at the end of the step (the world-space orbit / radial center)
   private readonly origin = vec3.create();
+  // The system's world matrix at the end of the last step
+  private readonly current = mat4.create();
+
+  // Sub-emitters: a system another one emits from (SubModule) does not emit on its own; a
+  // system with death sub-emitters records where its particles die, in world space, each step
+  subEmitter = false;
+  recordDeaths = false;
+  readonly deaths: number[] = [];
+  private nextId = 0;
 
   // Particles
   count = 0;
@@ -94,6 +117,7 @@ export class ParticleSystemSimulation {
   private startSize = new Float32Array(0); // 3
   private startColor = new Float32Array(0); // 4
   private age = new Float32Array(0);
+  private ids = new Uint32Array(0); // birth serial, identifies a particle across compaction
   private lifetime = new Float32Array(0);
   private flip = new Float32Array(0); // ±1, randomizeRotationDirection
   private randoms = new Float32Array(0); // PARTICLE_RANDOMS, drawn at birth
@@ -124,9 +148,11 @@ export class ParticleSystemSimulation {
   reset(): void {
     this.random.reset(this.baseSeed);
     this.time = 0;
-    this.rateAccumulator = 0;
-    this.distanceAccumulator = 0;
+    this.own.rate = 0;
+    this.own.distance = 0;
     this.count = 0;
+    this.nextId = 0;
+    this.deaths.length = 0;
     this.prewarmPending = this.def.looping && this.def.prewarm;
     // Unity ignores the start delay of a prewarmed system
     const delayRandom = this.random.next();
@@ -135,10 +161,13 @@ export class ParticleSystemSimulation {
       : Math.max(0, evalCurve(this.def.startDelay, 0, delayRandom));
   }
 
-  /** No particle is alive and none will be emitted any more. */
+  /**
+   * No particle is alive and none will be emitted any more. A sub-emitter emits only from its
+   * parents' particles: with none alive of its own it is done unless they emit again.
+   */
   finished(emitting: boolean): boolean {
     if (this.count > 0) return false;
-    if (!emitting) return true;
+    if (!emitting || this.subEmitter) return true;
     return !this.def.looping && this.time - this.delay >= this.def.duration;
   }
 
@@ -148,6 +177,7 @@ export class ParticleSystemSimulation {
       this.prewarmPending = false;
       this.prewarm(dt, input);
     }
+    this.deaths.length = 0;
     const sysDt = dt * this.def.simulationSpeed;
     if (sysDt <= 0) return;
     this.stepDt = sysDt;
@@ -165,9 +195,93 @@ export class ParticleSystemSimulation {
       (input.current[14] - input.previous[14]) / sysDt,
     );
     vec3.set(this.origin, input.current[12], input.current[13], input.current[14]);
+    mat4.copy(this.current, input.current);
 
     this.update(sysDt, e0);
-    if (input.emitting && e1 > 0) this.emit(e0, e1, input);
+    if (input.emitting && e1 > 0 && !this.subEmitter) this.emit(e0, e1, input, this.own, false);
+  }
+
+  /** System seconds the last step covered. */
+  get lastStepDt(): number {
+    return this.stepDt;
+  }
+
+  /** Draws whether an event with probability `p` happens, from the system's stream. */
+  chance(p: number): boolean {
+    return p >= 1 || this.random.next() < p;
+  }
+
+  /**
+   * Visits every live particle with its id, age and world position at the start and the end
+   * of the last step (the start reconstructed from its last motion).
+   */
+  forEachParticle(visit: (id: number, age: number, previous: vec3, current: vec3) => void): void {
+    const previous = vec3.create();
+    const current = vec3.create();
+    const dt = this.stepDt;
+    for (let i = 0; i < this.count; i++) {
+      const p = i * 3;
+      vec3.set(current, this.position[p], this.position[p + 1], this.position[p + 2]);
+      vec3.set(
+        previous,
+        current[0] - this.motion[p] * dt,
+        current[1] - this.motion[p + 1] * dt,
+        current[2] - this.motion[p + 2] * dt,
+      );
+      if (this.local) {
+        vec3.transformMat4(current, current, this.current);
+        vec3.transformMat4(previous, previous, this.current);
+      }
+      visit(this.ids[i], this.age[i], previous, current);
+    }
+  }
+
+  /**
+   * Birth sub-emission: the emitter `state` riding a parent particle of age `age` emits over
+   * the parent's last step of `dt` seconds (its emission timeline runs on the particle's age),
+   * moving from world `previous` to `current`.
+   */
+  emitBirth(state: EmitterState, age: number, dt: number, previous: vec3, current: vec3): void {
+    this.placeSubEmitter(previous, current);
+    this.emit(age - dt, age, subInput, state, true);
+  }
+
+  /**
+   * Death (or collision) sub-emission at world `at`: Unity emits the first burst alone, once;
+   * these conditions take no rate and no further bursts.
+   */
+  emitDeath(at: vec3): void {
+    const burst = this.def.emission.bursts[0];
+    if (!burst) return;
+    this.placeSubEmitter(at, at);
+    if (burst.probability < 1 && this.random.next() >= burst.probability) return;
+    const count = Math.round(evalCurve(burst.count, 0, this.random.next()));
+    for (let k = 0; k < count; k++) this.spawn(1, 0, subInput, k, count, true);
+  }
+
+  // The sub-emitter's pose in simulation space, moving from world `previous` to `current`: at
+  // the parent particle, turned as the system's own node (world space) or not at all (local)
+  private placeSubEmitter(previous: vec3, current: vec3): void {
+    mat4.getRotation(rotationCurrent, this.current);
+    quat.normalize(rotationCurrent, rotationCurrent);
+    quat.invert(rotationInverse, rotationCurrent);
+    const dt = this.stepDt > 0 ? this.stepDt : 1;
+    vec3.set(
+      emitterVelocity,
+      (current[0] - previous[0]) / dt,
+      (current[1] - previous[1]) / dt,
+      (current[2] - previous[2]) / dt,
+    );
+    if (this.local) {
+      mat4.invert(inverseCurrent, this.current);
+      vec3.transformMat4(tmp, previous, inverseCurrent);
+      mat4.fromTranslation(subInput.previous, tmp);
+      vec3.transformMat4(tmp, current, inverseCurrent);
+      mat4.fromTranslation(subInput.current, tmp);
+    } else {
+      mat4.fromRotationTranslation(subInput.previous, rotationCurrent, previous);
+      mat4.fromRotationTranslation(subInput.current, rotationCurrent, current);
+    }
   }
 
   private prewarm(dt: number, input: ParticleStepInput): void {
@@ -238,7 +352,10 @@ export class ParticleSystemSimulation {
     let w = 0;
     for (let i = 0; i < this.count; i++) {
       const a = age[i] + dt;
-      if (a >= life[i]) continue;
+      if (a >= life[i]) {
+        if (this.recordDeaths) this.recordDeath(i);
+        continue;
+      }
       if (w !== i) this.move(i, w);
       age[w] = a;
       const p = w * 3;
@@ -424,6 +541,13 @@ export class ParticleSystemSimulation {
     this.count = w;
   }
 
+  private recordDeath(i: number): void {
+    const p = i * 3;
+    vec3.set(tmp, this.position[p], this.position[p + 1], this.position[p + 2]);
+    if (this.local) vec3.transformMat4(tmp, tmp, this.current);
+    this.deaths.push(tmp[0], tmp[1], tmp[2]);
+  }
+
   private toSimulationSpace(v: vec3, space: 'local' | 'world'): void {
     if (this.local && space === 'world') vec3.transformQuat(v, v, rotationInverse);
     else if (!this.local && space === 'local') vec3.transformQuat(v, v, rotationCurrent);
@@ -444,6 +568,7 @@ export class ParticleSystemSimulation {
     const t4 = to * 4;
     for (let k = 0; k < 4; k++) this.startColor[t4 + k] = this.startColor[f4 + k];
     this.age[to] = this.age[from];
+    this.ids[to] = this.ids[from];
     this.lifetime[to] = this.lifetime[from];
     this.flip[to] = this.flip[from];
     this.randoms.copyWithin(
@@ -455,7 +580,15 @@ export class ParticleSystemSimulation {
 
   // --------------------------------------------------------------- emission
 
-  private emit(e0: number, e1: number, input: ParticleStepInput): void {
+  // Emits over emitter times [e0, e1) from the emitter `input` stands for, with `state`
+  // carrying its fractional particles; `sub`: a sub-emitter's pose, in simulation space
+  private emit(
+    e0: number,
+    e1: number,
+    input: ParticleStepInput,
+    state: EmitterState,
+    sub: boolean,
+  ): void {
     const def = this.def;
     const duration = def.duration;
     const stepLength = e1 - e0;
@@ -469,13 +602,13 @@ export class ParticleSystemSimulation {
     const rate = evalCurve(def.emission.rateOverTime, tn, this.random.next());
     if (rate > 0) {
       const window = end - start;
-      const before = this.rateAccumulator;
-      this.rateAccumulator += rate * window;
-      const n = Math.floor(this.rateAccumulator);
-      this.rateAccumulator -= n;
+      const before = state.rate;
+      state.rate += rate * window;
+      const n = Math.floor(state.rate);
+      state.rate -= n;
       for (let k = 1; k <= n; k++) {
         const at = start + (k - before) / rate;
-        this.spawn((at - e0) / stepLength, at, input, k - 1, n);
+        this.spawn((at - e0) / stepLength, at, input, k - 1, n, sub);
       }
     }
 
@@ -486,14 +619,14 @@ export class ParticleSystemSimulation {
         input.current[13] - input.previous[13],
         input.current[14] - input.previous[14],
       );
-      const before = this.distanceAccumulator;
-      this.distanceAccumulator += distance * perMetre;
-      const n = Math.floor(this.distanceAccumulator);
-      this.distanceAccumulator -= n;
+      const before = state.distance;
+      state.distance += distance * perMetre;
+      const n = Math.floor(state.distance);
+      state.distance -= n;
       for (let k = 1; k <= n; k++) {
         const u = (k - before) / (distance * perMetre);
         const at = start + (end - start) * u;
-        this.spawn((at - e0) / stepLength, at, input, k - 1, n);
+        this.spawn((at - e0) / stepLength, at, input, k - 1, n, sub);
       }
     }
 
@@ -514,7 +647,7 @@ export class ParticleSystemSimulation {
         for (; c < cycles; c++) {
           const at = burst.time + c * interval;
           if (at >= b || at >= duration) break;
-          if (at >= a) this.fireBurst(burst, at + offset, e0, stepLength, input);
+          if (at >= a) this.fireBurst(burst, at + offset, e0, stepLength, input, sub);
           // Without an interval every cycle fires at once; an endless one fires once
           if (interval === 0 && cycles === Infinity) break;
         }
@@ -528,10 +661,13 @@ export class ParticleSystemSimulation {
     e0: number,
     stepLength: number,
     input: ParticleStepInput,
+    sub: boolean,
   ): void {
     if (burst.probability < 1 && this.random.next() >= burst.probability) return;
     const count = Math.round(evalCurve(burst.count, this.normalizedTime(at), this.random.next()));
-    for (let k = 0; k < count; k++) this.spawn((at - e0) / stepLength, at, input, k, count);
+    for (let k = 0; k < count; k++) {
+      this.spawn((at - e0) / stepLength, at, input, k, count, sub);
+    }
   }
 
   private grow(): boolean {
@@ -561,6 +697,9 @@ export class ParticleSystemSimulation {
     this.age = grow1(this.age);
     this.lifetime = grow1(this.lifetime);
     this.flip = grow1(this.flip);
+    const ids = new Uint32Array(capacity);
+    ids.set(this.ids);
+    this.ids = ids;
     const randoms = new Float32Array(capacity * PARTICLE_RANDOMS);
     randoms.set(this.randoms);
     this.randoms = randoms;
@@ -574,9 +713,17 @@ export class ParticleSystemSimulation {
 
   /**
    * Births one particle at emitter time `at`, `u` of the way through the current step: placed
-   * with the emitter where it stood at that moment, then advanced by the rest of the step.
+   * with the emitter where it stood at that moment, then advanced by the rest of the step. A
+   * sub-emitter's pose (`sub`) is given in simulation space, so it places local particles too.
    */
-  private spawn(u: number, at: number, input: ParticleStepInput, index: number, count: number) {
+  private spawn(
+    u: number,
+    at: number,
+    input: ParticleStepInput,
+    index: number,
+    count: number,
+    sub = false,
+  ) {
     if (this.count >= this.capacity && !this.grow()) {
       // The values are drawn whether or not there is room, so a full pool does not shift
       // the stream of the particles that follow
@@ -586,6 +733,7 @@ export class ParticleSystemSimulation {
     const def = this.def;
     const i = this.count++;
     const p = i * 3;
+    this.ids[i] = this.nextId++;
     const tn = this.normalizedTime(at);
     const remaining = Math.max(0, 1 - u) * this.stepDt;
 
@@ -620,9 +768,11 @@ export class ParticleSystemSimulation {
 
     vec3.set(tmp, shapeOut[0], shapeOut[1], shapeOut[2]);
     vec3.set(tmp2, shapeOut[3] * speed, shapeOut[4] * speed, shapeOut[5] * speed);
-    if (!this.local) {
+    if (!this.local || sub) {
       lerpMatrix(birthMatrix, input.previous, input.current, u);
       vec3.transformMat4(tmp, tmp, birthMatrix);
+    }
+    if (!this.local) {
       vec3.transformQuat(tmp2, tmp2, rotationCurrent);
       const inherit = def.inheritVelocity;
       if (inherit?.mode === 'initial') {

@@ -9,6 +9,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
 import { EffectPose } from './effectPose';
 import {
+  type EmitterState,
   lerpMatrix,
   ParticleSystemSimulation,
   type ParticleStepInput,
@@ -45,7 +46,7 @@ export interface ParticleEffectResources {
 export interface ParticleEffectSkipped {
   inactiveSystems: number; // on an inactive node
   unresolvedRenderers: number; // material (or particle mesh) missing: simulated, not drawn
-  subEmitters: number; // module kept, not simulated yet
+  subEmitters: number; // collision / trigger / manual conditions, or a target not simulated
   trails: number; // module kept, not simulated yet
   meshShapesWithoutData: number; // emitted from the shape origin
 }
@@ -59,6 +60,17 @@ interface SimulatedSystem {
   nodeStart: mat4;
   nodeEnd: mat4;
   batch: ParticleBatch | null;
+}
+
+// A parent system's sub-emitter: its child system emits from the parent's particles
+interface SubEmitterLink {
+  parent: ParticleSystemSimulation;
+  child: ParticleSystemSimulation;
+  type: 'birth' | 'death';
+  probability: number;
+  // Birth: the emitter riding each live parent particle, by particle id; `step` marks the
+  // last step it was seen, so the emitters of dead particles are dropped
+  riders: Map<number, EmitterState & { emits: boolean; step: number }>;
 }
 
 /**
@@ -93,6 +105,11 @@ export interface EmitterPoses {
  * The effect's own Animator clips (VfxEffect.animations) move its nodes on the effect's time
  * (EffectPose): every step places a system at its node's pose of the step's time, and a frame
  * draws it at the frame's, hidden while its node chain is inactive.
+ *
+ * Sub-emitters (VfxParticleSystem.subEmitters) are dispatched after every step: a birth
+ * sub-emitter rides each parent particle and runs the child's emission on the particle's age,
+ * a death sub-emitter fires the child's first burst where a parent particle died. The child
+ * emits nothing on its own.
  */
 export class ParticleEffectSimulation {
   readonly effect: VfxEffect;
@@ -102,6 +119,7 @@ export class ParticleEffectSimulation {
   readonly batches: ParticleBatch[] = [];
   // The effect's nodes posed by its clips; undefined when nothing animates them
   readonly pose: EffectPose | undefined;
+  private readonly links: SubEmitterLink[] = [];
 
   steps = 0; // whole steps simulated since the systems started (at `delay`)
   private remainder = 0;
@@ -146,6 +164,9 @@ export class ParticleEffectSimulation {
       meshShapesWithoutData: 0,
     };
     this.pose = EffectPose.animates(effect) ? new EffectPose(effect) : undefined;
+    const subEmitterTargets = new Set(
+      effect.systems.flatMap((def) => (def.subEmitters ?? []).map((sub) => sub.system)),
+    );
     effect.systems.forEach((def, index) => {
       const nodeMatrix = mat4.create();
       const { active } = effectNodeToRoot(effect, def.node, nodeMatrix);
@@ -153,7 +174,6 @@ export class ParticleEffectSimulation {
         this.skipped.inactiveSystems++;
         return;
       }
-      if (def.subEmitters?.length) this.skipped.subEmitters += def.subEmitters.length;
       if (def.trails) this.skipped.trails++;
       const shapeMesh = def.shape?.mesh ? resources.shapeMeshes?.[def.shape.mesh] : undefined;
       if (def.shape?.type === 'mesh' && !shapeMesh) this.skipped.meshShapesWithoutData++;
@@ -164,6 +184,7 @@ export class ParticleEffectSimulation {
         node ? node.scale : [1, 1, 1],
         shapeMesh,
       );
+      simulation.subEmitter = subEmitterTargets.has(index);
       const batch = this.createBatch(def, index, resources, batchKeyPrefix);
       if (batch) this.batches.push(batch);
       this.systems.push({
@@ -175,6 +196,57 @@ export class ParticleEffectSimulation {
         batch,
       });
     });
+    this.linkSubEmitters();
+  }
+
+  private linkSubEmitters(): void {
+    const byIndex = new Map(this.systems.map((system) => [system.index, system.simulation]));
+    for (const system of this.systems) {
+      for (const sub of this.effect.systems[system.index].subEmitters ?? []) {
+        const child = byIndex.get(sub.system);
+        if (!child || (sub.type !== 'birth' && sub.type !== 'death')) {
+          this.skipped.subEmitters++;
+          continue;
+        }
+        if (sub.type === 'death') system.simulation.recordDeaths = true;
+        this.links.push({
+          parent: system.simulation,
+          child,
+          type: sub.type,
+          probability: sub.probability,
+          riders: new Map(),
+        });
+      }
+    }
+  }
+
+  // Runs the sub-emitters on the step just simulated
+  private subEmit(): void {
+    const at = vec3.create();
+    for (const link of this.links) {
+      const { parent, child } = link;
+      if (link.type === 'death') {
+        const deaths = parent.deaths;
+        for (let i = 0; i < deaths.length; i += 3) {
+          if (!child.chance(link.probability)) continue;
+          vec3.set(at, deaths[i], deaths[i + 1], deaths[i + 2]);
+          child.emitDeath(at);
+        }
+        continue;
+      }
+      const step = this.steps;
+      const dt = parent.lastStepDt;
+      parent.forEachParticle((id, age, previous, current) => {
+        let rider = link.riders.get(id);
+        if (!rider) {
+          rider = { rate: 0, distance: 0, emits: child.chance(link.probability), step };
+          link.riders.set(id, rider);
+        }
+        rider.step = step;
+        if (rider.emits) child.emitBirth(rider, age, dt, previous, current);
+      });
+      for (const [id, rider] of link.riders) if (rider.step !== step) link.riders.delete(id);
+    }
   }
 
   private createBatch(
@@ -253,6 +325,7 @@ export class ParticleEffectSimulation {
     this.steps = 0;
     this.remainder = 0;
     for (const system of this.systems) system.simulation.reset();
+    for (const link of this.links) link.riders.clear();
   }
 
   /**
@@ -311,6 +384,7 @@ export class ParticleEffectSimulation {
         system.simulation.step(PARTICLE_STEP, input);
       }
       this.steps = next;
+      if (this.links.length) this.subEmit();
     }
     this.remainder = this.steps === goal ? target - goal * PARTICLE_STEP : 0;
     mat4.copy(this.lastRoot, root);

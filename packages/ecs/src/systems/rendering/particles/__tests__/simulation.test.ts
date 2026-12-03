@@ -470,3 +470,101 @@ describe('effect controller', () => {
     expect(seen[seen.length - 1]).toBeCloseTo(0.5 + 2 / 60, 6);
   });
 });
+
+describe('sub-emitters', () => {
+  const rate = (value: number) => ({
+    ...burst(0),
+    rateOverTime: { kind: 'const' as const, value },
+  });
+
+  it('emits nothing from a sub-emitter on its own', () => {
+    const fx = effect(
+      system({
+        emission: burst(0),
+        subEmitters: [{ system: 1, type: 'birth', inherit: [], probability: 1 }],
+      }),
+      system({ emission: rate(30) }),
+    );
+    const sim = run(simulate(fx), 0.5, 60);
+    expect(counts(sim)).toEqual([0, 0]);
+  });
+
+  it('fires the first burst of a death sub-emitter where each parent particle died', () => {
+    const fx = effect(
+      system({
+        simulationSpace: 'world',
+        emission: burst(3),
+        startLifetime: { kind: 'const', value: 0.5 },
+        subEmitters: [{ system: 1, type: 'death', inherit: [], probability: 1 }],
+      }),
+      system({
+        simulationSpace: 'world',
+        emission: { ...burst(2), rateOverTime: { kind: 'const', value: 50 } },
+      }),
+    );
+    const sim = simulate(fx);
+    const root = mat4.fromTranslation(mat4.create(), [4, 0, 0]);
+    run(sim, 0.4, 60, root);
+    expect(counts(sim)).toEqual([3, 0]);
+    const died = sim.batches[0].instances[PARTICLE_INSTANCE.position];
+    run(sim, 0.6, 60, root);
+    // Rate over time does not apply to a death sub-emitter
+    expect(counts(sim)).toEqual([0, 6]);
+    expect(sim.batches[1].instances[PARTICLE_INSTANCE.position]).toBeCloseTo(died, 4);
+  });
+
+  it('runs a birth sub-emitter along its parent particle for the particle lifetime', () => {
+    const fx = effect(
+      system({
+        simulationSpace: 'local',
+        emission: burst(1),
+        startLifetime: { kind: 'const', value: 1 },
+        subEmitters: [{ system: 1, type: 'birth', inherit: [], probability: 1 }],
+      }),
+      system({ simulationSpace: 'world', looping: true, emission: rate(20) }),
+    );
+    const sim = simulate(fx);
+    const root = mat4.create();
+    // The emitter, and the local parent particle with it, moves +x at 1 m/s for 2 s
+    for (let i = 0; i <= 120; i++) {
+      mat4.fromTranslation(root, [i / 60, 0, 0]);
+      sim.advance(i / 60, root, undefined);
+    }
+    sim.write(undefined);
+    const [parent, children] = counts(sim);
+    expect(parent).toBe(0);
+    expect(children).toBeGreaterThanOrEqual(19);
+    expect(children).toBeLessThanOrEqual(21);
+    const batch = sim.batches[1];
+    for (let i = 0; i < batch.count; i++) {
+      const x = batch.instances[i * PARTICLE_INSTANCE_FLOATS + PARTICLE_INSTANCE.position];
+      expect(x).toBeGreaterThanOrEqual(-1e-4);
+      expect(x).toBeLessThanOrEqual(1 + 1e-4);
+    }
+  });
+
+  it('simulates the same at any frame rate', () => {
+    const fx = effect(
+      system({
+        simulationSpace: 'world',
+        looping: true,
+        emission: rate(15),
+        startLifetime: { kind: 'randomConst', min: 0.2, max: 0.6 },
+        subEmitters: [
+          { system: 1, type: 'birth', inherit: [], probability: 0.5 },
+          { system: 2, type: 'death', inherit: [], probability: 1 },
+        ],
+      }),
+      system({ simulationSpace: 'world', looping: true, emission: rate(10) }),
+      system({
+        simulationSpace: 'world',
+        emission: burst(2),
+        startLifetime: { kind: 'const', value: 0.3 },
+      }),
+    );
+    const slow = run(simulate(fx), 2, 24);
+    const fast = run(simulate(fx), 2, 144);
+    expect(counts(slow)).toEqual(counts(fast));
+    expect(counts(slow).every((n) => n > 0)).toBe(true);
+  });
+});

@@ -230,8 +230,9 @@ export interface VfxParticleSystem {
   renderer: VfxRenderer;
 }
 
-// A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. Their own Animator clips
-// (material fades, dissolves) are not in the export, so they render with their authored values.
+// A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. Its material renders with its
+// authored values: the effect's Animator clips move and switch its node (VfxEffect.animations),
+// their material curves (fades, dissolves) are not applied.
 export interface VfxMeshRenderer {
   node: number;
   mesh: string; // `meshes/<name>.glb`
