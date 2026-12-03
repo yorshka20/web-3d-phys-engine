@@ -34,6 +34,7 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
+import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
   hgrpEntranceClips,
@@ -195,6 +196,8 @@ export interface HGRPWeaponSource {
   presetUrl: string;
   // The max-refinement variant (精炼满级), for the weapons that have one
   refinedUrl: string | undefined;
+  // The effects the model carries (weaponEffects.ts), for the weapons that have any
+  effectsUrl: string | undefined;
   textureUrls: Record<string, string>;
 }
 
@@ -223,6 +226,8 @@ export interface HGRPStageWeaponSlot {
   // Whether the weapon shows its max-refinement variant, where it has one
   refined: boolean;
   entities: Entity[];
+  // The effect entities the weapon carries, per socket (weaponEffects.ts)
+  effects: string[][];
   // The client's show / hide state machine run over the character's clip play
   display: WeaponDisplayTimeline;
 }
@@ -461,7 +466,12 @@ async function readWeapons({
     const href = new URL(url, manifestUrl).href;
     if (kind === 'weaponIndex') indexUrl = href;
     else if (kind === 'weaponTexture') textureUrls[path.split('/').pop()!] = href;
-    else if (kind === 'weaponModel' || kind === 'weaponPreset' || kind === 'weaponRefined') {
+    else if (
+      kind === 'weaponModel' ||
+      kind === 'weaponPreset' ||
+      kind === 'weaponRefined' ||
+      kind === 'weaponEffects'
+    ) {
       urls.set(path, href);
     }
   }
@@ -475,7 +485,8 @@ async function readWeapons({
       return [];
     }
     const refinedUrl = urls.get(`_weapons/${weapon.model}/refined.json`);
-    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, textureUrls }];
+    const effectsUrl = urls.get(`_weapons/${weapon.model}/effects.json`);
+    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsUrl, textureUrls }];
   });
 }
 
@@ -744,6 +755,7 @@ function resolveWeaponSlot(
     id: undefined,
     refined: refinedFromUrl(),
     entities: [],
+    effects: [],
     display: new WeaponDisplayTimeline(),
   };
 }
@@ -830,6 +842,7 @@ export async function setHGRPWeapon(
   const assetId = hgrpWeaponAssetId(weapon, refined);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   const previous = slot.id;
+  removeHGRPWeaponEffects(world, slot);
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket) => {
     const entity = world.createEntity('object');
@@ -864,6 +877,7 @@ export async function setHGRPWeapon(
   });
   slot.id = weapon.id;
   await attachHGRPWeaponVfx(world, character);
+  await spawnHGRPWeaponEffects(world, character, weapon, refined);
   // A weapon put in the hands in place of another (the client's Lua calls this on the weapon
   // page); the first weapon a character loads with is no change
   if (previous !== undefined && previous !== weapon.id) {

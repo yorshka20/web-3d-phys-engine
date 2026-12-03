@@ -23,7 +23,8 @@
  *
  * An unfiltered run rebuilds _vfx/ from scratch; --chars cooks those actors' triggers and the
  * effects they use; --triggers-only rewrites the actors' vfx.json alone. Entity render VFX
- * (_vfx/entity/) are cooked by vfx-entity.mjs. Ends with a conversion report.
+ * (_vfx/entity/) are cooked by vfx-entity.mjs, the weapons' own effects by vfx-weapons.mjs.
+ * Ends with a conversion report.
  */
 
 import fs from 'node:fs';
@@ -34,6 +35,7 @@ import { readAnimators } from './animator-controller.mjs';
 import { completePreset } from './material-preset.mjs';
 import { cookEffectAnimations, effectAnimators } from './vfx-animation.mjs';
 import { cookEntityVfx, createEntityStats, printEntityReport } from './vfx-entity.mjs';
+import { cookWeaponEffects } from './vfx-weapons.mjs';
 import {
   minMaxCurve,
   minMaxGradient,
@@ -153,7 +155,7 @@ const UNSUPPORTED_MODULES = [
 
 // --- Report ------------------------------------------------------------------------------------
 
-function createStats() {
+export function createStats() {
   const counter = () => new Map();
   return {
     effects: 0,
@@ -1210,6 +1212,11 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
   for (const file of [...textures].sort()) {
     fs.copyFileSync(path.join(texSrc, file), path.join(texOut, file));
     stats.textures++;
+  }
+  // The weapons' own effects join the library on a full run; they need the converted weapon
+  // models, which convert.mjs writes before the effects
+  if (!triggersOnly && chars.length === 0 && fs.existsSync(path.join(src, '_weapons'))) {
+    await cookWeaponEffects({ src, out });
   }
 
   for (const actor of actors) {

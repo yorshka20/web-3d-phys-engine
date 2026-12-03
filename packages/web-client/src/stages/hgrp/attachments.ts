@@ -15,6 +15,7 @@ import {
   playHGRPWeaponTransitions,
   updateHGRPDisplayEffects,
 } from './displayEffects';
+import { updateHGRPWeaponEffects } from './weaponEffects';
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
 // per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
@@ -128,11 +129,13 @@ export class HGRPAttachmentSystem extends System {
       }
       // Drawn only once the socket has a pose to place it on
       const weapon = character.visible && skeleton.initialized && character.weaponVisible && wanted;
+      const drawn = slot.sockets.map((socket) => weapon && shown(socket.host));
       slot.entities.forEach((weaponEntity, index) => {
         weaponEntity
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-          ?.setVisible(weapon && shown(slot.sockets[index].host));
+          ?.setVisible(drawn[index]);
       });
+      updateHGRPWeaponEffects(this.world, slot, drawn);
     }
   }
 }

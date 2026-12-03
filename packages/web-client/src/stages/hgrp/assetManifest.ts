@@ -49,6 +49,9 @@ export const HGRP_ASSET_KINDS = {
   weaponPreset: /^_weapons\/[^/]+\/preset\.json$/,
   // A weapon's max-refinement variant: edits of its model (scripts/hgrp/convert.mjs)
   weaponRefined: /^_weapons\/[^/]+\/refined\.json$/,
+  // The effects a weapon model carries, base and refined, placed on its nodes
+  // (scripts/hgrp/vfx-weapons.mjs); the effects themselves are the library's
+  weaponEffects: /^_weapons\/[^/]+\/effects\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
   // The effect library (scripts/hgrp/vfx.mjs): one effect and its materials per prefab, the
   // meshes and textures they share; a character's triggers name its effects
