@@ -27,6 +27,8 @@ import {
 } from './assetManifest';
 import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
+import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
+import { createVfxLibrary } from './vfxLibrary';
 
 // The HGRP stage roster: which characters exist, which of them are on stage, and where they
 // stand. A character's assets are only fetched when it is first switched on, because one
@@ -92,6 +94,8 @@ interface HGRPCharacterSource {
   lightingBindingUrl?: string;
   // Where the weapons and props the character mounts sit in its glb (scripts/hgrp/attachments.mjs)
   attachmentsUrl?: string;
+  // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
+  vfxUrl?: string;
 }
 
 // attachments.json, as scripts/hgrp/convert.mjs writes it
@@ -390,6 +394,7 @@ function readRoster({
           lightingUrl: fileIn('lighting', folder, 'lighting.json'),
           lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
           attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
+          vfxUrl: fileIn('vfxTriggers', folder, 'vfx.json'),
         },
         entity: undefined,
         visible: false,
@@ -455,6 +460,7 @@ export async function resetHGRPStage(): Promise<void> {
   const manifest = await fetchHGRPAssetManifest();
   hgrpStage.characters = readRoster(manifest);
   hgrpStage.weapons = await readWeapons(manifest);
+  setHGRPVfxLibrary(createVfxLibrary(manifest.manifest, manifest.url));
 }
 
 export function hgrpScaleFromUrl(): number {
@@ -992,6 +998,8 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     // After the anchor: the light rig's ground origin is placed on the model's feet
     await loadHGRPLightRig(character, model);
     character.entity = createCharacterEntity(world, character);
+    await attachHGRPVfx(world, character, model);
+    await Promise.all(stageClips.map((clip) => prepareHGRPClipVfx(character, clip.name)));
     const { weapon } = character;
     if (weapon) {
       // Character Info shows the signature weapon (专武) where the character has one
@@ -1042,9 +1050,11 @@ export function ensureHGRPClip(character: HGRPStageCharacter, clipName: string):
   if (!model) {
     return Promise.reject(new Error(`[hgrp] ${character.assetId} is not loaded`));
   }
+  // A clip's effects load with it, so they are there from the clip's first frame
+  const effects = prepareHGRPClipVfx(character, clipName);
   const attached = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
   if (attached >= 0) {
-    return Promise.resolve(attached);
+    return effects.then(() => attached);
   }
   const key = `${character.assetId}\n${clipName}`;
   const inFlight = attaching.get(key);
@@ -1055,7 +1065,7 @@ export function ensureHGRPClip(character: HGRPStageCharacter, clipName: string):
   if (!source) {
     return Promise.reject(new Error(`[hgrp] ${clipName} is not in the clip pool`));
   }
-  const load = AssetLoader.loadGLTFClips(character.assetId, [source])
+  const load = Promise.all([AssetLoader.loadGLTFClips(character.assetId, [source]), effects])
     .then(() => {
       const index = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
       if (index < 0) {

@@ -26,6 +26,7 @@ import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
+import { hgrpVfxSettled, restartHGRPVfx } from './vfx';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
 // then a ready signal once the picture it asked for is on screen and stable, so a screenshot
@@ -146,6 +147,10 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       setPlaybackPlaying(false, character);
     }
   }
+  if (request.clip !== undefined || request.time !== undefined) {
+    // The picture holds the requested clip's effects alone, whatever played before it
+    for (const character of posed) restartHGRPVfx(character);
+  }
 
   const views = cameraViews();
   if (request.camera) {
@@ -171,6 +176,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     views.focus({ resetAngles: true, animate: false });
   }
 
+  await hgrpVfxSettled(world);
   await afterPresentedFrames(settleFrames());
 }
 

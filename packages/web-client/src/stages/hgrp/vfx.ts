@@ -1,0 +1,181 @@
+import {
+  ClipEffectsComponent,
+  type ClipEffectTrigger,
+} from '@ecs/components/rendering/ClipEffectsComponent';
+import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { World } from '@ecs/core/ecs/World';
+import { PARTICLE_STEP } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
+import type { HGRPVfxTriggers } from '@renderer/assets/vfx/types';
+import { afterPresentedFrames } from '@renderer/frame/presented';
+
+import type { HGRPStageCharacter } from './characters';
+import { loadVfxEffect, type VfxLibrary } from './vfxLibrary';
+
+// The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
+// triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
+// whenever a clip starts, and the effects a clip names are loaded when the clip is attached
+// (loadHGRPCharacter, ensureHGRPClip) — every clip is attached before it can play, so its
+// effects are there from its first frame.
+//
+// Of the states that share a clip (laevat's overview_to_weapon from the equip page or from the
+// overview), the first one's effects play.
+
+const STATE_INDEX = 0;
+// Frames the ready signal waits at most for the effects to catch up with their clips
+const CATCH_UP_FRAMES = 120;
+
+let library: VfxLibrary | undefined;
+const triggerLoads = new Map<string, Promise<HGRPVfxTriggers | undefined>>();
+// Effect loads in flight; the automation's ready signal waits for them
+const pending = new Set<Promise<void>>();
+
+export function setHGRPVfxLibrary(next: VfxLibrary): void {
+  library = next;
+}
+
+function triggersOf(character: HGRPStageCharacter): Promise<HGRPVfxTriggers | undefined> {
+  const { vfxUrl } = character.source;
+  if (!vfxUrl) return Promise.resolve(undefined);
+  let load = triggerLoads.get(character.assetId);
+  if (!load) {
+    load = fetch(vfxUrl)
+      .then((response) => {
+        if (!response.ok) throw new Error(`${vfxUrl}: HTTP ${response.status}`);
+        return response.json() as Promise<HGRPVfxTriggers>;
+      })
+      .then((triggers) => {
+        if (triggers.schemaVersion !== 2) {
+          console.warn(
+            `[hgrp] ${character.label}: vfx.json schema ${triggers.schemaVersion}, expected 2 ` +
+              `(re-run scripts/hgrp/vfx.mjs --triggers-only); no effects`,
+          );
+          return undefined;
+        }
+        return triggers;
+      });
+    load.catch(() => triggerLoads.delete(character.assetId));
+    triggerLoads.set(character.assetId, load);
+  }
+  return load;
+}
+
+function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | undefined {
+  const entity = character.entity;
+  return entity?.hasComponent(ClipEffectsComponent.componentName)
+    ? entity.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
+    : undefined;
+}
+
+/**
+ * Gives the character's entity its clip effects: each clip's triggers with their nodes
+ * resolved on the loaded model. A trigger on a node the model lacks is dropped with a warning.
+ */
+export async function attachHGRPVfx(
+  world: World,
+  character: HGRPStageCharacter,
+  model: GLTFModel,
+): Promise<void> {
+  const entity = character.entity;
+  const triggers = await triggersOf(character);
+  if (!entity || !triggers || !model.nodes || !model.roots) return;
+  const paths = gltfNodePaths(model.nodes, model.roots);
+  const nodeOf = (path: string) => (path === '' ? model.roots![0] : paths.get(path));
+  const byClip = new Map<string, ClipEffectTrigger[]>();
+  for (const [clip, states] of Object.entries(triggers.byClip)) {
+    const state = states[STATE_INDEX];
+    if (!state) continue;
+    byClip.set(
+      clip,
+      state.effects.flatMap((trigger) => {
+        const node = nodeOf(trigger.node);
+        if (node === undefined) {
+          console.warn(
+            `[hgrp] ${character.label}: effect ${trigger.effect} mounts on missing node ${trigger.node}`,
+          );
+          return [];
+        }
+        return [
+          {
+            effect: trigger.effect,
+            node,
+            local: Float32Array.from(trigger.socket),
+            stationary: trigger.stationary,
+            finishOnExit: trigger.finishWhenExit || trigger.finishWhenTransition,
+          },
+        ];
+      }),
+    );
+  }
+  entity.addComponent(world.createComponent(ClipEffectsComponent, { byClip }));
+}
+
+/**
+ * Loads the effects `clipName` brings on `character` into its clip effects. Never rejects: an
+ * effect that fails to load is logged and left out, the clip plays without it.
+ */
+export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: string): Promise<void> {
+  const clips = clipEffectsOf(character);
+  const triggers = clips?.byClip.get(clipName);
+  if (!clips || !triggers || !library) return Promise.resolve();
+  const vfx = library;
+  const names = [...new Set(triggers.map((trigger) => trigger.effect))].filter(
+    (name) => !clips.effects.has(name),
+  );
+  const load = Promise.all(
+    names.map((name) =>
+      loadVfxEffect(vfx, name)
+        .then(({ effect, resources }) => {
+          clips.effects.set(name, { effect, resources });
+        })
+        .catch((error: unknown) => {
+          console.error(`[hgrp] ${character.label}: effect ${name} failed to load`, error);
+        }),
+    ),
+  ).then(() => undefined);
+  pending.add(load);
+  void load.finally(() => pending.delete(load));
+  return load;
+}
+
+/**
+ * Drops every effect the character carries; the next frame spawns its playing clip's effects
+ * afresh, with nothing left over from a clip before.
+ */
+export function restartHGRPVfx(character: HGRPStageCharacter): void {
+  const clips = clipEffectsOf(character);
+  if (clips) clips.restart = true;
+}
+
+// Whether every clip effect has been brought to its clip's playhead
+function vfxCaughtUp(world: World): boolean {
+  for (const host of world.getEntitiesWithComponents([ClipEffectsComponent])) {
+    const clips = host.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName);
+    if (clips.restart) return false;
+  }
+  for (const entity of world.getEntitiesWithComponents([ParticleEffectComponent])) {
+    const fx = entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName);
+    if (fx.clock.kind !== 'clip') continue;
+    const host = world.getEntityById(fx.clock.host);
+    const skeleton = host?.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+    if (!skeleton) continue;
+    if (!fx.simulation) return false;
+    const target = Math.max(0, skeleton.time - fx.startTime);
+    if (Math.abs(target - fx.time) > PARTICLE_STEP) return false;
+  }
+  return true;
+}
+
+/**
+ * Resolves once the effect loads in flight have landed and every effect has been simulated to
+ * its clip's playhead (a far seek catches up over a few frames), so a picture taken after it
+ * shows the effects the paused clip holds.
+ */
+export async function hgrpVfxSettled(world: World): Promise<void> {
+  while (pending.size > 0) await Promise.all(pending);
+  for (let frame = 0; frame < CATCH_UP_FRAMES && !vfxCaughtUp(world); frame++) {
+    await afterPresentedFrames(1);
+  }
+}
