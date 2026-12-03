@@ -264,6 +264,10 @@ const VFX_PARAMS_F32_INDEX: Record<string, number> = {
   use_cut_off: 125,
   cut_off_pos_y: 126,
   use_dissolve: 127,
+  // the particle stream layout and the vertex color
+  in_particle: 128,
+  disable_vert_color: 129,
+  blend_disable_vert_color: 130,
 };
 
 function material(
@@ -347,8 +351,8 @@ describe('HGRP material contract', () => {
     ).toEqual({ base_color: 0, use_gray_as_alpha: 4 });
   });
 
-  it('keeps the HGRPVfxParams byte layout (512 bytes)', () => {
-    expect(HGRP_VFX_PARAMS_LAYOUT.byteSize).toBe(512);
+  it('keeps the HGRPVfxParams byte layout (528 bytes)', () => {
+    expect(HGRP_VFX_PARAMS_LAYOUT.byteSize).toBe(528);
     const actual = Object.fromEntries(
       HGRP_VFX_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -1325,6 +1329,13 @@ describe('VFXBaseV2', () => {
       }),
     );
     expect(shell.cullMode).toBe('front');
+    // The character effect layer keeps its state in _CullMode too, not the character _Cull
+    const arc = createHGRPMaterialFromPreset(
+      'w',
+      'arc',
+      preset('HGRP/CharacterNPR_VFX', { _SurfaceType: 1, _CullMode: 0 }),
+    );
+    expect(arc.cullMode).toBe('none');
     // An empty layer samples the Properties white rather than dropping the keyword
     const bare = createHGRPMaterialFromPreset(
       'w',

@@ -189,9 +189,9 @@ export function hgrpBlendMode(floats: Record<string, number>): HGRPBlendMode {
   return 'straight';
 }
 
-// Unity's CullMode values. The character shaders keep the state in _Cull, the effect shader
-// in _CullMode — whose inspector enum labels 1 "Back" and 2 "Front", but the value reaches the
-// pass's `Cull` state unchanged, so 2 culls back faces like everywhere else. Unset is Back.
+// Unity's CullMode values. The character shaders keep the state in _Cull, the effect shaders
+// (CharacterNPR_VFX included) in _CullMode — whose inspector enum labels 1 "Back" and 2
+// "Front", but the value reaches the pass's `Cull` state unchanged, so 2 culls back faces like everywhere else. Unset is Back.
 const UNITY_CULL_MODES: readonly FaceCulling[] = ['none', 'front', 'back'];
 
 export function unityFaceCulling(value: number | undefined): FaceCulling {
@@ -199,6 +199,7 @@ export function unityFaceCulling(value: number | undefined): FaceCulling {
 }
 
 const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
+  'CharacterNPR_VFX',
   'VFXBaseV2',
   'VFXAdvance',
   'VFXCaptureMesh',

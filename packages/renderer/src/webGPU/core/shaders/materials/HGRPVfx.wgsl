@@ -1,16 +1,23 @@
 // HGRP/CharacterNPR_VFX — the character effect layer: energy sheets, trails and glow parts
 // rigged into a character (jsspsi's wings and tail fin, Laevatian's max-potential ring).
 // Transcribed from the game's `characternpr_vfx` ForwardOnly fragment (dump variants b329
-// blend+disturb+mask+screenUV and b333 disturb+fresnel+mask+softBlend; every material feature
-// is a Unity keyword there and a uniform toggle here, so one module covers the permutations):
+// blend+disturb+mask+screenUV, b333 disturb+fresnel+mask+softBlend, b430 blend, b440
+// disturb+mask; every material feature is a Unity keyword there and a uniform toggle here, so
+// one module covers the permutations). Drawn on a mesh renderer and on a particle system
+// (core/hgrp_vfx_mesh_vertex.wgsl, core/hgrp_vfx_particle_vertex.wgsl):
 //
-//   uv(layer)  = rotate(uv0·w.x + uv1·w.y + screen·w.w + speed·t − ½) + ½, then × ST.xy + ST.zw,
+//   streams    TEXCOORD0/1 are float4; uv1 = lerp(T1.xy, T0.zw, InParticle),
+//              custom1 = T1 × InParticle
+//   uv(layer)  = rotate(uv0·w.x + uv1·w.y + screen·w.w + speed.xy·t + speed.zw·c − ½) + ½,
+//                then × ST.xy + ST.zw; c = custom1.x for the main map, custom1.y for the others,
 //                plus the noise offset × the layer's UseDisturb — in Unity's v-up UV space
 //                (core/hgrp_uv.wgsl): the mesh UVs are flipped in, each sample flipped back
 //   disturb    = noise texture: plain (r·(bi+1) − bi) × (U, V) intensity, or as a normal map
 //                ((a·r, g) × 2 − 1) × U intensity
-//   base       = tint × (I, I, I, A) × main' × mask'      (a layer read AsAlpha is (1, 1, 1, .r))
-//   blend      = blendTex × sat((base.a + blendTex.a) × blendTint.a) × blendTint, added to base
+//   base       = tint × lerp(vcol, 1, DisableVertColor) × (I, I, I, A) × main' × mask'
+//                (a layer read AsAlpha is (1, 1, 1, .r))
+//   blend      = blendTex × sat((base.a + blendTex.a) × bt.a) × bt, added to base;
+//                bt = blendTint × lerp(vcol, 1, BlendDisableVertColor)
 //   fresnel    = f = pow(sat(V·N + bias), power), fres = lerp(1 − f, f, flip):
 //                rgb → lerp(rgb, fresnelColor, fresnelColor.a × fres); α × lerp(1, fres, affect)
 //   α          = sat(base.a) × fresnel × nearFade × soft, soft = sat((sceneDepth − depth + bias) / dist)
@@ -20,11 +27,20 @@
 //                BlendMode 0, additive at 1
 //
 // Left out on purpose: the scene fog terms (this stage has no fog), the LOD cross-fade dither,
-// the motion-vector target, and the particle custom data (the zw speeds and the InParticle UV1
-// swap: these are mesh renderers). Vertex color is 1: none of the export's effect meshes carries
-// authored colors, and the glb's COLOR_0 is the outline's averaged normal, not a color.
+// the motion-vector target. On a mesh the vertex color is 1: none of the export's effect meshes
+// carries authored colors, and the glb's COLOR_0 is the outline's averaged normal, not a color;
+// on a particle it is the particle color.
 // "Ignore post exposure" divides by the scene exposure that the post pass multiplies back.
 // Group-2 bindings come from the permutation's generated fragment (material/hgrp).
+
+struct HGRPVfxVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world_position: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) texcoord0: vec4<f32>,
+    @location(3) texcoord1: vec4<f32>,
+    @location(4) color: vec4<f32>,
+}
 
 fn hgrp_vfx_uv(
     uv0: vec2<f32>,
@@ -32,16 +48,18 @@ fn hgrp_vfx_uv(
     screen_uv: vec2<f32>,
     weights: vec4<f32>,
     speed: vec4<f32>,
+    custom: f32,
     rotate: vec4<f32>,
     st: vec4<f32>,
 ) -> vec2<f32> {
-    let uv = uv0 * weights.x + uv1 * weights.y + screen_uv * weights.w + speed.xy * time_data.time;
+    let uv = uv0 * weights.x + uv1 * weights.y + screen_uv * weights.w + speed.xy * time_data.time
+        + speed.zw * custom;
     return hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw;
 }
 
 @fragment
 fn fs_main(
-    input: GLTFVertexOutput,
+    input: HGRPVfxVaryings,
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
     // The screen-space UV set (weights.w)
@@ -53,14 +71,16 @@ fn fs_main(
         hgrp_vfx.screen_uv_use_depth,
     );
 
-    let uv0 = hgrp_unity_uv(input.uv0);
-    let uv1 = hgrp_unity_uv(input.uv1);
+    let engine_uv1 = mix(input.texcoord1.xy, input.texcoord0.zw, hgrp_vfx.in_particle);
+    let custom1 = input.texcoord1 * hgrp_vfx.in_particle;
+    let uv0 = hgrp_unity_uv(input.texcoord0.xy);
+    let uv1 = hgrp_unity_uv(engine_uv1);
 
     // The noise field, sampled on its own UV set and read either as a scalar offset or as a
     // normal map's xy (the export packs x in alpha, y in green)
     let disturb_uv = hgrp_vfx_uv(
         uv0, uv1, screen_uv,
-        hgrp_vfx.disturb_uv_weights, hgrp_vfx.disturb_uv_speed,
+        hgrp_vfx.disturb_uv_weights, hgrp_vfx.disturb_uv_speed, custom1.y,
         hgrp_vfx.disturb_uv_rotate, hgrp_vfx.disturb_st,
     );
     let noise = textureSample(disturb_tex1, base_sampler, hgrp_unity_uv(disturb_uv));
@@ -71,17 +91,17 @@ fn fs_main(
 
     let main_uv = hgrp_vfx_uv(
         uv0, uv1, screen_uv,
-        hgrp_vfx.main_uv_weights, hgrp_vfx.main_uv_speed,
+        hgrp_vfx.main_uv_weights, hgrp_vfx.main_uv_speed, custom1.x,
         hgrp_vfx.main_uv_rotate, hgrp_vfx.main_st,
     ) + disturb * hgrp_vfx.main_use_disturb;
     let mask_uv = hgrp_vfx_uv(
         uv0, uv1, screen_uv,
-        hgrp_vfx.mask_uv_weights, hgrp_vfx.mask_uv_speed,
+        hgrp_vfx.mask_uv_weights, hgrp_vfx.mask_uv_speed, custom1.y,
         hgrp_vfx.mask_uv_rotate, hgrp_vfx.mask_st,
     ) + disturb * hgrp_vfx.mask_use_disturb;
     let blend_uv = hgrp_vfx_uv(
         uv0, uv1, screen_uv,
-        hgrp_vfx.blend_uv_weights, hgrp_vfx.blend_uv_speed,
+        hgrp_vfx.blend_uv_weights, hgrp_vfx.blend_uv_speed, custom1.y,
         hgrp_vfx.blend_uv_rotate, hgrp_vfx.blend_st,
     ) + disturb * hgrp_vfx.blend_use_disturb;
 
@@ -89,15 +109,16 @@ fn fs_main(
     let mask_sample = textureSample(mask_tex, base_sampler, hgrp_unity_uv(mask_uv));
     let blend_sample = textureSample(blend_tex, base_sampler, hgrp_unity_uv(blend_uv));
 
-    let tint = hgrp_vfx.tint_color
+    let tint = hgrp_vfx.tint_color * mix(input.color, vec4<f32>(1.0), hgrp_vfx.disable_vert_color)
         * vec4<f32>(hgrp_vfx.tint_intensity, hgrp_vfx.tint_intensity, hgrp_vfx.tint_intensity, hgrp_vfx.tint_alpha);
     let main_layer = mix(main_sample, vec4<f32>(1.0, 1.0, 1.0, main_sample.r), hgrp_vfx.use_main_as_alpha);
     let mask_read = mix(mask_sample, vec4<f32>(1.0, 1.0, 1.0, mask_sample.r), hgrp_vfx.use_mask_as_alpha);
     let mask_layer = mix(vec4<f32>(1.0), mask_read, hgrp_vfx.use_mask);
     let base = tint * main_layer * mask_layer;
 
-    let blend_coverage = clamp((base.a + blend_sample.a) * hgrp_vfx.blend_tint.a, 0.0, 1.0);
-    let blend_layer = blend_sample.rgb * blend_coverage * hgrp_vfx.blend_tint.rgb * hgrp_vfx.use_blend;
+    let blend_tint = hgrp_vfx.blend_tint * mix(input.color, vec4<f32>(1.0), hgrp_vfx.blend_disable_vert_color);
+    let blend_coverage = clamp((base.a + blend_sample.a) * blend_tint.a, 0.0, 1.0);
+    let blend_layer = blend_sample.rgb * blend_coverage * blend_tint.rgb * hgrp_vfx.use_blend;
     var rgb = base.rgb + blend_layer;
 
     // Fresnel: the geometric normal faces the camera on both sides of a two-sided sheet
@@ -113,8 +134,8 @@ fn fs_main(
     // The character dissolve an entity effect switches on (VFX_CHARACTER_DISSOLVE): discards
     // past its cut, and its edge glow joins after the exposure clamp
     rgb += hgrp_character_dissolve(
-        input.uv0,
-        input.uv1,
+        input.texcoord0.xy,
+        engine_uv1,
         input.world_position,
         mvp.view_matrix,
         mvp.model_matrix[3].xyz,
@@ -138,5 +159,5 @@ fn fs_main(
     );
     let alpha = clamp(clamp(base.a, 0.0, 1.0) * fresnel_opacity * near_fade * soft, 0.0, 1.0);
 
-    return hgrp_debug_view(vec4<f32>(rgb * alpha, alpha * (1.0 - hgrp_vfx.blend_mode)), input.uv0);
+    return hgrp_debug_view(vec4<f32>(rgb * alpha, alpha * (1.0 - hgrp_vfx.blend_mode)), input.texcoord0.xy);
 }

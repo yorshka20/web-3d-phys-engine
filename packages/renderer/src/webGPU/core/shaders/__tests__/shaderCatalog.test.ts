@@ -103,7 +103,15 @@ const PARTICLE_STREAM_LAYOUTS: string[][] = [
 
 function particleShaderIds(): string[] {
   return (
-    ['VFXBaseV2', 'VFXRefract', 'VFXRadialBlur', 'VFXDitherAlpha', 'LitEffect', 'VFXWater'] as const
+    [
+      'CharacterNPR_VFX',
+      'VFXBaseV2',
+      'VFXRefract',
+      'VFXRadialBlur',
+      'VFXDitherAlpha',
+      'LitEffect',
+      'VFXWater',
+    ] as const
   )
     .flatMap((variant) => [allOff(variant), allOn(variant)])
     .flatMap((permutation) =>

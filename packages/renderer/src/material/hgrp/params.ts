@@ -988,6 +988,15 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
     f32('pos_y_as_screen_v', 'vfx', float('_UsePosYAsScreenV', 0)),
     // VFX_CHARACTER_DISSOLVE (characternpr_vfx b535)
     ...CHARACTER_DISSOLVE_FIELDS,
+    // The particle stream layout and the vertex color (characternpr_vfx b430 / b440)
+    f32(
+      'in_particle',
+      'vfx',
+      float('_InParticle', 1),
+      'uv1 from TEXCOORD0.zw and custom1 from TEXCOORD1 (the particle stream layout)',
+    ),
+    f32('disable_vert_color', 'vfx', float('_DisableVertColor', 0)),
+    f32('blend_disable_vert_color', 'vfx', float('_BlendDisableVertColor', 0)),
   ],
 };
 

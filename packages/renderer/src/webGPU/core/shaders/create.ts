@@ -605,26 +605,6 @@ function hgrpNprFamilyIncludes(
   ];
 }
 
-function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
-  return [
-    'core/constants.wgsl',
-    'core/uniforms.wgsl',
-    'core/hgrp_uv.wgsl',
-    'core/gltf_types.wgsl',
-    hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
-    'core/gltf_morphing.wgsl',
-    'core/gltf_skinning.wgsl',
-    'bindings/hgrp_bindings.wgsl',
-    hgrpGroup2BindingsFragment(permutation),
-    'core/hgrp_vertex.wgsl',
-    'core/hgrp_vertex_main.wgsl',
-    'core/hgrp_vfx_common.wgsl',
-    ...hgrpSubsystemIncludes(permutation),
-    'core/hgrp_debug.wgsl',
-    hgrpDebugViewFragment(permutation),
-  ];
-}
-
 // VFXBaseV2 shares the effect helpers and, on a mesh, the HGRP vertex stage, under its own
 // entry; its keywords are subsystem hooks like the character shaders'. On a particle system
 // the vertex entry expands the particle instead and builds TEXCOORD0/1 from the renderer's
@@ -641,6 +621,10 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true }>
 > = {
+  CharacterNPR_VFX: {
+    mesh: 'core/hgrp_vfx_mesh_vertex.wgsl',
+    particle: 'core/hgrp_vfx_particle_vertex.wgsl',
+  },
   VFXBaseV2: {
     mesh: 'core/hgrp_vfxbase_mesh_vertex.wgsl',
     particle: 'core/hgrp_vfxbase_particle_vertex.wgsl',
@@ -759,14 +743,13 @@ function hgrpOverlayShadowIncludes(permutation: HGRPPermutation): string[] {
 
 function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
   switch (permutation.variant) {
-    case 'CharacterNPR_VFX':
-      return hgrpVfxIncludes(permutation);
     case 'CharacterNPR_OverlayShadow':
       return hgrpOverlayShadowIncludes(permutation);
     case 'VFXBaseV2':
     case 'VFXIce':
     case 'VFXRefract':
     case 'VFXRadialBlur':
+    case 'CharacterNPR_VFX':
     case 'VFXDitherAlpha':
     case 'LitEffect':
     case 'VFXWater':
