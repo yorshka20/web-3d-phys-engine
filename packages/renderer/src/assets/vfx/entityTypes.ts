@@ -104,7 +104,19 @@ export interface EntityVfxAdditive extends EntityVfxBase {
   end: EntityVfxAdditiveCurves;
 }
 
-export type EntityVfx = EntityVfxDissolve | EntityVfxAdditive;
+// EntityVFXSetParamsController: writes its curves into the materials of the selected renderers
+// (a float into every renderer of the helper, whatever the mask). The writes stay after the
+// effect has stopped unless `restoreOnStop`: the client writes into material instances that keep
+// a value until it is written again.
+export interface EntityVfxSetParams extends EntityVfxBase {
+  kind: 'setParams';
+  restoreOnStop: boolean;
+  start: EntityVfxCustomCurve[];
+  loopCurves: EntityVfxCustomCurve[];
+  end: EntityVfxCustomCurve[];
+}
+
+export type EntityVfx = EntityVfxDissolve | EntityVfxAdditive | EntityVfxSetParams;
 
 export interface EntityVfxFile {
   schemaVersion: 1;

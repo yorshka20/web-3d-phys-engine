@@ -1,7 +1,7 @@
 import type { EntityVfx } from '@renderer/assets/vfx/entityTypes';
 import { describe, expect, it } from 'vitest';
 import { EntityVfxEvent, playbackTimes, resolvePlayback } from '../playback';
-import { additive, dissolve } from './fixtures';
+import { additive, dissolve, setParams } from './fixtures';
 
 const play = (name: string, at: number): EntityVfxEvent => ({
   kind: 'play',
@@ -94,5 +94,24 @@ describe('resolvePlayback', () => {
     expect(names(effects, events, 0.5)).toEqual([]);
     expect(names(effects, events, 2)).toEqual(['appear']);
     expect(names(effects, events, 3)).toEqual([]);
+  });
+});
+
+describe('resolvePlayback: writes that outlive the effect', () => {
+  it('keeps a set-params effect past its FinalStop until it plays again', () => {
+    const effects = library(setParams(), setParams({ name: 'restoring', restoreOnStop: true }));
+    const events = [play('params', 0), play('restoring', 0)];
+    // Start 1 s, then Ending 1 s, then final
+    expect(names(effects, events, 1.5)).toEqual(['params', 'restoring']);
+    const [held] = resolvePlayback(effects, events, 10);
+    expect(held.name).toBe('params');
+    expect(held.finalAt).toBe(2);
+    expect(playbackTimes(held, 10).passTime).toBe(1);
+    // A forced stop finalizes it at once, a replay starts it over
+    const forced = resolvePlayback(effects, [play('params', 0), stop('params', 0.5, true)], 3)[0];
+    expect(forced.finalAt).toBe(0.5);
+    expect(playbackTimes(forced, 3).passTime).toBe(0.5);
+    const replayed = resolvePlayback(effects, [...events, play('params', 4)], 4.25)[0];
+    expect(replayed.finalAt).toBeUndefined();
   });
 });

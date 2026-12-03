@@ -11,14 +11,22 @@
  *   _vfx/textures/*.png              the textures those presets reference
  *
  * cookVfx (vfx.mjs) runs it as part of a full cook; run standalone it touches only these
- * files. Two of the asset's controller kinds are cooked, the rest are reported.
+ * files. Three of the asset's controller kinds are cooked (dissolve, additive, setParams), the
+ * rest are reported.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { completePreset } from './material-preset.mjs';
-import { num, parseUnityJson, round, sampleCurve } from './vfx-curves.mjs';
+import {
+  evaluateGradientStored,
+  num,
+  parseUnityJson,
+  round,
+  sampleCurve,
+  VFX_CURVE_SAMPLES,
+} from './vfx-curves.mjs';
 
 // The m_Script PathID of each EntityVFX data class (strings: they exceed 2^53)
 export const ENTITY_VFX_KINDS = {
@@ -47,6 +55,22 @@ export function bakeCurve(curve) {
   return { kind: 'curve', samples, scale: 1 };
 }
 
+const constOrCurve = (samples) =>
+  samples.every((v) => v === samples[0])
+    ? { kind: 'const', value: samples[0] }
+    : { kind: 'curve', samples, scale: 1 };
+
+// EntityVFXUtils.Evaluate's Color: Gradient.Evaluate (the stored values, unconverted) times
+// colorIntensity, all four channels, written as a vector
+function colorCurves(source) {
+  const intensity = num(source.colorIntensity);
+  const samples = [];
+  for (let i = 0; i < VFX_CURVE_SAMPLES; i++) {
+    samples.push(evaluateGradientStored(source.gradient, i / (VFX_CURVE_SAMPLES - 1)));
+  }
+  return [0, 1, 2, 3].map((c) => constOrCurve(samples.map((rgba) => round(rgba[c] * intensity))));
+}
+
 const mirrorDirection = ({ x, y, z }) => [round(-num(x)), round(num(y)), round(num(z))];
 const vec4 = ({ x, y, z, w }) => [x, y, z, w].map((v) => round(num(v)));
 const rgba = ({ r, g, b, a }) => [r, g, b, a].map((v) => round(num(v)));
@@ -73,8 +97,9 @@ function timingOf(data) {
   };
 }
 
-// EntityVFXUtils.Evaluate's property types; a Color curve (a gradient times an intensity) is
-// not used by any cooked effect and is reported instead
+// EntityVFXUtils.Evaluate's property types. A Color curve evaluates to a vector; with
+// colorMode 1 the set-params controller multiplies it into the material's own value
+// (SetVectorToAllMaterial's multiplyFromSource), which the port does not reproduce.
 export function customCurve(source, unsupported) {
   const property = source.propertyName;
   const four = () =>
@@ -97,6 +122,8 @@ export function customCurve(source, unsupported) {
     case PROPERTY_TEXTURE:
       return { property, kind: 'textureST', curves: four() };
     case PROPERTY_COLOR:
+      if (source.colorMode === 1) unsupported.push(`customCurve ${property} (multiplyFromSource)`);
+      return { property, kind: 'vector', curves: colorCurves(source) };
     default:
       unsupported.push(`customCurve ${property} (property type ${source.propertyType})`);
       return null;
@@ -187,6 +214,36 @@ export function cookAdditive(name, data, material, presetMaterial) {
   };
 }
 
+// EntityVFXSetParamsController: writes its curves into the materials of the selected
+// renderers (floats into every renderer's), where they stay after it stops unless it restores
+// them. Its start and end curves are always on (useStartCurve / useEndCurve are true).
+export function cookSetParams(name, data) {
+  const unsupported = [];
+  if (flag(data.useDitherAlphaCurve)) unsupported.push('ditherAlphaCurve');
+  // _UpdateCurveList writes vectors and floats; a texture curve only logs an error
+  const curves = (list) =>
+    customCurves(list, unsupported).filter((c) => {
+      if (c.kind !== 'textureST') return true;
+      unsupported.push(`customCurve ${c.property} (texture, not written by set-params)`);
+      return false;
+    });
+  return {
+    kind: 'setParams',
+    name,
+    priority: data.priorityType,
+    rendererMask: data.rendererMask,
+    ...timingOf(data),
+    useLoopCurve: flag(data.useLoopCurve) && num(data.loopDuration) > 0,
+    useEndCurve: true,
+    cutoff: null,
+    restoreOnStop: flag(data.restoreMaterialPropertiesOnStop),
+    start: curves(data.customCurves),
+    loopCurves: curves(data.customLoopCurves),
+    end: curves(data.customEndCurves),
+    unsupported,
+  };
+}
+
 export function createEntityStats() {
   return {
     kinds: {},
@@ -220,6 +277,8 @@ export function cookEntityVfx({ vfxSrc, vfxOut, index, texSrc, names = [], stats
     let effect;
     if (kind === 'dissolve') {
       effect = cookDissolve(name, data);
+    } else if (kind === 'setParams') {
+      effect = cookSetParams(name, data);
     } else if (kind === 'additive') {
       const material = source.materials?.[data.material?.m_PathID];
       const exported = JSON.parse(fs.readFileSync(path.join(vfxSrc, entry.preset), 'utf8'));

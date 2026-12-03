@@ -174,8 +174,8 @@ function evaluateKeys(keys, t, fixed, lerp) {
 
 // Gradient keys: key0..7 (rgba), ctime0..7 / atime0..7 in 0..65535, the first m_NumColorKeys /
 // m_NumAlphaKeys of each in use; m_Mode 0 blends between keys, 1 holds a key's value back to
-// the previous key. Evaluated in the stored (sRGB) values like Unity, then linearized.
-export function evaluateGradient(gradient, t) {
+// the previous key. Gradient.Evaluate: the stored (sRGB) values, as they are.
+export function evaluateGradientStored(gradient, t) {
   const fixed = gradient.m_Mode === GRADIENT_FIXED;
   const lerp = (a, b, f) => a.map((x, i) => x + (b[i] - x) * f);
   const colors = keysOf(gradient, gradient.m_NumColorKeys, 'ctime', (k) => [
@@ -186,7 +186,12 @@ export function evaluateGradient(gradient, t) {
   const alphas = keysOf(gradient, gradient.m_NumAlphaKeys, 'atime', (k) => [num(k.a)]);
   const [r, g, b] = evaluateKeys(colors, t, fixed, lerp) ?? [1, 1, 1];
   const [a] = evaluateKeys(alphas, t, fixed, lerp) ?? [1];
-  return linearColor(r, g, b, a);
+  return [r, g, b, a];
+}
+
+// A particle color gradient, linearized the way the particle vertex color is
+export function evaluateGradient(gradient, t) {
+  return linearColor(...evaluateGradientStored(gradient, t));
 }
 
 export function sampleGradient(gradient) {

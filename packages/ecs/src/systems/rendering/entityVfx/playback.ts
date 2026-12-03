@@ -10,6 +10,10 @@ import type { EntityVfx } from '@renderer/assets/vfx/entityTypes';
  * States: Start runs `duration`, then either loops (Loop, until stopped) or stops itself; a
  * stop that is not forced plays the end curves for `endDuration` first (Ending) when the
  * effect has them, else ends at once. Times in clock seconds.
+ *
+ * An effect whose writes outlive it (`holdsWrites`: set-params writing into material instances
+ * without restoring them) stays in the playing set past its FinalStop, `final`, so its last
+ * writes keep applying until it is played again.
  */
 
 export interface EntityVfxEvent {
@@ -29,6 +33,8 @@ export interface EntityVfxPlayback {
   playAt: number;
   // Clock time the effect entered Ending, when it has by `now`
   endAt: number | undefined;
+  // Past its FinalStop by `now`: only an effect that holds its writes is still listed then
+  finalAt: number | undefined;
 }
 
 interface Instance {
@@ -40,6 +46,9 @@ interface Instance {
   // Leaves the playing set (FinalStop)
   finalAt: number;
 }
+
+export const holdsWrites = (effect: EntityVfx): boolean =>
+  effect.kind === 'setParams' && !effect.restoreOnStop;
 
 // StateBase.Stop(false): Ending only when there is an end to play
 export const playsEndCurves = (effect: EntityVfx): boolean =>
@@ -79,7 +88,9 @@ export function resolvePlayback(
 ): EntityVfxPlayback[] {
   const playing = new Map<string, Instance>();
   const expire = (t: number) => {
-    for (const [name, instance] of playing) if (instance.finalAt <= t) playing.delete(name);
+    for (const [name, instance] of playing) {
+      if (instance.finalAt <= t && !holdsWrites(instance.effect)) playing.delete(name);
+    }
   };
   // Array.prototype.sort is stable: calls at one time apply in the order they were made
   const due = events.filter((e) => e.at <= now).sort((a, b) => a.at - b.at);
@@ -95,9 +106,13 @@ export function resolvePlayback(
       continue;
     }
     const instance = playing.get(event.name);
-    if (!instance) continue;
+    if (!instance || instance.finalAt <= event.at) continue;
     if (event.force || !playsEndCurves(effect)) {
-      playing.delete(event.name);
+      if (holdsWrites(effect)) {
+        // FinalStop straight from Start: the scheduled Ending never happens
+        if (instance.endAt === undefined || instance.endAt > event.at) instance.endAt = undefined;
+        instance.finalAt = event.at;
+      } else playing.delete(event.name);
     } else if (instance.endAt === undefined || instance.endAt > event.at) {
       // Entering Ending; a stop while already ending changes nothing (endPassTime runs on)
       instance.endAt = event.at;
@@ -105,11 +120,12 @@ export function resolvePlayback(
     }
   }
   expire(now);
-  return [...playing.values()].map(({ name, effect, playAt, endAt }) => ({
+  return [...playing.values()].map(({ name, effect, playAt, endAt, finalAt }) => ({
     name,
     effect,
     playAt,
     endAt: endAt !== undefined && endAt <= now ? endAt : undefined,
+    finalAt: finalAt <= now ? finalAt : undefined,
   }));
 }
 
@@ -123,8 +139,8 @@ export interface EntityVfxTimes {
 }
 
 export function playbackTimes(playback: EntityVfxPlayback, now: number): EntityVfxTimes {
-  const { effect, playAt, endAt } = playback;
-  const run = (endAt ?? now) - playAt;
+  const { effect, playAt, endAt, finalAt } = playback;
+  const run = (endAt ?? finalAt ?? now) - playAt;
   const duration = Math.max(effect.duration, 0);
   return {
     passTime: Math.min(Math.max(run, 0), duration),

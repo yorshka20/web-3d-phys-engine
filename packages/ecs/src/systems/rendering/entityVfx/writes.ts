@@ -1,5 +1,6 @@
 import type {
   EntityVfxAdditive,
+  EntityVfxSetParams,
   EntityVfxCustomCurve,
   EntityVfxCutoff,
   EntityVfxDissolve,
@@ -202,6 +203,33 @@ export function additiveWrites(
     writeCustom(w, e.end.custom, s);
   }
   return w;
+}
+
+/**
+ * EntityVFXSetParamsController's writes: the Start curves at the schedule last reached, then
+ * the Loop curves, then the End curves — at 1 once it has stopped for good (OnFinalStop). The
+ * vectors go to the renderers its mask selects, the floats to every renderer of the helper
+ * (SetFloatToAllMaterial without a mask).
+ */
+export function setParamsWrites(
+  playback: EntityVfxPlayback & { effect: EntityVfxSetParams },
+  now: number,
+): { masked: MaterialWrites; everyRenderer: MaterialWrites } {
+  const e = playback.effect;
+  const w = emptyWrites();
+  const { passTime, loopTime, endTime } = playbackTimes(playback, now);
+  writeCustom(w, e.start, schedule(passTime, e.duration));
+  if (loopTime !== undefined && e.useLoopCurve && e.loopDuration > 0) {
+    writeCustom(w, e.loopCurves, repeat(loopTime, e.loopDuration) / e.loopDuration);
+  }
+  if (playback.finalAt !== undefined) writeCustom(w, e.end, 1);
+  else if (endTime !== undefined && e.endDuration > 0) {
+    writeCustom(w, e.end, schedule(endTime, e.endDuration));
+  }
+  const everyRenderer = emptyWrites();
+  everyRenderer.floats = w.floats;
+  w.floats = {};
+  return { masked: w, everyRenderer };
 }
 
 /** Later writes win; keywords accumulate. */

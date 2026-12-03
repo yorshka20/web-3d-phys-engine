@@ -139,7 +139,7 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
           materials.unmappedMaterials,
         );
         if (material) asset.overlay = { materialKey: material.materialKey, material };
-      } else if (effect.dissolveTexture) {
+      } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
         if (library.manifest.files[`${VFX_ROOT}textures/${effect.dissolveTexture}`]) {
           asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);
         } else {

@@ -24,6 +24,7 @@ import {
   emptyWrites,
   MaterialWrites,
   mergeWrites,
+  setParamsWrites,
   WorldBounds,
 } from './entityVfx/writes';
 
@@ -133,6 +134,19 @@ export class EntityRenderVfxSystem extends System {
           rendererMask: effect.rendererMask,
           override: dissolveWrites(p, vfx.time, cutoff, asset.dissolveTexture),
         });
+      } else if (effect.kind === 'setParams') {
+        const p = playback as EntityVfxPlayback & { effect: typeof effect };
+        const { masked, everyRenderer } = setParamsWrites(p, vfx.time);
+        const parts: [number, MaterialWrites][] = [
+          [effect.rendererMask, masked],
+          [ENTITY_VFX_RENDERER_MASK_ALL, everyRenderer],
+        ];
+        for (const [rendererMask, override] of parts) {
+          if (Object.keys(override.vectors).length + Object.keys(override.floats).length === 0) {
+            continue;
+          }
+          out.push({ name: playback.name, helper, rendererMask, override });
+        }
       } else if (asset.overlay) {
         const p = playback as EntityVfxPlayback & { effect: typeof effect };
         out.push({

@@ -1,15 +1,20 @@
-import type { EntityVfxAdditive, EntityVfxDissolve } from '@renderer/assets/vfx/entityTypes';
+import type {
+  EntityVfxAdditive,
+  EntityVfxDissolve,
+  EntityVfxSetParams,
+} from '@renderer/assets/vfx/entityTypes';
 import { mat4, vec3 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import type { EntityVfxPlayback } from '../playback';
-import { additiveWrites, cutoffFrame, dissolveWrites } from '../writes';
-import { additive, dissolve, ramp } from './fixtures';
+import { additiveWrites, cutoffFrame, dissolveWrites, setParamsWrites } from '../writes';
+import { additive, dissolve, ramp, setParams } from './fixtures';
 
-const playing = <E extends EntityVfxDissolve | EntityVfxAdditive>(
+const playing = <E extends EntityVfxDissolve | EntityVfxAdditive | EntityVfxSetParams>(
   effect: E,
   playAt = 0,
   endAt?: number,
-): EntityVfxPlayback & { effect: E } => ({ name: effect.name, effect, playAt, endAt });
+  finalAt?: number,
+): EntityVfxPlayback & { effect: E } => ({ name: effect.name, effect, playAt, endAt, finalAt });
 
 const bounds = { min: vec3.fromValues(-1, 0, -1), max: vec3.fromValues(1, 2, 1) };
 
@@ -140,5 +145,24 @@ describe('additiveWrites', () => {
     expect(additiveWrites(playing(effect), 0.72, undefined).vectors._MaskTex_ST).toEqual([
       1, 1, 1, 1,
     ]);
+  });
+});
+
+describe('setParamsWrites', () => {
+  it('sends the vectors through the mask and the floats to every renderer', () => {
+    const { masked, everyRenderer } = setParamsWrites(playing(setParams()), 0.5);
+    expect(masked.vectors._TintColor).toEqual([0.25, 0.25, 0.25, 0.25]);
+    expect(masked.floats).toEqual({});
+    expect(everyRenderer.floats._DissolveScheduleOffset).toBeCloseTo(0.5);
+    expect(everyRenderer.vectors).toEqual({});
+  });
+
+  it('holds the Start curves where they ended and writes the End curves at 1 once final', () => {
+    const effect = setParams({
+      end: [{ property: '_TintColorIntensity', kind: 'float', curve: ramp }],
+    });
+    const { everyRenderer } = setParamsWrites(playing(effect, 0, 1, 2), 5);
+    expect(everyRenderer.floats._DissolveScheduleOffset).toBeCloseTo(1);
+    expect(everyRenderer.floats._TintColorIntensity).toBeCloseTo(1);
   });
 });
