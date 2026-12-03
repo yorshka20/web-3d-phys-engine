@@ -33,6 +33,7 @@ export enum SystemPriorities {
   FACIAL = 8003, // Layer the face (emotion, face clip, blink) on the sampled pose
   SKELETON_POSE = 8004, // Compose the local pose into world matrices and joint palettes
   ANIMATION_DRIVEN = 8005, // React to what the clips wrote this frame (animator parameters)
+  PARTICLES = 8006, // Simulate particle effects on the frame's final transforms (sockets placed)
   RENDER = 9999, // Final rendering
 }
 
