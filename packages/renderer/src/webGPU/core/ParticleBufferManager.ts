@@ -28,6 +28,7 @@ const MODE_CODE: Record<ParticleRenderMode, number> = {
   horizontal: 2,
   vertical: 3,
   mesh: 4,
+  trail: 5,
 };
 const ALIGNMENT_CODE: Record<ParticleBatch['alignment'], number> = {
   view: 0,

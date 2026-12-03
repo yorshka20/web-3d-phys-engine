@@ -71,6 +71,7 @@ export const Salt = {
   SheetRow: 32,
   Custom1: 33,
   Custom2: 34,
+  Trail: 35,
 } as const;
 
 /** Random values per particle. */

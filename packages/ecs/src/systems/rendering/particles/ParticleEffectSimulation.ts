@@ -3,6 +3,7 @@ import {
   PARTICLE_INSTANCE,
   PARTICLE_INSTANCE_FLOATS,
   type ParticleBatch,
+  TRAIL_SEGMENT,
 } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, vec3 } from 'gl-matrix';
@@ -47,7 +48,6 @@ export interface ParticleEffectSkipped {
   inactiveSystems: number; // on an inactive node
   unresolvedRenderers: number; // material (or particle mesh) missing: simulated, not drawn
   subEmitters: number; // collision / trigger / manual conditions, or a target not simulated
-  trails: number; // module kept, not simulated yet
   meshShapesWithoutData: number; // emitted from the shape origin
 }
 
@@ -60,6 +60,8 @@ interface SimulatedSystem {
   nodeStart: mat4;
   nodeEnd: mat4;
   batch: ParticleBatch | null;
+  // The system's trails (VfxParticleSystem.trails), drawn with the renderer's trail material
+  trailBatch: ParticleBatch | null;
 }
 
 // A parent system's sub-emitter: its child system emits from the parent's particles
@@ -121,6 +123,9 @@ export function effectEnd(effect: VfxEffect): number {
  * sub-emitter rides each parent particle and runs the child's emission on the particle's age,
  * a death sub-emitter fires the child's first burst where a parent particle died. The child
  * emits nothing on its own.
+ *
+ * A system with trails (VfxParticleSystem.trails) and a trail material draws a second batch,
+ * mode 'trail', of the segments ParticleSystemSimulation wrote with its instances.
  */
 export class ParticleEffectSimulation {
   readonly effect: VfxEffect;
@@ -171,7 +176,6 @@ export class ParticleEffectSimulation {
       inactiveSystems: 0,
       unresolvedRenderers: 0,
       subEmitters: 0,
-      trails: 0,
       meshShapesWithoutData: 0,
     };
     this.pose = EffectPose.animates(effect) ? new EffectPose(effect) : undefined;
@@ -185,7 +189,6 @@ export class ParticleEffectSimulation {
         this.skipped.inactiveSystems++;
         return;
       }
-      if (def.trails) this.skipped.trails++;
       const shapeMesh = def.shape?.mesh ? resources.shapeMeshes?.[def.shape.mesh] : undefined;
       if (def.shape?.type === 'mesh' && !shapeMesh) this.skipped.meshShapesWithoutData++;
       const node = effect.nodes[def.node];
@@ -198,6 +201,8 @@ export class ParticleEffectSimulation {
       simulation.subEmitter = subEmitterTargets.has(index);
       const batch = this.createBatch(def, index, resources, batchKeyPrefix);
       if (batch) this.batches.push(batch);
+      const trailBatch = this.createTrailBatch(def, index, resources, batchKeyPrefix);
+      if (trailBatch) this.batches.push(trailBatch);
       this.systems.push({
         index,
         node: def.node,
@@ -205,6 +210,7 @@ export class ParticleEffectSimulation {
         nodeStart: this.pose ? mat4.clone(nodeMatrix) : nodeMatrix,
         nodeEnd: nodeMatrix,
         batch,
+        trailBatch,
       });
     });
     this.linkSubEmitters();
@@ -294,6 +300,44 @@ export class ParticleEffectSimulation {
       instances: new Float32Array(0),
       sortingOrder: renderer.sortingOrder,
       sortingFudge: renderer.sortingFudge,
+      center: [0, 0, 0],
+      worldMatrix: mat4.create(),
+    };
+  }
+
+  // Trails draw with the renderer's second material, whatever the particles' render mode
+  // (Unity's 'None' mode draws the trails alone); a trail record carries its own geometry, so
+  // the quad-shaping settings stay neutral. Trails take the uv stream alone: Unity's trail mesh
+  // carries position, color and uv.
+  private createTrailBatch(
+    def: VfxEffect['systems'][number],
+    index: number,
+    resources: ParticleEffectResources,
+    batchKeyPrefix: string,
+  ): ParticleBatch | null {
+    const name = def.trails ? def.renderer.trailMaterial : null;
+    if (!name) return null;
+    const material = resources.materials[name];
+    if (!material) {
+      this.skipped.unresolvedRenderers++;
+      return null;
+    }
+    return {
+      batchKey: `${batchKeyPrefix}:${index}:trail`,
+      materialKey: material.materialKey,
+      material: material.material,
+      mode: 'trail',
+      alignment: 'view',
+      pivot: [0, 0, 0],
+      flip: [0, 0, 0],
+      lengthScale: 1,
+      velocityScale: 0,
+      sheetTiles: [1, 1],
+      vertexStreams: ['position', 'color', 'uv'],
+      count: 0,
+      instances: new Float32Array(0),
+      sortingOrder: def.renderer.sortingOrder,
+      sortingFudge: def.renderer.sortingFudge,
       center: [0, 0, 0],
       worldMatrix: mat4.create(),
     };
@@ -437,31 +481,51 @@ export class ParticleEffectSimulation {
     const drawn = this.started && !this.ended;
     const alpha = this.alpha;
     for (const system of this.systems) {
-      const batch = system.batch;
-      if (!batch) continue;
+      const { batch, trailBatch } = system;
+      if (!batch && !trailBatch) continue;
       const shown = !this.pose || this.nodeToRoot(system.node, this.frameNode);
       if (!drawn || !shown) {
-        batch.count = 0;
+        if (batch) batch.count = 0;
+        if (trailBatch) trailBatch.count = 0;
         continue;
       }
       mat4.multiply(this.systemMatrix, this.frameRoot, this.pose ? this.frameNode : system.nodeEnd);
       const simulation = system.simulation;
-      batch.instances = simulation.write({
+      const instances = simulation.write({
         matrix: this.systemMatrix,
         remainder: this.remainder,
         camera,
       });
-      batch.count = simulation.count;
-      if (alpha < 1) {
-        const instances = batch.instances;
-        for (let i = 0; i < batch.count; i++) {
-          instances[i * PARTICLE_INSTANCE_FLOATS + PARTICLE_INSTANCE.color + 3] *= alpha;
-        }
+      if (batch) {
+        batch.instances = instances;
+        batch.count = simulation.count;
+        fade(instances, batch.count, alpha, [PARTICLE_INSTANCE.color]);
+        this.place(batch, simulation);
       }
-      batch.center[0] = simulation.center[0];
-      batch.center[1] = simulation.center[1];
-      batch.center[2] = simulation.center[2];
-      mat4.copy(batch.worldMatrix, this.systemMatrix);
+      if (trailBatch) {
+        trailBatch.instances = simulation.trailInstances!;
+        trailBatch.count = simulation.trailCount;
+        fade(trailBatch.instances, trailBatch.count, alpha, [
+          TRAIL_SEGMENT.startColor,
+          TRAIL_SEGMENT.endColor,
+        ]);
+        this.place(trailBatch, simulation);
+      }
     }
+  }
+
+  private place(batch: ParticleBatch, simulation: ParticleSystemSimulation): void {
+    batch.center[0] = simulation.center[0];
+    batch.center[1] = simulation.center[1];
+    batch.center[2] = simulation.center[2];
+    mat4.copy(batch.worldMatrix, this.systemMatrix);
+  }
+}
+
+// Scales the alpha of each record's colors at `colors` by `alpha`
+function fade(instances: Float32Array, count: number, alpha: number, colors: number[]): void {
+  if (alpha >= 1) return;
+  for (let i = 0; i < count; i++) {
+    for (const c of colors) instances[i * PARTICLE_INSTANCE_FLOATS + c + 3] *= alpha;
   }
 }

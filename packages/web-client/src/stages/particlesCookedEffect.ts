@@ -255,18 +255,20 @@ export function mountCookedEffectFolder(
     const simulation = fx?.simulation;
     const report = cooked.report;
     if (simulation && report) {
-      report.drawn = simulation.batches.length;
+      report.drawn = simulation.systems.filter((s) => s.batch || s.trailBatch).length;
       report.inactive = simulation.skipped.inactiveSystems;
       report.unresolved = simulation.skipped.unresolvedRenderers;
       stats.live = simulation.systems.reduce((n, s) => n + s.simulation.count, 0);
-      stats.drawnLive = simulation.batches.reduce((n, b) => n + b.count, 0);
+      stats.drawnLive = simulation.batches.reduce(
+        (n, b) => n + (b.mode === 'trail' ? 0 : b.count),
+        0,
+      );
       stats.systems =
         `${report.drawn}/${report.systems} drawn · ${report.inactive} inactive · ` +
         `${report.noRenderer} no renderer · ${report.unresolved} unresolved`;
       const s = simulation.skipped;
       stats.skipped =
-        `subEmitters ${s.subEmitters} · trails ${s.trails} · ` +
-        `meshShapes w/o data ${s.meshShapesWithoutData}`;
+        `subEmitters ${s.subEmitters} · ` + `meshShapes w/o data ${s.meshShapesWithoutData}`;
       stats.standIn = report.standInMaterials.join('\n') || 'none';
       stats.unmapped = report.unmappedMaterials.join('\n') || 'none';
       stats.missing = report.missingTextures.join('\n') || 'none';

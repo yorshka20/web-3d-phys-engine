@@ -12,6 +12,6 @@ fn vs_main(input: ParticleVertexInput) -> HGRPLitEffectVaryings {
         vec4<f32>(0.0),
         texcoords.texcoord0,
         texcoords.texcoord1,
-        input.inst_color,
+        particle.color,
     );
 }

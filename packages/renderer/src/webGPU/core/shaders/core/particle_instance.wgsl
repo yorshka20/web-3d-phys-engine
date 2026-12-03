@@ -22,7 +22,8 @@ struct ParticleVertexInput {
 struct ParticleBatchUniforms {
     // The system's world matrix (local alignment; mesh particles simulated in local space)
     world_matrix: mat4x4<f32>,
-    // xyz: renderer pivot; w: render mode (0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh)
+    // xyz: renderer pivot; w: render mode (0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh,
+    // 5 trail)
     pivot_mode: vec4<f32>,
     // xyz: renderer flip; w: alignment (0 view, 1 world, 2 local, 3 facing, 4 velocity)
     flip_alignment: vec4<f32>,
@@ -39,4 +40,6 @@ struct ParticleVertex {
     // uv of the next texture-sheet frame and the blend toward it (Unity's animBlend stream)
     uv_next: vec2<f32>,
     frame_blend: f32,
+    // The vertex color: the instance color, or a trail's color at this end
+    color: vec4<f32>,
 }

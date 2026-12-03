@@ -1,10 +1,11 @@
-import type { VfxParticleSystem } from '@renderer/assets/vfx/types';
+import type { VfxParticleSystem, VfxTrails } from '@renderer/assets/vfx/types';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
 import { fractalNoise } from './noise';
 import { PARTICLE_RANDOMS, ParticleRandom, Salt } from './random';
 import { resolveShape, sampleShape, type ParticleShapeMesh, type ResolvedShape } from './shape';
+import { type TrailPath, TrailPaths, TrailWriter } from './trails';
 
 const GRAVITY = -9.81;
 const INITIAL_CAPACITY = 64;
@@ -131,6 +132,14 @@ export class ParticleSystemSimulation {
   private readonly byDistance = (a: number, b: number) => this.sortKey[b] - this.sortKey[a];
   readonly center: [number, number, number] = [0, 0, 0];
 
+  // Trails (VfxParticleSystem.trails): the paths particles laid (mode 'particles'), and the
+  // segments the last write drew
+  private readonly trailPaths: TrailPaths | undefined;
+  private readonly trailWriter: TrailWriter | undefined;
+  private steps = 0;
+  private instanceOf = new Int32Array(0); // particle index → its instance in the last write
+  private ribbonSource = new Int32Array(0); // ribbon point → particle index (-1: the transform)
+
   constructor(
     def: VfxParticleSystem,
     seed: number,
@@ -142,6 +151,10 @@ export class ParticleSystemSimulation {
     this.baseSeed = seed;
     this.shape = def.shape ? resolveShape(def.shape, shapeMesh) : undefined;
     this.sizeScaleLocal = (nodeScale[0] + nodeScale[1] + nodeScale[2]) / 3;
+    if (def.trails) {
+      this.trailPaths = def.trails.mode === 'particles' ? new TrailPaths() : undefined;
+      this.trailWriter = new TrailWriter(def.trails);
+    }
     this.reset();
   }
 
@@ -152,7 +165,9 @@ export class ParticleSystemSimulation {
     this.own.distance = 0;
     this.count = 0;
     this.nextId = 0;
+    this.steps = 0;
     this.deaths.length = 0;
+    this.trailPaths?.clear();
     this.prewarmPending = this.def.looping && this.def.prewarm;
     // Unity ignores the start delay of a prewarmed system
     const delayRandom = this.random.next();
@@ -166,7 +181,7 @@ export class ParticleSystemSimulation {
    * parents' particles: with none alive of its own it is done unless they emit again.
    */
   finished(emitting: boolean): boolean {
-    if (this.count > 0) return false;
+    if (this.count > 0 || (this.trailPaths?.paths.size ?? 0) > 0) return false;
     if (!emitting || this.subEmitter) return true;
     return !this.def.looping && this.time - this.delay >= this.def.duration;
   }
@@ -199,6 +214,16 @@ export class ParticleSystemSimulation {
 
     this.update(sysDt, e0);
     if (input.emitting && e1 > 0 && !this.subEmitter) this.emit(e0, e1, input, this.own, false);
+    if (this.trailPaths) this.layTrails(this.trailPaths, this.def.trails!);
+  }
+
+  /** The trail segments (TRAIL_SEGMENT records) the last write drew. */
+  get trailInstances(): Float32Array | undefined {
+    return this.trailWriter?.output();
+  }
+
+  get trailCount(): number {
+    return this.trailWriter?.count ?? 0;
   }
 
   /** System seconds the last step covered. */
@@ -293,6 +318,7 @@ export class ParticleSystemSimulation {
       emitting: true,
     };
     for (let i = 0; i < steps; i++) this.step(dt, still);
+    this.trailPaths?.shift(-this.time);
     this.time = 0;
   }
 
@@ -539,6 +565,27 @@ export class ParticleSystemSimulation {
       w++;
     }
     this.count = w;
+  }
+
+  // Lays each trailed particle's position on its path (in world space for a local system whose
+  // trails stay in the world), each point living a fraction of its particle's lifetime
+  private layTrails(paths: TrailPaths, def: VfxTrails): void {
+    const step = ++this.steps;
+    const toWorld = this.local && def.worldSpace;
+    for (let i = 0; i < this.count; i++) {
+      const r = this.randoms[i * PARTICLE_RANDOMS + Salt.Trail];
+      if (r >= def.ratio) continue;
+      const path = paths.of(this.ids[i], r);
+      path.seen = step;
+      const p = i * 3;
+      vec3.set(tmp, this.position[p], this.position[p + 1], this.position[p + 2]);
+      if (toWorld) vec3.transformMat4(tmp, tmp, this.current);
+      const life = this.lifetime[i];
+      let span = evalCurve(def.lifetime, this.age[i] / life, r) * life;
+      if (def.sizeAffectsLifetime) span *= this.startSize[p];
+      TrailPaths.lay(path, tmp[0], tmp[1], tmp[2], this.time + span, def.minVertexDistance);
+    }
+    paths.sweep(this.time, step, def.dieWithParticles);
   }
 
   private recordDeath(i: number): void {
@@ -803,6 +850,7 @@ export class ParticleSystemSimulation {
     const n = this.count;
     if (n === 0) {
       this.instanceView = this.instances.subarray(0, 0);
+      this.writeTrails(0, input.matrix);
       return this.instanceView;
     }
     const def = this.def;
@@ -917,7 +965,87 @@ export class ParticleSystemSimulation {
     }
 
     if (this.instanceView.length !== n * F) this.instanceView = out.subarray(0, n * F);
+    this.writeTrails(n, m);
     return this.instanceView;
+  }
+
+  // The trails of this write's `n` instances: a particle's path runs from the particle (its
+  // drawn position) back through the points it laid; a ribbon runs from the youngest particle
+  // (or the system's transform) to the oldest. Width and color follow the particle as drawn.
+  private writeTrails(n: number, m: mat4): void {
+    const writer = this.trailWriter;
+    if (!writer) return;
+    const def = this.def.trails!;
+    writer.reset();
+    const F = PARTICLE_INSTANCE_FLOATS;
+    const I = PARTICLE_INSTANCE;
+    const out = this.instances;
+    const world = this.worldPosition;
+    if (this.instanceOf.length < n) this.instanceOf = new Int32Array(this.capacity);
+    for (let j = 0; j < n; j++) this.instanceOf[this.order[j]] = j;
+
+    const paths = this.trailPaths;
+    if (paths) {
+      const fromLocal = this.local && !def.worldSpace;
+      for (let i = 0; i < n; i++) {
+        const path = paths.paths.get(this.ids[i]);
+        if (!path) continue;
+        const o = this.instanceOf[i] * F;
+        path.size = out[o + I.size];
+        path.ageFraction = out[o + I.agePercent];
+        for (let k = 0; k < 4; k++) path.color[k] = out[o + I.color + k];
+        writer.begin();
+        writer.add(world[i * 3], world[i * 3 + 1], world[i * 3 + 2]);
+        this.writePath(writer, path, fromLocal, m);
+      }
+      for (const path of paths.paths.values()) {
+        if (path.alive) continue;
+        writer.begin();
+        this.writePath(writer, path, fromLocal, m);
+      }
+      return;
+    }
+
+    if (this.ribbonSource.length < n + 1) this.ribbonSource = new Int32Array(this.capacity + 1);
+    const source = this.ribbonSource;
+    let points = 0;
+    writer.begin();
+    if (def.attachRibbonsToTransform && writer.add(m[12], m[13], m[14])) source[points++] = -1;
+    for (let i = n - 1; i >= 0; i--) {
+      if (this.randoms[i * PARTICLE_RANDOMS + Salt.Trail] >= def.ratio) continue;
+      if (writer.add(world[i * 3], world[i * 3 + 1], world[i * 3 + 2])) source[points++] = i;
+    }
+    const count = writer.measure();
+    // The transform point takes the style of the particle next to it
+    for (let k = 0; k < count; k++) {
+      const i = source[k] >= 0 ? source[k] : count > 1 ? source[k + 1] : -1;
+      if (i < 0) return;
+      const o = this.instanceOf[i] * F;
+      writer.stylePoint(
+        k,
+        this.randoms[i * PARTICLE_RANDOMS + Salt.Trail],
+        out[o + I.size],
+        out[o + I.agePercent],
+        out,
+        o + I.color,
+      );
+    }
+    writer.write();
+  }
+
+  // Adds `path`'s points newest first after its head, then styles and writes the strip
+  private writePath(writer: TrailWriter, path: TrailPath, fromLocal: boolean, m: mat4): void {
+    const p = path.points;
+    for (let k = p.length - 4; k >= 0; k -= 4) {
+      vec3.set(tmp, p[k], p[k + 1], p[k + 2]);
+      if (fromLocal) vec3.transformMat4(tmp, tmp, m);
+      writer.add(tmp[0], tmp[1], tmp[2]);
+    }
+    const count = writer.measure();
+    for (let k = 0; k < count; k++) {
+      writer.stylePoint(k, path.random, path.size, path.ageFraction, path.color, 0);
+    }
+    writer.write();
   }
 
   private sheetFrame(

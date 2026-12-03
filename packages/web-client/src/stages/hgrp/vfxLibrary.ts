@@ -176,6 +176,7 @@ async function resolveResources(
   const shapeMeshes = new Set<string>();
   for (const system of effect.systems) {
     if (system.renderer.material) used.add(system.renderer.material);
+    if (system.trails && system.renderer.trailMaterial) used.add(system.renderer.trailMaterial);
     if (system.renderer.mode === 'mesh' && system.renderer.mesh) meshes.add(system.renderer.mesh);
     if (system.shape?.type === 'mesh' && system.shape.mesh) shapeMeshes.add(system.shape.mesh);
   }

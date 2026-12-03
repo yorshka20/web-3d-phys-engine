@@ -10,6 +10,6 @@ fn vs_main(input: ParticleVertexInput) -> HGRPEffectVaryings {
         particle.position_ws,
         texcoords.texcoord0,
         texcoords.texcoord1,
-        input.inst_color,
+        particle.color,
     );
 }

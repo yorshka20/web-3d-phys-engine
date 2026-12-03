@@ -24,7 +24,7 @@ fn vs_main(input: ParticleVertexInput) -> ParticleUnlitVaryings {
     let particle = particle_expand(input);
     var out: ParticleUnlitVaryings;
     out.clip_position = mvp.mvp_matrix * vec4<f32>(particle.position_ws, 1.0);
-    out.color = input.inst_color * material.albedo;
+    out.color = particle.color * material.albedo;
     out.uv = particle.uv;
     out.uv_next = particle.uv_next;
     out.frame_blend = particle.frame_blend;

@@ -20,6 +20,9 @@ const PARTICLE_MODE_STRETCHED: i32 = 1;
 const PARTICLE_MODE_HORIZONTAL: i32 = 2;
 const PARTICLE_MODE_VERTICAL: i32 = 3;
 const PARTICLE_MODE_MESH: i32 = 4;
+// A trail segment: the record is frame/types.ts TRAIL_SEGMENT, the quad's x picks the end
+// (-0.5 at A, +0.5 at B) and its y the side, the quad turned about the trail to face the camera
+const PARTICLE_MODE_TRAIL: i32 = 5;
 
 const PARTICLE_ALIGN_VIEW: i32 = 0;
 const PARTICLE_ALIGN_WORLD: i32 = 1;
@@ -101,8 +104,23 @@ fn particle_expand(input: ParticleVertexInput) -> ParticleVertex {
 
     var offset: vec3<f32>;
     var normal: vec3<f32>;
+    // Along a trail segment: 0 at its start, 1 at its end
+    let trail_t = input.position.x + 0.5;
 
-    if (mode == PARTICLE_MODE_STRETCHED) {
+    if (mode == PARTICLE_MODE_TRAIL) {
+        let point = mix(input.inst_position, input.inst_velocity, trail_t);
+        let chord = particle_safe_normalize(input.inst_velocity - input.inst_position, mvp.camera_up);
+        let tangent = particle_safe_normalize(
+            select(input.inst_rotation, input.inst_custom2.xyz, trail_t > 0.5),
+            chord,
+        );
+        let view = particle_safe_normalize(mvp.camera_pos - point, -mvp.camera_forward);
+        // Quad x along the trail, y across it, the face toward the camera
+        let side = particle_safe_normalize(cross(view, tangent), mvp.camera_up);
+        let width = mix(size.x, size.y, trail_t);
+        offset = point - input.inst_position + side * (input.position.y * width);
+        normal = cross(tangent, side);
+    } else if (mode == PARTICLE_MODE_STRETCHED) {
         // Quad x runs along the velocity (Unity stretches the texture's horizontal axis), quad
         // y across it, turned about that axis to face the camera. Rotation does not apply.
         let speed = length(input.inst_velocity);
@@ -151,5 +169,13 @@ fn particle_expand(input: ParticleVertexInput) -> ParticleVertex {
     out.uv = (input.uv + particle_sheet_cell(frame_index, tiles)) / tiles;
     out.uv_next = (input.uv + particle_sheet_cell(frame_index + 1.0, tiles)) / tiles;
     out.frame_blend = frame - frame_index;
+    out.color = input.inst_color;
+    if (mode == PARTICLE_MODE_TRAIL) {
+        let u = mix(input.inst_age_percent, input.inst_frame, trail_t);
+        out.uv = vec2<f32>(u, 0.5 - input.position.y);
+        out.uv_next = out.uv;
+        out.frame_blend = 0.0;
+        out.color = mix(input.inst_color, input.inst_custom1, trail_t);
+    }
     return out;
 }

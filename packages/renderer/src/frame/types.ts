@@ -189,7 +189,29 @@ export const PARTICLE_INSTANCE = {
 } as const;
 export const PARTICLE_INSTANCE_FLOATS = 28;
 
-export type ParticleRenderMode = 'billboard' | 'stretched' | 'horizontal' | 'vertical' | 'mesh';
+// A trail batch (mode 'trail') draws one quad per trail segment, from point A to point B, in
+// the same record: the fields below reuse PARTICLE_INSTANCE offsets. Widths are full widths,
+// tangents unit directions along the trail at each end (equal on both sides of a shared
+// point, so consecutive segments meet), u is the texture coordinate along the trail.
+export const TRAIL_SEGMENT = {
+  start: PARTICLE_INSTANCE.position, // vec3, A
+  end: PARTICLE_INSTANCE.velocity, // vec3, B
+  width: PARTICLE_INSTANCE.size, // vec2: at A, at B
+  startTangent: PARTICLE_INSTANCE.rotation, // vec3
+  endTangent: PARTICLE_INSTANCE.custom2, // vec3
+  startU: PARTICLE_INSTANCE.agePercent,
+  endU: PARTICLE_INSTANCE.frame,
+  startColor: PARTICLE_INSTANCE.color, // vec4, linear RGB, straight alpha
+  endColor: PARTICLE_INSTANCE.custom1, // vec4
+} as const;
+
+export type ParticleRenderMode =
+  | 'billboard'
+  | 'stretched'
+  | 'horizontal'
+  | 'vertical'
+  | 'mesh'
+  | 'trail';
 
 // One particle system's live particles for this frame: one instanced draw.
 export interface ParticleBatch {

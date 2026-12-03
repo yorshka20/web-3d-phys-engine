@@ -156,6 +156,32 @@ export interface VfxTextureSheet {
   cycles: number;
 }
 
+// Unity's TrailModule. A trail's u runs from its head (0: the particle, or the youngest particle
+// of a ribbon) to its tail (1); widthOverTrail and colorOverTrail are curves over that u,
+// colorOverLifetime is over the particle's normalized age.
+export interface VfxTrails {
+  // particles: each particle draws the path it travelled; ribbon: one ribbon through the live
+  // particles in birth order
+  mode: 'particles' | 'ribbon';
+  ratio: number; // fraction of particles with a trail
+  lifetime: VfxCurve; // a trail point's life, as a fraction of its particle's lifetime
+  minVertexDistance: number;
+  textureMode: 'stretch' | 'tile' | 'distributePerSegment' | 'repeatPerSegment';
+  ribbonCount: number;
+  // A local-space system's trail points stay where they were laid in the world
+  worldSpace: boolean;
+  dieWithParticles: boolean;
+  sizeAffectsWidth: boolean;
+  sizeAffectsLifetime: boolean;
+  inheritParticleColor: boolean;
+  colorOverLifetime: VfxGradient;
+  widthOverTrail: VfxCurve;
+  colorOverTrail: VfxGradient;
+  splitSubEmitterRibbons: boolean;
+  // A ribbon starts at the system's transform
+  attachRibbonsToTransform: boolean;
+}
+
 export interface VfxParticleSystem {
   node: number; // index into VfxEffect.nodes
   duration: number;
@@ -226,7 +252,7 @@ export interface VfxParticleSystem {
     inherit: string[];
     probability: number;
   }[];
-  trails?: Record<string, unknown>; // shape decided with the trail renderer (task 12 V5); cook passes the module through
+  trails?: VfxTrails;
   renderer: VfxRenderer;
 }
 
