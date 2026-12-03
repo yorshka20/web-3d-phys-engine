@@ -1,4 +1,5 @@
 export * from './AnimationSystem';
+export * from './ClipEffectSystem';
 export * from './FacialSystem';
 export * from './PMXAnimationController';
 export * from './PMXAnimationSystem';

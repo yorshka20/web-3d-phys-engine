@@ -1,0 +1,236 @@
+import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import { mat4 } from 'gl-matrix';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
+import {
+  ClipEffectsComponent,
+  type ClipEffectTrigger,
+} from '../../../components/rendering/ClipEffectsComponent';
+import { ParticleEffectComponent } from '../../../components/rendering/ParticleEffectComponent';
+import { ParticleRenderComponent } from '../../../components/rendering/ParticleRenderComponent';
+import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
+import { SocketComponent } from '../../../components/rendering/SocketComponent';
+import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { Entity } from '../../../core/ecs/Entity';
+import { World } from '../../../core/ecs/World';
+import { ParticleSimulationSystem } from '../../rendering/ParticleSimulationSystem';
+import { effect, resources, system } from '../../rendering/particles/__tests__/fixtures';
+import { ClipEffectSystem } from '../ClipEffectSystem';
+
+const ASSET = 'clip_effect_host';
+const STEP = 1 / 60;
+
+// Ten particles a second for one second, each living a second
+const burning = effect(
+  system({
+    duration: 1,
+    startLifetime: { kind: 'const', value: 1 },
+    emission: {
+      rateOverTime: { kind: 'const', value: 10 },
+      rateOverDistance: { kind: 'const', value: 0 },
+      bursts: [],
+    },
+  }),
+);
+// Emits until told to stop
+const looping = effect(
+  system({
+    duration: 1,
+    looping: true,
+    startLifetime: { kind: 'const', value: 1 },
+    emission: {
+      rateOverTime: { kind: 'const', value: 10 },
+      rateOverDistance: { kind: 'const', value: 0 },
+      bursts: [],
+    },
+  }),
+);
+
+const NODE_LOCAL = mat4.fromTranslation(mat4.create(), [0, 0, 1]);
+
+function trigger(overrides: Partial<ClipEffectTrigger> = {}): ClipEffectTrigger {
+  return {
+    effect: 'burning',
+    node: 1,
+    local: NODE_LOCAL,
+    stationary: false,
+    finishOnExit: true,
+    ...overrides,
+  };
+}
+
+describe('ClipEffectSystem', () => {
+  let world: World;
+  let host: Entity;
+  let skeleton: SkeletonComponent;
+  let clips: ClipEffectsComponent;
+
+  beforeEach(() => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    world.addSystem(new ClipEffectSystem());
+    world.addSystem(new ParticleSimulationSystem());
+    const model = {
+      nodes: [
+        {
+          name: 'root',
+          children: [1],
+          translation: [0, 0, 0],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+        {
+          name: 'hand',
+          children: [],
+          translation: [0, 1, 0],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+      ],
+      roots: [0],
+      instances: [],
+      meshes: [],
+      animations: [
+        { name: 'entrance', duration: 3, channels: [], samplers: [] },
+        { name: 'idle', duration: 3, channels: [], samplers: [] },
+      ],
+    } as unknown as GLTFModel;
+    assetRegistry.register<'gltf'>(ASSET, model as never, {
+      type: 'gltf',
+      memorySize: 1,
+      dependencies: [],
+    });
+
+    host = world.createEntity('object');
+    host.addComponent(
+      world.createComponent(Mesh3DComponent, {
+        descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: ASSET },
+      }),
+    );
+    host.addComponent(world.createComponent(Transform3DComponent, { position: [5, 0, 0] }));
+    skeleton = world.createComponent(SkeletonComponent, { playing: true }) as SkeletonComponent;
+    // A composed pose: the hand one metre up
+    skeleton.worldMatrices = new Float32Array(32);
+    skeleton.worldMatrices.set(mat4.create(), 0);
+    skeleton.worldMatrices.set(mat4.fromTranslation(mat4.create(), [0, 1, 0]), 16);
+    host.addComponent(skeleton);
+    clips = world.createComponent(ClipEffectsComponent, {
+      byClip: new Map([
+        ['entrance', [trigger(), trigger({ effect: 'looping', finishOnExit: false })]],
+        ['idle', [trigger({ stationary: true })]],
+      ]),
+    }) as ClipEffectsComponent;
+    clips.effects.set('burning', { effect: burning, resources });
+    host.addComponent(clips);
+    world.addEntity(host);
+  });
+
+  // One frame: the playhead moves the way SkeletalAnimationSystem would move it
+  async function frame(time: number) {
+    skeleton.time = time;
+    await world.updateRender(STEP);
+  }
+
+  function effects(): ParticleEffectComponent[] {
+    return world
+      .getEntitiesWithComponents([ParticleEffectComponent])
+      .map((entity) =>
+        entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName),
+      );
+  }
+
+  function liveCount(fx: ParticleEffectComponent): number {
+    return fx.simulation!.systems[0].simulation.count;
+  }
+
+  it("spawns the playing clip's loaded effects on its clip clock, mounted on their node", async () => {
+    await frame(0);
+    const [fx] = effects();
+    expect(effects()).toHaveLength(1);
+    expect(fx.clock).toEqual({ kind: 'clip', host: host.id });
+    expect(fx.startTime).toBe(0);
+    const entity = world.getEntityById(clips.spawned[0].entity)!;
+    const socket = entity.getComponent<SocketComponent>(SocketComponent.componentName);
+    expect(socket.host).toBe(host.id);
+    expect(socket.node).toBe(1);
+    expect([...socket.local]).toEqual([...NODE_LOCAL]);
+
+    // The effect follows the playhead: a pause holds it, a scrub re-simulates it
+    await frame(0.55);
+    expect(liveCount(fx)).toBe(5);
+    await frame(0.55);
+    expect(liveCount(fx)).toBe(5);
+    await frame(0.25);
+    expect(liveCount(fx)).toBe(2);
+  });
+
+  it('spawns a trigger whose effect arrives later where the clip clock has got to', async () => {
+    await frame(0);
+    await frame(0.3);
+    clips.effects.set('looping', { effect: looping, resources });
+    await frame(0.6);
+    expect(effects()).toHaveLength(2);
+    const late = effects().find((fx) => fx.effect === looping)!;
+    expect(late.startTime).toBe(0);
+    expect(liveCount(late)).toBe(6);
+  });
+
+  it("lets the previous clip's effects play out on the new playhead", async () => {
+    clips.effects.set('looping', { effect: looping, resources });
+    await frame(0);
+    await frame(0.5);
+    const [first, second] = effects();
+    skeleton.clipIndex = 1;
+    await frame(0.1);
+    // Rebased: their own time carries on from 0.5 instead of jumping back to the new playhead
+    expect(first.startTime).toBeCloseTo(0.1 - 0.5, 6);
+    expect(first.time).toBeCloseTo(0.5, 6);
+    // finishOnExit stops emitting; the other keeps going
+    expect(first.stopEmittingAt).toBeCloseTo(0.5, 6);
+    expect(second.stopEmittingAt).toBeUndefined();
+    expect(clips.leftovers).toHaveLength(2);
+    // The new clip's own effect is stationary: placed where the node is, not socketed
+    const spawned = world.getEntityById(clips.spawned[0].entity)!;
+    expect(spawned.hasComponent(SocketComponent.componentName)).toBe(false);
+    const parent = spawned.getComponent<Transform3DComponent>(
+      Transform3DComponent.componentName,
+    ).parentMatrix!;
+    expect([parent[12], parent[13], parent[14]]).toEqual([5, 1, 1]);
+
+    // The finished one goes once its particles are dead; the looping one stays
+    for (let t = 0.2; t <= 1.3; t += 0.1) await frame(t);
+    expect(clips.leftovers).toHaveLength(1);
+    expect(world.getEntityById(clips.leftovers[0].entity)).toBeDefined();
+    // A playhead back before the change leaves that clip's past: the leftover goes
+    await frame(0.05);
+    expect(clips.leftovers).toHaveLength(0);
+    expect(effects()).toHaveLength(1);
+  });
+
+  it('restarts from nothing on request, and hides with its host', async () => {
+    clips.effects.set('looping', { effect: looping, resources });
+    await frame(0);
+    skeleton.clipIndex = 1;
+    await frame(0.1);
+    expect(effects()).toHaveLength(3);
+    clips.restart = true;
+    await frame(0.1);
+    expect(clips.leftovers).toHaveLength(0);
+    expect(effects()).toHaveLength(1);
+
+    const hostRender = world.createComponent(WebGPU3DRenderComponent, {
+      visible: false,
+    }) as WebGPU3DRenderComponent;
+    host.addComponent(hostRender);
+    await frame(0.2);
+    const render = world
+      .getEntityById(clips.spawned[0].entity)!
+      .getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName);
+    expect(render.visible).toBe(false);
+    hostRender.setVisible(true);
+    await frame(0.3);
+    expect(render.visible).toBe(true);
+  });
+});
