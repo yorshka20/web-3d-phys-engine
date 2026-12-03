@@ -19,6 +19,7 @@ import { PhysicsSystem } from '@ecs/systems/physics/PhysicsSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { EffectMeshSystem } from '@ecs/systems/rendering/EffectMeshSystem';
+import { EntityRenderVfxSystem } from '@ecs/systems/rendering/EntityRenderVfxSystem';
 import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulationSystem';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { rgba } from '@ecs/utils/color';
@@ -86,6 +87,7 @@ export async function bootApp({
   world.addSystem(new SocketSystem());
   world.addSystem(new ParticleSimulationSystem());
   world.addSystem(new EffectMeshSystem());
+  world.addSystem(new EntityRenderVfxSystem());
   world.addSystem(new WebGPURenderSystem(rootElement));
 
   const camera = create3DCamera(world, cameraConfig);

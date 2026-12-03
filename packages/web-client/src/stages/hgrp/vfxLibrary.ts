@@ -1,5 +1,7 @@
+import type { EntityRenderVfxAsset } from '@ecs/components/rendering/EntityRenderVfxComponent';
 import type { ParticleEffectResources } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import type { GLTFModel, GLTFPrimitive } from '@renderer/assets/GltfModel';
+import type { EntityVfxFile } from '@renderer/assets/vfx/entityTypes';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
   createHGRPMaterialFromPreset,
@@ -34,6 +36,7 @@ import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
 // export has no bindposes.
 
 const VFX_ROOT = '_vfx/';
+const VFX_ENTITY_ROOT = `${VFX_ROOT}entity/`;
 // Unity BlendMode enum values (UnityEngine.Rendering.BlendMode)
 const BLEND_ONE = 1;
 const BLEND_SRC_ALPHA = 5;
@@ -48,6 +51,9 @@ export interface VfxLibrary {
   effects: string[];
   // Loads by effect name, shared by every caller
   readonly loads: Map<string, Promise<LoadedVfxEffect>>;
+  // Every entity render VFX the manifest publishes, by name
+  entityEffects: string[];
+  readonly entityLoads: Map<string, Promise<LoadedEntityVfx>>;
 }
 
 export interface VfxMaterialReport {
@@ -65,12 +71,25 @@ export interface LoadedVfxEffect {
   materials: VfxMaterialReport;
 }
 
+export interface LoadedEntityVfx {
+  asset: EntityRenderVfxAsset;
+  materials: VfxMaterialReport;
+}
+
 export function createVfxLibrary(manifest: HGRPAssetManifest, manifestUrl: string): VfxLibrary {
-  const effects = Object.keys(manifest.files)
-    .filter((path) => hgrpAssetKind(path) === 'vfxEffect')
-    .map((path) => path.slice(VFX_ROOT.length, -'.vfx.json'.length))
-    .sort();
-  return { manifestUrl, manifest, effects, loads: new Map() };
+  const named = (kind: 'vfxEffect' | 'vfxEntity', prefix: string, suffix: string) =>
+    Object.keys(manifest.files)
+      .filter((path) => hgrpAssetKind(path) === kind)
+      .map((path) => path.slice(prefix.length, -suffix.length))
+      .sort();
+  return {
+    manifestUrl,
+    manifest,
+    effects: named('vfxEffect', VFX_ROOT, '.vfx.json'),
+    loads: new Map(),
+    entityEffects: named('vfxEntity', VFX_ENTITY_ROOT, '.entity.json'),
+    entityLoads: new Map(),
+  };
 }
 
 /** `name` with its resources, loaded on first use. A failed load is retried on the next ask. */
@@ -85,6 +104,52 @@ export function loadVfxEffect(library: VfxLibrary, name: string): Promise<Loaded
     })();
     load.catch(() => library.loads.delete(name));
     library.loads.set(name, load);
+  }
+  return load;
+}
+
+/**
+ * The entity render VFX `name` (scripts/hgrp/vfx-entity.mjs), ready to register on an
+ * EntityRenderVfxComponent: an additive effect's overlay material built from its preset on the
+ * character material path (a shader the HGRP family does not implement is reported and the
+ * effect draws no overlay), a dissolve effect's texture resolved to its URL. Loaded on first
+ * use; a failed load is retried on the next ask.
+ */
+export function loadEntityVfx(library: VfxLibrary, name: string): Promise<LoadedEntityVfx> {
+  let load = library.entityLoads.get(name);
+  if (!load) {
+    load = (async () => {
+      const { effect } = await fetchJson<EntityVfxFile>(
+        vfxUrl(library, `entity/${name}.entity.json`),
+      );
+      const materials: VfxMaterialReport = {
+        standInMaterials: [],
+        unmappedMaterials: [],
+        missingTextures: [],
+        undrawnMeshRenderers: [],
+      };
+      const asset: EntityRenderVfxAsset = { effect };
+      if (effect.kind === 'additive') {
+        const preset = await fetchJson<HGRPPreset>(vfxUrl(library, `entity/${effect.preset}`));
+        const material = await presetMaterial(
+          library,
+          preset,
+          effect.material,
+          materials,
+          materials.unmappedMaterials,
+        );
+        if (material) asset.overlay = { materialKey: material.materialKey, material };
+      } else if (effect.dissolveTexture) {
+        if (library.manifest.files[`${VFX_ROOT}textures/${effect.dissolveTexture}`]) {
+          asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);
+        } else {
+          materials.missingTextures.push(effect.dissolveTexture);
+        }
+      }
+      return { asset, materials };
+    })();
+    load.catch(() => library.entityLoads.delete(name));
+    library.entityLoads.set(name, load);
   }
   return load;
 }
@@ -194,7 +259,7 @@ async function resolveMeshRenderers(
   const materialOf = (name: string) => {
     let material = materials.get(name);
     if (!material) {
-      material = meshMaterial(library, preset, name, report);
+      material = presetMaterial(library, preset, name, report, report.undrawnMeshRenderers);
       materials.set(name, material);
     }
     return material;
@@ -242,28 +307,30 @@ async function resolveMeshRenderers(
 }
 
 /**
- * The material a mesh renderer draws `name` with, through the character material path, or
- * undefined (reported) when its shader has no implementation here.
+ * The material a mesh renderer (or an entity VFX overlay) draws `name` with, through the
+ * character material path, or undefined (reported in `undrawn`) when its shader has no
+ * implementation here.
  */
-async function meshMaterial(
+async function presetMaterial(
   library: VfxLibrary,
   preset: HGRPPreset,
   name: string,
   report: VfxMaterialReport,
+  undrawn: string[],
 ): Promise<HGRPMaterialDescriptor | undefined> {
   const exported = preset.materials[name];
   if (!exported) {
-    report.undrawnMeshRenderers.push(`${name}: not in the preset`);
+    undrawn.push(`${name}: not in the preset`);
     return undefined;
   }
-  const undrawn = hgrpUndrawnReason(exported.shader);
-  if (undrawn) {
-    report.undrawnMeshRenderers.push(`${name}: ${exported.shader}, ${undrawn}`);
+  const reason = hgrpUndrawnReason(exported.shader);
+  if (reason) {
+    undrawn.push(`${name}: ${exported.shader}, ${reason}`);
     return undefined;
   }
 
   if (!hgrpVariantForShader(exported.shader)) {
-    report.undrawnMeshRenderers.push(`${name}: ${exported.shader}`);
+    undrawn.push(`${name}: ${exported.shader}`);
     return undefined;
   }
   const textures = await loadMaterialTextures(library, preset.character, exported, report);
