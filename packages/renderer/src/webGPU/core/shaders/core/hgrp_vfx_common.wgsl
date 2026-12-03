@@ -1,7 +1,7 @@
-// Helpers shared by the HGRP effect shaders (materials/HGRPVfx.wgsl, materials/HGRPVfxBase.wgsl):
-// their layer UVs rotate about the UV centre and take the screen UV set the same way, and their
-// soft fade reads the depth prepass the same way. Needs the group-1 `mvp` binding and the
-// group-3 `scene_depth`.
+// Helpers shared by the HGRP effect shaders (materials/HGRPVfx*.wgsl): their layer UVs rotate
+// about the UV centre and take the screen UV set the same way, and their soft fade reads the
+// depth prepass the same way. Needs the group-1 `mvp` binding and the group-3 `scene_depth`
+// and `scene_lighting`.
 
 fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
     // HLSL mul(row vector, float2x2(m.xy, m.zw)) about the UV centre
@@ -37,4 +37,27 @@ fn hgrp_vfx_screen_uv(
     let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2];
     let origin_depth = -(mvp.view_matrix * origin).z;
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
+}
+
+// A layer texel as the effect shaders read it: as is, or its red channel as the alpha of white
+// (the "Use … As Alpha" toggles).
+fn hgrp_vfx_as_alpha(texel: vec4<f32>, as_alpha: f32) -> vec4<f32> {
+    return mix(texel, vec4<f32>(1.0, 1.0, 1.0, texel.x), as_alpha);
+}
+
+// The near-camera fade (_UseNearCameraFade): fade in over Start..End of view depth and out over
+// Start2..End2 (Start2 > End2), as written — fade = (start, end, start2, end2).
+fn hgrp_vfx_near_fade(view_depth: f32, fade: vec4<f32>, use_fade: f32) -> f32 {
+    return select(
+        1.0,
+        clamp((view_depth - fade.x) / (fade.y - fade.x), 0.0, 1.0)
+            * clamp((view_depth - fade.z) / (fade.w - fade.z), 0.0, 1.0),
+        use_fade != 0.0,
+    );
+}
+
+// The factor that leaves a color as authored through the post pass's exposure
+// (_IgnorePostExposure): the color is written pre-divided by it.
+fn hgrp_vfx_exposure_scale(ignore_post_exposure: f32) -> f32 {
+    return mix(1.0, 1.0 / max(scene_lighting.env_params.z, 1e-3), ignore_post_exposure);
 }

@@ -49,6 +49,10 @@ export interface ForwardPassTargets {
   getColorView(): GPUTextureView;
   getDepthView(): GPUTextureView;
   getHGRPFrameBindGroup(): GPUBindGroup;
+  /** The color attachment's texture, copied before the distortion draws */
+  getSceneColorTexture(): GPUTexture;
+  /** Where that copy goes: the texture the HGRP frame group binds for the distortion shaders */
+  getSceneColorCopyTexture(): GPUTexture;
 }
 
 /** The draw stages the forward pass encodes between its own walks. Renderer-private, not services. */
@@ -96,6 +100,8 @@ export class ForwardPass {
       furPrepass,
       opaque,
       transparent,
+      distortion,
+      afterDistortion,
       outline,
       transparentOutline,
       eyeOverlay,
@@ -108,6 +114,8 @@ export class ForwardPass {
     };
     await this.prepare(opaque, frame, frameData);
     await this.prepare(transparent, frame, frameData);
+    await this.prepare(distortion, frame, frameData);
+    await this.prepare(afterDistortion, frame, frameData);
     await this.stages.furPrepassStage.prepare(furPrepass);
     // One prepare over both hull lists: the stage's per-frame bind groups are keyed by
     // materialKey and cleared on entry, so preparing them separately would drop the first set.
@@ -159,7 +167,38 @@ export class ForwardPass {
     // to be rejected outside the silhouette ring (see DrawLists.transparentOutline).
     this.stages.outlineStage.encode(renderPass, transparentOutline, frameData);
 
+    if (distortion.length === 0) {
+      this.encode(renderPass, afterDistortion, frameData, frame, {});
+      renderPass.end();
+      return;
+    }
     renderPass.end();
+
+    // The game's DistortionPass: scene color copied once (_SceneColorTexture), then the
+    // distortion objects draw over the live target while sampling the copy — so they never see
+    // each other — then the transparents that asked to come after them. A copy cannot be taken
+    // inside a render pass, hence the second pass over the same attachments.
+    const sceneColor = this.targets.getSceneColorTexture();
+    commandEncoder.copyTextureToTexture(
+      { texture: sceneColor },
+      { texture: this.targets.getSceneColorCopyTexture() },
+      [sceneColor.width, sceneColor.height],
+    );
+    const distortionPass = commandEncoder.beginRenderPass({
+      label: 'distortion_render_pass',
+      colorAttachments: [{ view: this.targets.getColorView(), loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: {
+        view: this.targets.getDepthView(),
+        depthLoadOp: 'load',
+        depthStoreOp: 'store',
+        stencilLoadOp: 'load',
+        stencilStoreOp: 'store',
+      },
+    });
+    this.setFrameBindGroups(distortionPass);
+    this.encode(distortionPass, distortion, frameData, frame, {});
+    this.encode(distortionPass, afterDistortion, frameData, frame, {});
+    distortionPass.end();
   }
 
   /**

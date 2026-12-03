@@ -79,7 +79,7 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'sampleTex1', 'sampleTex2', 'softBlend'] },
 ];
 
-// Particle draws of VFXBaseV2: no TEXCOORD stream, Unity's default list, the common uv + custom
+// Particle draws of the effect variants with a particle path: no TEXCOORD stream, Unity's default list, the common uv + custom
 // data (with and without the next sheet frame), and streams that straddle TEXCOORD0/1 with
 // single-component sources.
 const PARTICLE_STREAM_LAYOUTS: string[][] = [
@@ -91,11 +91,13 @@ const PARTICLE_STREAM_LAYOUTS: string[][] = [
 ];
 
 function particleShaderIds(): string[] {
-  return [allOff('VFXBaseV2'), allOn('VFXBaseV2')].flatMap((permutation) =>
-    PARTICLE_STREAM_LAYOUTS.map((streams) =>
-      hgrpParticleShaderId(hgrpPermutationShaderId(permutation), streams),
-    ),
-  );
+  return (['VFXBaseV2', 'VFXRefract', 'VFXRadialBlur'] as const)
+    .flatMap((variant) => [allOff(variant), allOn(variant)])
+    .flatMap((permutation) =>
+      PARTICLE_STREAM_LAYOUTS.map((streams) =>
+        hgrpParticleShaderId(hgrpPermutationShaderId(permutation), streams),
+      ),
+    );
 }
 
 // WGSL forbids two declarations of one name in the SAME scope (a nested scope may shadow).

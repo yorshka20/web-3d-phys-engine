@@ -1,5 +1,6 @@
 import type { HGRPMaterialDescriptor, HGRPShaderVariant } from './descriptor';
 import { hgrpPermutationEnables } from './permutation';
+import type { HGRPSubsystemId } from './subsystems';
 import {
   BLACK_OPAQUE,
   color,
@@ -1342,6 +1343,223 @@ export const HGRP_VFXBASE_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// The near-camera fade the effect shaders share (core/hgrp_vfx_common.wgsl hgrp_vfx_near_fade).
+function nearFadeField(subsystem: HGRPSubsystemId): HGRPUniformField {
+  return {
+    name: 'near_fade',
+    type: 'vec4',
+    subsystem,
+    params: [NEAR_FADE_START, NEAR_FADE_END, NEAR_FADE_START2, NEAR_FADE_END2],
+    pack: (material) => [
+      readHGRPParam(material, NEAR_FADE_START) as number,
+      readHGRPParam(material, NEAR_FADE_END) as number,
+      readHGRPParam(material, NEAR_FADE_START2) as number,
+      readHGRPParam(material, NEAR_FADE_END2) as number,
+    ],
+    comment: '_NearCameraFadeDistance Start / End / Start2 / End2 (view depth, metres)',
+  };
+}
+
+// A UV rotation the material states in degrees, packed as the matrix hgrp_vfx_rotate applies:
+// the game's rot(p) = (p.x·c + p.y·s, −p.x·s + p.y·c) about the UV centre.
+function rotationField(name: string, subsystem: HGRPSubsystemId, key: string): HGRPUniformField {
+  const degrees = float(key, 0);
+  return {
+    name,
+    type: 'vec4',
+    subsystem,
+    params: [degrees],
+    pack: (material) => {
+      const radians = ((readHGRPParam(material, degrees) as number) * Math.PI) / 180;
+      const c = Math.cos(radians);
+      const s = Math.sin(radians);
+      return [c, -s, s, c];
+    },
+    comment: `${key} (degrees) as a 2x2 rotation about the UV centre, rows xy / zw`,
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// HGRPVfxIceParams — HGRP/Effect/VFXIce
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXICE_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxIceParams',
+  uniformVar: 'hgrp_vfxice',
+  variants: ['VFXIce'],
+  header:
+    'Uniform block for HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl, transcribed from the\n' +
+    "game's vfxice ForwardOnly pass): the main map under a tint, the NRE map's rim normal and\n" +
+    'emissive mask, the parallax repaint and the alpha dissolve.',
+  fields: [
+    vec4('tint_color', 'vfxIce', color('_TintColor', WHITE), 'HDR tint; a is not read'),
+    vec4(
+      'tiling_offset',
+      'vfxIce',
+      vector('_TilingOffset', IDENTITY_ST),
+      'main / NRE tiling xy, offset zw',
+    ),
+    vec4('emissive_color', 'vfxIce', color('_EmmissiveColor', WHITE), 'HDR, × NRE.w'),
+    vec4(
+      'dissolve_dir',
+      'vfxIce',
+      vector('_DissolveDir', ZERO4),
+      'object-space gradient axis of the dissolve',
+    ),
+    f32('tint_alpha', 'vfxIce', float('_TintColorAlpha', 1)),
+    f32('normal_scale', 'vfxIce', float('_NormalScale', 1), 'lerp from the flat normal'),
+    f32('uv_set', 'vfxIce', float('_UVSet', 0), '0 uv0, 1 object x / world y'),
+    f32('ignore_post_exposure', 'vfxIce', float('_IgnorePostExposure', 0)),
+    f32('use_dissolve', 'vfxIce', float('_UseDissolve', 0)),
+    f32('dissolve_schedule_offset', 'vfxIce', float('_DissolveScheduleOffset', 0)),
+    vec4('parallax_color', 'iceParallax', color('_ParallaxColor', BLACK_OPAQUE), 'HDR'),
+    vec4('parallax_st', 'iceParallax', vector('_ParallaxTex_ST', IDENTITY_ST)),
+    f32('parallax_march_num', 'iceParallax', float('_ParallaxMarchNum', 3), 'steps, at most 20'),
+    f32('parallax_scale', 'iceParallax', float('_ParallaxScale', 1)),
+    vec4(
+      'fresnel_color',
+      'iceFresnel',
+      color('_FresnelColor', WHITE),
+      'HDR rim color, a = how far it replaces the color',
+    ),
+    f32('fresnel_bias', 'iceFresnel', float('_FresnelBias', 0)),
+    f32('fresnel_power', 'iceFresnel', float('_FresnelPower', 1)),
+    f32('fresnel_flip', 'iceFresnel', float('_FresnelFlip', 0.001)),
+    f32('fresnel_affect_opacity', 'iceFresnel', float('_FresnelAffectOpacity', 1)),
+    vec4('dissolve_st', 'iceDissolveTex', vector('_DissolveTex_ST', IDENTITY_ST)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
+// HGRPVfxRefractParams — HGRP/Effect/VFXRefract
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXREFRACT_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxRefractParams',
+  uniformVar: 'hgrp_vfxrefract',
+  variants: ['VFXRefract'],
+  header:
+    'Uniform block for HGRP/Effect/VFXRefract (materials/HGRPVfxRefract.wgsl, transcribed from\n' +
+    "the game's vfxrefract Distortion pass): the refraction offset, and the mask / blend /\n" +
+    'dissolve layers and chromatic split that shape the re-read scene color.',
+  fields: [
+    vec4(
+      'refract_uv_speed',
+      'vfxRefract',
+      vector('_RefractUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.x',
+    ),
+    rotationField('refract_uv_rotate', 'vfxRefract', '_RefractTexUVRotate'),
+    vec4('refract_st', 'vfxRefract', vector('_RefractTex_ST', IDENTITY_ST)),
+    vec4('refract_dir', 'vfxRefract', vector('_RefractDir', [1, 1, 0, 0]), 'xy screen direction'),
+    nearFadeField('vfxRefract'),
+    f32('intensity', 'vfxRefract', float('_Intensity', 1)),
+    f32('tint_alpha', 'vfxRefract', float('_TintColorAlpha', 1)),
+    f32('bi_refract', 'vfxRefract', float('_Bi_Refract', 0), 'the map read as signed (2x − 1)'),
+    f32(
+      'refract_is_normal',
+      'vfxRefract',
+      float('_RefractIsNormal', 1),
+      'offset from the map as a normal (a, g) rather than along refract_dir',
+    ),
+    f32(
+      'use_main_as_mask',
+      'vfxRefract',
+      float('_UseMainTexAsMask', 0),
+      'the refraction strength also scales the chromatic split',
+    ),
+    f32('use_near_fade', 'vfxRefract', float('_UseNearCameraFade', 0)),
+    f32('dissolve_affect_blend', 'vfxRefract', float('_DissolveAffectBlend', 0)),
+    vec4(
+      'mask_uv_speed',
+      'refractMask',
+      vector('_MaskTexUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    rotationField('mask_uv_rotate', 'refractMask', '_MaskTexUVRotate'),
+    vec4('mask_st', 'refractMask', vector('_MaskTex_ST', IDENTITY_ST)),
+    f32('mask_as_alpha', 'refractMask', float('_UseMaskTexAsAlpha', 1)),
+    f32('mask_use_refract', 'refractMask', float('_MaskTexUseRefract', 0)),
+    vec4(
+      'blend_uv_speed',
+      'refractBlend',
+      vector('_BlendTexUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    rotationField('blend_uv_rotate', 'refractBlend', '_BlendTexUVRotate'),
+    vec4('blend_st', 'refractBlend', vector('_BlendTex_ST', IDENTITY_ST)),
+    vec4('blend_color', 'refractBlend', color('_BlendColor', WHITE), 'HDR, a = how far it applies'),
+    f32('blend_as_alpha', 'refractBlend', float('_UseBlendTexAsAlpha', 1)),
+    f32('blend_use_refract', 'refractBlend', float('_BlendTexUseRefract', 0)),
+    vec4(
+      'dissolve_uv_speed',
+      'refractDissolve',
+      vector('_DissolveUVSpeed', ZERO4),
+      'xy scroll per second',
+    ),
+    rotationField('dissolve_uv_rotate', 'refractDissolve', '_DissolveUVRotate'),
+    vec4('dissolve_st', 'refractDissolve', vector('_DissolveTex_ST', IDENTITY_ST)),
+    f32('dissolve_schedule_offset', 'refractDissolve', float('_DissolveScheduleOffset', 0)),
+    f32('dissolve_edge_sharp', 'refractDissolve', float('_DissolveEdgeSharp', 1)),
+    vec4('rb_offset', 'refractRbOffset', vector('_RBOffset', ZERO4), 'xy split offset, in 0.01 uv'),
+    vec4('rb_main_mask', 'refractRbOffset', color('_RBMainColorMask', [1, 0, 0, 1])),
+    vec4('rb_offset_mask', 'refractRbOffset', color('_RBOffsetColorMask', [0, 1, 1, 1])),
+    f32('rb_intensity', 'refractRbOffset', float('_RBIntensity', 1)),
+    f32('g_offset', 'refractRgbOffset', float('_GOffset', -1), 'second read at d × g_offset'),
+    vec4('rb_offset1_mask', 'refractRgbOffset', color('_RBOffset1ColorMask', [0, 1, 0, 1])),
+    vec4('rb_offset2_mask', 'refractRgbOffset', color('_RBOffset2ColorMask', [0, 0, 1, 1])),
+    f32('soft_distance', 'refractSoftBlend', float('_SoftDistance', 0.001)),
+  ],
+};
+
+// ---------------------------------------------------------------------------------------
+// HGRPVfxRadialBlurParams — HGRP/Effect/VFXRadialBlur
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXRADIALBLUR_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxRadialBlurParams',
+  uniformVar: 'hgrp_vfxradialblur',
+  variants: ['VFXRadialBlur'],
+  header:
+    'Uniform block for HGRP/Effect/VFXRadialBlur (materials/HGRPVfxRadialBlur.wgsl, transcribed\n' +
+    "from the game's vfxradialblur Distortion pass): the zoom blur toward the projected centre\n" +
+    'and its mask.',
+  fields: [
+    vec4(
+      'canter_offset',
+      'vfxRadialBlur',
+      vector('_CanterOffset', ZERO4),
+      'xy screen-uv shift of the centre',
+    ),
+    nearFadeField('vfxRadialBlur'),
+    f32('tint_alpha', 'vfxRadialBlur', float('_TintColorAlpha', 1)),
+    f32(
+      'in_particle',
+      'vfxRadialBlur',
+      float('_InParticle', 1),
+      'centre from TEXCOORD1.xyz (the particle centre stream) instead of the object origin',
+    ),
+    f32('intensity', 'vfxRadialBlur', float('_RadialBlurIntensity', 0.1)),
+    f32('power', 'vfxRadialBlur', float('_Power', 1)),
+    f32(
+      'with_screen_depth',
+      'vfxRadialBlur',
+      float('_RadialBlurWithScreenDepth', 0),
+      'divide the power by the centre view depth past the near plane',
+    ),
+    f32('use_near_fade', 'vfxRadialBlur', float('_UseNearCameraFade', 0)),
+    vec4(
+      'mask_uv_speed',
+      'radialBlurMask',
+      vector('_MaskTexUVSpeed', ZERO4),
+      'xy per second, zw per unit of TEXCOORD1.w',
+    ),
+    rotationField('mask_uv_rotate', 'radialBlurMask', '_MaskTexUVRotate'),
+    vec4('mask_st', 'radialBlurMask', vector('_MaskTex_ST', IDENTITY_ST)),
+    f32('mask_as_alpha', 'radialBlurMask', float('_UseMaskTexAsAlpha', 1)),
+  ],
+};
+
 // ---------------------------------------------------------------------------------------
 // HGRPOverlayShadowParams — HGRP/CharacterNPR_OverlayShadow (the shadow shells)
 // ---------------------------------------------------------------------------------------
@@ -1373,6 +1591,9 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
   HGRP_VFXBASE_PARAMS,
+  HGRP_VFXICE_PARAMS,
+  HGRP_VFXREFRACT_PARAMS,
+  HGRP_VFXRADIALBLUR_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
 ];
 

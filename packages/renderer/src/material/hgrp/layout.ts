@@ -5,6 +5,9 @@ import {
   HGRP_OVERLAY_SHADOW_PARAMS,
   HGRP_VFX_PARAMS,
   HGRP_VFXBASE_PARAMS,
+  HGRP_VFXICE_PARAMS,
+  HGRP_VFXRADIALBLUR_PARAMS,
+  HGRP_VFXREFRACT_PARAMS,
   hgrpParamsStructForVariant,
 } from './params';
 import { HGRPParamsStruct, HGRPUniformField, readHGRPParam } from './primitives';
@@ -42,6 +45,21 @@ export const HGRP_VFXBASE_PARAMS_LAYOUT = layoutParams(
   'generated/hgrp_vfxbase_params.wgsl',
 );
 
+export const HGRP_VFXICE_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXICE_PARAMS,
+  'generated/hgrp_vfxice_params.wgsl',
+);
+
+export const HGRP_VFXREFRACT_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXREFRACT_PARAMS,
+  'generated/hgrp_vfxrefract_params.wgsl',
+);
+
+export const HGRP_VFXRADIALBLUR_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXRADIALBLUR_PARAMS,
+  'generated/hgrp_vfxradialblur_params.wgsl',
+);
+
 export const HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT = layoutParams(
   HGRP_OVERLAY_SHADOW_PARAMS,
   'generated/hgrp_overlay_shadow_params.wgsl',
@@ -51,6 +69,9 @@ const LAYOUT_BY_STRUCT = new Map<HGRPParamsStruct, HGRPParamsLayout>([
   [HGRP_MATERIAL_PARAMS, HGRP_MATERIAL_PARAMS_LAYOUT],
   [HGRP_VFX_PARAMS, HGRP_VFX_PARAMS_LAYOUT],
   [HGRP_VFXBASE_PARAMS, HGRP_VFXBASE_PARAMS_LAYOUT],
+  [HGRP_VFXICE_PARAMS, HGRP_VFXICE_PARAMS_LAYOUT],
+  [HGRP_VFXREFRACT_PARAMS, HGRP_VFXREFRACT_PARAMS_LAYOUT],
+  [HGRP_VFXRADIALBLUR_PARAMS, HGRP_VFXRADIALBLUR_PARAMS_LAYOUT],
   [HGRP_OVERLAY_SHADOW_PARAMS, HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT],
 ]);
 

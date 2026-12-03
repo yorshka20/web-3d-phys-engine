@@ -122,7 +122,7 @@ struct HGRPVfxBaseRoles {
 }
 
 fn hgrp_vfxbase_texel(sampled: vec4<f32>, as_alpha: f32) -> vec4<f32> {
-    return mix(sampled, vec4<f32>(1.0, 1.0, 1.0, sampled.x), as_alpha);
+    return hgrp_vfx_as_alpha(sampled, as_alpha);
 }
 
 fn hgrp_vfxbase_feed_role(acc: vec4<f32>, texel: vec4<f32>, weight: f32, assign: f32) -> vec4<f32> {
@@ -248,7 +248,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     rgb = rimmed.rgb;
     alpha = rimmed.a;
 
-    let exposure_scale = mix(1.0, 1.0 / max(scene_lighting.env_params.z, 1e-3), p.ignore_post_exposure);
+    let exposure_scale = hgrp_vfx_exposure_scale(p.ignore_post_exposure);
     rgb = clamp(
         (rgb + max(rgb - vec3<f32>(p.exp_threshold), vec3<f32>(0.0)) * p.exp_intensity) * exposure_scale,
         vec3<f32>(0.0),
@@ -256,13 +256,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     );
 
     let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
-    let fade = p.near_fade;
-    let near_fade = select(
-        1.0,
-        clamp((view_depth - fade.x) / (fade.y - fade.x), 0.0, 1.0)
-            * clamp((view_depth - fade.z) / (fade.w - fade.z), 0.0, 1.0),
-        p.use_near_fade != 0.0,
-    );
+    let near_fade = hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     alpha = clamp(alpha * hgrp_vfxbase_soft_blend(input.position, view_depth) * near_fade, 0.0, 1.0);
 
     let premultiplied = rgb * alpha;

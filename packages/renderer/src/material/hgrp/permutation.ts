@@ -28,6 +28,9 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   CharacterNPR_VFX: 'hgrp_vfx_shader',
   CharacterNPR_OverlayShadow: 'hgrp_overlay_shadow_shader',
   VFXBaseV2: 'hgrp_vfxbase_shader',
+  VFXIce: 'hgrp_vfxice_shader',
+  VFXRefract: 'hgrp_vfxrefract_shader',
+  VFXRadialBlur: 'hgrp_vfxradialblur_shader',
 } as const satisfies Record<HGRPShaderVariant, string>;
 
 // Base shader id of a variant (the all-off permutation).

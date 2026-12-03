@@ -35,3 +35,8 @@
 @group(3) @binding(6) var hgrp_env_map: texture_cube<f32>;
 @group(3) @binding(7) var hgrp_env_sampler: sampler;
 @group(3) @binding(8) var<storage, read> hgrp_environment: HGRPEnvironmentSH;
+// Scene color as it stood before the distortion objects draw (the game's _SceneColorTexture,
+// copied once per frame after the transparent walk), and the linear clamp sampler the game
+// reads it with. Only the distortion shaders (VFXRefract, VFXRadialBlur) sample it.
+@group(3) @binding(9) var scene_color_copy: texture_2d<f32>;
+@group(3) @binding(10) var scene_color_sampler: sampler;

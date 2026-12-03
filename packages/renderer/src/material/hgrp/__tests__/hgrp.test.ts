@@ -424,7 +424,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (117 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (123 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -544,6 +544,12 @@ describe('HGRP material contract', () => {
         '_UseScreenUV',
         '_UseVertexOffset',
         '_UseVertexOffsetMask',
+        '_DissolveTexChannel',
+        '_UseMask',
+        '_UseBlend',
+        '_UseDissolve',
+        '_UseRBOffset',
+        '_UseRGBOffset',
       ].sort(),
     );
     expect(HGRP_TUNABLE_COLORS.map((d) => d.key).sort()).toEqual(
@@ -941,7 +947,12 @@ describe('generated WGSL', () => {
     // the CharacterNPR core's hooks only: another family's never enter its modules
     expect(includes).not.toContain(hgrpOffStubFragment('sampleTex0'));
     const vfxBase = new Set(hgrpApplicableSubsystems('VFXBaseV2'));
-    const npr = HGRP_STATIC_SUBSYSTEMS.filter((s) => s.wgsl && !vfxBase.has(s));
+    const nprFamily = new Set(
+      (
+        ['CharacterNPR', 'CharacterNPR_Skin', 'CharacterNPR_Hair', 'CharacterNPR_Eye'] as const
+      ).flatMap((variant) => hgrpApplicableSubsystems(variant)),
+    );
+    const npr = HGRP_STATIC_SUBSYSTEMS.filter((s) => s.wgsl && nprFamily.has(s));
     expect(includes).toHaveLength(npr.length);
     expect(hgrpSubsystemIncludes({ variant: 'VFXBaseV2', enabled: ['sampleTex0'] })).toEqual(
       [...vfxBase]
@@ -1092,7 +1103,7 @@ describe('packHGRPParams', () => {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
           const isVector =
-            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$/.test(
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset)$/.test(
               param.key,
             );
           const isHdr = ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(
@@ -1288,7 +1299,9 @@ describe('VFXBaseV2 particle path', () => {
 
   it('names the preset shaders a particle system can draw with', () => {
     expect(hgrpParticleVariantForShader('HGRP/Effect/VFXBaseV2')).toBe('VFXBaseV2');
-    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRefract')).toBeUndefined();
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRefract')).toBe('VFXRefract');
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRadialBlur')).toBe('VFXRadialBlur');
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXIce')).toBeUndefined();
     expect(hgrpParticleVariantForShader('HGRP/CharacterNPR')).toBeUndefined();
   });
 

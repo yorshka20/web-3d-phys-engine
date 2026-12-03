@@ -58,7 +58,20 @@ export type HGRPSubsystemId =
   | 'polarUv'
   | 'screenUv'
   | 'vertexOffset'
-  | 'vertexOffsetMask';
+  | 'vertexOffsetMask'
+  | 'vfxIce'
+  | 'iceParallax'
+  | 'iceFresnel'
+  | 'iceDissolveTex'
+  | 'vfxRefract'
+  | 'refractMask'
+  | 'refractBlend'
+  | 'refractDissolve'
+  | 'refractRbOffset'
+  | 'refractRgbOffset'
+  | 'refractSoftBlend'
+  | 'vfxRadialBlur'
+  | 'radialBlurMask';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -269,6 +282,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   {
     id: 'parallax',
     gate: '_UseParallax',
+    // VFXIce's _UseParallax is its own feature (iceParallax)
+    shaders: ['CharacterNPR'],
     tier: 'static',
     textures: ['_ParallaxTex'],
     wgsl: {
@@ -541,6 +556,145 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxbase_vertex_offset_mask.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_vertex_offset_mask', off: '1.0' }],
+    },
+  },
+  // HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl): unlit, the main map under a tint plus the
+  // NRE map's normal (for the rim) and emissive mask. Its keywords are static subsystems.
+  { id: 'vfxIce', shaders: ['VFXIce'], textures: ['_MainTex', '_NREMap'] },
+  // _PARALLAX_MAP: a marched height mask that repaints toward _ParallaxColor. Off: no repaint.
+  {
+    id: 'iceParallax',
+    gate: '_UseParallax',
+    tier: 'static',
+    shaders: ['VFXIce'],
+    textures: ['_ParallaxTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxice_parallax.wgsl',
+      hooks: [{ fn: 'hgrp_vfxice_parallax', off: 'color' }],
+    },
+  },
+  // _USE_FRESNEL: the view rim (x) and the opacity it carries (y). Off: no rim, full opacity.
+  {
+    id: 'iceFresnel',
+    gate: '_UseFresnel',
+    tier: 'static',
+    shaders: ['VFXIce'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxice_fresnel.wgsl',
+      hooks: [{ fn: 'hgrp_vfxice_fresnel', off: 'vec2<f32>(0.0, 1.0)' }],
+    },
+  },
+  // _USE_DISSOLVE, which the game compiles in when the dissolve reads _DissolveTex
+  // (_DissolveTexChannel 1) rather than the main map's alpha. The keyword also requires the
+  // _UseDissolve toggle, a uniform here: with it off the dissolve source is never read, so
+  // gating on the channel alone draws the same picture. Off: the main map's alpha.
+  {
+    id: 'iceDissolveTex',
+    gate: '_DissolveTexChannel',
+    tier: 'static',
+    shaders: ['VFXIce'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxice_dissolve_tex.wgsl',
+      hooks: [{ fn: 'hgrp_vfxice_dissolve_source', off: 'main_alpha' }],
+    },
+  },
+  // HGRP/Effect/VFXRefract (materials/HGRPVfxRefract.wgsl), a distortion shader: the scene color
+  // copy read at an offset _RefractTex gives. Drawn in the distortion phase
+  // (descriptor.ts hgrpRenderPhase).
+  { id: 'vfxRefract', shaders: ['VFXRefract'], textures: ['_RefractTex'] },
+  // _USE_MASK: the mask multiplies the color and the opacity. Off: white.
+  {
+    id: 'refractMask',
+    gate: '_UseMask',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_mask', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_BLEND: rgb = the color factor, a = the opacity factor. Off: neutral.
+  {
+    id: 'refractBlend',
+    gate: '_UseBlend',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    textures: ['_BlendTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_blend', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_DISSOLVE: a coverage that scales the offset and, by _DissolveAffectBlend, the opacity.
+  // Off: full coverage.
+  {
+    id: 'refractDissolve',
+    gate: '_UseDissolve',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_dissolve', off: '1.0' }],
+    },
+  },
+  // _USE_RBOFFSET: channels of a second, further-offset scene read pushed into the color (a
+  // chromatic split). Off: the refracted color as read.
+  {
+    id: 'refractRbOffset',
+    gate: '_UseRBOffset',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_rb_offset.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_rb_offset', off: 'base' }],
+    },
+  },
+  // _USE_RGBOFFSET: the split reads two offsets (d and d·_GOffset) instead of one. It does
+  // nothing without _USE_RBOFFSET (the game's MASK+RGBOFFSET blob equals its MASK blob). Off:
+  // the single offset read.
+  {
+    id: 'refractRgbOffset',
+    gate: '_UseRGBOffset',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_rgb_offset.wgsl',
+      hooks: [
+        {
+          fn: 'hgrp_vfxrefract_split',
+          off:
+            'max(base * hgrp_vfxrefract.rb_main_mask.rgb, ' +
+            'hgrp_vfxrefract_scene(uv + offset) * hgrp_vfxrefract.rb_offset_mask.rgb)',
+        },
+      ],
+    },
+  },
+  // _USE_SOFTBLEND: opacity over the view-depth gap to the opaque scene. Off: opaque.
+  {
+    id: 'refractSoftBlend',
+    gate: '_UseSoftBlend',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_soft_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_soft_blend', off: '1.0' }],
+    },
+  },
+  // HGRP/Effect/VFXRadialBlur (materials/HGRPVfxRadialBlur.wgsl), a distortion shader: the
+  // scene color copy smeared toward a projected centre.
+  { id: 'vfxRadialBlur', shaders: ['VFXRadialBlur'] },
+  {
+    id: 'radialBlurMask',
+    gate: '_UseMask',
+    tier: 'static',
+    shaders: ['VFXRadialBlur'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxradialblur_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxradialblur_mask', off: 'vec4<f32>(1.0)' }],
     },
   },
 ];

@@ -5,6 +5,8 @@ import {
   hgrpDrawListGateOn,
   hgrpFurPrepass,
   hgrpPermutationEnables,
+  HGRPRenderPhase,
+  hgrpRenderPhase,
   hgrpStencilRef,
   hgrpStencilRole,
 } from '../../../material/hgrp';
@@ -104,6 +106,17 @@ export interface DrawLists {
    * queue: sorting order, then render-queue priority, then distance).
    */
   transparent: TransparentDrawItem[];
+  /**
+   * The distortion shaders' draws (material/hgrp hgrpRenderPhase), encoded after everything
+   * the transparent walk and its hulls drew, in a pass of their own over a copy of the scene
+   * color they sample. Sorted like `transparent`.
+   */
+  distortion: TransparentDrawItem[];
+  /**
+   * Blend draws of the materials that set _RenderTransparentAfterDistortion, encoded after
+   * `distortion`, over the distorted image. Sorted like `transparent`.
+   */
+  afterDistortion: TransparentDrawItem[];
   /**
    * Inverted-hull outline draws of the non-blend materials with `_EnableOutline`, encoded
    * right after the opaque walk. One pipeline per distinct `_OutlineZTest`
@@ -260,6 +273,8 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
     furPrepass: [],
     opaque: [],
     transparent: [],
+    distortion: [],
+    afterDistortion: [],
     outline: [],
     transparentOutline: [],
     eyeOverlay: [],
@@ -274,7 +289,10 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
   }
   for (const batch of frameData.particles) {
     const item = particleDraw(batch, viewMatrix);
-    if (item) lists.transparent.push(item);
+    if (item) {
+      const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
+      phaseList(lists, material ? hgrpRenderPhase(material) : 'main').push(item);
+    }
   }
 
   lists.opaque.sort(
@@ -284,12 +302,9 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
       compareKeys(a.pipelineKey, b.pipelineKey) ||
       byStateCost(a, b),
   );
-  lists.transparent.sort(
-    (a, b) =>
-      transparentOrder(a) - transparentOrder(b) ||
-      (a.sortPriority ?? 0) - (b.sortPriority ?? 0) ||
-      b.viewDepth - a.viewDepth,
-  );
+  lists.transparent.sort(byTransparentOrder);
+  lists.distortion.sort(byTransparentOrder);
+  lists.afterDistortion.sort(byTransparentOrder);
   // The hulls write depth and test against it, so overlapping shells resolve correctly
   // whatever order they are encoded in — state cost is the only thing left to optimize.
   lists.furPrepass.sort(byStateCost);
@@ -299,6 +314,27 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
   lists.hairUnderBrow.sort(byStateCost);
 
   return lists;
+}
+
+// Unity's transparent queue order: sorting order, then render-queue priority, then back to front.
+function byTransparentOrder(a: TransparentDrawItem, b: TransparentDrawItem): number {
+  return (
+    transparentOrder(a) - transparentOrder(b) ||
+    (a.sortPriority ?? 0) - (b.sortPriority ?? 0) ||
+    b.viewDepth - a.viewDepth
+  );
+}
+
+/** The depth-sorted list a draw of the given render phase joins. */
+function phaseList(lists: DrawLists, phase: HGRPRenderPhase): TransparentDrawItem[] {
+  switch (phase) {
+    case 'distortion':
+      return lists.distortion;
+    case 'afterDistortion':
+      return lists.afterDistortion;
+    case 'main':
+      return lists.transparent;
+  }
 }
 
 /** Which lists one renderable joins. */
@@ -339,10 +375,11 @@ function route(renderable: RenderData, lists: DrawLists, viewMatrix: Float32Arra
       material && hgrpStencilRole(material) !== 'none' ? hgrpStencilRef(material) : undefined,
   };
 
-  if (isBlend) {
+  const phase = material ? hgrpRenderPhase(material) : 'main';
+  if (isBlend || phase !== 'main') {
     item.viewDepth = computeViewDepth(renderable, viewMatrix);
     item.sortPriority = material?.floats._TransparentSortPriority ?? 0;
-    lists.transparent.push(item);
+    phaseList(lists, phase).push(item);
     return;
   }
 

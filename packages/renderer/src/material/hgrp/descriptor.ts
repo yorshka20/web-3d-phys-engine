@@ -19,7 +19,13 @@ export type HGRPShaderVariant =
   | 'CharacterNPR_VFX'
   | 'CharacterNPR_OverlayShadow'
   // HGRP/Effect/VFXBaseV2: the general effect shader of weapons, skills and scene effects
-  | 'VFXBaseV2';
+  | 'VFXBaseV2'
+  // HGRP/Effect/VFXIce: unlit ice crystals (parallax-masked color, normal-mapped rim)
+  | 'VFXIce'
+  // HGRP/Effect/VFXRefract and VFXRadialBlur: the distortion shaders, which redraw the scene
+  // color they sample (hgrpRenderPhase)
+  | 'VFXRefract'
+  | 'VFXRadialBlur';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -70,6 +76,50 @@ const HGRP_UNDRAWN_SHADERS: Readonly<Record<string, string>> = {
   // which the one material using it — lastrite's skill mesh — leaves at 0).
   'HGRP/Effect/VFXTransparentDepthOnly': 'a depth-only effect shader that writes no color',
 };
+
+// The property a variant's pass reads its ZWrite state from (VFXIce: `ZWrite [_VFXIceZWrite]`).
+const HGRP_DEPTH_WRITE_PROPERTY: Partial<Record<HGRPShaderVariant, string>> = {
+  VFXIce: '_VFXIceZWrite',
+};
+
+export function hgrpDepthWriteProperty(variant: HGRPShaderVariant): string {
+  return HGRP_DEPTH_WRITE_PROPERTY[variant] ?? '_ZWrite';
+}
+
+// The variants whose game shader has a SHADOWCASTER pass: the character shaders. No effect
+// shader has one (vfxbasev2, vfxice, the distortion shaders: ForwardOnly / Distortion only),
+// so an opaque effect mesh casts nothing however it is drawn.
+const HGRP_SHADOW_CASTER_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
+  'CharacterNPR',
+  'CharacterNPR_Skin',
+  'CharacterNPR_Hair',
+  'CharacterNPR_Eye',
+]);
+
+export function hgrpVariantCastsShadow(variant: HGRPShaderVariant): boolean {
+  return HGRP_SHADOW_CASTER_VARIANTS.has(variant);
+}
+
+// Where in the frame a material draws, after the game's pass structure
+// (HG.Rendering.Runtime HGRenderPathDefaultDeferred: TransparentPass, then DistortionPass).
+// 'distortion': a shader whose only pass is LightMode "Distortion" — it draws after the whole
+// transparent queue, over the scene color it samples, and that sampled copy is taken once
+// before the first distortion draw (DistortionPassConstructor), so distortion draws never see
+// each other. 'afterDistortion': a transparent material that sets
+// _RenderTransparentAfterDistortion, drawn in the pass's transparentAfterDistortion list, over
+// the distorted image and out of its reach. 'main': every other material, in the forward walk.
+export type HGRPRenderPhase = 'main' | 'distortion' | 'afterDistortion';
+
+const HGRP_DISTORTION_VARIANTS: ReadonlySet<string> = new Set(['VFXRefract', 'VFXRadialBlur']);
+
+export function hgrpRenderPhase(material: HGRPMaterialDescriptor): HGRPRenderPhase {
+  if (HGRP_DISTORTION_VARIANTS.has(material.variant)) {
+    return 'distortion';
+  }
+  return material.alphaMode === 'blend' && material.floats._RenderTransparentAfterDistortion === 1
+    ? 'afterDistortion'
+    : 'main';
+}
 
 // Why the game shows nothing for a shader's materials, when it is one of those.
 export function hgrpUndrawnReason(shader: string): string | undefined {
@@ -123,12 +173,19 @@ export function hgrpBlendMode(floats: Record<string, number>): HGRPBlendMode {
 const UNITY_CULL_OFF = 0;
 const UNITY_CULL_FRONT = 1;
 
+const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
+  'VFXBaseV2',
+  'VFXIce',
+  'VFXRefract',
+  'VFXRadialBlur',
+]);
+
 function hgrpDoubleSided(
   materialName: string,
   variant: HGRPShaderVariant,
   floats: Record<string, number>,
 ): boolean {
-  const cull = variant === 'VFXBaseV2' ? floats._CullMode : floats._Cull;
+  const cull = HGRP_CULL_MODE_VARIANTS.has(variant) ? floats._CullMode : floats._Cull;
   if (cull === UNITY_CULL_FRONT) {
     // The semantic pipeline key carries only one- or two-sided: drawn two-sided, the back
     // faces the material shows stay visible, at the cost of its front faces showing as well.

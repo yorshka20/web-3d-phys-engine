@@ -61,6 +61,8 @@ const READ_COMPONENTS = 8;
 
 const PARTICLE_SHADER_ID_BY_VARIANT: Partial<Record<HGRPShaderVariant, string>> = {
   VFXBaseV2: 'hgrp_vfxbase_particle_shader',
+  VFXRefract: 'hgrp_vfxrefract_particle_shader',
+  VFXRadialBlur: 'hgrp_vfxradialblur_particle_shader',
 };
 
 const STREAMS_SEPARATOR = '@';

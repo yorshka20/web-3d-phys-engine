@@ -1,3 +1,4 @@
+import { hgrpVariantCastsShadow } from './descriptor';
 import type { HGRPMaterialDescriptor, HGRPShaderVariant } from './descriptor';
 import type { HGRPPermutation } from './permutation';
 import { hgrpSlotOwners } from './subsystems';
@@ -124,6 +125,11 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // VFXBaseV2's vertex push (.r) and its mask (.r); white by default
   _OffsetTex: { srgb: false, unset: 'white' },
   _OffsetMaskTex: { srgb: false, unset: 'white' },
+  // VFXIce: normal xy, roughness z (unread), emissive mask w; Properties default "bump"
+  _NREMap: { srgb: false, unset: 'bump' },
+  // VFXIce's and VFXRefract's dissolve noise (.r), VFXRefract's offset map
+  _DissolveTex: { srgb: false, unset: 'white' },
+  _RefractTex: { srgb: false, unset: 'white' },
 };
 
 // Slots each variant can bind, in binding order (3..): the texture slots the ripped presets
@@ -202,6 +208,9 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_OffsetTex',
       '_OffsetMaskTex',
     ],
+    VFXIce: ['_MainTex', '_NREMap', '_ParallaxTex', '_DissolveTex'],
+    VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex'],
+    VFXRadialBlur: ['_MaskTex'],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot
@@ -334,5 +343,9 @@ export function hgrpShadowCutout(material: HGRPMaterialDescriptor): HGRPShadowCu
 // (workbook 2026-12-02-purrche-fur). They still RECEIVE the shadow: their shaders read
 // _ScreenSpaceShadowMask and _DisableSelfShadow is 0 on all of them.
 export function hgrpCastsCharacterShadow(material: HGRPMaterialDescriptor): boolean {
-  return material.alphaMode !== 'blend' && !material.permutation.enabled.includes('uv2Color');
+  return (
+    hgrpVariantCastsShadow(material.variant) &&
+    material.alphaMode !== 'blend' &&
+    !material.permutation.enabled.includes('uv2Color')
+  );
 }

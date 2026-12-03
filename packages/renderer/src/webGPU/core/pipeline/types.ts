@@ -1,6 +1,7 @@
 import { GeometryData, VertexFormat } from '@renderer/geometry/GeometryFactory';
 import { AlphaMode, MaterialPipelineFacts, TransparentBlendMode } from '../../../material/types';
 import {
+  hgrpDepthWriteProperty,
   HGRPMaterialDescriptor,
   HGRPStencilRole,
   hgrpStencilRole,
@@ -514,7 +515,11 @@ function isFurPrepassed(material: MaterialPipelineFacts): boolean {
 
 function determineDepthWrite(material: MaterialPipelineFacts): boolean {
   if (material.alphaMode === 'blend') {
-    return materialFloat(material, '_ZWrite') === 1;
+    const property =
+      material.materialType === 'hgrp'
+        ? hgrpDepthWriteProperty((material as HGRPMaterialDescriptor).variant)
+        : '_ZWrite';
+    return materialFloat(material, property) === 1;
   }
   return !isFurPrepassed(material);
 }

@@ -458,6 +458,18 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     description:
       'HGRP Effect/VFXBaseV2 material shader (general effect: trails, sheets, particles)',
   },
+  VFXIce: {
+    fileName: 'materials/HGRPVfxIce.wgsl',
+    description: 'HGRP Effect/VFXIce material shader (unlit ice crystals)',
+  },
+  VFXRefract: {
+    fileName: 'materials/HGRPVfxRefract.wgsl',
+    description: 'HGRP Effect/VFXRefract material shader (screen refraction, distortion phase)',
+  },
+  VFXRadialBlur: {
+    fileName: 'materials/HGRPVfxRadialBlur.wgsl',
+    description: 'HGRP Effect/VFXRadialBlur material shader (zoom blur, distortion phase)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -579,17 +591,39 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 // entry; its keywords are subsystem hooks like the character shaders'. On a particle system
 // the vertex entry expands the particle instead and builds TEXCOORD0/1 from the renderer's
 // vertex streams (material/hgrp/particle.ts); the fragment stage is the same.
+//
+// The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
+// distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
+// call; VFXIce has no particle path.
+const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
+  Record<HGRPShaderVariant, { mesh: string; particle?: string }>
+> = {
+  VFXBaseV2: {
+    mesh: 'core/hgrp_vfxbase_mesh_vertex.wgsl',
+    particle: 'core/hgrp_vfxbase_particle_vertex.wgsl',
+  },
+  VFXIce: { mesh: 'core/hgrp_vfxice_mesh_vertex.wgsl' },
+  VFXRefract: {
+    mesh: 'core/hgrp_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_effect_particle_vertex.wgsl',
+  },
+  VFXRadialBlur: {
+    mesh: 'core/hgrp_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_effect_particle_vertex.wgsl',
+  },
+};
+
 function hgrpVfxBaseIncludes(
   permutation: HGRPPermutation,
   particleStreams?: readonly HGRPParticleStream[],
 ): string[] {
+  const entries = HGRP_EFFECT_VERTEX_ENTRIES[permutation.variant];
+  if (!entries || (particleStreams && !entries.particle)) {
+    throw new Error(`HGRP ${permutation.variant}: no effect vertex entry for this renderer`);
+  }
   const vertex = particleStreams
-    ? [
-        ...PARTICLE_VERTEX_INCLUDES,
-        hgrpParticleStreamsFragment(particleStreams),
-        'core/hgrp_vfxbase_particle_vertex.wgsl',
-      ]
-    : ['core/gltf_skinning.wgsl', 'core/hgrp_vertex.wgsl', 'core/hgrp_vfxbase_mesh_vertex.wgsl'];
+    ? [...PARTICLE_VERTEX_INCLUDES, hgrpParticleStreamsFragment(particleStreams), entries.particle!]
+    : ['core/gltf_skinning.wgsl', 'core/hgrp_vertex.wgsl', entries.mesh];
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
@@ -633,6 +667,9 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'CharacterNPR_OverlayShadow':
       return hgrpOverlayShadowIncludes(permutation);
     case 'VFXBaseV2':
+    case 'VFXIce':
+    case 'VFXRefract':
+    case 'VFXRadialBlur':
       return hgrpVfxBaseIncludes(permutation);
     default:
       return hgrpNprFamilyIncludes(permutation, { vertex: true, shading: true });

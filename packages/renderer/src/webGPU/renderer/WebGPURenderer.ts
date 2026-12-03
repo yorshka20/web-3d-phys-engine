@@ -97,6 +97,9 @@ interface SizedTextures {
   /** HDR scene-color target: the forward pass renders here, the tonemap pass resolves it to
    *  the swapchain (format authority: WebGPUContext.getSceneColorFormat) */
   sceneColor: GPUTexture;
+  /** The game's `_SceneColorTexture`: scene color as it stood after the transparent walk,
+   *  copied once per frame before the distortion objects draw over it and sample it */
+  sceneColorCopy: GPUTexture;
 }
 
 /**
@@ -154,7 +157,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly blitPass: BlitPass;
   // Per-frame HGRP globals (group 3): rebuilt when the prepass depth texture is recreated
   private hgrpFrameBindGroup?: GPUBindGroup;
-  private hgrpFrameBindGroupTexture?: GPUTexture;
+  private hgrpFrameBindGroupTargets?: SizedTextures;
   // SceneLighting uniform (group 3 binding 1), rewritten from sceneSettings every frame
   private sceneLightingBuffer?: GPUBuffer;
   private readonly sceneLightingData = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4);
@@ -168,6 +171,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   // Character self-shadow map (group 3 binding 4), written by CharacterShadowPass
   private characterShadowMap?: GPUTexture;
   private characterShadowSampler?: GPUSampler;
+  private sceneColorSampler?: GPUSampler;
 
   // batch rendering
   private readonly renderBatches: Map<string, RenderBatch>;
@@ -391,6 +395,8 @@ export class WebGPURenderer implements IWebGPURenderer {
         getColorView: () => this.sizedTextures.sceneColor.createView(),
         getDepthView: () => this.sizedTextures.depth.createView(),
         getHGRPFrameBindGroup: () => this.getHGRPFrameBindGroup(),
+        getSceneColorTexture: () => this.sizedTextures.sceneColor,
+        getSceneColorCopyTexture: () => this.sizedTextures.sceneColorCopy,
       },
     );
     const depthPrepass = new DepthPrepass({
@@ -497,12 +503,26 @@ export class WebGPURenderer implements IWebGPURenderer {
         height: canvas.height,
       },
       format: this.context.getSceneColorFormat(),
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      // COPY_SRC: the distortion phase samples a copy of it (sceneColorCopy)
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC,
       label: 'Scene Color Texture',
     });
     console.log('[WebGPURenderer] Created HDR scene color texture');
 
-    return { depth, prepassDepth, ldr, sceneColor };
+    const sceneColorCopy = this.device.createTexture({
+      size: {
+        width: canvas.width,
+        height: canvas.height,
+      },
+      format: this.context.getSceneColorFormat(),
+      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+      label: 'Scene Color Copy Texture',
+    });
+
+    return { depth, prepassDepth, ldr, sceneColor, sceneColorCopy };
   }
 
   /**
@@ -1006,10 +1026,7 @@ export class WebGPURenderer implements IWebGPURenderer {
    * BindGroupManager, which would go stale then.
    */
   private getHGRPFrameBindGroup(): GPUBindGroup {
-    if (
-      !this.hgrpFrameBindGroup ||
-      this.hgrpFrameBindGroupTexture !== this.sizedTextures.prepassDepth
-    ) {
+    if (!this.hgrpFrameBindGroup || this.hgrpFrameBindGroupTargets !== this.sizedTextures) {
       this.hgrpFrameBindGroup = this.device.createBindGroup({
         label: 'hgrpFrameBindGroup',
         layout: getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
@@ -1023,9 +1040,11 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 6, resource: this.environmentBakePass.getIBLView() },
           { binding: 7, resource: this.environmentBakePass.getSampler() },
           { binding: 8, resource: { buffer: this.environmentBakePass.getSHBuffer() } },
+          { binding: 9, resource: this.sizedTextures.sceneColorCopy.createView() },
+          { binding: 10, resource: this.getSceneColorSampler() },
         ],
       });
-      this.hgrpFrameBindGroupTexture = this.sizedTextures.prepassDepth;
+      this.hgrpFrameBindGroupTargets = this.sizedTextures;
     }
     return this.hgrpFrameBindGroup;
   }
@@ -1067,6 +1086,20 @@ export class WebGPURenderer implements IWebGPURenderer {
       });
     }
     return this.characterShadowSampler;
+  }
+
+  // The game samples _SceneColorTexture through sampler_LinearClamp
+  private getSceneColorSampler(): GPUSampler {
+    if (!this.sceneColorSampler) {
+      this.sceneColorSampler = this.device.createSampler({
+        label: 'sceneColorSampler',
+        magFilter: 'linear',
+        minFilter: 'linear',
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+      });
+    }
+    return this.sceneColorSampler;
   }
 
   // Allocated at its capacity once: the bind group is cached across frames, so the buffer's

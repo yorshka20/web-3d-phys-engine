@@ -130,6 +130,11 @@ prepare: async — resolve pipelines (once per pipelineKey), geometry, material 
          (once per materialKey per frame), PMX animation buffers (once per asset per frame)
 encode:  fully synchronous state-cached walk over opaque then transparent, one pass encoder;
          a bind is re-issued only when its identity key changes; drawIndexed per item
+distort: HGRP materials whose phase (material/hgrp hgrpRenderPhase) is 'distortion' or
+         'afterDistortion' — meshes and particle batches alike — leave the transparent list for
+         lists of their own, sorted the same way. When the distortion list is non-empty, the
+         scene color is copied once (sceneColor → sceneColorCopy, group 3 binding 9/10) and a
+         second pass (load/store) draws the distortion list, then the afterDistortion list
 ```
 
 Bind-slot semantics by material family (group 0 = time, group 1 = MVP, always):
