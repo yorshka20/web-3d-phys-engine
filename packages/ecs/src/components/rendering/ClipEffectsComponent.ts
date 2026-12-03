@@ -1,6 +1,7 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
 import type { ParticleEffectResources } from '../../systems/rendering/particles/ParticleEffectSimulation';
+import type { SocketFollow } from './SocketComponent';
 
 /** One effect a clip spawns when it starts playing. */
 export interface ClipEffectTrigger {
@@ -8,10 +9,14 @@ export interface ClipEffectTrigger {
   effect: string;
   // The carrying node, as an index into the host model's nodes
   node: number;
-  // From the node's frame to the effect root, column-major 4x4
+  // From the node's frame to the mount the effect is authored under, column-major 4x4
   local: ArrayLike<number>;
-  // Placed where the node is when it spawns, then left in world space
+  // How a carried root follows the mount
+  follow: SocketFollow;
+  // Placed where the mount is when it spawns — its point and rotation, at the firing
+  // Animator object's local scale (`animatorScale`) — then left in world space
   stationary: boolean;
+  animatorScale: readonly [number, number, number];
   // Stops emitting when its clip is left; its live particles play out either way
   finishOnExit: boolean;
 }

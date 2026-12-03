@@ -2,16 +2,18 @@ import { ClipPoseSampler, clipTimeAt } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4 } from 'gl-matrix';
 import type { EffectEmitter } from '../../../components/rendering/ParticleEffectComponent';
+import { placeOnSocket } from '../../animation/socketPlacement';
 import type { EmitterPoses } from './ParticleEffectSimulation';
 
 /**
  * EmitterPoses of an effect carried by an animated host (ParticleEffectComponent.emitter):
- * the root at an effect time is the carrying node at the clip time the host played then,
- * evaluated from the clip. The host's own world transform is taken as it stands now.
+ * the root at an effect time is placed on the carrying node at the clip time the host played
+ * then, evaluated from the clip. The host's own world transform is taken as it stands now.
  */
 export class HostEmitterPoses implements EmitterPoses {
   private readonly sampler = new ClipPoseSampler();
   private readonly node = mat4.create();
+  private readonly placed = mat4.create();
   private readonly hostWorld = mat4.create();
   private model: GLTFModel | undefined;
   private emitter: EffectEmitter | undefined;
@@ -31,7 +33,7 @@ export class HostEmitterPoses implements EmitterPoses {
   }
 
   rootAt(time: number, out: mat4): void {
-    const { segments, node, local } = this.emitter!;
+    const { segments, node, local, follow } = this.emitter!;
     const model = this.model!;
     let segment = segments[0];
     for (const next of segments) {
@@ -41,7 +43,7 @@ export class HostEmitterPoses implements EmitterPoses {
     const clip = model.animations![segment.clip];
     const clipTime = clipTimeAt(clip, segment.played + (time - segment.from), segment.loop);
     this.sampler.nodeMatrix(model, clip, clipTime, node, this.node);
-    mat4.multiply(out, this.hostWorld, this.node);
-    mat4.multiply(out, out, local as unknown as mat4);
+    placeOnSocket(this.placed, this.node, local, follow);
+    mat4.multiply(out, this.hostWorld, this.placed);
   }
 }

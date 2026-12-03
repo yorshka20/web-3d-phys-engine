@@ -1,13 +1,27 @@
 import { Component } from '@ecs/core/ecs/Component';
 
+/**
+ * How a carried root follows its socket, the way the client's effect instances follow their
+ * mount transform: the root sits on the socket's point moved by `offset` (in the socket's own
+ * frame), and takes the socket's rotation and scale only where asked — otherwise the host
+ * model's axes and unit scale.
+ */
+export interface SocketFollow {
+  rotation: boolean;
+  scale: boolean;
+  offset: readonly [number, number, number];
+}
+
 export interface SocketComponentProps {
   // Id of the entity whose skeleton carries this one
   host: string;
   // The carrying node, as an index into the host model's nodes (its posed world matrix is
   // SkeletonComponent.worldMatrices[node])
   node: number;
-  // From the node's frame to this entity's model origin, column-major 4x4
+  // From the node's frame to the socket, column-major 4x4
   local: ArrayLike<number>;
+  // Absent: the entity is carried rigidly, its model origin at the socket
+  follow?: SocketFollow;
 }
 
 /**
@@ -22,12 +36,14 @@ export class SocketComponent extends Component {
   host: string;
   node: number;
   local: Float32Array;
+  follow: SocketFollow | undefined;
 
   constructor(props: SocketComponentProps) {
     super(SocketComponent.componentName);
     this.host = props.host;
     this.node = props.node;
     this.local = Float32Array.from(props.local);
+    this.follow = props.follow;
   }
 
   recreate(props: SocketComponentProps): void {
@@ -35,6 +51,7 @@ export class SocketComponent extends Component {
     this.host = props.host;
     this.node = props.node;
     this.local = Float32Array.from(props.local);
+    this.follow = props.follow;
   }
 
   reset(): void {
@@ -42,5 +59,6 @@ export class SocketComponent extends Component {
     this.host = '';
     this.node = 0;
     this.local = new Float32Array(16);
+    this.follow = undefined;
   }
 }

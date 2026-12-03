@@ -104,7 +104,14 @@ export async function attachHGRPVfx(
               effect: trigger.effect,
               node,
               local: Float32Array.from(trigger.socket),
+              // Animator triggers carry no offset (AnimatorBehaviourPlayEffect passes zero)
+              follow: {
+                rotation: trigger.followRotation,
+                scale: trigger.followScale,
+                offset: [0, 0, 0],
+              },
               stationary: trigger.stationary,
+              animatorScale: trigger.animatorScale,
               finishOnExit: trigger.finishWhenExit || trigger.finishWhenTransition,
             },
           ];

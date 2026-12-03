@@ -14,8 +14,12 @@ import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { ClipPoseSampler } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { mat4 } from 'gl-matrix';
+import { mat4, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
+import { placeOnSocket } from './socketPlacement';
+
+// A stationary effect is created at its mount's world point and rotation
+const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] } as const;
 
 /**
  * Spawns the effects a host's playing clip brings (ClipEffectsComponent) and retires the
@@ -45,6 +49,7 @@ import { resolveGLTFModel } from './skeletonModel';
 export class ClipEffectSystem extends System {
   private readonly parent = mat4.create();
   private readonly node = mat4.create();
+  private readonly placed = mat4.create();
   private readonly poses = new ClipPoseSampler();
 
   constructor() {
@@ -164,17 +169,18 @@ export class ClipEffectSystem extends System {
     entity.addComponent(transform);
     const stationaryOn = trigger.stationary ? model.animations?.[skeleton.clipIndex] : undefined;
     if (stationaryOn) {
-      // The node at the clip's start, kept: host world x node (model space) x local
+      // The mount at the clip's start, kept: its point and rotation at the Animator's scale
       const hostTransform = host.getComponent<Transform3DComponent>(
         Transform3DComponent.componentName,
       );
       this.poses.nodeMatrix(model, stationaryOn, 0, trigger.node, this.node);
+      placeOnSocket(this.placed, this.node, trigger.local, STATIONARY_PLACEMENT);
+      mat4.scale(this.placed, this.placed, trigger.animatorScale as vec3);
       mat4.multiply(
         this.parent,
         (hostTransform?.getWorldMatrix() ?? mat4.create()) as mat4,
-        this.node,
+        this.placed,
       );
-      mat4.multiply(this.parent, this.parent, trigger.local as unknown as mat4);
       transform.parentMatrix = Float32Array.from(this.parent);
     } else {
       entity.addComponent(
@@ -182,6 +188,7 @@ export class ClipEffectSystem extends System {
           host: host.id,
           node: trigger.node,
           local: trigger.local,
+          follow: trigger.follow,
         }),
       );
     }
@@ -198,6 +205,7 @@ export class ClipEffectSystem extends System {
               host: host.id,
               node: trigger.node,
               local: Float32Array.from(trigger.local),
+              follow: trigger.follow,
               segments: [{ from: 0, clip: skeleton.clipIndex, played: 0, loop: skeleton.loop }],
             }
           : undefined,

@@ -1,5 +1,6 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
+import type { SocketFollow } from './SocketComponent';
 import type {
   ParticleEffectResources,
   ParticleEffectSimulation,
@@ -28,7 +29,8 @@ export interface EffectEmitterSegment {
 
 /**
  * An effect root carried on a node of an animated host, described so that its pose at any
- * effect time can be evaluated from the host's clips: host world x node (model space) x local.
+ * effect time can be evaluated from the host's clips: host world x the root placed on node
+ * (model space) x local the way its SocketComponent places it (placeOnSocket).
  */
 export interface EffectEmitter {
   host: string;
@@ -36,6 +38,7 @@ export interface EffectEmitter {
   node: number;
   // From the node's frame to the effect root, column-major 4x4
   local: Float32Array;
+  follow: SocketFollow | undefined;
   // In `from` order, the first from 0
   segments: EffectEmitterSegment[];
 }

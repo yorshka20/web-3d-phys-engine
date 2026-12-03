@@ -56,7 +56,9 @@ function trigger(overrides: Partial<ClipEffectTrigger> = {}): ClipEffectTrigger 
     effect: 'burning',
     node: 1,
     local: NODE_LOCAL,
+    follow: { rotation: true, scale: false, offset: [0, 0, 0] },
     stationary: false,
+    animatorScale: [1, 1, 1],
     finishOnExit: true,
     ...overrides,
   };
