@@ -9,6 +9,30 @@ fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(c.x * m.x + c.y * m.z, c.x * m.y + c.y * m.w) + vec2<f32>(0.5);
 }
 
+// A layer's UV as VFXDitherAlpha and VFXWater build it: two UV sets weighted (x, y), scrolled by
+// time (speed.xy) and by a custom-data channel (speed.zw), rotated about the centre, tiled.
+fn hgrp_vfx_layer_uv(
+    uv_a: vec2<f32>,
+    uv_b: vec2<f32>,
+    weights: vec4<f32>,
+    speed: vec4<f32>,
+    custom: f32,
+    rotate: vec4<f32>,
+    st: vec4<f32>,
+) -> vec2<f32> {
+    let uv = uv_a * weights.x + uv_b * weights.y + speed.xy * time_data.time + speed.zw * custom;
+    return hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw;
+}
+
+// A disturb texel's UV offset (_DisturbTex1): h = r·(1 + Bi) − Bi; with _DisturbTex1Normal
+// ((a·h, g)·2 − 1)·UIntensity — the game's own formula, the U intensity on both axes — else
+// (h·UIntensity, h·VIntensity).
+fn hgrp_vfx_disturb_offset(texel: vec4<f32>, bi: f32, as_normal: f32, u: f32, v: f32) -> vec2<f32> {
+    let h = texel.x * (bi + 1.0) - bi;
+    let from_normal = (vec2<f32>(texel.w * h, texel.y) * 2.0 - vec2<f32>(1.0)) * u;
+    return select(vec2<f32>(h * u, h * v), from_normal, as_normal != 0.0);
+}
+
 // View-space depth (metres in front of the camera) of a stored depth value, for the standard
 // 0..1 perspective projection the renderer uses: clip.z = a·z + b, clip.w = −z.
 fn hgrp_vfx_view_depth(depth: f32) -> f32 {

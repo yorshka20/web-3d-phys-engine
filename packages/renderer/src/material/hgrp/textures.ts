@@ -238,6 +238,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     // The main map under the tint, and the layers of the features the entity effects use: the
     // mask (alpha), the blend (additive color flow) and the dissolve noise
     VFXAdvance: ['_MainTex', '_BlendTex', '_MaskTex', '_DissolveTex'],
+    VFXWater: ['_MainTex', '_DisturbTex1', '_OffsetTex'],
   };
 
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot

@@ -1604,7 +1604,7 @@ export const HGRP_VFXRADIALBLUR_PARAMS: HGRPParamsStruct = {
 // A layer's UV inputs as the effect shaders state them: the weights of the two UV sets, the
 // scroll (xy per second, zw per unit of a custom-data channel), the rotation matrix and the
 // tiling. The material carries the rotation as a matrix (`_<layer>UVRotateMat`).
-function ditherLayerFields(
+function effectLayerFields(
   prefix: string,
   subsystem: HGRPSubsystemId,
   keys: { weights: string; speed: string; rotate: string; st: string },
@@ -1632,7 +1632,7 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
     'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.',
   fields: [
     vec4('tint_color', 'vfxDitherAlpha', color('_TintColor', WHITE)),
-    ...ditherLayerFields('main', 'vfxDitherAlpha', {
+    ...effectLayerFields('main', 'vfxDitherAlpha', {
       weights: '_MainTexUVWeights',
       speed: '_MainTexUVSpeed',
       rotate: '_MainTexUVRotateMat',
@@ -1663,14 +1663,14 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
     f32('dither_mode', 'vfxDitherAlpha', float('_DitherAlphaMode', 0)),
     f32('dither_edge', 'vfxDitherAlpha', float('_DitherAlphaEdge', 0.04), 'mode 1 only'),
     f32('dither_tiling', 'vfxDitherAlpha', float('_DitherTilling', 1)),
-    ...ditherLayerFields('normal', 'ditherNormalMap', {
+    ...effectLayerFields('normal', 'ditherNormalMap', {
       weights: '_NormalMapUVWeights',
       speed: '_NormalMapUVSpeed',
       rotate: '_NormalMapUVRotateMat',
       st: '_NormalMap_ST',
     }),
     f32('normal_scale', 'ditherNormalMap', float('_NormalScale', 1)),
-    ...ditherLayerFields('disturb', 'ditherDisturb', {
+    ...effectLayerFields('disturb', 'ditherDisturb', {
       weights: '_DisturbUVWeights1',
       speed: '_DisturbUVSpeed1',
       rotate: '_DisturbUVRotateMat1',
@@ -1997,6 +1997,95 @@ export const HGRP_OVERLAY_SHADOW_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPVfxWaterParams — HGRP/Effect/VFXWater
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXWATER_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxWaterParams',
+  uniformVar: 'hgrp_vfxwater',
+  variants: ['VFXWater'],
+  header:
+    'Uniform block for HGRP/Effect/VFXWater (materials/HGRPVfxWater.wgsl, transcribed from the\n' +
+    "game's vfxwater ForwardLit pass): the tinted main map, the opacity terms, the surface its\n" +
+    'forward model lights, the disturb map and the vertex offset.',
+  fields: [
+    vec4('tint_color', 'vfxWater', color('_TintColor', WHITE)),
+    ...effectLayerFields('main', 'vfxWater', {
+      weights: '_MainTexUVWeights',
+      speed: '_MainTexUVSpeed',
+      rotate: '_MainTexUVRotateMat',
+      st: '_MainTex_ST',
+    }),
+    nearFadeField('vfxWater'),
+    f32(
+      'in_particle',
+      'vfxWater',
+      float('_InParticle', 0),
+      'uv1 from TEXCOORD0.zw, custom1 from TEXCOORD1',
+    ),
+    f32('disable_vert_color', 'vfxWater', float('_DisableVertColor', 0)),
+    f32('tint_intensity', 'vfxWater', float('_TintColorIntensity', 1)),
+    f32('tint_alpha', 'vfxWater', float('_TintColorAlpha', 1)),
+    f32('main_as_alpha', 'vfxWater', float('_UseMainTexAsAlpha', 1), 'alpha from the main map red'),
+    f32('use_near_fade', 'vfxWater', float('_UseNearCameraFade', 0)),
+    f32('ignore_post_exposure', 'vfxWater', float('_IgnorePostExposure', 0)),
+    f32('use_lighting', 'vfxWater', float('_UseLighting', 1), '1 lit albedo, 0 emission'),
+    f32('metallic', 'vfxWater', float('_Metallic', 1)),
+    f32('roughness', 'vfxWater', float('_Roughness', 1), 'perceptual'),
+    f32('specular', 'vfxWater', float('_Specular', 1), 'dielectric F0 = 0.08 x specular'),
+    f32('dir_specular_strength', 'vfxWater', float('_DirSpecularStrength', 1)),
+    f32('fresnel_strength', 'vfxWater', float('_FresnelStrength', 0)),
+    f32('indirect_saturation', 'vfxWater', float('_IndirectSaturation', 0)),
+    f32('use_fresnel_as_opacity', 'vfxWater', float('_UseFresnelAsOpacity', 0)),
+    f32('use_vertex_color_as_opacity', 'vfxWater', float('_UseVertexColorAsOpacity', 0)),
+    f32(
+      'water_random_uv',
+      'vfxWater',
+      float('_WaterRandomUV', 0),
+      'main UV jittered by the object position',
+    ),
+    ...effectLayerFields('disturb', 'waterDisturb', {
+      weights: '_DisturbUVWeights1',
+      speed: '_DisturbUVSpeed1',
+      rotate: '_DisturbUVRotateMat1',
+      st: '_DisturbTex1_ST',
+    }),
+    f32('bi_disturb', 'waterDisturb', float('_Bi_Disturb', 0), 'the map read as signed'),
+    f32(
+      'disturb_normal',
+      'waterDisturb',
+      float('_DisturbTex1Normal', 0),
+      'offset from the AG pair',
+    ),
+    f32('disturb_u', 'waterDisturb', float('_DisturbUIntensity1', 0)),
+    f32('disturb_v', 'waterDisturb', float('_DisturbVIntensity1', 0)),
+    f32('main_use_disturb', 'waterDisturb', float('_MainTexUseDisturb', 1)),
+    vec4(
+      'offset_dir',
+      'waterVertexOffset',
+      vector('_OffsetDir', [0, 0, 0, 0]),
+      'xyz the axis, w the push per unit of custom1.y',
+    ),
+    vec4(
+      'offset_speed',
+      'waterVertexOffset',
+      vector('_OffsetSpeed', [0, 0, 0, 0]),
+      'xy per second, zw per unit of custom1.y',
+    ),
+    vec4('offset_tex_st', 'waterVertexOffset', vector('_OffsetTex_ST', IDENTITY_ST)),
+    f32('offset_intensity', 'waterVertexOffset', float('_OffsetIntensity', 0)),
+    f32(
+      'offset_switch_dir',
+      'waterVertexOffset',
+      float('_OffsetSwitchDir', 0),
+      '0 object axis, 1 world axis, 2 normal',
+    ),
+    f32('offset_uv_set', 'waterVertexOffset', float('_OffsetUVSet', 0), '0 uv0, 1 uv1'),
+    f32('bi_offset', 'waterVertexOffset', float('_Bi_Offset', 0), 'the map read as signed'),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2006,6 +2095,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXRADIALBLUR_PARAMS,
   HGRP_VFXDITHERALPHA_PARAMS,
   HGRP_LITEFFECT_PARAMS,
+  HGRP_VFXWATER_PARAMS,
   HGRP_OVERLAY_SHADOW_PARAMS,
   HGRP_VFXADVANCE_PARAMS,
 ];

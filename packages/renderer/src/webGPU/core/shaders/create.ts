@@ -484,6 +484,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxAdvance.wgsl',
     description: 'HGRP Effect/VFXAdvance material shader (entity effect overlays on a mesh)',
   },
+  VFXWater: {
+    fileName: 'materials/HGRPVfxWater.wgsl',
+    description: 'HGRP/Effect/VFXWater (premultiplied transparent surface, its own forward light)',
+  },
 };
 
 // Pass shaders built on a material permutation. `vertex`: include the shared vertex stage
@@ -609,9 +613,10 @@ function hgrpVfxIncludes(permutation: HGRPPermutation): string[] {
 //
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
-// call; VFXIce has no particle path. `lit` marks the shaders whose game pass writes the GBuffer:
-// they shade through the Default Lit model (lighting/hgrp_default_lit.wgsl) and share one
-// varyings struct (core/hgrp_lit_effect.wgsl).
+// call; VFXIce has no particle path. `lit` marks the shaders lit by the game's GGX models: the
+// GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
+// through its own forward model over the same lobe; all share one varyings struct
+// (core/hgrp_lit_effect.wgsl).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true }>
 > = {
@@ -636,6 +641,11 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   LitEffect: {
     mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
     particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    lit: true,
+  },
+  VFXWater: {
+    mesh: 'core/hgrp_vfxwater_mesh_vertex.wgsl',
+    particle: 'core/hgrp_vfxwater_particle_vertex.wgsl',
     lit: true,
   },
 };
@@ -727,6 +737,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXRadialBlur':
     case 'VFXDitherAlpha':
     case 'LitEffect':
+    case 'VFXWater':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
       return hgrpVfxAdvanceIncludes(permutation);

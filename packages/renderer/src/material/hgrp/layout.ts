@@ -11,6 +11,7 @@ import {
   HGRP_VFXICE_PARAMS,
   HGRP_VFXRADIALBLUR_PARAMS,
   HGRP_VFXREFRACT_PARAMS,
+  HGRP_VFXWATER_PARAMS,
   hgrpParamsStructForVariant,
 } from './params';
 import { HGRPParamsStruct, HGRPUniformField, readHGRPParam } from './primitives';
@@ -73,6 +74,11 @@ export const HGRP_LITEFFECT_PARAMS_LAYOUT = layoutParams(
   'generated/hgrp_liteffect_params.wgsl',
 );
 
+export const HGRP_VFXWATER_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXWATER_PARAMS,
+  'generated/hgrp_vfxwater_params.wgsl',
+);
+
 export const HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT = layoutParams(
   HGRP_OVERLAY_SHADOW_PARAMS,
   'generated/hgrp_overlay_shadow_params.wgsl',
@@ -92,6 +98,7 @@ const LAYOUT_BY_STRUCT = new Map<HGRPParamsStruct, HGRPParamsLayout>([
   [HGRP_VFXRADIALBLUR_PARAMS, HGRP_VFXRADIALBLUR_PARAMS_LAYOUT],
   [HGRP_VFXDITHERALPHA_PARAMS, HGRP_VFXDITHERALPHA_PARAMS_LAYOUT],
   [HGRP_LITEFFECT_PARAMS, HGRP_LITEFFECT_PARAMS_LAYOUT],
+  [HGRP_VFXWATER_PARAMS, HGRP_VFXWATER_PARAMS_LAYOUT],
   [HGRP_OVERLAY_SHADOW_PARAMS, HGRP_OVERLAY_SHADOW_PARAMS_LAYOUT],
   [HGRP_VFXADVANCE_PARAMS, HGRP_VFXADVANCE_PARAMS_LAYOUT],
 ]);

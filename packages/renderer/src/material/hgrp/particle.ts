@@ -65,6 +65,7 @@ const PARTICLE_SHADER_ID_BY_VARIANT: Partial<Record<HGRPShaderVariant, string>> 
   VFXRadialBlur: 'hgrp_vfxradialblur_particle_shader',
   VFXDitherAlpha: 'hgrp_vfxditheralpha_particle_shader',
   LitEffect: 'hgrp_liteffect_particle_shader',
+  VFXWater: 'hgrp_vfxwater_particle_shader',
 };
 
 const STREAMS_SEPARATOR = '@';

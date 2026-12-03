@@ -32,7 +32,9 @@ export type HGRPShaderVariant =
   | 'LitEffect'
   // HGRP/Effect/VFXAdvance: the effect shader of the entity render VFX overlays drawn over a
   // character's own meshes
-  | 'VFXAdvance';
+  | 'VFXAdvance'
+  // HGRP/Effect/VFXWater: a premultiplied transparent surface lit by its own forward model
+  | 'VFXWater';
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
@@ -188,6 +190,7 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXRadialBlur',
   'VFXDitherAlpha',
   'LitEffect',
+  'VFXWater',
 ]);
 
 function hgrpDoubleSided(

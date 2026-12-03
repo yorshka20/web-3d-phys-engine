@@ -22,19 +22,6 @@
 // Engine globals read as their neutral values: the per-draw unity_Float4x5 parameters 0 (no
 // instance color fade, no clock override), unity_LODFade 0, _GlobalMipBias 0.
 
-fn hgrp_vfxditheralpha_layer_uv(
-    uv_a: vec2<f32>,
-    uv_b: vec2<f32>,
-    weights: vec4<f32>,
-    speed: vec4<f32>,
-    custom: f32,
-    rotate: vec4<f32>,
-    st: vec4<f32>,
-) -> vec2<f32> {
-    let uv = uv_a * weights.x + uv_b * weights.y + speed.xy * time_data.time + speed.zw * custom;
-    return hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw;
-}
-
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxditheralpha;
@@ -44,7 +31,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let vcol = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
 
     let disturb = hgrp_vfxditheralpha_disturb(uv_a, uv_b, custom1.y);
-    let main_uv = hgrp_vfxditheralpha_layer_uv(
+    let main_uv = hgrp_vfx_layer_uv(
         uv_a,
         uv_b,
         p.main_uv_weights,

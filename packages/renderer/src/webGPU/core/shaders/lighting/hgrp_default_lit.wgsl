@@ -20,6 +20,18 @@ struct HGRPDefaultLitSurface {
     normal: vec3<f32>,
 }
 
+// The GGX lobe without its Fresnel: D × height-correlated Smith visibility, the form both
+// Default Lit and VFXWater's forward model evaluate (perceptual roughness; alpha = roughness²).
+fn hgrp_ggx_d_vis(ndotl: f32, ndotv: f32, ndoth: f32, roughness: f32) -> f32 {
+    let alpha = roughness * roughness;
+    let a2 = alpha * alpha;
+    let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    let d = a2 / max(denom * denom, 1e-8);
+    let vis = 0.5 /
+        max(ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2) + ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2), 1e-5);
+    return d * vis;
+}
+
 fn hgrp_default_lit(s: HGRPDefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
     let diffuse = s.albedo * (1.0 - s.metallic);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
@@ -30,14 +42,8 @@ fn hgrp_default_lit(s: HGRPDefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
     let ndoth = clamp(dot(s.normal, h), 0.0, 1.0);
     let vdoth = clamp(dot(view, h), 0.0, 1.0);
 
-    let alpha = s.roughness * s.roughness;
-    let a2 = alpha * alpha;
-    let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
-    let d = a2 / max(denom * denom, 1e-8);
-    let vis = 0.5 /
-        max(ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2) + ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2), 1e-5);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
-    let specular = min(fresnel * (d * vis), vec3<f32>(1000.0));
+    let specular = min(fresnel * hgrp_ggx_d_vis(ndotl, ndotv, ndoth, s.roughness), vec3<f32>(1000.0));
     let direct = (diffuse + specular) * (ndotl * scene_lighting.light_color.rgb);
 
     let ab = hgrp_env_brdf(ndotv, s.roughness);

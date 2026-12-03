@@ -84,7 +84,10 @@ export type HGRPSubsystemId =
   | 'vfxAdvanceMask'
   | 'vfxAdvanceBlend'
   | 'vfxAdvanceCutOff'
-  | 'vfxAdvanceDissolve';
+  | 'vfxAdvanceDissolve'
+  | 'vfxWater'
+  | 'waterDisturb'
+  | 'waterVertexOffset';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -568,6 +571,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'vertexOffset',
     gate: '_UseVertexOffset',
     tier: 'static',
+    shaders: ['VFXBaseV2'],
     textures: ['_OffsetTex'],
     wgsl: {
       include: 'lighting/hgrp/vfxbase_vertex_offset.wgsl',
@@ -578,6 +582,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'vertexOffsetMask',
     gate: '_UseVertexOffsetMask',
     tier: 'static',
+    shaders: ['VFXBaseV2'],
     textures: ['_OffsetMaskTex'],
     wgsl: {
       include: 'lighting/hgrp/vfxbase_vertex_offset_mask.wgsl',
@@ -868,6 +873,34 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxadvance_dissolve.wgsl',
       hooks: [{ fn: 'hgrp_vfxadvance_dissolve', off: 'vec2<f32>(1.0, 0.0)' }],
+    },
+  },
+  // HGRP/Effect/VFXWater (materials/HGRPVfxWater.wgsl): a tinted main map, alpha from it, the
+  // vertex color and the fresnel, lit forward by the shader's own model. Of its keywords the
+  // presets enable _USE_DISTURB and _USE_VERTOFFSET; the rest are not implemented.
+  { id: 'vfxWater', shaders: ['VFXWater'], textures: ['_MainTex'] },
+  // _USE_DISTURB: a scrolling offset map displacing the main map's UV. Off: no offset.
+  {
+    id: 'waterDisturb',
+    gate: '_UseDisturb',
+    tier: 'static',
+    shaders: ['VFXWater'],
+    textures: ['_DisturbTex1'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxwater_disturb.wgsl',
+      hooks: [{ fn: 'hgrp_vfxwater_disturb', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  // _USE_VERTOFFSET: the vertex pushed along an axis or its normal by _OffsetTex.r. Off: no push.
+  {
+    id: 'waterVertexOffset',
+    gate: '_UseVertexOffset',
+    tier: 'static',
+    shaders: ['VFXWater'],
+    textures: ['_OffsetTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxwater_vertex_offset.wgsl',
+      hooks: [{ fn: 'hgrp_vfxwater_vertex_offset', off: 'vec3<f32>(0.0)' }],
     },
   },
 ];

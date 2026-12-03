@@ -83,13 +83,18 @@ near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_co
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
 LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are GBuffer shaders in the game; here they
 shade forward through `lighting/hgrp_default_lit.wgsl`, the game's Default Lit BRDF over the
-scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`.
+scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`. VFXWater
+(`HGRPVfxWater`) is lit forward by its own model over the same GGX lobe (`hgrp_ggx_d_vis`).
+Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
+`hgrp_vfx_disturb_offset` in `core/hgrp_vfx_common.wgsl`.
 
 Each effect variant's vertex entries are listed once, in `create.ts`
 `HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the game draws the shader on particles, particle).
 Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh
 entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
-over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes.
+over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes;
+VFXWater's `core/hgrp_vfxwater_{mesh,particle}_vertex.wgsl` add its vertex offset and feed the
+same varyings.
 
 `materials/HGRPVfxAdvance.wgsl` (HGRP/Effect/VFXAdvance, the entity effect overlays drawn on a
 host character's mesh): its keywords are `lighting/hgrp/vfxadvance_*.wgsl`,
