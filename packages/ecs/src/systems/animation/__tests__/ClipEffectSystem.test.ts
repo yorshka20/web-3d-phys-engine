@@ -9,6 +9,7 @@ import {
   ClipEffectsComponent,
   type ClipEffectTrigger,
 } from '../../../components/rendering/ClipEffectsComponent';
+import { EntityRenderVfxComponent } from '../../../components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '../../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
@@ -241,6 +242,50 @@ describe('ClipEffectSystem', () => {
     // A playhead back before the latest change leaves that clip's past: the leftovers go
     await frame(0.05);
     expect(clips.leftovers).toHaveLength(0);
+  });
+
+  it("plays an effect's entity render VFX on its helper from its start to its end", async () => {
+    const vfx = world.createComponent(EntityRenderVfxComponent, {
+      clock: { kind: 'clip', host: host.id },
+    }) as EntityRenderVfxComponent;
+    host.addComponent(vfx);
+    clips.effects.set('burning', {
+      effect: {
+        ...burning,
+        entityVfx: ['glow'],
+        logic: { duration: 1, loop: false, delay: 0, fadeOut: 0.5 },
+      },
+      resources,
+    });
+    clips.byClip = new Map([
+      [
+        'entrance',
+        [{ name: 'Base Layer.Overview.Start', triggers: [trigger({ rendererHelper: 3 })] }],
+      ],
+      ['idle', []],
+    ]);
+    const calls = () =>
+      vfx.timeline.map(({ kind, at, helper, carriedAt }) => [kind, at, helper, carriedAt]);
+
+    await frame(0);
+    expect(calls()).toEqual([
+      ['play', 0, 3, undefined],
+      ['stop', 1.5, 3, undefined],
+    ]);
+    // Leaving the clip removes the effect at the old clip's time; the calls move onto the new
+    // clip's clock
+    await frame(0.5);
+    skeleton.clipIndex = 1;
+    await frame(0.1);
+    expect(
+      calls().map(([kind, at, , carriedAt]) => [kind, Number(at).toFixed(6), carriedAt]),
+    ).toEqual([
+      ['play', (-0.4).toFixed(6), 0.1],
+      ['stop', (0.1).toFixed(6), 0.1],
+    ]);
+    // A playhead back before the change leaves them behind with that clip's past
+    await frame(0.05);
+    expect(vfx.timeline).toEqual([]);
   });
 
   it("plays a shared clip as its chosen state, swapping a playing clip's effects", async () => {

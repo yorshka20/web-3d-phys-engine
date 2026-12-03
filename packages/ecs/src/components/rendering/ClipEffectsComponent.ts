@@ -20,6 +20,11 @@ export interface ClipEffectTrigger {
   // Removed with its live particles when its clip is left (finishWhenExit /
   // finishWhenTransition); otherwise it plays out on its own
   finishOnExit: boolean;
+  // The host's EntityRenderHelper the effect follows (EntityRenderVfxComponent helper key),
+  // when it hangs on that helper's own object: the effect's entity render VFX play there from
+  // its start to its end (EffectInstance.PlayRenderVfx / OnStopRendererVfx on the follow
+  // target). An effect on any other node has no helper to play them on.
+  rendererHelper?: number;
 }
 
 export interface LoadedClipEffect {
@@ -77,6 +82,8 @@ export class ClipEffectsComponent extends Component {
   clip: string | undefined = undefined;
   spawned: SpawnedClipEffect[] = [];
   leftovers: LeftoverClipEffect[] = [];
+  // The host's played time at the last update: the old clip's clock at a clip change
+  lastElapsed = 0;
   // Set to drop every spawned and leftover effect on the next update and spawn the playing
   // clip's afresh: the picture of a clip at a time, with nothing carried from before
   restart = false;
@@ -126,6 +133,7 @@ export class ClipEffectsComponent extends Component {
     this.clip = undefined;
     this.spawned = [];
     this.leftovers = [];
+    this.lastElapsed = 0;
     this.restart = false;
   }
 }

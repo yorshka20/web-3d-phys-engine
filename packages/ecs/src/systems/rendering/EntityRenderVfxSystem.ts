@@ -16,7 +16,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { RenderEntityVfx } from '@renderer/frame/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix, resolveGLTFModel } from '../animation/skeletonModel';
-import { EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
+import { EntityVfxEvent, EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
 import {
   additiveWrites,
   cutoffFrame,
@@ -38,17 +38,18 @@ export function instanceRendererType(vfx: EntityRenderVfxComponent, instance: nu
 }
 
 /**
- * The entity render VFX on a draw of one of the entity's mesh instances: the effects whose
- * renderer mask selects the instance, their overrides merged in play order (a later write
- * wins), their overlays in that order.
+ * The entity render VFX on a draw of one of the entity's mesh instances: the effects of the
+ * instance's helper whose renderer mask selects it, their overrides merged in play order (a
+ * later write wins), their overlays in that order.
  */
 export function instanceEntityVfx(
   vfx: EntityRenderVfxComponent,
   instanceIndex: number,
 ): Omit<RenderEntityVfx, 'key'> | undefined {
   const rendererType = instanceRendererType(vfx, instanceIndex);
-  const selected = vfx.contributions.filter((c) =>
-    rendererMaskSelects(c.rendererMask, rendererType),
+  const helper = vfx.helperOf(instanceIndex);
+  const selected = vfx.contributions.filter(
+    (c) => c.helper === helper && rendererMaskSelects(c.rendererMask, rendererType),
   );
   if (selected.length === 0) return undefined;
   let override: MaterialWrites | undefined;
@@ -100,11 +101,7 @@ export class EntityRenderVfxSystem extends System {
     entity: Entity,
     vfx: EntityRenderVfxComponent,
   ): EntityRenderVfxContribution[] {
-    const playing = resolvePlayback(
-      (name) => vfx.effects.get(name)?.effect,
-      vfx.events,
-      vfx.time,
-    ).filter(({ effect }) => vfx.priorityFilter === 0 || effect.priority >= vfx.priorityFilter);
+    const playing = this.playing(vfx);
     const model = resolveGLTFModel(entity);
     if (
       playing.length === 0 ||
@@ -118,20 +115,21 @@ export class EntityRenderVfxSystem extends System {
       .getWorldMatrix() as mat4;
 
     const out: EntityRenderVfxContribution[] = [];
-    for (const playback of playing) {
+    for (const { helper, playback } of playing) {
       const asset = vfx.effects.get(playback.name)!;
       const { effect } = playback;
       const cutoff = effect.cutoff
         ? cutoffFrame(
             effect.cutoff,
             world,
-            this.bounds(entity, vfx, model, world, effect.rendererMask),
+            this.bounds(entity, vfx, model, world, helper, effect.rendererMask),
           )
         : undefined;
       if (effect.kind === 'dissolve') {
         const p = playback as EntityVfxPlayback & { effect: typeof effect };
         out.push({
           name: playback.name,
+          helper,
           rendererMask: effect.rendererMask,
           override: dissolveWrites(p, vfx.time, cutoff, asset.dissolveTexture),
         });
@@ -139,6 +137,7 @@ export class EntityRenderVfxSystem extends System {
         const p = playback as EntityVfxPlayback & { effect: typeof effect };
         out.push({
           name: playback.name,
+          helper,
           rendererMask: effect.rendererMask,
           overlay: { ...asset.overlay, override: additiveWrites(p, vfx.time, cutoff) },
         });
@@ -147,12 +146,30 @@ export class EntityRenderVfxSystem extends System {
     return out;
   }
 
-  // GetRendererBounds: the world bounds of the renderers the effect applies to
+  // Each helper folds the calls made to it: its own state machine over its own effects
+  private playing(
+    vfx: EntityRenderVfxComponent,
+  ): { helper: number; playback: EntityVfxPlayback }[] {
+    const byHelper = new Map<number, EntityVfxEvent[]>();
+    for (const event of [...vfx.events, ...vfx.timeline]) {
+      const calls = byHelper.get(event.helper);
+      if (calls) calls.push(event);
+      else byHelper.set(event.helper, [event]);
+    }
+    return [...byHelper].flatMap(([helper, calls]) =>
+      resolvePlayback((name) => vfx.effects.get(name)?.effect, calls, vfx.time)
+        .filter(({ effect }) => vfx.priorityFilter === 0 || effect.priority >= vfx.priorityFilter)
+        .map((playback) => ({ helper, playback })),
+    );
+  }
+
+  // GetRendererBounds: the world bounds of the helper's renderers the effect applies to
   private bounds(
     entity: Entity,
     vfx: EntityRenderVfxComponent,
     model: GLTFModel,
     world: mat4,
+    helper: number,
     rendererMask: number,
   ): WorldBounds {
     const render = entity.hasComponent(WebGPU3DRenderComponent.componentName)
@@ -166,6 +183,7 @@ export class EntityRenderVfxSystem extends System {
     model.instances.forEach((instance, index) => {
       if (render && !render.isInstanceVisible(index)) return;
       if (skeleton && !skeleton.isNodeActive(instance.node)) return;
+      if (vfx.helperOf(index) !== helper) return;
       if (!rendererMaskSelects(rendererMask, instanceRendererType(vfx, index))) return;
       const m = gltfInstanceWorldMatrix(this.instanceWorld, world, instance, skeleton);
       for (const { geometry } of model.meshes[instance.meshIndex].primitives) {

@@ -83,6 +83,17 @@ export interface EmitterPoses {
 }
 
 /**
+ * Effect time at which a non-looping effect ends (EffectInstance recycles it): its delay, its
+ * duration and its fade out; Infinity for a looping effect or one without a controller.
+ */
+export function effectEnd(effect: VfxEffect): number {
+  const logic = effect.logic;
+  return logic && !logic.loop
+    ? Math.max(0, logic.delay) + logic.duration + logic.fadeOut
+    : Infinity;
+}
+
+/**
  * One effect instance's simulation: its systems, the clock they share and the emitter pose
  * they move with.
  *
@@ -151,7 +162,7 @@ export class ParticleEffectSimulation {
     this.effect = effect;
     const logic = effect.logic;
     this.delay = Math.max(0, logic?.delay ?? 0);
-    this.end = logic && !logic.loop ? this.delay + logic.duration + logic.fadeOut : Infinity;
+    this.end = effectEnd(effect);
     const autoFade = logic?.autoFade;
     this.fadeStart = autoFade && !logic.loop ? this.delay + logic.duration : Infinity;
     this.fadeIn = autoFade?.fadeIn ?? 0;

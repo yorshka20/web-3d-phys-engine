@@ -2,6 +2,10 @@ import {
   ClipEffectsComponent,
   type ClipEffectState,
 } from '@ecs/components/rendering/ClipEffectsComponent';
+import {
+  ENTITY_ROOT_HELPER,
+  EntityRenderVfxComponent,
+} from '@ecs/components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { World } from '@ecs/core/ecs/World';
@@ -79,6 +83,12 @@ function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | un
 /**
  * Gives the character's entity its clip effects: each clip's triggers with their nodes
  * resolved on the loaded model. A trigger on a node the model lacks is dropped with a warning.
+ *
+ * It also gives the entity the EntityRenderHelpers the triggers' effects play their entity
+ * render VFX on, on the clip clock: the character's own, on its root, and one on each mount's
+ * root (CharUIModelMono loads every deco item and static weapon as a prefab of its own, each
+ * with its helper beside its Animator), each owning its prefab's renderers. A trigger hung on
+ * its Animator's own object (no mount point) follows that helper.
  */
 export async function attachHGRPVfx(
   world: World,
@@ -90,6 +100,12 @@ export async function attachHGRPVfx(
   if (!entity || !triggers || !model.nodes || !model.roots) return;
   const paths = gltfNodePaths(model.nodes, model.roots);
   const nodeOf = (path: string) => (path === '' ? model.roots![0] : paths.get(path));
+  const instanceHelpers: number[] = [];
+  for (const mount of character.mounts) {
+    const root = paths.get(mount.path);
+    if (root !== undefined)
+      for (const instance of mount.instances) instanceHelpers[instance] = root;
+  }
   const byClip = new Map<string, ClipEffectState[]>();
   for (const [clip, states] of Object.entries(triggers.byClip)) {
     if (states.length === 0) continue;
@@ -119,6 +135,12 @@ export async function attachHGRPVfx(
               stationary: trigger.stationary,
               animatorScale: trigger.animatorScale,
               finishOnExit: trigger.finishWhenExit || trigger.finishWhenTransition,
+              rendererHelper:
+                trigger.mountPoint !== null
+                  ? undefined
+                  : trigger.node === ''
+                    ? ENTITY_ROOT_HELPER
+                    : node,
             },
           ];
         }),
@@ -126,6 +148,11 @@ export async function attachHGRPVfx(
     );
   }
   entity.addComponent(world.createComponent(ClipEffectsComponent, { byClip }));
+  const vfx = world.createComponent(EntityRenderVfxComponent, {
+    clock: { kind: 'clip', host: entity.id },
+  }) as EntityRenderVfxComponent;
+  vfx.instanceHelpers = Array.from(instanceHelpers, (helper) => helper ?? ENTITY_ROOT_HELPER);
+  entity.addComponent(vfx);
 }
 
 /**
@@ -140,10 +167,24 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   const names = [
     ...new Set(states.flatMap((state) => state.triggers.map((trigger) => trigger.effect))),
   ].filter((name) => !clips.effects.has(name));
+  // Effects whose triggers follow a helper play their entity render VFX there
+  const onHelper = new Set(
+    states.flatMap((state) =>
+      state.triggers.flatMap((trigger) =>
+        trigger.rendererHelper !== undefined ? [trigger.effect] : [],
+      ),
+    ),
+  );
+  const host = character.entity?.hasComponent(EntityRenderVfxComponent.componentName)
+    ? character.entity.getComponent<EntityRenderVfxComponent>(
+        EntityRenderVfxComponent.componentName,
+      )
+    : undefined;
   const load = Promise.all(
     names.map((name) =>
       loadVfxEffect(vfx, name)
-        .then(({ effect, resources, materials }) => {
+        .then(async ({ effect, resources, materials }) => {
+          if (host && onHelper.has(name)) await loadRendererVfx(character, host, effect.entityVfx);
           clips.effects.set(name, { effect, resources });
           for (const line of materials.undrawnMeshRenderers) {
             console.log(`[hgrp] effect ${name}: mesh renderer ${line}; not drawn`);
@@ -157,6 +198,26 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   pending.add(load);
   void load.finally(() => pending.delete(load));
   return load;
+}
+
+// Registered before the effect that plays them is added, so they show from its first frame
+async function loadRendererVfx(
+  character: HGRPStageCharacter,
+  host: EntityRenderVfxComponent,
+  names: readonly string[],
+): Promise<void> {
+  const vfx = library!;
+  await Promise.all(
+    names
+      .filter((name) => !host.effects.has(name))
+      .map((name) =>
+        loadEntityVfx(vfx, name)
+          .then(({ asset }) => host.register(asset))
+          .catch((error: unknown) => {
+            console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
+          }),
+      ),
+  );
 }
 
 /** The effects the character's display config plays (vfx.json), undefined without one. */

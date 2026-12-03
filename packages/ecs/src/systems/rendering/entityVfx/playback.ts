@@ -16,6 +16,9 @@ export interface EntityVfxEvent {
   kind: 'play' | 'stop';
   name: string;
   at: number;
+  // The EntityRenderHelper called (EntityRenderVfxComponent.instanceHelpers); each runs its own
+  // state machine
+  helper: number;
   // Stop(forceStop): skip the end curves
   force: boolean;
 }

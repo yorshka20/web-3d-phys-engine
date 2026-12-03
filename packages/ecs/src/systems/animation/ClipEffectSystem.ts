@@ -12,8 +12,11 @@ import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGP
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
+import { effectEnd } from '../rendering/particles/ParticleEffectSimulation';
 import { ClipPoseSampler } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
+import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
 import { addEffectEntity } from './effectEntity';
@@ -44,6 +47,12 @@ const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] }
  * arriving after the clip started, a seek into the middle of the clip) and must stand where it
  * would have been placed.
  *
+ * An effect hung on one of the host's EntityRenderHelpers (ClipEffectTrigger.rendererHelper)
+ * plays its entity render VFX on that helper from its start and stops them at its end, or when
+ * it is removed before (EffectInstance.PlayRenderVfx / OnStopRendererVfx): the system writes
+ * both onto the host's EntityRenderVfxComponent timeline when it spawns the effect, in the
+ * same clip clock, and carries them over a clip change the way it carries the leftovers.
+ *
  * Runs after the pose is composed and before SocketSystem places the frame's carried entities,
  * so an effect is emitted from its node the frame it spawns.
  */
@@ -68,6 +77,9 @@ export class ClipEffectSystem extends System {
       const model = resolveGLTFModel(host);
       if (!skeleton.initialized || !model) continue;
       const clip = model.animations?.[skeleton.clipIndex]?.name;
+      const vfx = host.hasComponent(EntityRenderVfxComponent.componentName)
+        ? host.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
+        : undefined;
 
       if (clips.restart) {
         clips.restart = false;
@@ -75,10 +87,12 @@ export class ClipEffectSystem extends System {
         clips.spawned = [];
         clips.leftovers = [];
         clips.clip = undefined;
+        if (vfx) vfx.timeline = [];
       }
-      if (clip !== clips.clip) this.changeClip(clips, skeleton, clip);
-      this.retireLeftovers(clips, skeleton);
-      this.spawnReady(host, model, clips, skeleton);
+      if (clip !== clips.clip) this.changeClip(clips, skeleton, clip, vfx);
+      this.retireLeftovers(clips, skeleton, vfx);
+      this.spawnReady(host, model, clips, skeleton, vfx);
+      clips.lastElapsed = skeleton.elapsed;
 
       const visible = host.hasComponent(WebGPU3DRenderComponent.componentName)
         ? host
@@ -98,6 +112,7 @@ export class ClipEffectSystem extends System {
     clips: ClipEffectsComponent,
     skeleton: SkeletonComponent,
     clip: string | undefined,
+    vfx: EntityRenderVfxComponent | undefined,
   ): void {
     // A trigger that finishes on exit is destroyed with its state; the rest outlive it
     const carried = [
@@ -105,9 +120,20 @@ export class ClipEffectSystem extends System {
       ...clips.spawned.flatMap(({ entity, trigger }) => {
         if (!trigger.finishOnExit) return [entity];
         this.remove(entity);
+        if (vfx) stopRendererVfx(vfx, entity, clips.lastElapsed);
         return [];
       }),
     ];
+    if (vfx) {
+      // The calls move onto the new clip's clock with the effects that made them, ending
+      // effects included: their end curves play on
+      const shift = skeleton.elapsed - clips.lastElapsed;
+      vfx.timeline = vfx.timeline.map((event) => ({
+        ...event,
+        at: event.at + shift,
+        carriedAt: skeleton.elapsed,
+      }));
+    }
     clips.leftovers = carried.flatMap((entity) => {
       const fx = this.effectOf(entity);
       if (!fx) return [];
@@ -125,13 +151,22 @@ export class ClipEffectSystem extends System {
     clips.clip = clip;
   }
 
-  private retireLeftovers(clips: ClipEffectsComponent, skeleton: SkeletonComponent): void {
+  private retireLeftovers(
+    clips: ClipEffectsComponent,
+    skeleton: SkeletonComponent,
+    vfx: EntityRenderVfxComponent | undefined,
+  ): void {
     clips.leftovers = clips.leftovers.filter(({ entity, handoff }) => {
       const fx = this.effectOf(entity);
       if (fx && !fx.finished && skeleton.elapsed >= handoff) return true;
       this.remove(entity);
       return false;
     });
+    if (vfx) {
+      vfx.timeline = vfx.timeline.filter(
+        ({ carriedAt }) => carriedAt === undefined || skeleton.elapsed >= carriedAt,
+      );
+    }
   }
 
   private spawnReady(
@@ -139,6 +174,7 @@ export class ClipEffectSystem extends System {
     model: GLTFModel,
     clips: ClipEffectsComponent,
     skeleton: SkeletonComponent,
+    vfx: EntityRenderVfxComponent | undefined,
   ) {
     const triggers = clips.clip === undefined ? [] : clips.triggersOf(clips.clip);
     // The spawned effects are the chosen state's: another state's go with no play-out, the
@@ -146,16 +182,18 @@ export class ClipEffectSystem extends System {
     clips.spawned = clips.spawned.filter(({ entity, trigger }) => {
       if (triggers.includes(trigger)) return true;
       this.remove(entity);
+      if (vfx) vfx.timeline = vfx.timeline.filter(({ owner }) => owner !== entity);
       return false;
     });
     for (const trigger of triggers) {
       if (clips.spawned.some((spawned) => spawned.trigger === trigger)) continue;
       const loaded = clips.effects.get(trigger.effect);
       if (!loaded) continue;
-      clips.spawned.push({
-        entity: this.spawn(host, model, skeleton, trigger, loaded),
-        trigger,
-      });
+      const entity = this.spawn(host, model, skeleton, trigger, loaded);
+      clips.spawned.push({ entity, trigger });
+      if (vfx && trigger.rendererHelper !== undefined) {
+        playRendererVfx(vfx, entity, trigger.rendererHelper, loaded.effect);
+      }
     }
   }
 
@@ -219,5 +257,37 @@ export class ClipEffectSystem extends System {
   private remove(id: string): void {
     const entity = this.world.getEntityById(id);
     if (entity) this.world.removeEntity(entity);
+  }
+}
+
+/**
+ * A spawned effect's entity render VFX on its helper, on the clip clock (effect time 0 is the
+ * clip's start): played when the effect starts, past its delay (OnEffectStart), and stopped at
+ * its end, when it has one.
+ */
+function playRendererVfx(
+  vfx: EntityRenderVfxComponent,
+  owner: string,
+  helper: number,
+  effect: VfxEffect,
+): void {
+  const start = Math.max(0, effect.logic?.delay ?? 0);
+  const end = effectEnd(effect);
+  for (const name of effect.entityVfx) {
+    vfx.timeline.push({ kind: 'play', name, at: start, helper, force: false, owner });
+    if (Number.isFinite(end)) {
+      vfx.timeline.push({ kind: 'stop', name, at: end, helper, force: false, owner });
+    }
+  }
+}
+
+// An effect removed at `at`: its calls after then never happen, and what it still plays stops
+function stopRendererVfx(vfx: EntityRenderVfxComponent, owner: string, at: number): void {
+  const own = vfx.timeline.filter((event) => event.owner === owner && event.at <= at);
+  vfx.timeline = vfx.timeline.filter((event) => event.owner !== owner || event.at <= at);
+  for (const play of own) {
+    if (play.kind !== 'play') continue;
+    if (own.some((e) => e.kind === 'stop' && e.name === play.name && e.at >= play.at)) continue;
+    vfx.timeline.push({ ...play, kind: 'stop', at });
   }
 }

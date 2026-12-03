@@ -108,6 +108,34 @@ describe('EntityRenderVfxSystem', () => {
     expect(instanceEntityVfx(vfx, 0)).toBeUndefined();
   });
 
+  it("runs each helper's calls on its own renderers, the timeline's with the log's", async () => {
+    // The second instance belongs to a prop's helper, keyed by its root node
+    vfx.instanceHelpers = [-1, 1];
+    vfx.rendererTypes = [0, 0];
+    vfx.play('appear', 0);
+    vfx.timeline.push({
+      kind: 'play',
+      name: 'appear',
+      at: 0.1,
+      helper: 1,
+      force: false,
+      owner: 'effect',
+    });
+    await world.updateRender(0.3);
+
+    expect(vfx.contributions.map((c) => [c.name, c.helper])).toEqual([
+      ['appear', -1],
+      ['appear', 1],
+    ]);
+    // Each cutoff spans its own helper's renderers: 0 m to 2 m, and 10 m to 12 m
+    expect(vfx.contributions[0].override!.floats._CutOffPosY).toBeCloseTo(1);
+    expect(vfx.contributions[1].override!.floats._CutOffPosY).toBeCloseTo(10 + (0.2 / 0.6) * 2);
+    expect(instanceEntityVfx(vfx, 0)!.override!.floats._CutOffPosY).toBeCloseTo(1);
+    expect(instanceEntityVfx(vfx, 1)!.override!.floats._CutOffPosY).toBeCloseTo(
+      vfx.contributions[1].override!.floats._CutOffPosY,
+    );
+  });
+
   it('hides the effects below the priority filter', async () => {
     vfx.priorityFilter = 1;
     vfx.play('appear', 0);

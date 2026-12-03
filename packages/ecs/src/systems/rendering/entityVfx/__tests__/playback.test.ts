@@ -7,12 +7,14 @@ const play = (name: string, at: number): EntityVfxEvent => ({
   kind: 'play',
   name,
   at,
+  helper: 0,
   force: false,
 });
 const stop = (name: string, at: number, force = false): EntityVfxEvent => ({
   kind: 'stop',
   name,
   at,
+  helper: 0,
   force,
 });
 
