@@ -1156,8 +1156,17 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
 // offsets its light by the anchor's Unity rotation, and Blender's glTF export re-frames a node
 // that is no skinned joint (Head_Local comes out turned 90° about x), so the posed glb node's
 // rotation is the FBX's (Unity's, mirrored in x) only once this frame is taken back out.
-async function writeLighting(log, actorDir, fbx, glbPath, outDir) {
+// The rig lights a model through its CharUIModelMono (InitLightFollower hands the followers its
+// bip001 / head_local), which only a uimodel has: an actor shown by its postmodel is never lit
+// by it, and its export carries no follower anchors to bind, so it gets no rig.
+async function writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir) {
   const source = path.join(actorDir, 'lighting.json');
+  if (kind !== 'uimodel') {
+    fs.rmSync(path.join(outDir, 'lighting.json'), { force: true });
+    fs.rmSync(path.join(outDir, 'lighting.binding.json'), { force: true });
+    if (fs.existsSync(source)) log.log(`[lighting] ${kind}: no Character Info light rig`);
+    return;
+  }
   if (!fs.existsSync(source)) return;
   fs.copyFileSync(source, path.join(outDir, 'lighting.json'));
   const nodes = JSON.parse(fs.readFileSync(source, 'utf8')).followAnchors?.nodes;
@@ -1671,7 +1680,7 @@ async function convertActor(actor, log) {
       return ok;
     }
     if (lightingOnly) {
-      await writeLighting(log, actorDir, fbx, glbPath, outDir);
+      await writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir);
       return true;
     }
 
@@ -1708,7 +1717,7 @@ async function convertActor(actor, log) {
 
     await writePreset(log, materials, texDir, glbPath, outDir, attachments);
 
-    await writeLighting(log, actorDir, fbx, glbPath, outDir);
+    await writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir);
 
     let ok = true;
     const problems = await verifyGlb(glbPath, log);
