@@ -28,7 +28,8 @@ export class SkeletonComponent extends Component {
 
   // Playback intent
   clipIndex: number;
-  time: number = 0;
+  private clipTime = 0;
+  private playedTime = 0;
   speed: number;
   loop: boolean;
   playing: boolean;
@@ -65,6 +66,35 @@ export class SkeletonComponent extends Component {
     this.loop = props.loop ?? true;
     this.playing = props.playing ?? true;
     this.next = props.next;
+  }
+
+  /** The playhead in the clip, seconds; a looping clip wraps it. */
+  get time(): number {
+    return this.clipTime;
+  }
+
+  /**
+   * Moves the playhead: a seek, which starts the clip's play at `time` — `elapsed` restarts
+   * from there. Playback advances through `advance` instead.
+   */
+  set time(time: number) {
+    this.clipTime = time;
+    this.playedTime = time;
+  }
+
+  /**
+   * Seconds the clip has played since it started (or was sought), its loops included. An
+   * Animator state does not re-enter when its motion loops, so what runs on the state's clock
+   * (the effects it fires) runs on this one, not on the wrapping playhead.
+   */
+  get elapsed(): number {
+    return this.playedTime;
+  }
+
+  /** Playback moving the playhead to `time` after `delta` seconds of play. */
+  advance(time: number, delta: number): void {
+    this.clipTime = time;
+    this.playedTime += delta;
   }
 
   get initialized(): boolean {

@@ -58,7 +58,7 @@ export class ParticleSimulationSystem extends System {
           ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
           : undefined;
         // Without its host the effect holds where it is
-        target = skeleton ? skeleton.time - fx.startTime : fx.simulation.time;
+        target = skeleton ? skeleton.elapsed - fx.startTime : fx.simulation.time;
       }
 
       const root = entity.hasComponent(Transform3DComponent.componentName)

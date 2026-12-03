@@ -42,7 +42,8 @@ export interface SpawnedClipEffect {
 /** One left over from the previous clip, still playing out. */
 export interface LeftoverClipEffect {
   entity: string;
-  // The host playhead at the clip change: a playhead back before it leaves that clip's past
+  // The new clip's played time at the change (SkeletonComponent.elapsed): a seek back before
+  // it leaves that clip's past
   handoff: number;
 }
 
@@ -52,7 +53,7 @@ export interface LeftoverClipEffect {
  * the viewer plays a clip, not a state, so which state it stands for is a choice per clip,
  * the first by default. ClipEffectSystem spawns the chosen state's triggers when the host
  * starts playing the clip, and swaps them when the choice changes, each a
- * ParticleEffectComponent entity on the host's clip clock — effect time = playhead - clip
+ * ParticleEffectComponent entity on the host's clip clock — effect time = played time - clip
  * start — so pausing or scrubbing the clip pauses or scrubs its effects. A trigger whose
  * effect is not in `effects` yet spawns once it is added; the clip clock makes it start where
  * it would have been.

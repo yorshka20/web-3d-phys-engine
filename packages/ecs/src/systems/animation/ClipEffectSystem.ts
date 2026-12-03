@@ -23,7 +23,10 @@ import { resolveGLTFModel } from './skeletonModel';
  * The effects on stage are a function of the clip each host plays, however it came to play it
  * (a pick, an entrance handing over to its idle): the system compares the playing clip with
  * the one whose effects it spawned. A clip's effects run on the host's clip clock from the
- * clip's start, so a paused, scrubbed or restarted clip re-simulates them to its playhead. When
+ * clip's start, so a paused, scrubbed or restarted clip re-simulates them to its playhead. The
+ * clock is the time the clip has played (SkeletonComponent.elapsed), not its wrapping playhead:
+ * an Animator state fires its effects when it is entered, and a looping motion does not
+ * re-enter it, so a looping clip's effects run on through its loops on their own timing. When
  * the clip changes, its effects stay on as leftovers the way Unity lets them outlive the state
  * that fired them: rebased onto the new clip's playhead so their own time runs on, emission
  * stopped where the trigger finishes on exit, removed once they are done, when the playhead
@@ -86,9 +89,9 @@ export class ClipEffectSystem extends System {
       const fx = this.effectOf(entity);
       if (!fx) return [];
       // The effect's own time carries on from where it stands, on the new clip's playhead
-      fx.startTime = skeleton.time - fx.time;
+      fx.startTime = skeleton.elapsed - fx.time;
       if (trigger.finishOnExit) fx.stopEmitting();
-      return [{ entity, handoff: skeleton.time }];
+      return [{ entity, handoff: skeleton.elapsed }];
     });
     clips.spawned = [];
     clips.clip = clip;
@@ -97,7 +100,7 @@ export class ClipEffectSystem extends System {
   private retireLeftovers(clips: ClipEffectsComponent, skeleton: SkeletonComponent): void {
     clips.leftovers = clips.leftovers.filter(({ entity, handoff }) => {
       const fx = this.effectOf(entity);
-      if (fx && !fx.finished && skeleton.time >= handoff) return true;
+      if (fx && !fx.finished && skeleton.elapsed >= handoff) return true;
       this.remove(entity);
       return false;
     });

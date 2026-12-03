@@ -246,6 +246,29 @@ describe('ClipEffectSystem', () => {
     expect(() => clips.chooseState('entrance', 2)).toThrow(RangeError);
   });
 
+  it("runs a looping clip's effects on through its wraps, as a state entered once", async () => {
+    clips.effects.set('looping', { effect: looping, resources });
+    await frame(0);
+    const fx = effects().find((effect) => effect.effect === looping)!;
+    // Playback crosses the 3 s clip's end: the playhead wraps, the played time runs on
+    for (let t = STEP; t <= 3.5; t += STEP) {
+      skeleton.advance(t % 3, STEP);
+      await world.updateRender(STEP);
+    }
+    expect(skeleton.time).toBeLessThan(0.6);
+    expect(skeleton.elapsed).toBeCloseTo(3.5, 2);
+    expect(effects()).toContain(fx);
+    expect(fx.time).toBeCloseTo(skeleton.elapsed, 2);
+    // Still emitting at its steady rate, not restarted at the wrap
+    expect(liveCount(fx)).toBe(10);
+
+    // A seek is a fresh start of the clip: the effects re-simulate from there
+    skeleton.time = 0.25;
+    await world.updateRender(STEP);
+    expect(skeleton.elapsed).toBe(0.25);
+    expect(liveCount(fx)).toBe(2);
+  });
+
   it('restarts from nothing on request, and hides with its host', async () => {
     clips.effects.set('looping', { effect: looping, resources });
     await frame(0);

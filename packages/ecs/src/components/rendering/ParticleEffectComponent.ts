@@ -7,9 +7,9 @@ import type {
 
 /**
  * Where an effect's time comes from. `free` advances with the frame time unless `paused` (its
- * time can still be set through `elapsed`, a rewind re-simulating). `clip` follows the
- * animation playhead of the host entity (SkeletonComponent.time): a paused host freezes the
- * effect, a playhead that moves back (a scrub, a looping clip wrapping) re-simulates it.
+ * time can still be set through `elapsed`, a rewind re-simulating). `clip` follows the time
+ * the host entity's clip has played (SkeletonComponent.elapsed, which runs on through a looping
+ * clip's wraps): a paused host freezes the effect, a seek back re-simulates it.
  */
 export type ParticleEffectClock =
   | { kind: 'free'; paused?: boolean }
@@ -19,7 +19,8 @@ export interface ParticleEffectProps {
   effect: VfxEffect;
   resources: ParticleEffectResources;
   clock: ParticleEffectClock;
-  // Clip clock: the host playhead the effect started at (effect time = playhead - startTime)
+  // Clip clock: the host's played time the effect started at (effect time = elapsed -
+  // startTime)
   startTime?: number;
   // Effect time at which every system stops emitting (finishWhenExit)
   stopEmittingAt?: number;

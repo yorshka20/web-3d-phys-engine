@@ -64,7 +64,8 @@ export class SkeletalAnimationSystem extends System {
 
       let clip = model.animations?.[skeleton.clipIndex];
       if (clip && skeleton.playing) {
-        const time = skeleton.time + deltaTime * skeleton.speed;
+        const delta = deltaTime * skeleton.speed;
+        const time = skeleton.time + delta;
         const cue = skeleton.next;
         const next = cue && model.animations?.[cue.clipIndex];
         if (!skeleton.loop && cue && next && time >= clip.duration) {
@@ -75,7 +76,7 @@ export class SkeletalAnimationSystem extends System {
           skeleton.time = this.advanceTime(time - clip.duration, next, skeleton.loop);
           clip = next;
         } else {
-          skeleton.time = this.advanceTime(time, clip, skeleton.loop);
+          skeleton.advance(this.advanceTime(time, clip, skeleton.loop), delta);
         }
       }
       if (clip) {

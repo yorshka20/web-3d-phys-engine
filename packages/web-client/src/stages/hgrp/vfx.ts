@@ -218,7 +218,7 @@ function vfxCaughtUp(world: World): boolean {
     const skeleton = host?.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
     if (!skeleton) continue;
     if (!fx.simulation) return false;
-    const target = Math.max(0, skeleton.time - fx.startTime);
+    const target = Math.max(0, skeleton.elapsed - fx.startTime);
     if (Math.abs(target - fx.time) > PARTICLE_STEP) return false;
   }
   return true;
