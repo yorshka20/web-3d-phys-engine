@@ -263,9 +263,36 @@ export interface VfxEffect {
   // The client's EffectAnimation clips the effect plays (start on spawn, loop, end on fade
   // out), when it has any: they animate its objects and materials, and are not exported
   effectAnimation?: { start: boolean; loop: boolean; end: boolean };
+  // The clips the effect's own Animators play from its spawn (each Animator's default state),
+  // as node tracks: one entry per Animator
+  animations?: VfxAnimation[];
   preset: string; // material preset file, relative to the _vfx root
   // What the cook dropped (modules, component types), for the conversion report
   unsupported: string[];
+}
+
+/**
+ * One Animator clip over an effect's nodes, sampled: frame `i` is the clip at `i / rate`
+ * seconds, `frames` frames in all. The clip runs on the effect's time from its spawn at `speed`
+ * (the state's); one that does not `loop` holds its last frame. A track keys only the channels
+ * the clip animates, in the frame of VfxNode (position, rotation as a quaternion, scale);
+ * `active` is the node's GameObject activity (1 / 0) per frame.
+ */
+export interface VfxAnimation {
+  clip: string;
+  rate: number;
+  frames: number;
+  loop: boolean;
+  speed: number;
+  tracks: VfxNodeTrack[];
+}
+
+export interface VfxNodeTrack {
+  node: number; // index into VfxEffect.nodes
+  position?: number[]; // 3 per frame
+  rotation?: number[]; // 4 per frame
+  scale?: number[]; // 3 per frame
+  active?: number[]; // 1 per frame
 }
 
 // A character's effect triggers (`<actor>/vfx.json`), cooked from the export's Animator state

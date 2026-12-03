@@ -9,14 +9,16 @@ import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { mat4 } from 'gl-matrix';
 import { effectNodeToRoot } from './particles/effectNodes';
+import { EffectPose } from './particles/effectPose';
 
 /**
  * Draws the mesh renderers of every effect instance (ParticleEffectComponent) as regular glTF
  * mesh entities: one per drawable renderer the effect's resources list, spawned when the effect
  * first appears (or its resources change), placed every frame on the renderer's node — the
- * effect root's world matrix x the node chain, as the particle systems are — shown while the
- * effect is (ParticleRenderComponent.visible) until the effect ends, and removed with the effect,
- * however it goes.
+ * effect root's world matrix x the node chain, as the particle systems are, posed by the
+ * effect's clips when it has any — shown while the effect is (ParticleRenderComponent.visible)
+ * and the node chain is active, until the effect ends, and removed with the effect, however it
+ * goes.
  *
  * Runs after SocketSystem has placed the frame's effect roots and before extraction.
  */
@@ -49,6 +51,7 @@ export class EffectMeshSystem extends System {
             .visible
         : true;
       const visible = shown && !fx.simulation?.ended;
+      const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {
         const mesh = this.world.getEntityById(id);
         if (!mesh) continue;
@@ -57,11 +60,13 @@ export class EffectMeshSystem extends System {
         const transform = mesh.getComponent<Transform3DComponent>(
           Transform3DComponent.componentName,
         );
+        const nodeMatrix = node.nodeMatrix as unknown as mat4;
+        const active = pose ? pose.nodeToRoot(node.node, nodeMatrix) : true;
         const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
-        mat4.multiply(parent, root, node.nodeMatrix as unknown as mat4);
+        mat4.multiply(parent, root, nodeMatrix);
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-          .setVisible(visible);
+          .setVisible(visible && active);
       }
     }
 
@@ -75,11 +80,13 @@ export class EffectMeshSystem extends System {
   private spawn(effectEntity: Entity, fx: ParticleEffectComponent): string[] {
     const world = this.world;
     const ids: string[] = [];
+    const pose = EffectPose.animates(fx.effect) ? new EffectPose(fx.effect) : undefined;
     for (const { renderer, assetId } of fx.resources.meshRenderers ?? []) {
       const def = fx.effect.meshRenderers[renderer];
       if (!def) continue;
       const nodeMatrix = mat4.create();
-      if (!effectNodeToRoot(fx.effect, def.node, nodeMatrix).active) continue;
+      const { active } = effectNodeToRoot(fx.effect, def.node, nodeMatrix);
+      if (!(pose ? pose.canBeActive(def.node) : active)) continue;
 
       const mesh = world.createEntity('object');
       mesh.setLabel(
@@ -100,7 +107,11 @@ export class EffectMeshSystem extends System {
       // Shown once placed, on this frame's update
       mesh.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
       mesh.addComponent(
-        world.createComponent(EffectMeshComponent, { effect: effectEntity.id, nodeMatrix }),
+        world.createComponent(EffectMeshComponent, {
+          effect: effectEntity.id,
+          node: def.node,
+          nodeMatrix,
+        }),
       );
       world.addEntity(mesh);
       ids.push(mesh.id);

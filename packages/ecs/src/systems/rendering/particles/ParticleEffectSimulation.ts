@@ -7,6 +7,7 @@ import {
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
+import { EffectPose } from './effectPose';
 import {
   lerpMatrix,
   ParticleSystemSimulation,
@@ -51,9 +52,12 @@ export interface ParticleEffectSkipped {
 
 interface SimulatedSystem {
   index: number;
+  node: number;
   simulation: ParticleSystemSimulation;
-  // The system's node relative to the effect root
-  nodeMatrix: mat4;
+  // The system's node relative to the effect root at the start and the end of the current
+  // step; one matrix, the rest pose, when no clip animates the effect
+  nodeStart: mat4;
+  nodeEnd: mat4;
   batch: ParticleBatch | null;
 }
 
@@ -85,6 +89,10 @@ export interface EmitterPoses {
  * the emitter's pose at its own time, so world-space particles emitted before a jump, a seek
  * or a late load stand where the emitter was when they were born. Without one (a free effect)
  * the steps a frame covers move the emitter from the previous frame's root to this one's.
+ *
+ * The effect's own Animator clips (VfxEffect.animations) move its nodes on the effect's time
+ * (EffectPose): every step places a system at its node's pose of the step's time, and a frame
+ * draws it at the frame's, hidden while its node chain is inactive.
  */
 export class ParticleEffectSimulation {
   readonly effect: VfxEffect;
@@ -92,6 +100,8 @@ export class ParticleEffectSimulation {
   readonly skipped: ParticleEffectSkipped;
   // Drawable systems' batches, in system order
   readonly batches: ParticleBatch[] = [];
+  // The effect's nodes posed by its clips; undefined when nothing animates them
+  readonly pose: EffectPose | undefined;
 
   steps = 0; // whole steps simulated since the systems started (at `delay`)
   private remainder = 0;
@@ -117,6 +127,7 @@ export class ParticleEffectSimulation {
     emitting: true,
   };
   private readonly systemMatrix = mat4.create();
+  private readonly frameNode = mat4.create();
 
   constructor(effect: VfxEffect, resources: ParticleEffectResources, batchKeyPrefix: string) {
     this.effect = effect;
@@ -134,10 +145,11 @@ export class ParticleEffectSimulation {
       trails: 0,
       meshShapesWithoutData: 0,
     };
+    this.pose = EffectPose.animates(effect) ? new EffectPose(effect) : undefined;
     effect.systems.forEach((def, index) => {
       const nodeMatrix = mat4.create();
       const { active } = effectNodeToRoot(effect, def.node, nodeMatrix);
-      if (!active) {
+      if (!(this.pose ? this.pose.canBeActive(def.node) : active)) {
         this.skipped.inactiveSystems++;
         return;
       }
@@ -154,7 +166,14 @@ export class ParticleEffectSimulation {
       );
       const batch = this.createBatch(def, index, resources, batchKeyPrefix);
       if (batch) this.batches.push(batch);
-      this.systems.push({ index, simulation, nodeMatrix, batch });
+      this.systems.push({
+        index,
+        node: def.node,
+        simulation,
+        nodeStart: this.pose ? mat4.clone(nodeMatrix) : nodeMatrix,
+        nodeEnd: nodeMatrix,
+        batch,
+      });
     });
   }
 
@@ -266,6 +285,7 @@ export class ParticleEffectSimulation {
       if (poses) poses.rootAt(delay + this.steps * PARTICLE_STEP, this.rootEnd);
       else mat4.copy(this.rootEnd, this.lastRoot ?? root);
       mat4.copy(this.interpolateFrom, this.rootEnd);
+      this.poseNodes(delay + this.steps * PARTICLE_STEP);
     }
     const input = this.stepInput;
     const stopAt = this.stopsEmittingAt(stopEmittingAt);
@@ -283,16 +303,40 @@ export class ParticleEffectSimulation {
           span > 0 ? (next - fromStep) / span : 1,
         );
       }
+      this.poseNodes(delay + next * PARTICLE_STEP);
       input.emitting = delay + this.steps * PARTICLE_STEP < stopAt;
       for (const system of this.systems) {
-        mat4.multiply(input.previous, this.rootStart, system.nodeMatrix);
-        mat4.multiply(input.current, this.rootEnd, system.nodeMatrix);
+        mat4.multiply(input.previous, this.rootStart, system.nodeStart);
+        mat4.multiply(input.current, this.rootEnd, system.nodeEnd);
         system.simulation.step(PARTICLE_STEP, input);
       }
       this.steps = next;
     }
     this.remainder = this.steps === goal ? target - goal * PARTICLE_STEP : 0;
     mat4.copy(this.lastRoot, root);
+  }
+
+  // Moves every system's node pose on to effect time `time`: the end pose becomes the start
+  private poseNodes(time: number): void {
+    const pose = this.pose;
+    if (!pose) return;
+    pose.at(time);
+    for (const system of this.systems) {
+      mat4.copy(system.nodeStart, system.nodeEnd);
+      pose.nodeToRoot(system.node, system.nodeEnd);
+    }
+  }
+
+  /**
+   * The transform from node `index` to the effect root at the time the last advance reached,
+   * into `out`, and whether the node's chain is active then.
+   */
+  nodeToRoot(index: number, out: mat4): boolean {
+    if (this.pose) {
+      this.pose.at(this.effectTime);
+      return this.pose.nodeToRoot(index, out);
+    }
+    return effectNodeToRoot(this.effect, index, out).active;
   }
 
   /** The effect is over, or its systems are done: nothing alive, nothing more to emit. */
@@ -310,11 +354,12 @@ export class ParticleEffectSimulation {
     for (const system of this.systems) {
       const batch = system.batch;
       if (!batch) continue;
-      if (!drawn) {
+      const shown = !this.pose || this.nodeToRoot(system.node, this.frameNode);
+      if (!drawn || !shown) {
         batch.count = 0;
         continue;
       }
-      mat4.multiply(this.systemMatrix, this.frameRoot, system.nodeMatrix);
+      mat4.multiply(this.systemMatrix, this.frameRoot, this.pose ? this.frameNode : system.nodeEnd);
       const simulation = system.simulation;
       batch.instances = simulation.write({
         matrix: this.systemMatrix,

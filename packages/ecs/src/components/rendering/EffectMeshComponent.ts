@@ -3,6 +3,8 @@ import { Component } from '../../core/ecs/Component';
 export interface EffectMeshProps {
   // Id of the effect entity (ParticleEffectComponent) the mesh renderer belongs to
   effect: string;
+  // The renderer's node (index into VfxEffect.nodes)
+  node: number;
   // From the renderer's node to the effect root, column-major 4x4
   nodeMatrix: ArrayLike<number>;
 }
@@ -16,6 +18,7 @@ export class EffectMeshComponent extends Component {
   static componentName = 'EffectMesh';
 
   effect = '';
+  node = 0;
   nodeMatrix = new Float32Array(16);
 
   constructor(props: EffectMeshProps) {
@@ -25,6 +28,7 @@ export class EffectMeshComponent extends Component {
 
   private assign(props: EffectMeshProps): void {
     this.effect = props.effect;
+    this.node = props.node;
     this.nodeMatrix = Float32Array.from(props.nodeMatrix);
   }
 
@@ -36,6 +40,7 @@ export class EffectMeshComponent extends Component {
   reset(): void {
     super.reset();
     this.effect = '';
+    this.node = 0;
     this.nodeMatrix = new Float32Array(16);
   }
 }

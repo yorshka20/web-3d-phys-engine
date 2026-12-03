@@ -11,7 +11,8 @@
  *
  *   _vfx/<effect>.vfx.json      VfxEffect: nodes in the engine frame, particle systems with
  *                               curves and gradients sampled, mesh renderers, the effect
- *                               controller, what was dropped
+ *                               controller, its own Animators' clips as node tracks
+ *                               (vfx-animation.mjs), what was dropped
  *   _vfx/<effect>.preset.json   its materials (material-preset.mjs), namespaced by the effect:
  *                               material names are not unique across effects
  *   _vfx/meshes/<mesh>.glb      the OBJ meshes the effects draw or emit from
@@ -31,6 +32,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { readAnimators } from './animator-controller.mjs';
 import { completePreset } from './material-preset.mjs';
+import { cookEffectAnimations, effectAnimators } from './vfx-animation.mjs';
 import {
   minMaxCurve,
   minMaxGradient,
@@ -184,6 +186,7 @@ function createStats() {
     unresolvedEffects: new Set(),
     entityVfx: 0,
     effectAnimations: 0,
+    animatedEffects: 0,
     entityNames: new Set(),
     entityVfxNamed: new Set(),
   };
@@ -261,6 +264,9 @@ function printReport(stats) {
   console.log(
     `  effects playing EffectAnimation clips (not exported; their mesh renderers are not drawn): ` +
       `${stats.effectAnimations}`,
+  );
+  console.log(
+    `  effects animated by their own Animator's clip (VfxEffect.animations): ${stats.animatedEffects}`,
   );
   console.log(
     '  colors: startColor, color over lifetime and trail gradients are linearized ' +
@@ -399,6 +405,9 @@ export class EffectCook {
           case 'Transform':
           case 'ParticleSystemRenderer':
           case 'MeshFilter':
+          // Its clips come from the export's animator folder (vfx-animation.mjs); one with no
+          // controller plays nothing of its own
+          case 'Animator':
             break;
           case 'ParticleSystem':
             systems.push(
@@ -1145,12 +1154,20 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
   const textures = new Set();
   const texSrc = path.join(vfxSrc, index.textures ?? 'textures');
   const texOut = path.join(vfxOut, 'textures');
+  const animators = effectAnimators(readAnimators(vfxSrc));
   for (const name of selected) {
     const entry = index.effects[name];
     const prefab = parseUnityJson(fs.readFileSync(path.join(vfxSrc, entry.file), 'utf8'));
     const exported = JSON.parse(fs.readFileSync(path.join(vfxSrc, entry.preset), 'utf8'));
     const cook = new EffectCook(name, prefab, exported.materials, stats);
     const effect = cook.cook();
+    const animations = cookEffectAnimations(effect, animators.get(name) ?? [], vfxSrc, (k, w) =>
+      cook.drop(k, w),
+    );
+    if (animations.length) {
+      effect.animations = animations;
+      stats.animatedEffects++;
+    }
     fs.writeFileSync(path.join(vfxOut, `${name}.vfx.json`), JSON.stringify(effect));
 
     const { preset } = completePreset(

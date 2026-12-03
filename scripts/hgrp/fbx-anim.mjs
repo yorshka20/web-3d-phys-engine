@@ -311,6 +311,9 @@ function sampleQuaternion(track, time, out) {
  * returns id -> world matrix for every node (undriven nodes at their rest transform).
  * `worldAt(time, overrides)` takes id -> world matrix for nodes posed by something other than
  * the FBX curves (a humanoid clip's muscle-solved body); their children compose under them.
+ * `localAt(id, time, t, r, s)` writes one node's local translation, rotation (quaternion) and
+ * scale at `time` — the sampled values themselves, which a world matrix cannot give back when
+ * a scale passes through zero.
  */
 export function fbxClipEvaluator(tree) {
   const { nodes, roots } = fbxHierarchy(tree);
@@ -336,6 +339,16 @@ export function fbxClipEvaluator(tree) {
       quaternionFromEulerXYZ(quat.create(), node.rotation),
     ]),
   );
+  function localAt(id, time, outT, outR, outS) {
+    const node = nodes.get(id);
+    const track = tracks.get(id);
+    if (track?.translation) sampleVector(track.translation, node.translation, time, outT);
+    else vec3.copy(outT, node.translation);
+    if (track?.rotation) sampleQuaternion(track.rotation, time, outR);
+    else quat.copy(outR, restRotation.get(id));
+    if (track?.scale) sampleVector(track.scale, node.scale, time, outS);
+    else vec3.copy(outS, node.scale);
+  }
   function worldAt(time, overrides) {
     const worlds = new Map();
     const stack = [...roots];
@@ -347,13 +360,7 @@ export function fbxClipEvaluator(tree) {
         for (const child of node.children) stack.push(child);
         continue;
       }
-      const track = tracks.get(node.id);
-      if (track?.translation) sampleVector(track.translation, node.translation, time, t);
-      else vec3.copy(t, node.translation);
-      if (track?.rotation) sampleQuaternion(track.rotation, time, r);
-      else quat.copy(r, restRotation.get(node.id));
-      if (track?.scale) sampleVector(track.scale, node.scale, time, s);
-      else vec3.copy(s, node.scale);
+      localAt(node.id, time, t, r, s);
       mat4.fromRotationTranslationScale(local, r, t, s);
       const world = mat4.create();
       if (node.parent) mat4.multiply(world, worlds.get(node.parent.id), local);
@@ -363,5 +370,5 @@ export function fbxClipEvaluator(tree) {
     }
     return worlds;
   }
-  return { nodes, roots, driven: new Set(tracks.keys()), worldAt };
+  return { nodes, roots, driven: new Set(tracks.keys()), worldAt, localAt };
 }
