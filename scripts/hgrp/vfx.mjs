@@ -23,7 +23,7 @@
  *
  * An unfiltered run rebuilds _vfx/ from scratch; --chars cooks those actors' triggers and the
  * effects they use; --triggers-only rewrites the actors' vfx.json alone. Entity render VFX
- * (_vfx/entity/) are not cooked yet. Ends with a conversion report.
+ * (_vfx/entity/) are cooked by vfx-entity.mjs. Ends with a conversion report.
  */
 
 import fs from 'node:fs';
@@ -33,6 +33,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { readAnimators } from './animator-controller.mjs';
 import { completePreset } from './material-preset.mjs';
 import { cookEffectAnimations, effectAnimators } from './vfx-animation.mjs';
+import { cookEntityVfx, createEntityStats, printEntityReport } from './vfx-entity.mjs';
 import {
   minMaxCurve,
   minMaxGradient,
@@ -259,8 +260,9 @@ function printReport(stats) {
   );
   console.log(
     `  entity render VFX: ${stats.entityVfx} in the export, ${stats.entityVfxNamed.size} named by ` +
-      `the cooked effects — not cooked (later stage)`,
+      `the cooked effects`,
   );
+  if (stats.entityCook) printEntityReport(stats.entityCook);
   console.log(
     `  effects playing EffectAnimation clips (not exported; their mesh renderers are not drawn): ` +
       `${stats.effectAnimations}`,
@@ -1184,6 +1186,17 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
     }
     fs.writeFileSync(path.join(vfxOut, effect.preset), JSON.stringify(preset));
     for (const [file, source] of cook.meshes) meshes.set(file, source);
+  }
+
+  if (!triggersOnly) {
+    const names = Object.keys(index.entity ?? {}).filter(
+      (name) => chars.length === 0 || index.entity[name].usedBy?.some((a) => chars.includes(a)),
+    );
+    stats.entityCook = createEntityStats();
+    if (names.length) {
+      const args = { vfxSrc, vfxOut, index, texSrc, names, stats: stats.entityCook };
+      for (const file of cookEntityVfx(args)) textures.add(file);
+    }
   }
 
   const io = new NodeIO();

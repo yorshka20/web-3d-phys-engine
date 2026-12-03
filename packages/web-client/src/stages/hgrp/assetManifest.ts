@@ -57,6 +57,10 @@ export const HGRP_ASSET_KINDS = {
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
   vfxTexture: /^_vfx\/textures\/[^/]+\.png$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),
+  // Entity render VFX (scripts/hgrp/vfx-entity.mjs): one effect per file, an additive one's
+  // material beside it; their textures are the library's
+  vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,
+  vfxEntityPreset: /^_vfx\/entity\/[^/]+\.preset\.json$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;
