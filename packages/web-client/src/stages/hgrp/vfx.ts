@@ -127,8 +127,11 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   const load = Promise.all(
     names.map((name) =>
       loadVfxEffect(vfx, name)
-        .then(({ effect, resources }) => {
+        .then(({ effect, resources, materials }) => {
           clips.effects.set(name, { effect, resources });
+          for (const line of materials.undrawnMeshRenderers) {
+            console.log(`[hgrp] effect ${name}: mesh renderer ${line}; not drawn`);
+          }
         })
         .catch((error: unknown) => {
           console.error(`[hgrp] ${character.label}: effect ${name} failed to load`, error);

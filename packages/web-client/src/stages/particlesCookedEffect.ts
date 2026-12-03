@@ -217,6 +217,7 @@ export function mountCookedEffectFolder(
     standIn: '',
     unmapped: '',
     missing: '',
+    meshUndrawn: '',
   };
   const readouts = [
     folder.addBinding(stats, 'live', { label: 'live (simulated)', readonly: true }),
@@ -241,6 +242,12 @@ export function mountCookedEffectFolder(
       multiline: true,
       rows: 2,
     }),
+    folder.addBinding(stats, 'meshUndrawn', {
+      label: 'mesh renderers (not drawn)',
+      readonly: true,
+      multiline: true,
+      rows: 3,
+    }),
   ];
 
   onVisibleFrame(() => {
@@ -263,6 +270,7 @@ export function mountCookedEffectFolder(
       stats.standIn = report.standInMaterials.join('\n') || 'none';
       stats.unmapped = report.unmappedMaterials.join('\n') || 'none';
       stats.missing = report.missingTextures.join('\n') || 'none';
+      stats.meshUndrawn = report.undrawnMeshRenderers.join('\n') || 'none';
     }
     if (cooked.span !== shownSpan) {
       shownSpan = cooked.span;

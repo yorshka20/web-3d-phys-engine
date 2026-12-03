@@ -1,11 +1,14 @@
 import type { ParticleEffectResources } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
-import type { GLTFModel } from '@renderer/assets/GltfModel';
+import type { GLTFModel, GLTFPrimitive } from '@renderer/assets/GltfModel';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
   createHGRPMaterialFromPreset,
+  type HGRPMaterialDescriptor,
   type HGRPPreset,
   type HGRPPresetMaterial,
   hgrpTextureAssetId,
+  hgrpUndrawnReason,
+  hgrpVariantForShader,
 } from '@renderer/material/hgrp/descriptor';
 import { hgrpParticleVariantForShader } from '@renderer/material/hgrp/particle';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
@@ -21,6 +24,14 @@ import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
 // the same preset format; any other effect shader goes through a stand-in adapter onto
 // `particle_unlit` and is reported as such: what that adapter cannot express is reported, not
 // guessed. Everything is loaded once per page and shared by every instance of an effect.
+//
+// An effect's mesh renderers (MeshRenderer / SkinnedMeshRenderer in the prefab) are drawn as
+// regular glTF models on the mesh-entity path: each renderer's mesh with its materials becomes
+// a registered model asset that EffectMeshSystem draws on the renderer's node. Their materials
+// go through the character material path: a shader the HGRP family implements is that family's
+// material, any other shader is reported and its submesh left undrawn. A SkinnedMeshRenderer
+// (VfxMeshRenderer.skinned) is reported and not drawn: bones x bindposes place it, and the
+// export has no bindposes.
 
 const VFX_ROOT = '_vfx/';
 // Unity BlendMode enum values (UnityEngine.Rendering.BlendMode)
@@ -43,6 +54,9 @@ export interface VfxMaterialReport {
   standInMaterials: string[]; // `<material>: <shader>`, drawn by the particle_unlit stand-in
   unmappedMaterials: string[]; // `<material>: <why>`
   missingTextures: string[]; // referenced by a material, not in the asset manifest
+  // Mesh renderers not drawn, or drawn without some submeshes: `<node> <mesh>: skinned, ...`
+  // or `<material>: <shader>[, why]`
+  undrawnMeshRenderers: string[];
 }
 
 export interface LoadedVfxEffect {
@@ -106,6 +120,7 @@ async function resolveResources(
     standInMaterials: [],
     unmappedMaterials: [],
     missingTextures: [],
+    undrawnMeshRenderers: [],
   };
   await Promise.all(
     [...used].map(async (name) => {
@@ -153,10 +168,98 @@ async function resolveResources(
       resources.shapeMeshes![file] = { positions, indices: geometry.indices };
     }),
   );
+  resources.meshRenderers = await resolveMeshRenderers(library, effect, preset, report);
   report.standInMaterials.sort();
   report.unmappedMaterials.sort();
   report.missingTextures = [...new Set(report.missingTextures)].sort();
+  report.undrawnMeshRenderers = [...new Set(report.undrawnMeshRenderers)].sort();
   return { resources, materials: report };
+}
+
+/**
+ * Registers each mesh renderer that has something to draw as a glTF model of its own — the
+ * renderer's mesh, one primitive per submesh, with the material the renderer assigns it — and
+ * lists them for EffectMeshSystem. A submesh whose material cannot be drawn is left out, a
+ * skinned renderer altogether.
+ */
+async function resolveMeshRenderers(
+  library: VfxLibrary,
+  effect: VfxEffect,
+  preset: HGRPPreset,
+  report: VfxMaterialReport,
+): Promise<{ renderer: number; assetId: string }[]> {
+  const materials = new Map<string, Promise<HGRPMaterialDescriptor | undefined>>();
+  const materialOf = (name: string) => {
+    let material = materials.get(name);
+    if (!material) {
+      material = meshMaterial(library, preset, name, report);
+      materials.set(name, material);
+    }
+    return material;
+  };
+
+  const drawn = await Promise.all(
+    effect.meshRenderers.map(async (def, renderer) => {
+      if (def.skinned) {
+        const node = effect.nodes[def.node]?.name ?? def.node;
+        report.undrawnMeshRenderers.push(`${node} ${def.mesh}: skinned, bindposes not exported`);
+        return undefined;
+      }
+      const model = await loadVfxMesh(library, def.mesh);
+      const [mesh] = model.meshes;
+      const [instance] = model.instances;
+      if (!mesh || !instance) return undefined;
+      const primitives: GLTFPrimitive[] = [];
+      for (const [submesh, primitive] of mesh.primitives.entries()) {
+        const name = def.materials[submesh];
+        const material = name ? await materialOf(name) : undefined;
+        if (material) primitives.push({ geometry: primitive.geometry, material });
+      }
+      if (primitives.length === 0) return undefined;
+      const assetId = `vfx_renderer:${effect.name}:${renderer}`;
+      if (!assetRegistry.getAssetDescriptor(assetId)) {
+        const rendererModel: GLTFModel = {
+          meshes: [{ name: mesh.name, primitives }],
+          instances: [{ meshIndex: 0, worldMatrix: instance.worldMatrix, node: instance.node }],
+        };
+        assetRegistry.register<'gltf'>(assetId, rendererModel, {
+          type: 'gltf',
+          dependencies: [vfxMeshAssetId(def.mesh)],
+        });
+      }
+      return { renderer, assetId };
+    }),
+  );
+  return drawn.filter((entry) => entry !== undefined);
+}
+
+/**
+ * The material a mesh renderer draws `name` with, through the character material path, or
+ * undefined (reported) when its shader has no implementation here.
+ */
+async function meshMaterial(
+  library: VfxLibrary,
+  preset: HGRPPreset,
+  name: string,
+  report: VfxMaterialReport,
+): Promise<HGRPMaterialDescriptor | undefined> {
+  const exported = preset.materials[name];
+  if (!exported) {
+    report.undrawnMeshRenderers.push(`${name}: not in the preset`);
+    return undefined;
+  }
+  const undrawn = hgrpUndrawnReason(exported.shader);
+  if (undrawn) {
+    report.undrawnMeshRenderers.push(`${name}: ${exported.shader}, ${undrawn}`);
+    return undefined;
+  }
+
+  if (!hgrpVariantForShader(exported.shader)) {
+    report.undrawnMeshRenderers.push(`${name}: ${exported.shader}`);
+    return undefined;
+  }
+  const textures = await loadMaterialTextures(library, preset.character, exported, report);
+  return createHGRPMaterialFromPreset(preset.character, name, { ...exported, textures });
 }
 
 /**

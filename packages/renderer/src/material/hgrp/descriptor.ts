@@ -71,6 +71,18 @@ const HGRP_UNDRAWN_SHADERS: Readonly<Record<string, string>> = {
   'HGRP/Effect/VFXTransparentDepthOnly': 'a depth-only effect shader that writes no color',
 };
 
+// Why the game shows nothing for a shader's materials, when it is one of those.
+export function hgrpUndrawnReason(shader: string): string | undefined {
+  return HGRP_UNDRAWN_SHADERS[shader];
+}
+
+// The family variant implementing a preset's shader (`HGRP/Effect/VFXBaseV2` -> VFXBaseV2),
+// undefined for a shader the family does not implement.
+export function hgrpVariantForShader(shader: string): HGRPShaderVariant | undefined {
+  const name = shader.split('/').pop();
+  return name && name in HGRP_SHADER_ID_BY_VARIANT ? (name as HGRPShaderVariant) : undefined;
+}
+
 export interface HGRPPreset {
   schemaVersion: number;
   character: string;
@@ -318,20 +330,17 @@ export function createHGRPMaterialFromPreset(
   // through the generic CharacterNPR model — with the wrong shading and none of its own
   // parameter vocabulary. Silence would make that indistinguishable from a correct render,
   // which is the same failure mode as a missing texture quietly resolving to white.
-  const variantName = preset.shader.split('/').pop();
-  const isKnownVariant = !!variantName && variantName in HGRP_SHADER_ID_BY_VARIANT;
-  const undrawnReason = HGRP_UNDRAWN_SHADERS[preset.shader];
+  const knownVariant = hgrpVariantForShader(preset.shader);
+  const undrawnReason = hgrpUndrawnReason(preset.shader);
   if (undrawnReason !== undefined) {
     console.log(`[hgrp] ${materialName}: ${preset.shader} is ${undrawnReason}; not drawn`);
-  } else if (!isKnownVariant) {
+  } else if (!knownVariant) {
     console.warn(
       `[hgrp] ${materialName}: shader "${preset.shader}" has no variant implementation, ` +
         'falling back to CharacterNPR — shading will be wrong for this material',
     );
   }
-  const variant: HGRPShaderVariant = isKnownVariant
-    ? (variantName as HGRPShaderVariant)
-    : 'CharacterNPR';
+  const variant: HGRPShaderVariant = knownVariant ?? 'CharacterNPR';
   const gateFlag = hgrpOptionalLayerFlag(materialName);
 
   // Unity material semantics: _SurfaceType 1 = transparent, _Cull 0 = two-sided (2 =
