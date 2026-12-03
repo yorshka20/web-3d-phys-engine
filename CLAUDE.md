@@ -36,7 +36,8 @@ pnpm dev
 
 ### Tests
 
-There is **no root `test` script**. Two packages have a Vitest setup: ecs
+**Vitest is the only test runner** (Jest was removed 2026-12-03). There is **no root `test`
+script** and no root vitest config — tests run per package. Two packages have a Vitest setup: ecs
 (`packages/ecs/vitest.config.ts`, jsdom + setup file) and renderer
 (`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders):
 
@@ -49,15 +50,17 @@ pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material   # HGRP
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
 ```
 
-Known-broken test infrastructure (do not trust it, fix it before relying on it):
+Test infrastructure caveats:
 
-- Root `vitest.config.ts` points at a nonexistent `src/` — leftover from the pre-monorepo layout.
-- `tests/` at repo root is **Jest** (with jest deps in root devDependencies) and is referenced by nothing.
+- Vitest and its tooling (`vitest`, `@vitest/*`, `jsdom`) are root devDependencies; the package
+  configs and test files resolve them from there.
 - Any vitest config that loads renderer/ecs source needs the shared `wgslLoader`/`gltfLoader`
   plugins from `scripts/vite-asset-loaders.ts` (ecs's config uses them; web-client's vite config
   imports the same module — don't fork a second copy).
 - Several directories named `test/` contain manual console-logging harnesses, not real tests
-  (`renderer/src/webGPU/core/pipeline/test/`, `renderer/src/webGPU/core/shaders/test/`).
+  (`renderer/src/webGPU/core/pipeline/test/`, `renderer/src/webGPU/core/shaders/test/`). The
+  pipeline harness takes its mocks from `vitest` (`vi.fn`) but is not a suite Vitest collects
+  (its files are not named `*.test.ts`).
 
 ### Verifying a change
 

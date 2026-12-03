@@ -4,16 +4,17 @@
  * Tests for the PipelineManager class to ensure proper pipeline creation and caching.
  */
 
+import { vi } from 'vitest';
 import { PipelineManager } from '../PipelineManager';
 import { TestConfig } from './index';
 
 // Mock WebGPU device
 const mockDevice = {
-  createRenderPipeline: jest.fn(() => ({})),
-  createPipelineLayout: jest.fn(() => ({})),
-  createBindGroupLayout: jest.fn(() => ({})),
-  createBindGroup: jest.fn(() => ({})),
-  createShaderModule: jest.fn(() => ({})),
+  createRenderPipeline: vi.fn(() => ({})),
+  createPipelineLayout: vi.fn(() => ({})),
+  createBindGroupLayout: vi.fn(() => ({})),
+  createBindGroup: vi.fn(() => ({})),
+  createShaderModule: vi.fn(() => ({})),
   features: new Set(['timestamp-query']),
   limits: TestConfig.mockDeviceLimits,
 } as unknown as GPUDevice;
@@ -26,7 +27,7 @@ const mockContext = {
 
 // Mock resource manager
 const mockResourceManager = {
-  getBindGroupLayoutResource: jest.fn((id: string) => {
+  getBindGroupLayoutResource: vi.fn((id: string) => {
     const layouts: Record<string, any> = {
       timeBindGroupLayout: { layout: {} },
       mvpBindGroupLayout: { layout: {} },
@@ -34,14 +35,14 @@ const mockResourceManager = {
     };
     return layouts[id] || null;
   }),
-  getBindGroupResource: jest.fn(() => ({ bindGroup: {} })),
+  getBindGroupResource: vi.fn(() => ({ bindGroup: {} })),
 } as any;
 
 // Mock shader manager
 const mockShaderManager = {
-  safeGetShaderModule: jest.fn(() => ({})),
-  safeGetBindGroupLayout: jest.fn(() => ({})),
-  safeGetBindGroup: jest.fn(() => ({})),
+  safeGetShaderModule: vi.fn(() => ({})),
+  safeGetBindGroupLayout: vi.fn(() => ({})),
+  safeGetBindGroup: vi.fn(() => ({})),
 } as any;
 
 /**

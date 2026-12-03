@@ -18,7 +18,7 @@ Build a high-performance 3D physics engine from scratch using WebGPU for both re
 - **Shading Language**: WGSL (WebGPU Shading Language)
 - **Language**: TypeScript/JavaScript (ES2022+)
 - **Build Tool**: Vite or Webpack (TBD)
-- **Testing**: Jest + WebGPU mock (for unit tests)
+- **Testing**: Vitest + WebGPU mock (for unit tests)
 
 ## Performance Targets
 - **Rigid Bodies**: 1000+ simultaneous objects at 60fps

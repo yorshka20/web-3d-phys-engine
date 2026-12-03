@@ -4,17 +4,18 @@
  * Tests for the PipelineFactory class to ensure proper pipeline creation and predefined configurations.
  */
 
+import { expect, vi } from 'vitest';
 import { PipelineFactory } from '../PipelineFactory';
 
 // Mock dependencies
 const mockPipelineManager = {
-  getPipeline: jest.fn(() => Promise.resolve({})),
-  getCacheStats: jest.fn(() => ({
+  getPipeline: vi.fn(() => Promise.resolve({})),
+  getCacheStats: vi.fn(() => ({
     semantic: { size: 0, hitCount: 0, missCount: 0, hitRate: 0 },
     gpu: { size: 0, hitCount: 0, missCount: 0, hitRate: 0 },
     mapping: { size: 0 },
   })),
-  clearCache: jest.fn(),
+  clearCache: vi.fn(),
 } as any;
 
 const mockShaderManager = {} as any;
