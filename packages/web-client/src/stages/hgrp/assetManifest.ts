@@ -44,6 +44,8 @@ export const HGRP_ASSET_KINDS = {
   weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,
   weaponPreset: /^_weapons\/[^/]+\/preset\.json$/,
+  // A weapon's max-refinement variant: edits of its model (scripts/hgrp/convert.mjs)
+  weaponRefined: /^_weapons\/[^/]+\/refined\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
 } as const;
 

@@ -14,6 +14,7 @@ import { attachFacialRig } from '@renderer/assets/facial/facial';
 import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
@@ -179,7 +180,15 @@ export interface HGRPWeaponSource {
   signatureOf: readonly string[];
   modelUrl: string;
   presetUrl: string;
+  // The max-refinement variant (精炼满级), for the weapons that have one
+  refinedUrl: string | undefined;
   textureUrls: Record<string, string>;
+}
+
+// A weapon's max-refinement variant as the converter writes it: edits of the model, and the
+// materials they bring in
+interface HGRPWeaponRefined extends GLTFDocumentEdits {
+  preset: Pick<HGRPPreset, 'materials'>;
 }
 
 // The character's weapon slot: its sockets, filled with one weapon of the slot's type
@@ -198,11 +207,13 @@ export interface HGRPStageWeaponSlot {
   }[];
   // The weapon mounted now, and the entities that draw it, one per socket
   id: string | undefined;
+  // Whether the weapon shows its max-refinement variant, where it has one
+  refined: boolean;
   entities: Entity[];
 }
 
-export function hgrpWeaponAssetId(weapon: HGRPWeaponSource): string {
-  return `hgrp_weapon_${weapon.model}`;
+export function hgrpWeaponAssetId(weapon: HGRPWeaponSource, refined = false): string {
+  return `hgrp_weapon_${weapon.model}${refined ? '_refined' : ''}`;
 }
 
 // The weapons a character's slot accepts, rarest first
@@ -420,7 +431,9 @@ async function readWeapons({
     const href = new URL(url, manifestUrl).href;
     if (kind === 'weaponIndex') indexUrl = href;
     else if (kind === 'weaponTexture') textureUrls[path.split('/').pop()!] = href;
-    else if (kind === 'weaponModel' || kind === 'weaponPreset') urls.set(path, href);
+    else if (kind === 'weaponModel' || kind === 'weaponPreset' || kind === 'weaponRefined') {
+      urls.set(path, href);
+    }
   }
   if (!indexUrl) return [];
   const index = (await (await fetch(indexUrl)).json()) as HGRPWeaponIndex;
@@ -431,7 +444,8 @@ async function readWeapons({
       console.warn(`[hgrp] weapon ${id}: model ${weapon.model} is not in the asset manifest`);
       return [];
     }
-    return [{ id, ...weapon, modelUrl, presetUrl, textureUrls }];
+    const refinedUrl = urls.get(`_weapons/${weapon.model}/refined.json`);
+    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, textureUrls }];
   });
 }
 
@@ -446,6 +460,12 @@ export function hgrpScaleFromUrl(): number {
   const raw = new URLSearchParams(window.location.search).get('scale');
   const parsed = raw === null ? NaN : Number.parseFloat(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : hgrpStage.globalScale;
+}
+
+// `?refined=1` mounts every weapon in its max-refinement variant, like `?maxpotential=1`; the
+// character panel switches it per character.
+function refinedFromUrl(): boolean {
+  return new URLSearchParams(window.location.search).get('refined') === '1';
 }
 
 // Optional material layers are per character, so the switch travels with the load call.
@@ -694,6 +714,7 @@ function resolveWeaponSlot(
     hideHash: weapon.hideHash,
     sockets,
     id: undefined,
+    refined: refinedFromUrl(),
     entities: [],
   };
 }
@@ -702,21 +723,29 @@ export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boo
   character.weaponVisible = visible;
 }
 
-// A weapon's model is loaded once and shared by every character that mounts it
+// A weapon's model is loaded once per variant and shared by every character that mounts it.
+// The refined variant is the same glb with its edits applied, registered as an asset of its own.
 const weaponLoads = new Map<string, Promise<void>>();
 
-function loadHGRPWeapon(weapon: HGRPWeaponSource): Promise<void> {
-  const assetId = hgrpWeaponAssetId(weapon);
+function loadHGRPWeapon(weapon: HGRPWeaponSource, refined: boolean): Promise<void> {
+  const assetId = hgrpWeaponAssetId(weapon, refined);
   let load = weaponLoads.get(assetId);
   if (!load) {
     load = (async () => {
       const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
+      const variant =
+        refined && weapon.refinedUrl
+          ? ((await (await fetch(weapon.refinedUrl)).json()) as HGRPWeaponRefined)
+          : undefined;
       await AssetLoader.loadHGRPCharacter({
         url: weapon.modelUrl,
         assetId,
-        preset,
+        preset: variant
+          ? { ...preset, materials: { ...preset.materials, ...variant.preset.materials } }
+          : preset,
         textureUrls: weapon.textureUrls,
         flags: characterFlags(),
+        edits: variant,
       });
     })();
     load.catch(() => weaponLoads.delete(assetId));
@@ -742,8 +771,9 @@ export async function setHGRPWeapon(
   if (!weapon || weapon.type !== slot.type) {
     throw new Error(`[hgrp] ${weaponId} is not a ${slot.type} of the weapon library`);
   }
-  await loadHGRPWeapon(weapon);
-  const assetId = hgrpWeaponAssetId(weapon);
+  const refined = slot.refined && weapon.refinedUrl !== undefined;
+  await loadHGRPWeapon(weapon, refined);
+  const assetId = hgrpWeaponAssetId(weapon, refined);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket) => {
@@ -779,6 +809,19 @@ export async function setHGRPWeapon(
   });
   slot.id = weapon.id;
   emitStageChange();
+}
+
+/** Show the mounted weapon in its max-refinement variant, or back in its base one. */
+export async function setHGRPWeaponRefined(
+  world: World,
+  character: HGRPStageCharacter,
+  refined: boolean,
+): Promise<void> {
+  const slot = character.weapon;
+  if (!slot) throw new Error(`[hgrp] ${character.label} has no weapon slot`);
+  slot.refined = refined;
+  if (slot.id) await setHGRPWeapon(world, character, slot.id);
+  else emitStageChange();
 }
 
 // Concurrent switch-ons of the same character (a double click, or the stage's own default

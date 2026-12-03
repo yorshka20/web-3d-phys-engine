@@ -1,6 +1,7 @@
 import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
 import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
 import { readAccessorFloats } from '../../assets/accessor';
+import { applyGLTFDocumentEdits, type GLTFDocumentEdits } from '../../assets/gltfEdits';
 import { withGLTFCodecs } from '../../assets/gltfIO';
 import { attachGLTFClips, extractGLTFRig } from '../../assets/gltfAnimations';
 import {
@@ -305,10 +306,12 @@ export class AssetLoader {
     preset: HGRPPreset;
     textureUrls: Record<string, string>; // texture filename -> served URL
     flags?: HGRPCharacterFlags;
+    // A variant of the model, applied to its document before it is registered
+    edits?: GLTFDocumentEdits;
     priority?: 'low' | 'normal' | 'high';
     onProgress?: (progress: AssetLoadProgress) => void;
   }): Promise<void> {
-    const { url, assetId, preset, textureUrls, flags = {}, priority = 'normal' } = config;
+    const { url, assetId, preset, textureUrls, flags = {}, edits, priority = 'normal' } = config;
     const onProgress = config.onProgress ?? (() => {});
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
     // The model downloads alongside the textures: every file's size is then known from the
@@ -352,6 +355,7 @@ export class AssetLoader {
     );
 
     const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
+    if (edits) applyGLTFDocumentEdits(doc, edits);
     onProgress({ phase: 'processing', ...tally.progress() });
     await this.registerGLTFDocument(doc, assetId, async (mat) => {
       const materialName = mat.getName();

@@ -87,6 +87,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { Piscina } from 'piscina';
 import {
@@ -1413,6 +1414,72 @@ const WEAPONS_FOLDER = '_weapons';
  * characters it is the signature weapon of. Weapons of one type fit the same sockets, so the
  * engine offers any of them to a character of that type.
  */
+const REFINED_FILE = 'refined.json';
+
+// Unity's lod1..3 renderers are dropped with their meshes (convert-fbx.py keeps lod0 only)
+const DROPPED_LOD = /_lod[1-9]$/;
+
+/**
+ * A weapon's max-refinement variant (the export's `<model>_refined.json`): the same model with
+ * other materials on some renderers and, on a few weapons, an effect subtree swapped. Written
+ * beside the model as `refined.json` — per glb node, which material becomes which; the nodes
+ * the variant hides; the materials it adds, in the preset's schema — which the engine applies
+ * to the model's document when it loads the variant (AssetLoader `edits`). Nodes are named
+ * as in the FBX, but Blender lifts a skinned mesh out of `Mesh_all/lod0/` to the scene root,
+ * so they are found by name, which is unique in these prefabs. Added effect subtrees (the
+ * `_vfx` format) and moved nodes are not applied: the engine draws no effects yet, and the
+ * only moves are a pistol muzzle's few millimetres.
+ */
+async function writeRefinedVariant(srcDir, refined, glbPath, outPath) {
+  const edits = JSON.parse(fs.readFileSync(path.join(srcDir, refined.file), 'utf8'));
+  const set = JSON.parse(fs.readFileSync(path.join(srcDir, refined.preset), 'utf8'));
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(glbPath);
+  const byName = new Map();
+  for (const node of doc.getRoot().listNodes()) {
+    const name = node.getName();
+    if (byName.has(name)) throw new Error(`${glbPath}: node name ${name} is not unique`);
+    byName.set(name, node);
+  }
+  const nodeOf = (nodePath) => {
+    const name = nodePath.split('/').pop();
+    if (!byName.has(name)) throw new Error(`${refined.file}: no node ${name} in ${glbPath}`);
+    return name;
+  };
+  const materials = {};
+  const used = new Set();
+  for (const [nodePath, { base, refined: next }] of Object.entries(edits.materials)) {
+    const name = nodePath.split('/').pop();
+    if (DROPPED_LOD.test(name)) continue;
+    const swaps = {};
+    base.forEach((slots, renderer) =>
+      slots.forEach((from, slot) => {
+        const to = next[renderer][slot];
+        if (from !== to) swaps[from] = to;
+      }),
+    );
+    if (Object.keys(swaps).length === 0) continue;
+    materials[nodeOf(nodePath)] = swaps;
+    for (const to of Object.values(swaps)) used.add(to);
+  }
+  const removedNodes = edits.removedNodes.map(nodeOf);
+  const variantMaterials = {};
+  for (const name of used) {
+    // DefaultHGMaterial is the effect meshes' placeholder, default-filled like on the model
+    if (set.materials[name]) variantMaterials[name] = set.materials[name];
+  }
+  fs.writeFileSync(
+    outPath,
+    JSON.stringify({ materials, removedNodes, preset: { materials: variantMaterials } }, null, 2),
+  );
+  const skipped = [
+    ...edits.addedNodes.map((added) => `added ${added.node}`),
+    ...Object.keys(edits.transforms).map((node) => `moved ${node}`),
+    ...edits.addedComponents.map((added) => `component ${added.type} on ${added.node}`),
+    ...edits.removedComponents.map((removed) => `removed ${removed.type} on ${removed.node}`),
+  ];
+  return { materials: variantMaterials, skipped };
+}
+
 async function convertWeaponLibrary(log) {
   const srcDir = path.join(src, WEAPONS_FOLDER);
   const indexPath = path.join(srcDir, 'index.json');
@@ -1446,6 +1513,20 @@ async function convertWeaponLibrary(log) {
       fs.writeFileSync(path.join(dir, 'preset.json'), JSON.stringify(preset, null, 2));
       for (const material of Object.values(set.materials)) {
         for (const file of Object.values(material.textures)) textures.add(file);
+      }
+      if (row.refined) {
+        const refined = await writeRefinedVariant(
+          srcDir,
+          row.refined,
+          path.join(dir, `${model}.glb`),
+          path.join(dir, REFINED_FILE),
+        );
+        for (const material of Object.values(refined.materials)) {
+          for (const file of Object.values(material.textures)) textures.add(file);
+        }
+        if (refined.skipped.length > 0) {
+          log.warn(`[weapons] ${model} refined: not applied: ${refined.skipped.join(', ')}`);
+        }
       }
     } catch (error) {
       ok = false;

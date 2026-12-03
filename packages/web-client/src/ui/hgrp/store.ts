@@ -50,6 +50,7 @@ import {
   resetHGRPPlacement,
   setHGRPCharacterVisible,
   setHGRPWeapon,
+  setHGRPWeaponRefined,
   setHGRPWeaponVisible,
 } from '../../stages/hgrp/characters';
 import {
@@ -551,6 +552,20 @@ export async function selectCharacterWeapon(
     await setHGRPWeapon(connectedWorld, character, weaponId);
   } catch (error) {
     console.warn(`[hgrp] ${character.label}: weapon ${weaponId} not mounted`, error);
+  }
+  emitStoreChange();
+}
+
+// Show the character's weapon in its max-refinement variant, or back in its base one
+export async function setCharacterWeaponRefined(
+  character: HGRPStageCharacter,
+  refined: boolean,
+): Promise<void> {
+  if (!connectedWorld) return;
+  try {
+    await setHGRPWeaponRefined(connectedWorld, character, refined);
+  } catch (error) {
+    console.warn(`[hgrp] ${character.label}: weapon refinement not switched`, error);
   }
   emitStoreChange();
 }

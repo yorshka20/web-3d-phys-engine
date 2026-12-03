@@ -165,6 +165,15 @@ tool tolerates exactly that and reports anything else.
      namespace, every referenced texture once in `_weapons/textures/`, and `index.json`
      (weapon id → type, rarity, names, model, signatureOf). Look a weapon's model up through
      `model`: `wpn_funnel_0008` / `_0010` share each other's prefab.
+   - **Max refinement** (精炼满级, 49 of the 87 models): the export ships it as edits of the model
+     (`<model>_refined.json` + `_refined.preset.json`), and so does the library —
+     `_weapons/<model>/refined.json`: per glb node (found by name: Blender lifts skinned meshes
+     out of `Mesh_all/lod0/`) which material becomes which, the nodes it hides, and the
+     materials it brings in. The engine applies it to the model's document at load
+     (`AssetLoader` `edits`, renderer `assets/gltfEdits.ts`) and registers the result as a second
+     asset; the panel's "Max refinement" switch (or `?refined=1`) picks it. Not applied, and
+     logged: added effect subtrees (claym_0018, funnel_0019, sword_0025 — the engine draws no
+     effects yet), the pistols' muzzle moving a few mm, an empty component.
 
    This runs before the clips, so every character clip carries the grafted nodes at rest. Then the
    prefab's own clips are baked onto the prefab and merged into the character clip whose
@@ -210,6 +219,7 @@ packages/web-client/assets/hgrp/_weapons/        # the weapon library
   index.json       # weapon id -> type, rarity, name {en, cn}, model, signatureOf
   <model>/<model>.glb   # the weapon prefab, origin at the socket
   <model>/preset.json   # its materials, `character` = the model (one set shared by its holders)
+  <model>/refined.json  # the max-refinement variant: material swaps per node, hidden nodes, its materials
   textures/*.png   # every texture the weapon presets reference, once
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```

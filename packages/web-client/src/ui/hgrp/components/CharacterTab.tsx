@@ -18,6 +18,7 @@ import {
   resetHGRPPlacement,
   saveCharacterOverrides,
   selectCharacterWeapon,
+  setCharacterWeaponRefined,
   setHGRPWeaponVisible,
   WorkbenchSnapshot,
 } from '../store';
@@ -149,6 +150,16 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             />
           )}
+          {character.weapon &&
+            hgrpStage.weapons.find((weapon) => weapon.id === character.weapon?.id)?.refinedUrl && (
+              <SwitchField
+                label="Max refinement"
+                checked={character.weapon.refined}
+                onCheckedChange={(next) => {
+                  void setCharacterWeaponRefined(character, next).then(bump);
+                }}
+              />
+            )}
           <Vec3Field
             label="Offset (m)"
             value={[character.offset.x, character.offset.y, character.offset.z]}
