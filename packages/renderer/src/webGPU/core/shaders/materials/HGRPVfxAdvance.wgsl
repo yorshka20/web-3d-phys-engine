@@ -6,6 +6,11 @@
 // (material/hgrp/subsystems.ts); its float toggles beside the keywords are uniform fields
 // (HGRPVfxAdvanceParams).
 //
+// HGRP/Effect/VFXCaptureMesh (the afterimage ghosts) is this shader under a subset of its
+// properties: its ForwardOnly pass (b33 _USE_FRESNEL, b34 _USE_DISSOLVE, b36 _USE_MASK
+// _USE_SCREENUV) computes the same color, rim, dissolve and output. Its screen UV subtracts
+// _OverrideLocalPos.y, which VFXAdvance's does not, so the screen UV set is not wired for it.
+//
 //   streams   TEXCOORD0/1 are float4. uv0 = T0.xy; uv1 = lerp(T1.xy, T0.zw, InParticle);
 //             custom1 = T1 × InParticle
 //   uv(layer) = rotate(uv0·w.x + uv1·w.y + polar·w.z + screen·w.w + speed.xy·t + speed.zw·c − ½) + ½,

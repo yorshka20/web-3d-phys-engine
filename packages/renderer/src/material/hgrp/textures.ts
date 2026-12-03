@@ -239,6 +239,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     // The main map under the tint, and the layers of the features the entity effects use: the
     // mask (alpha), the blend (additive color flow) and the dissolve noise
     VFXAdvance: ['_MainTex', '_BlendTex', '_MaskTex', '_DissolveTex'],
+    VFXCaptureMesh: ['_MainTex', '_MaskTex', '_DissolveTex'],
     VFXWater: ['_MainTex', '_DisturbTex1', '_OffsetTex'],
     VFXCharacterOutline: [],
     VFXCharacterGrowing: [],
@@ -257,6 +258,8 @@ const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   CharacterNPR_OverlayShadow: { _BaseMap: { srgb: false } },
   // vfxadvance.shader Properties: _BlendTex = "black" (no flow), _MaskTex = "white" (no mask)
   VFXAdvance: { _BlendTex: { unset: 'black' }, _MaskTex: { unset: 'white' } },
+  // vfxcapturemesh.shader Properties: _MaskTex = "white"
+  VFXCaptureMesh: { _MaskTex: { unset: 'white' } },
 };
 
 export function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPTextureSlot {

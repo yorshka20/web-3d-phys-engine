@@ -484,6 +484,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxAdvance.wgsl',
     description: 'HGRP Effect/VFXAdvance material shader (entity effect overlays on a mesh)',
   },
+  VFXCaptureMesh: {
+    fileName: 'materials/HGRPVfxAdvance.wgsl',
+    description: 'HGRP Effect/VFXCaptureMesh (afterimage ghosts, on the VFXAdvance core)',
+  },
   VFXWater: {
     fileName: 'materials/HGRPVfxWater.wgsl',
     description: 'HGRP/Effect/VFXWater (premultiplied transparent surface, its own forward light)',
@@ -765,6 +769,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'Leaf':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
+    case 'VFXCaptureMesh':
       return hgrpVfxAdvanceIncludes(permutation);
     default:
       return hgrpNprFamilyIncludes(permutation, { vertex: true, shading: true });

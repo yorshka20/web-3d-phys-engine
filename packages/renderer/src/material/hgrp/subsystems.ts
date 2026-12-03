@@ -534,9 +534,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     gate: '_UseFresnel',
     keyword: '_USE_FRESNEL',
     tier: 'static',
-    shaders: ['VFXBaseV2', 'VFXAdvance'],
+    shaders: ['VFXBaseV2', 'VFXAdvance', 'VFXCaptureMesh'],
     variants: {
       VFXAdvance: { textures: [], include: 'lighting/hgrp/vfxadvance_fresnel.wgsl' },
+      VFXCaptureMesh: { textures: [], include: 'lighting/hgrp/vfxadvance_fresnel.wgsl' },
     },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_fresnel.wgsl',
@@ -823,7 +824,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl): the main map under a tint, with the
   // features the entity effects' overlays use — each a shader keyword of the game, switched by
   // its toggle. The polar / screen UV sets and the fresnel are VFXBaseV2's subsystems above.
-  { id: 'vfxAdvance', shaders: ['VFXAdvance'], textures: ['_MainTex'] },
+  { id: 'vfxAdvance', shaders: ['VFXAdvance', 'VFXCaptureMesh'], textures: ['_MainTex'] },
   // _USE_MASK: the color and opacity multiplied by _MaskTex (read as (1, 1, 1, r) by default).
   // Off: unmasked.
   {
@@ -831,7 +832,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     gate: '_UseMask',
     keyword: '_USE_MASK',
     tier: 'static',
-    shaders: ['VFXAdvance'],
+    shaders: ['VFXAdvance', 'VFXCaptureMesh'],
     textures: ['_MaskTex'],
     wgsl: {
       include: 'lighting/hgrp/vfxadvance_mask.wgsl',
@@ -872,7 +873,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     gate: '_UseDissolve',
     keyword: '_USE_DISSOLVE',
     tier: 'static',
-    shaders: ['VFXAdvance'],
+    shaders: ['VFXAdvance', 'VFXCaptureMesh'],
     textures: ['_DissolveTex'],
     wgsl: {
       include: 'lighting/hgrp/vfxadvance_dissolve.wgsl',

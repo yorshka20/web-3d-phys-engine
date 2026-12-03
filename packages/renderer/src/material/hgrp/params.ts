@@ -1804,7 +1804,7 @@ function vfxAdvanceLayerFields(
 export const HGRP_VFXADVANCE_PARAMS: HGRPParamsStruct = {
   structName: 'HGRPVfxAdvanceParams',
   uniformVar: 'hgrp_vfxadvance',
-  variants: ['VFXAdvance'],
+  variants: ['VFXAdvance', 'VFXCaptureMesh'],
   header:
     'Uniform block for HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl, transcribed from\n' +
     "the game's vfxadvance ForwardOnly pass): the main map under a tint, and the mask, blend,\n" +

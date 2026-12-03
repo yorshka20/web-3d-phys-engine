@@ -33,6 +33,9 @@ export type HGRPShaderVariant =
   // HGRP/Effect/VFXAdvance: the effect shader of the entity render VFX overlays drawn over a
   // character's own meshes
   | 'VFXAdvance'
+  // HGRP/Effect/VFXCaptureMesh: the afterimage ghosts (EntityVFXAfterImageController) — the
+  // VFXAdvance shading core under its own property set
+  | 'VFXCaptureMesh'
   // HGRP/Effect/VFXWater: a premultiplied transparent surface lit by its own forward model
   | 'VFXWater'
   // HGRP/Effect/VFXCharacterOutline and VFXCharacterGrowing: unlit entity render VFX overlays
@@ -195,6 +198,7 @@ const UNITY_CULL_FRONT = 1;
 const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
   'VFXBaseV2',
   'VFXAdvance',
+  'VFXCaptureMesh',
   'VFXIce',
   'VFXRefract',
   'VFXRadialBlur',
