@@ -287,6 +287,9 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   // serialization; both are written together by hgrpRefreshPermutation and nowhere else, so
   // the draw lists, the binder and the pipeline key never disagree about what is on.
   permutation: HGRPPermutation;
+  // Shader keywords switched on beside the preset's gates — the ones no material property
+  // toggles, which an entity effect's material override enables (VFX_CHARACTER_DISSOLVE).
+  keywords?: readonly string[];
   // False keeps the material out of the draw lists entirely (see HGRPCharacterFlags). The
   // draw list reads this boolean and nothing else — it must never test a character or
   // material name to decide what to draw.
@@ -365,6 +368,7 @@ export function hgrpRefreshPermutation(material: HGRPMaterialDescriptor): void {
     material.variant,
     material.floats,
     material.textures,
+    material.keywords,
   );
   material.permutation = permutation;
   material.customShaderId = hgrpPermutationShaderId(permutation);

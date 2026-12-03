@@ -10,7 +10,16 @@ import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
-import { HGRP_STENCIL_EYE_BIT, HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import {
+  HGRP_STENCIL_EYE_BIT,
+  HGRPMaterialDescriptor,
+  hgrpPermutationEnables,
+} from '../../../../material/hgrp';
+import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from '../../../core/HGRPDissolveResources';
+import {
+  HGRP_OUTLINE_DISSOLVE_SHADER_ID,
+  HGRP_OUTLINE_SHADER_ID,
+} from '../../../core/shaders/create';
 import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
@@ -60,6 +69,12 @@ function isHairHull(material: HGRPMaterialDescriptor | undefined): boolean {
   return material?.variant === 'CharacterNPR_Hair';
 }
 
+// A dissolving material's hull dissolves with it, through the outline module that carries
+// the dissolve hook and binds its noise.
+function isDissolving(material: HGRPMaterialDescriptor | undefined): boolean {
+  return !!material && hgrpPermutationEnables(material.permutation, 'characterDissolve');
+}
+
 const HAIR_HULL_STENCIL: Partial<GPUDepthStencilState> = {
   stencilFront: { compare: 'not-equal' },
   stencilBack: { compare: 'not-equal' },
@@ -103,7 +118,11 @@ export class HGRPOutlineStage {
     for (const item of items) {
       const { renderable } = item;
       const material = hgrpMaterialOf(renderable.material);
-      item.pipeline = this.ensurePipeline(outlineDepthCompare(material), isHairHull(material));
+      item.pipeline = this.ensurePipeline(
+        outlineDepthCompare(material),
+        isHairHull(material),
+        isDissolving(material),
+      );
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -170,14 +189,20 @@ export class HGRPOutlineStage {
     }
   }
 
-  private ensurePipeline(depthCompare: GPUCompareFunction, hairHull: boolean): GPURenderPipeline {
-    const key = `${depthCompare}:${hairHull ? 'hair' : 'body'}`;
+  private ensurePipeline(
+    depthCompare: GPUCompareFunction,
+    hairHull: boolean,
+    dissolve: boolean,
+  ): GPURenderPipeline {
+    const key = `${depthCompare}:${hairHull ? 'hair' : 'body'}${dissolve ? ':dissolve' : ''}`;
     const cached = this.pipelines.get(key);
     if (cached) {
       return cached;
     }
 
-    const shaderModule = this.shaderManager.getShaderModule('hgrp_outline_shader');
+    const shaderModule = this.shaderManager.getShaderModule(
+      dissolve ? HGRP_OUTLINE_DISSOLVE_SHADER_ID : HGRP_OUTLINE_SHADER_ID,
+    );
     if (!shaderModule) {
       throw new Error('HGRP outline shader module not compiled');
     }
@@ -187,7 +212,9 @@ export class HGRPOutlineStage {
     if (!timeLayout || !mvpLayout) {
       throw new Error('Time/MVP bind group layouts not found for the outline pipeline');
     }
-    const outlineLayout = getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
+    const outlineLayout = dissolve
+      ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
+      : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
     const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
 
     const pipeline = this.device.createRenderPipeline({

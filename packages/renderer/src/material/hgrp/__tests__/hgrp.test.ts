@@ -189,6 +189,17 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   back_face_normal_flip: 244,
   fur_strands: 245,
   fur_flow_base_strength: 246,
+  dissolve_tex_st: 248,
+  dissolve_emissive_color: 252,
+  cut_off_direction: 256,
+  dissolve_use_view_uv: 260,
+  dissolve_edge_sharp: 261,
+  dissolve_schedule_offset: 262,
+  dissolve_emissive_edge: 263,
+  dissolve_uv_set: 264,
+  use_cut_off: 265,
+  cut_off_pos_y: 266,
+  use_dissolve: 267,
 };
 
 const VFX_PARAMS_F32_INDEX: Record<string, number> = {
@@ -305,8 +316,8 @@ describe('HGRP material contract', () => {
     expect(() => validateHGRPContract()).not.toThrow();
   });
 
-  it('keeps the HGRPMaterialParams byte layout (992 bytes)', () => {
-    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(992);
+  it('keeps the HGRPMaterialParams byte layout (1072 bytes)', () => {
+    expect(HGRP_MATERIAL_PARAMS_LAYOUT.byteSize).toBe(1072);
     const actual = Object.fromEntries(
       HGRP_MATERIAL_PARAMS_LAYOUT.fields.map((f) => [f.name, f.offset / 4]),
     );
@@ -369,8 +380,11 @@ describe('HGRP material contract', () => {
       [12, '_StylizedFresnelNoiseMap'],
       [13, '_VFXSpecialMainTex'],
       [14, '_VFXSpecialBlendTex'],
+      [15, '_DissolveTex'],
     ]);
-    expect(hgrpAllTextureBindings('CharacterNPR_Eye').map((b) => b.binding)).toEqual([3, 4, 5, 6]);
+    expect(hgrpAllTextureBindings('CharacterNPR_Eye').map((b) => b.binding)).toEqual([
+      3, 4, 5, 6, 7,
+    ]);
     expect(hgrpAllTextureBindings('CharacterNPR_VFX').map((b) => b.slot)).toEqual([
       '_MainTex',
       '_BlendTex',
@@ -671,8 +685,14 @@ describe('permutations', () => {
       'fur',
       'furDye',
       'silkStockings',
+      'characterDissolve',
     ]);
-    expect(ids('CharacterNPR_Eye')).toEqual(['ramp', 'shadowLut', 'eyeMatcap']);
+    expect(ids('CharacterNPR_Eye')).toEqual([
+      'ramp',
+      'shadowLut',
+      'eyeMatcap',
+      'characterDissolve',
+    ]);
     expect(ids('CharacterNPR_Hair')).toContain('browThrough');
     expect(ids('CharacterNPR_VFX')).toEqual([]);
     expect(ids('VFXBaseV2')).toEqual([
@@ -733,6 +753,33 @@ describe('permutations', () => {
       { subsystem: 'normal', gate: '_UseBumpMap', missing: ['_SplitNormalMap'] },
       { subsystem: 'browThrough', gate: '_DrawUnderBrow', missing: ['_HairBrowMask'] },
     ]);
+  });
+
+  it('enables a keyword-only subsystem from the material keywords (VFX_CHARACTER_DISSOLVE)', () => {
+    for (const variant of [
+      'CharacterNPR',
+      'CharacterNPR_Skin',
+      'CharacterNPR_Hair',
+      'CharacterNPR_Eye',
+    ] as const) {
+      const off = hgrpResolvePermutation(variant, {}, {});
+      expect(off.permutation.enabled).not.toContain('characterDissolve');
+      // No texture needed: the noise slot stands in white, as the shader's Properties say
+      const on = hgrpResolvePermutation(variant, {}, {}, ['VFX_CHARACTER_DISSOLVE']);
+      expect(on.permutation.enabled).toEqual(['characterDissolve']);
+      expect(on.dropped).toEqual([]);
+    }
+    expect(
+      hgrpPermutationShaderId(
+        hgrpResolvePermutation('CharacterNPR', { _UseDiffRampMap: 1 }, {}, [
+          'VFX_CHARACTER_DISSOLVE',
+        ]).permutation,
+      ),
+    ).toBe('hgrp_npr_shader+ramp+characterDissolve');
+    // Not a VFX variant's keyword, and no float switches it
+    expect(
+      hgrpResolvePermutation('VFXBaseV2', {}, {}, ['VFX_CHARACTER_DISSOLVE']).permutation.enabled,
+    ).toEqual([]);
   });
 
   it('ignores gates of subsystems the variant does not bind', () => {
@@ -1041,7 +1088,7 @@ describe('eye layer role', () => {
 describe('packHGRPParams', () => {
   it('packs defaults when a preset omits every key', () => {
     const packed = packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material('CharacterNPR'));
-    expect(packed).toHaveLength(248);
+    expect(packed).toHaveLength(268);
     expect(Array.from(packed.subarray(0, 8))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.rim_width]).toBeCloseTo(0.35);
     expect(packed[MATERIAL_PARAMS_F32_INDEX.line_amount]).toBe(300);
@@ -1107,12 +1154,13 @@ describe('packHGRPParams', () => {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
           const isVector =
-            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed)$/.test(
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed)$|Direction$/.test(
               param.key,
             );
-          const isHdr = ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(
-            param.key,
-          );
+          // The character dissolve's edge color is [HDR] only; VFXBaseV2's is [HDR] [Gamma]
+          const isHdr =
+            ['_MatcapColor', '_EyeHighLightColor', '_EyeScatteringColor'].includes(param.key) ||
+            (param.key === '_DissolveEmissiveColor' && struct.structName === 'HGRPMaterialParams');
           expect(param.space, param.key).toBe(isVector || isHdr ? 'linear' : 'srgb');
         }
       }

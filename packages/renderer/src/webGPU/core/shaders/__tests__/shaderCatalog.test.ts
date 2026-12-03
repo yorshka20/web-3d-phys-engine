@@ -23,6 +23,7 @@ import {
   HGRPPassShader,
   hgrpPassShaderId,
 } from '../create';
+import { hgrpDissolveClipWgsl } from '../dissolveClip';
 import { resolveShaderFragment, shaderFragmentRegistry } from '../registry';
 import { shaderParamsLayout, shaderParamsWGSL } from '../params';
 import { ShaderModule } from '../types/shader';
@@ -212,8 +213,9 @@ describe('shader catalog', () => {
     const ids = modules.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toContain('default_shader');
-    expect(ids).toContain('hgrp_outline_shader');
-    expect(ids.filter((id) => id.startsWith('hgrp_') && id !== 'hgrp_outline_shader')).toEqual([]);
+    const outlines = ['hgrp_outline_shader', 'hgrp_outline_dissolve_shader'];
+    expect(ids).toEqual(expect.arrayContaining(outlines));
+    expect(ids.filter((id) => id.startsWith('hgrp_') && !outlines.includes(id))).toEqual([]);
   });
 
   it('resolves every fixed module source and include against the registry', () => {
@@ -337,12 +339,26 @@ describe('HGRP derived shader modules', () => {
           );
         }),
         createShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
+        createShaderModules().find((module) => module.id === 'hgrp_outline_dissolve_shader')!,
         ...particleShaderIds().map(derive),
       ];
       for (const module of modules) {
         fs.writeFileSync(
           path.join(dir, `${module.id.replace(/[^\w+.-]/g, '_')}.wgsl`),
           compose(module),
+        );
+      }
+      // The standalone depth-only passes, spliced as DepthPrepass.ts / CharacterShadowPass.ts
+      // splice them (with the character dissolve's clip)
+      for (const pass of ['depth_prepass', 'character_shadow']) {
+        fs.writeFileSync(
+          path.join(dir, `${pass}.wgsl`),
+          [
+            resolveShaderFragment('core/gltf_morphing.wgsl'),
+            resolveShaderFragment('core/gltf_skinning.wgsl'),
+            hgrpDissolveClipWgsl(),
+            resolveShaderFragment(`passes/${pass}.wgsl`),
+          ].join('\n'),
         );
       }
       // The particle shaders: final once their runtimeParams block is spliced in

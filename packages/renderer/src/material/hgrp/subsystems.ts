@@ -78,7 +78,8 @@ export type HGRPSubsystemId =
   | 'litEffect'
   | 'litEmissive'
   | 'litParallax'
-  | 'litDissolve';
+  | 'litDissolve'
+  | 'characterDissolve';
 
 // STATIC: the gate selects the shader permutation — the subsystem's textures are bound and its
 // hook compiled in only when the gate is on, so the gate is not a uniform (a uniform copy of a
@@ -118,6 +119,11 @@ export interface HGRPSubsystem {
   // Master switch preset key; requires a tier.
   gate?: string;
   tier?: HGRPSubsystemTier;
+  // The game's shader keyword of a static subsystem. A keyword some controller enables at run
+  // time (VFX_CHARACTER_DISSOLVE) has no material property behind it, so a material's
+  // `keywords` select the subsystem as its gate float would; a keyword-only subsystem has no
+  // gate.
+  keyword?: string;
   // Texture slots the subsystem consumes (the variant slot tables decide which variants bind
   // them; a static subsystem applies to a variant only when every slot is in its table).
   textures?: readonly string[];
@@ -773,6 +779,23 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/liteffect_dissolve.wgsl',
       hooks: [{ fn: 'hgrp_liteffect_dissolve', off: 'vec2<f32>(0.0, 1.0)' }],
+    },
+  },
+  // VFX_CHARACTER_DISSOLVE (characternpr b882 lines 876-878 / 972): the dissolve an entity
+  // effect drives on the character's own materials — a clip along _CutOffDirection plus a
+  // noise threshold, and an emissive band at the edge. Runtime-only: no material property
+  // toggles the keyword, the effect's material override does. Every pass that draws the
+  // material clips with it (outline, depth prepass, shadow caster). Off: nothing clipped, no
+  // edge.
+  {
+    id: 'characterDissolve',
+    keyword: 'VFX_CHARACTER_DISSOLVE',
+    tier: 'static',
+    shaders: ['CharacterNPR', 'CharacterNPR_Skin', 'CharacterNPR_Hair', 'CharacterNPR_Eye'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/character_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_character_dissolve', off: 'vec3<f32>(0.0)' }],
     },
   },
 ];

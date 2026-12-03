@@ -115,8 +115,14 @@ export function validateHGRPContract(): void {
   // (two copies of one switch); a numeric gate is read by the shader, so it must be one.
   const hooks = new Set<string>();
   for (const subsystem of HGRP_SUBSYSTEMS) {
-    if ((subsystem.gate === undefined) !== (subsystem.tier === undefined)) {
-      throw new Error(`HGRP contract: subsystem ${subsystem.id} needs both a gate and a tier`);
+    const switched = subsystem.gate !== undefined || subsystem.keyword !== undefined;
+    if (switched !== (subsystem.tier !== undefined)) {
+      throw new Error(
+        `HGRP contract: subsystem ${subsystem.id} needs a tier with its gate or keyword`,
+      );
+    }
+    if (subsystem.keyword !== undefined && subsystem.tier !== 'static') {
+      throw new Error(`HGRP contract: only a static subsystem has a keyword (${subsystem.id})`);
     }
     // A property name means something only within a shader: the character effect's uniform
     // _UseFresnel is no copy of VFXBaseV2's static one, so the check runs per struct the

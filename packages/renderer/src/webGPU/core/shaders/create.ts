@@ -2,6 +2,7 @@ import {
   HGRP_MATERIAL_PARAMS_LAYOUT,
   hgrpDebugViewFragment,
   hgrpGroup2BindingsFragment,
+  hgrpOffStubFragment,
   hgrpParamsLayoutForVariant,
   HGRPParticleStream,
   hgrpParticleShaderForId,
@@ -13,6 +14,7 @@ import {
   hgrpPermutationSuffix,
   HGRPShaderVariant,
   hgrpSplitShaderId,
+  hgrpSubsystem,
   hgrpSubsystemIncludes,
   HGRPSubsystemId,
   hgrpVariantForShaderId,
@@ -786,10 +788,16 @@ function createHGRPPassShaderModule(
 
 // The outline shader is shared by every HGRP variant and permutation (its pipeline is
 // pass-private — front-face culling is not expressible in the semantic pipeline key — and its
-// private group 2 reads the shared uniform block, so no subsystem shapes it).
-export function createHGRPOutlineShaderModule(): ShaderModule {
+// private group 2 reads the shared uniform block). The character dissolve is the one subsystem
+// that shapes it: a dissolving material's hull is drawn by a second module that binds the
+// dissolve noise and carries the hook, the other by one that carries its off-stub.
+export const HGRP_OUTLINE_SHADER_ID = 'hgrp_outline_shader';
+export const HGRP_OUTLINE_DISSOLVE_SHADER_ID = 'hgrp_outline_dissolve_shader';
+
+export function createHGRPOutlineShaderModule(dissolve = false): ShaderModule {
+  const characterDissolve = hgrpSubsystem('characterDissolve');
   return {
-    id: 'hgrp_outline_shader',
+    id: dissolve ? HGRP_OUTLINE_DISSOLVE_SHADER_ID : HGRP_OUTLINE_SHADER_ID,
     name: 'HGRP Outline Shader',
     description: 'HGRP inverted-hull outline (world-constant width, lit base color)',
     type: 'render',
@@ -805,6 +813,9 @@ export function createHGRPOutlineShaderModule(): ShaderModule {
       'math/color.wgsl',
       'lighting/hgrp_scene_light.wgsl',
       'lighting/hgrp_lighting.wgsl',
+      ...(dissolve
+        ? ['passes/hgrp_outline_dissolve_bindings.wgsl', characterDissolve.wgsl!.include]
+        : [hgrpOffStubFragment(characterDissolve.id)]),
     ],
     compilationOptions: {
       vertexFormat: ['full'],
@@ -820,7 +831,7 @@ export function createHGRPOutlineShaderModule(): ShaderModule {
     },
     version: '1.0.0',
     author: 'WebGPU 3D Physics Engine',
-    tags: ['hgrp', 'outline', 'npr'],
+    tags: ['hgrp', 'outline', 'npr', ...(dissolve ? ['characterDissolve'] : [])],
   };
 }
 
@@ -938,5 +949,6 @@ export function createShaderModules(): ShaderModule[] {
     createGLTFMaterialShaderModule(),
     createHGRPOutlineShaderModule(),
     createParticleUnlitShaderModule(),
+    createHGRPOutlineShaderModule(true),
   ];
 }

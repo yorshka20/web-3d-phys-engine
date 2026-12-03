@@ -14,6 +14,13 @@ fn fs_main(
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
     let input = hgrp_face_frame(raw, front_facing);
+    let dissolve_edge = hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        hgrp_object_origin(),
+    );
     let surface_uv = hgrp_uv2_surface_uv(input.uv0, input.uv1);
     let n = hgrp_shading_normal(
         input.world_normal,
@@ -142,7 +149,8 @@ fn fs_main(
 
     // The character light rig closes the pixel, as the game's loop does (formulas §1.11)
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + parallax + vfx + ibl,
+        hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + parallax + vfx + ibl +
+            dissolve_edge,
         HGRPPunctualInputs(
             input.world_position,
             n,

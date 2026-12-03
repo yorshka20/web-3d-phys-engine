@@ -104,14 +104,14 @@ type HGRPTunableMaterial = Pick<
 // not apply to, whatever the preset says of its gate. A draw-list gate (the outline) is on when
 // its pass exists for the variant and the preset sets it; a numeric gate is read off the preset.
 function subsystemOn(subsystem: HGRPSubsystem, material: HGRPTunableMaterial): boolean {
-  if (!subsystem.gate) {
-    return true;
-  }
   if (subsystem.drawList) {
     return hgrpDrawListGateOn(material, subsystem.id);
   }
   if (subsystem.tier === 'static') {
     return material.permutation.enabled.includes(subsystem.id);
+  }
+  if (!subsystem.gate) {
+    return true;
   }
   return material.floats[subsystem.gate] === 1;
 }

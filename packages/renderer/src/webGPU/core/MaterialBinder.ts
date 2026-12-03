@@ -5,6 +5,7 @@ import {
   HGRP_SAMPLER_BINDINGS,
   HGRPMaterialDescriptor,
   hgrpParamsLayoutForVariant,
+  hgrpPermutationEnables,
   hgrpShadowCutout,
   hgrpTextureBindings,
   HGRPUnsetTexture,
@@ -24,6 +25,10 @@ import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
+import {
+  getOrCreateHGRPDissolveClipBindGroupLayout,
+  getOrCreateHGRPOutlineDissolveBindGroupLayout,
+} from './HGRPDissolveResources';
 import {
   getOrCreateHGRPMaterialBindGroupLayout,
   getOrCreateHGRPOutlineBindGroupLayout,
@@ -161,12 +166,17 @@ export class MaterialBinder {
   /**
    * Get or create the outline bind group (group 2 of the outline pipeline) for an HGRP
    * material: the same uniform buffer as the variant bind group (created above, cached by
-   * label) plus the base map that drives the outline color.
+   * label) plus the base map that drives the outline color. A dissolving material's hull also
+   * binds the dissolve noise (HGRPDissolveResources.ts).
    */
   async ensureHGRPOutlineBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
     const material = renderable.material as HGRPMaterialDescriptor;
-    const layout = getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
+    const dissolve = hgrpPermutationEnables(material.permutation, 'characterDissolve');
+    const layout = dissolve
+      ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
+      : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
     const materialId = renderable.materialKey;
+    const bindGroupId = dissolve ? `${materialId}_outline_dissolve` : `${materialId}_outline`;
 
     const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
       type: BufferType.UNIFORM,
@@ -184,16 +194,71 @@ export class MaterialBinder {
       'gltf_default_white',
     );
 
-    return this.bindGroupManager.createBindGroup(`${materialId}_outline`, {
+    const entries: GPUBindGroupEntry[] = [
+      { binding: 0, resource: { buffer: materialBuffer } },
+      { binding: 1, resource: baseMap.createView() },
+      { binding: 2, resource: this.textureManager.getSampler('linear') },
+      { binding: 3, resource: outlineMask.createView() },
+    ];
+    if (dissolve) {
+      entries.push({
+        binding: 4,
+        resource: (await this.resolveDissolveTexture(material)).createView(),
+      });
+    }
+
+    return this.bindGroupManager.createBindGroup(bindGroupId, {
       layout,
+      entries,
+      label: bindGroupId,
+    });
+  }
+
+  /**
+   * Get or create the dissolve clip bind group (group 3 of the depth prepass's and the shadow
+   * caster's dissolve pipelines) of a material whose permutation carries the character
+   * dissolve: its uniform buffer and dissolve noise. Those passes run before the color pass
+   * writes the frame's uniform, so the uniform is packed and written here too — a dissolve's
+   * params change every frame, and a stale buffer would cut the shadow a frame behind.
+   */
+  async ensureHGRPDissolveClipBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+    const material = renderable.material as HGRPMaterialDescriptor;
+    const materialId = renderable.materialKey;
+    const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
+      type: BufferType.UNIFORM,
+      size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const bindGroupId = `${materialId}_dissolve_clip`;
+    const bindGroup = this.bindGroupManager.createBindGroup(bindGroupId, {
+      layout: getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
       entries: [
         { binding: 0, resource: { buffer: materialBuffer } },
-        { binding: 1, resource: baseMap.createView() },
+        { binding: 1, resource: (await this.resolveDissolveTexture(material)).createView() },
         { binding: 2, resource: this.textureManager.getSampler('linear') },
-        { binding: 3, resource: outlineMask.createView() },
       ],
-      label: `${materialId}_outline`,
+      label: bindGroupId,
     });
+    this.device.queue.writeBuffer(
+      materialBuffer,
+      0,
+      packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material),
+    );
+    return bindGroup;
+  }
+
+  private resolveDissolveTexture(material: HGRPMaterialDescriptor): Promise<GPUTexture> {
+    const slot = hgrpTextureBindings(material.permutation).find(
+      (binding) => binding.slot === '_DissolveTex',
+    );
+    if (!slot) {
+      throw new Error(`HGRP ${material.materialName}: no dissolve slot in its permutation`);
+    }
+    return this.resolveTexture(
+      material.textures[slot.slot],
+      HGRP_UNSET_TEXTURE_IDS[slot.unset ?? 'white'],
+      slot.srgb,
+    );
   }
 
   /**

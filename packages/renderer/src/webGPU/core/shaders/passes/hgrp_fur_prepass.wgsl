@@ -15,6 +15,14 @@ fn fs_main(
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
     let input = hgrp_face_frame(raw, front_facing);
+    // The main draw dissolves this pixel away too, so it must not keep depth
+    _ = hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        hgrp_object_origin(),
+    );
     let n_geo = normalize(input.world_normal);
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     // The main draw's alpha clip reads the same base; a pixel it would clip must not keep depth

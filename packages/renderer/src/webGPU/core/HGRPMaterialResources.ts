@@ -109,6 +109,29 @@ export function getOrCreateHGRPFrameBindGroupLayout(
 // declarations are hand-written in passes/hgrp_outline.wgsl.
 export const HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID = 'hgrpOutlineBindGroupLayout';
 
+export const HGRP_OUTLINE_BIND_GROUP_ENTRIES: readonly GPUBindGroupLayoutEntry[] = [
+  {
+    binding: 0,
+    visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+    buffer: { type: 'uniform' },
+  },
+  {
+    binding: 1,
+    visibility: GPUShaderStage.FRAGMENT,
+    texture: { sampleType: 'float' },
+  },
+  {
+    binding: 2,
+    visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+    sampler: { type: 'filtering' },
+  },
+  {
+    binding: 3,
+    visibility: GPUShaderStage.VERTEX,
+    texture: { sampleType: 'float' },
+  },
+];
+
 export function getOrCreateHGRPOutlineBindGroupLayout(
   bindGroupManager: BindGroupManager,
 ): GPUBindGroupLayout {
@@ -118,28 +141,7 @@ export function getOrCreateHGRPOutlineBindGroupLayout(
   }
 
   return bindGroupManager.createBindGroupLayout(HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID, {
-    entries: [
-      {
-        binding: 0,
-        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-        buffer: { type: 'uniform' },
-      },
-      {
-        binding: 1,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'float' },
-      },
-      {
-        binding: 2,
-        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-        sampler: { type: 'filtering' },
-      },
-      {
-        binding: 3,
-        visibility: GPUShaderStage.VERTEX,
-        texture: { sampleType: 'float' },
-      },
-    ],
+    entries: [...HGRP_OUTLINE_BIND_GROUP_ENTRIES],
     label: HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID,
   });
 }

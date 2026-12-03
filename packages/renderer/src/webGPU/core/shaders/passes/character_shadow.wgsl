@@ -10,6 +10,8 @@
 struct ShadowMVPUniforms {
     mvp_matrix: mat4x4<f32>,
     model_matrix: mat4x4<f32>,
+    // The camera's view, read only by the dissolve clip's view-space UV
+    view_matrix: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> mvp: ShadowMVPUniforms;
@@ -81,12 +83,49 @@ fn vs_cutout(
     return output;
 }
 
-@fragment
-fn fs_cutout(input: CutoutVertexOutput) {
+fn shadow_cutout_clip(uv0: vec2<f32>, uv1: vec2<f32>) {
     let st = cutout.base_map_st;
-    let uv = select(input.uv0 * st.xy + st.zw, input.uv1, cutout.params.z > 0.5);
+    let uv = select(uv0 * st.xy + st.zw, uv1, cutout.params.z > 0.5);
     let alpha = textureSampleBias(cutout_map, cutout_sampler, uv, cutout.params.w).a * cutout.params.y;
     if alpha < cutout.params.x {
         discard;
     }
+}
+
+@fragment
+fn fs_cutout(input: CutoutVertexOutput) {
+    shadow_cutout_clip(input.uv0, input.uv1);
+}
+
+// Dissolving casters (VFX_CHARACTER_DISSOLVE) cast only what their color pass keeps:
+// passes/hgrp_dissolve_clip.wgsl at group 3, spliced in by CharacterShadowPass.ts. The clip's
+// view-space UV reads the camera's view, so the shadow holes line up with the visible ones.
+@vertex
+fn vs_dissolve(
+    @location(0) position: vec3<f32>,
+    @location(2) texcoord_0: vec2<f32>,
+    @location(3) texcoord_1: vec2<f32>,
+    @location(5) joints_0: vec4<u32>,
+    @location(6) weights_0: vec4<f32>,
+    @builtin(vertex_index) vertex_index: u32,
+) -> HGRPDissolveClipVertexOutput {
+    let skin = gltf_skin_matrix(joints_0, weights_0);
+    let world = mvp.model_matrix * skin * vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
+    var output: HGRPDissolveClipVertexOutput;
+    output.position = shadow_camera.light_view_proj * world;
+    output.texcoord_0 = texcoord_0;
+    output.texcoord_1 = texcoord_1;
+    output.world_position = world.xyz;
+    return output;
+}
+
+@fragment
+fn fs_dissolve(input: HGRPDissolveClipVertexOutput) {
+    hgrp_dissolve_clip(input, mvp.view_matrix, mvp.model_matrix[3].xyz);
+}
+
+@fragment
+fn fs_cutout_dissolve(input: HGRPDissolveClipVertexOutput) {
+    shadow_cutout_clip(input.texcoord_0, input.texcoord_1);
+    hgrp_dissolve_clip(input, mvp.view_matrix, mvp.model_matrix[3].xyz);
 }

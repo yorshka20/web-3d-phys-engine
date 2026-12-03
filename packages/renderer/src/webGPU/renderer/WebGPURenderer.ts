@@ -953,6 +953,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // count and the shadow map's light camera to the shading.
     const lightCount = packSceneLights(this.punctualLightData);
     await this.characterShadowPass.prepare(frameData);
+    await this.depthPrepass.prepare(frameData);
     if (lightCount > 0) {
       this.device.queue.writeBuffer(
         this.getPunctualLightBuffer(),

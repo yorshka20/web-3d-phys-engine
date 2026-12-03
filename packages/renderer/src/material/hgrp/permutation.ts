@@ -133,23 +133,41 @@ export interface HGRPPermutationResolution {
   dropped: HGRPDroppedSubsystem[];
 }
 
+// Whether a material switches a static subsystem on: its gate float is 1, or the material's
+// shader keywords name the subsystem's keyword.
+export function hgrpSubsystemSwitchedOn(
+  subsystem: HGRPSubsystem,
+  floats: Record<string, number>,
+  keywords: readonly string[],
+): boolean {
+  return (
+    (subsystem.gate !== undefined && floats[subsystem.gate] === 1) ||
+    (subsystem.keyword !== undefined && keywords.includes(subsystem.keyword))
+  );
+}
+
 // Resolve a material's permutation from its preset values: a static subsystem that applies to
-// the variant is enabled when its gate is 1 and every texture it consumes is present or has a
-// declared stand-in.
+// the variant is enabled when it is switched on and every texture it consumes is present or
+// has a declared stand-in.
 export function hgrpResolvePermutation(
   variant: HGRPShaderVariant,
   floats: Record<string, number>,
   textures: Record<string, string>,
+  keywords: readonly string[] = [],
 ): HGRPPermutationResolution {
   const enabled: HGRPSubsystemId[] = [];
   const dropped: HGRPDroppedSubsystem[] = [];
   for (const subsystem of hgrpApplicableSubsystems(variant)) {
-    if (floats[subsystem.gate!] !== 1) {
+    if (!hgrpSubsystemSwitchedOn(subsystem, floats, keywords)) {
       continue;
     }
     const missing = hgrpSubsystemMissingTextures(subsystem, variant, textures);
     if (missing.length > 0) {
-      dropped.push({ subsystem: subsystem.id, gate: subsystem.gate!, missing });
+      dropped.push({
+        subsystem: subsystem.id,
+        gate: subsystem.gate ?? subsystem.keyword!,
+        missing,
+      });
     } else {
       enabled.push(subsystem.id);
     }

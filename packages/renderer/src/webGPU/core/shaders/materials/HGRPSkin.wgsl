@@ -14,6 +14,13 @@ fn fs_main(
     @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
     let input = hgrp_face_frame(raw, front_facing);
+    let dissolve_edge = hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        hgrp_object_origin(),
+    );
     let n = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
@@ -66,7 +73,8 @@ fn fs_main(
     let emission = hgrp_emission(input.uv0);
     let color = hgrp_punctual_lights(
         hgrp_bright_saturation(core.lit + spec) + emission + fresnel.emission +
-            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir),
+            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir) +
+            dissolve_edge,
         HGRPPunctualInputs(
             input.world_position,
             n,

@@ -16,6 +16,7 @@ fn hgrp_shade_eye(
     world_tangent: vec3<f32>,
     world_bitangent: vec3<f32>,
     world_position: vec3<f32>,
+    dissolve_edge: vec3<f32>,
 ) -> vec4<f32> {
     let n = normalize(world_normal);
     let t = normalize(world_tangent);
@@ -61,7 +62,7 @@ fn hgrp_shade_eye(
     // The rig's lights reach the iris too; the eye has no GGX lobe of its own, so they add no
     // highlight (a zero specular color) and the matcap stays the only reflection.
     let lit = hgrp_punctual_lights(
-        hgrp_bright_saturation(color),
+        hgrp_bright_saturation(color) + dissolve_edge,
         HGRPPunctualInputs(
             world_position,
             n_shade,

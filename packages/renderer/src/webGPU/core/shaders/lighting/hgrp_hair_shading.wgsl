@@ -22,6 +22,13 @@ fn hgrp_kajiya_exponent(range: f32) -> f32 {
 }
 
 fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
+    let dissolve_edge = hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        hgrp_object_origin(),
+    );
     // Both normals come from _SplitNormalMap: rg through the normal-map subsystem's hair
     // include, ba through the hair specular-normal subsystem.
     let n = hgrp_shading_normal(
@@ -125,7 +132,8 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
 
     let color = hgrp_punctual_lights(
         hgrp_bright_saturation(diffuse + spec) + fresnel.emission +
-            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir),
+            hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir) +
+            dissolve_edge,
         HGRPPunctualInputs(
             input.world_position,
             n,

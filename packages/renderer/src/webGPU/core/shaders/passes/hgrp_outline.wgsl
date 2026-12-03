@@ -12,7 +12,9 @@
 // with its saturation scaled by _OutlineColorSaturation, then lit like the body — light(N)
 // times the shade blend, with the rampless smoothstep weights — through the hull's smooth
 // normal, which stands in for the screen normal the game reads from its PreGBuffer. Cutout
-// materials discard so no stroke shows behind alpha-clipped holes.
+// materials discard so no stroke shows behind alpha-clipped holes. Under VFX_CHARACTER_DISSOLVE
+// the hull dissolves with its surface and carries the same emissive edge (b1682 lines 586 /
+// 642); the module without it includes the hook's off-stub.
 // Structs and formulas come from includes (core/uniforms, core/gltf_types,
 // generated/hgrp_material_params, math/color, lighting/hgrp_lighting); group 0 (time) exists in
 // the pipeline layout but is not used here.
@@ -39,6 +41,8 @@ struct OutlineVertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv0: vec2<f32>,
     @location(1) world_normal: vec3<f32>,
+    @location(2) uv1: vec2<f32>,
+    @location(3) world_position: vec3<f32>,
 }
 
 // The decompiled width: normalize(viewN.xy) x (h/w, 1) x (_OutlineWidth x (pi/8) / halfFov)
@@ -94,11 +98,20 @@ fn vs_main(input: GLTFVertexInput) -> OutlineVertexOutput {
     let st = hgrp_material.base_map_st;
     output.uv0 = input.texcoord_0 * st.xy + st.zw;
     output.world_normal = world_normal;
+    output.uv1 = input.texcoord_1;
+    output.world_position = world_position.xyz;
     return output;
 }
 
 @fragment
 fn fs_main(input: OutlineVertexOutput) -> @location(0) vec4<f32> {
+    let dissolve_edge = hgrp_character_dissolve(
+        input.uv0,
+        input.uv1,
+        input.world_position,
+        mvp.view_matrix,
+        hgrp_object_origin(),
+    );
     let base = textureSample(base_map, base_sampler, input.uv0) * hgrp_material.base_color;
     if hgrp_material.alpha_cutoff > 0.0 && base.a < hgrp_material.alpha_cutoff {
         discard;
@@ -123,5 +136,8 @@ fn fs_main(input: OutlineVertexOutput) -> @location(0) vec4<f32> {
     let blend = hgrp_shade_blend(color, shadow, vec4<f32>(w), w_view, 1.0, 0.0);
     let light = hgrp_light(n, hgrp_ambient_tint(n), blend.w2);
 
-    return vec4<f32>(hgrp_bright_saturation(light * blend.col), clamp(2.0 * base.a, 0.0, 1.0));
+    return vec4<f32>(
+        hgrp_bright_saturation(light * blend.col) + dissolve_edge,
+        clamp(2.0 * base.a, 0.0, 1.0),
+    );
 }

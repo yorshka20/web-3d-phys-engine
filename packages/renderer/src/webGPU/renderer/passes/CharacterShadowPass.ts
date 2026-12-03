@@ -1,10 +1,21 @@
 import { FrameData, RenderData } from '@renderer/frame/types';
-import { HGRPMaterialDescriptor, hgrpCastsCharacterShadow } from '@renderer/material/hgrp';
+import {
+  HGRPMaterialDescriptor,
+  hgrpCastsCharacterShadow,
+  hgrpPermutationEnables,
+} from '@renderer/material/hgrp';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GeometryManager } from '../../core/GeometryManager';
+import {
+  getOrCreateEmptyBindGroup,
+  getOrCreateEmptyBindGroupLayout,
+  getOrCreateHGRPDissolveClipBindGroupLayout,
+  HGRP_DISSOLVE_CLIP_GROUP,
+} from '../../core/HGRPDissolveResources';
+import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
@@ -42,12 +53,14 @@ export interface CharacterShadowTargets {
 const POSE_PADDING = 1.25;
 
 export class CharacterShadowPass {
-  private pipeline?: GPURenderPipeline;
-  private cutoutPipeline?: GPURenderPipeline;
+  // One pipeline per (cutout, dissolve) combination a caster asks for
+  private readonly pipelines = new Map<string, GPURenderPipeline>();
   private shaderModule?: GPUShaderModule;
   private cameraBindGroup?: GPUBindGroup;
   // This frame's cutout bind group per alpha-tested material, resolved in prepare
   private readonly cutoutBindings = new Map<string, GPUBindGroup>();
+  // This frame's dissolve clip bind group per dissolving material, resolved in prepare
+  private readonly dissolveBindings = new Map<string, GPUBindGroup>();
 
   // The light's view-projection for this frame, which the shading needs to look the map up;
   // identity and `valid` false when nothing casts.
@@ -92,6 +105,7 @@ export class CharacterShadowPass {
   async prepare(frameData: FrameData): Promise<void> {
     this.valid = false;
     this.cutoutBindings.clear();
+    this.dissolveBindings.clear();
     if (!sceneSettings.shadow.enabled) {
       return;
     }
@@ -152,6 +166,12 @@ export class CharacterShadowPass {
           await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable),
         );
       }
+      if (isDissolving(renderable) && !this.dissolveBindings.has(renderable.materialKey)) {
+        this.dissolveBindings.set(
+          renderable.materialKey,
+          await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable),
+        );
+      }
     }
   }
 
@@ -177,27 +197,39 @@ export class CharacterShadowPass {
 
     renderPass.setBindGroup(1, this.ensureCameraBindGroup());
 
-    // Solid casters first, then the cutout ones under their own pipeline
-    const ordered = [
-      ...casters.filter((renderable) => !isCutout(renderable)),
-      ...casters.filter(isCutout),
-    ];
+    // Grouped by pipeline: solid, cutout, dissolving, dissolving cutout
+    const rank = (renderable: RenderData) =>
+      (isCutout(renderable) ? 1 : 0) + (isDissolving(renderable) ? 2 : 0);
+    const ordered = [...casters].sort((a, b) => rank(a) - rank(b));
     let boundPipeline: GPURenderPipeline | undefined;
     let boundCutout: GPUBindGroup | undefined;
+    let boundDissolve: GPUBindGroup | undefined;
     let boundGeometryId: string | undefined;
     let boundMvpKey: string | undefined;
     for (const renderable of ordered) {
       const cutout = isCutout(renderable)
         ? this.cutoutBindings.get(renderable.materialKey)
         : undefined;
-      const pipeline = cutout ? this.ensureCutoutPipeline() : this.ensurePipeline();
+      const dissolve = isDissolving(renderable)
+        ? this.dissolveBindings.get(renderable.materialKey)
+        : undefined;
+      const pipeline = this.ensurePipeline(!!cutout, !!dissolve);
       if (pipeline !== boundPipeline) {
         renderPass.setPipeline(pipeline);
         boundPipeline = pipeline;
+        // A dissolving solid caster's pipeline has no cutout group of its own
+        if (dissolve && !cutout) {
+          renderPass.setBindGroup(2, getOrCreateEmptyBindGroup(this.bindGroupManager));
+          boundCutout = undefined;
+        }
       }
       if (cutout && cutout !== boundCutout) {
         renderPass.setBindGroup(2, cutout);
         boundCutout = cutout;
+      }
+      if (dissolve && dissolve !== boundDissolve) {
+        renderPass.setBindGroup(HGRP_DISSOLVE_CLIP_GROUP, dissolve);
+        boundDissolve = dissolve;
       }
       const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
@@ -257,17 +289,17 @@ export class CharacterShadowPass {
     });
   }
 
-  private ensurePipeline(): GPURenderPipeline {
-    this.pipeline ??= this.createPipeline(false);
-    return this.pipeline;
+  private ensurePipeline(cutout: boolean, dissolve: boolean): GPURenderPipeline {
+    const key = `${cutout ? 'cutout' : 'solid'}${dissolve ? ':dissolve' : ''}`;
+    let pipeline = this.pipelines.get(key);
+    if (!pipeline) {
+      pipeline = this.createPipeline(cutout, dissolve);
+      this.pipelines.set(key, pipeline);
+    }
+    return pipeline;
   }
 
-  private ensureCutoutPipeline(): GPURenderPipeline {
-    this.cutoutPipeline ??= this.createPipeline(true);
-    return this.cutoutPipeline;
-  }
-
-  private createPipeline(cutout: boolean): GPURenderPipeline {
+  private createPipeline(cutout: boolean, dissolve: boolean): GPURenderPipeline {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the character shadow pipeline');
@@ -275,29 +307,43 @@ export class CharacterShadowPass {
 
     this.shaderModule ??= this.device.createShaderModule({
       label: 'character_shadow_shader',
-      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${characterShadowShader}`,
+      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${hgrpDissolveClipWgsl()}\n${characterShadowShader}`,
     });
-    const label = cutout ? 'character_shadow_cutout' : 'character_shadow';
+    const label = `character_shadow${cutout ? '_cutout' : ''}${dissolve ? '_dissolve' : ''}`;
+    const cutoutLayout = cutout
+      ? getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager)
+      : getOrCreateEmptyBindGroupLayout(this.bindGroupManager);
+    const bindGroupLayouts = dissolve
+      ? [
+          mvpLayout,
+          this.cameraLayout(),
+          cutoutLayout,
+          getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
+        ]
+      : cutout
+        ? [mvpLayout, this.cameraLayout(), cutoutLayout]
+        : [mvpLayout, this.cameraLayout()];
+    const fragmentEntry = dissolve
+      ? cutout
+        ? 'fs_cutout_dissolve'
+        : 'fs_dissolve'
+      : cutout
+        ? 'fs_cutout'
+        : undefined;
 
     return this.device.createRenderPipeline({
       label: `${label}_pipeline`,
       layout: this.device.createPipelineLayout({
         label: `${label}_pipeline_layout`,
-        bindGroupLayouts: cutout
-          ? [
-              mvpLayout,
-              this.cameraLayout(),
-              getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
-            ]
-          : [mvpLayout, this.cameraLayout()],
+        bindGroupLayouts,
       }),
       vertex: {
         module: this.shaderModule,
-        entryPoint: cutout ? 'vs_cutout' : 'vs_main',
+        entryPoint: dissolve ? 'vs_dissolve' : cutout ? 'vs_cutout' : 'vs_main',
         buffers: [createGltfVertexBufferLayout()],
       },
-      fragment: cutout
-        ? { module: this.shaderModule, entryPoint: 'fs_cutout', targets: [] }
+      fragment: fragmentEntry
+        ? { module: this.shaderModule, entryPoint: fragmentEntry, targets: [] }
         : undefined,
       // Cull nothing: hair cards and skirts are open surfaces, and culling either face of them
       // punches holes in the occluder. Acne is handled by the depth bias below plus the
@@ -312,6 +358,14 @@ export class CharacterShadowPass {
       },
     });
   }
+}
+
+// A dissolving material casts only what its color pass keeps (material/hgrp characterDissolve)
+function isDissolving(renderable: RenderData): boolean {
+  return hgrpPermutationEnables(
+    (renderable.material as HGRPMaterialDescriptor).permutation,
+    'characterDissolve',
+  );
 }
 
 // Alpha-tested materials cast through the cutout pipeline (material/hgrp hgrpShadowCutout)

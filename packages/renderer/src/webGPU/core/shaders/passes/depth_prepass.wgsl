@@ -34,3 +34,29 @@ fn vs_main(
     return mvp.projection_matrix * mvp.view_matrix * mvp.model_matrix * skin *
         vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
 }
+
+// A dissolving material (VFX_CHARACTER_DISSOLVE) leaves depth only where its color pass keeps
+// the pixel: passes/hgrp_dissolve_clip.wgsl, spliced in by DepthPrepass.ts.
+@vertex
+fn vs_dissolve(
+    @location(0) position: vec3<f32>,
+    @location(2) texcoord_0: vec2<f32>,
+    @location(3) texcoord_1: vec2<f32>,
+    @location(5) joints_0: vec4<u32>,
+    @location(6) weights_0: vec4<f32>,
+    @builtin(vertex_index) vertex_index: u32,
+) -> HGRPDissolveClipVertexOutput {
+    let skin = gltf_skin_matrix(joints_0, weights_0);
+    let world = mvp.model_matrix * skin * vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
+    var output: HGRPDissolveClipVertexOutput;
+    output.position = mvp.projection_matrix * mvp.view_matrix * world;
+    output.texcoord_0 = texcoord_0;
+    output.texcoord_1 = texcoord_1;
+    output.world_position = world.xyz;
+    return output;
+}
+
+@fragment
+fn fs_dissolve(input: HGRPDissolveClipVertexOutput) {
+    hgrp_dissolve_clip(input, mvp.view_matrix, mvp.model_matrix[3].xyz);
+}

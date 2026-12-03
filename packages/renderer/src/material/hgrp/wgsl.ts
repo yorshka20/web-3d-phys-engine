@@ -142,7 +142,7 @@ export function hgrpOffStubWgsl(subsystem: HGRPSubsystem, includeSource: string)
     throw new Error(`HGRP contract: subsystem ${subsystem.id} has no WGSL hook`);
   }
   const lines = [
-    `// Generated off-stubs for the ${subsystem.id} subsystem (${subsystem.gate} off): same`,
+    `// Generated off-stubs for the ${subsystem.id} subsystem (${subsystem.gate ?? subsystem.keyword} off): same`,
     `// signatures as ${hook.include}, neutral results, no texture declared or sampled.`,
   ];
   for (const { fn, off } of hook.hooks) {

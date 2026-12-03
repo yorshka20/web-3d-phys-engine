@@ -127,7 +127,8 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _OffsetMaskTex: { srgb: false, unset: 'white' },
   // VFXIce: normal xy, roughness z (unread), emissive mask w; Properties default "bump"
   _NREMap: { srgb: false, unset: 'bump' },
-  // VFXIce's and VFXRefract's dissolve noise (.r), VFXRefract's offset map
+  // The dissolve noise (.r) of VFXIce, VFXRefract, VFXAdvance and the character dissolve;
+  // VFXRefract's offset map
   _DissolveTex: { srgb: false, unset: 'white' },
   _RefractTex: { srgb: false, unset: 'white' },
   // VFXDitherAlpha's and LitEffect's tangent normal map (AG-packed, as DXT5nm)
@@ -166,6 +167,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_FurDirMap',
       '_FurMap',
       '_FurDyeMap',
+      '_DissolveTex',
     ],
     CharacterNPR_Skin: [
       '_BaseMap',
@@ -180,6 +182,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_StylizedFresnelNoiseMap',
       '_VFXSpecialMainTex',
       '_VFXSpecialBlendTex',
+      '_DissolveTex',
     ],
     // No _BumpMap: the hair shader's _NORMALMAP reads _SplitNormalMap.rg and never samples
     // _BumpMap (hair variant b126), so the file a preset assigns to that key stays unbound.
@@ -195,8 +198,9 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_StrokeMap',
       '_VFXSpecialMainTex',
       '_VFXSpecialBlendTex',
+      '_DissolveTex',
     ],
-    CharacterNPR_Eye: ['_BaseMap', '_DiffRampMap', '_MatcapTex', '_ShadowLutTex'],
+    CharacterNPR_Eye: ['_BaseMap', '_DiffRampMap', '_MatcapTex', '_ShadowLutTex', '_DissolveTex'],
     // Effect layers, each sampled on its own UV set with its own scroll, rotation and tiling:
     // _MainTex the base pattern (usually read as alpha only; absent on Laevatian's material ->
     // the white default leaves it a no-op), _BlendTex the emissive flow, _DisturbTex1 the noise
