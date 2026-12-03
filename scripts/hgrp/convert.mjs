@@ -1525,6 +1525,13 @@ async function writeRefinedVariant(srcDir, refined, glbPath, outPath) {
     for (const to of Object.values(swaps)) used.add(to);
   }
   const removedNodes = edits.removedNodes.map(nodeOf);
+  // `active`: the nodes whose m_IsActive differs between the base and the refined prefab
+  const switchedOn = [];
+  for (const [nodePath, { refined: on }] of Object.entries(edits.active ?? {})) {
+    if (DROPPED_LOD.test(nodePath.split('/').pop())) continue;
+    if (on) switchedOn.push(nodePath);
+    else removedNodes.push(nodeOf(nodePath));
+  }
   const variantMaterials = {};
   for (const name of used) {
     // DefaultHGMaterial is the effect meshes' placeholder, default-filled like on the model
@@ -1536,6 +1543,7 @@ async function writeRefinedVariant(srcDir, refined, glbPath, outPath) {
   );
   const skipped = [
     ...edits.addedNodes.map((added) => `added ${added.node}`),
+    ...switchedOn.map((node) => `switched on ${node}`),
     ...Object.keys(edits.transforms).map((node) => `moved ${node}`),
     ...edits.addedComponents.map((added) => `component ${added.type} on ${added.node}`),
     ...edits.removedComponents.map((removed) => `removed ${removed.type} on ${removed.node}`),

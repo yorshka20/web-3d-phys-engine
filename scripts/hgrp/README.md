@@ -171,7 +171,8 @@ tool tolerates exactly that and reports anything else.
    - **Max refinement** (精炼满级, 49 of the 87 models): the export ships it as edits of the model
      (`<model>_refined.json` + `_refined.preset.json`), and so does the library —
      `_weapons/<model>/refined.json`: per glb node (found by name: Blender lifts skinned meshes
-     out of `Mesh_all/lod0/`) which material becomes which, the nodes it hides, and the
+     out of `Mesh_all/lod0/`) which material becomes which, the nodes it hides (removed, or switched off by its `active`
+     m_IsActive), and the
      materials it brings in. The engine applies it to the model's document at load
      (`AssetLoader` `edits`, renderer `assets/gltfEdits.ts`) and registers the result as a second
      asset; the panel's "Max refinement" switch (or `?refined=1`) picks it. Not applied, and
