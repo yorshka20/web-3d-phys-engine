@@ -8,12 +8,12 @@ import { World } from '@ecs/core/ecs/World';
 import { PARTICLE_STEP } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
-import type { HGRPVfxTriggers } from '@renderer/assets/vfx/types';
+import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import type { HGRPStageCharacter } from './characters';
-import { loadVfxEffect, type VfxLibrary } from './vfxLibrary';
+import { type LoadedVfxEffect, loadVfxEffect, type VfxLibrary } from './vfxLibrary';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
@@ -153,6 +153,26 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   return load;
 }
 
+/** The effects the character's display config plays (vfx.json), undefined without one. */
+export async function hgrpVfxDisplayConfig(
+  character: HGRPStageCharacter,
+): Promise<HGRPVfxDisplayConfig | undefined> {
+  return (await triggersOf(character))?.displayConfig;
+}
+
+/** Loads a cooked effect by name; the automation's ready signal waits for it. */
+export function loadHGRPEffect(name: string): Promise<LoadedVfxEffect> {
+  if (!library) return Promise.reject(new Error(`[hgrp] effect ${name}: no effect library`));
+  const load = loadVfxEffect(library, name);
+  const settled = load.then(
+    () => undefined,
+    () => undefined,
+  );
+  pending.add(settled);
+  void settled.finally(() => pending.delete(settled));
+  return load;
+}
+
 /** The name of the clip the character's skeleton plays, '' before it has one. */
 export function hgrpPlayingClip(character: HGRPStageCharacter): string {
   const skeleton = character.entity?.getComponent<SkeletonComponent>(
@@ -205,11 +225,12 @@ export function chooseHGRPClipState(
 
 /**
  * Drops every effect the character carries; the next frame spawns its playing clip's effects
- * afresh, with nothing left over from a clip before.
+ * afresh, with nothing left over from a clip before, and settles its weapon on the clip's start.
  */
 export function restartHGRPVfx(character: HGRPStageCharacter): void {
   const clips = clipEffectsOf(character);
   if (clips) clips.restart = true;
+  character.weapon?.display.restart();
 }
 
 // Whether every clip effect has been brought to its clip's playhead

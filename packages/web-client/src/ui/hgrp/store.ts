@@ -50,6 +50,7 @@ import {
   resetHGRPPlacement,
   setHGRPCharacterVisible,
   setHGRPWeapon,
+  setHGRPMaxPotential,
   setHGRPWeaponRefined,
   setHGRPWeaponVisible,
 } from '../../stages/hgrp/characters';
@@ -580,6 +581,16 @@ export async function setCharacterWeaponRefined(
   } catch (error) {
     console.warn(`[hgrp] ${character.label}: weapon refinement not switched`, error);
   }
+  emitStoreChange();
+}
+
+// Unlock or lock the character's max potential (its CharacterNPR_VFX layer and potential effects)
+export async function setCharacterMaxPotential(
+  character: HGRPStageCharacter,
+  on: boolean,
+): Promise<void> {
+  if (!connectedWorld) return;
+  await setHGRPMaxPotential(connectedWorld, character, on);
   emitStoreChange();
 }
 

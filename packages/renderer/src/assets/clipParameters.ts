@@ -55,3 +55,15 @@ export function sampleClipParameters(
     out.set(parameter.hash, scratch[0]);
   }
 }
+
+/** One parameter of the clip at `time`; undefined when the clip does not carry it. */
+export function sampleClipParameter(
+  parameters: readonly GLTFClipParameter[],
+  hash: number,
+  time: number,
+): number | undefined {
+  const parameter = parameters.find((candidate) => candidate.hash === hash);
+  if (!parameter) return undefined;
+  sampleGLTFSampler(parameter.sampler, time, 1, false, scratch, 0);
+  return scratch[0];
+}

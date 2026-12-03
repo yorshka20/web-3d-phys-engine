@@ -2,10 +2,14 @@ import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
-import { GLTFModel } from '@renderer/assets/GltfModel';
+import { WeaponDisplayClip, weaponDrawn } from '@ecs/systems/animation/weaponDisplayState';
+import { sampleClipParameter } from '@renderer/assets/clipParameters';
+import { clipTimeAt } from '@renderer/assets/clipPose';
+import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
-import { hgrpStage, HGRPStageCharacter, HGRPStageMount } from './characters';
+import { hgrpStage, HGRPStageMount } from './characters';
+import { hgrpWeaponTransitions, updateHGRPDisplayEffects } from './displayEffects';
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
 // per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
@@ -53,25 +57,37 @@ function mountVisible(
   return true;
 }
 
-// The weapon by the same parameter rule, plus the user's switch. Its Character Info clips
-// (`ui_*`, 813 of 863) all carry WeaponHide; in a world clip the display config's
-// showWhenFight puts it in the combat clips, and the relax and interaction clips play with
-// empty hands (laevat's ice cream is eaten without the sword) — inferred from the clip set.
-function weaponVisible(
-  character: HGRPStageCharacter,
-  hideHash: number,
-  skeleton: SkeletonComponent,
-  clipName: string | undefined,
-): boolean {
-  if (!character.weaponVisible) return false;
-  // The team screen shows the weapon (the display config's showWhenIdle) whatever WeaponHide
-  // its clips carry: every character's `uiteam_idle_*` holds WeaponHide at 1 throughout, a
-  // curve the Character Info clips share, while the hands grip as on the weapon page and the
-  // user confirmed laevat holds her sword there. Inferred, not read from client code.
-  if (clipName !== undefined && TEAM_CLIP.test(clipName)) return true;
-  const hide = skeleton.parameters.get(hideHash);
-  if (hide !== undefined) return hide < HIDE_THRESHOLD;
+// The weapon follows the client's state machine over the clip's WeaponHide
+// (weaponDisplayState.ts): shown once the parameter falls to 0.01, and still drawn for the
+// display config's disappear duration after it rises, while its disappear effect plays. Its
+// Character Info clips (`ui_*`, 813 of 863) all carry WeaponHide. A clip that does not drive it
+// is the viewer's to decide: in a world clip the display config's showWhenFight puts it in the
+// combat clips, and the relax and interaction clips play with empty hands (laevat's ice cream is
+// eaten without the sword) — inferred from the clip set.
+function undrivenWeaponVisible(clipName: string | undefined): boolean {
   return clipName !== undefined && BATTLE_CLIP.test(clipName);
+}
+
+// The clip's WeaponHide as the weapon's state machine reads it. The team screen shows the
+// weapon (the display config's showWhenIdle) whatever WeaponHide its clips carry: every
+// character's `uiteam_idle_*` holds WeaponHide at 1 throughout, a curve the Character Info
+// clips share, while the hands grip as on the weapon page and the user confirmed laevat holds
+// her sword there. Inferred, not read from client code: those clips count as not driving it.
+function weaponDisplayClip(
+  clip: GLTFAnimation,
+  skeleton: SkeletonComponent,
+  hideHash: number,
+): WeaponDisplayClip {
+  const team = TEAM_CLIP.test(clip.name ?? '');
+  return {
+    clip,
+    elapsed: skeleton.elapsed,
+    weaponHide: (played) =>
+      team
+        ? undefined
+        : sampleClipParameter(clip.parameters, hideHash, clipTimeAt(clip, played, skeleton.loop)),
+    undriven: team || undrivenWeaponVisible(clip.name),
+  };
 }
 
 /**
@@ -85,6 +101,7 @@ export class HGRPAttachmentSystem extends System {
   }
 
   update(): void {
+    updateHGRPDisplayEffects(this.world);
     for (const character of hgrpStage.characters) {
       const entity = character.entity;
       if (!entity) continue;
@@ -111,11 +128,18 @@ export class HGRPAttachmentSystem extends System {
 
       const slot = character.weapon;
       if (!slot) continue;
+      const clip = model?.animations?.[skeleton.clipIndex];
+      const transitions = hgrpWeaponTransitions(character);
+      let wanted = undrivenWeaponVisible(clipName);
+      if (clip) {
+        slot.display.update(
+          weaponDisplayClip(clip, skeleton, slot.hideHash),
+          transitions?.weaponDisappear.duration ?? 0,
+        );
+        if (slot.display.driven) wanted = weaponDrawn(slot.display.state);
+      }
       // Drawn only once the socket has a pose to place it on
-      const weapon =
-        character.visible &&
-        skeleton.initialized &&
-        weaponVisible(character, slot.hideHash, skeleton, clipName);
+      const weapon = character.visible && skeleton.initialized && character.weaponVisible && wanted;
       slot.entities.forEach((weaponEntity, index) => {
         weaponEntity
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)

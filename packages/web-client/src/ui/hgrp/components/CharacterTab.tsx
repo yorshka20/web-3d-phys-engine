@@ -2,6 +2,7 @@ import { Badge, Button, TextField } from '@radix-ui/themes';
 import { Download, RotateCcw, Save, Search, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { HGRPStageCharacter, hgrpWeaponsFor } from '../../../stages/hgrp/characters';
+import { hgrpHasPotentialEffects } from '../../../stages/hgrp/displayEffects';
 import {
   applyHGRPPlacement,
   collectHGRPMaterials,
@@ -18,6 +19,7 @@ import {
   resetHGRPPlacement,
   saveCharacterOverrides,
   selectCharacterWeapon,
+  setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
   WorkbenchSnapshot,
@@ -269,17 +271,29 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             </Button>
           </div>
 
-          {gatedLayers.map(([flag, layers]) => (
+          {(gatedLayers.some(([flag]) => flag === 'maxPotential') ||
+            hgrpHasPotentialEffects(character)) && (
             <SwitchField
-              key={flag}
-              label={`Layer: ${flag}`}
-              checked={layers.every((layer) => layer.enabled)}
+              label="Max potential"
+              checked={character.maxPotential}
               onCheckedChange={(next) => {
-                for (const layer of layers) layer.enabled = next;
-                bump();
+                void setCharacterMaxPotential(character, next).then(bump);
               }}
             />
-          ))}
+          )}
+          {gatedLayers
+            .filter(([flag]) => flag !== 'maxPotential')
+            .map(([flag, layers]) => (
+              <SwitchField
+                key={flag}
+                label={`Layer: ${flag}`}
+                checked={layers.every((layer) => layer.enabled)}
+                onCheckedChange={(next) => {
+                  for (const layer of layers) layer.enabled = next;
+                  bump();
+                }}
+              />
+            ))}
 
           <TextField.Root
             size="1"

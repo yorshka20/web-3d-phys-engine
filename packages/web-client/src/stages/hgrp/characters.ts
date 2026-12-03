@@ -15,6 +15,7 @@ import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
+import { WeaponDisplayTimeline } from '@ecs/systems/animation/weaponDisplayState';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
@@ -27,6 +28,11 @@ import {
 } from './assetManifest';
 import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
+import {
+  attachHGRPDisplayEffects,
+  playHGRPWeaponChangeEffects,
+  setHGRPPotentialEffects,
+} from './displayEffects';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
 
@@ -215,6 +221,8 @@ export interface HGRPStageWeaponSlot {
   // Whether the weapon shows its max-refinement variant, where it has one
   refined: boolean;
   entities: Entity[];
+  // The client's show / hide state machine run over the character's clip play
+  display: WeaponDisplayTimeline;
 }
 
 export function hgrpWeaponAssetId(weapon: HGRPWeaponSource, refined = false): string {
@@ -254,6 +262,9 @@ export interface HGRPStageCharacter {
   // parameter hides them on top of this (attachments.ts), the way the game does per clip; the
   // photo mode's own rule has no counterpart here.
   weaponVisible: boolean;
+  // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
+  // (CharUIModelMono.LoadPotentialEffects) are on
+  maxPotential: boolean;
   // The props mounted on the character; known once the model is loaded
   mounts: readonly HGRPStageMount[];
   // Known once the model is loaded; absent for a character without a weapon
@@ -406,6 +417,7 @@ function readRoster({
         rotation: { x: 0, y: 0, z: 0 },
         scale: 1,
         weaponVisible: true,
+        maxPotential: characterFlags().maxPotential ?? false,
         mounts: [],
         weapon: undefined,
       },
@@ -722,11 +734,37 @@ function resolveWeaponSlot(
     id: undefined,
     refined: refinedFromUrl(),
     entities: [],
+    display: new WeaponDisplayTimeline(),
   };
 }
 
 export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boolean): void {
   character.weaponVisible = visible;
+}
+
+/**
+ * Unlocks or locks the character's max potential: its CharacterNPR_VFX layer
+ * (HGRPCharacterFlags.maxPotential) and its potential effects.
+ */
+export async function setHGRPMaxPotential(
+  world: World,
+  character: HGRPStageCharacter,
+  on: boolean,
+): Promise<void> {
+  character.maxPotential = on;
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+  for (const mesh of model?.meshes ?? []) {
+    for (const primitive of mesh.primitives) {
+      const material = primitive.material;
+      if (material?.materialType === 'hgrp' && material.gate === 'maxPotential') {
+        material.enabled = on;
+      }
+    }
+  }
+  await setHGRPPotentialEffects(world, character, on);
+  emitStageChange();
 }
 
 // A weapon's model is loaded once per variant and shared by every character that mounts it.
@@ -781,6 +819,7 @@ export async function setHGRPWeapon(
   await loadHGRPWeapon(weapon, refined);
   const assetId = hgrpWeaponAssetId(weapon, refined);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
+  const previous = slot.id;
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket) => {
     const entity = world.createEntity('object');
@@ -814,6 +853,11 @@ export async function setHGRPWeapon(
     return entity;
   });
   slot.id = weapon.id;
+  // A weapon put in the hands in place of another (the client's Lua calls this on the weapon
+  // page); the first weapon a character loads with is no change
+  if (previous !== undefined && previous !== weapon.id) {
+    await playHGRPWeaponChangeEffects(world, character);
+  }
   emitStageChange();
 }
 
@@ -999,6 +1043,7 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     await loadHGRPLightRig(character, model);
     character.entity = createCharacterEntity(world, character);
     await attachHGRPVfx(world, character, model);
+    await attachHGRPDisplayEffects(world, character, model);
     await Promise.all(stageClips.map((clip) => prepareHGRPClipVfx(character, clip.name)));
     const { weapon } = character;
     if (weapon) {

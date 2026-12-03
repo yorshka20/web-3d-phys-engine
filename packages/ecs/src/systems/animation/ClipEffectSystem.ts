@@ -16,6 +16,7 @@ import { ClipPoseSampler } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
+import { addEffectEntity } from './effectEntity';
 import { placeOnSocket } from './socketPlacement';
 
 // A stationary effect is created at its mount's world point and rotation
@@ -165,16 +166,8 @@ export class ClipEffectSystem extends System {
     trigger: ClipEffectTrigger,
     loaded: LoadedClipEffect,
   ): string {
-    const world = this.world;
-    const entity = world.createEntity('effect');
-    entity.setLabel(`${host.getLabel() || host.id}/${trigger.effect}`);
-    const transform = world.createComponent(Transform3DComponent, {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-    }) as Transform3DComponent;
-    entity.addComponent(transform);
     const stationaryOn = trigger.stationary ? model.animations?.[skeleton.clipIndex] : undefined;
+    let parentMatrix: Float32Array | undefined;
     if (stationaryOn) {
       // The mount at the clip's start, kept: its point and rotation at the Animator's scale
       const hostTransform = host.getComponent<Transform3DComponent>(
@@ -188,19 +181,15 @@ export class ClipEffectSystem extends System {
         (hostTransform?.getWorldMatrix() ?? mat4.create()) as mat4,
         this.placed,
       );
-      transform.parentMatrix = Float32Array.from(this.parent);
-    } else {
-      entity.addComponent(
-        world.createComponent(SocketComponent, {
-          host: host.id,
-          node: trigger.node,
-          local: trigger.local,
-          follow: trigger.follow,
-        }),
-      );
+      parentMatrix = Float32Array.from(this.parent);
     }
-    entity.addComponent(
-      world.createComponent(ParticleEffectComponent, {
+    return addEffectEntity(this.world, {
+      label: `${host.getLabel() || host.id}/${trigger.effect}`,
+      parentMatrix,
+      socket: stationaryOn
+        ? undefined
+        : { host: host.id, node: trigger.node, local: trigger.local, follow: trigger.follow },
+      effect: {
         effect: loaded.effect,
         resources: loaded.resources,
         clock: { kind: 'clip', host: host.id },
@@ -216,16 +205,8 @@ export class ClipEffectSystem extends System {
               segments: [{ from: 0, clip: skeleton.clipIndex, played: 0, loop: skeleton.loop }],
             }
           : undefined,
-      }),
-    );
-    entity.addComponent(
-      world.createComponent<ParticleRenderComponent, typeof ParticleRenderComponent>(
-        ParticleRenderComponent,
-        {},
-      ),
-    );
-    world.addEntity(entity);
-    return entity.id;
+      },
+    });
   }
 
   private effectOf(id: string): ParticleEffectComponent | undefined {

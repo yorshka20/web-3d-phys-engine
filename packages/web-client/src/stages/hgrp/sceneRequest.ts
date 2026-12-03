@@ -17,7 +17,8 @@
 //   ui=0                   every overlay hidden
 //   scale=4                the layout's global scale
 //   refined=1              weapons in their max-refinement variant (at load)
-//   maxpotential=1         the CharacterNPR_VFX layer on (at load)
+//   maxpotential=1         max potential unlocked: the CharacterNPR_VFX layer and the
+//                          potential effects on (at load)
 
 export interface HGRPCameraPose {
   // Degrees
