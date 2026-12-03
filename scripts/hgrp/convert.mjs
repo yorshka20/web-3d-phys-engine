@@ -94,6 +94,7 @@ import {
   attachmentPresetPaths,
   clipEndsAtRest,
   graftAttachments,
+  poseAtPrefabDefaults,
   mergeAttachmentClip,
   pairAttachmentClips,
   readAttachmentClips,
@@ -1234,7 +1235,14 @@ async function preparePrefab(log, fbx, glbPath) {
   if (error !== undefined) throw new Error(`blender failed for ${file}:\n${error}`);
   for (const line of await alignBindFrames(glbPath, fbx)) log.log(`[prefab] ${file}: ${line}`);
   for (const line of await slotUvSets(glbPath)) log.log(`[prefab] ${file}: ${line}`);
-  return { fbx, glbPath, bindPose: await readBindPose(fbx, glbPath) };
+  const bindPose = await readBindPose(fbx, glbPath);
+  const moved = await poseAtPrefabDefaults(glbPath, bindPose);
+  if (moved.length > 0) {
+    log.log(
+      `[prefab] ${file}: ${moved.length} nodes posed at their prefab default (${moved.join(', ')})`,
+    );
+  }
+  return { fbx, glbPath, bindPose };
 }
 
 const ATTACHMENTS_FILE = 'attachments.json';

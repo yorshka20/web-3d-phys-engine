@@ -283,6 +283,50 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
 }
 
 /**
+ * Pose a converted prefab glb, in place, the way Unity shows the prefab when nothing animates
+ * it: every node at its FBX node default. Blender builds a joint's rest from its skin cluster's
+ * bind, which a prefab's own Transform need not match — Unity skins with the bone's current
+ * transform x bindpose, so a bone whose default differs from its bind (aglina's staff, Root_M a
+ * quarter turn about x off its bind) is drawn turned by that difference. A character's bones
+ * are always driven by its clips; a prop's are only while one of its clips plays, so its rest
+ * is what shows the rest of the time. Each node takes the glb world `default x frame`, frame
+ * being `bind^-1 x glb rest` from `bindPose` (readBindPose of the glb before this change, kept
+ * as the prefab's frames); the inverse bind matrices stay the bind's. A node whose default is
+ * its bind keeps its transform untouched. Returns the names of the nodes moved.
+ */
+export async function poseAtPrefabDefaults(glbPath, bindPose) {
+  const io = new NodeIO();
+  const doc = await io.read(glbPath);
+  const top = sceneTop(doc, glbPath);
+  const { byNode } = glbPathsBelow(top);
+  const moved = [];
+  const visit = (node, parentWorld) => {
+    for (const child of node.listChildren()) {
+      const nodePath = byNode.get(child);
+      const bind = bindPose.byPath.get(nodePath);
+      const rest = bindPose.glbRestByPath.get(nodePath);
+      const prefab = bindPose.restByPath.get(nodePath);
+      let world = mat4.multiply(mat4.create(), parentWorld, localMatrix(child));
+      if (bind && rest && prefab && maxDifference(bind, prefab) > 1e-5) {
+        const frame = mat4.multiply(mat4.create(), mat4.invert(mat4.create(), bind), rest);
+        world = mat4.multiply(mat4.create(), prefab, frame);
+        const local = mat4.multiply(mat4.create(), mat4.invert(mat4.create(), parentWorld), world);
+        child.setTranslation([...mat4.getTranslation(vec3.create(), local)]);
+        child.setRotation([
+          ...quat.normalize(quat.create(), mat4.getRotation(quat.create(), local)),
+        ]);
+        child.setScale([...mat4.getScaling(vec3.create(), local)]);
+        moved.push(child.getName());
+      }
+      visit(child, world);
+    }
+  };
+  visit(top, localMatrix(top));
+  if (moved.length > 0) await io.write(glbPath, doc);
+  return moved;
+}
+
+/**
  * A weapon prefab as a model of its own, written to `outPath`: the converted glb with its
  * scene root re-framed the way graftAttachments re-frames a grafted prefab's, behind the
  * prefab's `localTransform` (Unity's values), so the model's origin is the socket a weapon

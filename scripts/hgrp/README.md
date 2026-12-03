@@ -143,7 +143,11 @@ tool tolerates exactly that and reports anything else.
    its `localTransform`; the socket transform is `frame(socket)⁻¹ · localTransform`, where
    `frame` is the socket's FBX → GLB frame change from the bind pose (Blender re-orients
    bones), and the prefab's own scene root takes its frame change (`rootFrame`, Blender's
-   axis conversion) on top. `socket` is a model node, or a node of another mount for
+   axis conversion) on top. Each prefab glb is then posed at its FBX node defaults
+   (`poseAtPrefabDefaults`): Blender builds a joint's rest from its cluster bind, while Unity
+   draws a prefab's bones at their own Transform, and a prefab no clip drives shows its rest
+   (aglina's staff: `Root_M` a quarter turn off its bind; every funnel weapon). `socket` is a
+   model node, or a node of another mount for
    `mountIn` deco / staticWeapon; null = the scene root.
    - The **fixed** mounts (`staticWeapon`, `deco`) are grafted into the character GLB under
      their socket, so the engine poses, skins and draws them as part of the character; their
