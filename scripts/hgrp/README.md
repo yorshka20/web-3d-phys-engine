@@ -217,9 +217,10 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   textures/*.png
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
   clips/props/<mount>/<clip>.glb  # a prop's own clip, rooted at the character's scene root
-  animator.json    # the character Animator's states: { schemaVersion: 1, parameters [{ name, hash,
-                   #   type, default }], states [{ path, clip, loop, speed, next? (exit-time
-                   #   transition: state, exitTime, duration, fixedDuration), props [{ mount,
+  animator.json    # the character Animator's states: { schemaVersion: 1, entry (the state Character
+                   #   Info opens in, or null), parameters [{ name, hash, type, default }],
+                   #   states [{ path, clip, loop, speed, next? (exit-time transition: state,
+                   #   exitTime, duration, fixedDuration, offset), props [{ mount,
                    #   clip: "props/<mount>/<clip>" | null, loop, speed }] }] }
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid
                    #   (the body rides as muscle curves the engine solves, not as channels),

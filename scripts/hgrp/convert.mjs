@@ -1271,6 +1271,24 @@ const PROP_CLIPS = 'props';
  * (writePropClip) as `clips/props/<mount>/<clip>.glb`; `animator.json` lists every state with
  * its motion, the state it hands over to on exit time, and the clip each prop plays in it.
  */
+/**
+ * The state Character Info opens in: the client's way into the overview from no other page,
+ * the first name of CHAR_INFO_TO_OVERVIEW_STATE_NAME (`_global/charinfo_animator.json`,
+ * UIConst.lua: `FromOveview`, the client's spelling), which plays the overview entrance and
+ * hands over to the overview idle on exit time.
+ */
+function entryState(srcRoot, states) {
+  const file = path.join(srcRoot, '_global', 'charinfo_animator.json');
+  const name = JSON.parse(fs.readFileSync(file, 'utf8')).constants
+    ?.CHAR_INFO_TO_OVERVIEW_STATE_NAME?.[0];
+  if (!name) throw new Error(`${file}: no CHAR_INFO_TO_OVERVIEW_STATE_NAME`);
+  const matches = states.filter((state) => state.path.endsWith(`.${name}`));
+  if (matches.length > 1) {
+    throw new Error(`states ${matches.map((state) => state.path).join(', ')} all end in ${name}`);
+  }
+  return matches[0]?.path;
+}
+
 async function convertAnimator(log, actor, actorDir, attachments, layout, outDir, workDir) {
   const animators = readAnimators(actorDir);
   const model = animators.find((animator) => animator.host === 'model');
@@ -1371,6 +1389,7 @@ async function convertAnimator(log, actor, actorDir, attachments, layout, outDir
                 exitTime: exit.exitTime,
                 duration: exit.duration,
                 fixedDuration: exit.fixedDuration,
+                offset: exit.offset,
               },
             }
           : {}),
@@ -1395,9 +1414,15 @@ async function convertAnimator(log, actor, actorDir, attachments, layout, outDir
         }),
       };
     });
+  const entry = entryState(path.dirname(actorDir), states);
+  if (!entry) log.warn(`[animator] ${actor}: no Character Info entrance state`);
   fs.writeFileSync(
     path.join(outDir, ANIMATOR_FILE),
-    JSON.stringify({ schemaVersion: 1, parameters: model.parameters, states }, null, 2),
+    JSON.stringify(
+      { schemaVersion: 1, entry: entry ?? null, parameters: model.parameters, states },
+      null,
+      2,
+    ),
   );
   log.log(
     `[animator] ${actor}: ${states.length} states, ${props.length} animated props, ` +

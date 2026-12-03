@@ -17,7 +17,25 @@ export interface AnimatorStateLayer {
 export interface AnimatorState {
   // Full path in the controller ('Base Layer.Weapon.FromEquip')
   path: string;
+  // Its motion (GLTFAnimation.name) and whether the state loops it
+  clip: string;
+  loop: boolean;
   layers: readonly AnimatorStateLayer[];
+  // The transition Unity takes on its own once the motion has played (no condition)
+  exit?: AnimatorStateExit;
+}
+
+/** An exit-time transition: when it starts, how long the crossfade runs, where it enters. */
+export interface AnimatorStateExit {
+  // Full path of the state it enters
+  state: string;
+  // Normalized time of the state it leaves at which it starts
+  exitTime: number;
+  // The crossfade: seconds when `fixedDuration`, else normalized to the state it leaves
+  duration: number;
+  fixedDuration: boolean;
+  // Normalized time of the entered state it starts at
+  offset: number;
 }
 
 export interface AnimatorStateProps {
@@ -37,6 +55,10 @@ export class AnimatorStateComponent extends Component {
   byClip: ReadonlyMap<string, readonly AnimatorState[]> = new Map();
   // The chosen state per clip, an index into byClip's list; a clip absent here plays its first
   readonly chosenStates = new Map<string, number>();
+  // Whether playback follows the state machine's exit-time transitions (SkeletalAnimationSystem
+  // cues the next state), as from the Character Info entrance; a clip picked by hand plays on
+  // its own
+  following = false;
 
   constructor(props: AnimatorStateProps) {
     super(AnimatorStateComponent.componentName);
@@ -58,6 +80,23 @@ export class AnimatorStateComponent extends Component {
     return this.statesOf(clip)[this.indexOf(clip)];
   }
 
+  /** The state at full path `path`, if one plays a clip. */
+  stateAt(path: string): AnimatorState | undefined {
+    for (const states of this.byClip.values()) {
+      const state = states.find((candidate) => candidate.path === path);
+      if (state) return state;
+    }
+    return undefined;
+  }
+
+  /** Makes the state at `path` the one its clip plays as. */
+  enterState(path: string): AnimatorState {
+    const state = this.stateAt(path);
+    if (!state) throw new RangeError(`no state ${path}`);
+    this.chosenStates.set(state.clip, this.statesOf(state.clip).indexOf(state));
+    return state;
+  }
+
   /** Plays `clip` as its state `index` from now on. */
   chooseState(clip: string, index: number): void {
     const count = this.statesOf(clip).length;
@@ -76,5 +115,6 @@ export class AnimatorStateComponent extends Component {
     super.reset();
     this.byClip = new Map();
     this.chosenStates.clear();
+    this.following = false;
   }
 }

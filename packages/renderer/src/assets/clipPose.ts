@@ -1,7 +1,7 @@
 import { mat4, quat } from 'gl-matrix';
 import type { GLTFAnimation, GLTFModel } from './GltfModel';
 import { sampleGLTFSampler } from './gltfAnimations';
-import { poseHumanoidClip } from './humanoid/binding';
+import { poseHumanoidBlend, poseHumanoidClip, writeHumanoidPose } from './humanoid/binding';
 
 /** A model's local pose: TRS per document node, flat. */
 export interface LocalPose {
@@ -52,6 +52,12 @@ export function sampleClipPose(
       solved = false;
     }
   }
+  applyClipChannels(clip, time, pose);
+  return solved;
+}
+
+// A clip's channels over `pose`; the nodes it does not key keep what `pose` held
+function applyClipChannels(clip: GLTFAnimation, time: number, pose: LocalPose): void {
   for (const channel of clip.channels) {
     const sampler = clip.samplers[channel.sampler];
     if (!sampler || channel.path === 'weights') continue;
@@ -71,7 +77,70 @@ export function sampleClipPose(
       channel.node * stride,
     );
   }
-  return solved;
+}
+
+/**
+ * Writes the two clips of a transition, each over its own pose, ready for blendLocalPoses: `from`
+ * at `fromTime` into `fromPose`, `to` at `toTime` into `pose`. When both are humanoid their body
+ * is blended in muscle space by `weight` and solved once into both poses (poseHumanoidBlend), so
+ * only what their channels key is left to blend as TRS. Returns false when a humanoid clip has
+ * no Avatar to solve against.
+ */
+export function sampleClipTransition(
+  model: GLTFModel,
+  from: GLTFAnimation,
+  fromTime: number,
+  to: GLTFAnimation,
+  toTime: number,
+  weight: number,
+  fromPose: LocalPose,
+  pose: LocalPose,
+): boolean {
+  if (!(from.humanoid && to.humanoid && model.humanoid)) {
+    const solvedFrom = sampleClipPose(model, from, fromTime, fromPose);
+    return sampleClipPose(model, to, toTime, pose) && solvedFrom;
+  }
+  poseHumanoidBlend(
+    model.humanoid,
+    from.humanoid,
+    fromTime,
+    to.humanoid,
+    toTime,
+    weight,
+    pose.translations,
+    pose.rotations,
+  );
+  writeHumanoidPose(model.humanoid, fromPose.translations, fromPose.rotations);
+  applyClipChannels(from, fromTime, fromPose);
+  applyClipChannels(to, toTime, pose);
+  return true;
+}
+
+const blendFrom = quat.create();
+const blendTo = quat.create();
+
+/**
+ * `pose` = `fromPose` blended toward `pose` by `weight` (0 keeps `fromPose`): translations and
+ * scales linearly, rotations by slerp — a transition's crossfade.
+ */
+export function blendLocalPoses(fromPose: LocalPose, pose: LocalPose, weight: number): void {
+  const { translations, rotations, scales } = pose;
+  for (let i = 0; i < translations.length; i++) {
+    translations[i] += (translations[i] - fromPose.translations[i]) * (weight - 1);
+    scales[i] += (scales[i] - fromPose.scales[i]) * (weight - 1);
+  }
+  for (let i = 0; i < rotations.length; i += 4) {
+    quat.set(
+      blendFrom,
+      fromPose.rotations[i],
+      fromPose.rotations[i + 1],
+      fromPose.rotations[i + 2],
+      fromPose.rotations[i + 3],
+    );
+    quat.set(blendTo, rotations[i], rotations[i + 1], rotations[i + 2], rotations[i + 3]);
+    quat.slerp(blendTo, blendFrom, blendTo, weight);
+    rotations.set(blendTo, i);
+  }
 }
 
 /** The clip time `played` seconds of play reach: wrapped when looping, held at the end if not. */

@@ -6,7 +6,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { GLTFAnimation, GLTFModel, GLTFNode } from '../../GltfModel';
 import { attachGLTFClips, extractGLTFRig, sampleGLTFSampler } from '../../gltfAnimations';
 import { withGLTFCodecs } from '../../gltfIO';
-import { attachHumanoidRig, poseHumanoidClip, type HumanoidModelBinding } from '../binding';
+import {
+  attachHumanoidRig,
+  poseHumanoidBlend,
+  poseHumanoidClip,
+  type HumanoidModelBinding,
+} from '../binding';
 import { sampleHumanoidClip } from '../clip';
 import { clipGoalToRootSpace, HUMAN_BONES, type HumanoidGoal } from '../humanoid';
 
@@ -115,5 +120,38 @@ describe.skipIf(!present)(`humanoid clip on the bound ${actor} model`, () => {
         expect(vec3.distance(actual, expected)).toBeLessThan(0.01);
       }
     }
+  });
+  // A transition blends two motions in muscle space and solves once (Mecanim): its ends are
+  // the two motions exactly, and halfway every muscle sits halfway
+  it('blends two motions in muscle space', () => {
+    const pose = (fill: (t: Float32Array, r: Float32Array) => void) => {
+      const t = new Float32Array(nodes.length * 3);
+      const r = new Float32Array(nodes.length * 4);
+      fill(t, r);
+      return { t, r };
+    };
+    const [a, b] = [0.5, 2.5];
+    const atA = pose((t, r) => poseHumanoidClip(binding, clip.humanoid!, a, t, r));
+    const atB = pose((t, r) => poseHumanoidClip(binding, clip.humanoid!, b, t, r));
+    const blend = (w: number) =>
+      pose((t, r) => poseHumanoidBlend(binding, clip.humanoid!, a, clip.humanoid!, b, w, t, r));
+    const [start, end] = [blend(0), blend(1)];
+    for (let i = 0; i < atA.r.length; i++) {
+      expect(start.r[i]).toBeCloseTo(atA.r[i], 5);
+      expect(end.r[i]).toBeCloseTo(atB.r[i], 5);
+    }
+    const muscles = (time: number) => {
+      const out = new Float64Array(binding.scratch.muscles.length);
+      sampleHumanoidClip(clip.humanoid!, time, binding.defaults, out, {
+        translation: vec3.create(),
+        rotation: quat.create(),
+      });
+      return out;
+    };
+    const [ma, mb] = [muscles(a), muscles(b)];
+    blend(0.5);
+    binding.scratch.muscles.forEach((value, m) => {
+      expect(value).toBeCloseTo((ma[m] + mb[m]) / 2, 6);
+    });
   });
 });

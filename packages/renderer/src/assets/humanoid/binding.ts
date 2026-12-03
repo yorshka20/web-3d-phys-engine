@@ -226,3 +226,34 @@ export function poseHumanoidClip(
   solveHumanoidPose(rig, scratch.muscles, 0, scratch.root, scratch.pose, scratch.worlds);
   writeHumanoidPose(binding, translations, rotations);
 }
+
+const fromMuscles = new Float64Array(MUSCLE_COUNT);
+const fromRoot: HumanoidRoot = { translation: vec3.create(), rotation: quat.create() };
+
+/**
+ * Pose a bound model from two humanoid clips blended by `weight` (0 = `from`, 1 = `to`), the
+ * way Mecanim blends humanoid motions in a transition: in muscle space — every muscle and the
+ * body position linearly, the body rotation by slerp — solved once. Blending the solved bones
+ * instead would bend a limb through poses neither clip holds.
+ */
+export function poseHumanoidBlend(
+  binding: HumanoidModelBinding,
+  from: GLTFHumanoidClip,
+  fromTime: number,
+  to: GLTFHumanoidClip,
+  toTime: number,
+  weight: number,
+  translations: Float32Array,
+  rotations: Float32Array,
+): void {
+  const { scratch, rig, defaults } = binding;
+  sampleHumanoidClip(from, fromTime, defaults, fromMuscles, fromRoot);
+  sampleHumanoidClip(to, toTime, defaults, scratch.muscles, scratch.root);
+  for (let m = 0; m < MUSCLE_COUNT; m++) {
+    scratch.muscles[m] = fromMuscles[m] + (scratch.muscles[m] - fromMuscles[m]) * weight;
+  }
+  vec3.lerp(scratch.root.translation, fromRoot.translation, scratch.root.translation, weight);
+  quat.slerp(scratch.root.rotation, fromRoot.rotation, scratch.root.rotation, weight);
+  solveHumanoidPose(rig, scratch.muscles, 0, scratch.root, scratch.pose, scratch.worlds);
+  writeHumanoidPose(binding, translations, rotations);
+}

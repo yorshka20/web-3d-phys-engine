@@ -71,7 +71,11 @@ import {
   removeLookPreset,
   saveLookPreset,
 } from '../../stages/hgrp/lookPresets';
-import { chooseHGRPClipState, hgrpClipStates } from '../../stages/hgrp/animatorStates';
+import {
+  chooseHGRPClipState,
+  hgrpClipStates,
+  stopHGRPAnimator,
+} from '../../stages/hgrp/animatorStates';
 import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
@@ -604,7 +608,7 @@ export async function selectClipForCharacter(
   try {
     const index = await ensureHGRPClip(character, name);
     // A pick ends an entrance still running: its one-shot setting goes with its handover
-    if (skeleton.next) {
+    if (stopHGRPAnimator(character) || skeleton.next) {
       skeleton.next = undefined;
       skeleton.loop = true;
     }

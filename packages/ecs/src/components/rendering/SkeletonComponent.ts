@@ -9,10 +9,29 @@ import { Component } from '@ecs/core/ecs/Component';
  * Pose and playback live in one component because a skeleton has exactly one active clip
  * today; blending would introduce its own state and can split out then.
  */
-// The clip a one-shot clip hands over to when it reaches its end (an entrance into its idle)
+// The clip playback hands over to (an entrance into its idle): by default once a one-shot clip
+// reaches its end, with a cut; an Animator transition says when and how long it crossfades
 export interface SkeletonClipCue {
   clipIndex: number;
   loop: boolean;
+  // Seconds played of the current clip at which the handover starts; its end when absent
+  at?: number;
+  // Seconds the outgoing clip keeps blending out once the incoming one has started
+  fade?: number;
+  // Clip time the incoming clip starts at
+  offset?: number;
+}
+
+// The outgoing clip of a crossfade in progress, played on from where the handover left it
+export interface SkeletonClipFade {
+  clipIndex: number;
+  loop: boolean;
+  time: number;
+  // Seconds it has played, its loops included (its state's clock, as `elapsed`)
+  elapsed: number;
+  // Seconds into the crossfade, of `duration`
+  progress: number;
+  duration: number;
 }
 
 export interface SkeletonComponentProps {
@@ -33,9 +52,11 @@ export class SkeletonComponent extends Component {
   speed: number;
   loop: boolean;
   playing: boolean;
-  // Taken over by SkeletalAnimationSystem when a non-looping clip ends; whoever picks another
-  // clip clears it, or the old sequence would cut in when the new clip ends
+  // Taken over by SkeletalAnimationSystem when the cue is due; whoever picks another clip clears
+  // it, or the old sequence would cut in when the new clip ends
   next: SkeletonClipCue | undefined;
+  // Set by SkeletalAnimationSystem at a handover that crossfades; a seek (setting `time`) ends it
+  fade: SkeletonClipFade | undefined = undefined;
 
   // Local pose, one entry per document node, initialized from the bind pose and overwritten
   // by the animation channels each frame. Kept as TRS because channels drive them separately.
@@ -84,6 +105,7 @@ export class SkeletonComponent extends Component {
   set time(time: number) {
     this.clipTime = time;
     this.playedTime = time;
+    this.fade = undefined;
   }
 
   /**
@@ -118,6 +140,7 @@ export class SkeletonComponent extends Component {
     this.loop = true;
     this.playing = true;
     this.next = undefined;
+    this.fade = undefined;
     this.nodeActive = undefined;
     this.translations = undefined;
     this.rotations = undefined;

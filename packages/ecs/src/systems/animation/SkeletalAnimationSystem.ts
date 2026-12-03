@@ -1,15 +1,25 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import {
   AnimatorStateComponent,
-  type AnimatorStateLayer,
+  type AnimatorStateExit,
 } from '../../components/rendering/AnimatorStateComponent';
-import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import {
+  type SkeletonClipCue,
+  SkeletonComponent,
+} from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { applyClipObjects } from '@renderer/assets/clipObjects';
 import { sampleClipParameters } from '@renderer/assets/clipParameters';
-import { bindPoseOf, clipTimeAt, sampleClipPose } from '@renderer/assets/clipPose';
+import {
+  bindPoseOf,
+  blendLocalPoses,
+  clipTimeAt,
+  type LocalPose,
+  sampleClipPose,
+  sampleClipTransition,
+} from '@renderer/assets/clipPose';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
@@ -51,49 +61,166 @@ export class SkeletalAnimationSystem extends System {
       if (!skeleton.initialized) {
         this.initializeSkeleton(skeleton, model);
       }
+      const animator = entity.hasComponent(AnimatorStateComponent.componentName)
+        ? entity.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
+        : undefined;
 
-      const bind = bindPoseOf(model);
-      skeleton.nodeActive!.fill(1);
-      skeleton.translations!.set(bind.translations);
-      skeleton.rotations!.set(bind.rotations);
-      skeleton.scales!.set(bind.scales);
-      model.instances.forEach((instance, i) => {
-        const defaults = model.meshes[instance.meshIndex].weights;
-        if (defaults) skeleton.morphWeights[i]!.set(defaults);
-      });
+      const target: PoseTarget = {
+        pose: {
+          translations: skeleton.translations!,
+          rotations: skeleton.rotations!,
+          scales: skeleton.scales!,
+        },
+        active: skeleton.nodeActive!,
+        weights: skeleton.morphWeights,
+        parameters: skeleton.parameters,
+      };
+      resetTarget(target, model);
 
       let clip = model.animations?.[skeleton.clipIndex];
       if (clip && skeleton.playing) {
-        const delta = deltaTime * skeleton.speed;
-        const time = skeleton.time + delta;
-        const cue = skeleton.next;
-        const next = cue && model.animations?.[cue.clipIndex];
-        if (!skeleton.loop && cue && next && time >= clip.duration) {
-          // The time past the end carries into the next clip, so the handover holds no frame
-          skeleton.clipIndex = cue.clipIndex;
-          skeleton.loop = cue.loop;
-          skeleton.next = undefined;
-          skeleton.time = this.advanceTime(time - clip.duration, next, skeleton.loop);
-          clip = next;
-        } else {
-          skeleton.advance(this.advanceTime(time, clip, skeleton.loop), delta);
-        }
+        clip = this.advance(skeleton, clip, model, animator, deltaTime * skeleton.speed);
       }
-      if (clip) {
-        this.applyClip(skeleton, clip, model);
-      }
-      // The props' own Animators play the clips of the chosen state of the clip
-      const state =
-        clip && entity.hasComponent(AnimatorStateComponent.componentName)
-          ? entity
-              .getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
-              .stateOf(clip.name)
-          : undefined;
-      for (const layer of state?.layers ?? []) {
-        const layerClip = animationNamed(model, layer.clip);
-        if (layerClip) this.applyLayer(skeleton, layerClip, layer, model);
+      if (!clip) continue;
+
+      const fade = skeleton.fade;
+      const fromClip = fade && model.animations?.[fade.clipIndex];
+      if (fade && fromClip) {
+        const weight = Math.min(fade.progress / fade.duration, 1);
+        const from = this.fadeTarget(skeleton, model);
+        resetTarget(from, model);
+        this.warnUnbound(
+          sampleClipTransition(
+            model,
+            fromClip,
+            fade.time,
+            clip,
+            skeleton.time,
+            weight,
+            from.pose,
+            target.pose,
+          ),
+          model,
+          clip,
+        );
+        this.applyMotion(from, fromClip, fade.time, fade.elapsed, model, animator);
+        this.applyMotion(target, clip, skeleton.time, skeleton.elapsed, model, animator);
+        blendTargets(from, target, weight);
+      } else {
+        this.warnUnbound(sampleClipPose(model, clip, skeleton.time, target.pose), model, clip);
+        this.applyMotion(target, clip, skeleton.time, skeleton.elapsed, model, animator);
       }
     }
+  }
+
+  /**
+   * Moves playback on by `delta` clip seconds and returns the clip playing after it: the cue's
+   * clip once the cue is due. When the entity follows its Animator, the cue is the playing
+   * state's exit-time transition, and taking it enters that transition's state.
+   */
+  private advance(
+    skeleton: SkeletonComponent,
+    clip: GLTFAnimation,
+    model: GLTFModel,
+    animator: AnimatorStateComponent | undefined,
+    delta: number,
+  ): GLTFAnimation {
+    const exit = animator?.following ? animator.stateOf(clip.name)?.exit : undefined;
+    if (exit && !skeleton.next) skeleton.next = cueOf(exit, clip, model, animator!);
+
+    const time = skeleton.time + delta;
+    const played = skeleton.elapsed + delta;
+    const fade = skeleton.fade;
+    const cue = skeleton.next;
+    const next = cue && model.animations?.[cue.clipIndex];
+    // Past the cue point by `overshoot`: the time past it carries into the next clip, so the
+    // handover holds no frame
+    const overshoot =
+      cue?.at !== undefined ? played - cue.at : !skeleton.loop ? time - clip.duration : -1;
+    if (!cue || !next || overshoot < 0) {
+      skeleton.advance(clipTimeAt(clip, time, skeleton.loop), delta);
+      if (fade) {
+        const fromClip = model.animations?.[fade.clipIndex];
+        fade.progress += delta;
+        fade.elapsed += delta;
+        fade.time = fromClip ? clipTimeAt(fromClip, fade.time + delta, fade.loop) : 0;
+        if (fade.progress >= fade.duration) skeleton.fade = undefined;
+      }
+      return clip;
+    }
+
+    const outgoing = {
+      clipIndex: skeleton.clipIndex,
+      loop: skeleton.loop,
+      time: clipTimeAt(clip, time, skeleton.loop),
+      elapsed: played,
+    };
+    skeleton.clipIndex = cue.clipIndex;
+    skeleton.loop = cue.loop;
+    skeleton.next = undefined;
+    skeleton.time = clipTimeAt(next, (cue.offset ?? 0) + overshoot, cue.loop);
+    if (cue.fade !== undefined && overshoot < cue.fade) {
+      skeleton.fade = { ...outgoing, progress: overshoot, duration: cue.fade };
+    }
+    if (exit) {
+      const entered = animator!.stateAt(exit.state);
+      if (entered?.clip === next.name) animator!.enterState(exit.state);
+    }
+    return next;
+  }
+
+  // The playing state's prop layers and the clip's parameters and object curves, over `target`
+  private applyMotion(
+    target: PoseTarget,
+    clip: GLTFAnimation,
+    time: number,
+    elapsed: number,
+    model: GLTFModel,
+    animator: AnimatorStateComponent | undefined,
+  ): void {
+    sampleClipParameters(clip.parameters, time, target.parameters);
+    applyObjects(target, clip, time, model);
+    // The props' own Animators play the clips of the clip's chosen state, on the state's clock
+    for (const layer of animator?.stateOf(clip.name)?.layers ?? []) {
+      const layerClip = animationNamed(model, layer.clip);
+      if (!layerClip) continue;
+      // A layer's own Animator parameters are not the character's: only its pose and objects apply
+      const layerTime = clipTimeAt(layerClip, elapsed * layer.speed, layer.loop);
+      sampleClipPose(model, layerClip, layerTime, target.pose);
+      applyObjects(target, layerClip, layerTime, model);
+    }
+  }
+
+  private warnUnbound(solved: boolean, model: GLTFModel, clip: GLTFAnimation): void {
+    if (solved || this.unboundModels.has(model)) return;
+    this.unboundModels.add(model);
+    console.warn(
+      `[SkeletalAnimationSystem] humanoid clip ${clip.name} plays on a model without an Avatar binding: only its secondary bones move`,
+    );
+  }
+
+  // The outgoing clip's pose of a crossfade, per skeleton
+  private readonly fadeTargets = new WeakMap<SkeletonComponent, PoseTarget>();
+
+  private fadeTarget(skeleton: SkeletonComponent, model: GLTFModel): PoseTarget {
+    let target = this.fadeTargets.get(skeleton);
+    const count = model.nodes!.length;
+    if (!target || target.active.length !== count) {
+      target = {
+        pose: {
+          translations: new Float32Array(count * 3),
+          rotations: new Float32Array(count * 4),
+          scales: new Float32Array(count * 3),
+        },
+        active: new Uint8Array(count),
+        weights: skeleton.morphWeights.map(
+          (weights) => weights && new Float32Array(weights.length),
+        ),
+        parameters: new Map(),
+      };
+      this.fadeTargets.set(skeleton, target);
+    }
+    return target;
   }
 
   /**
@@ -117,57 +244,6 @@ export class SkeletalAnimationSystem extends System {
       const defaults = model.meshes[instance.meshIndex].weights;
       return defaults && new Float32Array(defaults.length);
     });
-  }
-
-  private advanceTime(time: number, clip: GLTFAnimation, loop: boolean): number {
-    // Wrapped by modulo rather than subtraction: a large dt (tab regains focus) must not leave
-    // the clock beyond the clip
-    return clipTimeAt(clip, time, loop);
-  }
-
-  private applyClip(skeleton: SkeletonComponent, clip: GLTFAnimation, model: GLTFModel): void {
-    const pose = {
-      translations: skeleton.translations!,
-      rotations: skeleton.rotations!,
-      scales: skeleton.scales!,
-    };
-    if (!sampleClipPose(model, clip, skeleton.time, pose) && !this.unboundModels.has(model)) {
-      this.unboundModels.add(model);
-      console.warn(
-        `[SkeletalAnimationSystem] humanoid clip ${clip.name} plays on a model without an Avatar binding: only its secondary bones move`,
-      );
-    }
-    sampleClipParameters(clip.parameters, skeleton.time, skeleton.parameters);
-    this.applyObjects(skeleton, clip, skeleton.time, model);
-  }
-
-  // A layer's own Animator parameters are not the character's: only its pose and objects apply
-  private applyLayer(
-    skeleton: SkeletonComponent,
-    clip: GLTFAnimation,
-    layer: AnimatorStateLayer,
-    model: GLTFModel,
-  ): void {
-    const time = clipTimeAt(clip, skeleton.elapsed * layer.speed, layer.loop);
-    const pose = {
-      translations: skeleton.translations!,
-      rotations: skeleton.rotations!,
-      scales: skeleton.scales!,
-    };
-    sampleClipPose(model, clip, time, pose);
-    this.applyObjects(skeleton, clip, time, model);
-  }
-
-  private applyObjects(
-    skeleton: SkeletonComponent,
-    clip: GLTFAnimation,
-    time: number,
-    model: GLTFModel,
-  ): void {
-    if (clip.objects.activation.length === 0 && clip.objects.blendShapes.length === 0) return;
-    applyClipObjects(clip.objects, time, skeleton.nodeActive!, (node) =>
-      instancesOfNode(model, node).map((instance) => skeleton.morphWeights[instance]),
-    );
   }
 }
 
@@ -203,4 +279,82 @@ function instancesOfNode(model: GLTFModel, node: number): readonly number[] {
     instancesByNode.set(model, byNode);
   }
   return byNode.get(node) ?? [];
+}
+
+// What a clip writes: the local pose, object activity, morph weights and Animator parameters
+interface PoseTarget {
+  pose: LocalPose;
+  active: Uint8Array;
+  weights: (Float32Array | undefined)[];
+  parameters: Map<number, number>;
+}
+
+// Every frame starts from the bind pose, all objects active, the meshes' default weights
+function resetTarget(target: PoseTarget, model: GLTFModel): void {
+  const bind = bindPoseOf(model);
+  target.pose.translations.set(bind.translations);
+  target.pose.rotations.set(bind.rotations);
+  target.pose.scales.set(bind.scales);
+  target.active.fill(1);
+  model.instances.forEach((instance, i) => {
+    const defaults = model.meshes[instance.meshIndex].weights;
+    if (defaults) target.weights[i]?.set(defaults);
+  });
+}
+
+function applyObjects(
+  target: PoseTarget,
+  clip: GLTFAnimation,
+  time: number,
+  model: GLTFModel,
+): void {
+  if (clip.objects.activation.length === 0 && clip.objects.blendShapes.length === 0) return;
+  applyClipObjects(clip.objects, time, target.active, (node) =>
+    instancesOfNode(model, node).map((instance) => target.weights[instance]),
+  );
+}
+
+/**
+ * `target` = `from` crossfaded toward `target` by `weight`. Every animated value blends
+ * linearly, a parameter one clip lacks at its default 0 (the controller's), and an object is
+ * active where the blended activity is above 0.5 — so it switches with the dominant clip.
+ */
+function blendTargets(from: PoseTarget, target: PoseTarget, weight: number): void {
+  blendLocalPoses(from.pose, target.pose, weight);
+  for (let node = 0; node < target.active.length; node++) {
+    target.active[node] =
+      from.active[node] * (1 - weight) + target.active[node] * weight > 0.5 ? 1 : 0;
+  }
+  target.weights.forEach((weights, i) => {
+    const fromWeights = from.weights[i];
+    if (!weights || !fromWeights) return;
+    for (let k = 0; k < weights.length; k++) {
+      weights[k] = fromWeights[k] + (weights[k] - fromWeights[k]) * weight;
+    }
+  });
+  for (const hash of new Set([...from.parameters.keys(), ...target.parameters.keys()])) {
+    const a = from.parameters.get(hash) ?? 0;
+    const b = target.parameters.get(hash) ?? 0;
+    target.parameters.set(hash, a + (b - a) * weight);
+  }
+}
+
+// The cue an exit-time transition makes of the state playing `clip`; undefined until the clip
+// of the state it enters is attached
+function cueOf(
+  exit: AnimatorStateExit,
+  clip: GLTFAnimation,
+  model: GLTFModel,
+  animator: AnimatorStateComponent,
+): SkeletonClipCue | undefined {
+  const entered = animator.stateAt(exit.state);
+  const next = entered && animationNamed(model, entered.clip);
+  if (!entered || !next) return undefined;
+  return {
+    clipIndex: model.animations!.indexOf(next),
+    loop: entered.loop,
+    at: exit.exitTime * clip.duration,
+    fade: exit.fixedDuration ? exit.duration : exit.duration * clip.duration,
+    offset: exit.offset * next.duration,
+  };
 }

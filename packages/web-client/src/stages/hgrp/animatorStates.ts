@@ -2,7 +2,9 @@ import {
   type AnimatorState,
   AnimatorStateComponent,
 } from '@ecs/components/rendering/AnimatorStateComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { World } from '@ecs/core/ecs/World';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 
 import type { HGRPStageCharacter } from './characters';
@@ -15,6 +17,8 @@ import { chooseHGRPClipState as chooseHGRPVfxState, hgrpClipStates as hgrpVfxSta
 // model as `props/<mount>/<clip>` (clips/props/<mount>/<clip>.glb).
 export interface HGRPAnimatorFile {
   schemaVersion: 1;
+  // The state Character Info opens in (the overview entrance), by full path
+  entry: string | null;
   parameters: { name: string; hash: number; type: string; default: number | boolean }[];
   states: {
     path: string;
@@ -22,7 +26,13 @@ export interface HGRPAnimatorFile {
     loop: boolean;
     speed: number;
     // The exit-time transition the state leaves by when it ends on its own
-    next?: { state: string; exitTime: number; duration: number; fixedDuration: boolean };
+    next?: {
+      state: string;
+      exitTime: number;
+      duration: number;
+      fixedDuration: boolean;
+      offset: number;
+    };
     // The prop Animators that have a state of this path; `clip` null where it plays none
     props: { mount: string; clip: string | null; loop: boolean; speed: number }[];
   }[];
@@ -59,10 +69,79 @@ export async function attachHGRPAnimator(
       clip === null ? [] : [{ clip, loop, speed }],
     );
     const list = byClip.get(state.clip) ?? [];
-    list.push({ path: state.path, layers });
+    list.push({
+      path: state.path,
+      clip: state.clip,
+      loop: state.loop,
+      layers,
+      exit: state.next && {
+        state: state.next.state,
+        exitTime: state.next.exitTime,
+        duration: state.next.duration,
+        fixedDuration: state.next.fixedDuration,
+        offset: state.next.offset,
+      },
+    });
     byClip.set(state.clip, list);
   }
   entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip }));
+  if (file.entry) entries.set(character.assetId, file.entry);
+}
+
+// The state each character's Character Info opens in, by asset id
+const entries = new Map<string, string>();
+
+/**
+ * The clips Character Info plays on its own from its entrance on: the entrance state's, then
+ * each one its exit-time transition enters, until a state that waits (an idle) — empty for a
+ * character without an Animator entrance.
+ */
+export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
+  const animator = animatorOf(character);
+  const clips: string[] = [];
+  const seen = new Set<string>();
+  for (
+    let state = animator?.stateAt(entries.get(character.assetId) ?? '');
+    state && !seen.has(state.path);
+    state = state.exit && animator!.stateAt(state.exit.state)
+  ) {
+    seen.add(state.path);
+    if (!clips.includes(state.clip)) clips.push(state.clip);
+  }
+  return clips;
+}
+
+/**
+ * Starts the character's Character Info entrance: its entry state, followed through its
+ * exit-time transitions (SkeletalAnimationSystem). The clips must be attached
+ * (hgrpEntranceClips). Returns false for a character without an Animator entrance.
+ */
+export function playHGRPAnimatorEntrance(
+  character: HGRPStageCharacter,
+  skeleton: SkeletonComponent,
+  model: GLTFModel,
+): boolean {
+  const animator = animatorOf(character);
+  const entry = entries.get(character.assetId);
+  if (!animator || !entry) return false;
+  const state = animator.enterState(entry);
+  const clipIndex = (model.animations ?? []).findIndex((clip) => clip.name === state.clip);
+  if (clipIndex < 0) throw new Error(`[hgrp] ${character.label}: ${state.clip} is not attached`);
+  skeleton.clipIndex = clipIndex;
+  skeleton.loop = state.loop;
+  skeleton.next = undefined;
+  skeleton.time = 0;
+  skeleton.playing = true;
+  animator.following = true;
+  return true;
+}
+
+/** Stops following the state machine (a clip picked by hand); true when it was followed. */
+export function stopHGRPAnimator(character: HGRPStageCharacter): boolean {
+  const animator = animatorOf(character);
+  const followed = animator?.following ?? false;
+  if (animator) animator.following = false;
+  return followed;
 }
 
 const propLoads = new Map<string, Promise<void>>();

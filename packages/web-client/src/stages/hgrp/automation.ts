@@ -26,7 +26,7 @@ import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { chooseHGRPClipState } from './animatorStates';
+import { chooseHGRPClipState, stopHGRPAnimator } from './animatorStates';
 import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
@@ -144,6 +144,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       );
       // A held frame is the clip on screen at that time, not an entrance handing over to idle
       if (skeleton) skeleton.next = undefined;
+      stopHGRPAnimator(character);
       seekPlayback(request.time, character);
       setPlaybackPlaying(false, character);
     }

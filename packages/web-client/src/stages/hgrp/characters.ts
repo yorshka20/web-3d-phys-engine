@@ -34,7 +34,13 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
-import { attachHGRPAnimator, loadHGRPPropClips } from './animatorStates';
+import {
+  attachHGRPAnimator,
+  hgrpEntranceClips,
+  loadHGRPPropClips,
+  playHGRPAnimatorEntrance,
+  stopHGRPAnimator,
+} from './animatorStates';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
 
@@ -910,12 +916,6 @@ export function onHGRPLoadProgress(listener: () => void): () => void {
   };
 }
 
-// The Character Info page's pair, by the export's clip names: the page opens on
-// `<actor>_ui_overview_start(_01)` and settles into `<actor>_ui_overview_loop(_01)` (yvonne names
-// hers `_ui_overview_start_loop`).
-const ENTRANCE_CLIP = /_ui_overview_start(?:_01)?$/;
-const IDLE_CLIP = /_ui_overview_(?:start_)?loop(?:_01)?$/;
-
 /**
  * A clip of the character's pool by request: a number is the n-th own clip, a name is matched
  * against the pool names and then the bare clip names, own clips first — so another
@@ -933,26 +933,16 @@ export function hgrpClipFor(
   );
 }
 
-// The clips a character takes the stage with. A requested clip (`?clip=`) loops instead, for
-// look comparison against in-game footage.
-function stageClipsOf(character: HGRPStageCharacter): {
-  entrance?: HGRPClipSource;
-  idle?: HGRPClipSource;
-} {
-  const own = character.source.clips.filter((clip) => clip.own);
+// The clip a character takes the stage with when one is requested (`?clip=`): it loops, for
+// look comparison against in-game footage, instead of the Character Info entrance
+function requestedClipOf(character: HGRPStageCharacter): HGRPClipSource | undefined {
   const { clip } = hgrpPageRequest();
-  const requested = clip === undefined ? undefined : hgrpClipFor(character, clip);
-  if (requested) {
-    return { idle: requested };
-  }
-  return {
-    entrance: own.find((clip) => ENTRANCE_CLIP.test(clip.name)),
-    idle: own.find((clip) => IDLE_CLIP.test(clip.name)),
-  };
+  return clip === undefined ? undefined : hgrpClipFor(character, clip);
 }
 
-// Every time a character comes on stage it plays its entrance once and hands over to the idle
-// loop (SkeletonComponent.next); without an entrance it goes straight to the idle
+// Every time a character comes on stage it plays its Character Info entrance, which runs on into
+// the overview idle through the Animator's exit-time transitions; a requested clip loops instead,
+// and a character without either holds its bind pose
 function playHGRPEntrance(character: HGRPStageCharacter): void {
   const skeleton = character.entity?.getComponent<SkeletonComponent>(
     SkeletonComponent.componentName,
@@ -961,24 +951,15 @@ function playHGRPEntrance(character: HGRPStageCharacter): void {
     | GLTFModel
     | undefined;
   if (!skeleton || !model) return;
-  const indexOf = (clip: HGRPClipSource | undefined) =>
-    clip ? (model.animations ?? []).findIndex((animation) => animation.name === clip.name) : -1;
-  const { entrance, idle } = stageClipsOf(character);
-  const entranceIndex = indexOf(entrance);
-  const idleIndex = indexOf(idle);
-  skeleton.time = 0;
-  if (entranceIndex >= 0) {
-    skeleton.clipIndex = entranceIndex;
-    skeleton.loop = false;
-    skeleton.next = idleIndex >= 0 ? { clipIndex: idleIndex, loop: true } : undefined;
-    skeleton.playing = true;
-  } else if (idleIndex >= 0) {
-    skeleton.clipIndex = idleIndex;
+  const requested = requestedClipOf(character);
+  skeleton.next = undefined;
+  if (requested) {
+    stopHGRPAnimator(character);
+    skeleton.clipIndex = (model.animations ?? []).findIndex((clip) => clip.name === requested.name);
     skeleton.loop = true;
-    skeleton.next = undefined;
+    skeleton.time = 0;
     skeleton.playing = true;
-  } else {
-    skeleton.next = undefined;
+  } else if (!playHGRPAnimatorEntrance(character, skeleton, model)) {
     skeleton.playing = false;
   }
 }
@@ -1009,9 +990,7 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (!model) {
       throw new Error(`[hgrp] ${character.assetId} loaded but is not in the asset registry`);
     }
-    // The stage clips come with the model so the character moves as soon as it is on stage
     const own = character.source.clips.filter((clip) => clip.own);
-    const { entrance, idle } = stageClipsOf(character);
     // The Avatar binds before any clip is attached: a humanoid clip's body is solved against
     // it at play time, on this character or any other with an Avatar (Unity's retargeting).
     const { avatarUrl, avatarBindingUrl } = character.source;
@@ -1030,10 +1009,6 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (facialUrl) {
       attachFacialRig(model, await fetch(facialUrl).then((response) => response.json()));
     }
-    const stageClips = [entrance, idle].filter((clip) => clip !== undefined);
-    if (stageClips.length > 0) {
-      await AssetLoader.loadGLTFClips(character.assetId, stageClips);
-    }
     const { attachmentsUrl } = character.source;
     const layout = attachmentsUrl
       ? ((await fetch(attachmentsUrl).then((response) => response.json())) as HGRPAttachmentLayout)
@@ -1048,10 +1023,13 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     await loadHGRPLightRig(character, model);
     character.entity = createCharacterEntity(world, character);
     await attachHGRPAnimator(world, character);
-    await Promise.all(stageClips.map((clip) => loadHGRPPropClips(character, clip.name)));
     await attachHGRPVfx(world, character, model);
     await attachHGRPDisplayEffects(world, character, model);
-    await Promise.all(stageClips.map((clip) => prepareHGRPClipVfx(character, clip.name)));
+    // The stage clips come with the model so the character moves as soon as it is on stage:
+    // a requested clip, or its Character Info entrance and the states it runs on into
+    const requested = requestedClipOf(character);
+    const stageClips = requested ? [requested.name] : hgrpEntranceClips(character);
+    await Promise.all(stageClips.map((clip) => ensureHGRPClip(character, clip)));
     const { weapon } = character;
     if (weapon) {
       // Character Info shows the signature weapon (专武) where the character has one
@@ -1065,8 +1043,7 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
 
     console.log(
       `[hgrp] ${character.label}: ${own.length} own clips, ${character.source.clips.length} in the pool` +
-        (entrance ? `, entering with ${entrance.name}` : '') +
-        (idle ? `, idling in ${idle.name}` : entrance ? '' : ', bind pose') +
+        (stageClips.length > 0 ? `, entering with ${stageClips.join(' -> ')}` : ', bind pose') +
         (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : '') +
         (character.mounts.length > 0
           ? `, mounts ${character.mounts.map((mount) => mount.name).join(', ')}`
