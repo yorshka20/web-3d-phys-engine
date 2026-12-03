@@ -1,0 +1,350 @@
+import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
+import { mat4, vec3 } from 'gl-matrix';
+import { describe, expect, it } from 'vitest';
+import type { VfxShape } from '@renderer/assets/vfx/types';
+import { counts, effect, IDENTITY, run, simulate, system } from './fixtures';
+
+const burst = (count: number, time = 0, extra = {}) => ({
+  rateOverTime: { kind: 'const' as const, value: 0 },
+  rateOverDistance: { kind: 'const' as const, value: 0 },
+  bursts: [
+    {
+      time,
+      count: { kind: 'const' as const, value: count },
+      cycles: 1,
+      interval: 0.1,
+      probability: 1,
+      ...extra,
+    },
+  ],
+});
+
+const sphere: VfxShape = {
+  type: 'sphere',
+  radius: 1,
+  radiusThickness: 1,
+  angle: 0,
+  arc: Math.PI * 2,
+  arcMode: 'random',
+  length: 1,
+  donutRadius: 0.2,
+  boxThickness: [0, 0, 0],
+  position: [0, 0, 0],
+  rotation: [0, 0, 0, 1],
+  scale: [1, 1, 1],
+  alignToDirection: false,
+  randomDirection: 0,
+  sphericalDirection: 0,
+  randomPosition: 0,
+  meshEmitFrom: 'vertex',
+};
+
+// A busy system: random lifetimes and speeds, rate + bursts, gravity, noise, a sphere shape
+const busy = system({
+  looping: true,
+  duration: 2,
+  startLifetime: { kind: 'randomConst', min: 0.5, max: 1.5 },
+  startSpeed: { kind: 'randomConst', min: 1, max: 3 },
+  gravityModifier: { kind: 'const', value: 0.3 },
+  shape: sphere,
+  emission: {
+    rateOverTime: { kind: 'const', value: 40 },
+    rateOverDistance: { kind: 'const', value: 0 },
+    bursts: [
+      {
+        time: 0.5,
+        count: { kind: 'randomConst', min: 5, max: 15 },
+        cycles: 2,
+        interval: 0.25,
+        probability: 0.8,
+      },
+    ],
+  },
+  noise: {
+    separateAxes: false,
+    strength: { separate: false, x: { kind: 'const', value: 1 } },
+    frequency: 0.5,
+    scrollSpeed: { kind: 'const', value: 0.2 },
+    damping: true,
+    octaves: 2,
+    octaveMultiplier: 0.5,
+    octaveScale: 2,
+    positionAmount: { kind: 'const', value: 1 },
+    rotationAmount: { kind: 'const', value: 0 },
+    sizeAmount: { kind: 'const', value: 0 },
+  },
+});
+
+function instances(sim: ReturnType<typeof simulate>): number[] {
+  return Array.from(sim.batches[0].instances);
+}
+
+describe('emission', () => {
+  it('fires a burst after the start delay', () => {
+    const sim = simulate(
+      effect(system({ startDelay: { kind: 'const', value: 1 }, emission: burst(10) })),
+    );
+    run(sim, 0.9, 60);
+    expect(counts(sim)).toEqual([0]);
+    run(sim, 1.05, 60);
+    expect(counts(sim)).toEqual([10]);
+    expect(sim.batches[0].count).toBe(10);
+    expect(sim.batches[0].instances.length).toBe(10 * PARTICLE_INSTANCE_FLOATS);
+  });
+
+  it('repeats burst cycles at their interval', () => {
+    const sim = simulate(
+      effect(system({ emission: burst(3, 0.2, { cycles: 3, interval: 0.25 }) })),
+    );
+    run(sim, 0.22, 60);
+    expect(counts(sim)).toEqual([3]);
+    run(sim, 0.47, 60);
+    expect(counts(sim)).toEqual([6]);
+    run(sim, 0.9, 60);
+    expect(counts(sim)).toEqual([9]);
+  });
+
+  it('emits rate over time at the rate', () => {
+    const sim = simulate(
+      effect(
+        system({
+          duration: 5,
+          emission: { ...burst(0), rateOverTime: { kind: 'const', value: 30 } },
+        }),
+      ),
+    );
+    run(sim, 1, 60);
+    expect(counts(sim)[0]).toBe(30);
+  });
+
+  it('kills particles at the end of their lifetime', () => {
+    const sim = simulate(
+      effect(system({ startLifetime: { kind: 'const', value: 0.5 }, emission: burst(10) })),
+    );
+    run(sim, 0.45, 60);
+    expect(counts(sim)).toEqual([10]);
+    run(sim, 0.55, 60);
+    expect(counts(sim)).toEqual([0]);
+  });
+
+  it('ends a one-shot system and keeps a looping one going', () => {
+    const rate = { ...burst(0), rateOverTime: { kind: 'const' as const, value: 10 } };
+    const life = { kind: 'const' as const, value: 0.25 };
+    const once = simulate(effect(system({ emission: rate, startLifetime: life })));
+    const loop = simulate(effect(system({ emission: rate, startLifetime: life, looping: true })));
+    run(once, 3, 60);
+    run(loop, 3, 60);
+    expect(counts(once)).toEqual([0]);
+    expect(once.finished(undefined)).toBe(true);
+    expect(counts(loop)[0]).toBeGreaterThanOrEqual(2);
+    expect(loop.finished(undefined)).toBe(false);
+    // Told to stop emitting, the looping system runs out
+    loop.advance(3.5, IDENTITY, 3);
+    expect(loop.finished(3)).toBe(true);
+  });
+
+  it('re-fires bursts every loop', () => {
+    const sim = simulate(
+      effect(
+        system({ looping: true, startLifetime: { kind: 'const', value: 0.5 }, emission: burst(4) }),
+      ),
+    );
+    run(sim, 0.1, 60);
+    expect(counts(sim)).toEqual([4]);
+    run(sim, 0.7, 60);
+    expect(counts(sim)).toEqual([0]);
+    run(sim, 1.1, 60);
+    expect(counts(sim)).toEqual([4]);
+  });
+});
+
+describe('determinism', () => {
+  it('produces identical instances from the same seed', () => {
+    const a = run(simulate(effect(busy)), 1.7, 60);
+    const b = run(simulate(effect(busy)), 1.7, 60);
+    expect(a.batches[0].count).toBeGreaterThan(10);
+    expect(instances(a)).toEqual(instances(b));
+  });
+
+  it('differs with another seed', () => {
+    const a = run(simulate(effect(busy)), 1.7, 60);
+    const b = run(simulate(effect({ ...busy, seed: 99 })), 1.7, 60);
+    expect(instances(a)).not.toEqual(instances(b));
+  });
+
+  it('re-simulates a rewind to the same state as a fresh run', () => {
+    const rewound = simulate(effect(busy), true);
+    run(rewound, 2, 60);
+    rewound.advance(0.5, IDENTITY, undefined);
+    rewound.write(undefined);
+    const fresh = run(simulate(effect(busy), true), 0.5, 60);
+    expect(rewound.batches[0].count).toBeGreaterThan(0);
+    expect(instances(rewound)).toEqual(instances(fresh));
+  });
+
+  it('replays the recorded emitter path on a rewind', () => {
+    const moving = { ...busy, simulationSpace: 'world' as const };
+    const root = mat4.create();
+    const play = (sim: ReturnType<typeof simulate>, until: number) => {
+      for (let i = 0; i <= until * 60; i++) {
+        mat4.fromTranslation(root, [i / 60, 0, Math.sin(i / 20)]);
+        sim.advance(i / 60, root, undefined);
+      }
+    };
+    const rewound = simulate(effect(moving), true);
+    play(rewound, 2);
+    // Scrubbed back while the emitter stands somewhere else entirely
+    rewound.advance(0.5, mat4.fromTranslation(mat4.create(), [50, 0, 0]), undefined);
+    rewound.write(undefined);
+    const fresh = simulate(effect(moving), true);
+    play(fresh, 0.5);
+    fresh.write(undefined);
+    expect(rewound.batches[0].count).toBeGreaterThan(0);
+    const a = instances(rewound);
+    const b = instances(fresh);
+    expect(a.length).toBe(b.length);
+    for (let i = 0; i < a.length; i++) expect(a[i]).toBeCloseTo(b[i], 4);
+  });
+
+  it('reaches the same state at 30 and 144 Hz', () => {
+    const slow = run(simulate(effect(busy)), 1.5, 30);
+    const fast = run(simulate(effect(busy)), 1.5, 144);
+    expect(slow.batches[0].count).toBe(fast.batches[0].count);
+    const a = instances(slow);
+    const b = instances(fast);
+    for (let i = 0; i < a.length; i++) expect(a[i]).toBeCloseTo(b[i], 4);
+  });
+});
+
+describe('simulation space', () => {
+  it('carries local particles with the emitter and leaves world particles behind', () => {
+    const still = { ...burst(1), bursts: [{ ...burst(1).bursts[0] }] };
+    const fx = effect(
+      system({ simulationSpace: 'local', emission: still }),
+      system({ simulationSpace: 'world', emission: still }),
+    );
+    const sim = simulate(fx);
+    const root = mat4.create();
+    for (let i = 0; i <= 120; i++) {
+      // The emitter moves +x at 1 m/s
+      mat4.fromTranslation(root, [i / 60, 0, 0]);
+      sim.advance(i / 60, root, undefined);
+    }
+    sim.write(undefined);
+    const x = (b: number) => sim.batches[b].instances[PARTICLE_INSTANCE.position];
+    expect(x(0)).toBeCloseTo(2, 4);
+    expect(x(1)).toBeCloseTo(0, 4);
+    expect(sim.batches[0].center[0]).toBeCloseTo(2, 4);
+  });
+
+  it('emits world particles along the emitter path', () => {
+    const fx = effect(
+      system({
+        simulationSpace: 'world',
+        duration: 5,
+        emission: { ...burst(0), rateOverTime: { kind: 'const', value: 60 } },
+      }),
+    );
+    const sim = simulate(fx);
+    const root = mat4.create();
+    for (let i = 0; i <= 60; i++) {
+      mat4.fromTranslation(root, [i / 60, 0, 0]);
+      sim.advance(i / 60, root, undefined);
+    }
+    sim.write(undefined);
+    const batch = sim.batches[0];
+    const xs = Array.from(
+      { length: batch.count },
+      (_, i) => batch.instances[i * PARTICLE_INSTANCE_FLOATS],
+    );
+    expect(Math.min(...xs)).toBeLessThan(0.05);
+    expect(Math.max(...xs)).toBeGreaterThan(0.95);
+  });
+});
+
+describe('instance output', () => {
+  const ramp01 = Array.from({ length: 64 }, (_, i) => i / 63);
+  const fadeOut = Array.from({ length: 64 * 4 }, (_, i) =>
+    i % 4 === 3 ? 1 - Math.floor(i / 4) / 63 : 1,
+  );
+
+  it('evaluates the over-lifetime modules at the particle age', () => {
+    const sim = simulate(
+      effect(
+        system({
+          startLifetime: { kind: 'const', value: 2 },
+          startSize: { separate: false, x: { kind: 'const', value: 2 } },
+          startColor: { kind: 'color', color: [1, 0.5, 0.25, 1] },
+          emission: burst(1),
+          colorOverLifetime: { kind: 'gradient', samples: fadeOut },
+          sizeOverLifetime: { separate: false, x: { kind: 'curve', samples: ramp01, scale: 1 } },
+          textureSheet: {
+            tilesX: 4,
+            tilesY: 2,
+            mode: 'wholeSheet',
+            rowMode: 'custom',
+            row: 0,
+            frameOverTime: { kind: 'curve', samples: ramp01, scale: 1 },
+            startFrame: { kind: 'const', value: 0 },
+            cycles: 1,
+          },
+          customData: {
+            custom1: {
+              mode: 'vector',
+              components: [
+                { kind: 'const', value: 7 },
+                { kind: 'curve', samples: ramp01, scale: 10 },
+              ],
+            },
+          },
+        }),
+      ),
+    );
+    run(sim, 1, 60);
+    const batch = sim.batches[0];
+    const I = PARTICLE_INSTANCE;
+    const v = batch.instances;
+    expect(batch.sheetTiles).toEqual([4, 2]);
+    expect(v[I.agePercent]).toBeCloseTo(0.5, 4);
+    expect(v[I.size]).toBeCloseTo(1, 3);
+    expect(v[I.color]).toBeCloseTo(1, 5);
+    expect(v[I.color + 1]).toBeCloseTo(0.5, 5);
+    expect(v[I.color + 3]).toBeCloseTo(0.5, 3);
+    expect(v[I.frame]).toBeCloseTo(4, 2);
+    expect(v[I.custom1]).toBe(7);
+    expect(v[I.custom1 + 1]).toBeCloseTo(5, 3);
+    expect(v[I.custom1 + 2]).toBe(0);
+    expect(v[I.random]).toBeGreaterThanOrEqual(0);
+    expect(v[I.random]).toBeLessThan(1);
+  });
+
+  it('applies gravity and draws back to front by distance', () => {
+    const sim = simulate(
+      effect(
+        system({
+          gravityModifier: { kind: 'const', value: 1 },
+          startSpeed: { kind: 'randomConst', min: 0, max: 5 },
+          shape: sphere,
+          renderer: { ...system().renderer, sortMode: 'distance' },
+          emission: burst(20),
+        }),
+      ),
+    );
+    run(sim, 1, 60);
+    sim.write(vec3.fromValues(0, 0, 10));
+    const batch = sim.batches[0];
+    const v = batch.instances;
+    let previous = Infinity;
+    let meanY = 0;
+    for (let i = 0; i < batch.count; i++) {
+      const o = i * PARTICLE_INSTANCE_FLOATS;
+      const d = Math.hypot(v[o], v[o + 1], v[o + 2] - 10);
+      expect(d).toBeLessThanOrEqual(previous + 1e-5);
+      previous = d;
+      meanY += v[o + 1] / batch.count;
+    }
+    // Free fall for one second, about a symmetric spray
+    expect(meanY).toBeLessThan(-3);
+    expect(meanY).toBeGreaterThan(-7);
+  });
+});

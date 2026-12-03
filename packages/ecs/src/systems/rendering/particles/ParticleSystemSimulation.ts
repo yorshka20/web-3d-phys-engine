@@ -1,0 +1,815 @@
+import type { VfxParticleSystem } from '@renderer/assets/vfx/types';
+import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
+import { mat4, quat, vec3 } from 'gl-matrix';
+import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
+import { fractalNoise3 } from './noise';
+import { hash01, ParticleRandom, Salt } from './random';
+import { resolveShape, sampleShape, type ParticleShapeMesh, type ResolvedShape } from './shape';
+
+const GRAVITY = -9.81;
+const INITIAL_CAPACITY = 64;
+
+/** What the effect hands a system for one fixed step. */
+export interface ParticleStepInput {
+  // The system's world matrix at the start and the end of the step
+  previous: mat4;
+  current: mat4;
+  // Emission is on (the effect has not been told to stop emitting)
+  emitting: boolean;
+}
+
+/** What a system needs to write this frame's instances. */
+export interface ParticleWriteInput {
+  // The system's world matrix now
+  matrix: mat4;
+  // Simulated time not yet covered by a whole step, in effect seconds (positions and ages are
+  // extrapolated by it, so a frame between two steps does not show the older one)
+  remainder: number;
+  camera: vec3 | undefined;
+}
+
+// Scratch, shared by every system: the simulation is single-threaded and never re-entrant
+const shapeOut = new Float32Array(6);
+const birthMatrix = mat4.create();
+const rotationCurrent = quat.create();
+const rotationInverse = quat.create();
+const gravitySim = vec3.create();
+const tmp = vec3.create();
+const tmp2 = vec3.create();
+const color = new Float32Array(4);
+const emitterVelocity = vec3.create();
+
+function lerpMatrix(out: mat4, a: mat4, b: mat4, t: number): mat4 {
+  for (let i = 0; i < 16; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+  return out;
+}
+
+function axisScale(m: mat4): number {
+  const sx = Math.hypot(m[0], m[1], m[2]);
+  const sy = Math.hypot(m[4], m[5], m[6]);
+  const sz = Math.hypot(m[8], m[9], m[10]);
+  return (sx + sy + sz) / 3;
+}
+
+/**
+ * One Shuriken particle system, simulated on the CPU in fixed steps. Particles are stored as
+ * structure-of-arrays sized lazily up to maxParticles, kept in birth order (removal compacts
+ * stably), in the system's simulation space: system space for a local system (transformed on
+ * write), world space for a world system (left behind when the emitter moves).
+ *
+ * Per particle the state keeps only what integrates over time (position, base velocity,
+ * rotation, age) and what is drawn once at birth (lifetime, start size / color / rotation, a
+ * seed); every curve over the lifetime is evaluated from the age when it is needed.
+ */
+export class ParticleSystemSimulation {
+  readonly def: VfxParticleSystem;
+  readonly local: boolean;
+  private readonly baseSeed: number;
+  private readonly random = new ParticleRandom();
+  private readonly shape: ResolvedShape | undefined;
+  private readonly sizeScaleLocal: number;
+
+  // Emitter
+  private time = 0; // system seconds since the effect started (simulationSpeed applied)
+  private delay = 0;
+  private rateAccumulator = 0;
+  private distanceAccumulator = 0;
+  private prewarmPending = false;
+  private stepDt = 0; // system seconds of the step being simulated
+  // The emitter's world origin at the end of the step (the world-space orbit / radial center)
+  private readonly origin = vec3.create();
+
+  // Particles
+  count = 0;
+  private capacity = 0;
+  private position = new Float32Array(0); // 3
+  private velocity = new Float32Array(0); // 3, base velocity (gravity, forces, drag)
+  private motion = new Float32Array(0); // 3, total velocity of the last step
+  private rotation = new Float32Array(0); // 3
+  private noise = new Float32Array(0); // 3, last raw noise sample
+  private startSize = new Float32Array(0); // 3
+  private startColor = new Float32Array(0); // 4
+  private age = new Float32Array(0);
+  private lifetime = new Float32Array(0);
+  private flip = new Float32Array(0); // ±1, randomizeRotationDirection
+  private seed = new Uint32Array(0);
+
+  // Output
+  private instances = new Float32Array(0);
+  private instanceView = new Float32Array(0);
+  private worldPosition = new Float32Array(0); // 3, scratch for sorting and bounds
+  private order = new Uint32Array(0);
+  private sortKey = new Float32Array(0);
+  private readonly byDistance = (a: number, b: number) => this.sortKey[b] - this.sortKey[a];
+  readonly center: [number, number, number] = [0, 0, 0];
+
+  constructor(
+    def: VfxParticleSystem,
+    seed: number,
+    nodeScale: [number, number, number],
+    shapeMesh: ParticleShapeMesh | undefined,
+  ) {
+    this.def = def;
+    this.local = def.simulationSpace === 'local';
+    this.baseSeed = seed;
+    this.shape = def.shape ? resolveShape(def.shape, shapeMesh) : undefined;
+    this.sizeScaleLocal = (nodeScale[0] + nodeScale[1] + nodeScale[2]) / 3;
+    this.reset();
+  }
+
+  reset(): void {
+    this.random.reset(this.baseSeed);
+    this.time = 0;
+    this.rateAccumulator = 0;
+    this.distanceAccumulator = 0;
+    this.count = 0;
+    this.prewarmPending = this.def.looping && this.def.prewarm;
+    // Unity ignores the start delay of a prewarmed system
+    const delayRandom = this.random.next();
+    this.delay = this.prewarmPending
+      ? 0
+      : Math.max(0, evalCurve(this.def.startDelay, 0, delayRandom));
+  }
+
+  /** No particle is alive and none will be emitted any more. */
+  finished(emitting: boolean): boolean {
+    if (this.count > 0) return false;
+    if (!emitting) return true;
+    return !this.def.looping && this.time - this.delay >= this.def.duration;
+  }
+
+  /** Advances the system by one effect step of `dt` seconds. */
+  step(dt: number, input: ParticleStepInput): void {
+    if (this.prewarmPending) {
+      this.prewarmPending = false;
+      this.prewarm(dt, input);
+    }
+    const sysDt = dt * this.def.simulationSpeed;
+    if (sysDt <= 0) return;
+    this.stepDt = sysDt;
+    const e0 = this.time - this.delay;
+    this.time += sysDt;
+    const e1 = this.time - this.delay;
+
+    mat4.getRotation(rotationCurrent, input.current);
+    quat.normalize(rotationCurrent, rotationCurrent);
+    quat.invert(rotationInverse, rotationCurrent);
+    vec3.set(
+      emitterVelocity,
+      (input.current[12] - input.previous[12]) / sysDt,
+      (input.current[13] - input.previous[13]) / sysDt,
+      (input.current[14] - input.previous[14]) / sysDt,
+    );
+    vec3.set(this.origin, input.current[12], input.current[13], input.current[14]);
+
+    this.update(sysDt, e0);
+    if (input.emitting && e1 > 0) this.emit(e0, e1, input);
+  }
+
+  private prewarm(dt: number, input: ParticleStepInput): void {
+    // One whole duration, with the emitter standing where it is now
+    const steps = Math.ceil(this.def.duration / (dt * this.def.simulationSpeed));
+    const still: ParticleStepInput = {
+      previous: input.current,
+      current: input.current,
+      emitting: true,
+    };
+    for (let i = 0; i < steps; i++) this.step(dt, still);
+    this.time = 0;
+  }
+
+  // Emitter normalized time of emitter time e: the position within the current loop
+  private normalizedTime(e: number): number {
+    const duration = this.def.duration;
+    if (duration <= 0) return 0;
+    if (this.def.looping) return (e - Math.floor(e / duration) * duration) / duration;
+    return Math.min(Math.max(e / duration, 0), 1);
+  }
+
+  // ---------------------------------------------------------------- update
+
+  private update(dt: number, e0: number): void {
+    const def = this.def;
+    const tn = this.normalizedTime(e0);
+    const local = this.local;
+
+    // Gravity is a world-space acceleration
+    vec3.set(gravitySim, 0, GRAVITY, 0);
+    if (local) vec3.transformQuat(gravitySim, gravitySim, rotationInverse);
+    const gravityOn = !isZeroCurve(def.gravityModifier);
+
+    const vol = def.velocityOverLifetime;
+    const volLinear =
+      vol && !(isZeroCurve(vol.linear.x) && isZeroCurve(vol.linear.y) && isZeroCurve(vol.linear.z));
+    const volOrbital =
+      vol?.orbital &&
+      !(isZeroCurve(vol.orbital.x) && isZeroCurve(vol.orbital.y) && isZeroCurve(vol.orbital.z));
+    const volRadial = vol?.radial && !isZeroCurve(vol.radial);
+    const force = def.forceOverLifetime;
+    const limit = def.limitVelocityOverLifetime;
+    const inherit = !local && def.inheritVelocity?.mode === 'current' ? def.inheritVelocity : null;
+    const noise = def.noise;
+    const rotOL = def.rotationOverLifetime;
+    const rotBS = def.rotationBySpeed;
+    // Orbit / radial center: the system origin plus the module's offset, in simulation space
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    if (!local && (volOrbital || volRadial)) {
+      // World space: the emitter's current origin
+      cx = this.origin[0];
+      cy = this.origin[1];
+      cz = this.origin[2];
+    }
+    const scroll = noise ? evalCurve(noise.scrollSpeed, tn, 0.5) * this.time : 0;
+
+    const pos = this.position;
+    const vel = this.velocity;
+    const mot = this.motion;
+    const rot = this.rotation;
+    const nz = this.noise;
+    const age = this.age;
+    const life = this.lifetime;
+    const seed = this.seed;
+    let w = 0;
+    for (let i = 0; i < this.count; i++) {
+      const a = age[i] + dt;
+      if (a >= life[i]) continue;
+      if (w !== i) this.move(i, w);
+      age[w] = a;
+      const p = w * 3;
+      const s = seed[w];
+      const t = a / life[w];
+
+      if (gravityOn) {
+        const g = evalCurve(def.gravityModifier, tn, hash01(s, Salt.Gravity)) * dt;
+        vel[p] += gravitySim[0] * g;
+        vel[p + 1] += gravitySim[1] * g;
+        vel[p + 2] += gravitySim[2] * g;
+      }
+      if (force) {
+        const r = hash01(s, Salt.Force);
+        vec3.set(tmp, evalCurve(force.x, t, r), evalCurve(force.y, t, r), evalCurve(force.z, t, r));
+        this.toSimulationSpace(tmp, force.space);
+        vel[p] += tmp[0] * dt;
+        vel[p + 1] += tmp[1] * dt;
+        vel[p + 2] += tmp[2] * dt;
+      }
+
+      // Animated velocity: added to the motion each step, never integrated into the base
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+      if (volLinear) {
+        const r = hash01(s, Salt.VelocityOverLifetime);
+        vec3.set(
+          tmp,
+          evalCurve(vol!.linear.x, t, r),
+          evalCurve(vol!.linear.y, t, r),
+          evalCurve(vol!.linear.z, t, r),
+        );
+        this.toSimulationSpace(tmp, vol!.space);
+        ax += tmp[0];
+        ay += tmp[1];
+        az += tmp[2];
+      }
+      if (volOrbital || volRadial) {
+        let ox = 0;
+        let oy = 0;
+        let oz = 0;
+        if (vol!.offset) {
+          const r = hash01(s, Salt.Orbital);
+          ox = evalCurve(vol!.offset.x, t, r);
+          oy = evalCurve(vol!.offset.y, t, r);
+          oz = evalCurve(vol!.offset.z, t, r);
+        }
+        const rx = pos[p] - (cx + ox);
+        const ry = pos[p + 1] - (cy + oy);
+        const rz = pos[p + 2] - (cz + oz);
+        if (volOrbital) {
+          const r = hash01(s, Salt.Orbital);
+          vec3.set(
+            tmp,
+            evalCurve(vol!.orbital!.x, t, r),
+            evalCurve(vol!.orbital!.y, t, r),
+            evalCurve(vol!.orbital!.z, t, r),
+          );
+          this.toSimulationSpace(tmp, vol!.space);
+          // ω × r
+          ax += tmp[1] * rz - tmp[2] * ry;
+          ay += tmp[2] * rx - tmp[0] * rz;
+          az += tmp[0] * ry - tmp[1] * rx;
+        }
+        if (volRadial) {
+          const len = Math.hypot(rx, ry, rz);
+          if (len > 1e-6) {
+            const radial = evalCurve(vol!.radial!, t, hash01(s, Salt.Radial)) / len;
+            ax += rx * radial;
+            ay += ry * radial;
+            az += rz * radial;
+          }
+        }
+      }
+
+      if (limit) {
+        const r = hash01(s, Salt.LimitVelocity);
+        const tx = vel[p] + ax;
+        const ty = vel[p + 1] + ay;
+        const tz = vel[p + 2] + az;
+        if (limit.separateAxes) {
+          for (let k = 0; k < 3; k++) {
+            const cap = Math.abs(evalCurve3(limit.speed, k, t, r));
+            const v = k === 0 ? tx : k === 1 ? ty : tz;
+            if (Math.abs(v) > cap) {
+              const target = Math.sign(v) * cap;
+              vel[p + k] -= (v - target) * limit.dampen;
+            }
+          }
+        } else {
+          const speed = Math.hypot(tx, ty, tz);
+          const cap = evalCurve3(limit.speed, 0, t, r);
+          if (speed > cap && speed > 1e-6) {
+            const reduced = speed - (speed - cap) * limit.dampen;
+            const k = reduced / speed;
+            vel[p] *= k;
+            vel[p + 1] *= k;
+            vel[p + 2] *= k;
+          }
+        }
+        if (!isZeroCurve(limit.drag)) {
+          let drag = evalCurve(limit.drag, t, hash01(s, Salt.Drag));
+          if (limit.multiplyDragBySize) {
+            const size = Math.max(this.startSize[p], this.startSize[p + 1], this.startSize[p + 2]);
+            drag *= size * size;
+          }
+          if (limit.multiplyDragByVelocity) drag *= Math.hypot(vel[p], vel[p + 1], vel[p + 2]);
+          const k = Math.max(0, 1 - drag * dt);
+          vel[p] *= k;
+          vel[p + 1] *= k;
+          vel[p + 2] *= k;
+        }
+      }
+
+      let speedModifier = 1;
+      if (vol?.speedModifier) {
+        speedModifier = evalCurve(vol.speedModifier, t, hash01(s, Salt.SpeedModifier));
+      }
+      let mx = (vel[p] + ax) * speedModifier;
+      let my = (vel[p + 1] + ay) * speedModifier;
+      let mz = (vel[p + 2] + az) * speedModifier;
+
+      if (inherit) {
+        const k = evalCurve(inherit.curve, t, hash01(s, Salt.InheritVelocity));
+        mx += emitterVelocity[0] * k;
+        my += emitterVelocity[1] * k;
+        mz += emitterVelocity[2] * k;
+      }
+
+      if (noise) {
+        const r = hash01(s, Salt.NoiseStrength);
+        const f = noise.frequency;
+        const qx = pos[p] * f + scroll;
+        const qy = pos[p + 1] * f;
+        const qz = pos[p + 2] * f;
+        const o = noise.octaves;
+        const om = noise.octaveMultiplier;
+        const os = noise.octaveScale;
+        nz[p] = fractalNoise3(qx, qy, qz, o, om, os);
+        nz[p + 1] = fractalNoise3(qx + 31.416, qy + 47.853, qz + 12.793, o, om, os);
+        nz[p + 2] = fractalNoise3(qx + 71.337, qy + 3.172, qz + 59.611, o, om, os);
+        const damping = noise.damping && f > 0 ? 1 / f : 1;
+        const amount = evalCurve(noise.positionAmount, t, r) * damping;
+        mx += nz[p] * evalCurve3(noise.strength, 0, t, r) * amount;
+        my += nz[p + 1] * evalCurve3(noise.strength, 1, t, r) * amount;
+        mz += nz[p + 2] * evalCurve3(noise.strength, 2, t, r) * amount;
+        const spin = evalCurve(noise.rotationAmount, t, r);
+        if (spin !== 0) rot[p + 2] += nz[p] * evalCurve3(noise.strength, 0, t, r) * spin * dt;
+      }
+
+      pos[p] += mx * dt;
+      pos[p + 1] += my * dt;
+      pos[p + 2] += mz * dt;
+      mot[p] = mx;
+      mot[p + 1] = my;
+      mot[p + 2] = mz;
+
+      if (rotOL) {
+        const r = hash01(s, Salt.RotationOverLifetime);
+        const k = this.flip[w] * dt;
+        if (rotOL.separate) {
+          rot[p] += evalCurve3(rotOL, 0, t, r) * k;
+          rot[p + 1] += evalCurve3(rotOL, 1, t, r) * k;
+        }
+        rot[p + 2] += evalCurve3(rotOL, 2, t, r) * k;
+      }
+      if (rotBS) {
+        const r = hash01(s, Salt.RotationBySpeed);
+        const [lo, hi] = rotBS.range;
+        const speed = Math.hypot(mx, my, mz);
+        const u = hi > lo ? Math.min(Math.max((speed - lo) / (hi - lo), 0), 1) : 0;
+        const k = this.flip[w] * dt;
+        if (rotBS.curve.separate) {
+          rot[p] += evalCurve3(rotBS.curve, 0, u, r) * k;
+          rot[p + 1] += evalCurve3(rotBS.curve, 1, u, r) * k;
+        }
+        rot[p + 2] += evalCurve3(rotBS.curve, 2, u, r) * k;
+      }
+      w++;
+    }
+    this.count = w;
+  }
+
+  private toSimulationSpace(v: vec3, space: 'local' | 'world'): void {
+    if (this.local && space === 'world') vec3.transformQuat(v, v, rotationInverse);
+    else if (!this.local && space === 'local') vec3.transformQuat(v, v, rotationCurrent);
+  }
+
+  private move(from: number, to: number): void {
+    const f3 = from * 3;
+    const t3 = to * 3;
+    for (let k = 0; k < 3; k++) {
+      this.position[t3 + k] = this.position[f3 + k];
+      this.velocity[t3 + k] = this.velocity[f3 + k];
+      this.motion[t3 + k] = this.motion[f3 + k];
+      this.rotation[t3 + k] = this.rotation[f3 + k];
+      this.noise[t3 + k] = this.noise[f3 + k];
+      this.startSize[t3 + k] = this.startSize[f3 + k];
+    }
+    const f4 = from * 4;
+    const t4 = to * 4;
+    for (let k = 0; k < 4; k++) this.startColor[t4 + k] = this.startColor[f4 + k];
+    this.age[to] = this.age[from];
+    this.lifetime[to] = this.lifetime[from];
+    this.flip[to] = this.flip[from];
+    this.seed[to] = this.seed[from];
+  }
+
+  // --------------------------------------------------------------- emission
+
+  private emit(e0: number, e1: number, input: ParticleStepInput): void {
+    const def = this.def;
+    const duration = def.duration;
+    const stepLength = e1 - e0;
+    const start = Math.max(e0, 0);
+    const end = def.looping ? e1 : Math.min(e1, duration);
+    if (end <= start || duration <= 0) return;
+    const tn = this.normalizedTime(start);
+
+    // Rate over time: a particle is born where the accumulator crosses an integer, so births
+    // fall at the same emitter times whatever the step length
+    const rate = evalCurve(def.emission.rateOverTime, tn, this.random.next());
+    if (rate > 0) {
+      const window = end - start;
+      const before = this.rateAccumulator;
+      this.rateAccumulator += rate * window;
+      const n = Math.floor(this.rateAccumulator);
+      this.rateAccumulator -= n;
+      for (let k = 1; k <= n; k++) {
+        const at = start + (k - before) / rate;
+        this.spawn((at - e0) / stepLength, at, input, k - 1, n);
+      }
+    }
+
+    const perMetre = evalCurve(def.emission.rateOverDistance, tn, this.random.next());
+    if (perMetre > 0) {
+      const distance = Math.hypot(
+        input.current[12] - input.previous[12],
+        input.current[13] - input.previous[13],
+        input.current[14] - input.previous[14],
+      );
+      const before = this.distanceAccumulator;
+      this.distanceAccumulator += distance * perMetre;
+      const n = Math.floor(this.distanceAccumulator);
+      this.distanceAccumulator -= n;
+      for (let k = 1; k <= n; k++) {
+        const u = (k - before) / (distance * perMetre);
+        const at = start + (end - start) * u;
+        this.spawn((at - e0) / stepLength, at, input, k - 1, n);
+      }
+    }
+
+    // Bursts, per loop of the emitter within [start, end)
+    const bursts = def.emission.bursts;
+    if (bursts.length === 0) return;
+    const firstLoop = Math.floor(start / duration);
+    const lastLoop = def.looping ? Math.ceil(end / duration) - 1 : 0;
+    for (let loop = firstLoop; loop <= lastLoop; loop++) {
+      const offset = loop * duration;
+      const a = Math.max(start, offset) - offset;
+      const b = Math.min(end, offset + duration) - offset;
+      if (b <= a) continue;
+      for (const burst of bursts) {
+        const cycles = burst.cycles > 0 ? burst.cycles : Infinity;
+        const interval = burst.interval > 0 ? burst.interval : 0;
+        let c = interval > 0 ? Math.max(0, Math.ceil((a - burst.time) / interval - 1e-9)) : 0;
+        for (; c < cycles; c++) {
+          const at = burst.time + c * interval;
+          if (at >= b || at >= duration) break;
+          if (at >= a) this.fireBurst(burst, at + offset, e0, stepLength, input);
+          // Without an interval every cycle fires at once; an endless one fires once
+          if (interval === 0 && cycles === Infinity) break;
+        }
+      }
+    }
+  }
+
+  private fireBurst(
+    burst: VfxParticleSystem['emission']['bursts'][number],
+    at: number,
+    e0: number,
+    stepLength: number,
+    input: ParticleStepInput,
+  ): void {
+    if (burst.probability < 1 && this.random.next() >= burst.probability) return;
+    const count = Math.round(evalCurve(burst.count, this.normalizedTime(at), this.random.next()));
+    for (let k = 0; k < count; k++) this.spawn((at - e0) / stepLength, at, input, k, count);
+  }
+
+  private grow(): boolean {
+    const max = Math.max(1, this.def.maxParticles);
+    if (this.capacity >= max) return false;
+    const capacity = Math.min(max, Math.max(INITIAL_CAPACITY, this.capacity * 2));
+    const grow3 = (a: Float32Array) => {
+      const b = new Float32Array(capacity * 3);
+      b.set(a);
+      return b;
+    };
+    this.position = grow3(this.position);
+    this.velocity = grow3(this.velocity);
+    this.motion = grow3(this.motion);
+    this.rotation = grow3(this.rotation);
+    this.noise = grow3(this.noise);
+    this.startSize = grow3(this.startSize);
+    this.worldPosition = new Float32Array(capacity * 3);
+    const startColor = new Float32Array(capacity * 4);
+    startColor.set(this.startColor);
+    this.startColor = startColor;
+    const grow1 = (a: Float32Array) => {
+      const b = new Float32Array(capacity);
+      b.set(a);
+      return b;
+    };
+    this.age = grow1(this.age);
+    this.lifetime = grow1(this.lifetime);
+    this.flip = grow1(this.flip);
+    const seed = new Uint32Array(capacity);
+    seed.set(this.seed);
+    this.seed = seed;
+    this.order = new Uint32Array(capacity);
+    this.sortKey = new Float32Array(capacity);
+    this.instances = new Float32Array(capacity * PARTICLE_INSTANCE_FLOATS);
+    this.instanceView = this.instances.subarray(0, 0);
+    this.capacity = capacity;
+    return true;
+  }
+
+  /**
+   * Births one particle at emitter time `at`, `u` of the way through the current step: placed
+   * with the emitter where it stood at that moment, then advanced by the rest of the step.
+   */
+  private spawn(u: number, at: number, input: ParticleStepInput, index: number, count: number) {
+    // The seed is drawn whether or not there is room, so a full pool does not shift the
+    // stream of the particles that follow
+    const s = this.random.nextUint32();
+    if (this.count >= this.capacity && !this.grow()) return;
+    const def = this.def;
+    const i = this.count++;
+    const p = i * 3;
+    const tn = this.normalizedTime(at);
+    const remaining = Math.max(0, 1 - u) * this.stepDt;
+
+    this.seed[i] = s;
+    const life = evalCurve(def.startLifetime, tn, hash01(s, Salt.Lifetime));
+    this.lifetime[i] = life > 0 ? life : 1e-6;
+    this.age[i] = Math.min(remaining, this.lifetime[i] * 0.999999);
+
+    const speed = evalCurve(def.startSpeed, tn, hash01(s, Salt.Speed));
+    sampleShape(this.shape, s, index, count, at, shapeOut);
+    const rSize = hash01(s, Salt.Size);
+    for (let k = 0; k < 3; k++) {
+      this.startSize[p + k] = def.startSize.separate
+        ? evalCurve3(def.startSize, k, tn, rSize)
+        : evalCurve(def.startSize.x, tn, rSize);
+    }
+    const flip = hash01(s, Salt.RotationFlip) < def.randomizeRotationDirection ? -1 : 1;
+    this.flip[i] = flip;
+    const rRot = hash01(s, Salt.Rotation);
+    if (def.startRotation.separate) {
+      for (let k = 0; k < 3; k++) {
+        this.rotation[p + k] = evalCurve3(def.startRotation, k, tn, rRot) * flip;
+      }
+    } else {
+      this.rotation[p] = 0;
+      this.rotation[p + 1] = 0;
+      this.rotation[p + 2] = evalCurve(def.startRotation.x, tn, rRot) * flip;
+    }
+    evalGradient(def.startColor, tn, hash01(s, Salt.Color), this.startColor, i * 4);
+
+    vec3.set(tmp, shapeOut[0], shapeOut[1], shapeOut[2]);
+    vec3.set(tmp2, shapeOut[3] * speed, shapeOut[4] * speed, shapeOut[5] * speed);
+    if (!this.local) {
+      lerpMatrix(birthMatrix, input.previous, input.current, u);
+      vec3.transformMat4(tmp, tmp, birthMatrix);
+      vec3.transformQuat(tmp2, tmp2, rotationCurrent);
+      const inherit = def.inheritVelocity;
+      if (inherit?.mode === 'initial') {
+        const k = evalCurve(inherit.curve, 0, hash01(s, Salt.InheritVelocity));
+        vec3.scaleAndAdd(tmp2, tmp2, emitterVelocity, k);
+      }
+    }
+    if (this.shape?.shape.alignToDirection && Math.hypot(shapeOut[3], shapeOut[4], shapeOut[5])) {
+      // Turn the particle's +Z onto its start direction (mesh particles)
+      const dx = shapeOut[3];
+      const dy = shapeOut[4];
+      const dz = shapeOut[5];
+      this.rotation[p] += -Math.asin(Math.max(-1, Math.min(1, dy)));
+      this.rotation[p + 1] += Math.atan2(dx, dz);
+    }
+    for (let k = 0; k < 3; k++) {
+      this.velocity[p + k] = tmp2[k];
+      this.motion[p + k] = tmp2[k];
+      this.position[p + k] = tmp[k] + tmp2[k] * this.age[i];
+      this.noise[p + k] = 0;
+    }
+  }
+
+  // ------------------------------------------------------------------ write
+
+  /** Writes the live particles as world-space instances; returns the instance view. */
+  write(input: ParticleWriteInput): Float32Array {
+    const n = this.count;
+    if (n === 0) {
+      this.instanceView = this.instances.subarray(0, 0);
+      return this.instanceView;
+    }
+    const def = this.def;
+    const m = input.matrix;
+    const dt = input.remainder * def.simulationSpeed;
+    const world = this.worldPosition;
+
+    // World positions, bounds
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const p = i * 3;
+      let x = this.position[p] + this.motion[p] * dt;
+      let y = this.position[p + 1] + this.motion[p + 1] * dt;
+      let z = this.position[p + 2] + this.motion[p + 2] * dt;
+      if (this.local) {
+        const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
+        const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
+        const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+        x = wx;
+        y = wy;
+        z = wz;
+      }
+      world[p] = x;
+      world[p + 1] = y;
+      world[p + 2] = z;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+    this.center[0] = (minX + maxX) / 2;
+    this.center[1] = (minY + maxY) / 2;
+    this.center[2] = (minZ + maxZ) / 2;
+
+    // Draw order
+    const order = this.order;
+    const sortMode = def.renderer.sortMode;
+    for (let i = 0; i < n; i++) order[i] = sortMode === 'youngestFirst' ? n - 1 - i : i;
+    if (sortMode === 'distance' && input.camera) {
+      const c = input.camera;
+      for (let i = 0; i < n; i++) {
+        const p = i * 3;
+        this.sortKey[i] =
+          (world[p] - c[0]) ** 2 + (world[p + 1] - c[1]) ** 2 + (world[p + 2] - c[2]) ** 2;
+      }
+      order.subarray(0, n).sort(this.byDistance);
+    }
+
+    const sizeScale =
+      def.scalingMode === 'hierarchy'
+        ? axisScale(m)
+        : def.scalingMode === 'local'
+          ? this.sizeScaleLocal
+          : 1;
+    const sol = def.sizeOverLifetime;
+    const col = def.colorOverLifetime;
+    const sheet = def.textureSheet;
+    const custom1 = def.customData?.custom1;
+    const custom2 = def.customData?.custom2;
+    const noise = def.noise;
+    const out = this.instances;
+    const F = PARTICLE_INSTANCE_FLOATS;
+    const I = PARTICLE_INSTANCE;
+
+    for (let j = 0; j < n; j++) {
+      const i = order[j];
+      const p = i * 3;
+      const o = j * F;
+      const s = this.seed[i];
+      const life = this.lifetime[i];
+      const age = Math.min(this.age[i] + dt, life);
+      const t = age / life;
+
+      out[o + I.position] = world[p];
+      out[o + I.position + 1] = world[p + 1];
+      out[o + I.position + 2] = world[p + 2];
+
+      let sizeMul = sizeScale;
+      if (noise && !isZeroCurve(noise.sizeAmount)) {
+        const amount = evalCurve(noise.sizeAmount, t, hash01(s, Salt.NoiseStrength));
+        sizeMul *= Math.max(0, 1 + this.noise[p] * amount);
+      }
+      const rSol = hash01(s, Salt.SizeOverLifetime);
+      for (let k = 0; k < 3; k++) {
+        const over = sol ? evalCurve3(sol, k, t, rSol) : 1;
+        out[o + I.size + k] = this.startSize[p + k] * over * sizeMul;
+      }
+
+      out[o + I.rotation] = this.rotation[p];
+      out[o + I.rotation + 1] = this.rotation[p + 1];
+      out[o + I.rotation + 2] = this.rotation[p + 2];
+      out[o + I.agePercent] = t;
+
+      const c4 = i * 4;
+      if (col) {
+        evalGradient(col, t, hash01(s, Salt.ColorOverLifetime), color, 0);
+        for (let k = 0; k < 4; k++) out[o + I.color + k] = this.startColor[c4 + k] * color[k];
+      } else {
+        for (let k = 0; k < 4; k++) out[o + I.color + k] = this.startColor[c4 + k];
+      }
+
+      const vx = this.motion[p];
+      const vy = this.motion[p + 1];
+      const vz = this.motion[p + 2];
+      if (this.local) {
+        out[o + I.velocity] = m[0] * vx + m[4] * vy + m[8] * vz;
+        out[o + I.velocity + 1] = m[1] * vx + m[5] * vy + m[9] * vz;
+        out[o + I.velocity + 2] = m[2] * vx + m[6] * vy + m[10] * vz;
+      } else {
+        out[o + I.velocity] = vx;
+        out[o + I.velocity + 1] = vy;
+        out[o + I.velocity + 2] = vz;
+      }
+
+      out[o + I.frame] = sheet ? this.sheetFrame(sheet, t, s) : 0;
+      this.writeCustom(custom1, t, hash01(s, Salt.Custom1), out, o + I.custom1);
+      this.writeCustom(custom2, t, hash01(s, Salt.Custom2), out, o + I.custom2);
+      out[o + I.random] = hash01(s, Salt.Random);
+    }
+
+    if (this.instanceView.length !== n * F) this.instanceView = out.subarray(0, n * F);
+    return this.instanceView;
+  }
+
+  private sheetFrame(sheet: NonNullable<VfxParticleSystem['textureSheet']>, t: number, s: number) {
+    const tilesX = Math.max(1, sheet.tilesX);
+    const tilesY = Math.max(1, sheet.tilesY);
+    const frames = sheet.mode === 'singleRow' ? tilesX : tilesX * tilesY;
+    const phase = t * Math.max(sheet.cycles, 0);
+    const cyclePhase = phase >= 1 && phase === Math.floor(phase) ? 1 : phase - Math.floor(phase);
+    let frame =
+      evalCurve(sheet.frameOverTime, cyclePhase, hash01(s, Salt.SheetFrame)) * frames +
+      evalCurve(sheet.startFrame, 0, hash01(s, Salt.SheetStartFrame));
+    frame = frame - Math.floor(frame / frames) * frames;
+    if (frame > frames - 1e-4) frame = frames - 1e-4;
+    if (sheet.mode === 'singleRow') {
+      const row =
+        sheet.rowMode === 'random'
+          ? Math.min(Math.floor(hash01(s, Salt.SheetRow) * tilesY), tilesY - 1)
+          : Math.min(Math.max(sheet.row, 0), tilesY - 1);
+      frame += row * tilesX;
+    }
+    return frame;
+  }
+
+  private writeCustom(
+    custom: NonNullable<VfxParticleSystem['customData']>['custom1'],
+    t: number,
+    r: number,
+    out: Float32Array,
+    o: number,
+  ): void {
+    if (!custom) {
+      out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 0;
+      return;
+    }
+    if (custom.mode === 'color') {
+      evalGradient(custom.color, t, r, out, o);
+      return;
+    }
+    for (let k = 0; k < 4; k++) {
+      const c = custom.components[k];
+      out[o + k] = c ? evalCurve(c, t, r) : 0;
+    }
+  }
+}
