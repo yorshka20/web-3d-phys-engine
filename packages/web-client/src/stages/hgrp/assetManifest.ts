@@ -47,6 +47,13 @@ export const HGRP_ASSET_KINDS = {
   // A weapon's max-refinement variant: edits of its model (scripts/hgrp/convert.mjs)
   weaponRefined: /^_weapons\/[^/]+\/refined\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
+  // The effect library (scripts/hgrp/vfx.mjs): one effect and its materials per prefab, the
+  // meshes and textures they share; a character's triggers name its effects
+  vfxEffect: /^_vfx\/[^/]+\.vfx\.json$/,
+  vfxPreset: /^_vfx\/[^/]+\.preset\.json$/,
+  vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
+  vfxTexture: /^_vfx\/textures\/[^/]+\.png$/,
+  vfxTriggers: inCharacter(String.raw`vfx\.json`),
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;
