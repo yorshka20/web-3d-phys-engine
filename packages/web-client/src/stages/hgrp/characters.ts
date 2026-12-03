@@ -65,6 +65,9 @@ export interface HGRPClipSource {
   // pool, but never the clip a character starts with.
   duration?: number;
   drivesBody: boolean;
+  // The body is solved from muscle curves against the playing character's Avatar; on a
+  // character without one only the secondary bones move
+  humanoid: boolean;
 }
 
 interface HGRPCharacterSource {
@@ -83,6 +86,11 @@ interface HGRPCharacterSource {
   lightingUrl?: string;
   // The converter's binding of the rig's follower anchors to the glb (lightRig.ts)
   lightingBindingUrl?: string;
+}
+
+// Whether a humanoid clip moves this character's body: it needs the Avatar and its binding
+export function hasHGRPAvatar(character: HGRPStageCharacter): boolean {
+  return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
 }
 
 export interface HGRPStageCharacter {
@@ -203,7 +211,14 @@ function readRoster({
         .pop()!
         .replace(/\.glb$/, '');
       const info = clipInfo.get(`${folder}/${clip}`);
-      return { folder, clip, url, duration: info?.duration, drivesBody: info?.drivesBody ?? true };
+      return {
+        folder,
+        clip,
+        url,
+        duration: info?.duration,
+        drivesBody: info?.drivesBody ?? true,
+        humanoid: info?.humanoid ?? false,
+      };
     })
     .sort((a, b) => a.folder.localeCompare(b.folder) || a.clip.localeCompare(b.clip));
   const shared = (entry: { folder: string }) => (entry.folder.startsWith('_') ? 0 : 1);

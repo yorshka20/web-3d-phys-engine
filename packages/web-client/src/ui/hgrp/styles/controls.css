@@ -350,6 +350,16 @@
   background: var(--amber-a3, rgba(255, 196, 0, 0.14));
 }
 
+.hgrp-cmdk-badge.muted {
+  color: var(--hgrp-text-muted);
+  background: var(--gray-a3, rgba(255, 255, 255, 0.08));
+}
+
+.hgrp-cmdk-badge.warn {
+  color: var(--red-11, #ff9592);
+  background: var(--red-a3, rgba(255, 80, 80, 0.16));
+}
+
 .hgrp-cmdk-meta {
   display: flex;
   align-items: center;

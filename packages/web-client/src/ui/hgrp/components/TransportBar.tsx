@@ -137,6 +137,16 @@ export function TransportBar({ snapshot }: TransportBarProps) {
             <span className="hgrp-clip-trigger-name">{clip.name}</span>
             <span className="hgrp-cmdk-meta">
               {!clip.drivesBody && <span className="hgrp-cmdk-badge">overlay</span>}
+              {clip.bodyStill ? (
+                <span
+                  className="hgrp-cmdk-badge warn"
+                  title="Humanoid clip, but this character has no Avatar: only the secondary bones move"
+                >
+                  no avatar
+                </span>
+              ) : (
+                clip.humanoid && <span className="hgrp-cmdk-badge muted">humanoid</span>
+              )}
               {clip.duration !== undefined && (
                 <span className="hgrp-mono">{clip.duration.toFixed(2)}s</span>
               )}

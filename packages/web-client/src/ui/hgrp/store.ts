@@ -43,6 +43,7 @@ import {
   hgrpLoadProgress,
   hgrpStage,
   HGRPStageCharacter,
+  hasHGRPAvatar,
   isHGRPCharacterLoading,
   onHGRPLoadProgress,
   onHGRPStageChange,
@@ -88,6 +89,9 @@ export interface WorkbenchClip {
   duration?: number;
   own: boolean;
   drivesBody: boolean;
+  humanoid: boolean;
+  // A humanoid clip on a character without an Avatar: only the secondary bones move
+  bodyStill: boolean;
 }
 
 // Time is not part of it: the playhead moves every frame and has its own subscription
@@ -284,6 +288,8 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
           duration: clip.duration,
           own: clip.own,
           drivesBody: clip.drivesBody,
+          humanoid: clip.humanoid,
+          bodyStill: clip.humanoid && !hasHGRPAvatar(subject),
         }))
       : [],
     playback: readPlayback(),

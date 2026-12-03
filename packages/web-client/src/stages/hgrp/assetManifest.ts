@@ -6,7 +6,8 @@
 // What the engine knows about a clip before fetching it (scripts/hgrp/convert.mjs writes one
 // index per clip folder)
 export interface HGRPClipIndex {
-  clips: { name: string; duration: number; drivesBody: boolean }[];
+  // `humanoid`: the body rides as muscle curves, solved against the playing character's Avatar
+  clips: { name: string; duration: number; drivesBody: boolean; humanoid?: boolean }[];
 }
 
 export interface HGRPAssetManifest {
