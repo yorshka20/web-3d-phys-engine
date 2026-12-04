@@ -141,7 +141,11 @@ export function dissolveWrites(
 }
 
 // EntityVFXUtils.Evaluate, per ShaderPropertyType
-function writeCustom(w: MaterialWrites, curves: readonly EntityVfxCustomCurve[], s: number): void {
+export function writeCustom(
+  w: MaterialWrites,
+  curves: readonly EntityVfxCustomCurve[],
+  s: number,
+): void {
   for (const c of curves) {
     if (c.kind === 'float') {
       const v = at(c.curve, s);

@@ -19,6 +19,7 @@ import { AnimationComponent } from '../../components/rendering/AnimationComponen
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { ClipEffectsComponent } from '../../components/rendering/ClipEffectsComponent';
 import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
+import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
@@ -97,4 +98,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AnimatedMaterialComponent,
   EffectMeshComponent,
   EntityRenderVfxComponent,
+  AfterImageGhostComponent,
 ];

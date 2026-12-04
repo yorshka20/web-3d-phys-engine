@@ -1,4 +1,6 @@
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import {
   EntityRenderVfxComponent,
   EntityRenderVfxContribution,
@@ -12,10 +14,13 @@ import {
   ENTITY_VFX_RENDERER_MASK_ALL,
   ENTITY_VFX_RENDERER_NORMAL,
 } from '@renderer/assets/vfx/entityTypes';
+import type { EntityVfxAfterImage } from '@renderer/assets/vfx/entityTypes';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { clipTimeAt } from '@renderer/assets/clipPose';
 import type { RenderEntityVfx } from '@renderer/frame/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix, resolveGLTFModel } from '../animation/skeletonModel';
+import { AfterImageCapture, afterImageCaptures, afterImageWrites } from './entityVfx/afterImage';
 import { EntityVfxEvent, EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
 import {
   additiveWrites,
@@ -62,11 +67,23 @@ export function instanceEntityVfx(
   return { override, overlays: selected.flatMap((c) => (c.overlay ? [c.overlay] : [])) };
 }
 
+// An afterimage ghost the frame wants, by AfterImageGhostComponent.key
+interface WantedGhost {
+  host: Entity;
+  vfx: EntityRenderVfxComponent;
+  helper: number;
+  effect: EntityVfxAfterImage;
+  capture: AfterImageCapture;
+}
+
 /**
  * Evaluates every entity's render VFX for the frame: advances its clock, folds its play / stop
  * calls into what is playing, and turns each playing effect into the material state its draws
  * get. Runs after the pose and the sockets have placed the frame's transforms (the cutoff plane
  * follows the renderers' bounds) and before WebGPURenderSystem extracts the draws.
+ *
+ * Afterimage effects draw no state of their own entity: their ghosts are entities of their own
+ * (AfterImageGhostComponent), which this system keeps in step with the captures alive.
  */
 export class EntityRenderVfxSystem extends System {
   private readonly instanceWorld = mat4.create();
@@ -77,13 +94,16 @@ export class EntityRenderVfxSystem extends System {
   }
 
   update(deltaTime: number): void {
+    const ghosts = new Map<string, WantedGhost>();
     for (const entity of this.world.getEntitiesWithComponents([EntityRenderVfxComponent])) {
       const vfx = entity.getComponent<EntityRenderVfxComponent>(
         EntityRenderVfxComponent.componentName,
       );
       vfx.time = this.clockTime(vfx, deltaTime);
       vfx.contributions = this.contributions(entity, vfx);
+      this.wantedGhosts(entity, vfx, ghosts);
     }
+    this.updateGhosts(ghosts);
   }
 
   private clockTime(vfx: EntityRenderVfxComponent, deltaTime: number): number {
@@ -147,7 +167,7 @@ export class EntityRenderVfxSystem extends System {
           }
           out.push({ name: playback.name, helper, rendererMask, override });
         }
-      } else if (asset.overlay) {
+      } else if (effect.kind === 'additive' && asset.overlay) {
         const p = playback as EntityVfxPlayback & { effect: typeof effect };
         out.push({
           name: playback.name,
@@ -160,17 +180,148 @@ export class EntityRenderVfxSystem extends System {
     return out;
   }
 
-  // Each helper folds the calls made to it: its own state machine over its own effects
-  private playing(
-    vfx: EntityRenderVfxComponent,
-  ): { helper: number; playback: EntityVfxPlayback }[] {
+  private callsByHelper(vfx: EntityRenderVfxComponent): Map<number, EntityVfxEvent[]> {
     const byHelper = new Map<number, EntityVfxEvent[]>();
     for (const event of [...vfx.events, ...vfx.timeline]) {
       const calls = byHelper.get(event.helper);
       if (calls) calls.push(event);
       else byHelper.set(event.helper, [event]);
     }
-    return [...byHelper].flatMap(([helper, calls]) =>
+    return byHelper;
+  }
+
+  private wantedGhosts(
+    entity: Entity,
+    vfx: EntityRenderVfxComponent,
+    out: Map<string, WantedGhost>,
+  ): void {
+    for (const [helper, calls] of this.callsByHelper(vfx)) {
+      for (const name of new Set(calls.map((call) => call.name))) {
+        const asset = vfx.effects.get(name);
+        const effect = asset?.effect;
+        if (effect?.kind !== 'afterImage' || !asset?.capture) continue;
+        if (vfx.priorityFilter !== 0 && effect.priority < vfx.priorityFilter) continue;
+        for (const capture of afterImageCaptures(effect, calls, vfx.time)) {
+          const key = `${entity.id}|${helper}|${name}|${capture.playAt}|${capture.index}`;
+          out.set(key, { host: entity, vfx, helper, effect, capture });
+        }
+      }
+    }
+  }
+
+  // The ghost entities follow the captures: a new capture gets its entity, a capture gone
+  // takes its entity with it, and each ghost's material writes follow its age
+  private updateGhosts(wanted: Map<string, WantedGhost>): void {
+    const existing = new Map<string, Entity>();
+    for (const entity of this.world.getEntitiesWithComponents([AfterImageGhostComponent])) {
+      const key = entity.getComponent<AfterImageGhostComponent>(
+        AfterImageGhostComponent.componentName,
+      ).key;
+      if (wanted.has(key)) existing.set(key, entity);
+      else this.world.removeEntity(entity);
+    }
+    for (const [key, spec] of wanted) {
+      const entity = existing.get(key) ?? this.createGhost(key, spec);
+      if (!entity) continue;
+      entity.getComponent<AfterImageGhostComponent>(
+        AfterImageGhostComponent.componentName,
+      ).override = afterImageWrites(spec.effect, spec.vfx.time - spec.capture.at);
+      // Drawn while its host is, once its frozen pose has been composed (the frame after it
+      // is made)
+      const skeleton = entity.hasComponent(SkeletonComponent.componentName)
+        ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
+        : undefined;
+      const hostVisible = spec.host.hasComponent(WebGPU3DRenderComponent.componentName)
+        ? spec.host
+            .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
+            .isVisible()
+        : true;
+      entity
+        .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
+        .setVisible(hostVisible && (skeleton?.initialized ?? true));
+    }
+  }
+
+  /**
+   * _Capture: a copy of the host's renderers of the helper that the effect's mask selects, left
+   * where the host stands, posed by the host's clip at the capture time. The pose comes from
+   * sampling the clip rather than copying this frame's, so a ghost made late (a seek past its
+   * capture) still holds the capture's pose; a capture from before the clip the host plays now
+   * has no clip time left to sample and takes the clip's start.
+   */
+  private createGhost(key: string, spec: WantedGhost): Entity | undefined {
+    const { host, vfx, helper, effect, capture } = spec;
+    const model = resolveGLTFModel(host);
+    const asset = vfx.effects.get(effect.name)!.capture!;
+    if (!model || !host.hasComponent(Transform3DComponent.componentName)) return undefined;
+    const hostTransform = host.getComponent<Transform3DComponent>(
+      Transform3DComponent.componentName,
+    );
+    const hostRender = host.hasComponent(WebGPU3DRenderComponent.componentName)
+      ? host.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
+      : undefined;
+    const hostSkeleton = host.hasComponent(SkeletonComponent.componentName)
+      ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
+      : undefined;
+
+    const ghost = this.world.createEntity('object');
+    ghost.setLabel(`${host.getLabel()}/${effect.name}#${capture.index}`);
+    ghost.addComponent(
+      this.world.createComponent(Mesh3DComponent, {
+        descriptor: {
+          ...host.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName).descriptor,
+        },
+      }),
+    );
+    const transform = this.world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }) as Transform3DComponent;
+    transform.parentMatrix = hostTransform.getWorldMatrix();
+    ghost.addComponent(transform);
+    if (hostSkeleton) {
+      const skeleton = this.world.createComponent(SkeletonComponent, {
+        clipIndex: hostSkeleton.clipIndex,
+        loop: hostSkeleton.loop,
+        playing: false,
+      }) as SkeletonComponent;
+      const clip = model.animations?.[hostSkeleton.clipIndex];
+      // The host's played time at the capture: its clock runs on with the clip's
+      const played = hostSkeleton.elapsed - (vfx.time - capture.at);
+      skeleton.time = clip ? clipTimeAt(clip, Math.max(played, 0), hostSkeleton.loop) : 0;
+      ghost.addComponent(skeleton);
+    }
+    const render = this.world.createComponent(WebGPU3DRenderComponent, {
+      visible: false,
+      castShadow: false,
+    }) as WebGPU3DRenderComponent;
+    model.instances.forEach((_, index) => {
+      render.setInstanceVisible(
+        index,
+        (hostRender?.isInstanceVisible(index) ?? true) &&
+          vfx.helperOf(index) === helper &&
+          rendererMaskSelects(effect.rendererMask, instanceRendererType(vfx, index)),
+      );
+    });
+    ghost.addComponent(render);
+    ghost.addComponent(
+      this.world.createComponent(AfterImageGhostComponent, {
+        host: host.id,
+        key,
+        materialKey: asset.materialKey,
+        material: asset.material,
+      }),
+    );
+    this.world.addEntity(ghost);
+    return ghost;
+  }
+
+  // Each helper folds the calls made to it: its own state machine over its own effects
+  private playing(
+    vfx: EntityRenderVfxComponent,
+  ): { helper: number; playback: EntityVfxPlayback }[] {
+    return [...this.callsByHelper(vfx)].flatMap(([helper, calls]) =>
       resolvePlayback((name) => vfx.effects.get(name)?.effect, calls, vfx.time)
         .filter(({ effect }) => vfx.priorityFilter === 0 || effect.priority >= vfx.priorityFilter)
         .map((playback) => ({ helper, playback })),

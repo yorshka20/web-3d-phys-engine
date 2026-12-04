@@ -116,7 +116,31 @@ export interface EntityVfxSetParams extends EntityVfxBase {
   end: EntityVfxCustomCurve[];
 }
 
-export type EntityVfx = EntityVfxDissolve | EntityVfxAdditive | EntityVfxSetParams;
+// EntityVFXAfterImageController: leaves ghosts of the entity's renderers behind, each a copy
+// of them frozen in the pose of its capture time, drawn in `material` and fading over
+// `lifeTime`. Captures are taken while the effect is in Start: with timeMode 0 every
+// `timeInterval` from its start up to `duration` (without end when it loops), with timeMode 1
+// at each `timeBurst` time, its Start ending at the last one.
+export interface EntityVfxAfterImage extends EntityVfxBase {
+  kind: 'afterImage';
+  timeMode: 0 | 1;
+  timeInterval: number;
+  timeBurst: number[];
+  lifeTime: number;
+  // `<name>.preset.json` beside this file, and the material in it
+  preset: string;
+  material: string;
+  // Over a ghost's age / lifeTime
+  opacity: VfxCurve;
+  dissolve: VfxCurve;
+  custom: EntityVfxCustomCurve[];
+}
+
+export type EntityVfx =
+  | EntityVfxDissolve
+  | EntityVfxAdditive
+  | EntityVfxSetParams
+  | EntityVfxAfterImage;
 
 export interface EntityVfxFile {
   schemaVersion: 1;

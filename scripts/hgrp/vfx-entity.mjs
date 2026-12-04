@@ -11,8 +11,8 @@
  *   _vfx/textures/*.png              the textures those presets reference
  *
  * cookVfx (vfx.mjs) runs it as part of a full cook; run standalone it touches only these
- * files. Three of the asset's controller kinds are cooked (dissolve, additive, setParams), the
- * rest are reported.
+ * files. Four of the asset's controller kinds are cooked (dissolve, additive, setParams,
+ * afterImage), the rest are reported.
  */
 
 import fs from 'node:fs';
@@ -244,6 +244,42 @@ export function cookSetParams(name, data) {
   };
 }
 
+// EntityVFXAfterImageController: ghosts of the entity's renderers in `material`. The outline
+// and depth-only ghost materials are not drawn by the port.
+export function cookAfterImage(name, data, material) {
+  const unsupported = [];
+  if (String(data.materialOutline?.m_PathID ?? '0') !== '0') unsupported.push('materialOutline');
+  if (String(data.depthOnlyMaterial?.m_PathID ?? '0') !== '0') {
+    unsupported.push('depthOnlyMaterial');
+  }
+  return {
+    kind: 'afterImage',
+    name,
+    // The asset has no priority, no loop or end curves: its Start runs the captures, its
+    // Ending waits out the ghosts
+    priority: 0,
+    rendererMask: data.rendererMask,
+    useScaledTime: flag(data.useScaledTime),
+    loop: flag(data.loop),
+    duration: round(num(data.duration)),
+    useLoopCurve: false,
+    loopDuration: 0,
+    useEndCurve: false,
+    endDuration: 0,
+    cutoff: null,
+    timeMode: data.timeMode,
+    timeInterval: round(num(data.timeInterval)),
+    timeBurst: (data.timeBurst ?? []).map((t) => round(num(t))),
+    lifeTime: round(num(data.lifeTime)),
+    preset: `${name}.preset.json`,
+    material,
+    opacity: bakeCurve(data.opacityCurve),
+    dissolve: bakeCurve(data.dissolveCurve),
+    custom: customCurves(data.customCurves, unsupported),
+    unsupported,
+  };
+}
+
 export function createEntityStats() {
   return {
     kinds: {},
@@ -279,7 +315,8 @@ export function cookEntityVfx({ vfxSrc, vfxOut, index, texSrc, names = [], stats
       effect = cookDissolve(name, data);
     } else if (kind === 'setParams') {
       effect = cookSetParams(name, data);
-    } else if (kind === 'additive') {
+    } else if (kind === 'additive' || kind === 'afterImage') {
+      // Both draw a material of the effect's own, written beside it
       const material = source.materials?.[data.material?.m_PathID];
       const exported = JSON.parse(fs.readFileSync(path.join(vfxSrc, entry.preset), 'utf8'));
       if (!material || !exported.materials?.[material]) {
@@ -297,7 +334,10 @@ export function cookEntityVfx({ vfxSrc, vfxOut, index, texSrc, names = [], stats
         else stats.texturesMissing.add(file);
       }
       fs.writeFileSync(path.join(entityOut, `${name}.preset.json`), JSON.stringify(preset));
-      effect = cookAdditive(name, data, material, preset.materials[material]);
+      effect =
+        kind === 'additive'
+          ? cookAdditive(name, data, material, preset.materials[material])
+          : cookAfterImage(name, data, material);
     } else {
       (stats.unsupportedKinds[kind] ??= []).push(name);
       continue;

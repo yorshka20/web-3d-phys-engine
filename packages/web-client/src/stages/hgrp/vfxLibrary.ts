@@ -128,7 +128,7 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
         undrawnMeshRenderers: [],
       };
       const asset: EntityRenderVfxAsset = { effect };
-      if (effect.kind === 'additive') {
+      if (effect.kind === 'additive' || effect.kind === 'afterImage') {
         const preset = await fetchJson<HGRPPreset>(vfxUrl(library, `entity/${effect.preset}`));
         const material = await presetMaterial(
           library,
@@ -137,7 +137,11 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
           materials,
           materials.unmappedMaterials,
         );
-        if (material) asset.overlay = { materialKey: material.materialKey, material };
+        if (material && effect.kind === 'additive') {
+          asset.overlay = { materialKey: material.materialKey, material };
+        } else if (material) {
+          asset.capture = { materialKey: material.materialKey, material };
+        }
       } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
         if (library.manifest.files[`${VFX_ROOT}textures/${effect.dissolveTexture}`]) {
           asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);

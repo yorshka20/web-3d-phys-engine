@@ -3,6 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
 import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
@@ -414,6 +415,10 @@ export class WebGPURenderSystem extends System {
       ? entity.getComponent<AnimatedMaterialComponent>(AnimatedMaterialComponent.componentName)
           .override
       : undefined;
+    // An afterimage ghost draws every primitive in its effect's material
+    const ghost = entity.hasComponent(AfterImageGhostComponent.componentName)
+      ? entity.getComponent<AfterImageGhostComponent>(AfterImageGhostComponent.componentName)
+      : undefined;
 
     // One renderable per (mesh instance × primitive): each glTF scene node carries its own
     // baked world matrix, composed here with the entity transform. geometryId identifies the
@@ -440,10 +445,9 @@ export class WebGPURenderSystem extends System {
       const mesh = gltfModel.meshes[instance.meshIndex];
       // The posed weights of a model with a skeleton component, else the mesh's defaults
       const morphWeights = skeleton?.morphWeights[instanceIndex] ?? mesh.weights;
-      const instanceVfx = drawVfx(
-        animated,
-        vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined,
-      );
+      const instanceVfx = ghost
+        ? { override: ghost.override, overlays: [] }
+        : drawVfx(animated, vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined);
       mesh.primitives.forEach((primitive, primitiveIndex) => {
         renderData.push({
           entityId: entity.numericId,
@@ -453,8 +457,8 @@ export class WebGPURenderSystem extends System {
           uniformKey,
           worldMatrix: new Float32Array(worldMatrix),
           normalMatrix,
-          material: primitive.material,
-          materialKey: primitive.material.materialKey,
+          material: ghost?.material ?? primitive.material,
+          materialKey: ghost?.materialKey ?? primitive.material.materialKey,
           materialUniforms: renderComponent.getUniforms() || {},
           renderOrder: renderComponent.getLayer() || 0,
           castShadow: renderComponent.getCastShadow() ?? true,

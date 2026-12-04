@@ -12,6 +12,8 @@ export interface EntityRenderVfxAsset {
   overlay?: { materialKey: string; material: HGRPMaterialDescriptor };
   // A dissolve effect's _DissolveTex
   dissolveTexture?: string;
+  // An afterimage effect's ghost material; without one the effect draws nothing
+  capture?: { materialKey: string; material: HGRPMaterialDescriptor };
 }
 
 /** The entity's own EntityRenderHelper: the one on its root object. */
