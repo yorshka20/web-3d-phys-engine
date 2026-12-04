@@ -1,3 +1,4 @@
+import { animatorHash } from '../assets/clipParameters';
 import { clipTimeAt } from '../assets/clipPose';
 import type { GLTFAnimation } from '../assets/GltfModel';
 import type {
@@ -8,6 +9,7 @@ import type {
   AnimParamType,
   AnimTransitionDef,
 } from './graph';
+import { clipTimeAtPhase } from './sync';
 
 /** Finds a clip by name; undefined while it is not attached yet. */
 export type AnimClipSource = (name: string) => GLTFAnimation | undefined;
@@ -59,6 +61,8 @@ interface CompiledBlend1d {
   param: number;
   at: Float64Array;
   children: CompiledNode[];
+  // The phase curve's hash, when the children play in phase
+  sync: number | undefined;
 }
 
 interface CompiledCondition {
@@ -145,6 +149,9 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
             fail(`${where}'s children are not in ascending order of 'at'`);
           }
         });
+        if (node.sync !== undefined && node.children.some((child) => child.node.kind !== 'clip')) {
+          fail(`${where} syncs children that are not clips`);
+        }
         return {
           kind: 'blend1d',
           param: paramOf(node.param, where, ['float']),
@@ -152,6 +159,7 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
           children: node.children.map((child, i) =>
             compileNode(child.node, `${where}[${i}]`, inState),
           ),
+          sync: node.sync === undefined ? undefined : animatorHash(node.sync),
         };
       }
       case 'stateMachine': {
@@ -228,17 +236,28 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
 // The state a machine fades out of: still playing on its own clock, or, when a transition
 // interrupted another, the blend it had reached, frozen
 type FadeSource =
-  | { kind: 'live'; state: number; elapsed: number }
+  | { kind: 'live'; state: number; elapsed: number; phase: number }
   | { kind: 'frozen'; contributions: AnimContribution[] };
 
 interface MachineState {
   current: number;
   elapsed: number;
+  // The current state's normalized time (PhaseClock)
+  phase: number;
   source: FadeSource | undefined;
   // Seconds into the crossfade, of `duration`
   progress: number;
   duration: number;
 }
+
+/**
+ * A clock's normalized time: the cycles of what it plays that have gone by, which is what a
+ * synced blend plays its clips at. It runs at 1 / the length of what it plays — a blend's
+ * weighted mean length — so it moves at the blend's pace as the weights move, and the clips
+ * keep their phase where a clip time `elapsed × speed` would jump. NaN for a clock just set: it
+ * is then `elapsed / length`, the phase a constant blend would have reached.
+ */
+type PhaseClock = number;
 
 /**
  * One entity's run of a program: its parameters, the graph's clock and each state machine's
@@ -248,6 +267,7 @@ interface MachineState {
 export class AnimGraphInstance {
   readonly params: Float64Array;
   private clock = 0;
+  private phase: PhaseClock = Number.NaN;
   private readonly machines: MachineState[];
   private readonly output: AnimContribution[] = [];
   private readonly pool: AnimContribution[] = [];
@@ -265,6 +285,7 @@ export class AnimGraphInstance {
     this.machines = program.machines.map((machine) => ({
       current: machine.entry,
       elapsed: 0,
+      phase: Number.NaN,
       source: undefined,
       progress: 0,
       duration: 0,
@@ -304,14 +325,17 @@ export class AnimGraphInstance {
     const machine = this.machines[(root as CompiledStateMachine).index];
     machine.current = index;
     machine.elapsed = elapsed;
+    machine.phase = Number.NaN;
     machine.source = undefined;
   }
 
   /** Moves every playing clock to `seconds` and ends every crossfade: a seek of the playhead. */
   seek(seconds: number): void {
     this.clock = seconds;
+    this.phase = Number.NaN;
     for (const machine of this.machines) {
       machine.elapsed = seconds;
+      machine.phase = Number.NaN;
       machine.source = undefined;
     }
   }
@@ -324,13 +348,20 @@ export class AnimGraphInstance {
    */
   advance(delta: number, clips: AnimClipSource): void {
     this.clock += delta;
+    this.phase = this.advancePhase(this.program.root, this.phase, this.clock, delta, clips);
     for (const node of this.program.machines) {
       const machine = this.machines[node.index];
       machine.elapsed += delta;
+      const state = node.states[machine.current];
+      machine.phase = this.advancePhase(state, machine.phase, machine.elapsed, delta, clips);
       const source = machine.source;
       if (source) {
         machine.progress += delta;
-        if (source.kind === 'live') source.elapsed += delta;
+        if (source.kind === 'live') {
+          source.elapsed += delta;
+          const from = node.states[source.state];
+          source.phase = this.advancePhase(from, source.phase, source.elapsed, delta, clips);
+        }
         if (machine.progress >= machine.duration) machine.source = undefined;
       }
       this.transition(node, machine, delta, clips);
@@ -346,7 +377,9 @@ export class AnimGraphInstance {
    */
   evaluate(clips: AnimClipSource): readonly AnimContribution[] {
     this.output.length = 0;
-    this.collect(this.program.root, 1, this.clock, undefined, clips, this.output);
+    const root = this.program.root;
+    const phase = this.phaseOf(root, this.phase, this.clock, clips);
+    this.collect(root, 1, this.clock, phase, undefined, clips, this.output);
     return this.output;
   }
 
@@ -354,14 +387,22 @@ export class AnimGraphInstance {
   current(clips: AnimClipSource): AnimPlayback | undefined {
     let node = this.program.root;
     let elapsed = this.clock;
+    let phase = this.phaseOf(node, this.phase, elapsed, clips);
     let state: string | undefined;
+    // The synced blend the clip plays in: its phase curve and the phase it plays at
+    let sync: { curve: number; phase: number } | undefined;
     for (;;) {
       if (node.kind === 'stateMachine') {
         const machine = this.machines[node.index];
         elapsed = machine.elapsed;
         state = node.names[machine.current];
         node = node.states[machine.current];
+        phase = this.phaseOf(node, machine.phase, elapsed, clips);
       } else if (node.kind === 'blend1d') {
+        if (node.sync !== undefined) {
+          if (Number.isNaN(phase)) return undefined;
+          sync = { curve: node.sync, phase };
+        }
         let heaviest = node.children[0];
         let most = -1;
         forBlend1d(node, this.params, (child, weight) => {
@@ -373,7 +414,9 @@ export class AnimGraphInstance {
         if (!clip) return undefined;
         const playback = this.playback;
         playback.clip = clip;
-        playback.time = clipTimeAt(clip, elapsed * node.speed, node.loop);
+        playback.time = sync
+          ? clipTimeAtPhase(clip, sync.curve, sync.phase, node.loop)
+          : clipTimeAt(clip, elapsed * node.speed, node.loop);
         playback.elapsed = elapsed;
         playback.loop = node.loop;
         playback.speed = node.speed;
@@ -408,9 +451,10 @@ export class AnimGraphInstance {
 
       machine.source = machine.source
         ? { kind: 'frozen', contributions: this.snapshot(node, machine, clips) }
-        : { kind: 'live', state: machine.current, elapsed: machine.elapsed };
+        : { kind: 'live', state: machine.current, elapsed: machine.elapsed, phase: machine.phase };
       machine.current = transition.to;
       machine.elapsed = transition.offset * toLength + overshoot;
+      machine.phase = Number.NaN;
       machine.progress = overshoot;
       machine.duration = duration;
       if (overshoot >= duration) machine.source = undefined;
@@ -455,6 +499,7 @@ export class AnimGraphInstance {
     node: CompiledNode,
     weight: number,
     elapsed: number,
+    phase: PhaseClock,
     state: string | undefined,
     clips: AnimClipSource,
     out: AnimContribution[],
@@ -465,32 +510,84 @@ export class AnimGraphInstance {
       case 'clip': {
         const clip = clips(node.clip);
         if (!clip) return;
-        const contribution = this.take(out, detached);
-        contribution.clip = clip;
-        contribution.time = clipTimeAt(clip, elapsed * node.speed, node.loop);
-        contribution.weight = weight;
-        contribution.state = state;
-        contribution.elapsed = elapsed;
-        contribution.overlays.length = 0;
-        for (const overlay of node.overlays) {
-          const overlayClip = clips(overlay.clip);
-          if (!overlayClip) continue;
-          contribution.overlays.push({
-            clip: overlayClip,
-            time: clipTimeAt(overlayClip, elapsed * overlay.speed, overlay.loop),
-          });
-        }
+        const time = clipTimeAt(clip, elapsed * node.speed, node.loop);
+        this.emit(node, clip, time, weight, elapsed, state, clips, out, detached);
         return;
       }
-      case 'blend1d':
-        forBlend1d(node, this.params, (child, w) =>
-          this.collect(child, weight * w, elapsed, state, clips, out, detached),
-        );
+      case 'blend1d': {
+        const sync = node.sync;
+        if (sync === undefined) {
+          forBlend1d(node, this.params, (child, w) =>
+            this.collect(child, weight * w, elapsed, phase, state, clips, out, detached),
+          );
+          return;
+        }
+        if (Number.isNaN(phase)) return;
+        forBlend1d(node, this.params, (child, w) => {
+          const clipNode = child as CompiledClip;
+          const clip = clips(clipNode.clip);
+          if (!clip) return;
+          const time = clipTimeAtPhase(clip, sync, phase, clipNode.loop);
+          this.emit(clipNode, clip, time, weight * w, elapsed, state, clips, out, detached);
+        });
         return;
+      }
       case 'stateMachine':
         this.collectMachine(node, this.machines[node.index], weight, clips, out, detached);
         return;
     }
+  }
+
+  private emit(
+    node: CompiledClip,
+    clip: GLTFAnimation,
+    time: number,
+    weight: number,
+    elapsed: number,
+    state: string | undefined,
+    clips: AnimClipSource,
+    out: AnimContribution[],
+    detached: boolean,
+  ): void {
+    const contribution = this.take(out, detached);
+    contribution.clip = clip;
+    contribution.time = time;
+    contribution.weight = weight;
+    contribution.state = state;
+    contribution.elapsed = elapsed;
+    contribution.overlays.length = 0;
+    for (const overlay of node.overlays) {
+      const overlayClip = clips(overlay.clip);
+      if (!overlayClip) continue;
+      contribution.overlays.push({
+        clip: overlayClip,
+        time: clipTimeAt(overlayClip, elapsed * overlay.speed, overlay.loop),
+      });
+    }
+  }
+
+  // A clock's phase moved on by `delta`, its clock already at `elapsed`; held while nothing it
+  // plays is attached
+  private advancePhase(
+    node: CompiledNode,
+    phase: PhaseClock,
+    elapsed: number,
+    delta: number,
+    clips: AnimClipSource,
+  ): PhaseClock {
+    const length = cycleLengthOf(node, this.params, clips);
+    if (!(length > 0)) return phase;
+    return Number.isNaN(phase) ? elapsed / length : phase + delta / length;
+  }
+
+  // The phase a clock playing `node` stands at; NaN while nothing it plays is attached
+  private phaseOf(
+    node: CompiledNode,
+    phase: PhaseClock,
+    elapsed: number,
+    clips: AnimClipSource,
+  ): number {
+    return Number.isNaN(phase) ? elapsed / cycleLengthOf(node, this.params, clips) : phase;
   }
 
   private collectMachine(
@@ -506,10 +603,12 @@ export class AnimGraphInstance {
       source && machine.duration > 0 ? Math.min(machine.progress / machine.duration, 1) : 1;
     if (source?.kind === 'live') {
       const name = node.names[source.state];
+      const from = node.states[source.state];
       this.collect(
-        node.states[source.state],
+        from,
         weight * (1 - fade),
         source.elapsed,
+        this.phaseOf(from, source.phase, source.elapsed, clips),
         name,
         clips,
         out,
@@ -525,10 +624,12 @@ export class AnimGraphInstance {
       }
     }
     const name = node.names[machine.current];
+    const state = node.states[machine.current];
     this.collect(
-      node.states[machine.current],
+      state,
       weight * fade,
       machine.elapsed,
+      this.phaseOf(state, machine.phase, machine.elapsed, clips),
       name,
       clips,
       out,
@@ -609,4 +710,32 @@ function lengthOf(node: CompiledNode, params: Float64Array, clips: AnimClipSourc
     case 'stateMachine':
       return Number.NaN;
   }
+}
+
+/**
+ * The length of one cycle of what a node plays now, in seconds of its clock: a clip's duration
+ * over its speed, a blend's the weighted mean of its children's — over the clips attached, so
+ * the pace is that of what is seen. NaN while none is; a state machine has no single cycle.
+ */
+function cycleLengthOf(node: CompiledNode, params: Float64Array, clips: AnimClipSource): number {
+  let weights = 0;
+  let lengths = 0;
+  const visit = (child: CompiledNode, weight: number): void => {
+    switch (child.kind) {
+      case 'clip': {
+        const clip = clips(child.clip);
+        if (!clip) return;
+        weights += weight;
+        lengths += (weight * clip.duration) / child.speed;
+        return;
+      }
+      case 'blend1d':
+        forBlend1d(child, params, (grandchild, w) => visit(grandchild, weight * w));
+        return;
+      case 'stateMachine':
+        return;
+    }
+  };
+  visit(node, 1);
+  return weights > 0 ? lengths / weights : Number.NaN;
 }

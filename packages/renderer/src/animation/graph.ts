@@ -37,6 +37,11 @@ export interface AnimBlend1dNodeDef {
   param: string;
   // Ascending by `at`; the parameter blends the two children it falls between, linearly
   children: readonly { at: number; node: AnimNodeDef }[];
+  // Plays the children (clips) in phase: each at the time where this phase curve of its own
+  // (an Animator parameter, by name) has the value of the clock's normalized time, or at that
+  // normalized time of its own length where it has no such curve. Clips of different lengths —
+  // a walk and a run cycle — then put the same foot down together while they blend.
+  sync?: string;
 }
 
 export interface AnimStateMachineDef {

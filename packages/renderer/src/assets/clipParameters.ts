@@ -67,3 +67,22 @@ export function sampleClipParameter(
   sampleGLTFSampler(parameter.sampler, time, 1, false, scratch, 0);
   return scratch[0];
 }
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+/** Animator.StringToHash: the CRC-32 (IEEE) of the name's UTF-8 bytes, the key a parameter is stored by. */
+export function animatorHash(name: string): number {
+  let crc = 0xffffffff;
+  for (const byte of new TextEncoder().encode(name)) {
+    crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
