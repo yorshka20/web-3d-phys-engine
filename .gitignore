@@ -107,3 +107,6 @@ ROADMAP.md
 
 # WebGPU Inspector frame captures (local debug dumps)
 /frame
+
+# Dev TLS certificate (tailscale cert)
+.certs/

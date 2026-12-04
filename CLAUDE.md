@@ -324,7 +324,12 @@ registered for workers); Khronos sample models are never imported — `stages/gl
 from `import.meta.env.VITE_GLTF_SAMPLES_BASE` (committed default in `web-client/.env`: the
 commit-pinned jsDelivr CDN; local-submodule override via `/@fs` in `.env.development.local`);
 COEP/COOP headers are set for SharedArrayBuffer/workers (dev server config; `public/_headers`
-for Cloudflare Pages).
+for Cloudflare Pages). SharedArrayBuffer and WebGPU need a secure context, so reaching the dev
+server from another device needs a *trusted* https certificate (Chrome withholds cross-origin
+isolation from a clicked-through self-signed one): put a `tailscale cert` pair in the gitignored
+`packages/web-client/.certs/` (`dev.crt` / `dev.key`, command in `vite.config.ts`) and open
+`https://<machine>.<tailnet>.ts.net:5173`; without them the dev server falls back to a
+self-signed cert that is only good for localhost.
 
 **HGRP assets never enter the bundle.** The stage discovers its roster at runtime from an asset
 manifest at `VITE_HGRP_MANIFEST` (contract and the one table of published file kinds:

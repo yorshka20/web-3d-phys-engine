@@ -1,3 +1,4 @@
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import react from '@vitejs/plugin-react';
 import fs from 'fs-extra';
 import { resolve } from 'path';
@@ -10,10 +11,31 @@ const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 const REACT_VENDOR =
   /[\\/]node_modules[\\/](react|react-dom|scheduler|@radix-ui|@floating-ui|cmdk|lucide-react|use-sync-external-store|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|detect-node-es|tslib|classnames|radix-ui)[\\/]/;
 
+// `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
+// issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
+const devCert =
+  fs.existsSync(resolve(__dirname, '.certs/dev.crt')) &&
+  fs.existsSync(resolve(__dirname, '.certs/dev.key'))
+    ? {
+        cert: fs.readFileSync(resolve(__dirname, '.certs/dev.crt')),
+        key: fs.readFileSync(resolve(__dirname, '.certs/dev.key')),
+      }
+    : undefined;
+
 export default defineConfig(({ mode, command }) => {
   return {
     base: '/',
-    plugins: [react(), wgslLoader(), gltfLoader(), hgrpAssetManifestDevPlugin()],
+    // Dev server only: SharedArrayBuffer needs a secure context, and plain http is one only on
+    // localhost. Chrome withholds cross-origin isolation from a page whose certificate was
+    // clicked through, so the cert must be trusted: a `tailscale cert` pair in .certs/ (see
+    // below), else a self-signed one that only works on localhost-class origins
+    plugins: [
+      react(),
+      wgslLoader(),
+      gltfLoader(),
+      hgrpAssetManifestDevPlugin(),
+      ...(command === 'serve' && !devCert ? [basicSsl()] : []),
+    ],
     worker: {
       plugins: () => [wgslLoader(), gltfLoader()],
     },
@@ -71,6 +93,8 @@ export default defineConfig(({ mode, command }) => {
     server: {
       port: 5173,
       host: '0.0.0.0',
+      https: devCert,
+      allowedHosts: ['.ts.net'],
       headers: {
         'Cross-Origin-Embedder-Policy': 'require-corp',
         'Cross-Origin-Opener-Policy': 'same-origin',
