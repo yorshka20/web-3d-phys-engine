@@ -111,6 +111,20 @@ const TURN_ABOVE = (20 * Math.PI) / 180;
 // Raised while a turn just entered may still take a new angle; another turn follows only
 // after it
 const NEW_TURN_CURVE = 'isDuringNewTurnInsitu';
+/**
+ * The turns about on the move, toward the side the clip turns to (`l` turns left): a walk's in
+ * step, carried by the code; a sprint's slides and runs off under its own root motion. A run
+ * turns about with the sprint's: the set has no run pivot.
+ */
+const PIVOTS: Record<'walk' | 'sprint', Record<Foot, string>> = {
+  walk: { l: 'walk_pivot_l', r: 'walk_pivot_r' },
+  sprint: { l: 'sprint_pivot_l', r: 'sprint_pivot_r' },
+};
+// Moving, an asked direction further off the facing than this turns about with a pivot; the
+// client's threshold (CharacterPivotComponentData.minPivotAngle) is not exported
+const PIVOT_ABOVE = (3 * Math.PI) / 4;
+// A walk's pivot has turned about by half its length and walks on in step from there
+const WALK_PIVOT_EXIT = 0.5;
 // The stops, one per foot it plants; a body type may lack one or both of a gait's
 const STOPS: Record<Gait, readonly string[]> = {
   walk: ['walk_stop_l', 'walk_stop_r'],
@@ -236,6 +250,7 @@ export async function enterHGRPControl(
   const wanted = [
     ...Object.values(GAIT_CYCLES),
     ...TURNS.map((turn) => turn.clip),
+    ...Object.values(PIVOTS).flatMap((sides) => Object.values(sides)),
     ...GAITS.flatMap((gait) => [...STARTS[gait].map((start) => start.clip), ...STOPS[gait]]),
     ...[...Object.values(JUMP_STARTS), ...Object.values(JUMP_LANDS), FALL].flatMap((clip) =>
       FEET.map((foot) => footed(clip, foot)),
@@ -400,6 +415,9 @@ interface LocomotionClip {
  * - **move** is the gait cycles blended by speed, in step (the stand at 0, so slowing below a
  *   walk eases into it); let go, it stops in the gait it is closest to, or settles to the stand
  *   when barely moving.
+ * - **pivot_<kind>_<side>** turns about while moving, or stopping, asked further off than
+ *   PIVOT_ABOVE: a walk's pivot at a walk, the sprint's above it; it goes on into the cycle
+ *   in step, or stops if let go.
  * - **stop_<gait>** brakes on the foot the cycle stands on (a select of the gait's stops,
  *   entered in step), carried by its root motion; it settles into the stand, or goes back to
  *   the cycle when asked to move again. A gait without stops of its own stops with the next
@@ -528,6 +546,8 @@ function locomotionGraph(
       { from: stop, to: 'idle', exitTime: STOP_EXIT, duration: SETTLE_BLEND },
     );
   }
+
+  pivotStates(clip, gaitSpeeds, stopOf, states, transitions);
 
   const grounded = Object.keys(states);
   const jumps = jumpStates(clip, gaitSpeeds, grounded, stopOf, states, transitions);
@@ -741,4 +761,99 @@ function jumpStates(
     transitions.push({ from: state, to: 'idle', exitTime: STOP_EXIT, duration: SETTLE_BLEND });
   }
   return true;
+}
+
+/**
+ * Adds the pivots and their transitions (see locomotionGraph): into one from the cycle, toward
+ * the side asked, the kind by the speed band; out of it into the cycle or a stop, in step.
+ */
+function pivotStates(
+  clip: (suffix: string) => LocomotionClip | undefined,
+  gaitSpeeds: Record<Gait, number>,
+  stopOf: Readonly<Record<Gait, string>>,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): void {
+  const moving = { param: PARAMS.moving, op: '==', value: true } as const;
+  const still = { param: PARAMS.moving, op: '==', value: false } as const;
+  const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+  const runBorder = (gaitSpeeds.walk + gaitSpeeds.run) / 2;
+  const kinds = [
+    {
+      kind: 'walk' as const,
+      gaits: ['walk'] as const,
+      // Stopping, it still turns about down to a slower pace: the stop sheds speed fast
+      stopping: [{ param: PARAMS.speed, op: '>=', value: gaitSpeeds.walk / 4 }] as const,
+      band: [
+        { param: PARAMS.speed, op: '>=', value: gaitSpeeds.walk / 2 },
+        { param: PARAMS.speed, op: '<', value: runBorder },
+      ] as const,
+    },
+    {
+      kind: 'sprint' as const,
+      gaits: ['run', 'sprint'] as const,
+      stopping: [{ param: PARAMS.speed, op: '>=', value: gaitSpeeds.walk }] as const,
+      band: [{ param: PARAMS.speed, op: '>=', value: runBorder }] as const,
+    },
+  ];
+  for (const { kind, gaits, band, stopping } of kinds) {
+    for (const side of FEET) {
+      const pivot = clip(PIVOTS[kind][side]);
+      if (!pivot) continue;
+      const state = `pivot_${kind}_${side}`;
+      states[state] = { kind: 'clip', clip: pivot.name, loop: false };
+      const away = {
+        param: PARAMS.turn,
+        op: side === 'l' ? '>' : '<',
+        value: (side === 'l' ? 1 : -1) * PIVOT_ABOVE,
+      } as const;
+      // A key turned the other way lets go of the first before it presses the second: the
+      // cycle has begun to stop by then, and the stop turns about as the cycle would. Ahead
+      // of the stop's own way back into the cycle
+      for (const stop of new Set(gaits.map((gait) => stopOf[gait]))) {
+        transitions.unshift({
+          from: stop,
+          to: state,
+          when: [moving, away, ...stopping],
+          duration: START_BLEND,
+        });
+      }
+      transitions.push(
+        { from: 'move', to: state, when: [moving, away, ...band], duration: START_BLEND },
+        {
+          from: state,
+          to: stopOf[kind],
+          when: [still, ...(kind === 'sprint' ? [released] : [])],
+          duration: CYCLE_BLEND,
+          sync: PHASE_CURVE,
+        },
+      );
+      if (kind === 'walk') {
+        transitions.push({
+          from: state,
+          to: 'move',
+          exitTime: WALK_PIVOT_EXIT,
+          duration: CYCLE_BLEND,
+          sync: PHASE_CURVE,
+        });
+      } else {
+        transitions.push(
+          {
+            from: state,
+            to: 'move',
+            when: [moving, released],
+            duration: CYCLE_BLEND,
+            sync: PHASE_CURVE,
+          },
+          {
+            from: state,
+            to: 'move',
+            exitTime: START_EXIT,
+            duration: CYCLE_BLEND,
+            sync: PHASE_CURVE,
+          },
+        );
+      }
+    }
+  }
 }

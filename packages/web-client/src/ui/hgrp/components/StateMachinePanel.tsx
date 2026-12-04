@@ -7,6 +7,7 @@ const GROUPS: readonly { title: string; prefixes: readonly string[] }[] = [
   { title: 'Stand', prefixes: ['idle', 'turn_'] },
   { title: 'Start', prefixes: ['start_'] },
   { title: 'Move', prefixes: ['move'] },
+  { title: 'Pivot', prefixes: ['pivot_'] },
   { title: 'Stop', prefixes: ['stop_'] },
   { title: 'Jump', prefixes: ['jump_', 'fall_'] },
   { title: 'Land', prefixes: ['land_'] },
