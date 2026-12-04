@@ -62,7 +62,10 @@ export function takeCharacterControl(
   const { gaitSpeeds, jumpDelay } = measureLocomotion(set, options.clip, scale);
   const { graph, jumps, turns, actions, combo } = locomotionGraph(options.name, set, gaitSpeeds);
   const program = compileAnimGraph(graph);
+  // Until skill data says otherwise, a segment keeps the chain open for as long as it plays
+  const segments = combo.map(({ state, clip }) => ({ state, window: options.clip(clip).duration }));
 
+  // Everything above may throw; nothing below does, so a failed call leaves the entity as it was
   const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
   const previous: ControlledPlayback = {
     graph: anim.graph,
@@ -94,16 +97,9 @@ export function takeCharacterControl(
     }),
   );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));
-  if (combo.length > 0) {
-    // Until skill data says otherwise, a segment keeps the chain open for as long as it plays
+  if (segments.length > 0) {
     entity.addComponent(
-      world.createComponent(AttackComboComponent, {
-        param: COMBO_PARAM,
-        segments: combo.map(({ state, clip }) => ({
-          state,
-          window: options.clip(clip).duration,
-        })),
-      }),
+      world.createComponent(AttackComboComponent, { param: COMBO_PARAM, segments }),
     );
   }
   return previous;

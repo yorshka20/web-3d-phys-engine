@@ -132,7 +132,10 @@ export async function enterHGRPControl(
   );
   await Promise.all(
     [...actions.combo, ...(actions.skill ? [actions.skill] : [])].map(async (name) => {
-      byName.set(name, model.animations![await ensureHGRPClip(character, name)]);
+      // The index is into the clip list as it stands once the clip is attached: an attach
+      // replaces the list
+      const index = await ensureHGRPClip(character, name);
+      byName.set(name, model.animations![index]);
     }),
   );
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
@@ -152,7 +155,11 @@ export async function enterHGRPControl(
   const playback = takeCharacterControl(world, entity, {
     name: `locomotion ${bodyType}`,
     set,
-    clip: (name) => byName.get(name)!,
+    clip: (name) => {
+      const clip = byName.get(name);
+      if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);
+      return clip;
+    },
     scale: rig.scale,
     pivot: character.anchor,
     jumpHeight: JUMP_HEIGHT,
