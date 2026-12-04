@@ -1,4 +1,4 @@
-import { quat } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import type { GLTFModel } from '../../GltfModel';
 import {
@@ -141,22 +141,47 @@ describe('facial layer', () => {
     expect(p.s[4]).toBeCloseTo(0.5, 6);
   });
 
-  it("carries the rig's change from its rest onto a model bind the rig was not authored in", () => {
-    // The model hangs the lid 2 cm lower and unrotated; the rig authored it at (0, 1, 0), 30°
-    const rig = attachFacialRig(model({ t: [0, 0.98, 0], r: [0, 0, 0, 1] }), facialJson);
+  it("writes the rig's pose through the bone's and its parent's FBX -> glb frame change", () => {
+    // The parent's glb frame is turned 90° about Z from its FBX frame, the bone's moved 2 cm
+    // along its own Y and turned 90° about X
+    const parentQ = quat.setAxisAngle(quat.create(), [0, 0, 1], Math.PI / 2);
+    const ownQ = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 2);
+    const framedJson = {
+      ...facialJson,
+      bones: [
+        {
+          ...facialJson.bones[0],
+          frame: [...ownQ, 0, 0.02, 0],
+          parentFrame: [...parentQ, 0, 0, 0],
+        },
+      ],
+    };
+    const rig = attachFacialRig(model(), framedJson);
     const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
     const p = pose();
     applyFacialPose(rig, weights, p.t, p.r, p.s);
-    expect(angleBetween(p.r.subarray(4), [0, 0, 0, 1])).toBeLessThan(FLOAT32_DEGREES);
-    expect(p.t[4]).toBeCloseTo(0.98, 6);
-
-    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
-    applyFacialPose(rig, weights, p.t, p.r, p.s);
-    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 3);
-    expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
-    expect(p.t[3]).toBeCloseTo(0.01, 6);
-    expect(p.t[4]).toBeCloseTo(0.98, 6);
-    expect(p.s[4]).toBeCloseTo(0.5, 6);
+    // The FBX-local pose: t (0.01, 1, 0), 30° + 60° about X, s (1, 0.5, 1)
+    const local = mat4.fromRotationTranslationScale(
+      mat4.create(),
+      quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 2),
+      [0.01, 1, 0],
+      [1, 0.5, 1],
+    );
+    const expected = mat4.create();
+    mat4.invert(expected, mat4.fromQuat(mat4.create(), parentQ));
+    mat4.multiply(expected, expected, local);
+    mat4.multiply(
+      expected,
+      expected,
+      mat4.fromRotationTranslation(mat4.create(), ownQ, [0, 0.02, 0]),
+    );
+    const t = mat4.getTranslation(vec3.create(), expected);
+    for (let k = 0; k < 3; k++) expect(p.t[3 + k]).toBeCloseTo(t[k], 6);
+    const r = mat4.getRotation(quat.create(), expected);
+    expect(angleBetween(p.r.subarray(4), r)).toBeLessThan(FLOAT32_DEGREES);
+    // The 0.5 on the FBX's Y lands on the glb frame's Z, which the 90° about X takes it to
+    expect(Array.from(p.s.subarray(3)).map((v) => Number(v.toFixed(6)))).toEqual([1, 1, 0.5]);
   });
 
   it('replaces the regions a face clip keys and keeps the emotion elsewhere', () => {

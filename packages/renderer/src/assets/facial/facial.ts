@@ -1,4 +1,4 @@
-import { quat } from 'gl-matrix';
+import { mat3, quat, vec3 } from 'gl-matrix';
 import type { GLTFAnimationSampler, GLTFModel } from '../GltfModel';
 import { sampleGLTFSampler } from '../gltfAnimations';
 
@@ -17,7 +17,16 @@ export type FacialRegion = 'eyeR' | 'eyeL' | 'browR' | 'browL' | 'mouth' | 'othe
 interface FacialJson {
   rig: string;
   disableBlink: boolean;
-  bones: { node: string; t: number[]; e: number[]; s: number[] }[];
+  // frame / parentFrame: the bone's and its parent's FBX -> glb frame change,
+  // [qx, qy, qz, qw, tx, ty, tz]; absent = the identity
+  bones: {
+    node: string;
+    t: number[];
+    e: number[];
+    s: number[];
+    frame?: number[];
+    parentFrame?: number[];
+  }[];
   ctrls: Record<
     string,
     {
@@ -58,12 +67,16 @@ export interface FacialRig {
   name: string;
   disableBlink: boolean;
   nodes: Int32Array; // face bone -> model node index
-  rest: Float32Array; // 9 per bone: translation, Euler XYZ degrees, scale (glb frame)
-  // Per bone, the model's bind pose relative to the rig's rest: translation offset (3), rotation
-  // bind · rest⁻¹ (4), scale ratio (3). See applyFacialPose
-  toBindT: Float32Array;
-  toBindQ: Float32Array;
-  toBindS: Float32Array;
+  rest: Float32Array; // 9 per bone: translation, Euler XYZ degrees, scale (FBX local terms)
+  // Per bone whose glb frame is not the FBX's (framed = 1), the change a pose is written through:
+  // parentFrame⁻¹ as rotation (4) + translation (3), frame as rotation (4) + translation (3), and
+  // the scale's mapping into the frame (3×3, squared rotation entries). See applyFacialPose
+  framed: Uint8Array;
+  preQ: Float32Array;
+  preT: Float32Array;
+  postQ: Float32Array;
+  postT: Float32Array;
+  postS: Float32Array;
   ctrlNames: readonly string[];
   ctrlIndex: ReadonlyMap<string, number>;
   ctrlRegion: readonly FacialRegion[];
@@ -153,23 +166,31 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
   const boneCount = json.bones.length;
   const nodes = new Int32Array(boneCount);
   const rest = new Float32Array(boneCount * 9);
-  const toBindT = new Float32Array(boneCount * 3);
-  const toBindQ = new Float32Array(boneCount * 4);
-  const toBindS = new Float32Array(boneCount * 3);
-  const restQ = quat.create();
+  const framed = new Uint8Array(boneCount);
+  const preQ = new Float32Array(boneCount * 4);
+  const preT = new Float32Array(boneCount * 3);
+  const postQ = new Float32Array(boneCount * 4);
+  const postT = new Float32Array(boneCount * 3);
+  const postS = new Float32Array(boneCount * 9);
+  const q = quat.create();
+  const t = vec3.create();
+  const m = mat3.create();
   json.bones.forEach((bone, b) => {
     const node = nodeByName.get(bone.node);
     if (node === undefined) throw new Error(`attachFacialRig: no node ${bone.node} on the model`);
     nodes[b] = node;
     rest.set([...bone.t, ...bone.e, ...bone.s], b * 9);
-    const bind = model.nodes![node];
-    for (let k = 0; k < 3; k++) {
-      toBindT[b * 3 + k] = bind.translation[k] - bone.t[k];
-      toBindS[b * 3 + k] = bind.scale[k] / bone.s[k];
-    }
-    eulerXYZ(restQ, bone.e[0], bone.e[1], bone.e[2]);
-    const q = quat.multiply(quat.create(), bind.rotation as quat, quat.invert(restQ, restQ));
-    toBindQ.set(q as Float32Array, b * 4);
+    const parent = bone.parentFrame ?? IDENTITY_FRAME;
+    const own = bone.frame ?? IDENTITY_FRAME;
+    framed[b] = bone.frame || bone.parentFrame ? 1 : 0;
+    quat.invert(q, parent.slice(0, 4) as unknown as quat);
+    preQ.set(q as Float32Array, b * 4);
+    vec3.transformQuat(t, parent.slice(4, 7) as unknown as vec3, q);
+    preT.set(vec3.negate(t, t) as Float32Array, b * 3);
+    postQ.set(own.slice(0, 4), b * 4);
+    postT.set(own.slice(4, 7), b * 3);
+    mat3.fromQuat(m, own.slice(0, 4) as unknown as quat);
+    for (let k = 0; k < 9; k++) postS[b * 9 + k] = m[k] * m[k];
   });
   const ctrlNames = Object.keys(json.ctrls);
   const ctrlIndex = new Map(ctrlNames.map((name, i) => [name, i]));
@@ -222,9 +243,12 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     disableBlink: json.disableBlink,
     nodes,
     rest,
-    toBindT,
-    toBindQ,
-    toBindS,
+    framed,
+    preQ,
+    preT,
+    postQ,
+    postT,
+    postS,
     ctrlNames,
     ctrlIndex,
     ctrlRegion,
@@ -309,7 +333,11 @@ export function clampFacialWeights(rig: FacialRig, weights: Float32Array): void 
     if (rig.ctrlRegion[c] !== 'shader') weights[c] = clamp01(weights[c]);
 }
 
+const IDENTITY_FRAME = [0, 0, 0, 1, 0, 0, 0];
+
 const faceQ = quat.create();
+const faceT = vec3.create();
+const frameT = vec3.create();
 let accum = new Float32Array(0);
 
 /**
@@ -318,11 +346,14 @@ let accum = new Float32Array(0);
  * carry a whole-face turn in every face bone (laevat's `ui_relax_sp_01`: eyes and jaw ~45° off
  * rest while the head itself turns 35°), which layered on would turn the face ahead of the head.
  *
- * The rig's pose (rest plus the ctrls' offsets) is carried onto the model's bind pose as a change
- * from the rig's rest: t = bindT + (pose − rest), q = bind · rest⁻¹ · pose, s = bindS · pose / rest.
- * The rig's rest is authored in the rig's own frame, which need not be the model's: zhuangfy's
- * face bones hang under a `face_Head` node 2 cm off `Bip001_Head` that her rig does not account
- * for, so writing the rig pose as is would open a 2 cm gap between the lids and the eyes.
+ * The rig's pose (rest plus the ctrls' offsets) is a local transform in the FBX's terms — at rest,
+ * the prefab's own pose, which the body clips key on the bones the rig leaves alone too — and is
+ * written into the glb's as parentFrame⁻¹ · pose · frame, the change every clip channel went
+ * through (scripts/hgrp/clip-glb.mjs bindFrame). The glb rest is no stand-in for it: it is the
+ * meshes' bind, which dapan's head bones hold 20° and 4 cm off the prefab pose that his glasses'
+ * joint keeps, and Blender re-frames some nodes (zhuangfy's eyes sit 2 cm off their FBX frame).
+ * The scale goes through the frame's rotation exactly when that rotation permutes axes, the only
+ * kind the face rigs have.
  */
 export function applyFacialPose(
   rig: FacialRig,
@@ -347,13 +378,35 @@ export function applyFacialPose(
   for (let b = 0; b < boneCount; b++) {
     const node = rig.nodes[b];
     const a = b * 9;
-    for (let k = 0; k < 3; k++) {
-      translations[node * 3 + k] = rig.toBindT[b * 3 + k] + accum[a + k];
-      scales[node * 3 + k] = rig.toBindS[b * 3 + k] * accum[a + 6 + k];
-    }
     eulerXYZ(faceQ, accum[a + 3], accum[a + 4], accum[a + 5]);
-    quat.multiply(faceQ, rig.toBindQ.subarray(b * 4, b * 4 + 4) as unknown as quat, faceQ);
+    if (!rig.framed[b]) {
+      for (let k = 0; k < 3; k++) {
+        translations[node * 3 + k] = accum[a + k];
+        scales[node * 3 + k] = accum[a + 6 + k];
+      }
+      rotations.set(faceQ as Float32Array, node * 4);
+      continue;
+    }
+    // t' = preT + preQ · (t + q · (s ∘ postT)), q' = preQ · q · postQ
+    const postT = rig.postT.subarray(b * 3, b * 3 + 3);
+    vec3.set(frameT, accum[a + 6] * postT[0], accum[a + 7] * postT[1], accum[a + 8] * postT[2]);
+    vec3.transformQuat(frameT, frameT, faceQ);
+    vec3.set(faceT, accum[a], accum[a + 1], accum[a + 2]);
+    vec3.add(faceT, faceT, frameT);
+    const preQ = rig.preQ.subarray(b * 4, b * 4 + 4) as unknown as quat;
+    vec3.transformQuat(faceT, faceT, preQ);
+    for (let k = 0; k < 3; k++) translations[node * 3 + k] = rig.preT[b * 3 + k] + faceT[k];
+    quat.multiply(faceQ, preQ, faceQ);
+    quat.multiply(faceQ, faceQ, rig.postQ.subarray(b * 4, b * 4 + 4) as unknown as quat);
     rotations.set(faceQ as Float32Array, node * 4);
+    // The scale in the frame's axes: diag(Rᵀ · S · R), R the frame's rotation
+    const postS = rig.postS.subarray(b * 9, b * 9 + 9);
+    for (let i = 0; i < 3; i++) {
+      scales[node * 3 + i] =
+        postS[i * 3] * accum[a + 6] +
+        postS[i * 3 + 1] * accum[a + 7] +
+        postS[i * 3 + 2] * accum[a + 8];
+    }
   }
 }
 

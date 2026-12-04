@@ -198,9 +198,14 @@ tool tolerates exactly that and reports anything else.
    against the layout already written.
 9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
    into `facial.json` — face bones with their rest pose, every controller's region and per-bone
-   offsets (positions mirrored to the glb, Euler offsets kept), the resting emotion
+   offsets (positions mirrored into the FBX's terms, Euler offsets kept), the resting emotion
    (`_global/facial/emotion/data_facialmorph_emotion_idlea.json`) and its blink clip sampled at
-   60 Hz. The rig's managed-reference ids are 64-bit and are read as strings.
+   60 Hz. The rig's managed-reference ids are 64-bit and are read as strings. The rig's pose is
+   a local transform in the FBX's terms (at rest, the prefab's own pose), so each bone also
+   carries its and its parent's FBX -> glb frame change (`frame` / `parentFrame`,
+   `clip-glb.mjs bindFrame`, omitted when the identity), the change every clip channel goes
+   through: the glb's rest is the meshes' bind, not the prefab's pose, and Blender re-frames
+   some nodes.
 
 ## Expected output
 
@@ -226,7 +231,8 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
   clips/index.json # per clip: name, duration, fps, joints, drivesBody (moves the body), humanoid
                    #   (the body rides as muscle curves the engine solves, not as channels),
                    #   facial (the clip carries its face clip's controller curves)
-  facial.json      # the face rig: bones + rest pose, controller offsets, resting emotion + blink
+  facial.json      # the face rig: bones + rest pose + FBX -> glb frames, controller offsets,
+                   #   resting emotion + blink
   avatar.json      # the Unity Avatar's human description, when the actor has humanoid clips
   avatar.binding.json  # the Avatar bound to this glb: per joint frame change + prefab local
                    #   transform, default pose in muscle space (docs/hgrp-humanoid-animation.md §4)

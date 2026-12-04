@@ -108,6 +108,7 @@ import {
 } from './attachments.mjs';
 import { readAnimators } from './animator-controller.mjs';
 import {
+  bindFrame,
   describeAmbiguousBinds,
   glbPathsBelow,
   readBindPose,
@@ -162,12 +163,13 @@ function parseArgs(argv) {
   return args;
 }
 
-// Every character folder in the rip: anything that is not a `_`-prefixed shared folder.
+// Every character folder in the rip: anything that is not a `_`-prefixed shared folder. A merged
+// export links the folders it does not change, so a folder is whatever a stat (which follows
+// links) says is one, not what the directory entry is.
 function listActors(src) {
   return fs
-    .readdirSync(src, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_'))
-    .map((entry) => entry.name)
+    .readdirSync(src)
+    .filter((name) => !name.startsWith('_') && fs.statSync(path.join(src, name)).isDirectory())
     .sort();
 }
 
@@ -1107,6 +1109,23 @@ async function weaponRadius(type) {
   return Math.max(...radii);
 }
 
+// bindFrame of a node and of its parent, looked up by the node's name (face rig bones are named,
+// not pathed); a name that is not one node's is an error, not a guess between them
+function nodeFramesByName(bindPose) {
+  const paths = new Map();
+  for (const nodePath of bindPose.glbRestByPath.keys()) {
+    const name = nodePath.slice(nodePath.lastIndexOf('/') + 1);
+    paths.set(name, paths.has(name) ? null : nodePath);
+  }
+  return (name) => {
+    const nodePath = paths.get(name);
+    if (!nodePath) throw new Error(`${name}: ${nodePath === null ? 'several nodes' : 'no node'}`);
+    const parentPath = nodePath.slice(0, Math.max(0, nodePath.lastIndexOf('/')));
+    if (!parentPath) throw new Error(`${name}: a scene root has no parent frame`);
+    return { frame: bindFrame(bindPose, nodePath), parentFrame: bindFrame(bindPose, parentPath) };
+  };
+}
+
 // A character's clips, with the face clip each body clip plays with, then what goes beside the
 // model once the clips are checked against it: the Avatar and its binding, and facial.json.
 async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
@@ -1143,6 +1162,7 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
       actorDir,
       path.join(src, '_global', 'facial'),
       nodeNames,
+      nodeFramesByName(await readBindPose(fbx, glbPath)),
       outDir,
     );
     log.log(`[facial] ${actor}: ${report}`);
@@ -1176,22 +1196,15 @@ async function writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir) {
     return;
   }
   const bindPose = await readBindPose(fbx, glbPath);
-  const frame = mat4.create();
-  const scale = vec3.create();
   const anchors = {};
   for (const [key, nodePath] of Object.entries(nodes)) {
-    const bind = bindPose.byPath.get(nodePath);
-    const rest = bindPose.glbRestByPath.get(nodePath);
-    if (!bind || !rest) throw new Error(`light follower anchor ${key}: no node ${nodePath}`);
-    mat4.multiply(frame, mat4.invert(mat4.create(), bind), rest);
-    mat4.getScaling(scale, frame);
-    if (Math.max(...scale.map((s) => Math.abs(s - 1))) > 1e-3) {
-      throw new Error(
-        `light follower anchor ${key}: the glb frame is scaled (${scale.join(', ')})`,
-      );
+    let frame;
+    try {
+      frame = bindFrame(bindPose, nodePath);
+    } catch (error) {
+      throw new Error(`light follower anchor ${key}: ${error.message}`);
     }
-    const rotation = quat.normalize(quat.create(), mat4.getRotation(quat.create(), frame));
-    anchors[key] = { path: nodePath, frame: { rotation: [...rotation] } };
+    anchors[key] = { path: nodePath, frame: { rotation: [...frame.rotation] } };
   }
   fs.writeFileSync(bindingPath, JSON.stringify({ anchors }));
   log.log(`[lighting] follower anchors: ${Object.keys(anchors).join(', ')}`);

@@ -436,6 +436,29 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
   };
 }
 
+/**
+ * The fixed change from a node's FBX frame to its glb frame, fbxBind⁻¹ · glbRest, as a rotation
+ * and translation: a pose written in the FBX's (Unity's, mirrored in x) local terms becomes the
+ * glb's as `frame(parent)⁻¹ · local · frame(node)` — the change bakeClipOntoModel applies to
+ * every clip node. Blender re-frames bones it builds from a cluster and nodes that are no
+ * skinned joint, so this is not the identity in general. Throws when the node is missing or the
+ * change scales.
+ */
+export function bindFrame(bindPose, nodePath) {
+  const bind = bindPose.byPath.get(nodePath);
+  const rest = bindPose.glbRestByPath.get(nodePath);
+  if (!bind || !rest) throw new Error(`no node ${nodePath} on both the FBX and the glb`);
+  const frame = mat4.multiply(mat4.create(), mat4.invert(mat4.create(), bind), rest);
+  const scale = mat4.getScaling(vec3.create(), frame);
+  if (Math.max(...scale.map((s) => Math.abs(s - 1))) > 1e-3) {
+    throw new Error(`${nodePath}: the glb frame is scaled against the FBX's (${scale.join(', ')})`);
+  }
+  return {
+    rotation: quat.normalize(quat.create(), mat4.getRotation(quat.create(), frame)),
+    translation: mat4.getTranslation(vec3.create(), frame),
+  };
+}
+
 /** The log line for readBindPose's `ambiguous` bones, or undefined when there are none. */
 export function describeAmbiguousBinds(bindPose) {
   const { ambiguous } = bindPose;

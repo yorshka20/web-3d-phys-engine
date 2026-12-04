@@ -7,8 +7,11 @@
  * A controller (ctrl) is a set of per-bone offsets from the rig's rest pose; a face pose is the
  * rest pose plus the weighted sum of the active ctrls' offsets: position and scale add, the
  * rotation adds in Euler space (degrees) and is composed X first (qZ·qY·qX). Positions are
- * Unity's, so x is negated into the glb; the Euler values already are in the glb's frame (the
- * rest pose composed this way matches the glb bind to 0.13° on average).
+ * Unity's, so x is negated into the FBX's local terms; the Euler values already are in them (the
+ * rest pose composed this way is the model FBX's node defaults, the prefab's own pose, to a few
+ * millimetres and degrees). The glb's local frames are not the FBX's wherever Blender re-framed
+ * a node, and its rest is the meshes' bind, not the prefab's pose (dapan's head bones: 20° and
+ * 4 cm apart), so the engine takes the pose through each bone's frame change (writeFacialJson).
  */
 
 import fs from 'node:fs';
@@ -225,21 +228,42 @@ export function facialClipFileFor(actorDir, actor, clipName) {
 // `normal`, blink_02 every 3–4 s). Which emotion Character Info selects is not in the export.
 export const DEFAULT_EMOTION = 'idlea';
 
+// A bindFrame as facial.json carries it, [qx, qy, qz, qw, tx, ty, tz], or undefined for the
+// identity
+function frameEntry({ rotation, translation }) {
+  const q = rotation[3] < 0 ? rotation.map((v) => -v) : [...rotation];
+  const entry = [...q, ...translation].map(round6);
+  const identity = entry.every((v, i) => Math.abs(v - (i === 3 ? 1 : 0)) < 1e-6);
+  return identity ? undefined : entry;
+}
+
 /**
  * Write `<outDir>/facial.json` for a character with a face rig; returns a one-line report, or
- * undefined when the character has none.
+ * undefined when the character has none. `nodeFrames(name)` gives a face bone's and its parent's
+ * FBX -> glb frame change (clip-glb.mjs bindFrame): the rig's pose is in the FBX's local terms,
+ * the engine writes it into the glb's as parentFrame⁻¹ · pose · frame, like a clip's channels.
  */
-export function writeFacialJson(actorDir, globalFacialDir, glbNodeNames, outDir) {
+export function writeFacialJson(actorDir, globalFacialDir, glbNodeNames, nodeFrames, outDir) {
   const rigFile = path.join(actorDir, 'facial', 'facemorph_avatar.json');
   if (!fs.existsSync(rigFile)) return undefined;
   const rig = compileFacialRig(rigFile, glbNodeNames);
   const emotion = readEmotion(globalFacialDir, DEFAULT_EMOTION, rig.ctrls);
   const round = (a) => a.map(round6);
   const out = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     rig: rig.name,
     disableBlink: rig.disableBlink,
-    bones: rig.bones.map((b) => ({ node: b.node, t: round(b.t), e: round(b.e), s: round(b.s) })),
+    bones: rig.bones.map((b) => {
+      const { frame, parentFrame } = nodeFrames(b.node);
+      return {
+        node: b.node,
+        t: round(b.t),
+        e: round(b.e),
+        s: round(b.s),
+        frame: frameEntry(frame),
+        parentFrame: frameEntry(parentFrame),
+      };
+    }),
     ctrls: Object.fromEntries(
       Object.entries(rig.ctrls).map(([name, c]) => [name, { ...c, bones: c.bones.map(round) }]),
     ),
