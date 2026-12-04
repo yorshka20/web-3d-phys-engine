@@ -17,6 +17,8 @@ import { ShapeComponent } from '../../components/physics/shape/ShapeComponent';
 import { SpiralMovementComponent } from '../../components/projectile/SpiralProjectileComponent';
 import { AnimationComponent } from '../../components/rendering/AnimationComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
+import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { ClipEffectsComponent } from '../../components/rendering/ClipEffectsComponent';
 import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
@@ -99,6 +101,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ClipEffectsComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
+  ParameterVisibilityComponent,
+  ParameterToggleComponent,
   AnimatedMaterialComponent,
   EffectMeshComponent,
   EntityRenderVfxComponent,

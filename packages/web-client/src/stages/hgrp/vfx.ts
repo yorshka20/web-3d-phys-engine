@@ -1,3 +1,4 @@
+import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import {
   ClipEffectsComponent,
   type ClipEffectState,
@@ -263,7 +264,9 @@ export function hgrpPlayingClip(character: HGRPStageCharacter): string {
 export function restartHGRPVfx(character: HGRPStageCharacter): void {
   const clips = clipEffectsOf(character);
   if (clips) clips.restart = true;
-  character.weapon?.display.restart();
+  for (const entity of character.weapon?.entities ?? []) {
+    entity.tryGetComponent(ParameterToggleComponent)?.timeline.restart();
+  }
 }
 
 // Whether every clip effect has been brought to its clip's playhead

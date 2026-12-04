@@ -12,6 +12,8 @@ import { SkeletalAnimationSystem } from '@ecs/systems/animation/SkeletalAnimatio
 import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
 import { SocketSystem } from '@ecs/systems/animation/SocketSystem';
 import { ClipEffectSystem } from '@ecs/systems/animation/ClipEffectSystem';
+import { ParameterToggleSystem } from '@ecs/systems/animation/ParameterToggleSystem';
+import { ParameterVisibilitySystem } from '@ecs/systems/animation/ParameterVisibilitySystem';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
@@ -80,6 +82,8 @@ export async function bootApp({
   world.addSystem(new FacialSystem());
   world.addSystem(new SkeletonPoseSystem());
   world.addSystem(new ClipEffectSystem());
+  world.addSystem(new ParameterVisibilitySystem());
+  world.addSystem(new ParameterToggleSystem());
   world.addSystem(new SocketSystem());
   world.addSystem(new ParticleSimulationSystem());
   world.addSystem(new EffectMeshSystem());

@@ -11,7 +11,6 @@ import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
-import { HGRPAttachmentSystem } from './attachments';
 import { installHGRPAutomation } from './automation';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
@@ -37,7 +36,6 @@ export async function createHGRPStage(world: World) {
   await resetHGRPStage();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
 
-  world.addSystem(new HGRPAttachmentSystem());
   world.addSystem(new HGRPLightRigSystem());
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);

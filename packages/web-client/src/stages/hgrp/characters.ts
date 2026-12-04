@@ -2,6 +2,9 @@ import { Transform3DComponent } from '@ecs/components/physics/Transform3DCompone
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
 import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
+import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
+import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
+import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
@@ -16,7 +19,6 @@ import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
-import { WeaponDisplayTimeline } from '@ecs/systems/animation/weaponDisplayState';
 import {
   effectRenderPreload,
   type ParticleEffectResources,
@@ -238,8 +240,6 @@ export interface HGRPStageWeaponSlot {
   entities: Entity[];
   // The effect entities the weapon carries, per socket (weaponEffects.ts)
   effects: string[][];
-  // The client's show / hide state machine run over the character's clip play
-  display: WeaponDisplayTimeline;
 }
 
 export function hgrpWeaponAssetId(weapon: HGRPWeaponSource, refined = false): string {
@@ -276,7 +276,7 @@ export interface HGRPStageCharacter {
   rotation: { x: number; y: number; z: number };
   scale: number;
   // Whether the weapon mounts are drawn, as far as the user is concerned: a clip's WeaponHide
-  // parameter hides them on top of this (attachments.ts), the way the game does per clip; the
+  // parameter hides them on top of this (ParameterToggleComponent), the way the game does per clip; the
   // photo mode's own rule has no counterpart here.
   weaponVisible: boolean;
   // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
@@ -670,6 +670,22 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
   // Its clips' Animator parameters (WeaponHide, the decos' hide curves), which show and hide its props
   entity.addComponent(world.createComponent(AnimCurvesComponent, {}));
+  // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
+  // per the export's README): it shows while its Animator parameter is below 0.1, where a clip
+  // that does not drive it leaves it at the controller's default, 0. The client loads the decos
+  // and the static weapon only in Character Info, so they show only while the clip plays as a
+  // state of the character's own Animator. A hidden mount hides what it carries.
+  entity.addComponent(
+    world.createComponent(ParameterVisibilityComponent, {
+      bindings: character.mounts.map((mount) => ({
+        instances: mount.instances,
+        parameter: mount.hideHash,
+        host: mount.host,
+      })),
+      hiddenFrom: 0.1,
+      animatorStatesOnly: true,
+    }),
+  );
   // The face layer (FacialSystem) runs only where the model carries a face rig
   entity.addComponent(world.createComponent(FacialComponent, {}));
 
@@ -769,13 +785,23 @@ function resolveWeaponSlot(
     refined: refinedFromUrl(),
     entities: [],
     effects: [],
-    display: new WeaponDisplayTimeline(),
   };
 }
 
 export function setHGRPWeaponVisible(character: HGRPStageCharacter, visible: boolean): void {
   character.weaponVisible = visible;
+  for (const entity of character.weapon?.entities ?? []) {
+    const toggle = entity.tryGetComponent(ParameterToggleComponent);
+    if (toggle) toggle.enabled = visible;
+  }
 }
+
+// The client's clip naming: `A_actor_<actor>_battle_*` are combat clips
+const BATTLE_CLIP = /_battle_/;
+// The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`)
+const TEAM_CLIP = /_uiteam_/;
+// Either of them
+const BATTLE_OR_TEAM_CLIP = /_battle_|_uiteam_/;
 
 /**
  * Unlocks or locks the character's max potential: its CharacterNPR_VFX layer
@@ -836,7 +862,7 @@ function loadHGRPWeapon(weapon: HGRPWeaponSource, refined: boolean): Promise<voi
 /**
  * Mount `weaponId` (a library weapon of the slot's type) in every socket of the character's
  * weapon slot, replacing what was there. Each socket gets an entity of its own, carried by the
- * character's posed socket node (SocketComponent); attachments.ts shows and hides them.
+ * character's posed socket node (SocketComponent); ParameterToggleSystem shows and hides them.
  */
 export async function setHGRPWeapon(
   world: World,
@@ -883,7 +909,33 @@ export async function setHGRPWeapon(
     if (model?.nodes) {
       entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
     }
-    // Shown by HGRPAttachmentSystem once the socket has placed it
+    // Drawn with the character, and with the prop whose prefab holds its socket
+    entity.addComponent(
+      world.createComponent(VisibilityParentComponent, { parent: host.id, part: socket.host }),
+    );
+    // The weapon follows the client's state machine over the clip's WeaponHide
+    // (parameterToggle.ts): shown once the parameter falls to 0.01, and still drawn for the
+    // display config's disappear duration after it rises, while its disappear effect plays
+    // (attachHGRPWeaponVfx sets those). Its Character Info clips (`ui_*`, 813 of 863) all carry
+    // WeaponHide. A clip that does not drive it is the viewer's to decide: in a world clip the
+    // display config's showWhenFight puts it in the combat clips, and the relax and interaction
+    // clips play with empty hands (laevat's ice cream is eaten without the sword) — inferred
+    // from the clip set. The team screen shows the weapon (the display config's showWhenIdle)
+    // whatever WeaponHide its clips carry: every character's `uiteam_idle_*` holds WeaponHide at
+    // 1 throughout, a curve the Character Info clips share, while the hands grip as on the
+    // weapon page and the user confirmed laevat holds her sword there. Inferred, not read from
+    // client code: those clips count as not driving it.
+    entity.addComponent(
+      world.createComponent(ParameterToggleComponent, {
+        driver: host.id,
+        parameter: slot.hideHash,
+        shownAtMost: 0.01,
+        ignoredIn: TEAM_CLIP,
+        shownUndrivenIn: BATTLE_OR_TEAM_CLIP,
+        enabled: character.weaponVisible,
+      }),
+    );
+    // Shown by ParameterToggleSystem once the host has a pose to place it on
     entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
     world.addEntity(entity);
     return entity;

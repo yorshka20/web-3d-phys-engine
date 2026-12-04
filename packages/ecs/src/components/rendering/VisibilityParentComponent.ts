@@ -3,6 +3,9 @@ import { Component } from '../../core/ecs/Component';
 export interface VisibilityParentComponentProps {
   // Id of the entity this one is drawn with
   parent: string;
+  // The parent's part it hangs on (a ParameterVisibilityComponent binding): drawn only while
+  // that part is
+  part?: number;
 }
 
 /**
@@ -16,19 +19,23 @@ export class VisibilityParentComponent extends Component {
   static componentName = 'VisibilityParent';
 
   parent: string;
+  part: number | undefined;
 
   constructor(props: VisibilityParentComponentProps) {
     super(VisibilityParentComponent.componentName);
     this.parent = props.parent;
+    this.part = props.part;
   }
 
   recreate(props: VisibilityParentComponentProps): void {
     this.reset();
     this.parent = props.parent;
+    this.part = props.part;
   }
 
   reset(): void {
     super.reset();
     this.parent = '';
+    this.part = undefined;
   }
 }
