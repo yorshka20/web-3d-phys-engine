@@ -32,8 +32,9 @@ import {
 // effects are there from its first frame.
 //
 // Of the states that share a clip (laevat's overview_to_weapon from the equip page or from the
-// overview), the first one's effects play unless another is chosen (chooseHGRPClipState); the
-// effects of every state are loaded with the clip, so a choice swaps them in at once.
+// overview), the effects of the state the character's Animator plays it as fire
+// (animatorStates.ts chooseHGRPClipState, or an exit-time transition entering it); the effects
+// of every state are loaded with the clip, so a change swaps them in at once.
 
 // Frames the ready signal waits at most for the effects to catch up with their clips
 const CATCH_UP_FRAMES = 120;
@@ -259,45 +260,6 @@ export function hgrpPlayingClip(character: HGRPStageCharacter): string {
     | GLTFModel
     | undefined;
   return (skeleton && model?.animations?.[skeleton.clipIndex]?.name) || '';
-}
-
-/** The states that play `clipName` on the character, and the one it plays as. */
-export function hgrpClipStates(
-  character: HGRPStageCharacter,
-  clipName: string,
-): { names: string[]; chosen: number } {
-  const clips = clipEffectsOf(character);
-  if (!clips) return { names: [], chosen: 0 };
-  return {
-    names: clips.statesOf(clipName).map((state) => state.name),
-    chosen: clips.stateOf(clipName),
-  };
-}
-
-/**
- * Plays `clipName` on the character as one of the states that share it: its index, or its
- * controller path or a dotted tail of it (`Weapon.FromEquip`). Throws on a state the clip does
- * not have; a clip that brings no effects has no states and takes no choice.
- */
-export function chooseHGRPClipState(
-  character: HGRPStageCharacter,
-  clipName: string,
-  state: number | string,
-): void {
-  const clips = clipEffectsOf(character);
-  const names = clips?.statesOf(clipName).map((entry) => entry.name) ?? [];
-  if (!clips || names.length === 0) return;
-  const index =
-    typeof state === 'number'
-      ? state
-      : names.findIndex((name) => name === state || name.endsWith(`.${state}`));
-  if (index < 0 || index >= names.length) {
-    throw new Error(
-      `[hgrp] ${character.label}: clip ${clipName} has no state ${JSON.stringify(state)}; ` +
-        `one of: ${names.map((name, i) => `${i} ${name}`).join(', ')}`,
-    );
-  }
-  clips.chooseState(clipName, index);
 }
 
 /**

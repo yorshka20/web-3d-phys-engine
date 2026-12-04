@@ -8,7 +8,6 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 
 import type { HGRPStageCharacter } from './characters';
-import { chooseHGRPClipState as chooseHGRPVfxState, hgrpClipStates as hgrpVfxStates } from './vfx';
 
 // The character's Animator controller as scripts/hgrp/convert.mjs writes it (`animator.json`):
 // every state that plays a clip, and what each mounted prop's own Animator plays in the state
@@ -186,7 +185,7 @@ export function hgrpClipStates(
   clipName: string,
 ): { names: string[]; chosen: number } {
   const animator = animatorOf(character);
-  if (!animator) return hgrpVfxStates(character, clipName);
+  if (!animator) return { names: [], chosen: 0 };
   return {
     names: animator.statesOf(clipName).map((state) => state.path),
     chosen: animator.indexOf(clipName),
@@ -196,7 +195,7 @@ export function hgrpClipStates(
 /**
  * Plays `clipName` on the character as one of the states that share it: its index, or its
  * controller path or a dotted tail of it (`Weapon.FromEquip`). Throws on a state the clip does
- * not have. The props and the effects follow the same state.
+ * not have. The props and the effects (ClipEffectSystem) follow the same state.
  */
 export function chooseHGRPClipState(
   character: HGRPStageCharacter,
@@ -204,10 +203,7 @@ export function chooseHGRPClipState(
   state: number | string,
 ): void {
   const animator = animatorOf(character);
-  if (!animator) {
-    chooseHGRPVfxState(character, clipName, state);
-    return;
-  }
+  if (!animator) return;
   const names = animator.statesOf(clipName).map((entry) => entry.path);
   if (names.length === 0) return;
   const index =
@@ -221,8 +217,4 @@ export function chooseHGRPClipState(
     );
   }
   animator.chooseState(clipName, index);
-  // The effects list only the states that fire any
-  if (hgrpVfxStates(character, clipName).names.includes(names[index])) {
-    chooseHGRPVfxState(character, clipName, names[index]);
-  }
 }

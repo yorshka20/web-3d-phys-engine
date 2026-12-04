@@ -1,4 +1,5 @@
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import {
   ClipEffectsComponent,
   type ClipEffectTrigger,
@@ -27,8 +28,10 @@ const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] }
 
 /**
  * Spawns the effects a host's playing clip brings (ClipEffectsComponent) and retires the
- * previous clip's. Of the states that share a clip, the chosen one's effects play; choosing
- * another swaps them in on the clip clock, so they stand where that entry would have them.
+ * previous clip's. Of the states that share a clip, the effects of the state the host's
+ * Animator plays it as (AnimatorStateComponent.stateOf) play; another state — picked, or
+ * entered by an exit-time transition — swaps its effects in on the clip clock, so they stand
+ * where that entry would have them.
  *
  * The effects on stage are a function of the clip each host plays, however it came to play it
  * (a pick, an entrance handing over to its idle): the system compares the playing clip with
@@ -91,7 +94,11 @@ export class ClipEffectSystem extends System {
       }
       if (clip !== clips.clip) this.changeClip(clips, skeleton, clip, vfx);
       this.retireLeftovers(clips, skeleton, vfx);
-      this.spawnReady(host, model, clips, skeleton, vfx);
+      const animator = host.hasComponent(AnimatorStateComponent.componentName)
+        ? host.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
+        : undefined;
+      const state = clip === undefined ? undefined : animator?.stateOf(clip)?.path;
+      this.spawnReady(host, model, clips, skeleton, vfx, state);
       clips.lastElapsed = skeleton.elapsed;
 
       const visible = host.hasComponent(WebGPU3DRenderComponent.componentName)
@@ -175,9 +182,10 @@ export class ClipEffectSystem extends System {
     clips: ClipEffectsComponent,
     skeleton: SkeletonComponent,
     vfx: EntityRenderVfxComponent | undefined,
+    state: string | undefined,
   ) {
-    const triggers = clips.clip === undefined ? [] : clips.triggersOf(clips.clip);
-    // The spawned effects are the chosen state's: another state's go with no play-out, the
+    const triggers = clips.clip === undefined ? [] : clips.triggersOf(clips.clip, state);
+    // The spawned effects are the played state's: another state's go with no play-out, the
     // clip now stands for an entry that never fired them
     clips.spawned = clips.spawned.filter(({ entity, trigger }) => {
       if (triggers.includes(trigger)) return true;

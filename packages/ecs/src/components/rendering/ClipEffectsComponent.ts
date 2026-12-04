@@ -61,9 +61,9 @@ export interface LeftoverClipEffect {
 /**
  * The effects a skinned entity's clips bring with them (an Animator state's effects in Unity).
  * Several states can play one clip with different effects (a page reached from two others);
- * the viewer plays a clip, not a state, so which state it stands for is a choice per clip,
- * the first by default. ClipEffectSystem spawns the chosen state's triggers when the host
- * starts playing the clip, and swaps them when the choice changes, each a
+ * which of them the clip stands for is the host's AnimatorStateComponent's state of the clip
+ * (the first state here when the host has none). ClipEffectSystem spawns that state's triggers
+ * when the host starts playing the clip, and swaps them when the state changes, each a
  * ParticleEffectComponent entity on the host's clip clock — effect time = played time - clip
  * start — so pausing or scrubbing the clip pauses or scrubs its effects. A trigger whose
  * effect is not in `effects` yet spawns once it is added; the clip clock makes it start where
@@ -73,8 +73,6 @@ export class ClipEffectsComponent extends Component {
   static componentName = 'ClipEffects';
 
   byClip: ReadonlyMap<string, readonly ClipEffectState[]> = new Map();
-  // The chosen state per clip, an index into byClip's list; a clip absent here plays its first
-  readonly chosenStates = new Map<string, number>();
   // The effects the triggers name, filled by whoever loads them
   readonly effects = new Map<string, LoadedClipEffect>();
   // Owned by ClipEffectSystem: the clip whose effects are spawned, its spawned effects and
@@ -98,26 +96,14 @@ export class ClipEffectsComponent extends Component {
     return this.byClip.get(clip) ?? [];
   }
 
-  /** The index of the state `clip` plays as. */
-  stateOf(clip: string): number {
-    return this.chosenStates.get(clip) ?? 0;
-  }
-
-  /** The triggers `clip` fires as its chosen state. */
-  triggersOf(clip: string): readonly ClipEffectTrigger[] {
-    return this.statesOf(clip)[this.stateOf(clip)]?.triggers ?? [];
-  }
-
   /**
-   * Plays `clip` as its state `index` from now on. ClipEffectSystem replaces the effects of a
-   * clip that is playing with the new state's, as if the clip had been entered through it.
+   * The triggers `clip` fires played as the state at full path `state` — none for a state that
+   * fires no effects — or, with no state given, as the first state that plays it.
    */
-  chooseState(clip: string, index: number): void {
-    const count = this.statesOf(clip).length;
-    if (!Number.isInteger(index) || index < 0 || index >= count) {
-      throw new RangeError(`clip ${clip} has ${count} states, no state ${index}`);
-    }
-    this.chosenStates.set(clip, index);
+  triggersOf(clip: string, state: string | undefined): readonly ClipEffectTrigger[] {
+    const states = this.statesOf(clip);
+    const played = state === undefined ? states[0] : states.find(({ name }) => name === state);
+    return played?.triggers ?? [];
   }
 
   recreate(props: ClipEffectsProps): void {
@@ -128,7 +114,6 @@ export class ClipEffectsComponent extends Component {
   reset(): void {
     super.reset();
     this.byClip = new Map();
-    this.chosenStates.clear();
     this.effects.clear();
     this.clip = undefined;
     this.spawned = [];

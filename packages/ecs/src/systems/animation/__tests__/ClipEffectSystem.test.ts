@@ -5,6 +5,7 @@ import { mat4 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
+import { AnimatorStateComponent } from '../../../components/rendering/AnimatorStateComponent';
 import {
   ClipEffectsComponent,
   type ClipEffectTrigger,
@@ -288,14 +289,27 @@ describe('ClipEffectSystem', () => {
     expect(vfx.timeline).toEqual([]);
   });
 
-  it("plays a shared clip as its chosen state, swapping a playing clip's effects", async () => {
+  it("plays a shared clip as its Animator's state, swapping a playing clip's effects", async () => {
+    const state = (path: string) => ({ path, clip: 'entrance', loop: false, layers: [] });
+    const animator = world.createComponent(AnimatorStateComponent, {
+      byClip: new Map([
+        [
+          'entrance',
+          [
+            state('Base Layer.Overview.Start'),
+            state('Base Layer.Overview.FromEquip'),
+            state('Base Layer.Overview.FromDoc'),
+          ],
+        ],
+      ]),
+    }) as AnimatorStateComponent;
+    host.addComponent(animator);
     clips.effects.set('looping', { effect: looping, resources });
     await frame(0);
     await frame(0.5);
-    expect(clips.stateOf('entrance')).toBe(0);
     expect(effects()).toHaveLength(2);
 
-    clips.chooseState('entrance', 1);
+    animator.enterState('Base Layer.Overview.FromEquip');
     await frame(0.55);
     // The first state's effects are gone at once; the second's stands at the playhead
     expect(clips.leftovers).toHaveLength(0);
@@ -310,7 +324,11 @@ describe('ClipEffectSystem', () => {
     skeleton.clipIndex = 0;
     await frame(0.1);
     expect(clips.spawned.map(({ trigger }) => trigger.node)).toEqual([0]);
-    expect(() => clips.chooseState('entrance', 2)).toThrow(RangeError);
+
+    // A state that fires no effects plays the clip with none
+    animator.chooseState('entrance', 2);
+    await frame(0.2);
+    expect(clips.spawned).toHaveLength(0);
   });
 
   it("runs a looping clip's effects on through its wraps, as a state entered once", async () => {
