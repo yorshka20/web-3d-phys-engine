@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "format": "oxfmt packages/ecs/src packages/renderer/src packages/web-client/src scripts",
-    "format:check": "oxfmt --check packages/ecs/src packages/renderer/src packages/web-client/src scripts"
+    "format": "oxfmt packages/ecs/src packages/renderer/src packages/animation/src packages/web-client/src scripts",
+    "format:check": "oxfmt --check packages/ecs/src packages/renderer/src packages/animation/src packages/web-client/src scripts"
   },
   "keywords": [
     "webgpu",

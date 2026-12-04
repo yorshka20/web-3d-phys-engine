@@ -6,6 +6,8 @@ import { convertGLTFAnimations } from '../gltfAnimations';
 import { withGLTFCodecs } from '../gltfIO';
 import { stanceSpeedOf } from '@animation/locomotion/gait';
 import { takeoffTimeOf } from '@animation/locomotion/takeoff';
+import { measureLocomotion } from '@animation/locomotion/measure';
+import type { AnimationClip } from '@animation/clip/types';
 
 // The girl body type's in-place gait cycles and jump starts (machine-local assets)
 const clips = resolve(__dirname, '../../../../web-client/assets/hgrp/_common/girl/clips');
@@ -45,5 +47,37 @@ describe.skipIf(!present)('takeoffTimeOf', () => {
     expect(await takeoff('idle_jump_start_l')).toBeCloseTo(0.13, 1);
     expect(await takeoff('run_jump_start_l')).toBeCloseTo(0.13, 1);
     expect(await takeoff('sprint_jump_start_r')).toBeCloseTo(0.15, 1);
+  });
+});
+
+describe.skipIf(!present)('measureLocomotion', () => {
+  it('scales the cycles’ speeds and takes the median takeoff of the jump starts', async () => {
+    const loaded = new Map<string, AnimationClip>();
+    for (const name of names) loaded.set(name, await load(name));
+    const footed = (clip: string) => ({ clip, foot: undefined });
+    const { gaitSpeeds, jumpDelay } = measureLocomotion(
+      {
+        idle: 'idle_loop',
+        cycles: { walk: 'walk_loop', run: 'run_loop', sprint: 'sprint_loop' },
+        starts: { walk: [], run: [], sprint: [] },
+        stops: { walk: [], run: [], sprint: [] },
+        turns: [],
+        pivots: {},
+        jumps: {
+          starts: {
+            idle: { l: footed('idle_jump_start_l') },
+            run: { l: footed('run_jump_start_l') },
+            sprint: { r: footed('sprint_jump_start_r') },
+          },
+          falls: {},
+          lands: {},
+        },
+      },
+      (name) => loaded.get(name)!,
+      2,
+    );
+    expect(gaitSpeeds.walk).toBeCloseTo(2 * 1.52, 1);
+    expect(gaitSpeeds.sprint).toBeCloseTo(2 * 7.07, 1);
+    expect(jumpDelay).toBeCloseTo(0.13, 1);
   });
 });

@@ -1,0 +1,101 @@
+import type { AnimationClip } from '@animation/clip/types';
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
+import {
+  LOCOMOTION_PARAMS,
+  locomotionGraph,
+  type LocomotionSet,
+  TURN_IN_PLACE_PARAMS,
+} from '@animation/locomotion/graph';
+import { measureLocomotion } from '@animation/locomotion/measure';
+import { CharacterMovementComponent } from '../components/movement/CharacterMovementComponent';
+import { LocomotionAnimComponent } from '../components/movement/LocomotionAnimComponent';
+import { MoveIntentComponent } from '../components/movement/MoveIntentComponent';
+import { PlayerControlComponent } from '../components/movement/PlayerControlComponent';
+import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
+import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
+import type { Entity } from '../core/ecs/Entity';
+import type { World } from '../core/ecs/World';
+
+export interface ControlledCharacterOptions {
+  // The graph's name, for its errors
+  name: string;
+  set: LocomotionSet;
+  // A clip of the set by its name there; every name in the set must resolve
+  clip: (name: string) => AnimationClip;
+  // The clips' normalized units in the character's model units (a humanoid's human scale)
+  scale: number;
+  // The model-space point the character stands on and turns about
+  pivot: readonly [number, number, number];
+  // How high a jump climbs and the gravity it falls under, in the clips' units
+  jumpHeight: number;
+  gravity: number;
+}
+
+/** What the entity played before it was put under control. */
+export type ControlledPlayback = Pick<AnimGraphComponent, 'graph' | 'playing' | 'speed'>;
+
+// The components control adds, and takes away again
+const CONTROL_COMPONENTS = [
+  MoveIntentComponent,
+  PlayerControlComponent,
+  CharacterMovementComponent,
+  LocomotionAnimComponent,
+  RootMotionComponent,
+] as const;
+
+/**
+ * Puts a skinned entity under the player's keys, moving with a locomotion set: its graph
+ * replaces what the entity plays, and the movement components join it (PlayerControlSystem →
+ * LocomotionAnimSystem → CharacterMovementSystem drive it from then on). Returns what the
+ * entity played, for releaseCharacterControl.
+ */
+export function takeCharacterControl(
+  world: World,
+  entity: Entity,
+  options: ControlledCharacterOptions,
+): ControlledPlayback {
+  const { set, scale } = options;
+  const { gaitSpeeds, jumpDelay } = measureLocomotion(set, options.clip, scale);
+  const { graph, jumps, turns } = locomotionGraph(options.name, set, gaitSpeeds);
+  const program = compileAnimGraph(graph);
+
+  const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
+  const previous: ControlledPlayback = {
+    graph: anim.graph,
+    playing: anim.playing,
+    speed: anim.speed,
+  };
+  anim.graph = new AnimGraphInstance(program);
+  anim.playing = true;
+  anim.speed = 1;
+
+  entity.addComponent(world.createComponent(MoveIntentComponent, {}));
+  entity.addComponent(world.createComponent(PlayerControlComponent, {}));
+  entity.addComponent(
+    world.createComponent(CharacterMovementComponent, {
+      gaitSpeeds,
+      pivot: [options.pivot[0], options.pivot[1], options.pivot[2]],
+      jumpHeight: jumps && jumpDelay !== undefined ? options.jumpHeight * scale : 0,
+      jumpDelay,
+      gravity: options.gravity * scale,
+    }),
+  );
+  entity.addComponent(
+    world.createComponent(LocomotionAnimComponent, {
+      params: turns
+        ? { ...LOCOMOTION_PARAMS, turnInPlace: TURN_IN_PLACE_PARAMS }
+        : LOCOMOTION_PARAMS,
+    }),
+  );
+  entity.addComponent(world.createComponent(RootMotionComponent, {}));
+  return previous;
+}
+
+/** Takes the entity off the player's keys and gives it back what it played before. */
+export function releaseCharacterControl(entity: Entity, previous: ControlledPlayback): void {
+  for (const component of CONTROL_COMPONENTS) entity.removeComponent(component.componentName);
+  Object.assign(
+    entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName),
+    previous,
+  );
+}

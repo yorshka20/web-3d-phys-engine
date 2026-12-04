@@ -119,8 +119,10 @@ Four source packages plus an asset submodule:
 - `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
   sampling (`clip/`), the Unity humanoid solver and retargeting (`humanoid/`), the face rig
   (`facial/`), the pose graph (`graph/`: definition, compiled program, phase sync, pose
-  accumulator) and the locomotion measurements (`locomotion/`: root motion, gait speed,
-  takeoff). `AnimatedModel` (`rig.ts`) is the model as animation sees it; the renderer's
+  accumulator) and locomotion (`locomotion/`: the measurements — root motion, gait speed,
+  takeoff, a whole set's `measureLocomotion` — and the locomotion state machine built from
+  a clip set by role, `graph.ts`). ecs's `entities/controlledCharacter.ts` puts an entity
+  under the player's keys with such a set (`takeCharacterControl` / `releaseCharacterControl`). `AnimatedModel` (`rig.ts`) is the model as animation sees it; the renderer's
   `GLTFModel` extends it. The glTF importer of clips (`convertGLTFAnimations`,
   `attachGLTFClips`) stays in the renderer's `assets/`.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
