@@ -14,6 +14,8 @@ import { CharacterMovementComponent } from '../components/movement/CharacterMove
 import { LocomotionAnimComponent } from '../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../components/movement/PlayerControlComponent';
+import { SquadComponent, type SquadSetting } from '../components/movement/SquadComponent';
+import { SquadFollowerComponent } from '../components/movement/SquadFollowerComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
 import type { Entity } from '../core/ecs/Entity';
@@ -32,6 +34,9 @@ export interface ControlledCharacterOptions {
   // How high a jump climbs and the gravity it falls under, in the clips' units
   jumpHeight: number;
   gravity: number;
+  // The squad leader the character follows (SquadFollowSystem drives it); without one the
+  // player's keys do (PlayerControlSystem)
+  follow?: Entity;
 }
 
 /** What the entity played before it was put under control. */
@@ -45,12 +50,15 @@ const CONTROL_COMPONENTS = [
   LocomotionAnimComponent,
   RootMotionComponent,
   AttackComboComponent,
+  SquadFollowerComponent,
+  SquadComponent,
 ] as const;
 
 /**
  * Puts a skinned entity under the player's keys, moving with a locomotion set: its graph
  * replaces what the entity plays, and the movement components join it (PlayerControlSystem →
- * LocomotionAnimSystem → CharacterMovementSystem drive it from then on). Returns what the
+ * LocomotionAnimSystem → CharacterMovementSystem drive it from then on). With `follow` it is
+ * a squad follower instead, moved by SquadFollowSystem after that leader. Returns what the
  * entity played, for releaseCharacterControl.
  */
 export function takeCharacterControl(
@@ -77,7 +85,11 @@ export function takeCharacterControl(
   anim.speed = 1;
 
   entity.addComponent(world.createComponent(MoveIntentComponent, {}));
-  entity.addComponent(world.createComponent(PlayerControlComponent, {}));
+  entity.addComponent(
+    options.follow
+      ? world.createComponent(SquadFollowerComponent, { leader: options.follow.id })
+      : world.createComponent(PlayerControlComponent, {}),
+  );
   entity.addComponent(
     world.createComponent(CharacterMovementComponent, {
       gaitSpeeds,
@@ -105,7 +117,18 @@ export function takeCharacterControl(
   return previous;
 }
 
-/** Takes the entity off the player's keys and gives it back what it played before. */
+/**
+ * Makes the entity a squad's leader: the characters following it (takeCharacterControl's
+ * `follow`) keep the formation of `setting`, whose metres are `unit` world units.
+ */
+export function leadSquad(world: World, leader: Entity, setting: SquadSetting, unit: number): void {
+  leader.addComponent(world.createComponent(SquadComponent, { setting, unit }));
+}
+
+/**
+ * Takes the entity off the player's keys (or its squad, led or followed) and gives it back
+ * what it played before.
+ */
 export function releaseCharacterControl(entity: Entity, previous: ControlledPlayback): void {
   for (const component of CONTROL_COMPONENTS) entity.removeComponent(component.componentName);
   Object.assign(

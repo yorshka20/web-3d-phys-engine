@@ -94,7 +94,7 @@ export class CharacterMovementSystem extends System {
         const step = movement.turnRate * deltaTime;
         movement.yaw = wrapAngle(yaw + Math.max(-step, Math.min(step, turn)));
       }
-      const wanted = share * movement.gaitSpeeds[intent.gait];
+      const wanted = share * movement.gaitSpeeds[intent.gait] * intent.speedScale;
       const rate = wanted > movement.driveSpeed ? movement.acceleration : movement.deceleration;
       const speed = flying
         ? movement.speed

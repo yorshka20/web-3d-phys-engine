@@ -19,6 +19,7 @@ import { CharacterMovementSystem } from '@ecs/systems/movement/CharacterMovement
 import { LocomotionAnimSystem } from '@ecs/systems/movement/LocomotionAnimSystem';
 import { AttackComboSystem } from '@ecs/systems/combat/AttackComboSystem';
 import { PlayerControlSystem } from '@ecs/systems/movement/PlayerControlSystem';
+import { SquadFollowSystem } from '@ecs/systems/movement/SquadFollowSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { EffectMeshSystem } from '@ecs/systems/rendering/EffectMeshSystem';
@@ -85,6 +86,7 @@ export async function bootApp({
     });
   }
   world.addSystem(new PlayerControlSystem());
+  world.addSystem(new SquadFollowSystem());
   world.addSystem(new LocomotionAnimSystem());
   world.addSystem(new AttackComboSystem());
   world.addSystem(new SkeletalAnimationSystem());

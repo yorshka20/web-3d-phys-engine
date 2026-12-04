@@ -9,6 +9,8 @@ import { CharacterMovementComponent } from '../../components/movement/CharacterM
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
+import { SquadComponent } from '../../components/movement/SquadComponent';
+import { SquadFollowerComponent } from '../../components/movement/SquadFollowerComponent';
 import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
@@ -125,4 +127,6 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CharacterMovementComponent,
   LocomotionAnimComponent,
   AttackComboComponent,
+  SquadComponent,
+  SquadFollowerComponent,
 ];

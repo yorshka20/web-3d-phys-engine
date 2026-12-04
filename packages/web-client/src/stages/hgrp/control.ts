@@ -5,7 +5,9 @@ import type { OrbitView } from '@ecs/components/rendering/camera/CameraControlTy
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import {
+  type ControlledCharacterOptions,
   type ControlledPlayback,
+  leadSquad,
   releaseCharacterControl,
   takeCharacterControl,
 } from '@ecs/entities/controlledCharacter';
@@ -19,6 +21,7 @@ import {
   ensureHGRPClip,
   hasHGRPAvatar,
   type HGRPStageCharacter,
+  hgrpStage,
 } from './characters';
 import {
   hgrpActionClips,
@@ -26,6 +29,7 @@ import {
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
 } from './locomotionSet';
+import { HGRP_SQUAD_SETTING } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
@@ -33,7 +37,8 @@ import {
 // speeds they are animated for and kept in step by their phase curve, entered through a start
 // toward the asked direction and left through a stop on the foot the cycle stands on; Space
 // jumps off the foot the cycle stands on and lands back into the cycle or the stand. A tap of
-// a direction key from a stand turns on the spot toward it.
+// a direction key from a stand turns on the spot toward it. The other characters on the stage
+// follow it as its squad, each with its own locomotion set.
 
 // Placeholders until the export carries the game's MovementSetting (`_maxJumpHeight`,
 // `_gravity`), in the Avatar's normalized units (≈ m): the jump climbs this high
@@ -48,12 +53,16 @@ interface ControlSession {
   bodyType: string;
   // What the character played before, given back on exit
   playback: ControlledPlayback;
+  // The other characters following it, and what each played before
+  followers: { character: HGRPStageCharacter; playback: ControlledPlayback }[];
   // The orbit view the camera returns to; a locked orbit keeps following its subject
   orbit: OrbitView | undefined;
   locked: boolean;
 }
 
 let session: ControlSession | undefined;
+// The body type each character was last put under control with, by asset id
+const chosenBodyTypes = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 export function onHGRPControlChange(listener: () => void): () => void {
@@ -100,19 +109,17 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 }
 
 /**
- * Puts `character` under the player's control, moving with `bodyType`'s locomotion: its gait
- * cycles load first, the character keeps what it plays until they are there. Another character
- * under control is let go first.
+ * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
+ * loaded; with `actions`, the character's own attack and skill too.
  */
-export async function enterHGRPControl(
-  world: World,
+async function controlOptions(
   character: HGRPStageCharacter,
   bodyType: string,
-): Promise<void> {
+  actions: boolean,
+): Promise<ControlledCharacterOptions> {
   const model = modelOf(character);
-  const entity = character.entity;
   const rig = model?.humanoid?.rig;
-  if (!entity || !model || !rig) {
+  if (!character.entity || !model || !rig) {
     throw new Error(`[hgrp] ${character.label} has no Avatar to move its body with`);
   }
   const pool = new Set(character.source.clips.map((clip) => clip.name));
@@ -126,12 +133,11 @@ export async function enterHGRPControl(
     }),
   );
   const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
-  // The character's own attack and skill
-  const actions = hgrpActionClips(
-    character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
-  );
+  const own = actions
+    ? hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name))
+    : { combo: [] };
   await Promise.all(
-    [...actions.combo, ...(actions.skill ? [actions.skill] : [])].map(async (name) => {
+    [...own.combo, ...(own.skill ? [own.skill] : [])].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
       // replaces the list
       const index = await ensureHGRPClip(character, name);
@@ -139,8 +145,50 @@ export async function enterHGRPControl(
     }),
   );
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
-  const set = { ...locomotion, actions: { ...locomotion.actions, ...actions } };
+  return {
+    name: `locomotion ${bodyType}`,
+    set: { ...locomotion, actions: { ...locomotion.actions, ...own } },
+    clip: (name) => {
+      const clip = byName.get(name);
+      if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);
+      return clip;
+    },
+    scale: rig.scale,
+    pivot: character.anchor,
+    jumpHeight: JUMP_HEIGHT,
+    gravity: GRAVITY,
+  };
+}
 
+// The body type a follower moves with: the one last chosen for it under control, else its
+// leader's. The export does not say which body type a character is (export request
+// 2026-12-04-export-locomotion item 2).
+function followerBodyType(character: HGRPStageCharacter, leaderBodyType: string): string {
+  const chosen = chosenBodyTypes.get(character.assetId);
+  return chosen && hgrpBodyTypes(character).includes(chosen) ? chosen : leaderBodyType;
+}
+
+/**
+ * Puts `character` under the player's control, moving with `bodyType`'s locomotion, and the
+ * other characters on the stage that can move into its squad, following it: their gait
+ * cycles load first, the characters keep what they play until they are there. Another
+ * character under control is let go first. A follower that fails to load stays on the stage.
+ */
+export async function enterHGRPControl(
+  world: World,
+  character: HGRPStageCharacter,
+  bodyType: string,
+): Promise<void> {
+  const candidates = hgrpStage.characters.filter(
+    (other) => other !== character && other.visible && canControlHGRPCharacter(other),
+  );
+  const [options, ...settled] = await Promise.allSettled([
+    controlOptions(character, bodyType, true),
+    ...candidates.map((other) => controlOptions(other, followerBodyType(other, bodyType), false)),
+  ]);
+  if (options.status === 'rejected') throw options.reason;
+  const entity = character.entity!;
+  const model = modelOf(character)!;
   const lookAt: [number, number, number] = [
     character.anchor[0],
     headHeight(character, model),
@@ -152,20 +200,29 @@ export async function enterHGRPControl(
   const camera = activeCamera(world);
   const orbit = camera?.tryGetComponent(CameraControlComponent)?.getOrbitGoal();
   const locked = cameraViews().isLocked();
-  const playback = takeCharacterControl(world, entity, {
-    name: `locomotion ${bodyType}`,
-    set,
-    clip: (name) => {
-      const clip = byName.get(name);
-      if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);
-      return clip;
-    },
-    scale: rig.scale,
-    pivot: character.anchor,
-    jumpHeight: JUMP_HEIGHT,
-    gravity: GRAVITY,
+  const playback = takeCharacterControl(world, entity, options.value);
+  chosenBodyTypes.set(character.assetId, bodyType);
+  leadSquad(world, entity, HGRP_SQUAD_SETTING, hgrpStage.globalScale * character.scale);
+  const followers: ControlSession['followers'] = [];
+  settled.forEach((result, index) => {
+    const follower = candidates[index];
+    if (result.status === 'rejected') {
+      console.error(`[hgrp] ${follower.label} cannot follow:`, result.reason);
+      return;
+    }
+    // takeCharacterControl leaves the entity as it was when it throws: the squad goes on
+    // without this one, and the leader stays under control
+    try {
+      const playback = takeCharacterControl(world, follower.entity!, {
+        ...result.value,
+        follow: entity,
+      });
+      followers.push({ character: follower, playback });
+    } catch (error) {
+      console.error(`[hgrp] ${follower.label} cannot follow:`, error);
+    }
   });
-  session = { character, bodyType, playback, orbit, locked };
+  session = { character, bodyType, playback, followers, orbit, locked };
 
   if (camera) {
     const view = session.orbit;
@@ -178,14 +235,35 @@ export async function enterHGRPControl(
   emit();
 }
 
-/** Gives the character back to the stage: its row slot, what it played and the orbit camera. */
+/**
+ * Takes `character` out of control mode: the character under control ends it, a follower
+ * leaves the squad and goes back to its row slot and what it played.
+ */
+export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter): void {
+  if (!session) return;
+  if (session.character === character) {
+    exitHGRPControl(world);
+    return;
+  }
+  const index = session.followers.findIndex((follower) => follower.character === character);
+  if (index < 0) return;
+  const [follower] = session.followers.splice(index, 1);
+  giveBack(follower.character, follower.playback);
+  emit();
+}
+
+function giveBack(character: HGRPStageCharacter, playback: ControlledPlayback): void {
+  if (character.entity) releaseCharacterControl(character.entity, playback);
+  applyHGRPPlacement(character);
+}
+
+/** Gives the characters back to the stage: their row slots, what they played and the orbit camera. */
 export function exitHGRPControl(world: World): void {
   if (!session) return;
-  const { character, playback, orbit, locked } = session;
+  const { character, playback, followers, orbit, locked } = session;
   session = undefined;
-  const entity = character.entity;
-  if (entity) releaseCharacterControl(entity, playback);
-  applyHGRPPlacement(character);
+  giveBack(character, playback);
+  for (const follower of followers) giveBack(follower.character, follower.playback);
 
   const camera = activeCamera(world);
   if (camera) {

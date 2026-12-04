@@ -13,6 +13,8 @@ export class MoveIntentComponent extends Component {
   // World x / z
   readonly direction: [number, number] = [0, 0];
   gait: Gait = 'run';
+  // The gait's speed is scaled by this: a follower catching up with its slot goes faster
+  speedScale = 1;
   // Asks for a jump this frame: an edge, not a held key
   jump = false;
   // Ask for the next normal attack, the skill or a dodge this frame: edges
@@ -38,6 +40,7 @@ export class MoveIntentComponent extends Component {
     this.direction[0] = 0;
     this.direction[1] = 0;
     this.gait = 'run';
+    this.speedScale = 1;
     this.jump = false;
     this.attack = false;
     this.skill = false;

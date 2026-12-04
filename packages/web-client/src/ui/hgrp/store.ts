@@ -89,6 +89,7 @@ import {
   enterHGRPControl,
   exitHGRPControl,
   hgrpBodyTypes,
+  releaseHGRPCharacter,
   hgrpControlled,
   onHGRPControlChange,
 } from '../../stages/hgrp/control';
@@ -667,7 +668,7 @@ export function selectClipState(index: number): void {
 
 // Control mode plays the character's locomotion: whatever gives it another graph ends it first
 function releaseControlOf(character: HGRPStageCharacter): void {
-  if (connectedWorld && hgrpControlled()?.character === character) exitHGRPControl(connectedWorld);
+  if (connectedWorld) releaseHGRPCharacter(connectedWorld, character);
 }
 
 /** Puts the subject under the player's control, moving with `bodyType`'s locomotion set. */
