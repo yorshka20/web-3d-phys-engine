@@ -1,6 +1,5 @@
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { World } from '@ecs/core/ecs/World';
-import { ResourceManager } from '@ecs/core/resources/ResourceManager';
 import { SoundManager } from '@ecs/core/resources/SoundManager';
 import { GameStore } from '@ecs/core/store/GameStore';
 import { PerformanceSystem } from '@ecs/systems/core/PerformanceSystem';
@@ -15,7 +14,6 @@ export class Game {
   private world: World;
   private gameLoop: GameLoop;
   private store: GameStore;
-  private resourceManager: ResourceManager;
 
   private initialized: boolean = false;
   private initializationPromise: Promise<void> | null = null;
@@ -33,7 +31,6 @@ export class Game {
     this.world = new World();
     this.gameLoop = new GameLoop(this.world);
     this.store = GameStore.getInstance();
-    this.resourceManager = ResourceManager.getInstance();
 
     Game.instance = this;
 
