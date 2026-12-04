@@ -17,10 +17,10 @@ import { EffectPose } from './particles/effectPose';
  * mesh entities: one per drawable renderer the effect's resources list, spawned when the effect
  * first appears (or its resources change), placed every frame on the renderer's node — the
  * effect root's world matrix x the node chain, as the particle systems are, posed by the
- * effect's clips when it has any — shown while the effect is (ParticleRenderComponent.visible)
- * and the node chain is active, until the effect ends, and removed with the effect, however it
- * goes. Material properties the effect's clips drive on a renderer go on its entity's
- * AnimatedMaterialComponent.
+ * effect's clips when it has any — shown while the effect is on stage (past its delay, before
+ * its end) and shown (ParticleRenderComponent.visible) and the node chain is active, and
+ * removed with the effect, however it goes. Material properties the effect's clips drive on a
+ * renderer go on its entity's AnimatedMaterialComponent.
  *
  * Runs after SocketSystem has placed the frame's effect roots and before extraction.
  */
@@ -52,7 +52,7 @@ export class EffectMeshSystem extends System {
         ? entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName)
             .visible
         : true;
-      const visible = shown && !fx.simulation?.ended;
+      const visible = shown && (fx.simulation?.onStage ?? true);
       const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {
         const mesh = this.world.getEntityById(id);

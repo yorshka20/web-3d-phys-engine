@@ -366,6 +366,14 @@ export class ParticleEffectSimulation {
     return this.effectTime >= this.end;
   }
 
+  /**
+   * The effect is on stage: past its delay (EffectInstance starts it then, its renderers with
+   * it) and before its end. Its particle systems and mesh renderers draw only while it is.
+   */
+  get onStage(): boolean {
+    return this.started && !this.ended;
+  }
+
   /** The effect's auto-fade alpha now, 0..1 (1 without an auto fade). */
   get alpha(): number {
     const t = this.effectTime;
@@ -499,7 +507,7 @@ export class ParticleEffectSimulation {
 
   /** Writes this frame's instances into the batches. */
   write(camera: vec3 | undefined): void {
-    const drawn = this.started && !this.ended;
+    const drawn = this.onStage;
     const alpha = this.alpha;
     for (const system of this.systems) {
       const { batch, trailBatch } = system;

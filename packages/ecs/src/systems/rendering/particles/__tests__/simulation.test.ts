@@ -393,11 +393,16 @@ describe('effect controller', () => {
       emission: { ...burst(0), rateOverTime: { kind: 'const', value: 10 } },
     });
     const sim = simulate(withLogic({ duration: 1, loop: false, delay: 0.5, fadeOut: 0 }, looping));
+    run(sim, 0.45, 60);
+    // Not on stage before its delay, its mesh renderers no more than its systems
+    expect(sim.onStage).toBe(false);
     run(sim, 1.45, 60);
+    expect(sim.onStage).toBe(true);
     expect(sim.ended).toBe(false);
     expect(sim.batches[0].count).toBeGreaterThan(0);
     run(sim, 1.55, 60);
     expect(sim.ended).toBe(true);
+    expect(sim.onStage).toBe(false);
     expect(sim.finished(undefined)).toBe(true);
     expect(sim.batches[0].count).toBe(0);
     // A seek back before the end brings it back
