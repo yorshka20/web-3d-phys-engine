@@ -1,12 +1,10 @@
 import { Input3DComponent } from '@ecs/components/interaction/Input3DComponent';
-import { PhysicsComponent } from '@ecs/components/physics/PhysicsComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
-import { StatsComponent } from '@ecs/components/state/StatsComponent';
 import { type Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { FacialSystem } from '@ecs/systems/animation/FacialSystem';
@@ -15,7 +13,6 @@ import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
 import { SocketSystem } from '@ecs/systems/animation/SocketSystem';
 import { ClipEffectSystem } from '@ecs/systems/animation/ClipEffectSystem';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
-import { PhysicsSystem } from '@ecs/systems/physics/PhysicsSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { EffectMeshSystem } from '@ecs/systems/rendering/EffectMeshSystem';
@@ -71,7 +68,6 @@ export async function bootApp({
 
   world.addSystem(new Input3DSystem(rootElement));
   world.addSystem(new Transform3DSystem());
-  world.addSystem(new PhysicsSystem());
   world.addSystem(new OrbitCameraControlSystem({ targetIndicator }));
   if (targetIndicator) {
     registerShortcut({
@@ -258,10 +254,6 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
 
   // Mark as active camera
   camera.addComponent(world.createComponent(ActiveCameraTag, {}));
-
-  // Add additional components for physics and stats
-  camera.addComponent(world.createComponent(PhysicsComponent, { velocity: [0, 0, 0] }));
-  camera.addComponent(world.createComponent(StatsComponent, { moveSpeedMultiplier: 5 }));
 
   // Add camera to world
   world.addEntity(camera);
