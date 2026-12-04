@@ -1,6 +1,6 @@
 import { generateEntityId } from '../../utils/name';
 import { IPoolableConfig } from '../pool/IPoolable';
-import { EntityType, IComponent, IEntity } from './types';
+import { ComponentType, EntityType, IComponent, IEntity } from './types';
 
 /**
  * Base Entity class that implements the Entity interface
@@ -51,10 +51,15 @@ export class Entity implements IEntity {
   }
 
   getComponent<T extends IComponent>(componentName: string): T {
-    if (!this.components.has(componentName)) {
+    const component = this.components.get(componentName);
+    if (!component) {
       throw new Error(`Component ${componentName} does not exist on entity ${this.id}`);
     }
-    return this.components.get(componentName) as T;
+    return component as T;
+  }
+
+  tryGetComponent<T extends IComponent>(type: ComponentType<T>): T | undefined {
+    return this.components.get(type.componentName) as T | undefined;
   }
 
   hasComponent(componentName: string): boolean {

@@ -38,11 +38,8 @@ export class SoundManager {
   }
 
   static playSound(entity: IEntity, soundType: SoundType, volume?: number): void {
-    if (!entity.hasComponent(SoundEffectComponent.componentName)) return;
-
-    const soundEffect = entity.getComponent<SoundEffectComponent>(
-      SoundEffectComponent.componentName,
-    );
+    const soundEffect = entity.tryGetComponent(SoundEffectComponent);
+    if (!soundEffect) return;
     const sound = soundEffect?.getSound(soundType);
     if (sound) {
       const soundManager = SoundManager.getInstance();

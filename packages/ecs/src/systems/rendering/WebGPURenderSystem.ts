@@ -417,32 +417,26 @@ export class WebGPURenderSystem extends System {
     }
 
     // Check for PMX mesh component first
-    if (entity.hasComponent(PMXMeshComponent.componentName)) {
-      const pmxMeshComponent = entity.getComponent<PMXMeshComponent>(
-        PMXMeshComponent.componentName,
+    const pmxMeshComponent = entity.tryGetComponent(PMXMeshComponent);
+    if (pmxMeshComponent) {
+      return this.extractPMXMeshRenderData(
+        entity,
+        pmxMeshComponent,
+        transformComponent,
+        renderComponent,
       );
-      if (pmxMeshComponent) {
-        return this.extractPMXMeshRenderData(
-          entity,
-          pmxMeshComponent,
-          transformComponent,
-          renderComponent,
-        );
-      }
     }
 
     // check if the entity has a GLTF mesh component
-    if (entity.hasComponent(Mesh3DComponent.componentName)) {
-      const meshComponent = entity.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName);
-      if (meshComponent.descriptor.type === 'gltf') {
-        return this.extractGLTFMeshRenderData(
-          entity,
-          meshComponent,
-          transformComponent,
-          renderComponent,
-          preload,
-        );
-      }
+    const meshComponent = entity.tryGetComponent(Mesh3DComponent);
+    if (meshComponent?.descriptor.type === 'gltf') {
+      return this.extractGLTFMeshRenderData(
+        entity,
+        meshComponent,
+        transformComponent,
+        renderComponent,
+        preload,
+      );
     }
 
     // Fall back to regular mesh component
@@ -465,24 +459,13 @@ export class WebGPURenderSystem extends System {
     const entityWorldMatrix = transformComponent.getWorldMatrix();
     // Palettes are posed by SkeletalAnimationSystem earlier in this same render tick. A rigid
     // model (a sword carried on a socket) has no skeleton of its own.
-    const skeleton = entity.hasComponent(SkeletonComponent.componentName)
-      ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
-      : undefined;
+    const skeleton = entity.tryGetComponent(SkeletonComponent);
     // A skinned effect mesh's one skin is posed by EffectMeshSystem from the effect's bones
-    const effectPalette = entity.hasComponent(EffectMeshComponent.componentName)
-      ? entity.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName).palette
-      : undefined;
-    const vfx = entity.hasComponent(EntityRenderVfxComponent.componentName)
-      ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
-      : undefined;
-    const animated = entity.hasComponent(AnimatedMaterialComponent.componentName)
-      ? entity.getComponent<AnimatedMaterialComponent>(AnimatedMaterialComponent.componentName)
-          .sampledProperties
-      : undefined;
+    const effectPalette = entity.tryGetComponent(EffectMeshComponent)?.palette;
+    const vfx = entity.tryGetComponent(EntityRenderVfxComponent);
+    const animated = entity.tryGetComponent(AnimatedMaterialComponent)?.sampledProperties;
     // An afterimage ghost draws every primitive in its effect's material
-    const ghost = entity.hasComponent(AfterImageGhostComponent.componentName)
-      ? entity.getComponent<AfterImageGhostComponent>(AfterImageGhostComponent.componentName)
-      : undefined;
+    const ghost = entity.tryGetComponent(AfterImageGhostComponent);
     // A preload draws what every effect registered on the entity will once it plays
     const vfxPreload = preload && vfx ? entityVfxPreload(vfx) : undefined;
     const vfxKey = preload ? 'preload_vfx' : 'vfx';
@@ -637,14 +620,8 @@ export class WebGPURenderSystem extends System {
     const normalMatrix = this.calculateNormalMatrix(worldMatrix);
 
     // Extract animation data from entity components
-    let morphComponent: PMXMorphComponent | undefined;
-    let boneComponent: PMXBoneComponent | undefined;
-    if (entity.hasComponent(PMXMorphComponent.componentName)) {
-      morphComponent = entity.getComponent<PMXMorphComponent>(PMXMorphComponent.componentName);
-    }
-    if (entity.hasComponent(PMXBoneComponent.componentName)) {
-      boneComponent = entity.getComponent<PMXBoneComponent>(PMXBoneComponent.componentName);
-    }
+    const morphComponent = entity.tryGetComponent(PMXMorphComponent);
+    const boneComponent = entity.tryGetComponent(PMXBoneComponent);
 
     // Get animation data
     const boneMatrices = boneComponent ? this.extractBoneMatrices(boneComponent) : undefined;

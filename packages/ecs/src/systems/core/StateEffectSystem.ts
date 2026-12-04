@@ -23,19 +23,10 @@ export class StateEffectSystem extends System {
 
       // Handle movement and AI effects
       if (state.getIsDazed()) {
-        if (entity.hasComponent(PhysicsComponent.componentName)) {
-          const physics = entity.getComponent<PhysicsComponent>(PhysicsComponent.componentName);
-          physics.setVelocity([0, 0]);
-        }
-        if (entity.hasComponent(AIComponent.componentName)) {
-          const ai = entity.getComponent<AIComponent>(AIComponent.componentName);
-          ai.pause();
-        }
+        entity.tryGetComponent(PhysicsComponent)?.setVelocity([0, 0]);
+        entity.tryGetComponent(AIComponent)?.pause();
       } else {
-        if (entity.hasComponent(AIComponent.componentName)) {
-          const ai = entity.getComponent<AIComponent>(AIComponent.componentName);
-          ai.resume();
-        }
+        entity.tryGetComponent(AIComponent)?.resume();
       }
     }
   }

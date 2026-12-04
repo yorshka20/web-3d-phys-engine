@@ -6,15 +6,10 @@ import type { World } from '../../core/ecs/World';
 
 // An entity's own switch: its mesh render component's, else its particle batches', else on
 function ownVisible(entity: Entity): boolean {
-  if (entity.hasComponent(WebGPU3DRenderComponent.componentName)) {
-    return entity
-      .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-      .isVisible();
-  }
-  if (entity.hasComponent(ParticleRenderComponent.componentName)) {
-    return entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName)
-      .visible;
-  }
+  const mesh = entity.tryGetComponent(WebGPU3DRenderComponent);
+  if (mesh) return mesh.isVisible();
+  const particles = entity.tryGetComponent(ParticleRenderComponent);
+  if (particles) return particles.visible;
   return true;
 }
 
@@ -25,11 +20,9 @@ function ownVisible(entity: Entity): boolean {
 export function isDrawn(world: World, entity: Entity): boolean {
   for (let current: Entity | undefined = entity; current;) {
     if (!ownVisible(current)) return false;
-    if (!current.hasComponent(VisibilityParentComponent.componentName)) return true;
-    const parent = current.getComponent<VisibilityParentComponent>(
-      VisibilityParentComponent.componentName,
-    ).parent;
-    current = world.getEntityById(parent);
+    const link = current.tryGetComponent(VisibilityParentComponent);
+    if (!link) return true;
+    current = world.getEntityById(link.parent);
     if (!current) return false;
   }
   return true;

@@ -1116,20 +1116,11 @@ async function preloadHGRPCharacter(world: World, character: HGRPStageCharacter)
   if (!entity) return;
   const slot = character.weapon;
   const effects: { effect: VfxEffect; resources: ParticleEffectResources }[] = [
-    ...(entity.hasComponent(ClipEffectsComponent.componentName)
-      ? entity
-          .getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
-          .effects.values()
-      : []),
+    ...(entity.tryGetComponent(ClipEffectsComponent)?.effects.values() ?? []),
     ...(slot?.effects ?? []).flat().flatMap((id) => {
       const effectEntity = world.getEntityById(id);
-      return effectEntity?.hasComponent(ParticleEffectComponent.componentName)
-        ? [
-            effectEntity.getComponent<ParticleEffectComponent>(
-              ParticleEffectComponent.componentName,
-            ),
-          ]
-        : [];
+      const fx = effectEntity?.tryGetComponent(ParticleEffectComponent);
+      return fx ? [fx] : [];
     }),
     ...(await hgrpDisplayEffects(character)),
   ];

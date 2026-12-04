@@ -209,9 +209,7 @@ export async function attachHGRPWeaponVfx(
 }
 
 function entityVfxOf(entity: Entity): EntityRenderVfxComponent | undefined {
-  return entity.hasComponent(EntityRenderVfxComponent.componentName)
-    ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
-    : undefined;
+  return entity.tryGetComponent(EntityRenderVfxComponent);
 }
 
 /**

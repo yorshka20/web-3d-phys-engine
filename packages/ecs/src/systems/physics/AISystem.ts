@@ -39,8 +39,8 @@ export class AISystem extends System {
           const dirY = dy / distance;
 
           // Apply movement
-          if (entity.hasComponent(PhysicsComponent.componentName)) {
-            const physics = entity.getComponent<PhysicsComponent>(PhysicsComponent.componentName);
+          const physics = entity.tryGetComponent(PhysicsComponent);
+          if (physics) {
             // Scale down AI speed
             const aiSpeed = ai.speed * 0.1;
             physics.setVelocity([dirX * aiSpeed, dirY * aiSpeed]);

@@ -63,9 +63,8 @@ export async function createCookedEffect(world: World, position: [number, number
 
 export function setCookedEffectVisible(visible: boolean): void {
   const entity = cooked.entity;
-  if (!entity?.hasComponent(ParticleRenderComponent.componentName)) return;
-  entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName).visible =
-    visible;
+  const render = entity?.tryGetComponent(ParticleRenderComponent);
+  if (render) render.visible = visible;
 }
 
 async function fetchCookedLibrary(): Promise<VfxLibrary> {
@@ -83,11 +82,9 @@ export async function playCookedEffect(world: World, name: string): Promise<void
   try {
     const { effect, resources, materials } = await loadVfxEffect(library, name);
 
-    if (entity.hasComponent(ParticleEffectComponent.componentName)) {
+    const fx = entity.tryGetComponent(ParticleEffectComponent);
+    if (fx) {
       // Same entity, so the batch keys (`<entity>:<system>`) and their GPU buffers are reused
-      const fx = entity.getComponent<ParticleEffectComponent>(
-        ParticleEffectComponent.componentName,
-      );
       fx.effect = effect;
       fx.resources = resources;
       fx.elapsed = 0;
@@ -150,9 +147,7 @@ function effectSpan(effect: VfxEffect): number {
 
 function effectComponent(): ParticleEffectComponent | undefined {
   const entity = cooked.entity;
-  return entity?.hasComponent(ParticleEffectComponent.componentName)
-    ? entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName)
-    : undefined;
+  return entity?.tryGetComponent(ParticleEffectComponent);
 }
 
 /** The section's controls and read-outs, built into `folder` by the page's debug tab. */

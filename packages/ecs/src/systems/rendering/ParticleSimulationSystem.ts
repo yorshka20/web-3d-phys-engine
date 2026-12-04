@@ -55,18 +55,14 @@ export class ParticleSimulationSystem extends System {
         target = fx.elapsed;
       } else {
         const host = this.world.getEntityById(fx.clock.host);
-        const skeleton = host?.hasComponent(SkeletonComponent.componentName)
-          ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
-          : undefined;
+        const skeleton = host?.tryGetComponent(SkeletonComponent);
         // Without its host the effect holds where it is
         target = skeleton ? skeleton.elapsed - fx.startTime : fx.simulation.time;
       }
 
-      const root = entity.hasComponent(Transform3DComponent.componentName)
-        ? (entity
-            .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-            .getWorldMatrix() as mat4)
-        : this.identity;
+      const root =
+        (entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() as mat4 | undefined) ??
+        this.identity;
       fx.simulation.advance(target, root, fx.stopEmittingAt, this.emitterPoses(fx));
       fx.simulation.write(camera);
       fx.finished = fx.simulation.finished(fx.stopEmittingAt);
@@ -82,9 +78,7 @@ export class ParticleSimulationSystem extends System {
     const host = this.world.getEntityById(emitter.host);
     const model = host && resolveGLTFModel(host);
     if (!host || !model) return undefined;
-    const world = host.hasComponent(Transform3DComponent.componentName)
-      ? host.getComponent<Transform3DComponent>(Transform3DComponent.componentName).getWorldMatrix()
-      : this.identity;
+    const world = host.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
     return this.poses.bind(emitter, model, world) ? this.poses : undefined;
   }
 

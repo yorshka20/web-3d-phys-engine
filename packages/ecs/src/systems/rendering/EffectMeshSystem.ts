@@ -46,11 +46,10 @@ export class EffectMeshSystem extends System {
       }
       if (fx.meshes.entities.length === 0) continue;
 
-      const root = entity.hasComponent(Transform3DComponent.componentName)
-        ? (entity
-            .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-            .getWorldMatrix() as unknown as mat4)
-        : this.identity;
+      const root =
+        (entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() as unknown as
+          | mat4
+          | undefined) ?? this.identity;
       const onStage = fx.simulation?.onStage ?? true;
       const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {
@@ -74,11 +73,8 @@ export class EffectMeshSystem extends System {
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
           .setVisible(onStage && active && enabled);
-        if (pose && mesh.hasComponent(AnimatedMaterialComponent.componentName)) {
-          mesh.getComponent<AnimatedMaterialComponent>(
-            AnimatedMaterialComponent.componentName,
-          ).sampledProperties = pose.materialAt(node.node);
-        }
+        const animated = pose && mesh.tryGetComponent(AnimatedMaterialComponent);
+        if (animated) animated.sampledProperties = pose.materialAt(node.node);
       }
     }
 

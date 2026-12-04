@@ -40,9 +40,7 @@ export interface HGRPAnimatorFile {
 
 function animatorOf(character: HGRPStageCharacter): AnimatorStateComponent | undefined {
   const entity = character.entity;
-  return entity?.hasComponent(AnimatorStateComponent.componentName)
-    ? entity.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
-    : undefined;
+  return entity?.tryGetComponent(AnimatorStateComponent);
 }
 
 /** Reads animator.json onto the character entity; a character without one plays bare clips. */
@@ -193,9 +191,7 @@ export function hgrpClipStates(
   const animator = animatorOf(character);
   if (!animator) return { names: [], chosen: 0, distinct: false };
   const states = animator.statesOf(clipName);
-  const effects = character.entity?.hasComponent(ClipEffectsComponent.componentName)
-    ? character.entity.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
-    : undefined;
+  const effects = character.entity?.tryGetComponent(ClipEffectsComponent);
   const plays = (state: AnimatorState) =>
     JSON.stringify([state.layers, effects?.triggersOf(clipName, state.path) ?? []]);
   return {

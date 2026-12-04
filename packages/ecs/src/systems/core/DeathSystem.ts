@@ -65,8 +65,8 @@ export class DeathSystem extends System {
       }
 
       // Only check health if no death mark
-      if (entity.hasComponent(HealthComponent.componentName)) {
-        const health = entity.getComponent<HealthComponent>(HealthComponent.componentName);
+      const health = entity.tryGetComponent(HealthComponent);
+      if (health) {
         if (health.isDead && !entity.hasComponent(DeathMarkComponent.componentName)) {
           // Add death mark to ensure consistent handling
           entity.addComponent(this.world.createComponent(DeathMarkComponent, undefined));

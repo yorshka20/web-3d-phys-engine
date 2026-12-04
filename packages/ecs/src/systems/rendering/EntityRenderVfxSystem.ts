@@ -163,9 +163,7 @@ export class EntityRenderVfxSystem extends System {
     }
     const host = this.world.getEntityById(vfx.clock.host);
     // Without its host the effects hold where they are
-    return host?.hasComponent(SkeletonComponent.componentName)
-      ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName).elapsed
-      : vfx.time;
+    return host?.tryGetComponent(SkeletonComponent)?.elapsed ?? vfx.time;
   }
 
   private contributions(
@@ -174,16 +172,9 @@ export class EntityRenderVfxSystem extends System {
   ): EntityRenderVfxContribution[] {
     const playing = this.playing(vfx);
     const model = resolveGLTFModel(entity);
-    if (
-      playing.length === 0 ||
-      !model ||
-      !entity.hasComponent(Transform3DComponent.componentName)
-    ) {
-      return [];
-    }
-    const world = entity
-      .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix() as mat4;
+    const transform = entity.tryGetComponent(Transform3DComponent);
+    if (playing.length === 0 || !model || !transform) return [];
+    const world = transform.getWorldMatrix() as mat4;
 
     const out: EntityRenderVfxContribution[] = [];
     for (const { helper, playback } of playing) {
@@ -278,9 +269,7 @@ export class EntityRenderVfxSystem extends System {
       ).override = afterImageWrites(spec.effect, spec.vfx.time - spec.capture.at);
       // Drawn (with its host, VisibilityParentComponent) once its frozen pose has been composed
       // (the frame after it is made)
-      const skeleton = entity.hasComponent(SkeletonComponent.componentName)
-        ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
-        : undefined;
+      const skeleton = entity.tryGetComponent(SkeletonComponent);
       entity
         .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
         .setVisible(skeleton?.initialized ?? true);
@@ -298,16 +287,10 @@ export class EntityRenderVfxSystem extends System {
     const { host, vfx, helper, effect, capture } = spec;
     const model = resolveGLTFModel(host);
     const asset = vfx.effects.get(effect.name)!.capture!;
-    if (!model || !host.hasComponent(Transform3DComponent.componentName)) return undefined;
-    const hostTransform = host.getComponent<Transform3DComponent>(
-      Transform3DComponent.componentName,
-    );
-    const hostRender = host.hasComponent(WebGPU3DRenderComponent.componentName)
-      ? host.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-      : undefined;
-    const hostSkeleton = host.hasComponent(SkeletonComponent.componentName)
-      ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
-      : undefined;
+    const hostTransform = host.tryGetComponent(Transform3DComponent);
+    if (!model || !hostTransform) return undefined;
+    const hostRender = host.tryGetComponent(WebGPU3DRenderComponent);
+    const hostSkeleton = host.tryGetComponent(SkeletonComponent);
 
     const ghost = this.world.createEntity('object');
     ghost.setLabel(`${host.getLabel()}/${effect.name}#${capture.index}`);
@@ -383,12 +366,8 @@ export class EntityRenderVfxSystem extends System {
     helper: number,
     rendererMask: number,
   ): WorldBounds {
-    const render = entity.hasComponent(WebGPU3DRenderComponent.componentName)
-      ? entity.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-      : undefined;
-    const skeleton = entity.hasComponent(SkeletonComponent.componentName)
-      ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
-      : undefined;
+    const render = entity.tryGetComponent(WebGPU3DRenderComponent);
+    const skeleton = entity.tryGetComponent(SkeletonComponent);
     const min = vec3.fromValues(Infinity, Infinity, Infinity);
     const max = vec3.fromValues(-Infinity, -Infinity, -Infinity);
     model.instances.forEach((instance, index) => {

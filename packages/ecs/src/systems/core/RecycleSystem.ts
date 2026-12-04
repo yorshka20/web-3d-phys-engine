@@ -38,9 +38,7 @@ export class RecycleSystem extends System {
     // iterate all entities with TransformComponent
     const entities = this.world.getEntitiesByCondition((entity) => {
       if (entity.toRemove) return false;
-      if (!entity.hasComponent(TransformComponent.componentName)) return false;
-      const transform = entity.getComponent<TransformComponent>(TransformComponent.componentName);
-      return transform.recyclable;
+      return entity.tryGetComponent(TransformComponent)?.recyclable ?? false;
     });
     for (const entity of entities) {
       const position = entity

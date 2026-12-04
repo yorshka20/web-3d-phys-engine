@@ -29,12 +29,8 @@ export class SocketSystem extends System {
         Transform3DComponent.componentName,
       );
       const host = this.world.getEntityById(socket.host);
-      const hostTransform = host?.hasComponent(Transform3DComponent.componentName)
-        ? host.getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-        : undefined;
-      const pose = host?.hasComponent(SkeletonComponent.componentName)
-        ? host.getComponent<SkeletonComponent>(SkeletonComponent.componentName).worldMatrices
-        : undefined;
+      const hostTransform = host?.tryGetComponent(Transform3DComponent);
+      const pose = host?.tryGetComponent(SkeletonComponent)?.worldMatrices;
       // The host's first pose is composed on its first animation tick
       if (!hostTransform || !pose) continue;
       const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;

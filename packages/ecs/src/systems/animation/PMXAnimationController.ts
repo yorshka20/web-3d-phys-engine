@@ -56,12 +56,7 @@ export class PMXAnimationController {
   initializePMXAnimation(entity: Entity): void {
     console.log(`[PMXAnimationController] Initializing animation for entity ${entity.id}`);
 
-    if (!entity.hasComponent(PMXMeshComponent.componentName)) {
-      console.warn(`[PMXAnimationController] PMX mesh component not found for entity ${entity.id}`);
-      return;
-    }
-
-    const pmxMeshComponent = entity.getComponent<PMXMeshComponent>(PMXMeshComponent.componentName);
+    const pmxMeshComponent = entity.tryGetComponent(PMXMeshComponent);
     if (!pmxMeshComponent) {
       console.warn(`[PMXAnimationController] PMX mesh component not found for entity ${entity.id}`);
       return;

@@ -70,11 +70,7 @@ export class SpatialGridSystem extends System {
     for (const entity of entities) {
       const transform = entity.getComponent<TransformComponent>(TransformComponent.componentName);
       const position = transform.getPosition();
-      let size: [number, number] | undefined;
-      if (entity.hasComponent(ShapeComponent.componentName)) {
-        const shape = entity.getComponent<ShapeComponent>(ShapeComponent.componentName);
-        size = shape.getSize();
-      }
+      const size: [number, number] | undefined = entity.tryGetComponent(ShapeComponent)?.getSize();
       this.spatialComponent.insert(entity.id, position, entity.type, size);
     }
   }

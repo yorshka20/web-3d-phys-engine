@@ -59,12 +59,8 @@ export class Transform3DSystem extends System {
         Transform3DComponent.componentName,
       );
       const input = entity.getComponent<Input3DComponent>(Input3DComponent.componentName);
-      const physics = entity.hasComponent(PhysicsComponent.componentName)
-        ? entity.getComponent<PhysicsComponent>(PhysicsComponent.componentName)
-        : undefined;
-      const stats = entity.hasComponent(StatsComponent.componentName)
-        ? entity.getComponent<StatsComponent>(StatsComponent.componentName)
-        : undefined;
+      const physics = entity.tryGetComponent(PhysicsComponent);
+      const stats = entity.tryGetComponent(StatsComponent);
 
       if (!transform || !input) continue;
 
@@ -77,11 +73,7 @@ export class Transform3DSystem extends System {
 
       // An orbit camera's keys move its target (OrbitCameraControlSystem), which places the
       // camera every frame; a fixed camera does not move
-      const mode = entity.hasComponent(CameraControlComponent.componentName)
-        ? entity
-            .getComponent<CameraControlComponent>(CameraControlComponent.componentName)
-            .getMode()
-        : undefined;
+      const mode = entity.tryGetComponent(CameraControlComponent)?.getMode();
       if (mode === 'orbit' || mode === 'fixed') continue;
 
       // Handle movement

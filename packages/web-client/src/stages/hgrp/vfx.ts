@@ -76,9 +76,7 @@ function triggersOf(character: HGRPStageCharacter): Promise<HGRPVfxTriggers | un
 
 function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | undefined {
   const entity = character.entity;
-  return entity?.hasComponent(ClipEffectsComponent.componentName)
-    ? entity.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
-    : undefined;
+  return entity?.tryGetComponent(ClipEffectsComponent);
 }
 
 /**
@@ -176,11 +174,7 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
       ),
     ),
   );
-  const host = character.entity?.hasComponent(EntityRenderVfxComponent.componentName)
-    ? character.entity.getComponent<EntityRenderVfxComponent>(
-        EntityRenderVfxComponent.componentName,
-      )
-    : undefined;
+  const host = character.entity?.tryGetComponent(EntityRenderVfxComponent);
   const load = Promise.all(
     names.map((name) =>
       loadVfxEffect(vfx, name)

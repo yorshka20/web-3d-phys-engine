@@ -9,6 +9,12 @@ export type ComponentConstructor<T extends IComponent> = {
   poolConfig: IPoolableConfig;
 };
 
+// A component class, as an entity's typed component lookups take it
+export type ComponentType<T extends IComponent> = {
+  new (...args: any[]): T;
+  componentName: string;
+};
+
 // define component props type extraction
 export type ComponentProps<T> = T extends new (props: infer P) => any ? P : never;
 
@@ -28,6 +34,7 @@ export interface IEntity extends IPoolable {
   addComponent(component: IComponent): void;
   removeComponent(componentName: string): void;
   getComponent<T extends IComponent<any>>(componentName: string): T;
+  tryGetComponent<T extends IComponent>(type: ComponentType<T>): T | undefined;
   hasComponent(componentName: string): boolean;
   isType(type: EntityType): boolean;
 

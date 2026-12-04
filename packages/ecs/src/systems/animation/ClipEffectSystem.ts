@@ -78,9 +78,7 @@ export class ClipEffectSystem extends System {
       const model = resolveGLTFModel(host);
       if (!skeleton.initialized || !model) continue;
       const clip = model.animations?.[skeleton.clipIndex]?.name;
-      const vfx = host.hasComponent(EntityRenderVfxComponent.componentName)
-        ? host.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
-        : undefined;
+      const vfx = host.tryGetComponent(EntityRenderVfxComponent);
 
       if (clips.restart) {
         clips.restart = false;
@@ -92,9 +90,7 @@ export class ClipEffectSystem extends System {
       }
       if (clip !== clips.clip) this.changeClip(clips, skeleton, clip, vfx);
       this.retireLeftovers(clips, skeleton, vfx);
-      const animator = host.hasComponent(AnimatorStateComponent.componentName)
-        ? host.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
-        : undefined;
+      const animator = host.tryGetComponent(AnimatorStateComponent);
       const state = clip === undefined ? undefined : animator?.stateOf(clip)?.path;
       this.spawnReady(host, model, clips, skeleton, vfx, state);
       clips.lastElapsed = skeleton.elapsed;
@@ -244,9 +240,7 @@ export class ClipEffectSystem extends System {
 
   private effectOf(id: string): ParticleEffectComponent | undefined {
     const entity = this.world.getEntityById(id);
-    return entity?.hasComponent(ParticleEffectComponent.componentName)
-      ? entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName)
-      : undefined;
+    return entity?.tryGetComponent(ParticleEffectComponent);
   }
 
   private remove(id: string): void {

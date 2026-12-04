@@ -61,9 +61,7 @@ export class SkeletalAnimationSystem extends System {
       if (!skeleton.initialized) {
         this.initializeSkeleton(skeleton, model);
       }
-      const animator = entity.hasComponent(AnimatorStateComponent.componentName)
-        ? entity.getComponent<AnimatorStateComponent>(AnimatorStateComponent.componentName)
-        : undefined;
+      const animator = entity.tryGetComponent(AnimatorStateComponent);
 
       const target: PoseTarget = {
         pose: {

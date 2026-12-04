@@ -65,11 +65,10 @@ export class PickupSystem extends System {
       }
 
       // Skip if entity doesn't have required components
-      if (!entity.hasComponent(PickupComponent.componentName)) {
+      const pickupComponent = entity.tryGetComponent(PickupComponent);
+      if (!pickupComponent) {
         continue;
       }
-
-      const pickupComponent = entity.getComponent<PickupComponent>(PickupComponent.componentName);
       if (pickupComponent.isBeingCollected) {
         continue;
       }
@@ -176,9 +175,8 @@ export class PickupSystem extends System {
 
   private onPlayerLevelUp(player: IEntity, level: number): void {
     // Grant stat boost on level up
-    if (player.hasComponent(StatsComponent.componentName)) {
-      const stats = player.getComponent<StatsComponent>(StatsComponent.componentName);
-
+    const stats = player.tryGetComponent(StatsComponent);
+    if (stats) {
       // Small random stat boost
       const statBoosts = [
         { stat: 'damageMultiplier' as const, mult: 1.05 },
