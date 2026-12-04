@@ -309,8 +309,9 @@ function sampleQuaternion(track, time, out) {
 /**
  * An evaluator for the clip: `driven` are the node ids the animation keys; `worldAt(time)`
  * returns id -> world matrix for every node (undriven nodes at their rest transform).
- * `worldAt(time, overrides)` takes id -> world matrix for nodes posed by something other than
- * the FBX curves (a humanoid clip's muscle-solved body); their children compose under them.
+ * `worldAt(time, overrides)` takes id -> local matrix for nodes posed by something other than
+ * the FBX curves (held at the character's bind pose); they compose under their parent's world
+ * as it is at `time`, so a node under an animated parent follows it.
  * `localAt(id, time, t, r, s)` writes one node's local translation, rotation (quaternion) and
  * scale at `time` — the sampled values themselves, which a world matrix cannot give back when
  * a scale passes through zero.
@@ -356,12 +357,11 @@ export function fbxClipEvaluator(tree) {
       const node = stack.pop();
       const override = overrides?.get(node.id);
       if (override) {
-        worlds.set(node.id, mat4.clone(override));
-        for (const child of node.children) stack.push(child);
-        continue;
+        mat4.copy(local, override);
+      } else {
+        localAt(node.id, time, t, r, s);
+        mat4.fromRotationTranslationScale(local, r, t, s);
       }
-      localAt(node.id, time, t, r, s);
-      mat4.fromRotationTranslationScale(local, r, t, s);
       const world = mat4.create();
       if (node.parent) mat4.multiply(world, worlds.get(node.parent.id), local);
       else mat4.copy(world, local);

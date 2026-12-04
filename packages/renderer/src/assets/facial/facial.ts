@@ -335,16 +335,33 @@ export function clampFacialWeights(rig: FacialRig, weights: Float32Array): void 
 
 const IDENTITY_FRAME = [0, 0, 0, 1, 0, 0, 0];
 
+/** Animator.StringToHash('AnimEmotionWeight'): the body clip's claim on the face, see facialApplyWeight. */
+export const ANIM_EMOTION_WEIGHT_HASH = 3159867934;
+
+/**
+ * How much of the face rig's pose replaces the body clip's face channels, from the clip's
+ * `AnimEmotionWeight` curve (0 where no playing clip drives it):
+ * `SkeletalMorphCore.SetCoreAnimWeight` sets the rig's apply weight to clamp01(1 − it). Clips
+ * that act with the face themselves — laevat's `relax_sp_01` eats a cherry with the mouth its
+ * own curves open, and has no face clip — key it at 1 and switch the rig off.
+ */
+export function facialApplyWeight(animEmotionWeight: number): number {
+  return clamp01(1 - animEmotionWeight);
+}
+
 const faceQ = quat.create();
 const faceT = vec3.create();
+const faceS = vec3.create();
+const baseQ = quat.create();
+const baseT = vec3.create();
+const baseS = vec3.create();
+const clipQ = quat.create();
 const frameT = vec3.create();
 let accum = new Float32Array(0);
 
 /**
- * Pose the face bones from `weights` in the local TRS buffers, replacing what the body clip keyed
- * on them. The game's face rig writes the face bones outright — a generic Character Info clip can
- * carry a whole-face turn in every face bone (laevat's `ui_relax_sp_01`: eyes and jaw ~45° off
- * rest while the head itself turns 35°), which layered on would turn the face ahead of the head.
+ * One face bone's local transform in the glb's terms, from 9 FBX-local floats (translation,
+ * Euler XYZ degrees, scale) at `src[a..a+9)`.
  *
  * The rig's pose (rest plus the ctrls' offsets) is a local transform in the FBX's terms — at rest,
  * the prefab's own pose, which the body clips key on the bones the rig leaves alone too — and is
@@ -355,13 +372,60 @@ let accum = new Float32Array(0);
  * The scale goes through the frame's rotation exactly when that rotation permutes axes, the only
  * kind the face rigs have.
  */
+function rigBoneLocal(
+  rig: FacialRig,
+  b: number,
+  src: Float32Array,
+  a: number,
+  outT: vec3,
+  outQ: quat,
+  outS: vec3,
+): void {
+  eulerXYZ(outQ, src[a + 3], src[a + 4], src[a + 5]);
+  if (!rig.framed[b]) {
+    vec3.set(outT, src[a], src[a + 1], src[a + 2]);
+    vec3.set(outS, src[a + 6], src[a + 7], src[a + 8]);
+    return;
+  }
+  // t' = preT + preQ · (t + q · (s ∘ postT)), q' = preQ · q · postQ
+  const postT = rig.postT.subarray(b * 3, b * 3 + 3);
+  vec3.set(frameT, src[a + 6] * postT[0], src[a + 7] * postT[1], src[a + 8] * postT[2]);
+  vec3.transformQuat(frameT, frameT, outQ);
+  vec3.set(outT, src[a], src[a + 1], src[a + 2]);
+  vec3.add(outT, outT, frameT);
+  const preQ = rig.preQ.subarray(b * 4, b * 4 + 4);
+  vec3.transformQuat(outT, outT, preQ);
+  for (let k = 0; k < 3; k++) outT[k] += rig.preT[b * 3 + k];
+  quat.multiply(outQ, preQ, outQ);
+  quat.multiply(outQ, outQ, rig.postQ.subarray(b * 4, b * 4 + 4));
+  // The scale in the frame's axes: diag(Rᵀ · S · R), R the frame's rotation
+  const postS = rig.postS.subarray(b * 9, b * 9 + 9);
+  for (let i = 0; i < 3; i++) {
+    outS[i] =
+      postS[i * 3] * src[a + 6] + postS[i * 3 + 1] * src[a + 7] + postS[i * 3 + 2] * src[a + 8];
+  }
+}
+
+/**
+ * Pose the face bones from `weights` in the local TRS buffers, over what the body clip keyed on
+ * them, as the client's ApplyBoneToTransJob does with the rig's apply weight w
+ * (facialApplyWeight): at w = 1 the rig's pose replaces the clip's outright, at w = 0 the clip
+ * keeps the face, between them the rotation is lerped (Quaternion.Lerp) toward the rig's pose
+ * and translation and scale get w times the rig's offset from its rest.
+ *
+ * Every face bone is written, not only those a weighted ctrl moves: the client's
+ * EvaluateMorphToBoneJob resets the whole rig to its basePose with the dirty flag set before it
+ * adds the ctrls' offsets.
+ */
 export function applyFacialPose(
   rig: FacialRig,
   weights: Float32Array,
+  applyWeight: number,
   translations: Float32Array,
   rotations: Float32Array,
   scales: Float32Array,
 ): void {
+  if (applyWeight <= 0) return;
   const boneCount = rig.nodes.length;
   if (accum.length < boneCount * 9) accum = new Float32Array(boneCount * 9);
   accum.set(rig.rest.subarray(0, boneCount * 9));
@@ -375,38 +439,33 @@ export function applyFacialPose(
       for (let k = 0; k < 9; k++) accum[base + k] += w * offsets[i * 9 + k];
     }
   }
+  const full = applyWeight >= 1;
   for (let b = 0; b < boneCount; b++) {
     const node = rig.nodes[b];
-    const a = b * 9;
-    eulerXYZ(faceQ, accum[a + 3], accum[a + 4], accum[a + 5]);
-    if (!rig.framed[b]) {
-      for (let k = 0; k < 3; k++) {
-        translations[node * 3 + k] = accum[a + k];
-        scales[node * 3 + k] = accum[a + 6 + k];
-      }
+    rigBoneLocal(rig, b, accum, b * 9, faceT, faceQ, faceS);
+    if (full) {
+      translations.set(faceT as Float32Array, node * 3);
       rotations.set(faceQ as Float32Array, node * 4);
+      scales.set(faceS as Float32Array, node * 3);
       continue;
     }
-    // t' = preT + preQ · (t + q · (s ∘ postT)), q' = preQ · q · postQ
-    const postT = rig.postT.subarray(b * 3, b * 3 + 3);
-    vec3.set(frameT, accum[a + 6] * postT[0], accum[a + 7] * postT[1], accum[a + 8] * postT[2]);
-    vec3.transformQuat(frameT, frameT, faceQ);
-    vec3.set(faceT, accum[a], accum[a + 1], accum[a + 2]);
-    vec3.add(faceT, faceT, frameT);
-    const preQ = rig.preQ.subarray(b * 4, b * 4 + 4);
-    vec3.transformQuat(faceT, faceT, preQ);
-    for (let k = 0; k < 3; k++) translations[node * 3 + k] = rig.preT[b * 3 + k] + faceT[k];
-    quat.multiply(faceQ, preQ, faceQ);
-    quat.multiply(faceQ, faceQ, rig.postQ.subarray(b * 4, b * 4 + 4));
-    rotations.set(faceQ as Float32Array, node * 4);
-    // The scale in the frame's axes: diag(Rᵀ · S · R), R the frame's rotation
-    const postS = rig.postS.subarray(b * 9, b * 9 + 9);
-    for (let i = 0; i < 3; i++) {
-      scales[node * 3 + i] =
-        postS[i * 3] * accum[a + 6] +
-        postS[i * 3 + 1] * accum[a + 7] +
-        postS[i * 3 + 2] * accum[a + 8];
+    rigBoneLocal(rig, b, rig.rest, b * 9, baseT, baseQ, baseS);
+    for (let k = 0; k < 3; k++) {
+      translations[node * 3 + k] += applyWeight * (faceT[k] - baseT[k]);
+      scales[node * 3 + k] += applyWeight * (faceS[k] - baseS[k]);
     }
+    quat.set(
+      clipQ,
+      rotations[node * 4],
+      rotations[node * 4 + 1],
+      rotations[node * 4 + 2],
+      rotations[node * 4 + 3],
+    );
+    // Quaternion.Lerp takes the shorter way round, then normalizes
+    if (quat.dot(clipQ, faceQ) < 0) quat.scale(faceQ, faceQ, -1);
+    quat.lerp(faceQ, clipQ, faceQ, applyWeight);
+    quat.normalize(faceQ, faceQ);
+    rotations.set(faceQ as Float32Array, node * 4);
   }
 }
 
@@ -414,15 +473,18 @@ export function applyFacialPose(
  * Adds the ctrl-driven blendshapes to the instances' morph weights, which the sampling stage
  * reset to the meshes' defaults this frame. Each ctrl contributes weight × maxWeight; ctrls
  * driving one target add up, the same linear rule as the bone offsets (an assumption: the rig
- * data does not say how Unity combines them).
+ * data does not say how Unity combines them), scaled by the rig's apply weight as the client's
+ * EvaluateMorphToShaderJob scales the eyebrow blendshapes.
  */
 export function applyFacialBlendShapes(
   rig: FacialRig,
   weights: Float32Array,
+  applyWeight: number,
   morphWeights: readonly (Float32Array | undefined)[],
 ): void {
+  if (applyWeight <= 0) return;
   for (const shape of rig.blendShapes) {
-    const w = weights[shape.ctrl];
+    const w = weights[shape.ctrl] * applyWeight;
     const target = morphWeights[shape.instance];
     if (w !== 0 && target) target[shape.target] += w * shape.maxWeight;
   }

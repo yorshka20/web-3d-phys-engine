@@ -41,6 +41,8 @@ export interface AnimatorStateExit {
 export interface AnimatorStateProps {
   // By clip name (GLTFAnimation.name): the states that play it, at least one each
   byClip: ReadonlyMap<string, readonly AnimatorState[]>;
+  // Whether the object this controller animates in the game carries the face rig; default true
+  faceRig?: boolean;
 }
 
 /**
@@ -53,6 +55,10 @@ export class AnimatorStateComponent extends Component {
   static componentName = 'AnimatorState';
 
   byClip: ReadonlyMap<string, readonly AnimatorState[]> = new Map();
+  // Whether the object this controller animates in the game carries the face rig
+  // (SkeletalMorphComponent). Character Info's display model (CharUIModelMono) does not: while
+  // one of its states plays, the clip's own face channels are the face, as in the game.
+  faceRig = true;
   // The chosen state per clip, an index into byClip's list; a clip absent here plays its first
   readonly chosenStates = new Map<string, number>();
   // Whether playback follows the state machine's exit-time transitions (SkeletalAnimationSystem
@@ -63,6 +69,7 @@ export class AnimatorStateComponent extends Component {
   constructor(props: AnimatorStateProps) {
     super(AnimatorStateComponent.componentName);
     this.byClip = props.byClip;
+    this.faceRig = props.faceRig ?? true;
   }
 
   /** The states that play `clip`, empty for a clip no state plays. */
@@ -109,6 +116,7 @@ export class AnimatorStateComponent extends Component {
   recreate(props: AnimatorStateProps): void {
     this.reset();
     this.byClip = props.byClip;
+    this.faceRig = props.faceRig ?? true;
   }
 
   reset(): void {
@@ -116,5 +124,6 @@ export class AnimatorStateComponent extends Component {
     this.byClip = new Map();
     this.chosenStates.clear();
     this.following = false;
+    this.faceRig = true;
   }
 }

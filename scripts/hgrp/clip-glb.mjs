@@ -459,6 +459,17 @@ export function bindFrame(bindPose, nodePath) {
   };
 }
 
+/**
+ * A node's bind pose relative to its parent's: `parentBind⁻¹ · bind`, the parent being the
+ * prefab root (readBindPose rootWorld) for a node directly below it.
+ */
+function bindLocal(bindPose, nodePath, bind) {
+  const slash = nodePath.lastIndexOf('/');
+  const parent = slash < 0 ? bindPose.rootWorld : bindPose.byPath.get(nodePath.slice(0, slash));
+  if (!parent) throw new Error(`no bind pose for the parent of ${nodePath}`);
+  return mat4.multiply(mat4.create(), mat4.invert(mat4.create(), parent), bind);
+}
+
 /** The log line for readBindPose's `ambiguous` bones, or undefined when there are none. */
 export function describeAmbiguousBinds(bindPose) {
   const { ambiguous } = bindPose;
@@ -549,7 +560,10 @@ export function bakeClipOntoModel(
   // the clip file's own default: the glb composes such a node to its rest, which is that bind
   // pose, and a driven child's local transform is only right if both sides agree on the
   // parent. A humanoid clip's FBX leaves the whole body undriven (the muscles pose it at play
-  // time), so the twist helpers, fingers and hair under it depend on this.
+  // time), so the twist helpers, fingers and hair under it depend on this. The node is held at
+  // its bind pose relative to its parent, not in the world: under a driven parent it must
+  // follow it (laevat's undriven Face_Head under the animated head — held in the world, every
+  // face bone below it turned against the head by as much as the head turned).
   const matched = new Map();
   const unmatched = [];
   const restOverrides = new Map();
@@ -563,7 +577,7 @@ export function bakeClipOntoModel(
     }
     const pose = bindPose.byPath.get(path);
     if (!driven) {
-      if (pose) restOverrides.set(clipNode.id, pose);
+      if (pose) restOverrides.set(clipNode.id, bindLocal(bindPose, path, pose));
       continue;
     }
     if (!pose) {

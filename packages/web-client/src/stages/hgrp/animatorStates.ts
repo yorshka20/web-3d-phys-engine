@@ -82,7 +82,9 @@ export async function attachHGRPAnimator(
     });
     byClip.set(state.clip, list);
   }
-  entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip }));
+  // animator.json is the Character Info controller, which drives a display model without the
+  // face rig (CharUIModelMono)
+  entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip, faceRig: false }));
   if (file.entry) entries.set(character.assetId, file.entry);
 }
 

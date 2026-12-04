@@ -1,13 +1,17 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import {
+  ANIM_EMOTION_WEIGHT_HASH,
   applyBlinkWeights,
   applyFacialBlendShapes,
   applyFacialPose,
   clampFacialWeights,
+  facialApplyWeight,
   facialClipWeights,
   type FacialBlink,
 } from '@renderer/assets/facial/facial';
@@ -19,6 +23,10 @@ import { resolveGLTFModel } from './skeletonModel';
  * rig (GLTFModel.facial). The weights are the resting emotion, overridden per region by the face
  * clip that accompanies the playing body clip (GLTFAnimation.facial), with the auto-blink laid
  * over it unless the face clip pauses it. The same weights drive the rig's blendshapes (the brow morph targets).
+ * How far the rig's pose replaces the body clip's own face channels is the clip's
+ * `AnimEmotionWeight` curve (facialApplyWeight): a clip that animates the face itself switches
+ * the rig off. A clip a rigless host's state plays (Character Info's display model,
+ * AnimatorStateComponent.faceRig) leaves the face to the clip entirely.
  */
 export class FacialSystem extends System {
   constructor() {
@@ -45,7 +53,13 @@ export class FacialSystem extends System {
         face.nextBlink = rig.blink ? this.blinkInterval(rig.blink) : 0;
       }
 
-      const clip = model?.animations?.[skeleton.clipIndex]?.facial;
+      const animation = model?.animations?.[skeleton.clipIndex];
+      const animator = entity.tryGetComponent(AnimatorStateComponent);
+      if (animator && !animator.faceRig && animation && animator.stateOf(animation.name)) {
+        face.blinkTime = -1;
+        continue;
+      }
+      const clip = animation?.facial;
       facialClipWeights(rig, clip, skeleton.time, face.weights);
 
       if (rig.blink && !rig.disableBlink && !clip?.pauseAutoBlink) {
@@ -56,14 +70,18 @@ export class FacialSystem extends System {
       }
       clampFacialWeights(rig, face.weights);
 
+      const applyWeight = facialApplyWeight(
+        entity.tryGetComponent(AnimCurvesComponent)?.values.get(ANIM_EMOTION_WEIGHT_HASH) ?? 0,
+      );
       applyFacialPose(
         rig,
         face.weights,
+        applyWeight,
         skeleton.translations!,
         skeleton.rotations!,
         skeleton.scales!,
       );
-      applyFacialBlendShapes(rig, face.weights, skeleton.morphWeights);
+      applyFacialBlendShapes(rig, face.weights, applyWeight, skeleton.morphWeights);
     }
   }
 

@@ -7,6 +7,7 @@ import {
   applyFacialPose,
   attachFacialRig,
   clampFacialWeights,
+  facialApplyWeight,
   facialClipWeights,
   type GLTFFacialClip,
 } from '../facial';
@@ -108,7 +109,7 @@ describe('facial layer', () => {
   it('leaves an animated pose at rest untouched when no ctrl moves a bone', () => {
     const rig = attachFacialRig(model(), facialJson);
     const p = pose();
-    applyFacialPose(rig, new Float32Array(rig.ctrlNames.length), p.t, p.r, p.s);
+    applyFacialPose(rig, new Float32Array(rig.ctrlNames.length), 1, p.t, p.r, p.s);
     expect(Array.from(p.t.subarray(3))).toEqual([0, 1, 0]);
     expect(angleBetween(p.r.subarray(4), restRotation())).toBeLessThan(FLOAT32_DEGREES);
   });
@@ -118,7 +119,7 @@ describe('facial layer', () => {
     const weights = new Float32Array(rig.ctrlNames.length);
     weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.5;
     const p = pose();
-    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    applyFacialPose(rig, weights, 1, p.t, p.r, p.s);
     expect(p.t[3]).toBeCloseTo(0.005, 6);
     expect(p.s[4]).toBeCloseTo(0.75, 6);
     // 30° rest + 0.5 × 60° = 60° about X
@@ -134,11 +135,40 @@ describe('facial layer', () => {
     const p = pose(quat.setAxisAngle(quat.create(), [1, 0, 0], (75 * Math.PI) / 180));
     p.t[4] = 3;
     p.s[4] = 2;
-    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    applyFacialPose(rig, weights, 1, p.t, p.r, p.s);
     const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], (90 * Math.PI) / 180);
     expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
     expect(p.t[4]).toBeCloseTo(1, 6);
     expect(p.s[4]).toBeCloseTo(0.5, 6);
+  });
+
+  it('leaves the body clip the face when the clip claims it (AnimEmotionWeight 1)', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
+    const clipQ = quat.setAxisAngle(quat.create(), [1, 0, 0], (75 * Math.PI) / 180);
+    const p = pose(clipQ);
+    p.t[4] = 3;
+    p.s[4] = 2;
+    applyFacialPose(rig, weights, facialApplyWeight(1), p.t, p.r, p.s);
+    expect(angleBetween(p.r.subarray(4), clipQ)).toBeLessThan(FLOAT32_DEGREES);
+    expect(p.t[4]).toBe(3);
+    expect(p.s[4]).toBe(2);
+  });
+
+  it('blends partway as the client does: rotation lerped, translation and scale offset added', () => {
+    const rig = attachFacialRig(model(), facialJson);
+    const weights = new Float32Array(rig.ctrlNames.length);
+    weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
+    // Clip at 30° (the rig's rest), rig pose at 90°: halfway is 60°
+    const p = pose();
+    p.t[3] = 0.5;
+    applyFacialPose(rig, weights, facialApplyWeight(0.5), p.t, p.r, p.s);
+    const expected = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 3);
+    expect(angleBetween(p.r.subarray(4), expected)).toBeLessThan(FLOAT32_DEGREES);
+    // The rig moves x by 0.01 and y-scale by -0.5 off its rest; half of each lands on the clip's
+    expect(p.t[3]).toBeCloseTo(0.505, 6);
+    expect(p.s[4]).toBeCloseTo(0.75, 6);
   });
 
   it("writes the rig's pose through the bone's and its parent's FBX -> glb frame change", () => {
@@ -160,7 +190,7 @@ describe('facial layer', () => {
     const weights = new Float32Array(rig.ctrlNames.length);
     weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 1;
     const p = pose();
-    applyFacialPose(rig, weights, p.t, p.r, p.s);
+    applyFacialPose(rig, weights, 1, p.t, p.r, p.s);
     // The FBX-local pose: t (0.01, 1, 0), 30° + 60° about X, s (1, 0.5, 1)
     const local = mat4.fromRotationTranslationScale(
       mat4.create(),
@@ -277,8 +307,12 @@ describe('facial layer', () => {
     weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.6;
     weights[rig.ctrlIndex.get('brow_down_R_ctrl')!] = 0.4;
     const morph = [new Float32Array(1), undefined, new Float32Array([0.1, 0])];
-    applyFacialBlendShapes(rig, weights, morph);
+    applyFacialBlendShapes(rig, weights, 1, morph);
     expect(morph[0]![0]).toBeCloseTo(0.6 + 0.4 * 0.5, 6);
     expect(Array.from(morph[2]!)).toEqual([expect.closeTo(0.1, 6), expect.closeTo(0.8, 6)]);
+
+    const off = [new Float32Array(1), undefined, new Float32Array([0.1, 0])];
+    applyFacialBlendShapes(rig, weights, facialApplyWeight(1), off);
+    expect(off[0]![0]).toBe(0);
   });
 });
