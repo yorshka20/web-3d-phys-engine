@@ -60,6 +60,10 @@ interface SimulatedSystem {
   // step; one matrix, the rest pose, when no clip animates the effect
   nodeStart: mat4;
   nodeEnd: mat4;
+  // Its node chain is active at the end of the current step. A GameObject switched off stops
+  // its system and clears its particles; switched on, the system plays from its start
+  // (playOnAwake), as Unity's ParticleSystem does on OnDisable / OnEnable
+  active: boolean;
   batch: ParticleBatch | null;
   // The system's trails (VfxParticleSystem.trails), drawn with the renderer's trail material
   trailBatch: ParticleBatch | null;
@@ -210,6 +214,7 @@ export class ParticleEffectSimulation {
         simulation,
         nodeStart: this.pose ? mat4.clone(nodeMatrix) : nodeMatrix,
         nodeEnd: nodeMatrix,
+        active: true,
         batch,
         trailBatch,
       });
@@ -435,6 +440,7 @@ export class ParticleEffectSimulation {
       this.poseNodes(delay + next * PARTICLE_STEP);
       input.emitting = delay + this.steps * PARTICLE_STEP < stopAt;
       for (const system of this.systems) {
+        if (!system.active) continue;
         mat4.multiply(input.previous, this.rootStart, system.nodeStart);
         mat4.multiply(input.current, this.rootEnd, system.nodeEnd);
         system.simulation.step(PARTICLE_STEP, input);
@@ -453,7 +459,9 @@ export class ParticleEffectSimulation {
     pose.at(time);
     for (const system of this.systems) {
       mat4.copy(system.nodeStart, system.nodeEnd);
-      pose.nodeToRoot(system.node, system.nodeEnd);
+      const active = pose.nodeToRoot(system.node, system.nodeEnd);
+      if (system.active && !active) system.simulation.reset();
+      system.active = active;
     }
   }
 
@@ -484,7 +492,9 @@ export class ParticleEffectSimulation {
     if (this.ended) return true;
     if (!this.started) return false;
     const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
-    return this.systems.every((s) => s.simulation.finished(emitting));
+    // A switched-off system is done once no clip can switch it on again
+    const settled = !this.pose || this.pose.settled(this.effectTime);
+    return this.systems.every((s) => (!s.active && settled) || s.simulation.finished(emitting));
   }
 
   /** Writes this frame's instances into the batches. */

@@ -17,8 +17,9 @@ interface NodeTrack {
 /**
  * An effect prefab's nodes posed at an effect time: each node at its rest transform and
  * activity (VfxEffect.nodes) unless one of the effect's Animator clips (VfxEffect.animations)
- * keys it. A clip plays from the effect's spawn at its state's speed, and one that does not
- * loop holds its last frame. Between sampled frames positions and scales interpolate linearly,
+ * keys it. A clip plays from the end of the effect's delay (EffectInstance keeps its Animators
+ * culled and its EffectAnimation stopped until then, so the nodes rest) at its state's speed,
+ * and one that does not loop holds its last frame. Between sampled frames positions and scales interpolate linearly,
  * rotations spherically, and activity keeps the earlier frame's value. Material properties
  * (VfxNodeTrack.material) interpolate linearly.
  */
@@ -30,6 +31,7 @@ export class EffectPose {
   private readonly toRoot: mat4[];
   private readonly chainActive: Uint8Array;
   private readonly composed: Uint8Array;
+  private readonly start: number;
   private time = Number.NaN;
   // Sampled frame of the posed time: frames i and j, u of the way from i to j
   private i = 0;
@@ -44,6 +46,7 @@ export class EffectPose {
 
   constructor(effect: VfxEffect) {
     this.effect = effect;
+    this.start = Math.max(0, effect.logic?.delay ?? 0);
     const count = effect.nodes.length;
     this.tracks = Array.from({ length: count }, () => []);
     for (const animation of effect.animations ?? []) {
@@ -89,9 +92,9 @@ export class EffectPose {
     let out: MaterialWrites | undefined;
     for (const { animation, track } of this.tracks[index]) {
       const material = track.material;
-      if (!material) continue;
+      if (!material || this.time < this.start) continue;
       out ??= { keywords: [], floats: {}, vectors: {}, textures: {} };
-      this.frame(animation, this.time);
+      this.frame(animation, this.time - this.start);
       const { i, j, u } = this;
       for (const [name, values] of Object.entries(material.floats ?? {})) {
         out.floats[name] = values[i] * (1 - u) + values[j] * u;
@@ -105,6 +108,15 @@ export class EffectPose {
     return out;
   }
 
+  /** Whether every clip holds its last frame from effect time `time` on. */
+  settled(time: number): boolean {
+    return (this.effect.animations ?? []).every(
+      (animation) =>
+        !animation.loop &&
+        time >= this.start + Math.max(animation.frames - 1, 0) / (animation.rate * animation.speed),
+    );
+  }
+
   /** Poses the nodes at effect time `time`. */
   at(time: number): void {
     if (time === this.time) return;
@@ -115,8 +127,10 @@ export class EffectPose {
       quat.normalize(this.rotation, node.rotation as quat);
       vec3.copy(this.scale, node.scale as vec3);
       let active = node.active;
-      for (const { animation, track } of this.tracks[index]) {
-        active = this.sample(animation, track, time, active);
+      if (time >= this.start) {
+        for (const { animation, track } of this.tracks[index]) {
+          active = this.sample(animation, track, time - this.start, active);
+        }
       }
       mat4.fromRotationTranslationScale(
         this.locals[index],
@@ -154,7 +168,7 @@ export class EffectPose {
     return active;
   }
 
-  // The sampled frames of `animation` around effect time `time`, into i, j and u
+  // The sampled frames of `animation` `time` seconds into its clip, into i, j and u
   private frame(animation: VfxAnimation, time: number): void {
     const last = Math.max(animation.frames - 1, 0);
     let frame = Math.max(0, time) * animation.speed * animation.rate;
@@ -164,7 +178,8 @@ export class EffectPose {
     this.u = frame - this.i;
   }
 
-  // Writes the track's channels at `time` over the current local values; returns the activity
+  // Writes the track's channels `time` seconds into the clip over the current local values;
+  // returns the activity
   private sample(
     animation: VfxAnimation,
     track: VfxNodeTrack,

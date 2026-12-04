@@ -54,6 +54,16 @@ describe('EffectPose', () => {
     expect(xAt(new EffectPose(animated({ speed: 2 })), 0.25)).toBeCloseTo(0.5, 6);
   });
 
+  it('rests the nodes through the effect delay and plays the clips from its end', () => {
+    const base = effect();
+    const pose = new EffectPose(
+      animated({}, { ...base, logic: { duration: 5, loop: false, delay: 1, fadeOut: 0 } }),
+    );
+    expect(xAt(pose, 0.5)).toBe(0);
+    expect(xAt(pose, 1.5)).toBeCloseTo(0.5, 6);
+    expect(xAt(pose, 2.75)).toBeCloseTo(1.75, 6);
+  });
+
   it('drives a renderer’s material floats and vectors, interpolated', () => {
     const pose = new EffectPose(
       animated({
@@ -150,5 +160,29 @@ describe('animated effect simulation', () => {
     expect(sim.batches[0].count).toBe(0);
     run(sim, 1.5, 60);
     expect(sim.batches[0].count).toBe(1);
+  });
+
+  it('plays a system from its start when its node is switched on, and clears it when off', () => {
+    const fx = animated(
+      { frames: 4, tracks: [{ node: 1, active: [0, 1, 0, 0] }] },
+      effect(
+        system({
+          simulationSpace: 'local',
+          emission: burst,
+          startLifetime: { kind: 'const', value: 0.5 },
+        }),
+      ),
+    );
+    fx.systems[0].node = 1;
+    fx.nodes[1].active = false;
+    const sim = simulate(fx);
+    // The burst at the system's time 0 fires on activation (t = 1), not at the effect's spawn
+    run(sim, 1.25, 60);
+    expect(sim.batches[0].count).toBe(1);
+    run(sim, 2.1, 60);
+    expect(sim.batches[0].count).toBe(0);
+    // Off for good after the clip's last frame: nothing is left to wait for
+    run(sim, 3.5, 60);
+    expect(sim.finished(undefined)).toBe(true);
   });
 });

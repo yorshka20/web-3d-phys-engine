@@ -287,11 +287,8 @@ export interface VfxEffect {
     fadeOut: number;
     autoFade?: { fadeIn: number; fadeOut: number };
   };
-  // The client's EffectAnimation clips the effect plays (start on spawn, loop, end on fade
-  // out), when it has any: they animate its objects and materials, and are not exported
-  effectAnimation?: { start: boolean; loop: boolean; end: boolean };
-  // The clips the effect's own Animators play from its spawn (each Animator's default state),
-  // as node tracks: one entry per Animator
+  // The clips the effect plays from the end of its delay, as node tracks: one entry per
+  // Animator (its default state) and per EffectAnimation (its start clip)
   animations?: VfxAnimation[];
   preset: string; // material preset file, relative to the _vfx root
   // What the cook dropped (modules, component types), for the conversion report

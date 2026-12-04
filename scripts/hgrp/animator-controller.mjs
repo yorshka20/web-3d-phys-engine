@@ -36,6 +36,10 @@ export function readAnimators(hostDir) {
   const controllers = new Map();
   const rows = [];
   for (const animator of index.animators ?? []) {
+    if (animator.host === 'effectAnimation') {
+      rows.push(effectAnimationRow(animator));
+      continue;
+    }
     if (!animator.controller) continue;
     let controller = controllers.get(animator.controller);
     if (!controller) {
@@ -61,6 +65,39 @@ export function readAnimators(hostDir) {
     });
   }
   return rows;
+}
+
+// An effect's EffectAnimation (no controller): enabling its object plays the start clip, then
+// the loop clip, looping, and the end clip once its effect finishes. As a row it is a
+// controller whose default state plays the start clip; the loop and end clips are left out
+// (no exported EffectAnimation has one).
+function effectAnimationRow(animator) {
+  const start = animator.play?.startClip ?? null;
+  return {
+    host: animator.host,
+    mount: null,
+    effect: animator.effect ?? null,
+    gameObject: animator.gameObjectName ?? null,
+    controller: null,
+    defaultState: 'start',
+    clips: animator.clips ?? null,
+    parameters: [],
+    states: [
+      {
+        layer: 0,
+        fullPath: 'start',
+        clip: start,
+        loop: false,
+        speed: 1,
+        effects: [],
+        transitions: [],
+      },
+    ],
+    unsupported: [
+      ...(animator.play?.loopClip ? ['effectAnimation:loopClip'] : []),
+      ...(animator.play?.endClip ? ['effectAnimation:endClip'] : []),
+    ],
+  };
 }
 
 /**

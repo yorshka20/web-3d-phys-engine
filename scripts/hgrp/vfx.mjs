@@ -188,7 +188,6 @@ export function createStats() {
     triggersSkipped: [],
     unresolvedEffects: new Set(),
     entityVfx: 0,
-    effectAnimations: 0,
     animatedEffects: 0,
     entityNames: new Set(),
     entityVfxNamed: new Set(),
@@ -266,11 +265,8 @@ function printReport(stats) {
   );
   if (stats.entityCook) printEntityReport(stats.entityCook);
   console.log(
-    `  effects playing EffectAnimation clips (not exported; their mesh renderers are not drawn): ` +
-      `${stats.effectAnimations}`,
-  );
-  console.log(
-    `  effects animated by their own Animator's clip (VfxEffect.animations): ${stats.animatedEffects}`,
+    `  effects animated by their Animator / EffectAnimation clips (VfxEffect.animations): ` +
+      `${stats.animatedEffects}`,
   );
   console.log(
     '  colors: startColor, color over lifetime and trail gradients are linearized ' +
@@ -373,8 +369,8 @@ export class EffectCook {
               num(data.m_LocalRotation.W),
             ]),
         scale: vec3Of(data.m_LocalScale).map(round),
-        // GameObject.m_IsActive is not in the export: every node is taken as active
-        active: true,
+        // Spawning activates the root; an inactive child stays hidden until a clip switches it on
+        active: isRoot || gameObject?.data.m_IsActive !== false,
       });
       gameObjects.push(gameObject);
       for (const child of data.m_Children) visit(child.m_PathID, index);
@@ -396,7 +392,6 @@ export class EffectCook {
     const meshRenderers = [];
     const entityVfx = new Set();
     let logic;
-    let effectAnimation;
     components.forEach((list, node) => {
       const where = nodes[node].name;
       const byType = new Map();
@@ -455,18 +450,8 @@ export class EffectCook {
               if (cfg.randomDelay) this.drop('effectLogic:randomDelay', where);
               for (const vfx of data.effectEntityRenderVfxCfg?.vfxNames ?? []) entityVfx.add(vfx);
             } else if ('startAnimationClip' in data) {
-              // The client's EffectAnimation: plays these clips through a Playable on the
-              // effect's Animator; the export does not carry them
-              const set = (pptr) => !!pptr && String(pptr.m_PathID) !== '0';
-              const clips = {
-                start: set(data.startAnimationClip),
-                loop: set(data.loopAnimationClip),
-                end: set(data.endAnimationClip),
-              };
-              if (clips.start || clips.loop || clips.end) {
-                effectAnimation = clips;
-                this.stats.effectAnimations++;
-              }
+              // The client's EffectAnimation: its clips are the effect's `effectAnimation`
+              // animator rows (vfx-animation.mjs)
             } else {
               const fields = Object.keys(data).filter((k) => !k.startsWith('m_') && k !== 'Name');
               this.drop(`MonoBehaviour{${fields[0] ?? ''}}`, where);
@@ -489,7 +474,6 @@ export class EffectCook {
       meshRenderers,
       entityVfx: [...entityVfx],
       ...(logic ? { logic } : {}),
-      ...(effectAnimation ? { effectAnimation } : {}),
       preset: `${this.name}.preset.json`,
       unsupported: this.unsupported,
     };
@@ -1124,10 +1108,10 @@ export function cookDisplayConfig(config, effectNames, stats, { placeDisplay }) 
 // --- Driver ------------------------------------------------------------------------------------
 
 function listTriggerActors(src) {
+  // An export may link its actor folders in, so the entries are not tested as directories
   return fs
-    .readdirSync(src, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !e.name.startsWith('_'))
-    .map((e) => e.name)
+    .readdirSync(src)
+    .filter((name) => !name.startsWith('_'))
     .filter((actor) => fs.existsSync(path.join(src, actor, 'animator', 'index.json')))
     .sort();
 }

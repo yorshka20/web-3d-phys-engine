@@ -35,7 +35,7 @@ const round = (value) => Math.round(value * 1e5) / 1e5;
 export function effectAnimators(rows) {
   const byEffect = new Map();
   for (const row of rows) {
-    if (row.host !== 'effect' || !row.effect) continue;
+    if ((row.host !== 'effect' && row.host !== 'effectAnimation') || !row.effect) continue;
     if (!byEffect.has(row.effect)) byEffect.set(row.effect, []);
     byEffect.get(row.effect).push(row);
   }
@@ -49,32 +49,40 @@ export function effectAnimators(rows) {
 export function cookEffectAnimations(effect, rows, vfxSrc, drop) {
   const animations = [];
   for (const row of rows) {
+    const where = row.gameObject ?? row.controller;
+    for (const kind of row.unsupported ?? []) drop(kind, where);
     const animation = cookAnimator(effect, row, vfxSrc, drop);
     if (animation) animations.push(animation);
   }
   return animations;
 }
 
+// The row's animation; null when it animates nothing drawn, undefined when its clip could not
+// be read (reported through `drop`)
 function cookAnimator(effect, row, vfxSrc, drop) {
   const where = row.gameObject ?? row.controller;
   const state = row.states.find((s) => s.fullPath === row.defaultState);
-  if (!state?.clip) return null;
+  if (!state?.clip) {
+    drop('animatorClip:noClip', where);
+    return undefined;
+  }
   const dir = path.join(vfxSrc, row.clips ?? '');
   const manifestFile = path.join(dir, 'manifest.json');
   const entry = fs.existsSync(manifestFile)
     ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')).clips.find((c) => c.name === state.clip)
     : undefined;
-  if (!entry?.file || entry.status !== 'ok') {
+  // A clip that drives no transform has curves alone (`file` null)
+  if (!entry || entry.status !== 'ok' || (!entry.file && !entry.curvesFile)) {
     drop(`animatorClip:${entry?.status ?? 'notExported'}`, where);
-    return null;
+    return undefined;
   }
 
-  const evaluator = fbxClipEvaluator(readFbx(path.join(dir, entry.file)));
-  const fbxAnchor = findByName(evaluator.roots, row.gameObject);
+  const evaluator = entry.file ? fbxClipEvaluator(readFbx(path.join(dir, entry.file))) : null;
+  const fbxAnchor = evaluator ? findByName(evaluator.roots, row.gameObject) : null;
   const effectAnchor = effect.nodes.findIndex((node) => node.name === row.gameObject);
-  if (!fbxAnchor || effectAnchor < 0) {
+  if ((evaluator && !fbxAnchor) || effectAnchor < 0) {
     drop('animatorClip:objectNotFound', where);
-    return null;
+    return undefined;
   }
   const byPath = effectPaths(effect, effectAnchor);
   const drawn = drawnChains(effect);
@@ -91,7 +99,7 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   };
 
   let unmapped = 0;
-  for (const id of evaluator.driven) {
+  for (const id of evaluator?.driven ?? []) {
     const relative = pathBelow(evaluator.nodes.get(id), fbxAnchor);
     const node = relative === undefined ? undefined : byPath.get(relative);
     if (node === undefined) {
@@ -115,7 +123,7 @@ function cookAnimator(effect, row, vfxSrc, drop) {
         );
       } else if (
         MATERIAL_RENDERERS.has(curve.typeID) &&
-        curve.attributeName.startsWith('material.')
+        curve.attributeName?.startsWith('material.')
       ) {
         const node = byPath.get(curve.pathName);
         if (node === undefined || !renderers.has(node)) continue;
