@@ -11,6 +11,7 @@ const GROUPS: readonly { title: string; prefixes: readonly string[] }[] = [
   { title: 'Stop', prefixes: ['stop_'] },
   { title: 'Jump', prefixes: ['jump_', 'fall_'] },
   { title: 'Land', prefixes: ['land_'] },
+  { title: 'Action', prefixes: ['attack_', 'skill', 'dodge_', 'dash_'] },
 ];
 
 interface Group {

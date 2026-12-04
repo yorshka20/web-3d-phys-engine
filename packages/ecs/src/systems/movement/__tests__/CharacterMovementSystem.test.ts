@@ -102,6 +102,21 @@ describe('CharacterMovementSystem', () => {
     expect(movement.yaw).toBeCloseTo((3 * Math.PI) / 4, 6);
   });
 
+  it('comes out of a clip’s root motion at its own speed, not the clip’s', async () => {
+    intent.direction[1] = 1;
+    await world.updateRender(0.5);
+    expect(movement.speed).toBeCloseTo(4, 6);
+    // A dash carries it 10 units/s ahead (5 at twice the size)
+    vec3.set(motion.translation, 0, 0, 0.5);
+    curves.values.set(animatorHash('RootMotionWeight'), 1);
+    await world.updateRender(0.05);
+    expect(movement.speed).toBeCloseTo(10, 5);
+    vec3.set(motion.translation, 0, 0, 0);
+    curves.values.set(animatorHash('RootMotionWeight'), 0);
+    await world.updateRender(0.05);
+    expect(movement.speed).toBeCloseTo(4, 6);
+  });
+
   it('jumps after its delay, flies with its takeoff speed and facing, and lands', async () => {
     // 1 unit high under 8 units/s²: off the ground at 4 units/s, back down a second later
     Object.assign(movement, { jumpHeight: 1, jumpDelay: 0.25, gravity: 8 });

@@ -19,6 +19,7 @@ describe('LocomotionAnimSystem turn on the spot', () => {
   let movement: CharacterMovementComponent;
   let curves: Map<number, number>;
   let params: Map<string, number | boolean>;
+  let graphState: string;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -32,12 +33,19 @@ describe('LocomotionAnimSystem turn on the spot', () => {
     const locomotion = world.createComponent(LocomotionAnimComponent, {
       params: {
         turnInPlace: { face: 'face', angleA: 'a', angleB: 'b', onA: 'onA', again: 'again' },
+        attack: 'attack',
+        dodge: 'dodge',
+        steer: 'steer',
       },
     }) as LocomotionAnimComponent;
     const anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
     params = new Map();
+    graphState = 'idle';
     anim.graph = {
       set: (name: string, value: number | boolean) => params.set(name, value),
+      get state() {
+        return graphState;
+      },
     } as unknown as AnimGraphInstance;
     const curveComponent = world.createComponent(AnimCurvesComponent, {}) as AnimCurvesComponent;
     curves = curveComponent.values;
@@ -110,5 +118,61 @@ describe('LocomotionAnimSystem turn on the spot', () => {
     await world.updateRender(1);
     expect(movement.rootTurnScale).toBe(1);
     expect(params.get('again')).toBe(false);
+  });
+
+  it('holds an asked attack until the graph moves on to another state', async () => {
+    intent.attack = true;
+    await world.updateRender(1 / 60);
+    expect(intent.attack).toBe(false);
+    expect(params.get('attack')).toBe(true);
+    // Not taken yet: held while the state lasts
+    await world.updateRender(1 / 60);
+    expect(params.get('attack')).toBe(true);
+    // The graph took it
+    graphState = 'attack_1';
+    await world.updateRender(1 / 60);
+    expect(params.get('attack')).toBe(false);
+    // Asked again during the segment: waits for its end
+    intent.attack = true;
+    await world.updateRender(1 / 60);
+    await world.updateRender(1);
+    expect(params.get('attack')).toBe(true);
+    graphState = 'attack_2';
+    await world.updateRender(1 / 60);
+    expect(params.get('attack')).toBe(false);
+  });
+
+  it('turns a dodge asked on the move to the way asked as the graph takes it', async () => {
+    intent.direction[0] = 1;
+    intent.dodge = true;
+    await world.updateRender(1 / 60);
+    expect(params.get('dodge')).toBe(true);
+    expect(movement.yaw).toBe(0);
+    graphState = 'dodge_forward';
+    await world.updateRender(1 / 60);
+    expect(params.get('dodge')).toBe(false);
+    expect(movement.yaw).toBeCloseTo(Math.PI / 2, 6);
+  });
+
+  it('does not turn a dodge asked in the air', async () => {
+    movement.jumping = true;
+    intent.direction[0] = 1;
+    intent.dodge = true;
+    await world.updateRender(1 / 60);
+    graphState = 'land_idle_l';
+    await world.updateRender(1 / 60);
+    expect(movement.yaw).toBe(0);
+  });
+
+  it('holds a pressed direction until the graph moves on', async () => {
+    intent.steer = true;
+    await world.updateRender(1 / 60);
+    expect(intent.steer).toBe(false);
+    expect(params.get('steer')).toBe(true);
+    await world.updateRender(1 / 60);
+    expect(params.get('steer')).toBe(true);
+    graphState = 'move';
+    await world.updateRender(1 / 60);
+    expect(params.get('steer')).toBe(false);
   });
 });

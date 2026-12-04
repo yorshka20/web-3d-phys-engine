@@ -20,7 +20,12 @@ import {
   hasHGRPAvatar,
   type HGRPStageCharacter,
 } from './characters';
-import { hgrpLocomotionSet, LOCOMOTION_CLIPS, LOCOMOTION_STAND } from './locomotionSet';
+import {
+  hgrpActionClips,
+  hgrpLocomotionSet,
+  LOCOMOTION_CLIPS,
+  LOCOMOTION_STAND,
+} from './locomotionSet';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
@@ -120,8 +125,18 @@ export async function enterHGRPControl(
       loaded.set(suffix, model.animations![index]);
     }),
   );
-  const set = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
+  // The character's own attack and skill
+  const actions = hgrpActionClips(
+    character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
+  );
+  await Promise.all(
+    [...actions.combo, ...(actions.skill ? [actions.skill] : [])].map(async (name) => {
+      byName.set(name, model.animations![await ensureHGRPClip(character, name)]);
+    }),
+  );
+  const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
+  const set = { ...locomotion, actions: { ...locomotion.actions, ...actions } };
 
   const lookAt: [number, number, number] = [
     character.anchor[0],

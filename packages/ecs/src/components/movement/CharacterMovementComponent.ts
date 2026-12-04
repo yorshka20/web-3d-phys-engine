@@ -47,6 +47,10 @@ export class CharacterMovementComponent extends Component {
 
   // Ground speed along the facing, units/s
   speed = 0;
+  // The code's own speed, approaching the intent's whatever share of the travel the clips
+  // take: when a clip that carries the character itself (a dash, a stop) hands back, the
+  // character goes on at the pace asked, not at the clip's
+  driveSpeed = 0;
   // Facing about world up, radians: yaw 0 faces +Z
   yaw = 0;
   // World point of the pivot; taken from the transform on the first update
@@ -82,6 +86,7 @@ export class CharacterMovementComponent extends Component {
     this.gravity = 9.81;
     this.rootTurnScale = 1;
     this.speed = 0;
+    this.driveSpeed = 0;
     this.yaw = 0;
     this.ground = undefined;
     this.jumping = false;

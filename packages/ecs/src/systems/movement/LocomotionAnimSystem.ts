@@ -70,12 +70,55 @@ export class LocomotionAnimSystem extends System {
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
       if (params.jumping) graph.set(params.jumping, movement.jumping);
+      if (params.attack || params.skill || params.dodge || params.steer) {
+        asks(params, locomotion, movement, intent, graph);
+      }
       if (params.turnInPlace) {
         const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
         turnInPlace(params.turnInPlace, locomotion, movement, intent, curves, graph, deltaTime);
       }
     }
   }
+}
+
+// An ask holds until the graph moves to another state: the state it asked for, entered, or one
+// it cannot be taken from (the ask is dropped). The graph buffers no input itself: a trigger
+// lasts one frame.
+function asks(
+  params: LocomotionAnimComponent['params'],
+  state: LocomotionAnimComponent,
+  movement: CharacterMovementComponent,
+  intent: MoveIntentComponent,
+  graph: AnimGraphInstance,
+): void {
+  if (graph.state !== state.graphState) {
+    state.graphState = graph.state;
+    // A dodge asked on the ground is taken at once (it cuts whatever plays there short, a
+    // dodge once that stops blocking): the state the graph moved on to is the dodge, which
+    // goes along the facing, so the facing turns to the way asked
+    if (state.dodgeAsked && state.dodgeYaw !== undefined) movement.yaw = state.dodgeYaw;
+    state.attackAsked = false;
+    state.skillAsked = false;
+    state.dodgeAsked = false;
+    state.dodgeYaw = undefined;
+    state.steered = false;
+  }
+  state.steered ||= intent.steer;
+  state.attackAsked ||= intent.attack;
+  state.skillAsked ||= intent.skill;
+  if (intent.dodge) {
+    const [dx, dz] = intent.direction;
+    state.dodgeAsked = true;
+    state.dodgeYaw = !movement.jumping && (dx !== 0 || dz !== 0) ? Math.atan2(dx, dz) : undefined;
+  }
+  intent.attack = false;
+  intent.skill = false;
+  intent.dodge = false;
+  intent.steer = false;
+  if (params.attack) graph.set(params.attack, state.attackAsked);
+  if (params.skill) graph.set(params.skill, state.skillAsked);
+  if (params.dodge) graph.set(params.dodge, state.dodgeAsked);
+  if (params.steer) graph.set(params.steer, state.steered);
 }
 
 function turnInPlace(

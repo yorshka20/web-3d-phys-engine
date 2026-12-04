@@ -1,4 +1,4 @@
-import { Input3DComponent } from '../../components/interaction/Input3DComponent';
+import { Input3DComponent, type Input3DPress } from '../../components/interaction/Input3DComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
@@ -18,13 +18,13 @@ const STANDING_SHARE = 0.1;
 
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
- * W/S along the active camera's view over the ground, A/D across it, Shift to sprint and Alt
- * to walk, Space to jump. From a stand, a tap of the direction keys turns the character on
- * the spot toward the tapped direction (MoveIntentComponent.face) and a hold moves it. The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
+ * W/S along the active camera's view over the ground, A/D across it, Alt to walk, Space to
+ * jump, a left click to attack and E for the skill. A press of Shift dodges (on the move a
+ * dash); held, the move goes on as a sprint. From a stand, a tap of the direction keys turns the character on the spot toward the
+ * tapped direction (MoveIntentComponent.face) and a hold moves it. The keys arrive on the
+ * camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
-  // Space as the last frame saw it: a jump is asked on the press, not while held
-  private jumpHeld = false;
   private readonly tapOrHold = new TapOrHold(TAP_WINDOW);
 
   constructor() {
@@ -32,18 +32,24 @@ export class PlayerControlSystem extends System {
   }
 
   update(deltaTime: number): void {
-    const controlled = this.world.getEntitiesWithComponents([
-      PlayerControlComponent,
-      MoveIntentComponent,
-    ]);
-    if (controlled.length === 0) return;
     const [camera] = this.world.getEntitiesWithComponents([
       ActiveCameraTag,
       Camera3DComponent,
       Transform3DComponent,
       Input3DComponent,
     ]);
-    const input = camera?.tryGetComponent(Input3DComponent)?.getState();
+    const keys = camera?.tryGetComponent(Input3DComponent);
+    // Jump, skill, dodge and attack are asked on a press, not while held: presses come from
+    // the events, so one let go between two frames still counts. They are taken every frame,
+    // controlled or not, so none made before a character is taken over acts on it.
+    const presses = keys?.takePresses();
+    const pressed = (press: Input3DPress) => presses?.has(press) ?? false;
+    const controlled = this.world.getEntitiesWithComponents([
+      PlayerControlComponent,
+      MoveIntentComponent,
+    ]);
+    if (controlled.length === 0) return;
+    const input = keys?.getState();
 
     let x = 0;
     let z = 0;
@@ -70,9 +76,12 @@ export class PlayerControlSystem extends System {
         }
       }
     }
+    const steer = (['forward', 'backward', 'left', 'right'] as const).some(pressed);
+    const dodge = pressed('sprint');
     const gait = input?.sprint ? 'sprint' : input?.walk ? 'walk' : 'run';
-    const jump = Boolean(input?.up) && !this.jumpHeld;
-    this.jumpHeld = Boolean(input?.up);
+    const jump = pressed('up');
+    const skill = pressed('skill');
+    const attack = pressed('click');
     // The player's one character decides whether it stands: the first controlled one
     const movement = controlled[0].tryGetComponent(CharacterMovementComponent);
     const standing =
@@ -85,6 +94,10 @@ export class PlayerControlSystem extends System {
       intent.direction[1] = move[1];
       intent.gait = gait;
       intent.jump = jump;
+      intent.attack = attack;
+      intent.skill = skill;
+      intent.dodge = dodge;
+      intent.steer = steer;
       // A tap sets the way to face; moving off drops it, the move's own direction leads
       if (tap) {
         intent.face[0] = tap[0];

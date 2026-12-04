@@ -85,6 +85,74 @@ describe('locomotionGraph', () => {
     expect(() => compileAnimGraph(graph)).not.toThrow();
   });
 
+  const withActions = {
+    ...full,
+    actions: {
+      combo: ['hit_1', 'hit_2'],
+      skill: 'skill_clip',
+      dodge: { forward: 'df', back: 'db' },
+      dash: { l: { clip: 'dash_l', foot: -1 }, r: { clip: 'dash_r', foot: 1 } },
+    },
+  };
+  const actionGraph = () => {
+    const { graph, actions } = locomotionGraph('test', withActions, SPEEDS);
+    if (graph.root.kind !== 'stateMachine') throw new Error('not a state machine');
+    const { transitions } = graph.root;
+    return {
+      graph,
+      actions,
+      from: (state: string) => transitions.filter((t) => t.from === state),
+      into: (state: string) => transitions.filter((t) => t.to === state).map((t) => t.from),
+    };
+  };
+  const released = { curve: 'BlockTransition', op: '<', value: 0.5 };
+
+  it('enters the attack and the skill from the ground and chains the combo', () => {
+    const { graph, actions, into } = actionGraph();
+    expect(actions).toBe(true);
+    expect(into('attack_1')).toEqual(
+      expect.arrayContaining(['idle', 'move', 'land_idle_l', 'attack_2', 'dodge_back', 'dash_l']),
+    );
+    expect(into('attack_1')).not.toContain('jump_idle_l');
+    expect(into('attack_1')).not.toContain('fall_l');
+    expect(into('attack_1')).not.toContain('skill');
+    expect(into('attack_2')).toEqual(['attack_1']);
+    expect(into('skill')).toEqual(expect.arrayContaining(['idle', 'attack_1', 'attack_2']));
+    expect(() => compileAnimGraph(graph)).not.toThrow();
+  });
+
+  it('cuts an attack short by anything asked, and lets it end into the cycle or the stand', () => {
+    const { from } = actionGraph();
+    const out = from('attack_1');
+    const to = out.map((t) => t.to);
+    for (const target of ['attack_2', 'skill', 'dodge_forward', 'dodge_back', 'jump_idle_l']) {
+      const cut = out.find((t) => t.to === target);
+      expect(cut, target).toBeDefined();
+      expect(cut!.exitTime, target).toBeUndefined();
+    }
+    // A direction pressed during it moves on at once; held from before, it waits for the end
+    const steer = out.find((t) => t.to === 'move' && t.exitTime === undefined);
+    expect(steer?.when).toContainEqual({ param: 'steer', op: '==', value: true });
+    expect(out.find((t) => t.to === 'move' && t.exitTime === 1)).toBeDefined();
+    expect(to.indexOf('dodge_back')).toBeLessThan(to.indexOf('attack_2'));
+    // An attack is a stand: the dash is the locomotion's
+    expect(to).not.toContain('dash_l');
+  });
+
+  it('dashes off the foot the locomotion stands on, and enters actions out of a dodge once it stops blocking', () => {
+    const { from } = actionGraph();
+    const dashes = from('move').filter((t) => t.to.startsWith('dash_'));
+    expect(dashes.map((t) => t.to)).toEqual(['dash_l', 'dash_r', 'dash_l']);
+    expect(dashes[0].when).toContainEqual({ curve: 'SG_FootMark', op: '<', value: 0 });
+    expect(dashes[1].when).toContainEqual({ curve: 'SG_FootMark', op: '>', value: 0 });
+    expect(from('move').map((t) => t.to)).not.toContain('dodge_forward');
+    for (const dodge of ['dash_l', 'dodge_back']) {
+      const out = from(dodge).filter((t) => t.to === 'attack_1' || t.to.startsWith('dodge_'));
+      expect(out.length).toBeGreaterThan(0);
+      for (const t of out) expect(t.when).toContainEqual(released);
+    }
+  });
+
   it('refuses a gait with no start, or a walk with no stop', () => {
     expect(() =>
       locomotionGraph('test', { ...least, starts: { ...least.starts, run: [] } }, SPEEDS),

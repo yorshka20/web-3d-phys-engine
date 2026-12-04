@@ -81,6 +81,12 @@ const JUMP_LANDS: Partial<Record<JumpKind, string>> = {
   sprint: 'sprint_jump_land',
 };
 const FALL = 'fall_loop';
+// The dodges: forward (asked on the move) and back (from a stand). Each comes as `_l` / `_r`
+// with the same root motion and foot marks, and as `_01` / `_02` variants; which of them the
+// game plays is in its dodge skill's data, which the export lacks, so the first stands for all
+const DODGES = { forward: 'battle_dodge_f_l', back: 'battle_dodge_b_l' } as const;
+// The dash a tap of the dodge key makes on the move, off either foot (`_l` / `_r`)
+const DASH = 'sprint_dash';
 const footed = (clip: string, foot: LocomotionFoot) => `${clip}_${foot}`;
 
 /** Every clip name a locomotion set may use; a body type has a subset of them. */
@@ -90,7 +96,8 @@ export const LOCOMOTION_CLIPS: readonly string[] = [
   ...TURNS.map((turn) => turn.clip),
   ...Object.values(PIVOTS).flatMap((sides) => Object.values(sides)),
   ...GAITS.flatMap((gait) => [...STARTS[gait].map((start) => start.clip), ...STOPS[gait]]),
-  ...[...Object.values(JUMP_STARTS), ...Object.values(JUMP_LANDS), FALL].flatMap((clip) =>
+  ...Object.values(DODGES),
+  ...[...Object.values(JUMP_STARTS), ...Object.values(JUMP_LANDS), FALL, DASH].flatMap((clip) =>
     FEET.map((foot) => footed(clip, foot)),
   ),
 ];
@@ -154,5 +161,32 @@ export function hgrpLocomotionSet(
       falls: byFoot((foot) => (has(footed(FALL, foot)) ? named(footed(FALL, foot)) : undefined)),
       lands: jumpClips(JUMP_LANDS),
     },
+    actions: {
+      combo: [],
+      dodge: {
+        forward: has(DODGES.forward) ? named(DODGES.forward) : undefined,
+        back: has(DODGES.back) ? named(DODGES.back) : undefined,
+      },
+      dash: byFoot((foot) => footedClip(footed(DASH, foot))),
+    },
   };
+}
+
+// A character's own combat clips (`A_actor_<actor>_battle_*`, the actor's id has no `_`): the
+// normal attack's segments, numbered in combo order (`attack_01` or `attack01`), and the
+// skill. A variant's (`A_actor_<actor>_customized_battle_*`) is not the character's own move
+// set. A skill animated in parts is numbered (`normal_skill01`, `normal_skill02`); its first
+// part stands for it.
+const ATTACK_CLIP = /^A_actor_[^_]+_battle_attack_?(\d+)$/;
+const SKILL_CLIP = /^A_actor_[^_]+_battle_normal_skill(\d*)$/;
+
+/** The normal attack and the skill among a character's own clip names. */
+export function hgrpActionClips(names: readonly string[]): { combo: string[]; skill?: string } {
+  const numbered = (pattern: RegExp) =>
+    names
+      .map((name) => ({ name, match: pattern.exec(name) }))
+      .filter((entry): entry is { name: string; match: RegExpExecArray } => entry.match !== null)
+      .sort((a, b) => Number(a.match[1]) - Number(b.match[1]))
+      .map((entry) => entry.name);
+  return { combo: numbered(ATTACK_CLIP), skill: numbered(SKILL_CLIP)[0] };
 }

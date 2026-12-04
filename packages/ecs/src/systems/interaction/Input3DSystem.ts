@@ -1,4 +1,4 @@
-import { Input3DComponent } from '../../components/interaction/Input3DComponent';
+import { Input3DComponent, type Input3DPress } from '../../components/interaction/Input3DComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
@@ -18,7 +18,12 @@ const KEY_MAP_3D = {
   ShiftRight: 'sprint',
   AltLeft: 'walk',
   AltRight: 'walk',
+  KeyE: 'skill',
 } as const;
+
+// A left press released within this many pixels of where it went down is a click; further, it
+// was a drag of the camera
+const CLICK_SLOP = 4;
 
 type KeyMap3D = typeof KEY_MAP_3D;
 type Action3D = KeyMap3D[keyof KeyMap3D];
@@ -33,6 +38,7 @@ export class Input3DSystem extends System {
     down: false,
     sprint: false,
     walk: false,
+    skill: false,
   };
 
   private inputEntities: Set<Entity> = new Set();
@@ -40,6 +46,8 @@ export class Input3DSystem extends System {
 
   // mouse state
   private mouseButtons: Set<number> = new Set();
+  // Where the left button went down on the scene; undefined while it is up
+  private pressedAt: [number, number] | undefined;
   private isPointerLocked: boolean = false;
 
   constructor(rootElement: HTMLElement) {
@@ -116,6 +124,7 @@ export class Input3DSystem extends System {
     if (action) {
       this.keyState[action] = true;
       this.updateKeyboardState();
+      if (!event.repeat) this.addPress(action);
       event.preventDefault();
     }
 
@@ -162,6 +171,7 @@ export class Input3DSystem extends System {
     // mouseup/mousemove stay unfiltered: a drag that started on the surface must keep
     // tracking and be releasable anywhere.
     if (!isSceneSurfaceEvent(event)) return;
+    if (event.button === 0) this.pressedAt = [event.clientX, event.clientY];
     this.mouseButtons.add(event.button);
     this.updateMouseButtons();
 
@@ -172,6 +182,11 @@ export class Input3DSystem extends System {
   };
 
   private handleMouseUp = (event: MouseEvent) => {
+    if (event.button === 0 && this.pressedAt) {
+      const [x, y] = this.pressedAt;
+      this.pressedAt = undefined;
+      if (Math.hypot(event.clientX - x, event.clientY - y) <= CLICK_SLOP) this.addPress('click');
+    }
     this.mouseButtons.delete(event.button);
     this.updateMouseButtons();
   };
@@ -206,6 +221,7 @@ export class Input3DSystem extends System {
           down: this.keyState.down,
           sprint: this.keyState.sprint,
           walk: this.keyState.walk,
+          skill: this.keyState.skill,
         });
       }
     }
@@ -222,6 +238,12 @@ export class Input3DSystem extends System {
           mouseDeltaY: currentState.mouseDeltaY + deltaY,
         });
       }
+    }
+  }
+
+  private addPress(press: Input3DPress): void {
+    for (const entity of this.inputEntities) {
+      entity.getComponent<Input3DComponent>(Input3DComponent.componentName)?.addPress(press);
     }
   }
 

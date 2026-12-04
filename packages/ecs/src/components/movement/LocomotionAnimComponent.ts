@@ -15,6 +15,16 @@ export interface LocomotionAnimParams {
   jumping?: string;
   // The turn on the spot toward the way to face (MoveIntentComponent.face)
   turnInPlace?: TurnInPlaceParams;
+  // Bool: an attack / the skill is asked and waits for the graph to take it: raised by the
+  // intent's edge, held until the graph's state changes (the asked state entered, or another
+  // that drops the ask)
+  attack?: string;
+  skill?: string;
+  // Bool: a dodge is asked, held the same way; a dodge on the move turns the character to the
+  // way asked as the graph enters it
+  dodge?: string;
+  // Bool: a direction key was pressed (MoveIntentComponent.steer) since the graph's state began
+  steer?: string;
 }
 
 /**
@@ -58,6 +68,14 @@ export class LocomotionAnimComponent extends Component {
   turnWindow = 0;
   turnAngle = 0;
   faceYaw: number | undefined = undefined;
+  // The asks waiting for the graph, and the graph's state when last seen
+  attackAsked = false;
+  skillAsked = false;
+  dodgeAsked = false;
+  // The way a dodge asked on the ground goes (radians); undefined without one
+  dodgeYaw: number | undefined = undefined;
+  steered = false;
+  graphState: string | undefined = undefined;
 
   constructor(props: LocomotionAnimProps) {
     super(LocomotionAnimComponent.componentName);
@@ -76,5 +94,11 @@ export class LocomotionAnimComponent extends Component {
     this.turnWindow = 0;
     this.turnAngle = 0;
     this.faceYaw = undefined;
+    this.attackAsked = false;
+    this.skillAsked = false;
+    this.dodgeAsked = false;
+    this.dodgeYaw = undefined;
+    this.steered = false;
+    this.graphState = undefined;
   }
 }

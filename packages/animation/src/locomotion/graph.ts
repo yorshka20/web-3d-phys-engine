@@ -44,6 +44,15 @@ export interface LocomotionSet {
     falls: Partial<Record<LocomotionFoot, string>>;
     lands: Partial<Record<JumpKind, Partial<Record<LocomotionFoot, FootedClip>>>>;
   };
+  // What the character does standing its ground: the normal attack's segments in combo
+  // order, the skill, and the dodge (forward on the move, back from a stand)
+  actions?: {
+    combo: readonly string[];
+    skill?: string;
+    dodge?: { forward?: string; back?: string };
+    // The dash a tap of the dodge key makes on the move, by the foot it goes off
+    dash?: Partial<Record<LocomotionFoot, FootedClip>>;
+  };
 }
 
 /** The graph's parameters, as LocomotionAnimComponent names them for LocomotionAnimSystem. */
@@ -60,6 +69,13 @@ export const TURN_IN_PLACE_PARAMS = {
   angleB: 'turnB',
   onA: 'turnOnA',
   again: 'turnAgain',
+} as const;
+export const ACTION_PARAMS = {
+  attack: 'attack',
+  skill: 'skill',
+  dodge: 'dodge',
+  // A direction pressed since the state began: cuts an attack or the skill short
+  steer: 'steer',
 } as const;
 
 const GAITS = ['walk', 'run', 'sprint'] as const;
@@ -95,9 +111,10 @@ const STOP_EXIT = 0.9;
 const JUMP_EXIT = 0.9;
 
 /**
- * The locomotion state machine of a clip set: stand, start, move, stop, jump. `jumps` and
- * `turns` are whether the set can jump and turn on the spot. The parameters are
- * LOCOMOTION_PARAMS and TURN_IN_PLACE_PARAMS, which LocomotionAnimSystem drives.
+ * The locomotion state machine of a clip set: stand, start, move, stop, jump, attack. `jumps`,
+ * `turns` and `actions` are whether the set can jump, turn on the spot and attack or use its
+ * skill. The parameters are LOCOMOTION_PARAMS, TURN_IN_PLACE_PARAMS and ACTION_PARAMS, which
+ * LocomotionAnimSystem drives.
  *
  * - **idle** stands; asked to move, it starts in the asked gait toward the asked direction;
  *   asked to face further off than TURN_ABOVE (a tapped direction), it turns on the spot.
@@ -121,12 +138,21 @@ const JUMP_EXIT = 0.9;
  *   ground speed, off the foot the source stands on (its foot mark, where it has one); held in
  *   the air it goes into **fall_<foot>**, and back on the ground into **land_<kind>_<foot>**,
  *   which hands over to the cycle in step once it stops blocking, or settles into the stand.
+ * - **attack_<n>** / **skill** (the set's actions) are entered from the locomotion when asked
+ *   and play to their end, then go into the cycle when moving or into the stand. Anything asked
+ *   cuts them short at once: the next attack segment, the skill, a dodge, a jump, or a
+ *   direction pressed during them (into the cycle). The game lets the next segment in only
+ *   after the hit, in skill data the export lacks.
+ * - **dodge_back** (asked from a stand), **dash_<foot>** (asked on the move, off the foot the
+ *   source stands on) and **dodge_forward** (asked moving out of an attack or the skill) hand
+ *   over to the cycle once they stop blocking, or settle into the stand at their end; out of
+ *   one, the actions are entered once it stops blocking.
  */
 export function locomotionGraph(
   name: string,
   set: LocomotionSet,
   gaitSpeeds: Readonly<Record<LocomotionGait, number>>,
-): { graph: AnimGraphDef; jumps: boolean; turns: boolean } {
+): { graph: AnimGraphDef; jumps: boolean; turns: boolean; actions: boolean } {
   const states: Record<string, AnimNodeDef> = {
     idle: { kind: 'clip', clip: set.idle },
     move: {
@@ -242,8 +268,11 @@ export function locomotionGraph(
 
   pivotStates(set, gaitSpeeds, stopOf, states, transitions);
 
+  // An action is on the ground: a jump takes off from it at once
+  const actions = actionStates(set, states, transitions);
   const grounded = Object.keys(states);
   const jumps = jumpStates(set, gaitSpeeds, grounded, stopOf, states, transitions);
+  actionEntries(actions, states, transitions);
 
   return {
     graph: {
@@ -259,12 +288,176 @@ export function locomotionGraph(
         [TURN_IN_PLACE_PARAMS.angleB]: { type: 'float' },
         [TURN_IN_PLACE_PARAMS.onA]: { type: 'bool' },
         [TURN_IN_PLACE_PARAMS.again]: { type: 'bool' },
+        [ACTION_PARAMS.attack]: { type: 'bool' },
+        [ACTION_PARAMS.skill]: { type: 'bool' },
+        [ACTION_PARAMS.dodge]: { type: 'bool' },
+        [ACTION_PARAMS.steer]: { type: 'bool' },
       },
       root: { kind: 'stateMachine', entry: 'idle', states, transitions },
     },
     jumps,
     turns: turnStates.length > 0,
+    actions: actions.kinds.size > 0,
   };
+}
+
+// What an action interrupts: the locomotion, an attack segment, the skill, a dodge or dash
+type ActionSource = 'locomotion' | 'attack' | 'skill' | 'dodge';
+
+// The action states (actionStates), by what they are, and the entries into them from each kind
+// of state on the ground (actionEntries)
+interface ActionStates {
+  kinds: ReadonlyMap<string, Exclude<ActionSource, 'locomotion'>>;
+  entries: { to: string; when: readonly AnimCondition[]; from: readonly ActionSource[] }[];
+}
+
+/**
+ * Adds the actions' states and the transitions out of them (see locomotionGraph). An attack
+ * segment or the skill plays to its end unless cut short: by the next segment (the last one's
+ * next is the first) when an attack is asked, by moving when a direction is pressed during it;
+ * a dodge or a dash plays until its clip stops blocking. Each then goes on into the cycle when
+ * moving, else into the stand.
+ */
+function actionStates(
+  set: LocomotionSet,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): ActionStates {
+  const { combo = [], skill, dodge, dash } = set.actions ?? {};
+  const moving = { param: LOCOMOTION_PARAMS.moving, op: '==', value: true } as const;
+  const still = { param: LOCOMOTION_PARAMS.moving, op: '==', value: false } as const;
+  const pressed = { param: ACTION_PARAMS.steer, op: '==', value: true } as const;
+  const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+  const asked = (param: string) => ({ param, op: '==', value: true }) as const;
+  const kinds = new Map<string, Exclude<ActionSource, 'locomotion'>>();
+  const entries: ActionStates['entries'] = [];
+
+  const attacks = combo.map((clip, i) => {
+    const state = `attack_${i + 1}`;
+    states[state] = { kind: 'clip', clip, loop: false };
+    kinds.set(state, 'attack');
+    return state;
+  });
+  attacks.forEach((state, i) => {
+    transitions.push({
+      from: state,
+      to: attacks[(i + 1) % attacks.length],
+      when: [asked(ACTION_PARAMS.attack)],
+      duration: START_BLEND,
+    });
+  });
+  if (attacks.length > 0) {
+    entries.push({
+      to: attacks[0],
+      when: [asked(ACTION_PARAMS.attack)],
+      from: ['locomotion', 'dodge'],
+    });
+  }
+  if (skill) {
+    states.skill = { kind: 'clip', clip: skill, loop: false };
+    kinds.set('skill', 'skill');
+    entries.push({
+      to: 'skill',
+      when: [asked(ACTION_PARAMS.skill)],
+      from: ['locomotion', 'attack', 'dodge'],
+    });
+  }
+  for (const from of kinds.keys()) {
+    transitions.push(
+      { from, to: 'move', when: [moving, pressed], duration: START_BLEND },
+      { from, to: 'move', when: [moving], exitTime: 1, duration: SETTLE_BLEND },
+      { from, to: 'idle', exitTime: 1, duration: SETTLE_BLEND },
+    );
+  }
+
+  // A dodge from a stand steps back; asked on the move, the locomotion dashes on (off the foot
+  // the source stands on, where both dashes and the source carry the foot mark), an attack or
+  // the skill dodges forward
+  const dodgeAsked = asked(ACTION_PARAMS.dodge);
+  const ends = (state: string, clip: string) => {
+    states[state] = { kind: 'clip', clip, loop: false };
+    kinds.set(state, 'dodge');
+    transitions.push(
+      { from: state, to: 'move', when: [moving, released], duration: CYCLE_BLEND },
+      { from: state, to: 'idle', exitTime: 1, duration: SETTLE_BLEND },
+    );
+  };
+  if (dodge?.back) {
+    ends('dodge_back', dodge.back);
+    entries.push({
+      to: 'dodge_back',
+      when: [dodgeAsked, still],
+      from: ['locomotion', 'attack', 'skill', 'dodge'],
+    });
+  }
+  const dashes = FEET.flatMap((foot) => {
+    const clip = dash?.[foot];
+    return clip ? [{ foot, clip }] : [];
+  });
+  for (const { foot, clip } of dashes) ends(`dash_${foot}`, clip.clip);
+  const forward = dodge?.forward;
+  if (forward) ends('dodge_forward', forward);
+  const onTheMove = [dodgeAsked, moving];
+  if (dashes.length > 0) {
+    if (dashes.length > 1) {
+      for (const { foot, clip } of dashes) {
+        if (!clip.foot) continue;
+        entries.push({
+          to: `dash_${foot}`,
+          when: [...onTheMove, { curve: FOOT_CURVE, op: clip.foot > 0 ? '>' : '<', value: 0 }],
+          from: ['locomotion'],
+        });
+      }
+    }
+    entries.push({ to: `dash_${dashes[0].foot}`, when: onTheMove, from: ['locomotion'] });
+  }
+  if (forward) {
+    entries.push({
+      to: 'dodge_forward',
+      when: onTheMove,
+      from:
+        dashes.length > 0
+          ? ['attack', 'skill', 'dodge']
+          : ['locomotion', 'attack', 'skill', 'dodge'],
+    });
+  } else if (dashes.length > 0) {
+    entries.push({
+      to: `dash_${dashes[0].foot}`,
+      when: onTheMove,
+      from: ['attack', 'skill', 'dodge'],
+    });
+  }
+  return { kinds, entries };
+}
+
+/**
+ * Enters the actions when asked, from the states on the ground each may cut short (see
+ * actionStates): out of a dodge or a dash once its clip stops blocking. Before anything else
+ * a state there may do.
+ */
+function actionEntries(
+  actions: ActionStates,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): void {
+  const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+  const ground = Object.keys(states).filter(
+    (state) => !state.startsWith('jump_') && !state.startsWith('fall_'),
+  );
+  const entries: AnimTransitionDef[] = [];
+  for (const from of ground) {
+    const source = actions.kinds.get(from) ?? 'locomotion';
+    for (const { to, when, from: sources } of actions.entries) {
+      if (!sources.includes(source)) continue;
+      entries.push({
+        from,
+        to,
+        when: [...when, ...(source === 'dodge' ? [released] : [])],
+        duration: START_BLEND,
+      });
+    }
+  }
+  transitions.unshift(...entries);
 }
 
 /**

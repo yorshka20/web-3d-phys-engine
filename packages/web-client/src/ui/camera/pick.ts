@@ -11,7 +11,7 @@ export interface Pickable<T> {
 }
 
 /**
- * Double-click on the scene picks the nearest sphere under the cursor. Spheres, not meshes:
+ * Double-click on the scene picks the nearest sphere under the cursor, while the camera orbits. Spheres, not meshes:
  * the camera's own targets are the characters' bounding spheres, and a ray-sphere test needs
  * no depth readback or picking pass.
  */
@@ -26,7 +26,10 @@ export function onSceneDoubleClick<T>(
       CameraControlComponent.componentName,
     );
     const lens = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
-    const state = control?.getOrbitState();
+    // The ray is cast from the orbit's eye: under another camera mode (a follow camera on a
+    // controlled character, whose clicks are its attacks) there is nothing to pick from
+    if (control?.getMode() !== 'orbit') return;
+    const state = control.getOrbitState();
     const target = control?.getOrbitConfig()?.target;
     if (!state || !target || !lens) return;
 

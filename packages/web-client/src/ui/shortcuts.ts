@@ -64,8 +64,13 @@ registerShortcut({
   key: 'Space / C',
   description: 'Target up / down, or jump (controlled character)',
 });
-registerShortcut({ code: 'ShiftLeft', key: 'Shift', description: 'Move faster / sprint' });
+registerShortcut({
+  code: 'ShiftLeft',
+  key: 'Shift',
+  description: 'Move faster; dodge or dash (press), sprint (hold, controlled character)',
+});
 registerShortcut({ code: 'AltLeft', key: 'Alt', description: 'Walk (controlled character)' });
+registerShortcut({ code: 'KeyE', key: 'E', description: 'Skill (controlled character)' });
 
 const HINT_STYLE = `
 #shortcut-hint {

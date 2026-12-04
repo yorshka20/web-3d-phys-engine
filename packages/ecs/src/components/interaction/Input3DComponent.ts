@@ -1,5 +1,21 @@
 import { Component } from '@ecs/core/ecs/Component';
 
+/**
+ * What a press is counted for: a key of the state above, or `click`, a left-button press on
+ * the scene released about where it went down (as opposed to a drag of the camera).
+ */
+export type Input3DPress =
+  | 'forward'
+  | 'backward'
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'sprint'
+  | 'walk'
+  | 'skill'
+  | 'click';
+
 export interface Input3DState {
   // move control (WASD + Space/C)
   forward: boolean;
@@ -19,6 +35,7 @@ export interface Input3DState {
   // other controls
   sprint: boolean; // Shift - sprint
   walk: boolean; // Alt - walk
+  skill: boolean; // E - skill
 
   // mouse locked state
   isMouseLocked: boolean;
@@ -27,6 +44,10 @@ export interface Input3DState {
 // a FPS style input component
 export class Input3DComponent extends Component {
   static componentName = 'Input3D';
+
+  // The presses the events delivered, until taken: a frame that samples the held state alone
+  // misses a press let go before it
+  private presses = new Set<Input3DPress>();
 
   private state: Input3DState = {
     forward: false,
@@ -42,6 +63,7 @@ export class Input3DComponent extends Component {
     lastMouseY: 0,
     sprint: false,
     walk: false,
+    skill: false,
     isMouseLocked: false,
   };
 
@@ -96,12 +118,24 @@ export class Input3DComponent extends Component {
     this.state.mouseDeltaY = 0;
   }
 
+  addPress(press: Input3DPress): void {
+    this.presses.add(press);
+  }
+
+  /** What was pressed since the last call; each press is taken once. */
+  takePresses(): ReadonlySet<Input3DPress> {
+    const presses = this.presses;
+    this.presses = new Set();
+    return presses;
+  }
+
   getMoveSpeedMultiplier(): number {
     return this.state.sprint ? 4.0 : 1.0;
   }
 
   reset(): void {
     super.reset();
+    this.presses.clear();
     this.state = {
       forward: false,
       backward: false,
@@ -116,6 +150,7 @@ export class Input3DComponent extends Component {
       lastMouseY: 0,
       sprint: false,
       walk: false,
+      skill: false,
       isMouseLocked: false,
     };
   }

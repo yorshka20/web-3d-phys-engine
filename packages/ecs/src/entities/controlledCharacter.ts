@@ -1,6 +1,7 @@
 import type { AnimationClip } from '@animation/clip/types';
 import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import {
+  ACTION_PARAMS,
   LOCOMOTION_PARAMS,
   locomotionGraph,
   type LocomotionSet,
@@ -56,7 +57,7 @@ export function takeCharacterControl(
 ): ControlledPlayback {
   const { set, scale } = options;
   const { gaitSpeeds, jumpDelay } = measureLocomotion(set, options.clip, scale);
-  const { graph, jumps, turns } = locomotionGraph(options.name, set, gaitSpeeds);
+  const { graph, jumps, turns, actions } = locomotionGraph(options.name, set, gaitSpeeds);
   const program = compileAnimGraph(graph);
 
   const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
@@ -82,9 +83,11 @@ export function takeCharacterControl(
   );
   entity.addComponent(
     world.createComponent(LocomotionAnimComponent, {
-      params: turns
-        ? { ...LOCOMOTION_PARAMS, turnInPlace: TURN_IN_PLACE_PARAMS }
-        : LOCOMOTION_PARAMS,
+      params: {
+        ...LOCOMOTION_PARAMS,
+        ...(turns ? { turnInPlace: TURN_IN_PLACE_PARAMS } : {}),
+        ...(actions ? ACTION_PARAMS : {}),
+      },
     }),
   );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));

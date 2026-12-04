@@ -15,6 +15,12 @@ export class MoveIntentComponent extends Component {
   gait: Gait = 'run';
   // Asks for a jump this frame: an edge, not a held key
   jump = false;
+  // Ask for the next normal attack, the skill or a dodge this frame: edges
+  attack = false;
+  skill = false;
+  dodge = false;
+  // A direction key went down this frame: an edge (held keys keep `direction`, not this)
+  steer = false;
   // World x / z of the way to face while standing (a tapped direction, later what an AI looks
   // at); zero for no preference
   readonly face: [number, number] = [0, 0];
@@ -33,6 +39,10 @@ export class MoveIntentComponent extends Component {
     this.direction[1] = 0;
     this.gait = 'run';
     this.jump = false;
+    this.attack = false;
+    this.skill = false;
+    this.dodge = false;
+    this.steer = false;
     this.face[0] = 0;
     this.face[1] = 0;
   }
