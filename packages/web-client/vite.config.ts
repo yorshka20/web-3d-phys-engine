@@ -13,7 +13,11 @@ const REACT_VENDOR =
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
+// DEV_HTTP=1 serves plain http instead, a secure context on localhost only: for a browser
+// that cannot take the tailnet name, such as an embedded one
+const plainHttp = process.env.DEV_HTTP === '1';
 const devCert =
+  !plainHttp &&
   fs.existsSync(resolve(__dirname, '.certs/dev.crt')) &&
   fs.existsSync(resolve(__dirname, '.certs/dev.key'))
     ? {
@@ -34,7 +38,7 @@ export default defineConfig(({ mode, command }) => {
       wgslLoader(),
       gltfLoader(),
       hgrpAssetManifestDevPlugin(),
-      ...(command === 'serve' && !devCert ? [basicSsl()] : []),
+      ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
     ],
     worker: {
       plugins: () => [wgslLoader(), gltfLoader()],
