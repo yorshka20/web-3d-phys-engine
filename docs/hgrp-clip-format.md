@@ -163,7 +163,7 @@ under it came out that far off before this rule; the leg meshes read as S-shaped
 Clips the client authored as Unity Humanoid (muscle curves, no body transforms) reach this
 same format with one addition: the body is not in the channels — only the secondary bones' from
 the clip FBX are — but in samplers no channel targets, named from the animation's
-`extras.HGRP_humanoid` (muscles, root, IK goals; the Animator parameters ride in §8), which the engine solves
+`extras.HGRP_humanoid` (muscles, root, root motion, IK goals; the Animator parameters ride in §8), which the engine solves
 against the Avatar of whichever character plays the clip. `index.json` marks the row
 `"humanoid": true`. The export delivers `avatar.json` and `<clip>.humanoid.json` beside the
 usual clip FBX; the converter puts the Avatar and its binding to the glb

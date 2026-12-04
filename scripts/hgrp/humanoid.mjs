@@ -152,9 +152,10 @@ export function humanoidAvatarPath(folder) {
 
 /**
  * A clip sidecar as dense per-frame arrays: `muscles` (55 per frame, MUSCLES order),
- * `rootT` (3), `rootQ` (4), `goals[name].t/q`, with `musclePresent`, `rootPresent` and
- * `goalPresent` saying which of them the clip actually keys — the others read 0 here and take
- * the character's default pose where the clip is solved. `parameters` are the Animator float
+ * `rootT` (3), `rootQ` (4), `motionT` (3), `motionQ` (4), `goals[name].t/q`, with
+ * `musclePresent`, `rootPresent`, `motionPresent` and `goalPresent` saying which of them the
+ * clip actually keys — the others read 0 here and take the character's default pose where the
+ * clip is solved (a clip without root motion stays where it is). `parameters` are the Animator float
  * curves (`hash`, `name` when known, `values`). Times run from `start` at `sampleRate`.
  */
 export function readHumanoidSidecar(json) {
@@ -215,6 +216,9 @@ export function readHumanoidSidecar(json) {
     rootT: vector('RootT', 3),
     rootQ: vector('RootQ', 4),
     rootPresent: present('RootT.x') && present('RootQ.w'),
+    motionT: vector('MotionT', 3),
+    motionQ: vector('MotionQ', 4),
+    motionPresent: present('MotionT.x') && present('MotionQ.w'),
     goals,
     goalPresent,
     muscles,

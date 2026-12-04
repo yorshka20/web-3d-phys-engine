@@ -775,8 +775,8 @@ const HUMANOID_TOLERANCE = 1e-4;
 
 /**
  * Ship the sidecar's body curves in the animation as samplers no channel targets — the
- * muscles (SCALAR), the root and the four goals (VEC3 + VEC4, normalized as the clip stores
- * them), the Animator parameters (SCALAR) — and name them from `extras.HGRP_humanoid` by
+ * muscles (SCALAR), the root, the root motion and the four goals (VEC3 + VEC4, normalized
+ * as the clip stores them), the Animator parameters (SCALAR) — and name them from `extras.HGRP_humanoid` by
  * sampler index. Curves the clip does not key are left out: the engine fills them from the
  * character's default pose. Returns the number of keys written.
  */
@@ -820,6 +820,7 @@ function writeHumanoidExtras(doc, animation, buffer, rig, sidecar, times, tolera
     goals: {},
   };
   if (sidecar.rootPresent) extras.root = pair('Root', sidecar.rootT, sidecar.rootQ);
+  if (sidecar.motionPresent) extras.motion = pair('Motion', sidecar.motionT, sidecar.motionQ);
   for (const goal of Humanoid.HUMANOID_GOALS) {
     if (sidecar.goalPresent[goal]) {
       extras.goals[goal] = pair(goal, sidecar.goals[goal].t, sidecar.goals[goal].q);
