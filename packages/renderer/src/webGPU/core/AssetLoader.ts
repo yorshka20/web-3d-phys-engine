@@ -20,7 +20,6 @@ import {
   createHGRPMaterialFromPreset,
   hgrpResolveObjectFrame,
   HGRPPreset,
-  hgrpTextureAssetId,
 } from '../../material/hgrp';
 import { AlphaMode } from '../../material/types';
 import { Accessor, Document, Material, Mesh, Node, Primitive, WebIO } from '@gltf-transform/core';
@@ -66,12 +65,36 @@ export class AssetLoader {
    * @param url URL to the texture file
    * @param assetId Unique identifier for the asset
    * @param priority Loading priority
+   * @param track Byte report for the download
    * @returns Promise that resolves when texture is loaded
+   *
+   * An id already registered, or being loaded, is not loaded again: callers that share a
+   * texture (one file referenced by several materials, under the one id its URL gives it) all
+   * wait on the same load. `track` is asked for a byte report only by the call that downloads
+   * the file.
    */
-  static async loadTextureFromURL(
+  static loadTextureFromURL(
     url: string,
     assetId: string,
     priority: 'low' | 'normal' | 'high' = 'normal',
+    track?: () => ByteReport,
+  ): Promise<void> {
+    if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
+    let load = this.textureLoads.get(assetId);
+    if (!load) {
+      load = this.fetchTexture(url, assetId, track?.()).finally(() =>
+        this.textureLoads.delete(assetId),
+      );
+      this.textureLoads.set(assetId, load);
+    }
+    return load;
+  }
+
+  private static readonly textureLoads = new Map<string, Promise<void>>();
+
+  private static async fetchTexture(
+    url: string,
+    assetId: string,
     report?: ByteReport,
   ): Promise<void> {
     try {
@@ -303,7 +326,8 @@ export class AssetLoader {
   }
 
   /**
-   * Load an HGRP character: register the preset's textures (namespaced per character), then
+   * Load an HGRP character: register the preset's textures (each under the URL it is served
+   * from, so a file shared with an asset loaded before is not loaded again), then
    * load the glb with materials joined from the preset by material name. The preset is the
    * material authority; glb materials without a preset entry are default-filled.
    */
@@ -350,17 +374,14 @@ export class AssetLoader {
           console.warn(`[AssetLoader] HGRP preset references a missing texture file: ${filename}`);
           return;
         }
-        // The id is derived from the character and the filename, so a registered one already
-        // holds this exact image: a character and the prop it carries share one preset and
-        // texture folder, and re-decoding the whole set for the prop costs hundreds of MB.
-        const textureAssetId = hgrpTextureAssetId(character, filename);
-        if (assetRegistry.getAssetDescriptor(textureAssetId)) {
-          return;
-        }
-        await this.loadTextureFromURL(textureUrl, textureAssetId, priority, tally.track());
+        // Registered under its URL, so a file already loaded is not loaded again: a character
+        // and the prop it carries share one preset and texture folder, the weapons one texture
+        // folder between them, and re-decoding a set costs hundreds of MB.
+        await this.loadTextureFromURL(textureUrl, textureUrl, priority, () => tally.track());
       }),
     );
 
+    const textureId = (filename: string) => textureUrls[filename];
     const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
     if (edits) applyGLTFDocumentEdits(doc, edits);
     onProgress({ phase: 'processing', ...tally.progress() });
@@ -371,13 +392,15 @@ export class AssetLoader {
         console.warn(
           `[AssetLoader] glb material has no HGRP preset entry, default-filling: ${materialName}`,
         );
-        return createDefaultHGRPMaterial(
-          character,
-          materialName,
-          (filename) => filename in textureUrls,
-        );
+        return createDefaultHGRPMaterial(character, materialName, textureId);
       }
-      return createHGRPMaterialFromPreset(character, materialName, presetMaterial, flags);
+      return createHGRPMaterialFromPreset(
+        character,
+        materialName,
+        presetMaterial,
+        textureId,
+        flags,
+      );
     });
   }
 

@@ -7,21 +7,31 @@ function override(partial: Partial<RenderMaterialOverride>): RenderMaterialOverr
   return { keywords: [], floats: {}, vectors: {}, textures: {}, ...partial };
 }
 
-const cloth = createHGRPMaterialFromPreset('c', 'cloth', {
-  shader: 'HGRP/CharacterNPR',
-  textures: {},
-  floats: {},
-  ints: {},
-  colors: {},
-});
+const cloth = createHGRPMaterialFromPreset(
+  'c',
+  'cloth',
+  {
+    shader: 'HGRP/CharacterNPR',
+    textures: {},
+    floats: {},
+    ints: {},
+    colors: {},
+  },
+  (file) => file,
+);
 
-const sheet = createHGRPMaterialFromPreset('fx', 'sheet', {
-  shader: 'HGRP/Effect/VFXBaseV2',
-  textures: {},
-  floats: { _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _BlendMode: 1 },
-  ints: {},
-  colors: {},
-});
+const sheet = createHGRPMaterialFromPreset(
+  'fx',
+  'sheet',
+  {
+    shader: 'HGRP/Effect/VFXBaseV2',
+    textures: {},
+    floats: { _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _BlendMode: 1 },
+    ints: {},
+    colors: {},
+  },
+  (file) => file,
+);
 
 function draw(partial: Partial<RenderData>): RenderData {
   return {

@@ -17,13 +17,18 @@ function override(partial: Partial<RenderMaterialOverride>): RenderMaterialOverr
 }
 
 const cloth = () =>
-  createHGRPMaterialFromPreset('c', 'cloth', {
-    shader: 'HGRP/CharacterNPR',
-    textures: { _BaseMap: 'base.png' },
-    floats: { _UseDiffRampMap: 1, _VFXColorAlpha: 1 },
-    ints: {},
-    colors: { _BaseColor: [1, 1, 1, 1] },
-  });
+  createHGRPMaterialFromPreset(
+    'c',
+    'cloth',
+    {
+      shader: 'HGRP/CharacterNPR',
+      textures: { _BaseMap: 'base.png' },
+      floats: { _UseDiffRampMap: 1, _VFXColorAlpha: 1 },
+      ints: {},
+      colors: { _BaseColor: [1, 1, 1, 1] },
+    },
+    (file) => file,
+  );
 
 const field = (name: string) =>
   HGRP_MATERIAL_PARAMS_LAYOUT.fields.find((f) => f.name === name)!.offset / 4;
@@ -57,7 +62,7 @@ describe('entity VFX material override', () => {
     expect(material.materialKey).toBe('hgrp_c_cloth#vfx:7');
     expect(material.customShaderId).toBe('hgrp_npr_shader+ramp+characterDissolve');
     expect(material.textures).toEqual({
-      _BaseMap: 'hgrp_c_base.png',
+      _BaseMap: 'base.png',
       _DissolveTex: 'asset:https://cdn/noise.png',
     });
     expect(dropped).toEqual([]);
@@ -107,6 +112,6 @@ describe('entity VFX material override', () => {
       'k',
       () => undefined,
     );
-    expect(material.textures._BaseMap).toBe('hgrp_c_base.png');
+    expect(material.textures._BaseMap).toBe('base.png');
   });
 });

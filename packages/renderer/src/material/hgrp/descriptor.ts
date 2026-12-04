@@ -358,9 +358,12 @@ export function hgrpResolveObjectFrame(
   material.objectFrameJoint = joint;
 }
 
-export function hgrpTextureAssetId(character: string, filename: string): string {
-  return `hgrp_${character}_${filename}`;
-}
+/**
+ * A preset's texture file (by filename, as preset.json names it) to the texture asset it is
+ * registered as — the URL the file is served from, so every material referencing one file binds
+ * one texture, whoever owns the material; undefined when the file is not published.
+ */
+export type HGRPTextureResolver = (filename: string) => string | undefined;
 
 export function hgrpMaterialKey(character: string, materialName: string): string {
   return `hgrp_${character}_${materialName}`;
@@ -397,13 +400,16 @@ export function createHGRPMaterialFromPreset(
   character: string,
   materialName: string,
   preset: HGRPPresetMaterial,
+  textureId: HGRPTextureResolver,
   flags: HGRPCharacterFlags = {},
 ): HGRPMaterialDescriptor {
   const floats = preset.floats;
 
+  // A file that is not published leaves its slot empty, which switches its subsystem off
   const textures: Record<string, string> = {};
   for (const [slot, filename] of Object.entries(preset.textures)) {
-    textures[slot] = hgrpTextureAssetId(character, filename);
+    const id = textureId(filename);
+    if (id !== undefined) textures[slot] = id;
   }
 
   const colors: Record<string, [number, number, number, number]> = {};
@@ -496,24 +502,25 @@ export const HGRP_COMMON_SHELLS: Readonly<Record<string, HGRPCommonShell>> = {
 
 // glb materials with no preset entry. The known shadow shells become OverlayShadow materials —
 // unlit multiply layers reading their gradient mask as density (materials/HGRPOverlayShadow.wgsl)
-// — when the character's texture folder has the mask (`hasTexture` answers by filename); any
+// — when the character's texture folder has the mask (`textureId` resolves it); any
 // other unmatched material gets a translucent dark CharacterNPR fill, so the gap shows instead
 // of rendering as an opaque grey slab.
 export function createDefaultHGRPMaterial(
   character: string,
   materialName: string,
-  hasTexture: (filename: string) => boolean = () => false,
+  textureId: HGRPTextureResolver,
 ): HGRPMaterialDescriptor {
   const shell = HGRP_COMMON_SHELLS[materialName];
+  const mask = shell && textureId(shell.mask);
   const material: HGRPMaterialDescriptor =
-    shell && hasTexture(shell.mask)
+    shell && mask !== undefined
       ? {
           materialType: 'hgrp',
           customShaderId: HGRP_SHADER_ID_BY_VARIANT.CharacterNPR_OverlayShadow,
           materialKey: hgrpMaterialKey(character, materialName),
           materialName,
           variant: 'CharacterNPR_OverlayShadow',
-          textures: { _BaseMap: hgrpTextureAssetId(character, shell.mask) },
+          textures: { _BaseMap: mask },
           // Gray-as-alpha: the masks carry their gradient in R alone (G = B = A = 1)
           floats: { _UseGrayAsAlpha: 1, _ShadowOverIris: shell.shadowOverIris },
           colors: { _BaseColor: [...shell.baseColor] },

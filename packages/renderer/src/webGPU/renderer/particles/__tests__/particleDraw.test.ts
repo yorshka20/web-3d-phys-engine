@@ -127,13 +127,18 @@ describe('particle draws in the transparent list', () => {
 
 describe('HGRP effect materials on particles', () => {
   it('draw their particle permutation, keyed by the vertex streams', () => {
-    const vfx = createHGRPMaterialFromPreset('fx', 'M_fx', {
-      shader: 'HGRP/Effect/VFXBaseV2',
-      textures: { _SampleTex0: 'mask.png' },
-      floats: { _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _UseSampleTex0: 1 },
-      ints: {},
-      colors: {},
-    });
+    const vfx = createHGRPMaterialFromPreset(
+      'fx',
+      'M_fx',
+      {
+        shader: 'HGRP/Effect/VFXBaseV2',
+        textures: { _SampleTex0: 'mask.png' },
+        floats: { _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _UseSampleTex0: 1 },
+        ints: {},
+        colors: {},
+      },
+      (file) => file,
+    );
     const state = particlePipelineState({
       ...batch('fx', -1),
       material: vfx,

@@ -844,6 +844,7 @@ describe('permutations', () => {
         { _EyeHighLight: 1, _UseDiffRampMap: 1, _UseMatcap: 1 },
         { _BaseMap: 'b', _DiffRampMap: 'r', _MatcapTex: 'm' },
       ),
+      (file) => file,
     );
     expect(iris.permutation).toEqual({
       variant: 'CharacterNPR_Eye',
@@ -856,13 +857,14 @@ describe('permutations', () => {
       'c',
       'hair',
       preset('HGRP/CharacterNPR_Hair', { _UseLineMap: 1 }, { _BaseMap: 'b' }),
+      (file) => file,
     );
     expect(hair.customShaderId).toBe('hgrp_hair_shader');
     expect(warn).toHaveBeenCalledWith(
       expect.stringMatching(/hair: .*hairLines \(_UseLineMap on, no _LineMap\)/),
     );
 
-    const fill = createDefaultHGRPMaterial('c', 'shell');
+    const fill = createDefaultHGRPMaterial('c', 'shell', (file) => file);
     expect(fill.customShaderId).toBe('hgrp_npr_shader');
     expect(fill.permutation.enabled).toEqual([]);
     warn.mockRestore();
@@ -877,10 +879,11 @@ describe('permutations', () => {
         { _UseGrayAsAlpha: 1, _ShadowOverIris: 4 },
         { _BaseMap: 'T_actor_common_eyeshadow_01_M.png' },
       ),
+      (file) => file,
     );
     expect(shell.variant).toBe('CharacterNPR_OverlayShadow');
     expect(shell.customShaderId).toBe('hgrp_overlay_shadow_shader');
-    expect(shell.textures._BaseMap).toBe('hgrp_c_T_actor_common_eyeshadow_01_M.png');
+    expect(shell.textures._BaseMap).toBe('T_actor_common_eyeshadow_01_M.png');
     expect(shell.alphaMode).toBe('blend');
     expect(shell.blendMode).toBe('multiply');
     expect(hgrpStencilRole(shell)).toBe('gate');
@@ -889,6 +892,7 @@ describe('permutations', () => {
       'c',
       'M_eyeshadow_common_03',
       preset('HGRP/CharacterNPR_OverlayShadow', { _ShadowOverIris: 20 }, {}),
+      (file) => file,
     );
     expect(hgrpStencilRef(iris)).toBe(20);
   });
@@ -1047,10 +1051,21 @@ describe('object frame', () => {
         { _UseSDFLightmap: 1 },
         { _SDFLightmap: 'sdf.png', _SDFMask: 'cm.png' },
       ),
+      (file) => file,
     );
-    const body = createHGRPMaterialFromPreset('c', 'body', preset('HGRP/CharacterNPR_Skin', {}));
+    const body = createHGRPMaterialFromPreset(
+      'c',
+      'body',
+      preset('HGRP/CharacterNPR_Skin', {}),
+      (file) => file,
+    );
     const joints = ['Bip001_Pelvis', 'Bip001_Neck', 'Bip001_Head', 'head_up_jnt'];
-    const hair = createHGRPMaterialFromPreset('c', 'hair', preset('HGRP/CharacterNPR_Hair', {}));
+    const hair = createHGRPMaterialFromPreset(
+      'c',
+      'hair',
+      preset('HGRP/CharacterNPR_Hair', {}),
+      (file) => file,
+    );
     hgrpResolveObjectFrame(face, joints);
     hgrpResolveObjectFrame(body, joints);
     hgrpResolveObjectFrame(hair, joints);
@@ -1076,6 +1091,7 @@ describe('object frame', () => {
         { _UseSDFLightmap: 1 },
         { _SDFLightmap: 'sdf.png', _SDFMask: 'cm.png' },
       ),
+      (file) => file,
     );
     hgrpResolveObjectFrame(noHead, ['Bip001_Pelvis']);
     expect(noHead.objectFrameJoint).toBeUndefined();
@@ -1088,16 +1104,19 @@ describe('eye layer role', () => {
       'c',
       'iris',
       preset('HGRP/CharacterNPR_Eye', { _EyeHighLight: 1, _UseMatcap: 0 }),
+      (file) => file,
     );
     const brow = createHGRPMaterialFromPreset(
       'c',
       'brow',
       preset('HGRP/CharacterNPR_Eye', { _EyeHighLight: 0, _UseMatcap: 0 }),
+      (file) => file,
     );
     const cloth = createHGRPMaterialFromPreset(
       'c',
       'cloth',
       preset('HGRP/CharacterNPR', { _EyeHighLight: 1 }),
+      (file) => file,
     );
     expect(iris.eyeLayer).toBe('iris');
     expect(brow.eyeLayer).toBe('brow');
@@ -1296,6 +1315,7 @@ describe('VFXBaseV2', () => {
         },
         { _MainTex: 'm', _SampleTex0: 'n', _SampleTex1: 'w', _SampleTex2: 'k' },
       ),
+      (file) => file,
     );
     expect(sheet.variant).toBe('VFXBaseV2');
     expect(sheet.customShaderId).toBe(
@@ -1314,6 +1334,7 @@ describe('VFXBaseV2', () => {
         _DstBlend: 0,
         _CullMode: 2,
       }),
+      (file) => file,
     );
     expect(multiply.blendMode).toBe('multiply');
     expect(multiply.cullMode).toBe('back');
@@ -1327,6 +1348,7 @@ describe('VFXBaseV2', () => {
         _DstBlend: 10,
         _CullMode: 1,
       }),
+      (file) => file,
     );
     expect(shell.cullMode).toBe('front');
     // The character effect layer keeps its state in _CullMode too, not the character _Cull
@@ -1334,6 +1356,7 @@ describe('VFXBaseV2', () => {
       'w',
       'arc',
       preset('HGRP/CharacterNPR_VFX', { _SurfaceType: 1, _CullMode: 0 }),
+      (file) => file,
     );
     expect(arc.cullMode).toBe('none');
     // An empty layer samples the Properties white rather than dropping the keyword
@@ -1341,6 +1364,7 @@ describe('VFXBaseV2', () => {
       'w',
       'bare',
       preset('HGRP/Effect/VFXBaseV2', { _UseSampleTex0: 1 }),
+      (file) => file,
     );
     expect(bare.permutation.enabled).toEqual(['sampleTex0']);
   });
@@ -1484,6 +1508,7 @@ describe('VFXAdvance', () => {
           { ...gates, _SurfaceType: 1, _SrcBlend: 1, _DstBlend: 10, _CullMode: 2 },
           { _DissolveTex: 'noise' },
         ),
+        (file) => file,
       );
       expect(sheet.variant).toBe('VFXAdvance');
       expect(sheet.customShaderId).toBe(id);
@@ -1498,6 +1523,7 @@ describe('VFXAdvance', () => {
       'fx',
       'sheet',
       preset('HGRP/Effect/VFXAdvance', { _SurfaceType: 1, _TintColorIntensity: 4 }),
+      (file) => file,
     );
     const { material: overlay, unknown } = hgrpApplyMaterialOverride(
       base,

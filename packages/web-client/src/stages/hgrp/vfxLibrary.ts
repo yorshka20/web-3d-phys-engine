@@ -8,7 +8,6 @@ import {
   type HGRPMaterialDescriptor,
   type HGRPPreset,
   type HGRPPresetMaterial,
-  hgrpTextureAssetId,
   hgrpUndrawnReason,
   hgrpVariantForShader,
   unityFaceCulling,
@@ -197,16 +196,18 @@ async function resolveResources(
         report.unmappedMaterials.push(`${name}: not in the preset`);
         return;
       }
-      const textures = await loadMaterialTextures(library, preset.character, source, report);
+      const textures = await loadMaterialTextures(library, source, report);
       if (hgrpParticleVariantForShader(source.shader)) {
-        const material = createHGRPMaterialFromPreset(preset.character, name, {
-          ...source,
-          textures,
-        });
+        const material = createHGRPMaterialFromPreset(
+          preset.character,
+          name,
+          { ...source, textures },
+          (file) => vfxTextureId(library, file),
+        );
         resources.materials[name] = { material, materialKey: material.materialKey };
         return;
       }
-      const standIn = vfxStandInMaterial(preset.character, source, textures);
+      const standIn = vfxStandInMaterial(library, source, textures);
       if ('why' in standIn) {
         report.unmappedMaterials.push(`${name}: ${source.shader}, ${standIn.why}`);
         return;
@@ -330,19 +331,25 @@ async function presetMaterial(
     undrawn.push(`${name}: ${exported.shader}`);
     return undefined;
   }
-  const textures = await loadMaterialTextures(library, preset.character, exported, report);
-  return createHGRPMaterialFromPreset(preset.character, name, { ...exported, textures });
+  const textures = await loadMaterialTextures(library, exported, report);
+  return createHGRPMaterialFromPreset(preset.character, name, { ...exported, textures }, (file) =>
+    vfxTextureId(library, file),
+  );
+}
+
+// Every effect's textures sit in one folder, many shared between effects: each is one asset,
+// registered under the URL it is served from
+function vfxTextureId(library: VfxLibrary, file: string): string {
+  return vfxUrl(library, `textures/${file}`);
 }
 
 /**
- * Registers a material's textures under the ids the HGRP material factory derives
- * (hgrpTextureAssetId of the preset's owner and the filename) and returns its texture table
- * without the files the manifest does not publish. Those are reported: a dropped slot turns
- * its subsystem off rather than sampling a silent white.
+ * Registers a material's textures (vfxTextureId) and returns its texture table without the
+ * files the manifest does not publish. Those are reported: a dropped slot turns its subsystem
+ * off rather than sampling a silent white.
  */
 async function loadMaterialTextures(
   library: VfxLibrary,
-  owner: string,
   source: HGRPPresetMaterial,
   report: VfxMaterialReport,
 ): Promise<Record<string, string>> {
@@ -353,7 +360,8 @@ async function loadMaterialTextures(
         report.missingTextures.push(file);
         return;
       }
-      await loadVfxTexture(library, hgrpTextureAssetId(owner, file), file);
+      const url = vfxTextureId(library, file);
+      await AssetLoader.loadTextureFromURL(url, url);
       textures[slot] = file;
     }),
   );
@@ -369,7 +377,7 @@ async function loadMaterialTextures(
  * are reported unmapped.
  */
 function vfxStandInMaterial(
-  owner: string,
+  library: VfxLibrary,
   source: HGRPPresetMaterial,
   textures: Record<string, string>,
 ): WebGPUMaterialDescriptor | { why: string } {
@@ -397,7 +405,7 @@ function vfxStandInMaterial(
     roughness: 1,
     emissive: { r: 0, g: 0, b: 0, a: 1 },
     emissiveIntensity: 0,
-    albedoTextureId: textureFile ? hgrpTextureAssetId(owner, textureFile) : undefined,
+    albedoTextureId: textureFile ? vfxTextureId(library, textureFile) : undefined,
     alphaMode: 'blend',
     blendMode: 'premultiplied',
     cullMode: unityFaceCulling(source.floats._CullMode),
@@ -409,20 +417,8 @@ function vfxStandInMaterial(
   };
 }
 
-// Textures and meshes are registered assets, global to the page: loaded once whichever effect
-// asks first
-const loadedTextures = new Map<string, Promise<void>>();
+// Meshes are registered assets, global to the page: loaded once whichever effect asks first
 const loadedMeshes = new Map<string, Promise<GLTFModel>>();
-
-function loadVfxTexture(library: VfxLibrary, assetId: string, file: string): Promise<void> {
-  let loading = loadedTextures.get(assetId);
-  if (!loading) {
-    loading = AssetLoader.loadTextureFromURL(vfxUrl(library, `textures/${file}`), assetId);
-    loading.catch(() => loadedTextures.delete(assetId));
-    loadedTextures.set(assetId, loading);
-  }
-  return loading;
-}
 
 function vfxMeshAssetId(file: string): string {
   return `vfx_mesh:${file}`;
