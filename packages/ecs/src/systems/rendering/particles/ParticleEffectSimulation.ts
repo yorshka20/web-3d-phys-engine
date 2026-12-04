@@ -558,3 +558,17 @@ function fade(instances: Float32Array, count: number, alpha: number, colors: num
     for (const c of colors) instances[i * PARTICLE_INSTANCE_FLOATS + c + 3] *= alpha;
   }
 }
+
+/**
+ * What an effect draws once it plays, for a render preload (WebGPURenderSystem.preload): the
+ * particle batches its systems will fill, still empty, and its mesh renderers' model assets.
+ */
+export function effectRenderPreload(
+  effect: VfxEffect,
+  resources: ParticleEffectResources,
+): { particles: ParticleBatch[]; models: string[] } {
+  return {
+    particles: new ParticleEffectSimulation(effect, resources, 'preload').batches,
+    models: (resources.meshRenderers ?? []).map(({ assetId }) => assetId),
+  };
+}

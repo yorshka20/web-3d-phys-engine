@@ -12,6 +12,7 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { HGRPStageCharacter } from './characters';
 import { hgrpVfxDisplayConfig, loadHGRPEffect, loadHGRPEntityEffect } from './vfx';
+import type { LoadedVfxEffect } from './vfxLibrary';
 
 // The particle effects a character's display config plays outside its Animator
 // (CharUIModelMono): the weapon change effects, fired when a weapon is put in its hands, and the
@@ -152,6 +153,20 @@ export async function setHGRPPotentialEffects(
   remove(world, effects.potentialEntities);
   effects.potentialEntities = [];
   if (on) effects.potentialEntities = await spawn(world, character, effects.potential);
+}
+
+/** Every effect the character's display config can play: its weapon change and potential ones. */
+export async function hgrpDisplayEffects(
+  character: HGRPStageCharacter,
+): Promise<LoadedVfxEffect[]> {
+  const effects = byCharacter.get(character.assetId);
+  if (!effects) return [];
+  const loaded = await Promise.all(
+    [...effects.weaponChange, ...effects.potential].map((entry) =>
+      loadHGRPEffect(entry.effect).catch(() => undefined),
+    ),
+  );
+  return loaded.filter((effect) => effect !== undefined);
 }
 
 /** Whether the character's display config has max-potential effects. */

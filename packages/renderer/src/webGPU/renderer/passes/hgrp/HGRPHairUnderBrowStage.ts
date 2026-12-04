@@ -13,6 +13,10 @@ import {
 } from '../../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { hgrpPassShaderId } from '../../../core/shaders/create';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
@@ -47,7 +51,7 @@ type UnderBrowMode = 'yield' | 'over';
 // the yield skipped; writes nothing.
 const OVER_BROW_STENCIL: GPUStencilFaceState = { compare: 'less' };
 export class HGRPHairUnderBrowStage {
-  private pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   private overPipelines = new Map<DrawItem, GPURenderPipeline>();
   private frameBindings = new Map<string, GPUBindGroup | undefined>();
 
@@ -61,6 +65,30 @@ export class HGRPHairUnderBrowStage {
 
   constructor(private readonly globals: HGRPFrameGlobals) {}
 
+  /**
+   * What prepare resolves for these draws, built ahead of the frame that first draws them:
+   * the pipelines compile off the frame (RenderPipelineCache).
+   */
+  async preload(items: DrawItem[]): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    const bound = new Set<string>();
+    for (const { renderable } of items) {
+      const material = renderable.material as HGRPMaterialDescriptor;
+      compiling.push(
+        this.pipelines.compile(this.pipelineRequest(material, 'yield')),
+        this.pipelines.compile(this.pipelineRequest(material, 'over')),
+      );
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (!bound.has(renderable.materialKey)) {
+        bound.add(renderable.materialKey);
+        await this.materialBinder.ensureMaterialBindings(renderable);
+      }
+    }
+    await Promise.all(compiling);
+  }
+
   async prepare(items: DrawItem[]): Promise<void> {
     this.frameBindings.clear();
     this.overPipelines.clear();
@@ -68,8 +96,8 @@ export class HGRPHairUnderBrowStage {
     for (const item of items) {
       const { renderable } = item;
       const material = renderable.material as HGRPMaterialDescriptor;
-      item.pipeline = this.ensurePipeline(material, 'yield');
-      this.overPipelines.set(item, this.ensurePipeline(material, 'over'));
+      item.pipeline = this.pipelines.get(this.pipelineRequest(material, 'yield'));
+      this.overPipelines.set(item, this.pipelines.get(this.pipelineRequest(material, 'over')));
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -159,84 +187,85 @@ export class HGRPHairUnderBrowStage {
     }
   }
 
-  private ensurePipeline(material: HGRPMaterialDescriptor, mode: UnderBrowMode): GPURenderPipeline {
+  private pipelineRequest(
+    material: HGRPMaterialDescriptor,
+    mode: UnderBrowMode,
+  ): RenderPipelineRequest {
     const shaderId = hgrpPassShaderId('hairUnderBrow', material.permutation);
     const key = `${shaderId}:${material.cullMode}:${mode}`;
-    const existing = this.pipelines.get(key);
-    if (existing) {
-      return existing;
-    }
+    return {
+      key: key,
+      describe: () => {
+        const shaderModule = this.shaderManager.getShaderModule(shaderId);
 
-    const shaderModule = this.shaderManager.getShaderModule(shaderId);
+        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
+        if (!timeLayout || !mvpLayout) {
+          throw new Error('Time/MVP bind group layouts not found for the hair under-brow pipeline');
+        }
+        const hairLayout = getOrCreateHGRPMaterialBindGroupLayout(
+          this.bindGroupManager,
+          material.permutation,
+        );
+        const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
 
-    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-    if (!timeLayout || !mvpLayout) {
-      throw new Error('Time/MVP bind group layouts not found for the hair under-brow pipeline');
-    }
-    const hairLayout = getOrCreateHGRPMaterialBindGroupLayout(
-      this.bindGroupManager,
-      material.permutation,
-    );
-    const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
-
-    const pipeline = this.device.createRenderPipeline({
-      label: `hgrp_hair_under_brow_pipeline:${key}`,
-      layout: this.device.createPipelineLayout({
-        label: `hgrp_hair_under_brow_pipeline_layout:${shaderId}`,
-        bindGroupLayouts: [timeLayout, mvpLayout, hairLayout, frameLayout],
-      }),
-      vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
-        buffers: [createGltfVertexBufferLayout()],
-      },
-      fragment: {
-        module: shaderModule,
-        entryPoint: 'fs_main',
-        targets: [
-          mode === 'yield'
-            ? { format: this.context.getSceneColorFormat() }
-            : {
-                format: this.context.getSceneColorFormat(),
-                blend: {
-                  color: {
-                    srcFactor: 'constant',
-                    dstFactor: 'one-minus-constant',
-                    operation: 'add',
+        return {
+          label: `hgrp_hair_under_brow_pipeline:${key}`,
+          layout: this.device.createPipelineLayout({
+            label: `hgrp_hair_under_brow_pipeline_layout:${shaderId}`,
+            bindGroupLayouts: [timeLayout, mvpLayout, hairLayout, frameLayout],
+          }),
+          vertex: {
+            module: shaderModule,
+            entryPoint: 'vs_main',
+            buffers: [createGltfVertexBufferLayout()],
+          },
+          fragment: {
+            module: shaderModule,
+            entryPoint: 'fs_main',
+            targets: [
+              mode === 'yield'
+                ? { format: this.context.getSceneColorFormat() }
+                : {
+                    format: this.context.getSceneColorFormat(),
+                    blend: {
+                      color: {
+                        srcFactor: 'constant',
+                        dstFactor: 'one-minus-constant',
+                        operation: 'add',
+                      },
+                      alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+                    },
                   },
-                  alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+            ],
+          },
+          primitive: {
+            topology: 'triangle-list',
+            cullMode: material.cullMode,
+            frontFace: 'ccw',
+          },
+          // The yield is an opaque draw like the hair body's: depth-tested and written against
+          // everything the opaque walk drew. The veil tests against the brow and iris it covers
+          // and leaves their depth in place.
+          depthStencil:
+            mode === 'yield'
+              ? {
+                  format: this.context.getDepthStencilFormat(),
+                  depthWriteEnabled: true,
+                  depthCompare: 'less',
+                  ...hgrpStencilState('hairYield'),
+                }
+              : {
+                  format: this.context.getDepthStencilFormat(),
+                  depthWriteEnabled: false,
+                  depthCompare: 'less',
+                  stencilFront: OVER_BROW_STENCIL,
+                  stencilBack: OVER_BROW_STENCIL,
+                  stencilReadMask: HGRP_STENCIL_EYE_BIT,
+                  stencilWriteMask: 0,
                 },
-              },
-        ],
+        };
       },
-      primitive: {
-        topology: 'triangle-list',
-        cullMode: material.cullMode,
-        frontFace: 'ccw',
-      },
-      // The yield is an opaque draw like the hair body's: depth-tested and written against
-      // everything the opaque walk drew. The veil tests against the brow and iris it covers
-      // and leaves their depth in place.
-      depthStencil:
-        mode === 'yield'
-          ? {
-              format: this.context.getDepthStencilFormat(),
-              depthWriteEnabled: true,
-              depthCompare: 'less',
-              ...hgrpStencilState('hairYield'),
-            }
-          : {
-              format: this.context.getDepthStencilFormat(),
-              depthWriteEnabled: false,
-              depthCompare: 'less',
-              stencilFront: OVER_BROW_STENCIL,
-              stencilBack: OVER_BROW_STENCIL,
-              stencilReadMask: HGRP_STENCIL_EYE_BIT,
-              stencilWriteMask: 0,
-            },
-    });
-    this.pipelines.set(key, pipeline);
-    return pipeline;
+    };
   }
 }

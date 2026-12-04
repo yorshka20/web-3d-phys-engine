@@ -19,6 +19,7 @@ import {
   BindGroupLayoutOrder,
   ComputePipelineKey,
   GpuPipelineKey,
+  PipelineCompile,
   SemanticPipelineKey,
   convertToGpuPipelineKey,
   generateComputeCacheKey,
@@ -64,6 +65,7 @@ export class PipelineManager {
   // Dual-layer cache system for render pipelines
   private semanticCache = new Map<string, SimpleCacheEntry>();
   private gpuCache = new Map<string, SimpleCacheEntry>();
+  private gpuCompiling = new Map<string, Promise<GPURenderPipeline>>();
   private semanticToGpuMap = new Map<string, string>();
 
   // Compute pipeline cache system
@@ -84,9 +86,13 @@ export class PipelineManager {
 
   /**
    * Get pipeline using semantic key
-   * This is the main method for ECS systems
+   * This is the main method for ECS systems. `compile` is how a missing pipeline is built:
+   * 'sync' for a frame that draws with it now, 'async' for a preload (RenderPipelineCache).
    */
-  async getPipeline(semanticKey: SemanticPipelineKey): Promise<GPURenderPipeline> {
+  async getPipeline(
+    semanticKey: SemanticPipelineKey,
+    compile: PipelineCompile = 'sync',
+  ): Promise<GPURenderPipeline> {
     const semanticId = generateSemanticCacheKey(semanticKey);
 
     // Check semantic cache first
@@ -110,7 +116,7 @@ export class PipelineManager {
     }
 
     // Get or create GPU pipeline
-    const pipeline = await this.getOrCreateGpuPipeline(gpuId, semanticKey);
+    const pipeline = await this.getOrCreateGpuPipeline(gpuId, semanticKey, compile);
 
     // Cache in semantic layer
     this.cacheSemanticPipeline(semanticId, pipeline);
@@ -152,6 +158,7 @@ export class PipelineManager {
   private async getOrCreateGpuPipeline(
     gpuId: string,
     semanticKey: SemanticPipelineKey,
+    compile: PipelineCompile,
   ): Promise<GPURenderPipeline> {
     // Check GPU cache
     const gpuEntry = this.gpuCache.get(gpuId);
@@ -165,14 +172,23 @@ export class PipelineManager {
     // GPU cache miss
     this.gpuCacheMissCount++;
 
-    // Create new pipeline
+    // A preload's compile still in flight serves every request for its key, a frame's too:
+    // building the same pipeline a second time would only stall that frame
+    const compiling = this.gpuCompiling.get(gpuId);
+    if (compiling) {
+      return compiling;
+    }
+
     const gpuKey = convertToGpuPipelineKey(semanticKey);
-    const pipeline = await this.createGpuPipeline(gpuKey, semanticKey);
-
-    // Cache in GPU layer
-    this.cacheGpuPipeline(gpuId, pipeline);
-
-    return pipeline;
+    const created = this.createGpuPipeline(gpuKey, semanticKey, compile).then((pipeline) => {
+      this.cacheGpuPipeline(gpuId, pipeline);
+      return pipeline;
+    });
+    if (compile === 'async') {
+      this.gpuCompiling.set(gpuId, created);
+      void created.finally(() => this.gpuCompiling.delete(gpuId)).catch(() => undefined);
+    }
+    return created;
   }
 
   /**
@@ -181,6 +197,7 @@ export class PipelineManager {
   private async createGpuPipeline(
     gpuKey: GpuPipelineKey,
     semanticKey: SemanticPipelineKey,
+    compile: PipelineCompile,
   ): Promise<GPURenderPipeline> {
     // Create shader modules
     const shaderModules = this.shaderManager.safeGetShaderModule(gpuKey.customShaderId);
@@ -214,7 +231,9 @@ export class PipelineManager {
       label: `pipeline_${generateGpuCacheKey(gpuKey)}`,
     };
 
-    return this.device.createRenderPipeline(descriptor);
+    return compile === 'async'
+      ? this.device.createRenderPipelineAsync(descriptor)
+      : this.device.createRenderPipeline(descriptor);
   }
 
   /**

@@ -195,6 +195,11 @@ which extracts per-entity render data, assembles `FrameData`, and calls
   alphaMode, doubleSided, textures, primitive, vertexFormat, customShaderId) in
   `PipelineManager`; `PipelineFactory.createAutoPipeline(material, geometryData)` is the one used
   per frame. Renderables are grouped by semantic key, one pipeline per group.
+- **Preload before first draw**: a missing pipeline built on the frame path
+  (`createRenderPipeline`) stalls the frame that first draws with it. `WebGPURenderer.preload`
+  (driven by `WebGPURenderSystem.preload`) resolves hidden draws' geometry, bindings and every
+  pass's pipelines off the frame (`createRenderPipelineAsync`; pass-private pipelines through
+  `core/pipeline/RenderPipelineCache`) — the HGRP stage keeps a character hidden until it is done.
 - **No render graph.** `WebGPURenderer.renderTick` is a single forward pass, encoded from
   sorted flat draw lists (opaque state-sorted, transparent back-to-front; async prepare, then
   fully synchronous encode). No grouping structure — state dedup comes from sort order.

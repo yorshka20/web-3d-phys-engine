@@ -19,6 +19,10 @@ import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
@@ -54,7 +58,7 @@ const POSE_PADDING = 1.25;
 
 export class CharacterShadowPass {
   // One pipeline per (cutout, dissolve) combination a caster asks for
-  private readonly pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   private shaderModule?: GPUShaderModule;
   private cameraBindGroup?: GPUBindGroup;
   // This frame's cutout bind group per alpha-tested material, resolved in prepare
@@ -95,6 +99,25 @@ export class CharacterShadowPass {
       (sceneSettings.shadow.normalBias * depthRange) / this.targets.getShadowMapSize(),
       sceneSettings.shadow.depthBias * depthRange,
     ];
+  }
+
+  /**
+   * What the pass needs to cast these renderables, built ahead of the frame that first draws
+   * them: their geometry and bindings, and the pipelines compiled off the frame.
+   */
+  async preload(frameData: FrameData): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    for (const renderable of this.casters(frameData)) {
+      const cutout = isCutout(renderable);
+      const dissolve = isDissolving(renderable);
+      compiling.push(this.pipelines.compile(this.pipelineRequest(cutout, dissolve)));
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (cutout) await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable);
+      if (dissolve) await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable);
+    }
+    await Promise.all(compiling);
   }
 
   /**
@@ -213,7 +236,7 @@ export class CharacterShadowPass {
       const dissolve = isDissolving(renderable)
         ? this.dissolveBindings.get(renderable.materialKey)
         : undefined;
-      const pipeline = this.ensurePipeline(!!cutout, !!dissolve);
+      const pipeline = this.pipelines.get(this.pipelineRequest(!!cutout, !!dissolve));
       if (pipeline !== boundPipeline) {
         renderPass.setPipeline(pipeline);
         boundPipeline = pipeline;
@@ -289,17 +312,14 @@ export class CharacterShadowPass {
     });
   }
 
-  private ensurePipeline(cutout: boolean, dissolve: boolean): GPURenderPipeline {
-    const key = `${cutout ? 'cutout' : 'solid'}${dissolve ? ':dissolve' : ''}`;
-    let pipeline = this.pipelines.get(key);
-    if (!pipeline) {
-      pipeline = this.createPipeline(cutout, dissolve);
-      this.pipelines.set(key, pipeline);
-    }
-    return pipeline;
+  private pipelineRequest(cutout: boolean, dissolve: boolean): RenderPipelineRequest {
+    return {
+      key: `${cutout ? 'cutout' : 'solid'}${dissolve ? ':dissolve' : ''}`,
+      describe: () => this.describePipeline(cutout, dissolve),
+    };
   }
 
-  private createPipeline(cutout: boolean, dissolve: boolean): GPURenderPipeline {
+  private describePipeline(cutout: boolean, dissolve: boolean): GPURenderPipelineDescriptor {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the character shadow pipeline');
@@ -331,7 +351,7 @@ export class CharacterShadowPass {
         ? 'fs_cutout'
         : undefined;
 
-    return this.device.createRenderPipeline({
+    return {
       label: `${label}_pipeline`,
       layout: this.device.createPipelineLayout({
         label: `${label}_pipeline_layout`,
@@ -356,7 +376,7 @@ export class CharacterShadowPass {
         depthBias: 2,
         depthBiasSlopeScale: 2.5,
       },
-    });
+    };
   }
 }
 

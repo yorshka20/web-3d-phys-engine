@@ -2,6 +2,8 @@ import { Transform3DComponent } from '../../components/physics/Transform3DCompon
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import {
+  ENTITY_ROOT_HELPER,
+  EntityRenderVfxAsset,
   EntityRenderVfxComponent,
   EntityRenderVfxContribution,
 } from '../../components/rendering/EntityRenderVfxComponent';
@@ -51,10 +53,11 @@ export function instanceRendererType(vfx: EntityRenderVfxComponent, instance: nu
 export function instanceEntityVfx(
   vfx: EntityRenderVfxComponent,
   instanceIndex: number,
+  contributions: readonly EntityRenderVfxContribution[] = vfx.contributions,
 ): Omit<RenderEntityVfx, 'key'> | undefined {
   const rendererType = instanceRendererType(vfx, instanceIndex);
   const helper = vfx.helperOf(instanceIndex);
-  const selected = vfx.contributions.filter(
+  const selected = contributions.filter(
     (c) => c.helper === helper && rendererMaskSelects(c.rendererMask, rendererType),
   );
   if (selected.length === 0) return undefined;
@@ -65,6 +68,54 @@ export function instanceEntityVfx(
     mergeWrites(override, c.override);
   }
   return { override, overlays: selected.flatMap((c) => (c.overlay ? [c.overlay] : [])) };
+}
+
+// Stands in for a cutoff effect's plane in a preload: the plane moves values, not pipelines
+const PRELOAD_CUTOFF = { min: 0, max: 1, direction: vec3.fromValues(0, 1, 0) };
+
+/**
+ * What the effects an entity has registered draw once they play, for a render preload
+ * (WebGPURenderSystem.preload): each effect's contribution as at its start, on every helper of
+ * the entity — the writes that decide a draw's pipeline (keywords, textures) are the same at
+ * any time — and the materials its afterimage ghosts draw with.
+ */
+export function entityVfxPreload(vfx: EntityRenderVfxComponent): {
+  contributions: EntityRenderVfxContribution[];
+  ghostMaterials: NonNullable<EntityRenderVfxAsset['capture']>[];
+} {
+  const helpers = new Set([
+    ENTITY_ROOT_HELPER,
+    ...vfx.instanceHelpers.filter((h) => h !== undefined),
+  ]);
+  const contributions: EntityRenderVfxContribution[] = [];
+  const ghostMaterials: NonNullable<EntityRenderVfxAsset['capture']>[] = [];
+  for (const [name, asset] of vfx.effects) {
+    const { effect } = asset;
+    const playback = { name, playAt: 0, endAt: undefined, finalAt: undefined };
+    const cutoff = effect.cutoff ? PRELOAD_CUTOFF : undefined;
+    for (const helper of helpers) {
+      if (effect.kind === 'dissolve') {
+        contributions.push({
+          name,
+          helper,
+          rendererMask: effect.rendererMask,
+          override: dissolveWrites({ ...playback, effect }, 0, cutoff, asset.dissolveTexture),
+        });
+      } else if (effect.kind === 'additive' && asset.overlay) {
+        contributions.push({
+          name,
+          helper,
+          rendererMask: effect.rendererMask,
+          overlay: {
+            ...asset.overlay,
+            override: additiveWrites({ ...playback, effect }, 0, cutoff),
+          },
+        });
+      }
+    }
+    if (effect.kind === 'afterImage' && asset.capture) ghostMaterials.push(asset.capture);
+  }
+  return { contributions, ghostMaterials };
 }
 
 // An afterimage ghost the frame wants, by AfterImageGhostComponent.key

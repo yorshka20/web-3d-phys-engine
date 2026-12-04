@@ -9,7 +9,7 @@ import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import { isHGRPAnimatorClip } from './animatorStates';
-import { hgrpStage, HGRPStageMount } from './characters';
+import { hgrpStage, HGRPStageMount, hgrpOnStage } from './characters';
 import {
   hgrpWeaponTransitions,
   playHGRPWeaponTransitions,
@@ -128,7 +128,8 @@ export class HGRPAttachmentSystem extends System {
         if (slot.display.driven) wanted = weaponDrawn(slot.display.state);
       }
       // Drawn only once the socket has a pose to place it on
-      const weapon = character.visible && skeleton.initialized && character.weaponVisible && wanted;
+      const weapon =
+        hgrpOnStage(character) && skeleton.initialized && character.weaponVisible && wanted;
       const drawn = slot.sockets.map((socket) => weapon && shown(socket.host));
       slot.entities.forEach((weaponEntity, index) => {
         weaponEntity

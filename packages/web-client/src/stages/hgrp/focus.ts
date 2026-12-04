@@ -8,6 +8,7 @@ import {
   hgrpCharacterSphere,
   hgrpStage,
   HGRPStageCharacter,
+  hgrpOnStage,
 } from './characters';
 
 // Which character the camera keys and the showcase act on. Nothing is focused until the user
@@ -27,7 +28,7 @@ export function onHGRPFocusChange(listener: () => void): () => void {
 
 export function focusedHGRPCharacter(): HGRPStageCharacter | undefined {
   return hgrpStage.characters.find(
-    (character) => character.assetId === hgrpFocus.assetId && character.entity && character.visible,
+    (character) => character.assetId === hgrpFocus.assetId && hgrpOnStage(character),
   );
 }
 
@@ -42,7 +43,7 @@ export function focusHGRPCharacter(assetId: string | undefined, frame = true): v
 }
 
 function onStage(): HGRPStageCharacter[] {
-  return hgrpStage.characters.filter((character) => character.entity && character.visible);
+  return hgrpStage.characters.filter(hgrpOnStage);
 }
 
 // The sphere around every character on stage: the smallest-enclosing sphere of their spheres

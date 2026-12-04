@@ -53,6 +53,7 @@ import {
   setHGRPMaxPotential,
   setHGRPWeaponRefined,
   setHGRPWeaponVisible,
+  hgrpOnStage,
 } from '../../stages/hgrp/characters';
 import {
   focusedHGRPCharacter,
@@ -228,10 +229,7 @@ export function getWorkbenchWorld(): World | undefined {
 }
 
 export function subjectHGRPCharacter(): HGRPStageCharacter | undefined {
-  return (
-    focusedHGRPCharacter() ??
-    hgrpStage.characters.find((character) => character.entity && character.visible)
-  );
+  return focusedHGRPCharacter() ?? hgrpStage.characters.find(hgrpOnStage);
 }
 
 function skeletonOf(character: HGRPStageCharacter | undefined): SkeletonComponent | undefined {
@@ -289,7 +287,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     characters: hgrpStage.characters.map((character) => ({
       assetId: character.assetId,
       label: character.label,
-      onStage: Boolean(character.entity && character.visible),
+      onStage: hgrpOnStage(character),
       loading: isHGRPCharacterLoading(character),
       focused: character === focused,
       hasWeapons: character.weapon !== undefined,
@@ -532,7 +530,7 @@ async function putOnStage(character: HGRPStageCharacter): Promise<boolean> {
 export async function showCharacter(assetId: string): Promise<void> {
   const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
   if (!character) return;
-  if (!(character.entity && character.visible) && !(await putOnStage(character))) return;
+  if (!hgrpOnStage(character) && !(await putOnStage(character))) return;
   focusHGRPCharacter(assetId);
 }
 

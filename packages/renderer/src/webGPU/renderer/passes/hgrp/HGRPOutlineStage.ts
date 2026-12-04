@@ -8,6 +8,10 @@ import {
 import type { HGRPFrameGlobals } from './types';
 import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import {
@@ -103,12 +107,34 @@ export class HGRPOutlineStage {
   // One pipeline per distinct (depth comparison, hair yield) the frame's materials ask for.
   // The whole current roster collapses to two entries; the map exists so a preset value
   // outside that set lands on its own pipeline instead of being silently rendered wrong.
-  private pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   private frameBindings = new Map<string, GPUBindGroup>();
 
   // The frame group carries the prepass depth (its size is the half-pixel floor of the stroke
   // width) and the scene lighting the stroke color is lit with.
   constructor(private readonly globals: HGRPFrameGlobals) {}
+
+  /**
+   * What prepare resolves for these hulls, built ahead of the frame that first draws them:
+   * the pipelines compile off the frame (RenderPipelineCache).
+   */
+  async preload(items: DrawItem[]): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    const bound = new Set<string>();
+    for (const { renderable } of items) {
+      compiling.push(
+        this.pipelines.compile(this.pipelineRequestFor(hgrpMaterialOf(renderable.material))),
+      );
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (!bound.has(renderable.materialKey)) {
+        bound.add(renderable.materialKey);
+        await this.materialBinder.ensureHGRPOutlineBindGroup(renderable);
+      }
+    }
+    await Promise.all(compiling);
+  }
 
   async prepare(items: DrawItem[]): Promise<void> {
     this.frameBindings.clear();
@@ -118,11 +144,7 @@ export class HGRPOutlineStage {
     for (const item of items) {
       const { renderable } = item;
       const material = hgrpMaterialOf(renderable.material);
-      item.pipeline = this.ensurePipeline(
-        outlineDepthCompare(material),
-        isHairHull(material),
-        isDissolving(material),
-      );
+      item.pipeline = this.pipelines.get(this.pipelineRequestFor(material));
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -189,61 +211,67 @@ export class HGRPOutlineStage {
     }
   }
 
-  private ensurePipeline(
+  private pipelineRequestFor(material: HGRPMaterialDescriptor | undefined): RenderPipelineRequest {
+    return this.pipelineRequest(
+      outlineDepthCompare(material),
+      isHairHull(material),
+      isDissolving(material),
+    );
+  }
+
+  private pipelineRequest(
     depthCompare: GPUCompareFunction,
     hairHull: boolean,
     dissolve: boolean,
-  ): GPURenderPipeline {
+  ): RenderPipelineRequest {
     const key = `${depthCompare}:${hairHull ? 'hair' : 'body'}${dissolve ? ':dissolve' : ''}`;
-    const cached = this.pipelines.get(key);
-    if (cached) {
-      return cached;
-    }
+    return {
+      key: key,
+      describe: () => {
+        const shaderModule = this.shaderManager.getShaderModule(
+          dissolve ? HGRP_OUTLINE_DISSOLVE_SHADER_ID : HGRP_OUTLINE_SHADER_ID,
+        );
+        if (!shaderModule) {
+          throw new Error('HGRP outline shader module not compiled');
+        }
 
-    const shaderModule = this.shaderManager.getShaderModule(
-      dissolve ? HGRP_OUTLINE_DISSOLVE_SHADER_ID : HGRP_OUTLINE_SHADER_ID,
-    );
-    if (!shaderModule) {
-      throw new Error('HGRP outline shader module not compiled');
-    }
+        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
+        if (!timeLayout || !mvpLayout) {
+          throw new Error('Time/MVP bind group layouts not found for the outline pipeline');
+        }
+        const outlineLayout = dissolve
+          ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
+          : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
+        const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
 
-    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-    if (!timeLayout || !mvpLayout) {
-      throw new Error('Time/MVP bind group layouts not found for the outline pipeline');
-    }
-    const outlineLayout = dissolve
-      ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
-      : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
-    const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
-
-    const pipeline = this.device.createRenderPipeline({
-      label: `hgrp_outline_pipeline_${key}`,
-      layout: this.device.createPipelineLayout({
-        label: 'hgrp_outline_pipeline_layout',
-        bindGroupLayouts: [timeLayout, mvpLayout, outlineLayout, frameLayout],
-      }),
-      vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
-        buffers: [createGltfVertexBufferLayout()],
+        return {
+          label: `hgrp_outline_pipeline_${key}`,
+          layout: this.device.createPipelineLayout({
+            label: 'hgrp_outline_pipeline_layout',
+            bindGroupLayouts: [timeLayout, mvpLayout, outlineLayout, frameLayout],
+          }),
+          vertex: {
+            module: shaderModule,
+            entryPoint: 'vs_main',
+            buffers: [createGltfVertexBufferLayout()],
+          },
+          fragment: {
+            module: shaderModule,
+            entryPoint: 'fs_main',
+            targets: [{ format: this.context.getSceneColorFormat() }],
+          },
+          // Inverted hull: cull the front faces so only the extruded back-facing shell shows
+          primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
+          depthStencil: {
+            format: this.context.getDepthStencilFormat(),
+            depthWriteEnabled: true,
+            depthCompare,
+            ...(hairHull ? HAIR_HULL_STENCIL : {}),
+          },
+        };
       },
-      fragment: {
-        module: shaderModule,
-        entryPoint: 'fs_main',
-        targets: [{ format: this.context.getSceneColorFormat() }],
-      },
-      // Inverted hull: cull the front faces so only the extruded back-facing shell shows
-      primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
-      depthStencil: {
-        format: this.context.getDepthStencilFormat(),
-        depthWriteEnabled: true,
-        depthCompare,
-        ...(hairHull ? HAIR_HULL_STENCIL : {}),
-      },
-    });
-    this.pipelines.set(key, pipeline);
-    return pipeline;
+    };
   }
 }
 

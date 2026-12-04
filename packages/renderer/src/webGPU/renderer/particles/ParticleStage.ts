@@ -12,6 +12,10 @@ import {
   createParticleInstanceBufferLayout,
   createParticleShapeBufferLayout,
 } from '../../core/pipeline/vertexLayouts';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../core/pipeline/RenderPipelineCache';
 import { ShaderManager } from '../../core/shaders/ShaderManager';
 import { MATERIAL_BIND_GROUP_LAYOUT_ID } from '../../core/standardMaterialLayout';
 import { WebGPUContext } from '../../core/WebGPUContext';
@@ -37,11 +41,20 @@ export class ParticleStage {
   @Inject(ServiceTokens.PARTICLE_BUFFER_MANAGER)
   private accessor particleBuffers!: ParticleBufferManager;
 
-  private pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
+
+  /**
+   * What prepare resolves for a batch that does not draw yet — its pipeline, compiled off the
+   * frame (RenderPipelineCache), and its shape — so the frame it first draws in finds them.
+   */
+  async preload(item: ParticleDrawItem): Promise<void> {
+    this.particleBuffers.getShape(item.particle);
+    await this.pipelines.compile(this.pipelineRequest(item));
+  }
 
   /** Resolve the item's pipeline, shape and group 1, and upload its instances. */
   prepare(item: ParticleDrawItem, frameData: FrameData): void {
-    item.pipeline = this.ensurePipeline(item);
+    item.pipeline = this.pipelines.get(this.pipelineRequest(item));
     item.shape = this.particleBuffers.getShape(item.particle);
     item.instanceBuffer = this.particleBuffers.uploadInstances(item.particle);
     item.transform = this.particleBuffers.updateTransformBindGroup(item.particle, frameData);
@@ -62,18 +75,18 @@ export class ParticleStage {
     renderPass.drawIndexed(shape.indexCount, item.particle.count);
   }
 
-  private ensurePipeline(item: ParticleDrawItem): GPURenderPipeline {
-    const cached = this.pipelines.get(item.pipelineKey);
-    if (cached) {
-      return cached;
-    }
+  private pipelineRequest(item: ParticleDrawItem): RenderPipelineRequest {
+    return { key: item.pipelineKey, describe: () => this.describePipeline(item) };
+  }
+
+  private describePipeline(item: ParticleDrawItem): GPURenderPipelineDescriptor {
     const state = item.pipelineState;
     const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
     if (!timeLayout) {
       throw new Error('Time bind group layout not found for the particle pipeline');
     }
     const shaderModule = this.shaderManager.getShaderModule(state.shaderId);
-    const pipeline = this.device.createRenderPipeline({
+    return {
       label: `particle_pipeline_${item.pipelineKey}`,
       layout: this.device.createPipelineLayout({
         label: `particle_pipeline_layout_${item.pipelineKey}`,
@@ -109,9 +122,7 @@ export class ParticleStage {
         depthWriteEnabled: false,
         depthCompare: state.depthCompare,
       },
-    });
-    this.pipelines.set(item.pipelineKey, pipeline);
-    return pipeline;
+    };
   }
 
   // Groups 2 and 3 by material family, as the mesh pipelines lay them out

@@ -29,12 +29,27 @@ import {
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
 import { createWebGPURenderer } from '@renderer/webGPU/create';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
 import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/types';
 import { mat3, mat4 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
-import { instanceEntityVfx } from './EntityRenderVfxSystem';
+import { entityVfxPreload, instanceEntityVfx } from './EntityRenderVfxSystem';
 import { emptyWrites, mergeWrites } from './entityVfx/writes';
+
+/** What WebGPURenderSystem.preload builds the GPU resources of. */
+export interface RenderPreload {
+  entities: Entity[];
+  // glTF model assets no entity carries yet (an effect's mesh renderers)
+  models?: string[];
+  // Particle batches that have not emitted yet
+  particles?: ParticleBatch[];
+}
+
+// Every renderable drawing a glTF asset's primitive shares its GPU geometry under this id
+function gltfGeometryId(assetId: string, meshIndex: number, primitiveIndex: number): string {
+  return `gltf_${assetId}_m${meshIndex}_p${primitiveIndex}`;
+}
 
 /**
  * Responsibilities:
@@ -276,16 +291,33 @@ export class WebGPURenderSystem extends System {
   update(deltaTime: number): void {
     this.updateGlobalUniforms(deltaTime);
 
+    const frameData = this.frameDataOf(this.generateRenderData(), this.gatherParticles());
+
+    // call renderer update, passing the new RenderContext
+    this.renderer.render(deltaTime, frameData);
+  }
+
+  /**
+   * Builds every GPU resource the requested draws need (WebGPURenderer.preload) while they are
+   * off screen, so the frame that first shows them does not stall compiling their pipelines.
+   * Draws hidden entities and every mesh instance of them, whatever its visibility now.
+   */
+  preload(request: RenderPreload): Promise<void> {
+    const renderables = [
+      ...request.entities.flatMap((entity) => this.extractEntityRenderData(entity, true)),
+      ...(request.models ?? []).flatMap((assetId) => this.modelRenderData(assetId)),
+    ];
+    return this.renderer.preload(this.frameDataOf(renderables, request.particles ?? []));
+  }
+
+  private frameDataOf(renderables: RenderData[], particles: ParticleBatch[]): FrameData {
     const viewportData: ViewportData = {
       x: this.viewport[0],
       y: this.viewport[1],
       width: this.viewport[2],
       height: this.viewport[3],
     };
-
-    const renderables = this.generateRenderData();
-
-    const frameData: FrameData = {
+    return {
       scene: {
         camera: this.prepareCameraData(), // Pass the camera entity
         lights: [], // all renderable entities
@@ -295,7 +327,7 @@ export class WebGPURenderSystem extends System {
         },
       },
       renderables, // all renderable entities
-      particles: this.gatherParticles(),
+      particles,
       config: {
         viewport: viewportData,
         renderMode: this.renderMode,
@@ -305,9 +337,32 @@ export class WebGPURenderSystem extends System {
       },
       globalUniforms: this.globalUniforms,
     };
+  }
 
-    // call renderer update, passing the new RenderContext
-    this.renderer.render(deltaTime, frameData);
+  /** A glTF model no entity carries yet, at the origin: what a preload needs of its draws. */
+  private modelRenderData(assetId: string): RenderData[] {
+    const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
+      | GLTFModel
+      | undefined;
+    if (!model) return [];
+    const identity = mat4.create() as Float32Array;
+    return model.instances.flatMap((instance, instanceIndex) =>
+      model.meshes[instance.meshIndex].primitives.map((primitive, primitiveIndex): RenderData => ({
+        entityId: -1,
+        type: 'gltf',
+        geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
+        geometryData: primitive.geometry,
+        uniformKey: `preload_${assetId}_i${instanceIndex}`,
+        worldMatrix: identity,
+        normalMatrix: identity,
+        material: primitive.material,
+        materialKey: primitive.material.materialKey,
+        materialUniforms: {},
+        renderOrder: 0,
+        castShadow: true,
+        receiveShadow: true,
+      })),
+    );
   }
 
   private gatherParticles(): ParticleBatch[] {
@@ -343,7 +398,7 @@ export class WebGPURenderSystem extends System {
   /**
    * Extract render data from a single entity
    */
-  private extractEntityRenderData(entity: Entity): RenderData[] {
+  private extractEntityRenderData(entity: Entity, preload = false): RenderData[] {
     const transformComponent = entity.getComponent<Transform3DComponent>(
       Transform3DComponent.componentName,
     );
@@ -354,7 +409,7 @@ export class WebGPURenderSystem extends System {
     // WebGPU3DRenderComponent.visible gates the whole entity here rather than at any
     // per-primitive site: it is the only point every mesh kind passes through, so a hidden
     // entity contributes no RenderData and therefore creates no GPU resources at all.
-    if (!transformComponent || !renderComponent || !renderComponent.isVisible()) {
+    if (!transformComponent || !renderComponent || !(preload || renderComponent.isVisible())) {
       return [];
     }
 
@@ -382,6 +437,7 @@ export class WebGPURenderSystem extends System {
           meshComponent,
           transformComponent,
           renderComponent,
+          preload,
         );
       }
     }
@@ -395,14 +451,15 @@ export class WebGPURenderSystem extends System {
     meshComponent: Mesh3DComponent,
     transformComponent: Transform3DComponent,
     renderComponent: WebGPU3DRenderComponent,
+    preload: boolean,
   ): RenderData[] {
     const assetResolver = meshComponent.resolveAsset();
-    if (!assetResolver) {
+    const assetId = meshComponent.descriptor.assetId;
+    if (!assetResolver || !assetId) {
       return [];
     }
     const gltfModel = assetResolver.rawData as GLTFModel;
     const entityWorldMatrix = transformComponent.getWorldMatrix();
-    const assetId = meshComponent.descriptor.assetId;
     // Palettes are posed by SkeletalAnimationSystem earlier in this same render tick. A rigid
     // model (a sword carried on a socket) has no skeleton of its own.
     const skeleton = entity.hasComponent(SkeletonComponent.componentName)
@@ -419,6 +476,9 @@ export class WebGPURenderSystem extends System {
     const ghost = entity.hasComponent(AfterImageGhostComponent.componentName)
       ? entity.getComponent<AfterImageGhostComponent>(AfterImageGhostComponent.componentName)
       : undefined;
+    // A preload draws what every effect registered on the entity will once it plays
+    const vfxPreload = preload && vfx ? entityVfxPreload(vfx) : undefined;
+    const vfxKey = preload ? 'preload_vfx' : 'vfx';
 
     // One renderable per (mesh instance × primitive): each glTF scene node carries its own
     // baked world matrix, composed here with the entity transform. geometryId identifies the
@@ -426,9 +486,11 @@ export class WebGPURenderSystem extends System {
     // per-instance transform slot — primitives of one instance share it (same matrices).
     const renderData: RenderData[] = [];
     gltfModel.instances.forEach((instance, instanceIndex) => {
-      if (!renderComponent.isInstanceVisible(instanceIndex)) return;
-      // A clip may switch the instance's object off (GameObject.m_IsActive)
-      if (skeleton && !skeleton.isNodeActive(instance.node)) return;
+      if (!preload) {
+        if (!renderComponent.isInstanceVisible(instanceIndex)) return;
+        // A clip may switch the instance's object off (GameObject.m_IsActive)
+        if (skeleton && !skeleton.isNodeActive(instance.node)) return;
+      }
       const worldMatrix = gltfInstanceWorldMatrix(
         mat4.create(),
         entityWorldMatrix as mat4,
@@ -447,12 +509,15 @@ export class WebGPURenderSystem extends System {
       const morphWeights = skeleton?.morphWeights[instanceIndex] ?? mesh.weights;
       const instanceVfx = ghost
         ? { override: ghost.override, overlays: [] }
-        : drawVfx(animated, vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined);
+        : drawVfx(
+            animated,
+            vfx ? instanceEntityVfx(vfx, instanceIndex, vfxPreload?.contributions) : undefined,
+          );
       mesh.primitives.forEach((primitive, primitiveIndex) => {
-        renderData.push({
+        const draw: RenderData = {
           entityId: entity.numericId,
           type: 'gltf',
-          geometryId: `gltf_${assetId}_m${instance.meshIndex}_p${primitiveIndex}`,
+          geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
           geometryData: primitive.geometry,
           uniformKey,
           worldMatrix: new Float32Array(worldMatrix),
@@ -468,9 +533,19 @@ export class WebGPURenderSystem extends System {
           morphWeights,
           vfx: instanceVfx && {
             ...instanceVfx,
-            key: `vfx_${entity.id}_i${instanceIndex}_p${primitiveIndex}`,
+            key: `${vfxKey}_${entity.id}_i${instanceIndex}_p${primitiveIndex}`,
           },
-        });
+        };
+        if (!vfxPreload) {
+          renderData.push(draw);
+          return;
+        }
+        // The draw as it is while no effect plays, then as the effects draw it
+        renderData.push({ ...draw, vfx: undefined });
+        if (draw.vfx) renderData.push(draw);
+        for (const capture of vfxPreload.ghostMaterials) {
+          renderData.push({ ...draw, ...capture, vfx: undefined });
+        }
       });
     });
 

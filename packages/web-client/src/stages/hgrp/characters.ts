@@ -16,6 +16,14 @@ import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import { WeaponDisplayTimeline } from '@ecs/systems/animation/weaponDisplayState';
+import {
+  effectRenderPreload,
+  type ParticleEffectResources,
+} from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
+import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
+import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
+import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
+import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
@@ -31,6 +39,7 @@ import { hgrpPageRequest } from './sceneRequest';
 import {
   attachHGRPDisplayEffects,
   attachHGRPWeaponVfx,
+  hgrpDisplayEffects,
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
@@ -662,9 +671,10 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   entity.addComponent(world.createComponent(FacialComponent, {}));
 
   // No material: an HGRP primitive is drawn from the material joined onto it at load time.
-  entity.addComponent(
-    world.createComponent(WebGPU3DRenderComponent, { visible: character.visible }),
-  );
+  // Hidden until the load has everything it draws with ready (setHGRPCharacterVisible): shown
+  // earlier, it would stand in its bind pose while its clips load and then stall the frames
+  // that compile its pipelines.
+  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
 
   world.addEntity(entity);
   return entity;
@@ -1055,6 +1065,8 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
       }
     }
 
+    await preloadHGRPCharacter(world, character);
+
     console.log(
       `[hgrp] ${character.label}: ${own.length} own clips, ${character.source.clips.length} in the pool` +
         (stageClips.length > 0 ? `, entering with ${stageClips.join(' -> ')}` : ', bind pose') +
@@ -1069,13 +1081,64 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
       loading.delete(assetId);
       throw error;
     })
-    .finally(() => setLoadProgress(assetId, undefined));
+    .finally(() => {
+      loadsInFlight.delete(assetId);
+      setLoadProgress(assetId, undefined);
+    });
+  loadsInFlight.add(assetId);
   loading.set(character.assetId, load);
   return load;
 }
 
+// The entity exists from early in the load on (the rest of the load hangs its clips, effects
+// and weapon on it), so it does not tell whether the load is done
+const loadsInFlight = new Set<string>();
+
 export function isHGRPCharacterLoading(character: HGRPStageCharacter): boolean {
-  return !character.entity && loading.has(character.assetId);
+  return loadsInFlight.has(character.assetId);
+}
+
+/** Whether the character stands on stage: switched on, and its load finished. */
+export function hgrpOnStage(character: HGRPStageCharacter): boolean {
+  return (
+    character.visible && character.entity !== undefined && !loadsInFlight.has(character.assetId)
+  );
+}
+
+/**
+ * Builds every GPU resource the character draws with on stage while it is still hidden: its
+ * meshes, its weapon's, and the effects its clips, weapon and display config play — so it
+ * comes on stage drawing from its first frame, where a resource built on first use stalls the
+ * frames that compile its pipelines, and the clip it enters with runs on through them.
+ */
+async function preloadHGRPCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
+  const entity = character.entity;
+  if (!entity) return;
+  const slot = character.weapon;
+  const effects: { effect: VfxEffect; resources: ParticleEffectResources }[] = [
+    ...(entity.hasComponent(ClipEffectsComponent.componentName)
+      ? entity
+          .getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
+          .effects.values()
+      : []),
+    ...(slot?.effects ?? []).flat().flatMap((id) => {
+      const effectEntity = world.getEntityById(id);
+      return effectEntity?.hasComponent(ParticleEffectComponent.componentName)
+        ? [
+            effectEntity.getComponent<ParticleEffectComponent>(
+              ParticleEffectComponent.componentName,
+            ),
+          ]
+        : [];
+    }),
+    ...(await hgrpDisplayEffects(character)),
+  ];
+  const drawn = effects.map(({ effect, resources }) => effectRenderPreload(effect, resources));
+  await WebGPURenderSystem.getInstance().preload({
+    entities: [entity, ...(slot?.entities ?? [])],
+    models: drawn.flatMap(({ models }) => models),
+    particles: drawn.flatMap(({ particles }) => particles),
+  });
 }
 
 // Attaching a clip is a fetch plus a join, so a clip is attached once per character however
@@ -1144,10 +1207,12 @@ export async function setHGRPCharacterVisible(
       throw error;
     }
   }
+  // The character may have been switched off again while it loaded
+  const shown = character.visible;
   character.entity
     ?.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-    ?.setVisible(visible);
-  if (visible) {
+    ?.setVisible(shown);
+  if (shown) {
     playHGRPEntrance(character);
   }
   relayoutHGRPStage();
@@ -1157,7 +1222,7 @@ export async function setHGRPCharacterVisible(
 // The row re-packs around whoever is on stage, so switching a character off closes its gap
 // instead of leaving a hole in the arrangement.
 export function relayoutHGRPStage(): void {
-  const onStage = hgrpStage.characters.filter((character) => character.entity && character.visible);
+  const onStage = hgrpStage.characters.filter(hgrpOnStage);
   const totalWidth =
     onStage.reduce((sum, character) => sum + character.width, 0) +
     CHARACTER_GAP * Math.max(onStage.length - 1, 0);

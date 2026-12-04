@@ -8,6 +8,10 @@ import {
 } from '../../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { hgrpPassShaderId } from '../../../core/shaders/create';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
@@ -33,7 +37,7 @@ import { HGRPFrameGlobals } from './types';
  * pass-private, one per fur permutation and cull mode.
  */
 export class HGRPFurPrepassStage {
-  private pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   private frameBindings = new Map<string, GPUBindGroup | undefined>();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -46,12 +50,35 @@ export class HGRPFurPrepassStage {
 
   constructor(private readonly globals: HGRPFrameGlobals) {}
 
+  /**
+   * What prepare resolves for these draws, built ahead of the frame that first draws them:
+   * the pipelines compile off the frame (RenderPipelineCache).
+   */
+  async preload(items: DrawItem[]): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    const bound = new Set<string>();
+    for (const { renderable } of items) {
+      const material = renderable.material as HGRPMaterialDescriptor;
+      compiling.push(this.pipelines.compile(this.pipelineRequest(material)));
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (!bound.has(renderable.materialKey)) {
+        bound.add(renderable.materialKey);
+        await this.materialBinder.ensureMaterialBindings(renderable);
+      }
+    }
+    await Promise.all(compiling);
+  }
+
   async prepare(items: DrawItem[]): Promise<void> {
     this.frameBindings.clear();
 
     for (const item of items) {
       const { renderable } = item;
-      item.pipeline = this.ensurePipeline(renderable.material as HGRPMaterialDescriptor);
+      item.pipeline = this.pipelines.get(
+        this.pipelineRequest(renderable.material as HGRPMaterialDescriptor),
+      );
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -113,54 +140,52 @@ export class HGRPFurPrepassStage {
     }
   }
 
-  private ensurePipeline(material: HGRPMaterialDescriptor): GPURenderPipeline {
+  private pipelineRequest(material: HGRPMaterialDescriptor): RenderPipelineRequest {
     const shaderId = hgrpPassShaderId('furPrepass', material.permutation);
     const cullMode: GPUCullMode = material.cullMode;
     const key = `${shaderId}:${cullMode}`;
-    const existing = this.pipelines.get(key);
-    if (existing) {
-      return existing;
-    }
+    return {
+      key: key,
+      describe: () => {
+        const shaderModule = this.shaderManager.getShaderModule(shaderId);
 
-    const shaderModule = this.shaderManager.getShaderModule(shaderId);
+        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
+        if (!timeLayout || !mvpLayout) {
+          throw new Error('Time/MVP bind group layouts not found for the fur prepass pipeline');
+        }
 
-    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-    if (!timeLayout || !mvpLayout) {
-      throw new Error('Time/MVP bind group layouts not found for the fur prepass pipeline');
-    }
-
-    const pipeline = this.device.createRenderPipeline({
-      label: `hgrp_fur_prepass_pipeline:${key}`,
-      layout: this.device.createPipelineLayout({
-        label: `hgrp_fur_prepass_pipeline_layout:${shaderId}`,
-        bindGroupLayouts: [
-          timeLayout,
-          mvpLayout,
-          getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
-          getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
-        ],
-      }),
-      vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
-        buffers: [createGltfVertexBufferLayout()],
+        return {
+          label: `hgrp_fur_prepass_pipeline:${key}`,
+          layout: this.device.createPipelineLayout({
+            label: `hgrp_fur_prepass_pipeline_layout:${shaderId}`,
+            bindGroupLayouts: [
+              timeLayout,
+              mvpLayout,
+              getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
+              getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+            ],
+          }),
+          vertex: {
+            module: shaderModule,
+            entryPoint: 'vs_main',
+            buffers: [createGltfVertexBufferLayout()],
+          },
+          // The pass's color attachment must be declared; nothing is written to it.
+          fragment: {
+            module: shaderModule,
+            entryPoint: 'fs_main',
+            targets: [{ format: this.context.getSceneColorFormat(), writeMask: 0 }],
+          },
+          primitive: { topology: 'triangle-list', cullMode, frontFace: 'ccw' },
+          // The stencil stamp is the main draw's: it runs on exactly the pixels this pre-draw keeps.
+          depthStencil: {
+            format: this.context.getDepthStencilFormat(),
+            depthWriteEnabled: true,
+            depthCompare: 'less',
+          },
+        };
       },
-      // The pass's color attachment must be declared; nothing is written to it.
-      fragment: {
-        module: shaderModule,
-        entryPoint: 'fs_main',
-        targets: [{ format: this.context.getSceneColorFormat(), writeMask: 0 }],
-      },
-      primitive: { topology: 'triangle-list', cullMode, frontFace: 'ccw' },
-      // The stencil stamp is the main draw's: it runs on exactly the pixels this pre-draw keeps.
-      depthStencil: {
-        format: this.context.getDepthStencilFormat(),
-        depthWriteEnabled: true,
-        depthCompare: 'less',
-      },
-    });
-    this.pipelines.set(key, pipeline);
-    return pipeline;
+    };
   }
 }

@@ -201,6 +201,13 @@ export abstract class IWebGPURenderer implements IRenderer, IRenderBackend {
   // ===== Rendering =====
   abstract render(deltaTime: number, frameData: FrameData): void;
 
+  /**
+   * Builds every GPU resource drawing `frameData` needs — geometry, material bindings and the
+   * pipelines of every pass, compiled off the frame — without drawing anything, so the frame
+   * that first draws it does not stall on them. The renderables need not be on screen.
+   */
+  abstract preload(frameData: FrameData): Promise<void>;
+
   // ===== Performance Monitoring =====
   abstract getRenderStats(): {
     frameTime: number;

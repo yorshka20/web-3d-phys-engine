@@ -9,6 +9,10 @@ import {
 } from '../../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { hgrpPassShaderId } from '../../../core/shaders/create';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
@@ -35,7 +39,7 @@ import { HGRPFrameGlobals } from './types';
  * permutation, so an iris with a matcap and a brow with a LUT are two pipelines).
  */
 export class HGRPEyeOverlayStage {
-  private pipelines = new Map<string, GPURenderPipeline>();
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   private frameBindings = new Map<string, GPUBindGroup | undefined>();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -48,12 +52,35 @@ export class HGRPEyeOverlayStage {
 
   constructor(private readonly globals: HGRPFrameGlobals) {}
 
+  /**
+   * What prepare resolves for these draws, built ahead of the frame that first draws them:
+   * the pipelines compile off the frame (RenderPipelineCache).
+   */
+  async preload(items: DrawItem[]): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    const bound = new Set<string>();
+    for (const { renderable } of items) {
+      const material = renderable.material as HGRPMaterialDescriptor;
+      compiling.push(this.pipelines.compile(this.pipelineRequest(material)));
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (!bound.has(renderable.materialKey)) {
+        bound.add(renderable.materialKey);
+        await this.materialBinder.ensureMaterialBindings(renderable);
+      }
+    }
+    await Promise.all(compiling);
+  }
+
   async prepare(items: DrawItem[]): Promise<void> {
     this.frameBindings.clear();
 
     for (const item of items) {
       const { renderable } = item;
-      item.pipeline = this.ensurePipeline(renderable.material as HGRPMaterialDescriptor);
+      item.pipeline = this.pipelines.get(
+        this.pipelineRequest(renderable.material as HGRPMaterialDescriptor),
+      );
       item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
         geometryData: renderable.geometryData,
       });
@@ -120,55 +147,53 @@ export class HGRPEyeOverlayStage {
     }
   }
 
-  private ensurePipeline(material: HGRPMaterialDescriptor): GPURenderPipeline {
+  private pipelineRequest(material: HGRPMaterialDescriptor): RenderPipelineRequest {
     const shaderId = hgrpPassShaderId('eyeOverlay', material.permutation);
-    const existing = this.pipelines.get(shaderId);
-    if (existing) {
-      return existing;
-    }
+    return {
+      key: shaderId,
+      describe: () => {
+        const shaderModule = this.shaderManager.getShaderModule(shaderId);
 
-    const shaderModule = this.shaderManager.getShaderModule(shaderId);
+        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
+        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
+        if (!timeLayout || !mvpLayout) {
+          throw new Error('Time/MVP bind group layouts not found for the eye overlay pipeline');
+        }
+        const eyeLayout = getOrCreateHGRPMaterialBindGroupLayout(
+          this.bindGroupManager,
+          material.permutation,
+        );
+        const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
 
-    const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-    if (!timeLayout || !mvpLayout) {
-      throw new Error('Time/MVP bind group layouts not found for the eye overlay pipeline');
-    }
-    const eyeLayout = getOrCreateHGRPMaterialBindGroupLayout(
-      this.bindGroupManager,
-      material.permutation,
-    );
-    const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
-
-    const pipeline = this.device.createRenderPipeline({
-      label: `hgrp_eye_overlay_pipeline:${shaderId}`,
-      layout: this.device.createPipelineLayout({
-        label: `hgrp_eye_overlay_pipeline_layout:${shaderId}`,
-        bindGroupLayouts: [timeLayout, mvpLayout, eyeLayout, frameLayout],
-      }),
-      vertex: {
-        module: shaderModule,
-        entryPoint: 'vs_main',
-        buffers: [createGltfVertexBufferLayout()],
+        return {
+          label: `hgrp_eye_overlay_pipeline:${shaderId}`,
+          layout: this.device.createPipelineLayout({
+            label: `hgrp_eye_overlay_pipeline_layout:${shaderId}`,
+            bindGroupLayouts: [timeLayout, mvpLayout, eyeLayout, frameLayout],
+          }),
+          vertex: {
+            module: shaderModule,
+            entryPoint: 'vs_main',
+            buffers: [createGltfVertexBufferLayout()],
+          },
+          fragment: {
+            module: shaderModule,
+            entryPoint: 'fs_main',
+            targets: [{ format: this.context.getSceneColorFormat() }],
+          },
+          primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
+          depthStencil: {
+            format: this.context.getDepthStencilFormat(),
+            // Depth-tested against the real scene; the biased projection provides the gating.
+            // No depth write: the biased depths must not pollute the buffer.
+            depthWriteEnabled: false,
+            depthCompare: 'less',
+            // The iris stamps its stencil group like its opaque draw would, so the overlay-shadow
+            // shell gated on eye pixels (_ShadowOverIris 20) finds it.
+            ...hgrpStencilState('stamp'),
+          },
+        };
       },
-      fragment: {
-        module: shaderModule,
-        entryPoint: 'fs_main',
-        targets: [{ format: this.context.getSceneColorFormat() }],
-      },
-      primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
-      depthStencil: {
-        format: this.context.getDepthStencilFormat(),
-        // Depth-tested against the real scene; the biased projection provides the gating.
-        // No depth write: the biased depths must not pollute the buffer.
-        depthWriteEnabled: false,
-        depthCompare: 'less',
-        // The iris stamps its stencil group like its opaque draw would, so the overlay-shadow
-        // shell gated on eye pixels (_ShadowOverIris 20) finds it.
-        ...hgrpStencilState('stamp'),
-      },
-    });
-    this.pipelines.set(shaderId, pipeline);
-    return pipeline;
+    };
   }
 }

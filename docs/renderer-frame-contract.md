@@ -128,6 +128,12 @@ transp.: sort by renderOrder → sortPriority → view-space depth, back to fron
          sortingFudge added to the depth — see Particle batches)
 prepare: async — resolve pipelines (once per pipelineKey), geometry, material bind groups
          (once per materialKey per frame), PMX animation buffers (once per asset per frame)
+preload: the same resolution ahead of the frame that first draws (WebGPURenderer.preload,
+         WebGPURenderSystem.preload): renderables that need not be visible, particle batches
+         that have not emitted, and every pipeline of every pass compiled with
+         createRenderPipelineAsync (RenderPipelineCache / PipelineCompile 'async') into the
+         caches the frame path reads — so a new draw does not stall the frames presenting
+         while its pipelines compile. Touches no per-frame state.
 encode:  fully synchronous state-cached walk over opaque then transparent, one pass encoder;
          a bind is re-issued only when its identity key changes; drawIndexed per item
 distort: HGRP materials whose phase (material/hgrp hgrpRenderPhase) is 'distortion' or

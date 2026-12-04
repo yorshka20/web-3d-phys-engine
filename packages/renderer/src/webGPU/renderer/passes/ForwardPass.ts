@@ -92,6 +92,56 @@ export class ForwardPass {
     private readonly targets: ForwardPassTargets,
   ) {}
 
+  /**
+   * Everything the pass resolves for these renderables and particle batches, built ahead of the
+   * frame that first draws them: geometry, material bindings, and every pipeline of the main
+   * walk and the stages, compiled off the frame (PipelineCompile 'async'). Shares the caches
+   * the frame path reads, so that frame finds them all; touches no per-frame state.
+   */
+  async preload(frameData: FrameData): Promise<void> {
+    const lists = buildDrawLists(frameData, { idleParticles: true });
+    const compiling: Promise<unknown>[] = [];
+    const bound = new Set<string>();
+    const bind = async (source: MaterialSource) => {
+      if (bound.has(source.materialKey)) return;
+      bound.add(source.materialKey);
+      await this.materialBinder.ensureMaterialBindings(source);
+    };
+    for (const item of [
+      ...lists.opaque,
+      ...lists.transparent,
+      ...lists.distortion,
+      ...lists.afterDistortion,
+    ]) {
+      if (isParticleDraw(item)) {
+        compiling.push(this.stages.particleStage.preload(item));
+        await bind(item.particle);
+        continue;
+      }
+      const { renderable } = item;
+      if (renderable.pmxAssetId) continue;
+      compiling.push(
+        this.pipelineFactory.createAutoPipeline(
+          renderable.material,
+          renderable.geometryData,
+          undefined,
+          'async',
+        ),
+      );
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      await bind(renderable);
+    }
+    compiling.push(
+      this.stages.furPrepassStage.preload(lists.furPrepass),
+      this.stages.outlineStage.preload([...lists.outline, ...lists.transparentOutline]),
+      this.stages.eyeOverlayStage.preload(lists.eyeOverlay),
+      this.stages.hairUnderBrowStage.preload(lists.hairUnderBrow),
+    );
+    await Promise.all(compiling);
+  }
+
   async execute(commandEncoder: GPUCommandEncoder, frameData: FrameData): Promise<void> {
     // Prepare phase (async): build the ordered draw lists and resolve every GPU resource up
     // front, so the encode phase below is fully synchronous — no await between beginRenderPass

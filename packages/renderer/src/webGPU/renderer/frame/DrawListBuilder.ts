@@ -225,9 +225,13 @@ function transparentOrder(item: TransparentDrawItem): number {
  * as a key of its own: a lower fudge reads as nearer, so the batch draws later, over what it
  * overlaps.
  */
-function particleDraw(batch: ParticleBatch, viewMatrix: Float32Array): ParticleDrawItem | null {
+function particleDraw(
+  batch: ParticleBatch,
+  viewMatrix: Float32Array,
+  idle: boolean,
+): ParticleDrawItem | null {
   const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
-  if (batch.count === 0 || material?.enabled === false) {
+  if ((batch.count === 0 && !idle) || material?.enabled === false) {
     return null;
   }
   vec3.set(scratchBoundsCenter, batch.center[0], batch.center[1], batch.center[2]);
@@ -268,7 +272,15 @@ function isShadowShell(renderable: RenderData): boolean {
   );
 }
 
-export function buildDrawLists(frameData: FrameData): DrawLists {
+export interface DrawListOptions {
+  /**
+   * Keep the particle batches with no live particles. They draw nothing this frame; a preload
+   * wants them, since their pipelines are what the frame they first emit in needs.
+   */
+  idleParticles?: boolean;
+}
+
+export function buildDrawLists(frameData: FrameData, options: DrawListOptions = {}): DrawLists {
   const lists: DrawLists = {
     furPrepass: [],
     opaque: [],
@@ -288,7 +300,7 @@ export function buildDrawLists(frameData: FrameData): DrawLists {
     route(renderable, lists, viewMatrix);
   }
   for (const batch of frameData.particles) {
-    const item = particleDraw(batch, viewMatrix);
+    const item = particleDraw(batch, viewMatrix, options.idleParticles ?? false);
     if (item) {
       const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
       phaseList(lists, material ? hgrpRenderPhase(material) : 'main').push(item);

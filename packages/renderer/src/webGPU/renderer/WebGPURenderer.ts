@@ -926,6 +926,15 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
   }
 
+  async preload(sourceFrame: FrameData): Promise<void> {
+    const frameData = await this.entityVfxResolver.resolve(sourceFrame, false);
+    await Promise.all([
+      this.characterShadowPass.preload(frameData),
+      this.depthPrepass.preload(frameData),
+      this.forwardPass.preload(frameData),
+    ]);
+  }
+
   private async renderTick(deltaTime: number, sourceFrame: FrameData): Promise<void> {
     // Entity VFX become plain draws first, so every pass reads the same draw list
     const frameData = await this.entityVfxResolver.resolve(sourceFrame);

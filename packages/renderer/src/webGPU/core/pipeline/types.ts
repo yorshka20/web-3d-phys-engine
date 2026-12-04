@@ -690,3 +690,10 @@ function determineRequiredBindGroups(purpose: ComputePurpose): BindGroupLayoutOr
 
   return groups;
 }
+
+/**
+ * How a missing pipeline is built: 'sync' (createRenderPipeline) for a frame that draws with
+ * it now, 'async' (createRenderPipelineAsync) for a preload, whose compile must not stall the
+ * frames presenting meanwhile.
+ */
+export type PipelineCompile = 'sync' | 'async';

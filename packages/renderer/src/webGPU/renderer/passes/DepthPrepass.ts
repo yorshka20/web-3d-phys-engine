@@ -16,6 +16,10 @@ import {
 import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
+import {
+  RenderPipelineCache,
+  RenderPipelineRequest,
+} from '../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
@@ -43,8 +47,7 @@ export interface DepthPrepassTargets {
  */
 export class DepthPrepass {
   private shaderModule?: GPUShaderModule;
-  private pipeline?: GPURenderPipeline;
-  private dissolvePipeline?: GPURenderPipeline;
+  private readonly pipelines = new RenderPipelineCache(() => this.device);
   // This frame's dissolve clip bind group per dissolving material, resolved in prepare
   private readonly dissolveBindings = new Map<string, GPUBindGroup>();
 
@@ -56,6 +59,23 @@ export class DepthPrepass {
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
 
   constructor(private readonly targets: DepthPrepassTargets) {}
+
+  /**
+   * What the pass needs to draw these renderables, built ahead of the frame that first draws
+   * them: their geometry and clip bindings, and the pipelines compiled off the frame.
+   */
+  async preload(frameData: FrameData): Promise<void> {
+    const compiling: Promise<unknown>[] = [];
+    for (const renderable of this.items(frameData)) {
+      const dissolve = isDissolving(renderable);
+      compiling.push(this.pipelines.compile(this.pipelineRequest(dissolve)));
+      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        geometryData: renderable.geometryData,
+      });
+      if (dissolve) await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable);
+    }
+    await Promise.all(compiling);
+  }
 
   /** Resolves the dissolving materials' clip bindings, which the synchronous encode reads. */
   async prepare(frameData: FrameData): Promise<void> {
@@ -100,7 +120,7 @@ export class DepthPrepass {
         const dissolve = isDissolving(renderable)
           ? this.dissolveBindings.get(renderable.materialKey)
           : undefined;
-        const pipeline = dissolve ? this.ensureDissolvePipeline() : this.ensurePipeline();
+        const pipeline = this.pipelines.get(this.pipelineRequest(!!dissolve));
         if (pipeline !== boundPipeline) {
           renderPass.setPipeline(pipeline);
           if (dissolve) {
@@ -157,17 +177,14 @@ export class DepthPrepass {
     return this.shaderModule;
   }
 
-  private ensurePipeline(): GPURenderPipeline {
-    this.pipeline ??= this.createPipeline(false);
-    return this.pipeline;
+  private pipelineRequest(dissolve: boolean): RenderPipelineRequest {
+    return {
+      key: dissolve ? 'dissolve' : 'solid',
+      describe: () => this.describePipeline(dissolve),
+    };
   }
 
-  private ensureDissolvePipeline(): GPURenderPipeline {
-    this.dissolvePipeline ??= this.createPipeline(true);
-    return this.dissolvePipeline;
-  }
-
-  private createPipeline(dissolve: boolean): GPURenderPipeline {
+  private describePipeline(dissolve: boolean): GPURenderPipelineDescriptor {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the depth prepass pipeline');
@@ -176,7 +193,7 @@ export class DepthPrepass {
     const label = dissolve ? 'depth_prepass_dissolve' : 'depth_prepass';
     const shaderModule = this.ensureShaderModule();
 
-    return this.device.createRenderPipeline({
+    return {
       label: `${label}_pipeline`,
       layout: this.device.createPipelineLayout({
         label: `${label}_pipeline_layout`,
@@ -206,7 +223,7 @@ export class DepthPrepass {
         depthWriteEnabled: true,
         depthCompare: 'less',
       },
-    });
+    };
   }
 }
 

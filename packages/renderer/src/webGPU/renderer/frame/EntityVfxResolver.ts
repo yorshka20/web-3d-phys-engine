@@ -47,7 +47,12 @@ export class EntityVfxResolver {
 
   constructor(private readonly textures: EntityVfxTextureSource) {}
 
-  async resolve(frameData: FrameData): Promise<FrameData> {
+  /**
+   * `report`: whether what does not apply (an override on a non-HGRP material, a property the
+   * material does not read) is reported — by a draw, not by a preload, which applies every
+   * effect a renderer may get to it at once.
+   */
+  async resolve(frameData: FrameData, report = true): Promise<FrameData> {
     if (!frameData.renderables.some((renderable) => renderable.vfx)) {
       return frameData;
     }
@@ -60,12 +65,13 @@ export class EntityVfxResolver {
         renderables.push(renderable);
         continue;
       }
-      renderables.push(this.hostDraw(renderable, vfx));
+      renderables.push(this.hostDraw(renderable, vfx, report));
       vfx.overlays.forEach((overlay, index) => {
         const material = this.derive(
           overlay.material,
           overlay.override,
           `${overlay.materialKey}#vfx:${vfx.key}/${index}`,
+          report,
         );
         renderables.push({
           ...renderable,
@@ -78,21 +84,23 @@ export class EntityVfxResolver {
     return { ...frameData, renderables };
   }
 
-  private hostDraw(renderable: RenderData, vfx: RenderEntityVfx): RenderData {
+  private hostDraw(renderable: RenderData, vfx: RenderEntityVfx, report: boolean): RenderData {
     if (!vfx.override) {
       return { ...renderable, vfx: undefined };
     }
     if (renderable.material.materialType !== 'hgrp') {
-      this.reportOnce(
-        `host:${renderable.materialKey}`,
-        `[EntityVfx] ${renderable.materialKey}: a material override applies to HGRP materials only`,
-      );
+      if (report)
+        this.reportOnce(
+          `host:${renderable.materialKey}`,
+          `[EntityVfx] ${renderable.materialKey}: a material override applies to HGRP materials only`,
+        );
       return { ...renderable, vfx: undefined };
     }
     const material = this.derive(
       renderable.material as HGRPMaterialDescriptor,
       vfx.override,
       `${renderable.materialKey}#vfx:${vfx.key}`,
+      report,
     );
     return { ...renderable, material, materialKey: material.materialKey, vfx: undefined };
   }
@@ -101,6 +109,7 @@ export class EntityVfxResolver {
     base: HGRPMaterialDescriptor,
     override: RenderMaterialOverride,
     key: string,
+    report: boolean,
   ): HGRPMaterialDescriptor {
     const signature = Object.entries(override.textures)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -122,13 +131,13 @@ export class EntityVfxResolver {
       materialKey,
       (url) => (this.textures.has(url) ? url : undefined),
     );
-    for (const name of unknown) {
+    for (const name of report ? unknown : []) {
       this.reportOnce(
         `${base.variant}:${name}`,
         `[EntityVfx] ${base.variant} does not read ${name} (set by an entity VFX override)`,
       );
     }
-    for (const entry of dropped) {
+    for (const entry of report ? dropped : []) {
       this.reportOnce(
         `${base.materialKey}:${entry.subsystem}`,
         `[EntityVfx] ${base.materialName}: ${entry.subsystem} switched on without ${entry.missing.join('/')}, left off`,

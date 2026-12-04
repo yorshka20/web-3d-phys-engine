@@ -10,6 +10,7 @@ import { PipelineManager } from './PipelineManager';
 import {
   ComputePipelineCreationOptions,
   ComputePurpose,
+  PipelineCompile,
   PipelineCreationOptions,
   RenderPurpose,
   generateComputePipelineKey,
@@ -362,6 +363,7 @@ export class PipelineFactory {
     material: MaterialDescriptor,
     geometry: GeometryData,
     customOptions?: Partial<PipelineCreationOptions>,
+    compile: PipelineCompile = 'sync',
   ): Promise<GPURenderPipeline> {
     if (material.materialType === 'pmx') {
       return this.createPMXPipeline(material, geometry, customOptions);
@@ -381,7 +383,7 @@ export class PipelineFactory {
         : customOptions;
 
     const semanticKey = generateSemanticPipelineKey(material, geometry, options);
-    return this.pipelineManager.getPipeline(semanticKey);
+    return this.pipelineManager.getPipeline(semanticKey, compile);
   }
 
   /**

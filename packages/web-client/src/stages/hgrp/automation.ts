@@ -20,6 +20,7 @@ import {
   hgrpStage,
   HGRPStageCharacter,
   setHGRPCharacterVisible,
+  hgrpOnStage,
 } from './characters';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { focusHGRPCharacter } from './focus';
@@ -79,7 +80,7 @@ function characterNamed(name: string): HGRPStageCharacter {
 }
 
 function onStage(): HGRPStageCharacter[] {
-  return hgrpStage.characters.filter((character) => character.entity && character.visible);
+  return hgrpStage.characters.filter(hgrpOnStage);
 }
 
 async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
@@ -220,7 +221,7 @@ function catalog() {
   return {
     characters: hgrpStage.characters.map((character) => ({
       name: character.label,
-      onStage: Boolean(character.entity && character.visible),
+      onStage: hgrpOnStage(character),
       clips: character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
     })),
     looks: lookPresets().map((preset) => preset.id),
