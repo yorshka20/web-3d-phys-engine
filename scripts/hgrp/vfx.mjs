@@ -305,14 +305,30 @@ function direction3(x, y, z) {
   return { x: negateCurve(minMaxCurve(x)), y: minMaxCurve(y), z: minMaxCurve(z) };
 }
 
+// A Unity column-major 4x4 in the engine frame: X mirrored on both sides (M B M). The export's
+// `.skin.json` bind poses are column-major (translation in elements 12-14), whatever its README
+// says
+function mirrorMatrix(columnMajor) {
+  const sign = [-1, 1, 1, 1];
+  const out = new Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) out[c * 4 + r] = round(columnMajor[c * 4 + r] * sign[r] * sign[c]);
+  }
+  return out;
+}
+
 export class EffectCook {
-  constructor(name, prefab, presetMaterials, stats) {
+  // `srcDir`: the folder the prefab's mesh files are relative to
+  constructor(name, prefab, presetMaterials, stats, srcDir) {
     this.name = name;
     this.objects = prefab.objects;
     this.presetMaterials = presetMaterials;
     this.stats = stats;
+    this.srcDir = srcDir;
     this.unsupported = [];
-    this.meshes = new Map(); // glb path -> source OBJ (export-relative)
+    // glb path -> {obj, skin?}: the source OBJ and skin (`.skin.json`), relative to srcDir
+    this.meshes = new Map();
+    this.nodeOfTransform = new Map();
     this.materials = new Set();
     this.root = prefab.root;
   }
@@ -341,8 +357,26 @@ export class EffectCook {
       this.drop('mesh:notExported', where);
       return undefined;
     }
-    this.meshes.set(file, mesh.file);
+    this.meshes.set(file, { obj: mesh.file, ...(mesh.skin ? { skin: mesh.skin } : {}) });
     return file;
+  }
+
+  // The skin of a SkinnedMeshRenderer: its bones as node indices and the mesh's bind poses in
+  // the engine frame; undefined (reported) when the export carries no skin or a bone is not a
+  // node of the effect
+  skin(data, where) {
+    const mesh = ref(this.objects, data.m_Mesh);
+    if (!mesh?.skin) {
+      this.drop('SkinnedMeshRenderer:noSkin', where);
+      return undefined;
+    }
+    const skin = JSON.parse(fs.readFileSync(path.join(this.srcDir, mesh.skin), 'utf8'));
+    const bones = data.m_Bones.map((bone) => this.nodeOfTransform.get(String(bone.m_PathID)));
+    if (bones.some((bone) => bone === undefined) || bones.length !== skin.bindPoses.length) {
+      this.drop('SkinnedMeshRenderer:bonesOutsideEffect', where);
+      return undefined;
+    }
+    return { bones, bindPoses: skin.bindPoses.flatMap(mirrorMatrix) };
   }
 
   cook() {
@@ -353,6 +387,7 @@ export class EffectCook {
       const data = transform.data;
       const gameObject = ref(this.objects, data.m_GameObject);
       const index = nodes.length;
+      this.nodeOfTransform.set(String(transformId), index);
       // Spawning an effect places its root at the mount: the prefab root's own position and
       // rotation (where it sat in the authoring scene) are overwritten, its scale is kept
       const isRoot = parent < 0;
@@ -489,16 +524,18 @@ export class EffectCook {
     const mesh = this.mesh(pptr, where);
     if (!mesh) return undefined;
     // A SkinnedMeshRenderer ignores its GameObject's transform: bones x bindposes place its
-    // vertices, and the export carries neither the bindposes nor the bone weights (no Mesh
-    // object data). Kept, marked, so the engine lists it instead of drawing it at a guess.
-    const skinned = component.type === 'SkinnedMeshRenderer';
-    if (skinned) this.drop('SkinnedMeshRenderer:bindposesNotExported', where);
+    // vertices
+    let skin;
+    if (component.type === 'SkinnedMeshRenderer') {
+      skin = this.skin(data, where);
+      if (!skin) return undefined;
+    }
     this.stats.meshRenderers++;
     return {
       node,
       mesh,
       materials: data.m_Materials.map((m) => this.material(m)),
-      ...(skinned ? { skinned: true } : {}),
+      ...(skin ? { skin } : {}),
     };
   }
 
@@ -893,8 +930,10 @@ export class EffectCook {
 
 // The export's OBJs are already in the engine frame (Unity's mirrored in x, faces CCW about
 // their normals) — vertex for vertex the geometry the character FBXs carry. Only V flips:
-// glTF's texture origin is the top left, the convention the character glbs follow.
-export function objToDocument(text, name) {
+// glTF's texture origin is the top left, the convention the character glbs follow. A skinned
+// mesh's `skin` (`.skin.json`) gives each OBJ position 4 bone indices and weights, written as
+// JOINTS_0 / WEIGHTS_0 (indices into the renderer's bones, VfxMeshRenderer.skin).
+export function objToDocument(text, name, skin) {
   const v = [];
   const vt = [];
   const vn = [];
@@ -932,6 +971,8 @@ export function objToDocument(text, name) {
   const positions = [];
   const normals = [];
   const uvs = [];
+  const joints = [];
+  const weights = [];
   const hasUv = vt.length > 0;
   const hasNormal = vn.length > 0;
   const index = ([p, t, n]) => {
@@ -941,6 +982,12 @@ export function objToDocument(text, name) {
       i = vertexOf.size;
       vertexOf.set(key, i);
       positions.push(...v[p - 1]);
+      if (skin) {
+        for (let k = 0; k < 4; k++) {
+          joints.push(skin.boneIndices[(p - 1) * 4 + k]);
+          weights.push(skin.boneWeights[(p - 1) * 4 + k]);
+        }
+      }
       if (hasNormal) normals.push(...(vn[n - 1] ?? [0, 1, 0]));
       if (hasUv) {
         const [u, w] = vt[t - 1] ?? [0, 0];
@@ -960,6 +1007,10 @@ export function objToDocument(text, name) {
   const position = attribute(positions, 'VEC3');
   const normal = hasNormal ? attribute(normals, 'VEC3') : undefined;
   const uv = hasUv ? attribute(uvs, 'VEC2') : undefined;
+  const jointsAccessor = skin
+    ? doc.createAccessor().setType('VEC4').setArray(new Uint16Array(joints)).setBuffer(buffer)
+    : undefined;
+  const weightsAccessor = skin ? attribute(weights, 'VEC4') : undefined;
   const mesh = doc.createMesh(name);
   for (const indices of submeshes) {
     const primitive = doc
@@ -974,11 +1025,22 @@ export function objToDocument(text, name) {
       );
     if (normal) primitive.setAttribute('NORMAL', normal);
     if (uv) primitive.setAttribute('TEXCOORD_0', uv);
+    if (skin) {
+      primitive.setAttribute('JOINTS_0', jointsAccessor).setAttribute('WEIGHTS_0', weightsAccessor);
+    }
     mesh.addPrimitive(primitive);
   }
   const node = doc.createNode(name).setMesh(mesh);
   doc.createScene(name).addChild(node);
   return { doc, hasUv, submeshes: submeshes.length };
+}
+
+/** The glb document of mesh `source` ({obj, skin?}, relative to `srcDir`). */
+export function meshDocument(srcDir, source, name) {
+  const skin = source.skin
+    ? JSON.parse(fs.readFileSync(path.join(srcDir, source.skin), 'utf8'))
+    : undefined;
+  return objToDocument(fs.readFileSync(path.join(srcDir, source.obj), 'utf8'), name, skin);
 }
 
 // --- Triggers ----------------------------------------------------------------------------------
@@ -1147,7 +1209,7 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
     const entry = index.effects[name];
     const prefab = parseUnityJson(fs.readFileSync(path.join(vfxSrc, entry.file), 'utf8'));
     const exported = JSON.parse(fs.readFileSync(path.join(vfxSrc, entry.preset), 'utf8'));
-    const cook = new EffectCook(name, prefab, exported.materials, stats);
+    const cook = new EffectCook(name, prefab, exported.materials, stats, vfxSrc);
     const effect = cook.cook();
     const animations = cookEffectAnimations(effect, animators.get(name) ?? [], vfxSrc, (k, w) =>
       cook.drop(k, w),
@@ -1188,7 +1250,7 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
   const io = new NodeIO();
   for (const [file, source] of [...meshes].sort()) {
     const name = path.basename(file, '.glb');
-    const { doc, hasUv } = objToDocument(fs.readFileSync(path.join(vfxSrc, source), 'utf8'), name);
+    const { doc, hasUv } = meshDocument(vfxSrc, source, name);
     if (!hasUv) stats.meshesWithoutUv.push(name);
     fs.writeFileSync(path.join(vfxOut, file), await io.writeBinary(doc));
     stats.meshes++;

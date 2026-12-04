@@ -20,12 +20,15 @@ import { EffectPose } from './particles/effectPose';
  * effect's clips when it has any — shown while the effect is on stage (past its delay, before
  * its end) and shown (ParticleRenderComponent.visible) and the node chain is active, and
  * removed with the effect, however it goes. Material properties the effect's clips drive on a
- * renderer go on its entity's AnimatedMaterialComponent.
+ * renderer go on its entity's AnimatedMaterialComponent. A skinned renderer stands at the
+ * effect root instead, its joint palette (EffectMeshComponent.palette) posed from its bones
+ * every frame.
  *
  * Runs after SocketSystem has placed the frame's effect roots and before extraction.
  */
 export class EffectMeshSystem extends System {
   private readonly identity = mat4.create();
+  private readonly bone = mat4.create();
 
   constructor() {
     super('EffectMeshSystem', SystemPriorities.PARTICLES, 'render');
@@ -65,7 +68,12 @@ export class EffectMeshSystem extends System {
         const nodeMatrix = node.nodeMatrix as unknown as mat4;
         const active = pose ? pose.nodeToRoot(node.node, nodeMatrix) : true;
         const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
-        mat4.multiply(parent, root, nodeMatrix);
+        if (node.palette) {
+          mat4.copy(parent, root);
+          if (pose) this.poseSkin(node, (bone, out) => pose.nodeToRoot(bone, out));
+        } else {
+          mat4.multiply(parent, root, nodeMatrix);
+        }
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
           .setVisible(visible && active);
@@ -96,6 +104,7 @@ export class EffectMeshSystem extends System {
       if (!(pose ? pose.canBeActive(def.node) : active)) continue;
 
       const mesh = world.createEntity('object');
+      const skin = def.skin;
       mesh.setLabel(
         `${effectEntity.getLabel() || effectEntity.id}/${fx.effect.nodes[def.node]?.name ?? def.node}`,
       );
@@ -118,8 +127,16 @@ export class EffectMeshSystem extends System {
           effect: effectEntity.id,
           node: def.node,
           nodeMatrix,
+          skin,
         }),
       );
+      if (skin && !pose) {
+        // A still effect's bones stand where they rest: posed once
+        this.poseSkin(
+          mesh.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName),
+          (bone, out) => effectNodeToRoot(fx.effect, bone, out),
+        );
+      }
       if (pose?.drivesMaterial(def.node)) {
         mesh.addComponent(world.createComponent(AnimatedMaterialComponent, {}));
       }
@@ -127,6 +144,19 @@ export class EffectMeshSystem extends System {
       ids.push(mesh.id);
     }
     return ids;
+  }
+
+  // The joint palette of a skinned renderer: each bone's transform to the effect root (by
+  // `toRoot`) x its bind pose
+  private poseSkin(node: EffectMeshComponent, toRoot: (bone: number, out: mat4) => void): void {
+    const { bones, bindPoses, palette } = node;
+    if (!bindPoses || !palette) return;
+    bones.forEach((bone, i) => {
+      toRoot(bone, this.bone);
+      const at = i * 16;
+      const out = palette.subarray(at, at + 16) as unknown as mat4;
+      mat4.multiply(out, this.bone, bindPoses.subarray(at, at + 16) as unknown as mat4);
+    });
   }
 
   private remove(id: string): void {

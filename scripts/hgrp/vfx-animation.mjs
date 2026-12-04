@@ -11,8 +11,8 @@
  * that shares the clip, and the object is found by name in both.
  *
  * Only what the viewer draws is kept: a track on a node that is not on the node chain of a
- * particle system or a drawn (non-skinned) mesh renderer is left out, as is a channel that
- * stays at the node's rest value.
+ * particle system, a mesh renderer or a skinned renderer's bone is left out, as is a channel
+ * that stays at the node's rest value.
  *
  * A renderer's material curves (`material.<property>` on a MeshRenderer / SkinnedMeshRenderer)
  * become the `material` channel of the renderer's node: Unity writes them through the
@@ -86,7 +86,6 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   }
   const byPath = effectPaths(effect, effectAnchor);
   const drawn = drawnChains(effect);
-  // A skinned renderer is not drawn yet, its material track is kept for when it is
   const renderers = new Set(effect.meshRenderers.map((renderer) => renderer.node));
   const materialParts = new Map();
 
@@ -207,7 +206,7 @@ function drawnChains(effect) {
   const nodes = new Set();
   const starts = [
     ...effect.systems.map((system) => system.node),
-    ...effect.meshRenderers.filter((renderer) => !renderer.skinned).map((r) => r.node),
+    ...effect.meshRenderers.flatMap((renderer) => [renderer.node, ...(renderer.skin?.bones ?? [])]),
   ];
   for (const start of starts) {
     for (let n = start; n >= 0 && !nodes.has(n); n = effect.nodes[n].parent) nodes.add(n);

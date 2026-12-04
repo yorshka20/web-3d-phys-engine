@@ -1,3 +1,4 @@
+import type { VfxSkin } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
 
 export interface EffectMeshProps {
@@ -7,12 +8,16 @@ export interface EffectMeshProps {
   node: number;
   // From the renderer's node to the effect root, column-major 4x4
   nodeMatrix: ArrayLike<number>;
+  // A skinned renderer's bones and bind poses
+  skin?: VfxSkin;
 }
 
 /**
  * Marks a mesh entity as one of an effect instance's mesh renderers: a regular glTF mesh entity
  * that EffectMeshSystem spawned for the effect, places on the renderer's node each frame, shows
- * and hides with the effect and removes with it.
+ * and hides with the effect and removes with it. A skinned renderer stands at the effect root
+ * and its bones place the vertices: `palette` is bone-to-root x bind pose per bone, the joint
+ * palette its draw is skinned with.
  */
 export class EffectMeshComponent extends Component {
   static componentName = 'EffectMesh';
@@ -20,6 +25,10 @@ export class EffectMeshComponent extends Component {
   effect = '';
   node = 0;
   nodeMatrix = new Float32Array(16);
+  // A skinned renderer's bones, their bind poses and its joint palette
+  bones: readonly number[] = [];
+  bindPoses: Float32Array | undefined = undefined;
+  palette: Float32Array | undefined = undefined;
 
   constructor(props: EffectMeshProps) {
     super(EffectMeshComponent.componentName);
@@ -30,6 +39,9 @@ export class EffectMeshComponent extends Component {
     this.effect = props.effect;
     this.node = props.node;
     this.nodeMatrix = Float32Array.from(props.nodeMatrix);
+    this.bones = props.skin?.bones ?? [];
+    this.bindPoses = props.skin ? Float32Array.from(props.skin.bindPoses) : undefined;
+    this.palette = props.skin ? new Float32Array(props.skin.bones.length * 16) : undefined;
   }
 
   recreate(props: EffectMeshProps): void {
@@ -42,5 +54,8 @@ export class EffectMeshComponent extends Component {
     this.effect = '';
     this.node = 0;
     this.nodeMatrix = new Float32Array(16);
+    this.bones = [];
+    this.bindPoses = undefined;
+    this.palette = undefined;
   }
 }

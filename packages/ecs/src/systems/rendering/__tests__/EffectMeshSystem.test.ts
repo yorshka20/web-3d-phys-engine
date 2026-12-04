@@ -143,4 +143,42 @@ describe('EffectMeshSystem', () => {
     await world.updateRender(1 / 60);
     expect(meshes()).toHaveLength(0);
   });
+
+  it('stands a skinned renderer at the effect root and poses its palette from its bones', async () => {
+    const skinned: VfxEffect = {
+      ...popsicle,
+      meshRenderers: [
+        {
+          node: 1,
+          mesh: 'meshes/ribbon.glb',
+          materials: ['M_ribbon'],
+          // One bone, the stick; its bind pose moves the mesh 1 down
+          skin: { bones: [2], bindPoses: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1] },
+        },
+      ],
+    };
+    const entity = world.createEntity('effect');
+    entity.addComponent(
+      world.createComponent(ParticleEffectComponent, {
+        effect: skinned,
+        resources: { ...resources, meshRenderers: [{ renderer: 0, assetId: 'ribbon_model' }] },
+        clock: { kind: 'free' },
+      }),
+    );
+    entity.addComponent(world.createComponent(ParticleRenderComponent, undefined as never));
+    entity.addComponent(world.createComponent(Transform3DComponent, { position: [1, 2, 3] }));
+    world.addEntity(entity);
+    await world.updateRender(1 / 60);
+
+    // Its own node (holder, 0.5 up) does not move it
+    const [ribbon] = meshes();
+    const placed = ribbon
+      .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+      .getWorldMatrix();
+    expect([placed[12], placed[13], placed[14]]).toEqual([1, 2, 3]);
+    const palette = ribbon.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName)
+      .palette!;
+    // stick-to-root (0.25, 0.5, 0, scale 2) x bind pose (0, -1, 0)
+    expect([palette[0], palette[12], palette[13], palette[14]]).toEqual([2, 0.25, -1.5, 0]);
+  });
 });

@@ -259,13 +259,19 @@ export interface VfxParticleSystem {
 // A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. Its material renders with its
 // authored values: the effect's Animator clips move and switch its node (VfxEffect.animations),
 // their material curves (fades, dissolves) are not applied.
+export interface VfxSkin {
+  bones: number[];
+  bindPoses: number[];
+}
+
 export interface VfxMeshRenderer {
   node: number;
   mesh: string; // `meshes/<name>.glb`
   materials: (string | null)[];
-  // A SkinnedMeshRenderer: placed by bones x bindposes, not by its node, and the export carries
-  // no bindposes — its placement is unknown
-  skinned?: true;
+  // A SkinnedMeshRenderer: its vertices are placed by its bones (node indices; the mesh's
+  // JOINTS_0 index this list) x their bind poses (column-major 4x4 each, engine frame), in the
+  // effect root's space — not by its node
+  skin?: VfxSkin;
 }
 
 export interface VfxEffect {

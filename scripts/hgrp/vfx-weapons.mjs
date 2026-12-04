@@ -30,7 +30,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4 } from 'gl-matrix';
 import { completePreset } from './material-preset.mjs';
-import { createStats, EffectCook, objToDocument } from './vfx.mjs';
+import { createStats, EffectCook, meshDocument } from './vfx.mjs';
 import { mirrorPosition, mirrorQuat, num, parseUnityJson, vec3Of } from './vfx-curves.mjs';
 
 // Column-major T·R, the frame SocketComponent.local is read in
@@ -99,6 +99,7 @@ function cookSubtree({ name, file, presetFile, entry, weaponsSrc, stats, frames,
     { objects: prefab.objects, root: entry.root },
     exported.materials,
     stats,
+    weaponsSrc,
   );
   const effect = cook.cook();
   if (!meshes) effect.meshRenderers = [];
@@ -160,7 +161,7 @@ export async function cookWeaponEffects({ src, out }) {
     // Mesh renderers and mesh-mode particle renderers both name their mesh file
     const used = new Set(JSON.stringify(effect).match(/meshes\/[^"]+\.glb/g) ?? []);
     for (const [file, source] of cook.meshes) {
-      if (used.has(file)) meshes.set(file, path.join(weaponsSrc, source));
+      if (used.has(file)) meshes.set(file, source);
     }
     if (effect.unsupported.length)
       console.warn(`[vfx-weapons] ${effect.name}: ${effect.unsupported.join(', ')}`);
@@ -229,7 +230,7 @@ export async function cookWeaponEffects({ src, out }) {
   const io = new NodeIO();
   for (const [file, source] of [...meshes].sort()) {
     const name = path.basename(file, '.glb');
-    const { doc, hasUv } = objToDocument(fs.readFileSync(source, 'utf8'), name);
+    const { doc, hasUv } = meshDocument(weaponsSrc, source, name);
     if (!hasUv) console.warn(`[vfx-weapons] mesh ${name} has no UV`);
     fs.writeFileSync(path.join(vfxOut, file), await io.writeBinary(doc));
   }

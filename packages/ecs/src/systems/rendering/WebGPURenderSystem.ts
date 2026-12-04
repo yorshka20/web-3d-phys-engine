@@ -5,6 +5,7 @@ import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
+import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -465,6 +466,10 @@ export class WebGPURenderSystem extends System {
     const skeleton = entity.hasComponent(SkeletonComponent.componentName)
       ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
       : undefined;
+    // A skinned effect mesh's one skin is posed by EffectMeshSystem from the effect's bones
+    const effectPalette = entity.hasComponent(EffectMeshComponent.componentName)
+      ? entity.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName).palette
+      : undefined;
     const vfx = entity.hasComponent(EntityRenderVfxComponent.componentName)
       ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
       : undefined;
@@ -501,7 +506,9 @@ export class WebGPURenderSystem extends System {
       const uniformKey = `gltf_${entity.id}_i${instanceIndex}`;
       // One palette per (entity, skin): every primitive of a character shares the upload
       const boneMatrices =
-        instance.skinIndex !== undefined ? skeleton?.palettes[instance.skinIndex] : undefined;
+        instance.skinIndex !== undefined
+          ? (skeleton?.palettes[instance.skinIndex] ?? effectPalette)
+          : undefined;
       const skinKey = boneMatrices ? `gltf_${entity.id}_s${instance.skinIndex}` : undefined;
 
       const mesh = gltfModel.meshes[instance.meshIndex];

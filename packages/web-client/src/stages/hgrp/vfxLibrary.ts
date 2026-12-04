@@ -33,8 +33,7 @@ import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
 // a registered model asset that EffectMeshSystem draws on the renderer's node. Their materials
 // go through the character material path: a shader the HGRP family implements is that family's
 // material, any other shader is reported and its submesh left undrawn. A SkinnedMeshRenderer
-// (VfxMeshRenderer.skinned) is reported and not drawn: bones x bindposes place it, and the
-// export has no bindposes.
+// (VfxMeshRenderer.skin) is one skinned instance: its joint palette is EffectMeshSystem's.
 
 const VFX_ROOT = '_vfx/';
 const VFX_ENTITY_ROOT = `${VFX_ROOT}entity/`;
@@ -269,11 +268,6 @@ async function resolveMeshRenderers(
 
   const drawn = await Promise.all(
     effect.meshRenderers.map(async (def, renderer) => {
-      const node = effect.nodes[def.node]?.name ?? def.node;
-      if (def.skinned) {
-        report.undrawnMeshRenderers.push(`${node} ${def.mesh}: skinned, bindposes not exported`);
-        return undefined;
-      }
       const model = await loadVfxMesh(library, def.mesh);
       const [mesh] = model.meshes;
       const [instance] = model.instances;
@@ -289,7 +283,14 @@ async function resolveMeshRenderers(
       if (!assetRegistry.getAssetDescriptor(assetId)) {
         const rendererModel: GLTFModel = {
           meshes: [{ name: mesh.name, primitives }],
-          instances: [{ meshIndex: 0, worldMatrix: instance.worldMatrix, node: instance.node }],
+          instances: [
+            {
+              meshIndex: 0,
+              worldMatrix: instance.worldMatrix,
+              node: instance.node,
+              ...(def.skin ? { skinIndex: 0 } : {}),
+            },
+          ],
         };
         assetRegistry.register<'gltf'>(assetId, rendererModel, {
           type: 'gltf',
