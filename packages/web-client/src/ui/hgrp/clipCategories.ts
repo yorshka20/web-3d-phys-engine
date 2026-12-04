@@ -6,20 +6,19 @@ export type ClipCategoryId =
   | 'info'
   | 'battle'
   | 'movement'
-  | 'relax'
+  | 'interaction'
   | 'performance'
-  | 'overlay'
-  | 'technical'
-  | 'other';
+  | 'pose'
+  | 'other'
+  | 'unlisted';
 
 export const CLIP_CATEGORIES: readonly { id: ClipCategoryId; label: string }[] = [
   { id: 'info', label: 'Character Info' },
   { id: 'battle', label: 'Battle' },
   { id: 'movement', label: 'Movement' },
-  { id: 'relax', label: 'Relax & interaction' },
+  { id: 'interaction', label: 'Interaction' },
   { id: 'performance', label: 'Performances' },
-  { id: 'overlay', label: 'Overlays' },
-  { id: 'technical', label: 'Technical' },
+  { id: 'pose', label: 'Reference poses' },
   { id: 'other', label: 'Other' },
 ];
 
@@ -62,7 +61,10 @@ const MOVEMENT = new Map([
   ['fall', 'Fall'],
 ]);
 
-const OVERLAYS = new Map([
+// Inputs to the in-world Animator's layers and parameter-driven blend trees (NPCAnimDefine's
+// LoopBodyAddLayer / LoopClothAddLayer / LookatBody layers, AnimCurveDef's Cloth* / Hair*
+// parameters): the game never plays one alone, so the picker does not list them
+const LAYER_INPUTS = new Map([
   ['cloth', 'Cloth'],
   ['hair', 'Hair'],
   ['tail', 'Tail'],
@@ -72,7 +74,8 @@ const OVERLAYS = new Map([
   ['ao', 'Lean'],
 ]);
 
-const TECHNICAL = new Set(['t', '02', 'onlycloth', 'uncommon', 'curve']);
+// Clips that are not motion: root-transform and curve containers, and the cloth-only T-pose
+const NOT_MOTION = new Set(['uncommon', 'curve', 'onlycloth']);
 
 // `customized_[virtual_]<kind>_*`: the performance system's held states and one-shot actions
 const PERFORMANCE_GROUPS = new Map([
@@ -116,6 +119,12 @@ export function categorizeClip(clipName: string): ClipCategory {
     tail,
   });
 
+  // Before the head word: an additive or mesh-space layer is named after the clip it is layered
+  // on (`idle_loop_additive`), a camera clip after the move it frames (`battle_skill_ult_cam`,
+  // which keys only the camera's field of view)
+  if (/_additive(?:_|$)/.test(lower)) return result('unlisted', 'Additive layer');
+  if (lower.endsWith('_meshspace')) return result('unlisted', 'Mesh-space layer');
+  if (lower.endsWith('_cam')) return result('unlisted', 'Camera');
   if (head === 'uiteam') return result('info', 'Team');
   if (head === 'gacha') return result('info', 'Gacha');
   if (head === 'ui' || head === 'weapon') {
@@ -127,19 +136,20 @@ export function categorizeClip(clipName: string): ClipCategory {
     );
   }
   if (head === 'battle' || head === 'combo' || head === 'attack' || head === 'ult') {
-    if (lower.includes('uncommon_trs')) return result('technical', 'Root transforms');
+    if (lower.includes('uncommon_trs')) return result('unlisted', 'Data');
     return result('battle', firstMatch(BATTLE_GROUPS, lower, 'Stance & transitions'));
   }
   const movement = MOVEMENT.get(head);
   if (movement) return result('movement', movement);
-  if (head === 'relax') return result('relax', 'Relax');
-  if (head === 'interact') return result('relax', 'Interaction');
+  if (head === 'relax') return result('interaction', 'Relax');
+  if (head === 'interact') return result('interaction', 'Interaction');
   if (head === 'customized' || head === 'custoimzed') {
     const kind = second === 'virtual' ? lower.split('_')[2] : second;
     return result('performance', PERFORMANCE_GROUPS.get(kind) ?? 'Other');
   }
-  const overlay = OVERLAYS.get(head);
-  if (overlay) return result('overlay', overlay);
-  if (TECHNICAL.has(head)) return result('technical', 'Poses & data');
+  const layer = LAYER_INPUTS.get(head);
+  if (layer) return result('unlisted', layer);
+  if (/^(?:\d+_)?t_pose$/.test(lower)) return result('pose', 'T-pose');
+  if (NOT_MOTION.has(head)) return result('unlisted', 'Data');
   return result('other', 'Other');
 }

@@ -60,14 +60,13 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
       .filter(
         (clip) => !isWorldTwinOfCharacterInfoClip(fileName(clip), namesByFolder.get(clip.folder)!),
       )
-      .map((clip) => {
-        const category = categorizeClip(fileName(clip));
-        return {
-          clip,
-          category,
-          key: `${category.tail} ${category.group} ${categoryLabel(category.category)}`.toLowerCase(),
-        };
-      });
+      .map((clip) => ({ clip, category: categorizeClip(fileName(clip)) }))
+      .filter(({ category }) => category.category !== 'unlisted')
+      .map(({ clip, category }) => ({
+        clip,
+        category,
+        key: `${category.tail} ${category.group} ${categoryLabel(category.category)}`.toLowerCase(),
+      }));
   }, [clips]);
 
   const sources = useMemo(() => {
