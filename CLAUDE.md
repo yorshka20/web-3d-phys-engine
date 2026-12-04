@@ -291,7 +291,7 @@ builds `hgrp.html` alone. The canvas itself is created imperatively by `WebGPURe
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 
 **The HGRP stage's whole UI is a React 19 workbench** (`ui/hgrp/`: top bar, roster, clip
-transport, inspector drawer), built on `@radix-ui/themes` + `cmdk` with plain CSS files under
+transport, inspector drawer; in control mode the transport gives way to a state machine panel), built on `@radix-ui/themes` + `cmdk` with plain CSS files under
 `ui/hgrp/styles/` — no Tailwind, no CSS-in-JS. The stage module (`stages/hgrp/*`) stays the
 single source of truth; `ui/hgrp/store.ts` snapshots it for `useSyncExternalStore` and holds the
 actions. Per-frame values (the playhead) have their own subscription and never enter the

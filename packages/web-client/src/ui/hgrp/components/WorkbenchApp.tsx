@@ -7,6 +7,7 @@ import { InspectorDrawer } from './InspectorDrawer';
 import { LoadToast } from './LoadProgress';
 import { RosterPanel } from './RosterPanel';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { StateMachinePanel } from './StateMachinePanel';
 import { TopBar } from './TopBar';
 import { TransportBar } from './TransportBar';
 
@@ -27,7 +28,9 @@ export function WorkbenchApp() {
         <EmptyStageHint snapshot={snapshot} />
         <RosterPanel snapshot={snapshot} />
         <InspectorDrawer snapshot={snapshot} onOpenShortcuts={() => setShortcutsOpen(true)} />
-        <TransportBar snapshot={snapshot} />
+        {/* Under control the graph plays what the keys ask for: the transport has nothing to
+            drive, the state machine is what there is to see */}
+        {snapshot.control.controlled ? <StateMachinePanel /> : <TransportBar snapshot={snapshot} />}
         <ShortcutsDialog open={snapshot.shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={snapshot.aboutOpen} onOpenChange={setAboutOpen} />
       </div>

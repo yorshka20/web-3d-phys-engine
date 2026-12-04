@@ -54,6 +54,17 @@ export interface AnimPlayback {
   state: string | undefined;
 }
 
+/** A state machine as it plays now (AnimGraphInstance.machine). */
+export interface AnimMachineView {
+  states: readonly string[];
+  current: string;
+  // Seconds the current state has played
+  elapsed: number;
+  // The crossfade into the current state: the state it fades out of (undefined when the
+  // crossfade cut into another, whose blend it fades from) and how far it is, 0 → 1
+  fading: { from: string | undefined; progress: number } | undefined;
+}
+
 interface CompiledClip {
   kind: 'clip';
   clip: string;
@@ -379,6 +390,33 @@ export class AnimGraphInstance {
       throw new RangeError(`AnimGraph ${this.program.name} has no float or bool parameter ${name}`);
     }
     this.params[param.index] = Number(value);
+  }
+
+  /** A float or bool parameter's value (a bool as 0 / 1). */
+  get(name: string): number {
+    const param = this.program.params.get(name);
+    if (!param) throw new RangeError(`AnimGraph ${this.program.name} has no parameter ${name}`);
+    return this.params[param.index];
+  }
+
+  /**
+   * The root state machine as it plays now, for a view of it: undefined when the root is not
+   * a state machine.
+   */
+  get machine(): AnimMachineView | undefined {
+    const root = this.program.root;
+    if (root.kind !== 'stateMachine') return undefined;
+    const machine = this.machines[root.index];
+    const source = machine.source;
+    return {
+      states: root.names,
+      current: root.names[machine.current],
+      elapsed: machine.elapsed,
+      fading: source && {
+        from: source.kind === 'live' ? root.names[source.state] : undefined,
+        progress: machine.duration > 0 ? Math.min(machine.progress / machine.duration, 1) : 1,
+      },
+    };
   }
 
   /** Raises a trigger until a transition consumes it or the next `advance` ends. */

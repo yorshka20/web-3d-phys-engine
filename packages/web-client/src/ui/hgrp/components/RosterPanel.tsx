@@ -21,7 +21,8 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
   const loadById = new Map(loads.map((load) => [load.assetId, load.progress]));
   const onStageCount = snapshot.characters.filter((c) => c.onStage).length;
 
-  if (!snapshot.layout.rosterOpen) {
+  // Under control the state machine panel takes the left edge; the roster folds to its pill
+  if (!snapshot.layout.rosterOpen || snapshot.control.controlled) {
     return (
       <aside className="hgrp-roster">
         <div className="hgrp-roster-collapsed hgrp-corner-pill hgrp-glass-panel">
