@@ -21,6 +21,7 @@ import {
   RenderPipelineRequest,
 } from '../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
 export interface DepthPrepassTargets {
@@ -52,6 +53,7 @@ export class DepthPrepass {
   private readonly dissolveBindings = new Map<string, GPUBindGroup>();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
   @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
@@ -97,6 +99,7 @@ export class DepthPrepass {
     // nothing is drawn into it.
     const renderPass = commandEncoder.beginRenderPass({
       label: 'depth_prepass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'depthPrepass'),
       colorAttachments: [],
       depthStencilAttachment: {
         view: this.targets.getDepthView(),

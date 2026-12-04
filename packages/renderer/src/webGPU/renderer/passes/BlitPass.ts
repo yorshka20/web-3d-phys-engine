@@ -1,6 +1,7 @@
 import blitShader from '../../core/shaders/passes/blit.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 /** The swapchain view changes every frame. */
 export interface BlitTargets {
@@ -22,6 +23,7 @@ export class BlitPass {
   private bindGroupInput?: GPUTexture;
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
   @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
 
   constructor(private readonly targets: BlitTargets) {}
@@ -32,6 +34,7 @@ export class BlitPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'blit_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'blit'),
       colorAttachments: [
         {
           view: this.targets.getOutputView(),

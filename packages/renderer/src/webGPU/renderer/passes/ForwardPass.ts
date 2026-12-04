@@ -22,6 +22,7 @@ import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // GPU resources resolved once per frame during prepare, consumed by the synchronous encode.
 interface FrameResources {
@@ -78,6 +79,7 @@ export interface ForwardPassStages {
  */
 export class ForwardPass {
   @Inject(ServiceTokens.PIPELINE_FACTORY) private accessor pipelineFactory!: PipelineFactory;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
@@ -175,6 +177,7 @@ export class ForwardPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'main_render_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'forward'),
       colorAttachments: [
         {
           view: this.targets.getColorView(),
@@ -236,6 +239,7 @@ export class ForwardPass {
     );
     const distortionPass = commandEncoder.beginRenderPass({
       label: 'distortion_render_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'distortion'),
       colorAttachments: [{ view: this.targets.getColorView(), loadOp: 'load', storeOp: 'store' }],
       depthStencilAttachment: {
         view: this.targets.getDepthView(),

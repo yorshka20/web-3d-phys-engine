@@ -30,6 +30,7 @@ import characterShadowShader from '../../core/shaders/passes/character_shadow.wg
 import { BufferType } from '../../core/types';
 import { BufferManager } from '../../core/BufferManager';
 import { sceneSettings } from '../sceneSettings';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 /**
  * Character self-shadow pass
@@ -74,6 +75,7 @@ export class CharacterShadowPass {
   private radius = 1;
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
@@ -209,6 +211,7 @@ export class CharacterShadowPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'character_shadow_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'characterShadow'),
       colorAttachments: [],
       depthStencilAttachment: {
         view: this.targets.getShadowView(),

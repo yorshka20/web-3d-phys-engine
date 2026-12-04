@@ -1,4 +1,5 @@
 import { World } from '@ecs/core/ecs/World';
+import { GPUTimingReport, nextGPUTimings } from '@renderer/frame/gpuTimings';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
@@ -36,6 +37,8 @@ import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
 //   <html data-hgrp-ready="0|1|error">  (data-hgrp-error holds the message on "error")
 //   window.hgrp.ready                   the page URL's request, applied
 //   window.hgrp.apply(request)          a later request, resolved once it is on screen
+//   window.hgrp.gpuTimings()            GPU milliseconds per pass, averaged over the next
+//                                       window of frames (timing stays on afterwards)
 //
 // Requests run one at a time, in call order.
 
@@ -231,6 +234,7 @@ export interface HGRPAutomation {
   apply(request: HGRPSceneRequest): Promise<void>;
   parse(search: string): HGRPSceneRequest;
   catalog: typeof catalog;
+  gpuTimings(): Promise<GPUTimingReport>;
 }
 
 declare global {
@@ -256,5 +260,6 @@ export function installHGRPAutomation(world: World): void {
     apply: (request) => apply(world, request),
     parse: parseHGRPSceneRequest,
     catalog,
+    gpuTimings: nextGPUTimings,
   };
 }

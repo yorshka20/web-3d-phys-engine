@@ -3,6 +3,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { ActiveDebugView, sceneSettings } from '../sceneSettings';
 import { bloomSettings, packBloomThreshold } from './BloomPass';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // Mode codes of debug_view.wgsl
 const MODE_CODES: Record<Exclude<ActiveDebugView, 'off'>, number> = {
@@ -65,6 +66,7 @@ export class DebugViewPass {
   private heldFrameValid = false;
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
   @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
 
   constructor(private readonly targets: DebugViewTargets) {}
@@ -97,6 +99,7 @@ export class DebugViewPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'debug_view_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'debugView'),
       colorAttachments: [
         {
           view: this.targets.getOutputView(),

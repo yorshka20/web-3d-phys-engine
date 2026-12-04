@@ -12,6 +12,7 @@ import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
 import { globalContainer, ServiceTokens } from './decorators/DIContainer';
 import { GeometryManager } from './GeometryManager';
+import { GPUPassTimer } from './GPUPassTimer';
 import { GPUResourceCoordinator } from './GPUResourceCoordinator';
 import { MaterialBinder } from './MaterialBinder';
 import { MaterialManager } from './MaterialManager';
@@ -53,6 +54,7 @@ const RENDERER_SERVICES = [
   PMXMaterialProcessor,
   PMXAnimationBufferManager,
   ParticleBufferManager,
+  GPUPassTimer,
 ] as const;
 
 export function provideRendererServices(device: GPUDevice, context: WebGPUContext) {

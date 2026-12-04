@@ -3,6 +3,7 @@ import tonemapShader from '../../core/shaders/passes/tonemap.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { sceneSettings } from '../sceneSettings';
 import { bloomSettings, packBloomThreshold } from './BloomPass';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 export interface TonemapTargets {
   getInputTexture(): GPUTexture;
@@ -54,6 +55,7 @@ export class TonemapPass {
   private readonly settingsData = new Float32Array(20);
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   /**
    * `outputFormat` is the renderer's choice of LDR target format, not something the context
@@ -81,6 +83,7 @@ export class TonemapPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'tonemap_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'tonemap'),
       colorAttachments: [
         {
           view: this.targets.getOutputView(),

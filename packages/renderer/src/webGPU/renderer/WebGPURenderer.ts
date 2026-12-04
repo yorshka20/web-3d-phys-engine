@@ -7,6 +7,7 @@ import { BufferManager } from '../core/BufferManager';
 import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../core/decorators';
 import { provideRendererServices } from '../core/services';
 import { GeometryManager } from '../core/GeometryManager';
+import { GPUPassTimer } from '../core/GPUPassTimer';
 import { GPUResourceCoordinator } from '../core/GPUResourceCoordinator';
 import { InstanceManager } from '../core/InstanceManager';
 import { getOrCreateHGRPFrameBindGroupLayout } from '../core/HGRPMaterialResources';
@@ -145,6 +146,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   @Inject(ServiceTokens.SHADING_PARAMS_MANAGER)
   private accessor shadingParamsManager!: ShadingParamsManager;
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   // frame orchestration (renderer-private, constructor-wired)
   private readonly environmentBakePass: EnvironmentBakePass;
@@ -940,6 +942,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     const frameData = await this.entityVfxResolver.resolve(sourceFrame);
     // create command encoder
     const commandEncoder = this.device.createCommandEncoder();
+    this.gpuPassTimer.beginFrame(commandEncoder);
 
     // do computePass before renderPass
 
@@ -1014,7 +1017,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     if (debugView !== 'off') {
       this.taaPass.invalidateHistory();
       this.debugViewPass.execute(commandEncoder, debugView);
-      this.device.queue.submit([commandEncoder.finish()]);
+      this.submitFrame(commandEncoder);
       return;
     }
 
@@ -1035,8 +1038,13 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
     this.blitPass.execute(commandEncoder, presented);
 
-    // submit command
+    this.submitFrame(commandEncoder);
+  }
+
+  private submitFrame(commandEncoder: GPUCommandEncoder): void {
+    this.gpuPassTimer.endFrame(commandEncoder);
     this.device.queue.submit([commandEncoder.finish()]);
+    this.gpuPassTimer.collect(commandEncoder);
   }
 
   /**

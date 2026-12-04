@@ -1,5 +1,6 @@
 import fxaaShader from '../../core/shaders/passes/fxaa.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 /**
  * FXAA Pass
@@ -19,6 +20,7 @@ export class FXAAPass {
   private output?: GPUTexture;
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   execute(commandEncoder: GPUCommandEncoder, input: GPUTexture): GPUTexture {
     const pipeline = this.ensurePipeline();
@@ -26,6 +28,7 @@ export class FXAAPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'fxaa_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'fxaa'),
       colorAttachments: [
         { view: output.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],

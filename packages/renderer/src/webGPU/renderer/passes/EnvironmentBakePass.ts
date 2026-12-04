@@ -3,6 +3,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { effectiveEnvironmentSource, sceneEnvironment } from '../sceneEnvironment';
 import { sceneSettings } from '../sceneSettings';
 import type { EquirectImage } from '../../../assets/hdr';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // The source cubemap the IBL is prefiltered from and the probe projected from
 const SOURCE_SIZE = 256;
@@ -25,6 +26,7 @@ export const ENVIRONMENT_SH_BYTE_SIZE = 64;
  */
 export class EnvironmentBakePass {
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   private sourceTexture?: GPUTexture;
   private iblTexture?: GPUTexture;
@@ -120,7 +122,10 @@ export class EnvironmentBakePass {
       this.renderFaces(commandEncoder, pipelines.prefilter, prefilterGroup, this.iblTexture!, mip);
     }
 
-    const pass = commandEncoder.beginComputePass({ label: 'environment_sh' });
+    const pass = commandEncoder.beginComputePass({
+      label: 'environment_sh',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'environmentSH'),
+    });
     pass.setPipeline(pipelines.sh);
     pass.setBindGroup(
       0,
@@ -154,6 +159,7 @@ export class EnvironmentBakePass {
     for (let face = 0; face < 6; face++) {
       const pass = commandEncoder.beginRenderPass({
         label: `environment_bake_f${face}_m${mip}`,
+        timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'environmentBake'),
         colorAttachments: [
           {
             view: target.createView({

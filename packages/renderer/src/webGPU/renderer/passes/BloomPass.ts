@@ -2,6 +2,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import bloomShader from '../../core/shaders/passes/bloom.wgsl';
 import bloomThresholdShader from '../../core/shaders/passes/bloom_threshold.wgsl';
 import { sceneSettings } from '../sceneSettings';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // Global bloom controls, mutated by the calibration GUI (module singleton, same rule as
 // tonemapSettings). The chain is the game's (hgrp-decompiled-formulas.md §15), whose values
@@ -102,6 +103,7 @@ export class BloomPass {
   private upsampleBindGroups: GPUBindGroup[] = [];
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   constructor(private readonly targets: BloomTargets) {}
 
@@ -138,6 +140,7 @@ export class BloomPass {
     ) => {
       const pass = commandEncoder.beginRenderPass({
         label: 'bloom_pass',
+        timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'bloom'),
         colorAttachments: [
           { view: target, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
         ],

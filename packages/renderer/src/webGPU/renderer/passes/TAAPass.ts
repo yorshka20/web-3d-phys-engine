@@ -2,6 +2,7 @@ import { mat4 } from 'gl-matrix';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { CameraData } from '../../../frame/types';
 import taaShader from '../../core/shaders/passes/taa.wgsl';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 export interface TAATargets {
   /** Encoded LDR output of the tonemap pass (this frame, rendered with the projection jitter) */
@@ -77,6 +78,7 @@ export class TAAPass {
   private readonly invViewProj = mat4.create();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   /**
    * Both targets are renderer-owned and recreated on resize: the tonemap's LDR output for this
@@ -111,6 +113,7 @@ export class TAAPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'taa_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'taa'),
       colorAttachments: [
         {
           view: this.history![this.current].createView(),

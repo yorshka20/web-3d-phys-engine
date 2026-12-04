@@ -1,5 +1,6 @@
 import sharpenShader from '../../core/shaders/passes/sharpen.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
+import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // The game's Sharpen pass (passes/sharpen.wgsl). Its `_SharpenParams` are set per scene by the
 // post volume and are not in the export, so they are knobs here; the TAAU resolve's own
@@ -28,6 +29,7 @@ export class SharpenPass {
   private readonly paramsData = new Float32Array(4);
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
+  @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   execute(commandEncoder: GPUCommandEncoder, input: GPUTexture): GPUTexture {
     const pipeline = this.ensurePipeline();
@@ -42,6 +44,7 @@ export class SharpenPass {
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'sharpen_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'sharpen'),
       colorAttachments: [
         { view: output.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],
