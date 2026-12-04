@@ -6,6 +6,7 @@ import {
   ShapeComponent,
   SpatialGridComponent,
   SpatialGridSystem,
+  Transform3DComponent,
   TransformComponent,
 } from '@ecs';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
@@ -545,23 +546,31 @@ export class RayTracingLayer extends CanvasLayer {
       const light = entity.getComponent<LightSource3DComponent>(
         LightSource3DComponent.componentName,
       );
-      const transform = entity.getComponent<TransformComponent>(TransformComponent.componentName);
+      const transform = entity.getComponent<Transform3DComponent>(
+        Transform3DComponent.componentName,
+      );
       if (!light?.enabled || !transform) continue;
+      const world = transform.getWorldMatrix();
 
       lights.push({
-        position: transform.getPosition(),
-        height: light.height,
-        color: light.color,
-        intensity: light.intensity,
-        radius: light.radius,
+        position: [world[12], world[13]],
+        height: world[14],
+        color: {
+          r: light.color[0] * 255,
+          g: light.color[1] * 255,
+          b: light.color[2] * 255,
+          a: 1,
+        },
+        intensity: light.intensity * light.weight,
+        radius: light.range,
         type: light.type,
         castShadows: light.castShadows,
-        attenuation: light.attenuation,
+        attenuation: 'quadratic',
         direction: light.direction,
-        spotAngle: light.spotAngle,
-        spotPenumbra: light.spotPenumbra,
+        spotAngle: light.outerConeAngle,
+        spotPenumbra: (light.outerConeAngle - light.innerConeAngle) / 2,
         enabled: light.enabled,
-        layer: light.layer,
+        layer: 0,
       });
     }
 

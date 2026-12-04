@@ -66,4 +66,14 @@ describe('placeOnSocket', () => {
     const point = mat4.getTranslation(vec3.create(), out);
     close(point, [-1, 3, 3]);
   });
+
+  it("moves the point along the host's axes for a host-space offset", () => {
+    const out = placeOnSocket(mat4.create(), node, local, {
+      rotation: false,
+      scale: false,
+      offset: [0, 1, 0],
+      offsetSpace: 'host',
+    });
+    close(out, mat4.fromTranslation(mat4.create(), [1, 4, 3]));
+  });
 });

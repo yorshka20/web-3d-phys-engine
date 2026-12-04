@@ -11,14 +11,17 @@ export interface SocketFollow {
   rotation: boolean;
   scale: boolean;
   offset: readonly [number, number, number];
+  // The frame `offset` is in: the socket's own (default), or the host model's axes, the point
+  // then being the socket's position moved along them
+  offsetSpace?: 'socket' | 'host';
 }
 
 export interface SocketComponentProps {
   // Id of the entity whose skeleton carries this one
   host: string;
   // The carrying node, as an index into the host model's nodes (its posed world matrix is
-  // SkeletonComponent.worldMatrices[node])
-  node: number;
+  // SkeletonComponent.worldMatrices[node]); absent, the host's model origin, which needs no pose
+  node?: number;
   // From the node's frame to the socket, column-major 4x4
   local: ReadonlyMat4;
   // Absent: the entity is carried rigidly, its model origin at the socket
@@ -35,7 +38,7 @@ export class SocketComponent extends Component {
   static componentName = 'Socket';
 
   host: string;
-  node: number;
+  node: number | undefined;
   local: Float32Array;
   follow: SocketFollow | undefined;
 
@@ -58,7 +61,7 @@ export class SocketComponent extends Component {
   reset(): void {
     super.reset();
     this.host = '';
-    this.node = 0;
+    this.node = undefined;
     this.local = new Float32Array(16);
     this.follow = undefined;
   }

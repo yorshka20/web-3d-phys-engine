@@ -103,37 +103,33 @@ const orthoCamera = Camera3DComponent.createOrthographicCamera(-1, 1, 1, -1);
 camera.lookAt([0, 0, 0], [0, 1, 0]);
 ```
 
-### 5. LightSourceComponent (Enhanced)
+### 5. LightSource3DComponent
 
-**Location**: `packages/ecs/src/components/rendering/LightSourceComponent.ts`
+**Location**: `packages/ecs/src/components/rendering/LightSource3DComponent.ts`
 
-**Purpose**: Manages 3D lighting properties and behavior with enhanced WebGPU support.
-
-**Key Features**:
-
-- Multiple light types (point, directional, ambient, spot)
-- Attenuation models
-- Shadow casting support
-- 3D positioning and direction
-- Light layers for rendering
-- **Enhanced 3D support**: Range, shadow map size, shadow bias
-- **Animation support**: Flicker effects for dynamic lighting
-- **WebGPU compatibility**: Normalized color values, 3D position/direction methods
+**Purpose**: A punctual light placed by its entity's `Transform3DComponent`: point, spot or
+directional, with linear color, intensity, range, spot cone angles and the axis it shines along
+in the entity's frame. `WebGPURenderSystem` extracts every enabled, drawn light into
+`FrameData.scene.lights` (`lightExtraction.ts`). A light rides another entity through a
+`SocketComponent` and is drawn with it through a `VisibilityParentComponent`; a
+`LightGroupsComponent` on any entity cross-fades sets of lights (`LightGroupSystem` writes each
+light's `weight`). `HGRPLightComponent` carries the HGRP character shading's extra inputs.
 
 **Usage Example**:
 
 ```typescript
-// Create directional light (sun)
-const sunLight = LightSourceComponent.createSunLight();
-
-// Create point light
-const pointLight = LightSourceComponent.createPointLight({ r: 255, g: 255, b: 255, a: 1 }, 1, 10);
-
-// Create fire light with flicker
-const fireLight = LightSourceComponent.createFireLight();
-
-// Set light position in 3D space
-pointLight.setPosition3D([0, 5, 0]);
+const lightEntity = world.createEntity('object');
+lightEntity.addComponent(
+  world.createComponent(LightSource3DComponent, {
+    type: LightType.SPOT,
+    color: [1, 0.9, 0.8],
+    intensity: 2,
+    range: 10,
+    outerConeAngle: 40,
+    innerConeAngle: 30,
+  }),
+);
+lightEntity.addComponent(world.createComponent(Transform3DComponent, { position: [0, 5, 0] }));
 ```
 
 ## Component Relationships
@@ -144,7 +140,7 @@ pointLight.setPosition3D([0, 5, 0]);
 2. **Transform3DComponent** provides transformation matrices
 3. **WebGPU3DRenderComponent** provides material and rendering properties
 4. **Camera3DComponent** provides view and projection matrices
-5. **LightSourceComponent** provides lighting information
+5. **LightSource3DComponent** provides lighting information
 
 ### Entity Composition Example
 
@@ -177,7 +173,7 @@ cameraEntity.addComponent(
 );
 
 const lightEntity = world.createEntity();
-lightEntity.addComponent(LightSourceComponent.createSunLight());
+lightEntity.addComponent(new LightSource3DComponent({ type: LightType.DIRECTIONAL }));
 lightEntity.addComponent(
   new Transform3DComponent({
     position: [0, 10, 0],
@@ -195,7 +191,7 @@ All 3D components are designed to work seamlessly with WebGPU:
 - **Transform3DComponent**: Provides uniform buffer data for transformation matrices
 - **WebGPU3DRenderComponent**: Provides material uniforms and texture bindings
 - **Camera3DComponent**: Provides view and projection matrices
-- **LightSourceComponent**: Provides light uniforms for shaders
+- **LightSource3DComponent**: Extracted into the frame's light list
 
 ## Future Enhancements
 

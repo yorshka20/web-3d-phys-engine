@@ -22,6 +22,7 @@ import { PMXModel } from '@renderer/assets/PMXModel';
 import {
   CameraData,
   FrameData,
+  LightData,
   ParticleBatch,
   RenderData,
   RenderEntityVfx,
@@ -37,6 +38,7 @@ import { mat3, mat4 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
 import { entityVfxPreload, instanceEntityVfx } from './EntityRenderVfxSystem';
 import { emptyWrites, mergeWrites } from './entityVfx/writes';
+import { extractLights } from './lightExtraction';
 import { isDrawn } from './visibility';
 
 /** What WebGPURenderSystem.preload builds the GPU resources of. */
@@ -293,7 +295,11 @@ export class WebGPURenderSystem extends System {
   update(deltaTime: number): void {
     this.updateGlobalUniforms(deltaTime);
 
-    const frameData = this.frameDataOf(this.generateRenderData(), this.gatherParticles());
+    const frameData = this.frameDataOf(
+      this.generateRenderData(),
+      this.gatherParticles(),
+      extractLights(this.world),
+    );
 
     // call renderer update, passing the new RenderContext
     this.renderer.render(deltaTime, frameData);
@@ -309,10 +315,14 @@ export class WebGPURenderSystem extends System {
       ...request.entities.flatMap((entity) => this.extractEntityRenderData(entity, true)),
       ...(request.models ?? []).flatMap((assetId) => this.modelRenderData(assetId)),
     ];
-    return this.renderer.preload(this.frameDataOf(renderables, request.particles ?? []));
+    return this.renderer.preload(this.frameDataOf(renderables, request.particles ?? [], []));
   }
 
-  private frameDataOf(renderables: RenderData[], particles: ParticleBatch[]): FrameData {
+  private frameDataOf(
+    renderables: RenderData[],
+    particles: ParticleBatch[],
+    lights: LightData[],
+  ): FrameData {
     const viewportData: ViewportData = {
       x: this.viewport[0],
       y: this.viewport[1],
@@ -322,7 +332,7 @@ export class WebGPURenderSystem extends System {
     return {
       scene: {
         camera: this.prepareCameraData(), // Pass the camera entity
-        lights: [], // all renderable entities
+        lights,
         environment: {
           ambientColor: [0, 0, 0],
           ambientIntensity: 0,

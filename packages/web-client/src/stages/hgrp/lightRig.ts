@@ -1,27 +1,37 @@
-import { SystemPriorities } from '@ecs/constants/systemPriorities';
-import { System } from '@ecs/core/ecs/System';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { HGRPLightComponent } from '@ecs/components/rendering/HGRPLightComponent';
+import {
+  type LightGroupMember,
+  LightGroupsComponent,
+} from '@ecs/components/rendering/LightGroupsComponent';
+import { LightSource3DComponent } from '@ecs/components/rendering/LightSource3DComponent';
+import {
+  SocketComponent,
+  type SocketComponentProps,
+} from '@ecs/components/rendering/SocketComponent';
+import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
+import type { Entity } from '@ecs/core/ecs/Entity';
+import type { World } from '@ecs/core/ecs/World';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
-import { SceneLight, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
-import { mat3, mat4, quat, vec3 } from 'gl-matrix';
+import { LightType } from '@renderer/frame/types';
+import { mat4, quat, vec3 } from 'gl-matrix';
 
 import { HGRPStageCharacter, hgrpStage } from './characters';
 
 // The per-character light rig: `lighting.json` next to the model is the character's Character
-// Info light prefab as the game ships it, copied through by the converter. The engine reads it
-// here — the rig is a stage concern, the way the roster and the placement are — and feeds the
-// renderer's world-space light list every render tick, so a light follows its character when
-// the placement, the global scale, the roster or the pose changes.
+// Info light prefab as the game ships it, copied through by the converter. Loading a character
+// turns it into light entities (LightSource3DComponent + HGRPLightComponent), placed in the
+// character's model space by a SocketComponent, drawn with the character, and lit by a
+// LightGroupsComponent on the character's entity: the engine's systems place, fade and
+// extract them every frame, and this module only translates the file and the page selection.
 //
 // How the game drives the prefab (export README "Lighting", from PhaseCharInfo and
 // HGAdditionalLightGroupController): its six groups are six complete setups, one per Character
 // Info page, and only the page's group is lit. A page change fades the previous group's alpha
 // 1 -> 0 and the new one's 0 -> 1 over a second; the controller scales each member's intensity
 // and fog alpha by that alpha, while a light under the group that the controller does not list
-// switches with the group unfaded. Followers re-place their light from a node of the model every
-// frame. `m_lightNPRData` is the light's parameter row for its type, verified against the named
+// switches with the group unfaded. Followers ride a node of the model (a socket). `m_lightNPRData` is the light's parameter row for its type, verified against the named
 // HGRP fields over all 1634 lights of the roster (workbook 2026-09-11).
 
 interface HGRPRigLight {
@@ -89,49 +99,16 @@ interface RigAnchor {
   inverseFrame: quat;
 }
 
-// A follower in the model's space (Unity's x mirrored, like everything the export writes)
-interface RigFollower {
-  anchor: RigAnchor;
-  withRotation: boolean;
-  offset: vec3;
-  localRotation: quat;
-}
-
 // A light of one character's rig, in the character's MODEL space: Unity's x mirrored (the
 // export's handedness convention — the FBX world is Unity's mirrored in x, so the glb's is too)
-// and the rig's ground origin moved onto the model's feet. `position` / `direction` are the
-// prefab's own; a follower replaces them every frame.
+// and the rig's ground origin moved onto the model's feet, carried by the socket that places it
 interface RigLight {
+  light: HGRPRigLight;
+  // The entity's own position under its socket
   position: vec3;
+  // The axis it shines along in the socket's frame
   direction: vec3;
-  // Linear color, before any intensity
-  color: [number, number, number];
-  range: number;
-  falloffExponent: number;
-  cosOuterAngle: number;
-  spotAngleScale: number;
-  isSpot: boolean;
-  nprType: number;
-  nprParams: [number, number, number, number];
-  specularIntensity: number;
-  follower?: RigFollower;
-}
-
-interface RigMember {
-  light: RigLight;
-  intensity: number;
-  fogAlpha: number;
-  // Uncontrolled lights keep their own intensity whatever the group alpha
-  faded: boolean;
-}
-
-interface Rig {
-  states: Record<string, string>;
-  groups: Map<string, RigMember[]>;
-  // Group name -> current alpha; a group absent from the map is dark
-  alpha: Map<string, number>;
-  // The group the page lights, and the one fading out behind it
-  target: string | undefined;
+  socket: Omit<SocketComponentProps, 'host'>;
 }
 
 // The character shader skips this type outright (b451: `_2634 == 16u` continues), so it never
@@ -141,6 +118,9 @@ const NPR_TYPE_FOG = 4;
 
 // PhaseCharInfo's group tween
 const FADE_SECONDS = 1;
+
+const FORWARD: vec3 = [0, 0, 1];
+const IDENTITY = mat4.create();
 
 // The Character Info pages that have a group, in the game's tab order (states keys)
 export const HGRP_LIGHT_PAGES = [
@@ -153,7 +133,8 @@ export const HGRP_LIGHT_PAGES = [
 ] as const;
 export type HGRPLightPage = (typeof HGRP_LIGHT_PAGES)[number];
 
-const rigs = new Map<string, Rig>();
+// Character -> its rig's Character Info page -> group table (lighting.json `states`)
+const rigStates = new Map<string, Record<string, string>>();
 
 export const hgrpLightRig = {
   // What the panel reports: how many lights the loaded rigs hold in total
@@ -172,8 +153,11 @@ export function setHGRPLightPage(
   { fade = true }: { fade?: boolean } = {},
 ): void {
   hgrpLightRig.page = page;
-  if (fade) return;
-  for (const rig of rigs.values()) rig.target = undefined;
+  for (const character of hgrpStage.characters) {
+    const states = rigStates.get(character.assetId);
+    const groups = character.entity?.tryGetComponent(LightGroupsComponent);
+    if (states && groups) groups.light(states[page], { fade });
+  }
 }
 
 // Unity serializes a light's color as authored (gamma); HDRP-derived pipelines multiply the
@@ -233,80 +217,131 @@ function parseLight(
   const [qx, qy, qz, qw] = light.transform.rotation;
   // Unity's forward (0, 0, 1) turned by the light's rotation, then mirrored in x with the
   // position — a mirror negates the x of a direction as well.
-  const forward: vec3 = [
+  const forward: vec3 = vec3.normalize(vec3.create(), [
     -(2 * (qx * qz + qw * qy)),
     2 * (qy * qz - qw * qx),
     1 - 2 * (qx * qx + qy * qy),
-  ];
-  const cosOuter = Math.cos((light.spotAngle * Math.PI) / 360);
-  const cosInner = Math.cos((light.innerSpotAngle * Math.PI) / 360);
-  let follower: RigFollower | undefined;
-  if (light.follower) {
-    const { followType, followableNodeType, positionOffset, localPosition, localRotationEuler } =
-      light.follower;
-    const anchor = anchors.get(followableNodeType);
-    if (!anchor) throw new Error(`${label}: ${light.name} follows an unbound node`);
-    const withRotation = followType === 1;
-    const offset = withRotation ? localPosition : positionOffset;
-    const { x, y, z } = localRotationEuler;
-    follower = {
-      anchor,
-      withRotation,
-      offset: [-offset.x, offset.y, offset.z],
-      localRotation: mirrorRotation(unityEuler(quat.create(), x, y, z)),
+  ]);
+  if (!light.follower) {
+    return {
+      light,
+      position: [groundOrigin[0] - px, groundOrigin[1] + py, groundOrigin[2] + pz],
+      direction: forward,
+      socket: { local: IDENTITY },
     };
   }
+  const { followType, followableNodeType, positionOffset, localPosition, localRotationEuler } =
+    light.follower;
+  const anchor = anchors.get(followableNodeType);
+  if (!anchor) throw new Error(`${label}: ${light.name} follows an unbound node`);
+  if (followType !== 1) {
+    // FollowWithFixedOffset: the node's position moved along the model's axes, the prefab's
+    // own direction
+    return {
+      light,
+      position: [0, 0, 0],
+      direction: forward,
+      socket: {
+        node: anchor.node,
+        local: IDENTITY,
+        follow: {
+          rotation: false,
+          scale: false,
+          offset: [-positionOffset.x, positionOffset.y, positionOffset.z],
+          offsetSpace: 'host',
+        },
+      },
+    };
+  }
+  // FollowWithParent: the node's rotation taken back to its FBX frame, the frame the offset and
+  // the local rotation are expressed in
+  const { x, y, z } = localRotationEuler;
+  const localRotation = mirrorRotation(unityEuler(quat.create(), x, y, z));
   return {
-    position: [groundOrigin[0] - px, groundOrigin[1] + py, groundOrigin[2] + pz],
-    direction: vec3.normalize(forward, forward),
-    color: [
-      srgbToLinear(light.color[0]),
-      srgbToLinear(light.color[1]),
-      srgbToLinear(light.color[2]),
-    ],
-    range: light.range,
-    falloffExponent: light.hgrp.m_falloffExponent,
-    cosOuterAngle: cosOuter,
-    spotAngleScale: 1 / Math.max(cosInner - cosOuter, 1e-4),
-    isSpot: light.type === 0,
-    nprType: light.hgrp.m_lightNPRType,
-    nprParams: [
-      light.hgrp.m_lightNPRData.x,
-      light.hgrp.m_lightNPRData.y,
-      light.hgrp.m_lightNPRData.z,
-      light.hgrp.m_lightNPRData.w,
-    ],
-    specularIntensity: light.specularIntensity,
-    follower,
+    light,
+    position: [0, 0, 0],
+    direction: vec3.transformQuat(vec3.create(), FORWARD, localRotation),
+    socket: {
+      node: anchor.node,
+      local: mat4.fromQuat(mat4.create(), anchor.inverseFrame),
+      follow: {
+        rotation: true,
+        scale: false,
+        offset: [-localPosition.x, localPosition.y, localPosition.z],
+      },
+    },
   };
 }
 
-function parseRig(
-  file: HGRPLightRigFile,
-  binding: HGRPLightRigBinding | undefined,
-  model: GLTFModel,
-  groundOrigin: readonly [number, number, number],
+function addLight(
+  world: World,
+  host: Entity,
+  rigLight: RigLight,
+  intensity: number,
+  fogAlpha: number,
   label: string,
-): Rig {
-  if (file.schemaVersion !== 2) {
-    throw new Error(`${label}: lighting.json schemaVersion ${file.schemaVersion}, expected 2`);
-  }
-  const anchors = parseAnchors(file, binding, model, label);
-  const lights = file.lights.map((light) =>
-    light.enabled && light.hgrp.m_lightNPRType !== NPR_TYPE_SCENE
-      ? parseLight(light, groundOrigin, anchors, label)
-      : undefined,
+): string {
+  const { light } = rigLight;
+  const entity = world.createEntity('object');
+  entity.setLabel(`${label}/light/${light.name}`);
+  entity.addComponent(
+    world.createComponent(Transform3DComponent, {
+      position: [rigLight.position[0], rigLight.position[1], rigLight.position[2]],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }),
   );
-  const groups = new Map<string, RigMember[]>();
+  entity.addComponent(
+    world.createComponent(SocketComponent, { host: host.id, ...rigLight.socket }),
+  );
+  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
+  entity.addComponent(
+    world.createComponent(LightSource3DComponent, {
+      type: light.type === 0 ? LightType.SPOT : LightType.POINT,
+      color: [
+        srgbToLinear(light.color[0]),
+        srgbToLinear(light.color[1]),
+        srgbToLinear(light.color[2]),
+      ],
+      intensity,
+      range: light.range,
+      direction: [rigLight.direction[0], rigLight.direction[1], rigLight.direction[2]],
+      innerConeAngle: light.innerSpotAngle,
+      outerConeAngle: light.spotAngle,
+    }),
+  );
+  const { x, y, z, w } = light.hgrp.m_lightNPRData;
+  entity.addComponent(
+    world.createComponent(HGRPLightComponent, {
+      nprType: light.hgrp.m_lightNPRType,
+      // A fog light's first parameter is its fog alpha, which the group controller sets per
+      // member (m_lightNPRFogAlpha)
+      nprParams: [light.hgrp.m_lightNPRType === NPR_TYPE_FOG ? fogAlpha : x, y, z, w],
+      falloffExponent: light.hgrp.m_falloffExponent,
+      specularIntensity: light.specularIntensity,
+    }),
+  );
+  world.addEntity(entity);
+  return entity.id;
+}
+
+// One light entity per group member: a light the controller lists in two groups is two members
+// with their own intensities, each faded with its own group.
+function addRig(
+  world: World,
+  host: Entity,
+  file: HGRPLightRigFile,
+  lights: readonly (RigLight | undefined)[],
+  label: string,
+): Map<string, LightGroupMember[]> {
+  const groups = new Map<string, LightGroupMember[]>();
   for (const group of file.groups) {
-    const members: RigMember[] = [];
+    const members: LightGroupMember[] = [];
     for (const member of group.members) {
       const light = member.light === null ? undefined : lights[member.light];
       if (light) {
         members.push({
-          light,
-          intensity: member.intensity,
-          fogAlpha: member.fogAlpha,
+          light: addLight(world, host, light, member.intensity, member.fogAlpha, label),
           faded: true,
         });
       }
@@ -316,27 +351,29 @@ function parseRig(
       if (light) {
         const own = file.lights[index];
         members.push({
-          light,
-          intensity: own.intensity,
-          fogAlpha: own.hgrp.m_lightNPRData.x,
+          light: addLight(world, host, light, own.intensity, own.hgrp.m_lightNPRData.x, label),
           faded: false,
         });
       }
     }
     groups.set(group.name, members);
   }
-  return { states: file.states, groups, alpha: new Map(), target: undefined };
+  return groups;
 }
 
-// Fetched when a character is switched on, next to its model, once the model's anchor is known.
-// A character without a rig (no Character Info prefab in the client build) contributes no
-// lights.
+/**
+ * Fetches the character's rig next to its model and adds its lights to the world, carried by
+ * the character's entity and lit for the current page at once. A character without a rig (no
+ * Character Info prefab in the client build) contributes no lights.
+ */
 export async function loadHGRPLightRig(
+  world: World,
   character: HGRPStageCharacter,
   model: GLTFModel,
 ): Promise<void> {
   const { lightingUrl, lightingBindingUrl } = character.source;
-  if (!lightingUrl || rigs.has(character.assetId)) {
+  const host = character.entity;
+  if (!lightingUrl || !host || rigStates.has(character.assetId)) {
     return;
   }
   const [file, binding] = await Promise.all([
@@ -347,169 +384,26 @@ export async function loadHGRPLightRig(
         )
       : Promise.resolve(undefined),
   ]);
-  const rig = parseRig(file, binding, model, character.anchor, character.label);
-  rigs.set(character.assetId, rig);
-  hgrpLightRig.loaded = [...rigs.values()].reduce(
-    (sum, each) => sum + [...each.groups.values()].reduce((n, members) => n + members.length, 0),
-    0,
+  const label = character.label;
+  if (file.schemaVersion !== 2) {
+    throw new Error(`${label}: lighting.json schemaVersion ${file.schemaVersion}, expected 2`);
+  }
+  const anchors = parseAnchors(file, binding, model, label);
+  const lights = file.lights.map((light) =>
+    light.enabled && light.hgrp.m_lightNPRType !== NPR_TYPE_SCENE
+      ? parseLight(light, character.anchor, anchors, label)
+      : undefined,
   );
-  const lit = rig.groups.get(rig.states[hgrpLightRig.page] ?? '')?.length ?? 0;
+  const groups = addRig(world, host, file, lights, label);
+  const target = file.states[hgrpLightRig.page];
+  host.addComponent(
+    world.createComponent(LightGroupsComponent, { groups, target, fadeSeconds: FADE_SECONDS }),
+  );
+  rigStates.set(character.assetId, file.states);
+  const members = [...groups.values()].reduce((n, each) => n + each.length, 0);
+  hgrpLightRig.loaded += members;
+  const lit = groups.get(target ?? '')?.length ?? 0;
   console.log(
-    `[hgrp] ${character.label}: light rig ${rig.groups.size} groups, ${lit} lit for ${hgrpLightRig.page}`,
+    `[hgrp] ${label}: light rig ${groups.size} groups, ${lit} lit for ${hgrpLightRig.page}`,
   );
-}
-
-// Steps a rig's group alphas toward its page's group: the page's group rises to 1 and every
-// other lit group falls to 0, at the tween's rate. A rig first seen lights its page at once,
-// as Character Info does when it opens on a page (isFast).
-function stepAlphas(rig: Rig, deltaSeconds: number): void {
-  const target = rig.states[hgrpLightRig.page];
-  if (rig.target === undefined) {
-    rig.alpha.clear();
-    if (target) rig.alpha.set(target, 1);
-    rig.target = target ?? '';
-    return;
-  }
-  rig.target = target ?? '';
-  const step = deltaSeconds / FADE_SECONDS;
-  if (target && !rig.alpha.has(target)) rig.alpha.set(target, 0);
-  for (const [group, alpha] of rig.alpha) {
-    const next = group === target ? Math.min(alpha + step, 1) : alpha - step;
-    if (next <= 0) rig.alpha.delete(group);
-    else rig.alpha.set(group, next);
-  }
-}
-
-const scratchPosition = vec3.create();
-const scratchDirection = vec3.create();
-const scratchRotation = mat3.create();
-const scratchNode = mat4.create();
-const scratchNodeRotation = quat.create();
-const scratchLightRotation = quat.create();
-const FORWARD: vec3 = [0, 0, 1];
-
-// The light's model-space position and direction this frame: the prefab's, or its follower's
-// from the posed anchor node. The node's glb rotation is taken back to its FBX frame first, the
-// frame the follower's offsets are expressed in.
-function placeLight(
-  light: RigLight,
-  skeleton: SkeletonComponent | undefined,
-  position: vec3,
-  direction: vec3,
-): void {
-  const follower = light.follower;
-  const worlds = skeleton?.worldMatrices;
-  if (!follower || !worlds) {
-    vec3.copy(position, light.position);
-    vec3.copy(direction, light.direction);
-    return;
-  }
-  const node = follower.anchor.node;
-  mat4.copy(scratchNode, worlds.subarray(node * 16, node * 16 + 16));
-  mat4.getTranslation(position, scratchNode);
-  if (!follower.withRotation) {
-    vec3.add(position, position, follower.offset);
-    vec3.copy(direction, light.direction);
-    return;
-  }
-  mat4.getRotation(scratchNodeRotation, scratchNode);
-  quat.multiply(scratchNodeRotation, scratchNodeRotation, follower.anchor.inverseFrame);
-  vec3.transformQuat(direction, follower.offset, scratchNodeRotation);
-  vec3.add(position, position, direction);
-  quat.multiply(scratchLightRotation, scratchNodeRotation, follower.localRotation);
-  vec3.transformQuat(direction, FORWARD, scratchLightRotation);
-}
-
-// The world-space lights handed to the renderer, rebuilt in place: this is a per-frame path,
-// so the objects are pooled rather than allocated.
-const pool: SceneLight[] = [];
-const active: SceneLight[] = [];
-
-function pooled(index: number): SceneLight {
-  const existing = pool[index];
-  if (existing) {
-    return existing;
-  }
-  const light: SceneLight = {
-    position: [0, 0, 0],
-    color: [0, 0, 0],
-    range: 0,
-    falloffExponent: 0,
-    spotDirection: [0, 0, 0],
-    cosOuterAngle: 0,
-    spotAngleScale: 0,
-    isSpot: false,
-    nprType: 0,
-    nprParams: [0, 0, 0, 0],
-    specularIntensity: 1,
-  };
-  pool[index] = light;
-  return light;
-}
-
-// Rebuilt every render tick rather than cached per placement change: the rig has to follow the
-// character's transform and pose, and a few dozen transforms per frame is nothing next to
-// tracking every way the placement can move (panel, global scale, relayout). Runs after
-// SkeletonPoseSystem, whose world matrices the followers read.
-export class HGRPLightRigSystem extends System {
-  constructor() {
-    super('HGRPLightRigSystem', SystemPriorities.ANIMATION_DRIVEN, 'render');
-  }
-
-  update(deltaTime: number): void {
-    active.length = 0;
-    for (const character of hgrpStage.characters) {
-      const rig = rigs.get(character.assetId);
-      if (!rig || !character.visible || !character.entity) {
-        continue;
-      }
-      const transform = character.entity.getComponent<Transform3DComponent>(
-        Transform3DComponent.componentName,
-      );
-      if (!transform) {
-        continue;
-      }
-      const skeleton = character.entity.getComponent<SkeletonComponent>(
-        SkeletonComponent.componentName,
-      );
-      stepAlphas(rig, deltaTime);
-      const world = transform.getWorldMatrix();
-      mat3.fromMat4(scratchRotation, world);
-      for (const [group, alpha] of rig.alpha) {
-        for (const member of rig.groups.get(group) ?? []) {
-          const { light } = member;
-          const weight = member.faded ? alpha : 1;
-          placeLight(light, skeleton, scratchPosition, scratchDirection);
-          vec3.transformMat4(scratchPosition, scratchPosition, world);
-          vec3.transformMat3(scratchDirection, scratchDirection, scratchRotation);
-          vec3.normalize(scratchDirection, scratchDirection);
-          const out = pooled(active.length);
-          vec3.copy(out.position, scratchPosition);
-          vec3.copy(out.spotDirection, scratchDirection);
-          const intensity = member.intensity * weight;
-          out.color[0] = light.color[0] * intensity;
-          out.color[1] = light.color[1] * intensity;
-          out.color[2] = light.color[2] * intensity;
-          // In the assets' metres, as authored: the shading converts the world distance into
-          // that space through the draw's own model scale, like every other HGRP length.
-          out.range = light.range;
-          out.falloffExponent = light.falloffExponent;
-          out.cosOuterAngle = light.cosOuterAngle;
-          out.spotAngleScale = light.spotAngleScale;
-          out.isSpot = light.isSpot;
-          out.nprType = light.nprType;
-          // A fog light's first parameter is its fog alpha, which the controller scales like
-          // the intensity (m_lightNPRFogAlpha = member fogAlpha x group alpha)
-          out.nprParams[0] =
-            light.nprType === NPR_TYPE_FOG ? member.fogAlpha * weight : light.nprParams[0];
-          out.nprParams[1] = light.nprParams[1];
-          out.nprParams[2] = light.nprParams[2];
-          out.nprParams[3] = light.nprParams[3];
-          out.specularIntensity = light.specularIntensity;
-          active.push(out);
-        }
-      }
-    }
-    sceneLights.lights = active;
-  }
 }

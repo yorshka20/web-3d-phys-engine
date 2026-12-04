@@ -47,6 +47,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     sceneLights,
     hgrpLightRig,
     lightPages,
+    setHGRPLightPage,
     floorSettings,
     applyFloorSettings,
     activeSceneLightCount,
@@ -333,7 +334,7 @@ export function StageTab({ snapshot }: StageTabProps) {
             value={hgrpLightRig.page}
             options={lightPages.map((page) => ({ value: page, label: page }))}
             onValueChange={(value) => {
-              hgrpLightRig.page = value as typeof hgrpLightRig.page;
+              setHGRPLightPage(value as typeof hgrpLightRig.page);
               bump();
             }}
           />

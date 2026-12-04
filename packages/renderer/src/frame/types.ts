@@ -41,31 +41,43 @@ export enum LightType {
 
 export interface BaseLightData {
   type: LightType;
-  color: Vec3; // RGB
+  color: Vec3; // Linear RGB, before intensity
   intensity: number;
+  // The share of the light that is on (a light group's cross-fade); scales everything the
+  // light contributes
+  weight: number;
   castShadow: boolean;
+  // The HGRP character shading's inputs, on a light that carries them
+  hgrp?: HGRPLightData;
+}
+
+// HGRPLightComponent as extracted; the meanings are in webGPU/renderer/sceneLights.ts
+export interface HGRPLightData {
+  nprType: number;
+  nprParams: readonly [number, number, number, number];
+  falloffExponent: number;
+  specularIntensity: number;
 }
 
 export interface DirectionalLightData extends BaseLightData {
   type: LightType.DIRECTIONAL;
-  direction: Vec3;
+  direction: Vec3; // World space, the way the light shines
   shadowMapSize?: number;
   shadowBias?: number;
 }
 
 export interface PointLightData extends BaseLightData {
   type: LightType.POINT;
-  position: Vec3;
-  range: number; // attenuation range
-  attenuation: Vec3; // constant, linear, quadratic
+  position: Vec3; // World space
+  range: number; // Unscaled by the light's world transform: the units it was authored in
 }
 
 export interface SpotLightData extends BaseLightData {
   type: LightType.SPOT;
   position: Vec3;
   direction: Vec3;
-  innerCone: number; // inner cone angle
-  outerCone: number; // outer cone angle
+  innerCone: number; // Full apex angle, degrees
+  outerCone: number; // Full apex angle, degrees
   range: number;
 }
 

@@ -39,6 +39,7 @@ export enum SystemPriorities {
   PARTICLES = 8008, // Simulate particle effects on the frame's final transforms (sockets placed)
   EFFECT_MESH = 8009, // Place and show effect mesh renderers from the frame's simulated effects
   ENTITY_VFX = 8010, // Evaluate entity render VFX on the frame's final transforms
+  LIGHT_GROUPS = 8011, // Step light group cross-fades into the member lights' weights
   RENDER = 9999, // Final rendering
 }
 

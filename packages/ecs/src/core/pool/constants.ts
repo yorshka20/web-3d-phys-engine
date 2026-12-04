@@ -27,6 +27,8 @@ import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMa
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
+import { HGRPLightComponent } from '../../components/rendering/HGRPLightComponent';
+import { LightGroupsComponent } from '../../components/rendering/LightGroupsComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
@@ -84,6 +86,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AnimationComponent,
   ShapeComponent,
   LightSource3DComponent,
+  HGRPLightComponent,
+  LightGroupsComponent,
   Camera3DComponent,
   Mesh3DComponent,
   WebGPU3DRenderComponent,

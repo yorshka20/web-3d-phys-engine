@@ -1098,9 +1098,9 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     character.bounds = { min, max };
     character.anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
     character.width = max[0] - min[0];
-    // After the anchor: the light rig's ground origin is placed on the model's feet
-    await loadHGRPLightRig(character, model);
     character.entity = createCharacterEntity(world, character);
+    // After the anchor, which places the rig's ground origin on the model's feet
+    await loadHGRPLightRig(world, character, model);
     await attachHGRPAnimator(world, character);
     await attachHGRPVfx(world, character, model);
     await attachHGRPDisplayEffects(world, character, model);

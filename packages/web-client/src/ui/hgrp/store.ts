@@ -5,6 +5,7 @@ import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComp
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
+import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import {
   hgrpRefreshPermutation,
@@ -25,7 +26,7 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
-import { activeSceneLightCount, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
+import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import {
   AntiAliasingMode,
   DEBUG_VIEW_MODES,
@@ -61,7 +62,7 @@ import {
   onHGRPFocusChange,
 } from '../../stages/hgrp/focus';
 import { applyFloorSettings, floorSettings } from '../../stages/backdrop';
-import { HGRP_LIGHT_PAGES, hgrpLightRig } from '../../stages/hgrp/lightRig';
+import { HGRP_LIGHT_PAGES, hgrpLightRig, setHGRPLightPage } from '../../stages/hgrp/lightRig';
 import {
   applyLookPreset,
   exportLook,
@@ -765,9 +766,12 @@ export function getStageDebugOptions() {
     taaSettings,
     sharpenSettings,
     sceneLights,
-    activeSceneLightCount,
+    // The lights the rig would feed the shading now, under its current switches
+    activeSceneLightCount: () =>
+      countSceneLights(connectedWorld ? extractLights(connectedWorld) : []),
     hgrpLightRig,
     lightPages: HGRP_LIGHT_PAGES,
+    setHGRPLightPage,
     floorSettings,
     applyFloorSettings,
     requestFrameHold,

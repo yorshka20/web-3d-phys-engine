@@ -9,7 +9,6 @@ import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
 import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
-import { HGRPLightRigSystem } from './lightRig';
 import { captureStudioLook } from './lookPresets';
 import { installHGRPAutomation } from './automation';
 
@@ -36,7 +35,6 @@ export async function createHGRPStage(world: World) {
   await resetHGRPStage();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
 
-  world.addSystem(new HGRPLightRigSystem());
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);
   // A showcase turns around its subject: the camera starts locked on whoever is framed
