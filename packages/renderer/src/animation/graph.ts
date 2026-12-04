@@ -1,0 +1,74 @@
+/**
+ * An animation graph's definition: plain data, owned by the renderer so the graph's vocabulary
+ * does not depend on who drives it. `compileAnimGraph` (program.ts) checks it once and turns it
+ * into an `AnimProgram`; an `AnimGraphInstance` runs one per entity.
+ *
+ * A clip is named, not indexed: a model's clips attach after it loads, so a graph is written
+ * before any of its clips exist and resolves them by name every frame.
+ */
+
+export type AnimParamType = 'float' | 'bool' | 'trigger';
+
+export interface AnimParamDef {
+  type: AnimParamType;
+  default?: number | boolean;
+}
+
+/** A prop's own Animator in a state: a clip played on the state's clock over the body's pose. */
+export interface AnimOverlayDef {
+  clip: string;
+  loop: boolean;
+  speed: number;
+}
+
+export interface AnimClipNodeDef {
+  kind: 'clip';
+  clip: string;
+  // Whether the clip wraps at its end; it holds its last frame otherwise. Default true.
+  loop?: boolean;
+  // Clip seconds per second of the enclosing clock. Default 1.
+  speed?: number;
+  // Overlays override the nodes they key within this clip's contribution
+  overlays?: readonly AnimOverlayDef[];
+}
+
+export interface AnimBlend1dNodeDef {
+  kind: 'blend1d';
+  param: string;
+  // Ascending by `at`; the parameter blends the two children it falls between, linearly
+  children: readonly { at: number; node: AnimNodeDef }[];
+}
+
+export interface AnimStateMachineDef {
+  kind: 'stateMachine';
+  entry: string;
+  states: Readonly<Record<string, AnimNodeDef>>;
+  transitions: readonly AnimTransitionDef[];
+}
+
+export type AnimNodeDef = AnimClipNodeDef | AnimBlend1dNodeDef | AnimStateMachineDef;
+
+export type AnimCondition =
+  | { param: string; op: '>' | '<' | '>=' | '<=' | '==' | '!='; value: number | boolean }
+  | { trigger: string };
+
+export interface AnimTransitionDef {
+  // A state name, or '*' for any state other than `to`
+  from: string;
+  to: string;
+  // All must hold; a transition needs at least one condition or an exit time
+  when?: readonly AnimCondition[];
+  // Normalized time of `from` (its played length; > 1 counts loops) at or past which it may fire
+  exitTime?: number;
+  // Crossfade length: seconds, or a fraction of `from`'s length when `relative`
+  duration: number;
+  relative?: boolean;
+  // Normalized time of `to` it enters at. Default 0.
+  offset?: number;
+}
+
+export interface AnimGraphDef {
+  name: string;
+  params?: Readonly<Record<string, AnimParamDef>>;
+  root: AnimNodeDef;
+}

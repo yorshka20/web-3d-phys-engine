@@ -1,0 +1,567 @@
+import { clipTimeAt } from '../assets/clipPose';
+import type { GLTFAnimation } from '../assets/GltfModel';
+import type {
+  AnimCondition,
+  AnimGraphDef,
+  AnimNodeDef,
+  AnimOverlayDef,
+  AnimParamType,
+  AnimTransitionDef,
+} from './graph';
+
+/** Finds a clip by name; undefined while it is not attached yet. */
+export type AnimClipSource = (name: string) => GLTFAnimation | undefined;
+
+export interface AnimOverlaySample {
+  clip: GLTFAnimation;
+  time: number;
+}
+
+/**
+ * One clip's share of the frame: what the pose accumulator samples, and what a consumer of the
+ * playing state reads (the dominant contribution — the largest weight — stands for the graph).
+ */
+export interface AnimContribution {
+  clip: GLTFAnimation;
+  time: number;
+  // Effective weight: the product of every blend and crossfade weight above the clip
+  weight: number;
+  overlays: AnimOverlaySample[];
+  // The state it plays in and that state's clock (seconds since it was entered, its loops
+  // included); outside any state, the graph's own clock
+  state: string | undefined;
+  elapsed: number;
+}
+
+interface CompiledClip {
+  kind: 'clip';
+  clip: string;
+  loop: boolean;
+  speed: number;
+  overlays: readonly AnimOverlayDef[];
+}
+
+interface CompiledBlend1d {
+  kind: 'blend1d';
+  param: number;
+  at: Float64Array;
+  children: CompiledNode[];
+}
+
+interface CompiledCondition {
+  param: number;
+  op: '>' | '<' | '>=' | '<=' | '==' | '!=';
+  value: number;
+}
+
+interface CompiledTransition {
+  // A state index, or ANY_STATE
+  from: number;
+  to: number;
+  conditions: CompiledCondition[];
+  triggers: number[];
+  exitTime: number | undefined;
+  duration: number;
+  relative: boolean;
+  offset: number;
+}
+
+interface CompiledStateMachine {
+  kind: 'stateMachine';
+  // Index into the instance's machine states
+  index: number;
+  names: string[];
+  states: CompiledNode[];
+  entry: number;
+  transitions: CompiledTransition[];
+}
+
+type CompiledNode = CompiledClip | CompiledBlend1d | CompiledStateMachine;
+
+const ANY_STATE = -1;
+
+/** A checked graph, shared by every instance that runs it. */
+export interface AnimProgram {
+  readonly name: string;
+  readonly root: CompiledNode;
+  readonly params: ReadonlyMap<string, { index: number; type: AnimParamType }>;
+  readonly defaults: Float64Array;
+  readonly machines: readonly CompiledStateMachine[];
+}
+
+/**
+ * Checks a graph definition and compiles it. Every name it uses (states, parameters) is
+ * resolved here, so a mistake fails at load rather than on the frame that first reaches it.
+ * A state machine cannot sit inside another's state: a state's subgraph is stateless but for
+ * the state's clock, which is what lets a state fade out and in again at once.
+ */
+export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
+  const fail = (message: string): never => {
+    throw new Error(`AnimGraph ${def.name}: ${message}`);
+  };
+  const params = new Map<string, { index: number; type: AnimParamType }>();
+  const defaults: number[] = [];
+  for (const [name, param] of Object.entries(def.params ?? {})) {
+    params.set(name, { index: defaults.length, type: param.type });
+    defaults.push(param.type === 'trigger' ? 0 : Number(param.default ?? 0));
+  }
+  const paramOf = (name: string, where: string, types: readonly AnimParamType[]): number => {
+    const param = params.get(name);
+    if (!param) return fail(`${where} reads parameter ${name}, which is not declared`);
+    if (!types.includes(param.type)) {
+      return fail(`${where} reads ${param.type} parameter ${name} as ${types.join(' or ')}`);
+    }
+    return param.index;
+  };
+  const machines: CompiledStateMachine[] = [];
+
+  const compileNode = (node: AnimNodeDef, where: string, inState: boolean): CompiledNode => {
+    switch (node.kind) {
+      case 'clip':
+        return {
+          kind: 'clip',
+          clip: node.clip,
+          loop: node.loop ?? true,
+          speed: node.speed ?? 1,
+          overlays: node.overlays ?? [],
+        };
+      case 'blend1d': {
+        if (node.children.length === 0) fail(`${where} blends no children`);
+        node.children.forEach((child, i) => {
+          if (i > 0 && !(child.at > node.children[i - 1].at)) {
+            fail(`${where}'s children are not in ascending order of 'at'`);
+          }
+        });
+        return {
+          kind: 'blend1d',
+          param: paramOf(node.param, where, ['float']),
+          at: Float64Array.from(node.children, (child) => child.at),
+          children: node.children.map((child, i) =>
+            compileNode(child.node, `${where}[${i}]`, inState),
+          ),
+        };
+      }
+      case 'stateMachine': {
+        if (inState) fail(`${where} is a state machine inside a state`);
+        const names = Object.keys(node.states);
+        const indexOf = (name: string, role: string): number => {
+          const index = names.indexOf(name);
+          return index >= 0 ? index : fail(`${where}: ${role} ${name} is not a state`);
+        };
+        const machine: CompiledStateMachine = {
+          kind: 'stateMachine',
+          index: machines.length,
+          names,
+          states: [],
+          entry: indexOf(node.entry, 'entry'),
+          transitions: [],
+        };
+        machines.push(machine);
+        machine.states = names.map((name) =>
+          compileNode(node.states[name], `${where}.${name}`, true),
+        );
+        machine.transitions = node.transitions.map((transition) =>
+          compileTransition(transition, `${where} ${transition.from}→${transition.to}`, indexOf),
+        );
+        return machine;
+      }
+    }
+  };
+
+  const compileTransition = (
+    transition: AnimTransitionDef,
+    where: string,
+    indexOf: (name: string, role: string) => number,
+  ): CompiledTransition => {
+    const when = transition.when ?? [];
+    if (when.length === 0 && transition.exitTime === undefined) {
+      fail(`${where} has neither a condition nor an exit time`);
+    }
+    if (!(transition.duration >= 0)) fail(`${where} has a negative duration`);
+    const conditions: CompiledCondition[] = [];
+    const triggers: number[] = [];
+    for (const condition of when as readonly AnimCondition[]) {
+      if ('trigger' in condition) {
+        triggers.push(paramOf(condition.trigger, where, ['trigger']));
+      } else {
+        conditions.push({
+          param: paramOf(condition.param, where, ['float', 'bool']),
+          op: condition.op,
+          value: Number(condition.value),
+        });
+      }
+    }
+    return {
+      from: transition.from === '*' ? ANY_STATE : indexOf(transition.from, 'source'),
+      to: indexOf(transition.to, 'target'),
+      conditions,
+      triggers,
+      exitTime: transition.exitTime,
+      duration: transition.duration,
+      relative: transition.relative ?? false,
+      offset: transition.offset ?? 0,
+    };
+  };
+
+  return {
+    name: def.name,
+    root: compileNode(def.root, 'root', false),
+    params,
+    defaults: Float64Array.from(defaults),
+    machines,
+  };
+}
+
+// The state a machine fades out of: still playing on its own clock, or, when a transition
+// interrupted another, the blend it had reached, frozen
+type FadeSource =
+  | { kind: 'live'; state: number; elapsed: number }
+  | { kind: 'frozen'; contributions: AnimContribution[] };
+
+interface MachineState {
+  current: number;
+  elapsed: number;
+  source: FadeSource | undefined;
+  // Seconds into the crossfade, of `duration`
+  progress: number;
+  duration: number;
+}
+
+/**
+ * One entity's run of a program: its parameters, the graph's clock and each state machine's
+ * state. A frame is `advance` (while playing) then `evaluate`, which flattens the graph into
+ * per-clip effective weights for the pose accumulator.
+ */
+export class AnimGraphInstance {
+  readonly params: Float64Array;
+  private clock = 0;
+  private readonly machines: MachineState[];
+  private readonly output: AnimContribution[] = [];
+  private readonly pool: AnimContribution[] = [];
+
+  constructor(readonly program: AnimProgram) {
+    this.params = Float64Array.from(program.defaults);
+    this.machines = program.machines.map((machine) => ({
+      current: machine.entry,
+      elapsed: 0,
+      source: undefined,
+      progress: 0,
+      duration: 0,
+    }));
+  }
+
+  /** Sets a float or bool parameter; a trigger is set with `trigger`. */
+  set(name: string, value: number | boolean): void {
+    const param = this.program.params.get(name);
+    if (!param || param.type === 'trigger') {
+      throw new RangeError(`AnimGraph ${this.program.name} has no float or bool parameter ${name}`);
+    }
+    this.params[param.index] = Number(value);
+  }
+
+  /** Raises a trigger until a transition consumes it or the next `advance` ends. */
+  trigger(name: string): void {
+    const param = this.program.params.get(name);
+    if (param?.type !== 'trigger') {
+      throw new RangeError(`AnimGraph ${this.program.name} has no trigger ${name}`);
+    }
+    this.params[param.index] = 1;
+  }
+
+  /** The root state machine's current state; undefined when the root is not a state machine. */
+  get state(): string | undefined {
+    const root = this.program.root;
+    return root.kind === 'stateMachine' ? root.names[this.machines[root.index].current] : undefined;
+  }
+
+  /** Cuts the root state machine to `state`, its clock at `elapsed`. */
+  enter(state: string, elapsed = 0): void {
+    const root = this.program.root;
+    const index = root.kind === 'stateMachine' ? root.names.indexOf(state) : -1;
+    if (index < 0)
+      throw new RangeError(`AnimGraph ${this.program.name} has no root state ${state}`);
+    const machine = this.machines[(root as CompiledStateMachine).index];
+    machine.current = index;
+    machine.elapsed = elapsed;
+    machine.source = undefined;
+  }
+
+  /** Moves every playing clock to `seconds` and ends every crossfade: a seek of the playhead. */
+  seek(seconds: number): void {
+    this.clock = seconds;
+    for (const machine of this.machines) {
+      machine.elapsed = seconds;
+      machine.source = undefined;
+    }
+  }
+
+  /**
+   * Plays `delta` seconds: the clocks move, then each state machine takes at most one
+   * transition — the first in definition order out of its current state, then from '*' —
+   * whose conditions hold. Triggers no transition consumed are dropped: a trigger stands for
+   * this frame's input, not a request that waits.
+   */
+  advance(delta: number, clips: AnimClipSource): void {
+    this.clock += delta;
+    for (const node of this.program.machines) {
+      const machine = this.machines[node.index];
+      machine.elapsed += delta;
+      const source = machine.source;
+      if (source) {
+        machine.progress += delta;
+        if (source.kind === 'live') source.elapsed += delta;
+        if (machine.progress >= machine.duration) machine.source = undefined;
+      }
+      this.transition(node, machine, delta, clips);
+    }
+    for (const [, param] of this.program.params) {
+      if (param.type === 'trigger') this.params[param.index] = 0;
+    }
+  }
+
+  /**
+   * The frame's contributions: every clip with a weight above 0, weights summing to 1 once
+   * every clip they reach is attached. A clip not attached yet contributes nothing.
+   */
+  evaluate(clips: AnimClipSource): readonly AnimContribution[] {
+    this.output.length = 0;
+    this.collect(this.program.root, 1, this.clock, undefined, clips, this.output);
+    return this.output;
+  }
+
+  /** The largest contribution of the last `evaluate`. */
+  get dominant(): AnimContribution | undefined {
+    let best: AnimContribution | undefined;
+    for (const contribution of this.output) {
+      if (!best || contribution.weight > best.weight) best = contribution;
+    }
+    return best;
+  }
+
+  private transition(
+    node: CompiledStateMachine,
+    machine: MachineState,
+    delta: number,
+    clips: AnimClipSource,
+  ): void {
+    const fromLength = lengthOf(node.states[machine.current], this.params, clips);
+    for (const transition of node.transitions) {
+      const applies =
+        transition.from === machine.current ||
+        (transition.from === ANY_STATE && transition.to !== machine.current);
+      if (!applies || !this.conditionsHold(transition)) continue;
+      // The time past the exit point carries into the target, so the handover holds no frame
+      let overshoot = 0;
+      if (transition.exitTime !== undefined) {
+        const past = machine.elapsed - transition.exitTime * fromLength;
+        if (!(past >= 0)) continue;
+        overshoot = Math.min(past, delta);
+      }
+      const toLength = lengthOf(node.states[transition.to], this.params, clips);
+      const duration = transition.relative ? transition.duration * fromLength : transition.duration;
+      if (Number.isNaN(toLength) || Number.isNaN(duration)) continue;
+
+      machine.source = machine.source
+        ? { kind: 'frozen', contributions: this.snapshot(node, machine, clips) }
+        : { kind: 'live', state: machine.current, elapsed: machine.elapsed };
+      machine.current = transition.to;
+      machine.elapsed = transition.offset * toLength + overshoot;
+      machine.progress = overshoot;
+      machine.duration = duration;
+      if (overshoot >= duration) machine.source = undefined;
+      for (const trigger of transition.triggers) this.params[trigger] = 0;
+      return;
+    }
+  }
+
+  private conditionsHold(transition: CompiledTransition): boolean {
+    for (const trigger of transition.triggers) if (!(this.params[trigger] > 0)) return false;
+    for (const { param, op, value } of transition.conditions) {
+      const v = this.params[param];
+      const holds =
+        op === '>'
+          ? v > value
+          : op === '<'
+            ? v < value
+            : op === '>='
+              ? v >= value
+              : op === '<='
+                ? v <= value
+                : op === '=='
+                  ? v === value
+                  : v !== value;
+      if (!holds) return false;
+    }
+    return true;
+  }
+
+  // The machine's blend as it stands, owned by the snapshot: its clocks no longer move
+  private snapshot(
+    node: CompiledStateMachine,
+    machine: MachineState,
+    clips: AnimClipSource,
+  ): AnimContribution[] {
+    const out: AnimContribution[] = [];
+    this.collectMachine(node, machine, 1, clips, out, true);
+    return out;
+  }
+
+  private collect(
+    node: CompiledNode,
+    weight: number,
+    elapsed: number,
+    state: string | undefined,
+    clips: AnimClipSource,
+    out: AnimContribution[],
+    detached = false,
+  ): void {
+    if (weight <= 0) return;
+    switch (node.kind) {
+      case 'clip': {
+        const clip = clips(node.clip);
+        if (!clip) return;
+        const contribution = this.take(out, detached);
+        contribution.clip = clip;
+        contribution.time = clipTimeAt(clip, elapsed * node.speed, node.loop);
+        contribution.weight = weight;
+        contribution.state = state;
+        contribution.elapsed = elapsed;
+        contribution.overlays.length = 0;
+        for (const overlay of node.overlays) {
+          const overlayClip = clips(overlay.clip);
+          if (!overlayClip) continue;
+          contribution.overlays.push({
+            clip: overlayClip,
+            time: clipTimeAt(overlayClip, elapsed * overlay.speed, overlay.loop),
+          });
+        }
+        return;
+      }
+      case 'blend1d':
+        forBlend1d(node, this.params, (child, w) =>
+          this.collect(child, weight * w, elapsed, state, clips, out, detached),
+        );
+        return;
+      case 'stateMachine':
+        this.collectMachine(node, this.machines[node.index], weight, clips, out, detached);
+        return;
+    }
+  }
+
+  private collectMachine(
+    node: CompiledStateMachine,
+    machine: MachineState,
+    weight: number,
+    clips: AnimClipSource,
+    out: AnimContribution[],
+    detached: boolean,
+  ): void {
+    const source = machine.source;
+    const fade =
+      source && machine.duration > 0 ? Math.min(machine.progress / machine.duration, 1) : 1;
+    if (source?.kind === 'live') {
+      const name = node.names[source.state];
+      this.collect(
+        node.states[source.state],
+        weight * (1 - fade),
+        source.elapsed,
+        name,
+        clips,
+        out,
+        detached,
+      );
+    } else if (source?.kind === 'frozen' && fade < 1) {
+      for (const frozen of source.contributions) {
+        const contribution = this.take(out, detached);
+        Object.assign(contribution, frozen, {
+          weight: frozen.weight * weight * (1 - fade),
+          overlays: frozen.overlays.slice(),
+        });
+      }
+    }
+    const name = node.names[machine.current];
+    this.collect(
+      node.states[machine.current],
+      weight * fade,
+      machine.elapsed,
+      name,
+      clips,
+      out,
+      detached,
+    );
+  }
+
+  // A contribution object appended to `out`: pooled for the frame's output, fresh for a snapshot
+  private take(out: AnimContribution[], detached: boolean): AnimContribution {
+    let contribution: AnimContribution | undefined;
+    if (!detached) {
+      contribution = this.pool[out.length];
+      if (!contribution) {
+        contribution = emptyContribution();
+        this.pool.push(contribution);
+      }
+    } else {
+      contribution = emptyContribution();
+    }
+    out.push(contribution);
+    return contribution;
+  }
+}
+
+function emptyContribution(): AnimContribution {
+  return {
+    clip: undefined as unknown as GLTFAnimation,
+    time: 0,
+    weight: 0,
+    overlays: [],
+    state: undefined,
+    elapsed: 0,
+  };
+}
+
+// The children of a 1D blend with a weight above 0 at the parameter's value
+function forBlend1d(
+  node: CompiledBlend1d,
+  params: Float64Array,
+  visit: (child: CompiledNode, weight: number) => void,
+): void {
+  const value = params[node.param];
+  const { at, children } = node;
+  const last = at.length - 1;
+  if (!(value > at[0])) {
+    visit(children[0], 1);
+    return;
+  }
+  if (value >= at[last]) {
+    visit(children[last], 1);
+    return;
+  }
+  let i = 0;
+  while (value >= at[i + 1]) i++;
+  const t = (value - at[i]) / (at[i + 1] - at[i]);
+  if (t < 1) visit(children[i], 1 - t);
+  if (t > 0) visit(children[i + 1], t);
+}
+
+/**
+ * A state's length in seconds of its clock: a clip's duration over its speed, a blend's the
+ * weighted mean of its children's (the length its normalized time runs over). NaN while a clip
+ * it plays is not attached — no exit time can be measured against it, and nothing enters it.
+ */
+function lengthOf(node: CompiledNode, params: Float64Array, clips: AnimClipSource): number {
+  switch (node.kind) {
+    case 'clip': {
+      const clip = clips(node.clip);
+      return clip ? clip.duration / node.speed : Number.NaN;
+    }
+    case 'blend1d': {
+      let length = 0;
+      forBlend1d(node, params, (child, weight) => {
+        length += weight * lengthOf(child, params, clips);
+      });
+      return length;
+    }
+    case 'stateMachine':
+      return Number.NaN;
+  }
+}
