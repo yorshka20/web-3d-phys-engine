@@ -1,9 +1,11 @@
 import { Document } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
-import type { GLTFModel, GLTFNode } from '../GltfModel';
-import { attachGLTFClips, gltfNodePaths } from '../gltfAnimations';
+import type { GLTFModel } from '../GltfModel';
+import type { RigNode } from '@animation/rig';
+import { attachGLTFClips } from '../gltfAnimations';
+import { nodePaths } from '@animation/rig';
 
-const node = (name: string, children: number[] = []): GLTFNode => ({
+const node = (name: string, children: number[] = []): RigNode => ({
   name,
   translation: [0, 0, 0],
   rotation: [0, 0, 0, 1],
@@ -70,7 +72,7 @@ function clipDocument(): Document {
 describe('external glTF clips', () => {
   it("keys a model's nodes by path below the scene root", () => {
     const model = riggedModel();
-    expect([...gltfNodePaths(model.nodes!, model.roots!).entries()]).toEqual([
+    expect([...nodePaths(model.nodes!, model.roots!).entries()]).toEqual([
       ['Root', 1],
       ['Root/Bip001', 2],
       ['Root/Bip001/Bip001_Pelvis', 3],

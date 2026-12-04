@@ -6,7 +6,7 @@ import { RootMotionComponent } from '../../components/rendering/RootMotionCompon
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { wrapAngle } from './angles';
-import { animatorHash } from '@renderer/assets/clipParameters';
+import { animatorHash } from '@animation/clip/parameters';
 import { quat, vec3 } from 'gl-matrix';
 
 const ROOT_MOTION_WEIGHT = animatorHash('RootMotionWeight');

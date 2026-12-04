@@ -6,7 +6,7 @@
  * (avatarBinding → avatar.binding.json), and the checks that the export's FBX is the Avatar's
  * skeleton mirrored in x.
  *
- * The solver itself is the engine's (packages/renderer/src/assets/humanoid/humanoid.ts) — one
+ * The solver itself is the engine's (packages/animation/src/humanoid/humanoid.ts) — one
  * implementation, imported here through Node's TypeScript type stripping — and is run here
  * only to validate the clips against their own IK goals (goalResiduals, humanoid-check.mjs).
  */
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import * as Humanoid from '../../packages/renderer/src/assets/humanoid/humanoid.ts';
+import * as Humanoid from '../../packages/animation/src/humanoid/humanoid.ts';
 
 export { Humanoid };
 
@@ -346,7 +346,7 @@ export function frameInputs(sidecar, defaults, frame, musclesOut) {
 
 /**
  * The character's `avatar.binding.json`: what the engine needs to write a pose solved on the
- * Avatar's skeleton into this glb (renderer/assets/humanoid/binding.ts). Per Avatar node, the
+ * Avatar's skeleton into this glb (animation/humanoid/binding.ts). Per Avatar node, the
  * fixed change from the bone's FBX frame to the glb's bone frame — `bind⁻¹ · rest`, the same
  * offset the generic bake applies to every driven joint — and the prefab's local transform in
  * Unity space (humanoidRigCheck's `locals`: what the engine writes for the translations, and

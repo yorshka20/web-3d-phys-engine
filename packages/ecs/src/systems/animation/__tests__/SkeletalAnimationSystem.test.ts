@@ -1,5 +1,5 @@
-import type { AnimGraphDef } from '@renderer/animation/graph';
-import { AnimGraphInstance, compileAnimGraph } from '@renderer/animation/program';
+import type { AnimGraphDef } from '@animation/graph/graph';
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { beforeEach, describe, expect, it } from 'vitest';

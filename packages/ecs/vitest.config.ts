@@ -34,6 +34,8 @@ export default defineConfig({
       { find: /^@ecs$/, replacement: resolve(__dirname, 'src') },
       { find: /^@renderer\/(.*)/, replacement: resolve(__dirname, '../renderer/src/$1') },
       { find: /^@renderer$/, replacement: resolve(__dirname, '../renderer/src') },
+      { find: /^@animation\/(.*)/, replacement: resolve(__dirname, '../animation/src/$1') },
+      { find: /^@animation$/, replacement: resolve(__dirname, '../animation/src') },
     ],
   },
 });

@@ -69,7 +69,7 @@ function effectName(model, nodePath, refined) {
   return `${model}${refined ? '_refined' : ''}__${leaf}`;
 }
 
-// The weapon model's nodes by prefab path (the root's own name left out, as gltfNodePaths does),
+// The weapon model's nodes by prefab path (the root's own name left out, as nodePaths does),
 // with their bind-pose frames in the model's space. Blender's FBX round trip stores every node
 // conjugated into its Z-up frame and puts the way back on the root alone (W(n) = E(n) · W(root),
 // E the engine-frame prefab transform), so a node's frame is its glb world matrix with the

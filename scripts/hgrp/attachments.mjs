@@ -142,7 +142,7 @@ export function maxDifference(a, b) {
 }
 
 // node -> path below `top` by the nodes' own names, the way the engine joins clips onto a model
-// (gltfAnimations.ts gltfNodePaths); glbPathsBelow's paths drop Blender's `.001` suffixes to
+// (animation rig.ts nodePaths); glbPathsBelow's paths drop Blender's `.001` suffixes to
 // match the FBX's, which is what a bind pose is keyed by.
 export function namePathsBelow(top) {
   const byNode = new Map();

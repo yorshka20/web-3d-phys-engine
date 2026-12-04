@@ -5,7 +5,7 @@
  */
 
 import { GeometryData } from '@renderer/geometry/GeometryFactory';
-import { GLTFModel } from '@renderer/assets/GltfModel';
+import { GLTFModel } from '../../assets/GltfModel';
 import { PMXModel } from '@renderer/assets/PMXModel';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 

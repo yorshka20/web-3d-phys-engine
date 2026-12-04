@@ -11,17 +11,18 @@ import type { OrbitView } from '@ecs/components/rendering/camera/CameraControlTy
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { CameraModeManager } from '@ecs/systems/rendering/CameraModeManager';
-import { stanceSpeedOf } from '@renderer/animation/gait';
-import { takeoffTimeOf } from '@renderer/animation/takeoff';
+import { stanceSpeedOf } from '@animation/locomotion/gait';
+import { takeoffTimeOf } from '@animation/locomotion/takeoff';
 import type {
   AnimCondition,
   AnimGraphDef,
   AnimNodeDef,
   AnimTransitionDef,
-} from '@renderer/animation/graph';
-import { AnimGraphInstance, compileAnimGraph } from '@renderer/animation/program';
-import { animatorHash, sampleClipParameter } from '@renderer/assets/clipParameters';
-import type { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+} from '@animation/graph/graph';
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
+import { animatorHash, sampleClipParameter } from '@animation/clip/parameters';
+import type { AnimationClip } from '@animation/clip/types';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { cameraViews } from '../../ui/camera/views';
 import {
@@ -213,14 +214,14 @@ export async function enterHGRPControl(
       FEET.map((foot) => footed(clip, foot)),
     ),
   ].filter((suffix) => pool.has(named(suffix)));
-  const loaded = new Map<string, GLTFAnimation>();
+  const loaded = new Map<string, AnimationClip>();
   await Promise.all(
     wanted.map(async (suffix) => {
       const index = await ensureHGRPClip(character, named(suffix));
       loaded.set(suffix, model.animations![index]);
     }),
   );
-  const cycle = (gait: GaitCycle): GLTFAnimation => {
+  const cycle = (gait: GaitCycle): AnimationClip => {
     const clip = loaded.get(GAIT_CYCLES[gait]);
     if (!clip) throw new Error(`[hgrp] ${bodyType} has no ${GAIT_CYCLES[gait]}`);
     return clip;

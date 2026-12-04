@@ -27,7 +27,9 @@
       "@web-client": ["./packages/web-client/src/main.ts"],
       "@web-client/*": ["./packages/web-client/src/*"],
       "@renderer": ["./packages/renderer/src"],
-      "@renderer/*": ["./packages/renderer/src/*"]
+      "@renderer/*": ["./packages/renderer/src/*"],
+      "@animation": ["./packages/animation/src"],
+      "@animation/*": ["./packages/animation/src/*"]
     }
   },
   "include": ["./packages/*/src/**/*.ts", "./packages/*/src/**/*.tsx", "./packages/*/src/**/*.d.ts", "global.d.ts"],

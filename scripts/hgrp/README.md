@@ -370,7 +370,7 @@ actor its manifest's `animator` names); the converter bakes the FBX's secondary 
 and ships the sidecar's muscle, root, goal and Animator-parameter curves in the same
 `clips/<clip>.glb` as channel-less samplers named from the animation's `extras.HGRP_humanoid`
 — the engine solves them at play time against the character the clip plays on, which is what
-lets one clip file play on every character (`packages/renderer/src/assets/humanoid/`, the
+lets one clip file play on every character (`packages/animation/src/humanoid/`, the
 solver the scripts import for their checks through Node's TypeScript type stripping, so there
 is one implementation). `index.json` marks those rows `humanoid: true`; `avatar.json` is copied
 beside the model after its node paths are checked against the glb, with `avatar.binding.json`

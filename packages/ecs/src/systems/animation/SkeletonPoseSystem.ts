@@ -2,7 +2,8 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
-import { GLTFModel, GLTFNode } from '@renderer/assets/GltfModel';
+import { GLTFModel } from '@renderer/assets/GltfModel';
+import { RigNode } from '@animation/rig';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
 
@@ -43,7 +44,7 @@ export class SkeletonPoseSystem extends System {
    */
   private composeWorldMatrices(
     skeleton: SkeletonComponent,
-    nodes: GLTFNode[],
+    nodes: RigNode[],
     roots: number[],
   ): void {
     const world = skeleton.worldMatrices!;

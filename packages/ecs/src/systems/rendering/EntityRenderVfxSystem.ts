@@ -19,7 +19,7 @@ import {
 } from '@renderer/assets/vfx/entityTypes';
 import type { EntityVfxAfterImage } from '@renderer/assets/vfx/entityTypes';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { AnimGraphInstance, compileAnimGraph } from '@renderer/animation/program';
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { RenderEntityVfx } from '@renderer/frame/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { growByInstanceBounds, resolveGLTFModel } from '../animation/skeletonModel';

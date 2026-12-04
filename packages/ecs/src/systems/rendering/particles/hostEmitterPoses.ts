@@ -1,4 +1,4 @@
-import { ClipPoseSampler, clipTimeAt } from '@renderer/assets/clipPose';
+import { ClipPoseSampler, clipTimeAt } from '@animation/clip/pose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4, type ReadonlyMat4 } from 'gl-matrix';
 import type { EffectEmitter } from '../../../components/rendering/ParticleEffectComponent';

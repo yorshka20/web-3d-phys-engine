@@ -2,11 +2,7 @@ import { AlphaMode, BaseMaterial } from '../material/types';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { mat4 } from 'gl-matrix';
 import { GeometryData } from '../geometry/GeometryFactory';
-import type { GLTFClipObjects } from './clipObjects';
-import type { GLTFClipParameter } from './clipParameters';
-import type { FacialRig, GLTFFacialClip } from './facial/facial';
-import type { HumanoidModelBinding } from './humanoid/binding';
-import type { GLTFHumanoidClip } from './humanoid/clip';
+import type { AnimatedModel } from '@animation/rig';
 
 // A glTF document material converted for rendering: either the standard PBR family or an
 // externally-joined family (HGRP presets keyed by material name).
@@ -93,66 +89,13 @@ export interface GLTFMaterial extends BaseMaterial {
   materialKey: string;
 }
 
-export interface GLTFModel {
+export interface GLTFModel extends AnimatedModel {
   meshes: GLTFMesh[];
   instances: GLTFMeshInstance[]; // flattened default-scene nodes that carry a mesh
-  // The scene graph, present only when the document is skinned or animated: posing needs the
-  // node hierarchy alive, whereas a static model has its transforms flattened into instances.
-  nodes?: GLTFNode[];
-  roots?: number[]; // default-scene root node indices
-  animations?: GLTFAnimation[];
   skins?: GLTFSkin[];
-  // The character's Unity Avatar bound to this hierarchy (attachHumanoidRig), which lets a
-  // humanoid clip's muscle curves be solved into this skeleton's joints at play time.
-  humanoid?: HumanoidModelBinding;
-  // The character's face rig bound to this hierarchy (attachFacialRig): the resting emotion,
-  // the blink, and the ctrl offsets a face clip's weights drive.
-  facial?: FacialRig;
-}
-
-// A node keeps its local transform as TRS rather than a matrix: animation channels drive
-// translation/rotation/scale independently, and a matrix would have to be decomposed back.
-export interface GLTFNode {
-  name: string;
-  translation: [number, number, number];
-  rotation: [number, number, number, number]; // quaternion xyzw
-  scale: [number, number, number];
-  children: number[]; // child node indices
 }
 
 export interface GLTFSkin {
   joints: number[]; // joint node indices, in palette order
   inverseBindMatrices: Float32Array; // 16 floats per joint, palette order
-}
-
-export interface GLTFAnimationSampler {
-  input: Float32Array; // keyframe times, seconds
-  output: Float32Array; // keyframe values (3/4 floats per key, ×3 for CUBICSPLINE)
-  interpolation: 'STEP' | 'LINEAR' | 'CUBICSPLINE';
-}
-
-export interface GLTFAnimationChannel {
-  node: number;
-  path: 'translation' | 'rotation' | 'scale' | 'weights';
-  sampler: number; // index into GLTFAnimation.samplers
-}
-
-export interface GLTFAnimation {
-  name: string;
-  channels: GLTFAnimationChannel[];
-  // Samplers are shared between channels in real documents, so they stay a separate list
-  // instead of being inlined per channel.
-  samplers: GLTFAnimationSampler[];
-  duration: number; // seconds, max sampler input
-  // A Unity humanoid clip's body: muscle/root/goal curves as channel-less samplers (from the
-  // animation's extras.HGRP_humanoid), solved against the model's Avatar when played.
-  humanoid?: GLTFHumanoidClip;
-  // The face clip that accompanies this body clip (extras.HGRP_facial): ctrl weight curves on
-  // their own timeline, layered on the face bones by the facial layer.
-  facial?: GLTFFacialClip;
-  // The Animator float parameters the clip drives (extras.HGRP_parameters: WeaponHide, …)
-  parameters: GLTFClipParameter[];
-  // Objects switched on and off and blend shape weights (extras.HGRP_activation /
-  // HGRP_blendShapes)
-  objects: GLTFClipObjects;
 }

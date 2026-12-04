@@ -5,7 +5,7 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
+import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
 
 import type { HGRPStageCharacter } from './characters';
@@ -40,7 +40,7 @@ function place(
   model: GLTFModel,
   entries: readonly VfxDisplayEffect[],
 ): PlacedDisplayEffect[] {
-  const paths = gltfNodePaths(model.nodes!, model.roots!);
+  const paths = nodePaths(model.nodes!, model.roots!);
   return entries.flatMap((entry) => {
     const node = entry.node === '' ? model.roots![0] : paths.get(entry.node);
     if (node === undefined) {

@@ -1,0 +1,14 @@
+{
+  "name": "@web-3d-phys-engine/animation",
+  "version": "0.1.0",
+  "description": "Animation for Web 3D Phys Engine: clips, humanoid retargeting, the pose graph and locomotion.",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "gl-matrix": "3.4.4"
+  },
+  "license": "MIT"
+}

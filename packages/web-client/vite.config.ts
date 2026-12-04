@@ -59,6 +59,7 @@ export default defineConfig(({ mode, command }) => {
         '@ecs/types': resolve(__dirname, '../ecs/src/types'),
         '@renderer': resolve(__dirname, '../renderer/src'),
         '@renderer/*': resolve(__dirname, '../renderer/src'),
+        '@animation': resolve(__dirname, '../animation/src'),
       },
     },
     optimizeDeps: {

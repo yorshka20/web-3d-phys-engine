@@ -193,7 +193,7 @@ Values are controller weights (0..1), Unity AnimationCurves resampled at 60 Hz b
 (`scripts/hgrp/facial.mjs`) and key-reduced like the channels. A humanoid clip carries both
 `HGRP_humanoid` and `HGRP_facial`. The controllers mean something only against the character's
 face rig, `facial.json` beside the model (bones, rest pose, per-controller bone offsets, the
-resting emotion and its blink); the engine's facial layer (`renderer/src/assets/facial/`) writes
+resting emotion and its blink); the engine's facial layer (`animation/src/facial/`) writes
 the result on the face bones in place of the clip's channels, through each bone's FBX -> glb
 frame change like the channels themselves. `index.json` marks the row `"facial": true`.
 

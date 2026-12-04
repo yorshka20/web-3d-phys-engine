@@ -6,7 +6,7 @@ import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesCom
 import { RootMotionComponent } from '../../../components/rendering/RootMotionComponent';
 import { World } from '../../../core/ecs/World';
 import { CharacterMovementSystem } from '../CharacterMovementSystem';
-import { animatorHash } from '@renderer/assets/clipParameters';
+import { animatorHash } from '@animation/clip/parameters';
 import { quat, vec3 } from 'gl-matrix';
 
 describe('CharacterMovementSystem', () => {

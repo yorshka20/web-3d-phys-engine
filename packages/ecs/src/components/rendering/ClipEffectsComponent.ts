@@ -41,7 +41,7 @@ export interface ClipEffectState {
 }
 
 export interface ClipEffectsProps {
-  // By clip name (GLTFAnimation.name): the states that play it, at least one each
+  // By clip name (AnimationClip.name): the states that play it, at least one each
   byClip: ReadonlyMap<string, readonly ClipEffectState[]>;
 }
 

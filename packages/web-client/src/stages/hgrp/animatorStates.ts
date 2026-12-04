@@ -5,13 +5,9 @@ import {
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { World } from '@ecs/core/ecs/World';
-import type { AnimGraphDef, AnimNodeDef } from '@renderer/animation/graph';
-import { clipSourceOf } from '@renderer/animation/clipSource';
-import {
-  type AnimPlayback,
-  AnimGraphInstance,
-  compileAnimGraph,
-} from '@renderer/animation/program';
+import type { AnimGraphDef, AnimNodeDef } from '@animation/graph/graph';
+import { clipSourceOf } from '@animation/graph/clipSource';
+import { type AnimPlayback, AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';

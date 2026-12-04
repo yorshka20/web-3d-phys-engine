@@ -2,7 +2,7 @@ import { Component } from '../../core/ecs/Component';
 
 /** A prop's own Animator in a state: the clip it plays there, on the state's clock. */
 export interface AnimatorStateLayer {
-  // Animation name on the host model (GLTFAnimation.name)
+  // Animation name on the host model (AnimationClip.name)
   clip: string;
   loop: boolean;
   speed: number;
@@ -17,7 +17,7 @@ export interface AnimatorStateLayer {
 export interface AnimatorState {
   // Full path in the controller ('Base Layer.Weapon.FromEquip')
   path: string;
-  // Its motion (GLTFAnimation.name) and whether the state loops it
+  // Its motion (AnimationClip.name) and whether the state loops it
   clip: string;
   loop: boolean;
   // Clip seconds per second of the state's clock; 1 when absent
@@ -41,7 +41,7 @@ export interface AnimatorStateExit {
 }
 
 export interface AnimatorStateProps {
-  // By clip name (GLTFAnimation.name): the states that play it, at least one each
+  // By clip name (AnimationClip.name): the states that play it, at least one each
   byClip: ReadonlyMap<string, readonly AnimatorState[]>;
   // Whether the object this controller animates in the game carries the face rig; default true
   faceRig?: boolean;

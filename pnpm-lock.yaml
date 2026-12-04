@@ -63,6 +63,12 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/node@24.1.0)(@vitest/ui@3.2.4)(jsdom@25.0.1(supports-color@8.1.1))(supports-color@8.1.1)(terser@5.43.1)
 
+  packages/animation:
+    dependencies:
+      gl-matrix:
+        specifier: 3.4.4
+        version: 3.4.4
+
   packages/ecs:
     dependencies:
       chroma-js:

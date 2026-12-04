@@ -5,10 +5,11 @@ import { RootMotionComponent } from '../../components/rendering/RootMotionCompon
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
-import { PoseAccumulator } from '@renderer/animation/accumulator';
-import { clipSourceOf } from '@renderer/animation/clipSource';
-import { rootMotionOf } from '@renderer/animation/rootMotion';
-import type { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+import { PoseAccumulator } from '@animation/graph/accumulator';
+import { clipSourceOf } from '@animation/graph/clipSource';
+import { rootMotionOf } from '@animation/locomotion/rootMotion';
+import type { AnimationClip } from '@animation/clip/types';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
@@ -92,7 +93,7 @@ export class SkeletalAnimationSystem extends System {
     return accumulator;
   }
 
-  private warnUnbound(solved: boolean, model: GLTFModel, clip: GLTFAnimation): void {
+  private warnUnbound(solved: boolean, model: GLTFModel, clip: AnimationClip): void {
     if (solved || this.unboundModels.has(model)) return;
     this.unboundModels.add(model);
     console.warn(

@@ -12,7 +12,7 @@ import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent
 import { World } from '@ecs/core/ecs/World';
 import { PARTICLE_STEP } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
+import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
@@ -98,7 +98,7 @@ export async function attachHGRPVfx(
   const entity = character.entity;
   const triggers = await triggersOf(character);
   if (!entity || !triggers || !model.nodes || !model.roots) return;
-  const paths = gltfNodePaths(model.nodes, model.roots);
+  const paths = nodePaths(model.nodes, model.roots);
   const nodeOf = (path: string) => (path === '' ? model.roots![0] : paths.get(path));
   const instanceHelpers: number[] = [];
   for (const mount of character.mounts) {

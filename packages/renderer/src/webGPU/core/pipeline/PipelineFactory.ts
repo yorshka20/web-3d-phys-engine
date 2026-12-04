@@ -1,4 +1,4 @@
-import { GLTFMaterial } from '@renderer/assets/GltfModel';
+import { GLTFMaterial } from '../../../assets/GltfModel';
 import { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { HGRPMaterialDescriptor } from '@renderer/material/hgrp';
 import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '@renderer/material/types';

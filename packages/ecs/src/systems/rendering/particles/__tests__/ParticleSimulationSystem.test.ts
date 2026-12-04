@@ -3,7 +3,7 @@ import { Transform3DComponent } from '../../../../components/physics/Transform3D
 import { ParticleEffectComponent } from '../../../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../../../components/rendering/ParticleRenderComponent';
 import { AnimGraphComponent } from '../../../../components/rendering/AnimGraphComponent';
-import type { GLTFAnimation } from '@renderer/assets/GltfModel';
+import type { AnimationClip } from '@animation/clip/types';
 import { World } from '../../../../core/ecs/World';
 import { ParticleSimulationSystem } from '../../ParticleSimulationSystem';
 import { effect, resources, system } from './fixtures';
@@ -60,7 +60,7 @@ describe('ParticleSimulationSystem', () => {
     // The host's playing state, its clock at `elapsed`
     const play = (elapsed: number) => {
       playback.current = {
-        clip: { name: 'clip', duration: 20 } as GLTFAnimation,
+        clip: { name: 'clip', duration: 20 } as AnimationClip,
         time: elapsed,
         elapsed,
         loop: false,

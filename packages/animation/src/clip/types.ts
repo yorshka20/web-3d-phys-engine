@@ -1,0 +1,36 @@
+import type { FacialClip } from '../facial/facial';
+import type { HumanoidClip } from '../humanoid/clip';
+import type { ClipObjects } from './objects';
+import type { ClipParameter } from './parameters';
+
+export interface AnimationSampler {
+  input: Float32Array; // keyframe times, seconds
+  output: Float32Array; // keyframe values (3/4 floats per key, ×3 for CUBICSPLINE)
+  interpolation: 'STEP' | 'LINEAR' | 'CUBICSPLINE';
+}
+
+export interface AnimationChannel {
+  node: number;
+  path: 'translation' | 'rotation' | 'scale' | 'weights';
+  sampler: number; // index into AnimationClip.samplers
+}
+
+export interface AnimationClip {
+  name: string;
+  channels: AnimationChannel[];
+  // Samplers are shared between channels in real documents, so they stay a separate list
+  // instead of being inlined per channel.
+  samplers: AnimationSampler[];
+  duration: number; // seconds, max sampler input
+  // A Unity humanoid clip's body: muscle/root/goal curves as channel-less samplers (from the
+  // animation's extras.HGRP_humanoid), solved against the model's Avatar when played.
+  humanoid?: HumanoidClip;
+  // The face clip that accompanies this body clip (extras.HGRP_facial): ctrl weight curves on
+  // their own timeline, layered on the face bones by the facial layer.
+  facial?: FacialClip;
+  // The Animator float parameters the clip drives (extras.HGRP_parameters: WeaponHide, …)
+  parameters: ClipParameter[];
+  // Objects switched on and off and blend shape weights (extras.HGRP_activation /
+  // HGRP_blendShapes)
+  objects: ClipObjects;
+}

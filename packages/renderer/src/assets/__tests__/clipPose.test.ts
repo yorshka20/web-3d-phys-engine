@@ -3,15 +3,17 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bindPoseOf, ClipPoseSampler, clipTimeAt, sampleClipPose } from '../clipPose';
-import type { GLTFAnimation, GLTFModel } from '../GltfModel';
-import { attachGLTFClips, extractGLTFRig, gltfNodePaths } from '../gltfAnimations';
+import { bindPoseOf, ClipPoseSampler, clipTimeAt, sampleClipPose } from '@animation/clip/pose';
+import type { AnimationClip } from '@animation/clip/types';
+import type { GLTFModel } from '../GltfModel';
+import { attachGLTFClips, extractGLTFRig } from '../gltfAnimations';
+import { nodePaths } from '@animation/rig';
 import { withGLTFCodecs } from '../gltfIO';
-import { attachHumanoidRig } from '../humanoid/binding';
+import { attachHumanoidRig } from '@animation/humanoid/binding';
 
 // Every node's model-space matrix, composed down from the scene roots the way
 // SkeletonPoseSystem composes a live pose
-function composeAll(model: GLTFModel, clip: GLTFAnimation, time: number): Float32Array {
+function composeAll(model: GLTFModel, clip: AnimationClip, time: number): Float32Array {
   const nodes = model.nodes!;
   const bind = bindPoseOf(model);
   const pose = {
@@ -74,7 +76,7 @@ describe('ClipPoseSampler', () => {
     meshes: [],
   } as unknown as GLTFModel;
   const s = Math.SQRT1_2;
-  const clip: GLTFAnimation = {
+  const clip: AnimationClip = {
     name: 'wave',
     duration: 2,
     channels: [{ node: 1, path: 'rotation', sampler: 0 }],
@@ -140,7 +142,7 @@ describe.each(cases)('ClipPoseSampler on $actor $clip', (entry) => {
       JSON.parse(readFileSync(entry.binding, 'utf8')),
     );
     attachGLTFClips(model, await io.read(entry.clipFile));
-    const paths = gltfNodePaths(model.nodes!, model.roots!);
+    const paths = nodePaths(model.nodes!, model.roots!);
     const node = [...paths].find(([path]) => path.endsWith(entry.mount))![1];
     return { model, clip: model.animations![0], node };
   }

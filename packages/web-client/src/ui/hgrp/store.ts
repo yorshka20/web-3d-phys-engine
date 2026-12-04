@@ -6,7 +6,8 @@ import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraC
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
-import { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
+import { AnimationClip } from '@animation/clip/types';
+import { GLTFModel } from '@renderer/assets/GltfModel';
 import {
   hgrpRefreshPermutation,
   HGRPCharacterFlags,
@@ -259,7 +260,7 @@ function playbackOf(character: HGRPStageCharacter | undefined): AnimGraphCompone
   return character?.entity?.tryGetComponent(AnimGraphComponent);
 }
 
-export function animationClipsOf(assetId: string): GLTFAnimation[] {
+export function animationClipsOf(assetId: string): AnimationClip[] {
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   return model?.animations ?? [];
 }

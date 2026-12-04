@@ -15,9 +15,9 @@ import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { GLTFModel } from '@renderer/assets/GltfModel';
-import { attachFacialRig } from '@renderer/assets/facial/facial';
-import { attachHumanoidRig } from '@renderer/assets/humanoid/binding';
-import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
+import { attachFacialRig } from '@animation/facial/facial';
+import { attachHumanoidRig } from '@animation/humanoid/binding';
+import { nodePaths } from '@animation/rig';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import {
@@ -711,7 +711,7 @@ function resolveMounts(
 ): HGRPStageMount[] {
   if (!layout || !model.nodes || !model.roots) return [];
   const nodes = model.nodes;
-  const paths = gltfNodePaths(nodes, model.roots);
+  const paths = nodePaths(nodes, model.roots);
   const placed = layout.mounts.flatMap((mount) => {
     const root = paths.get(mount.path);
     if (root === undefined) {
@@ -759,7 +759,7 @@ function resolveWeaponSlot(
 ): HGRPStageWeaponSlot | undefined {
   const weapon = layout?.weapon;
   if (!weapon || !model.nodes || !model.roots) return undefined;
-  const paths = gltfNodePaths(model.nodes, model.roots);
+  const paths = nodePaths(model.nodes, model.roots);
   const sockets = weapon.sockets.flatMap(({ path, socket }) => {
     const node = paths.get(path);
     if (node === undefined) {

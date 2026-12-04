@@ -86,7 +86,7 @@ export function effectSocket(frame) {
 
 // Node worlds relative to `top` by plain name path ('' = top), with each node's raw glb path
 // below the scene root (`base` prefixed): the engine resolves nodes by raw names
-// (gltfNodePaths) while FBX paths match the plain ones (Blender's `.001` suffixes dropped).
+// (nodePaths) while FBX paths match the plain ones (Blender's `.001` suffixes dropped).
 function nodesBelow(top, base) {
   const plain = glbPathsBelow(top).byNode;
   const raw = namePathsBelow(top).byNode;

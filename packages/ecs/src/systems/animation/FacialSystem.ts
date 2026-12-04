@@ -15,7 +15,7 @@ import {
   facialApplyWeight,
   facialClipWeights,
   type FacialBlink,
-} from '@renderer/assets/facial/facial';
+} from '@animation/facial/facial';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**

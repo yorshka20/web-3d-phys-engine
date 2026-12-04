@@ -1,4 +1,4 @@
-import { clipTimeAt } from '@renderer/assets/clipPose';
+import { clipTimeAt } from '@animation/clip/pose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';

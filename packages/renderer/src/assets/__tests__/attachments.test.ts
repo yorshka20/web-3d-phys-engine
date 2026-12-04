@@ -3,20 +3,18 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { clipTimeAt } from '../clipPose';
-import type { GLTFAnimation, GLTFModel } from '../GltfModel';
+import { clipTimeAt } from '@animation/clip/pose';
+import type { AnimationClip } from '@animation/clip/types';
+import type { GLTFModel } from '../GltfModel';
 import { withGLTFCodecs } from '../gltfIO';
-import {
-  attachGLTFClips,
-  extractGLTFRig,
-  gltfNodePaths,
-  sampleGLTFSampler,
-} from '../gltfAnimations';
+import { attachGLTFClips, extractGLTFRig } from '../gltfAnimations';
+import { nodePaths } from '@animation/rig';
+import { sampleAnimationSampler } from '@animation/clip/sampler';
 import {
   attachHumanoidRig,
   poseHumanoidClip,
   type HumanoidModelBinding,
-} from '../humanoid/binding';
+} from '@animation/humanoid/binding';
 
 // The mounts scripts/hgrp/convert.mjs writes (attachments.mjs), checked on the machine-local
 // assets when present: a prop grafted into the character glb and animated by the clip its own
@@ -57,9 +55,9 @@ const present = (files: Record<string, string>) =>
 class PosedCharacter {
   model!: GLTFModel;
   binding!: HumanoidModelBinding;
-  clip!: GLTFAnimation;
+  clip!: AnimationClip;
   // The props' clips of the state the clip plays as (its first), by mount
-  props = new Map<string, { clip: GLTFAnimation; loop: boolean; speed: number }>();
+  props = new Map<string, { clip: AnimationClip; loop: boolean; speed: number }>();
   paths!: Map<string, number>;
   layout!: Layout;
   doc!: Document;
@@ -75,7 +73,7 @@ class PosedCharacter {
     );
     attachGLTFClips(this.model, await io.read(files.clip));
     this.clip = this.model.animations![0];
-    this.paths = gltfNodePaths(this.model.nodes!, this.model.roots!);
+    this.paths = nodePaths(this.model.nodes!, this.model.roots!);
     this.layout = JSON.parse(readFileSync(files.layout, 'utf8'));
     const animator: AnimatorFile = JSON.parse(readFileSync(files.animator, 'utf8'));
     const clipName = files.clip
@@ -115,11 +113,11 @@ class PosedCharacter {
       for (const channel of clip.channels) {
         const sampler = clip.samplers[channel.sampler];
         if (channel.path === 'translation') {
-          sampleGLTFSampler(sampler, at, 3, false, translations, channel.node * 3);
+          sampleAnimationSampler(sampler, at, 3, false, translations, channel.node * 3);
         } else if (channel.path === 'rotation') {
-          sampleGLTFSampler(sampler, at, 4, true, rotations, channel.node * 4);
+          sampleAnimationSampler(sampler, at, 4, true, rotations, channel.node * 4);
         } else if (channel.path === 'scale') {
-          sampleGLTFSampler(sampler, at, 3, false, scales, channel.node * 3);
+          sampleAnimationSampler(sampler, at, 3, false, scales, channel.node * 3);
         }
       }
     }

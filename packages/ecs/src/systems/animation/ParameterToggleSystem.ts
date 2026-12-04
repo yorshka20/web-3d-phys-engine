@@ -6,8 +6,8 @@ import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGP
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
-import { sampleClipParameter } from '@renderer/assets/clipParameters';
-import { clipTimeAt } from '@renderer/assets/clipPose';
+import { sampleClipParameter } from '@animation/clip/parameters';
+import { clipTimeAt } from '@animation/clip/pose';
 import { toggleDrawn, type ToggleEvent } from './parameterToggle';
 
 /**

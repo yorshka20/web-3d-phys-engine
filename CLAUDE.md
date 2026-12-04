@@ -37,9 +37,10 @@ pnpm dev
 ### Tests
 
 **Vitest is the only test runner** (Jest was removed 2026-12-03). There is **no root `test`
-script** and no root vitest config — tests run per package. Two packages have a Vitest setup: ecs
-(`packages/ecs/vitest.config.ts`, jsdom + setup file) and renderer
-(`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders):
+script** and no root vitest config — tests run per package. Three packages have a Vitest setup:
+ecs (`packages/ecs/vitest.config.ts`, jsdom + setup file), renderer
+(`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders) and
+animation (`packages/animation/vitest.config.ts`, node environment, its own alias only):
 
 ```bash
 pnpm --filter @web-3d-phys-engine/ecs test:run        # all ecs tests
@@ -48,7 +49,12 @@ pnpm --filter @web-3d-phys-engine/ecs exec vitest run src/core/pool/__tests__/Po
 pnpm --filter @web-3d-phys-engine/ecs exec vitest run -t "name pattern"                                    # single test
 pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material   # HGRP contract tests (green)
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
+pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid solver, face rig
 ```
+
+Tests that load a converted glb (clip sampling, root motion, gait speeds, the humanoid binding)
+live in renderer's `assets/__tests__/`: they need the glTF import, which is the renderer's, and
+the animation package must not import it.
 
 Test infrastructure caveats:
 
@@ -107,23 +113,31 @@ happened to a metal-shading fix: three commits for one bug that was still broken
 
 ### Monorepo layout and module resolution (read this first)
 
-Three source packages plus an asset submodule:
+Four source packages plus an asset submodule:
 
 - `packages/ecs` — ECS core plus all game components/systems (including the render *systems*).
+- `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
+  sampling (`clip/`), the Unity humanoid solver and retargeting (`humanoid/`), the face rig
+  (`facial/`), the pose graph (`graph/`: definition, compiled program, phase sync, pose
+  accumulator) and the locomotion measurements (`locomotion/`: root motion, gait speed,
+  takeoff). `AnimatedModel` (`rig.ts`) is the model as animation sees it; the renderer's
+  `GLTFModel` extends it. The glTF importer of clips (`convertGLTFAnimations`,
+  `attachGLTFClips`) stays in the renderer's `assets/`.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
   CPU rayTracing subsystem.
 - `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 
 **Nothing is ever built as a package.** All cross-package imports go through the `@ecs/*` /
-`@renderer/*` aliases straight to source; the workspace packages are one compilation unit split
+`@renderer/*` / `@animation/*` aliases straight to source; the workspace packages are one compilation unit split
 across directories. Package-name imports (`@web-3d-phys-engine/*`) do not appear in source, and
 ecs/renderer deliberately declare no workspace dependency on each other (doing so created a pnpm
 cyclic-dependency warning). `packages/renderer`'s `main: dist` + `tsc -b` build script is
 vestigial — nothing consumes `dist`.
 
-Aliases are declared in **three places that must stay in sync**: root `tsconfig.json` `paths`,
-`packages/web-client/vite.config.ts` `resolve.alias`, and `packages/ecs/vitest.config.ts`.
+Aliases are declared in **places that must stay in sync**: root `tsconfig.json` `paths`,
+`packages/web-client/vite.config.ts` `resolve.alias`, and the vitest configs of ecs, renderer
+and animation.
 
 TypeScript uses `module: ESNext` + `moduleResolution: bundler`. Why (and why NodeNext doesn't
 work here, and how to handle a dependency whose `exports` map blocks deep type imports) is
@@ -131,7 +145,9 @@ documented in `docs/toolchain.md` — read it before touching module/resolution 
 
 ### The ecs ↔ renderer coupling
 
-Target rule: dependencies flow one way — `web-client → ecs → renderer → (third-party only)`.
+Target rule: dependencies flow one way — `web-client → ecs → renderer → animation →
+(third-party only)`; ecs and web-client also import animation directly. `packages/animation`
+imports no other package: a `@renderer` / `@ecs` import there is a layering violation.
 The renderer owns its input vocabulary (`geometry/`, `assets/`, `material/`, `frame/` — the
 `FrameData` contract lives in `@renderer/frame/types`), and its only remaining `@ecs` imports are
 inside the legacy `rayTracing/` subsystem. Old ecs paths re-export the moved types as
@@ -564,7 +580,7 @@ Non-obvious specifics that are easy to get wrong:
 - **`Transform3DSystem` is registered as a `'render'` system** (not logic) — it runs in
   `updateRender` after the logic tick. Moving it changes frame semantics.
 - **A glTF skeleton is posed in three render systems**: `SkeletalAnimationSystem` (ANIMATION)
-  plays the entity's animation graph (`AnimGraphComponent`, `renderer/animation/`: clip /
+  plays the entity's animation graph (`AnimGraphComponent`, `@animation/graph/`: clip /
   blend1d / stateMachine, flattened into weighted clips and blended from the bind pose by
   `PoseAccumulator`) — every frame, playing or paused — then layers edit that local pose
   (`FacialSystem`, FACIAL), then

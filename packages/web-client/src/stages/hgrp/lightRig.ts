@@ -13,7 +13,7 @@ import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityP
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
+import { nodePaths } from '@animation/rig';
 import { LightType } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
@@ -192,7 +192,7 @@ function parseAnchors(
   if (!binding) {
     throw new Error(`${label}: lighting.json has follower anchors but no lighting.binding.json`);
   }
-  const paths = gltfNodePaths(model.nodes ?? [], model.roots ?? []);
+  const paths = nodePaths(model.nodes ?? [], model.roots ?? []);
   ANCHOR_KEYS.forEach((key, followableNodeType) => {
     const entry = binding.anchors[key];
     const path = file.followAnchors?.nodes[key];

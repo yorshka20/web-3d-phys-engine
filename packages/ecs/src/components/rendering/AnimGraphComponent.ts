@@ -1,5 +1,5 @@
 import { Component } from '../../core/ecs/Component';
-import type { AnimGraphInstance, AnimPlayback } from '@renderer/animation/program';
+import type { AnimGraphInstance, AnimPlayback } from '@animation/graph/program';
 
 export interface AnimGraphComponentProps {
   graph?: AnimGraphInstance;

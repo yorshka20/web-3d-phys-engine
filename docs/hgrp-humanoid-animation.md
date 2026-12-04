@@ -9,7 +9,7 @@ export delivers, and how the clips reach the engine. Generic clips keep the pipe
 `hgrp-clip-format.md`; nothing there changes.
 
 Status (2026-09-10): the solver is implemented and validated
-(`packages/renderer/src/assets/humanoid/humanoid.ts`), the converter ships the muscle curves in
+(`packages/animation/src/humanoid/humanoid.ts`), the converter ships the muscle curves in
 the clip glb with the character's Avatar binding beside the model, and the engine solves them
 at play time against whichever character plays the clip (§4) — run over the whole roster and
 the shared sets. Owner notes: `.claude-learnings/animation-pipeline.md`.
@@ -222,8 +222,8 @@ transform to the glb's: `glbLocal = frame(parent)⁻¹ · mirror(unityLocal) · 
 whole transform of a node no muscle drives (`Bip001_Pelvis`); `defaults` fills the curves a
 clip lacks.
 
-Engine touch points (`packages/renderer/src/assets/humanoid/`): `humanoid.ts` the solver,
-`clip.ts` the `GLTFHumanoidClip` read from the extras (`GLTFAnimation.humanoid`) and its
+Engine touch points (`packages/animation/src/humanoid/`): `humanoid.ts` the solver,
+`clip.ts` the `HumanoidClip` read from the extras (`AnimationClip.humanoid`) and its
 sampling, `binding.ts` the `HumanoidModelBinding` (`attachHumanoidRig` hangs it on
 `GLTFModel.humanoid`) and `poseHumanoidClip`, which samples, solves and writes the glb-local
 TRS into the skeleton buffers. `SkeletalAnimationSystem.applyClip` runs it before the clip's
@@ -235,7 +235,7 @@ reads ≥ 0.1 (the client shows an item while its hide curve is below 0.1), on t
 own switch. The web-client fetches `avatar.json` and
 `avatar.binding.json` with the model (`stages/hgrp/characters.ts`).
 
-Validation of the whole chain, offline: `renderer/src/assets/humanoid/__tests__/binding.test.ts`
+Validation of the whole chain, offline: `renderer/src/assets/__tests__/humanoidBinding.test.ts`
 loads a converted character (yvonne, or the folder `HGRP_HUMANOID_ASSETS` names), plays its
 `interact_camera_01` through the runtime path and checks the solved hands against the clip's
 own goals in the glb's world (< 10 mm); against the previous offline bake of the same clips the
@@ -252,7 +252,7 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
   `RootT · scale_B` places B's body. B's own bind pose supplies the curves the clip lacks.
 - **Root motion**: the body is posed relative to the clip's root motion, as Unity's Animator
   poses it — `body = motion⁻¹ · root` (`sampleHumanoidRoot`) — so a clip that travels plays in
-  place, and the motion moves the character instead. `rootMotionOf` (renderer `animation/`)
+  place, and the motion moves the character instead. `rootMotionOf` (`packages/animation`, `locomotion/rootMotion.ts`)
   reports a frame's motion from each clip's `previous → time` span (across a loop's end once),
   blended over the humanoid weight, mirrored into model space and scaled by the Avatar.
   Whoever moves the character decides how much of it to take: `CharacterMovementSystem` mixes
