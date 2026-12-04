@@ -83,6 +83,24 @@ const PERFORMANCE_GROUPS = new Map([
   ['walk', 'Movement'],
 ]);
 
+/**
+ * Whether a clip is the open-world copy of a performance the same set also holds as its
+ * Character Info clip (`relax_sp_01` beside `ui_relax_sp_01`). The two are separate assets of
+ * one performance: the world copy is humanoid and carries the in-world Animator's weights, the
+ * `ui_` one is a Character Info controller state's motion and the one its props and effects are
+ * paired with, so a list showing both shows the same performance twice and only one of them
+ * complete. Across the roster the only clips with such a twin are the relax set.
+ */
+export function isWorldTwinOfCharacterInfoClip(
+  clipName: string,
+  setClipNames: ReadonlySet<string>,
+): boolean {
+  const prefix = ACTOR_PREFIX.exec(clipName)?.[0];
+  if (prefix === undefined) return false;
+  const tail = clipName.slice(prefix.length);
+  return !tail.toLowerCase().startsWith('ui_') && setClipNames.has(`${prefix}ui_${tail}`);
+}
+
 function firstMatch(table: readonly [RegExp, string][], text: string, fallback: string): string {
   return table.find(([pattern]) => pattern.test(text))?.[1] ?? fallback;
 }

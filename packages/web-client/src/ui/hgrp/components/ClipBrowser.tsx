@@ -2,7 +2,13 @@ import { Select } from '@radix-ui/themes';
 import { Command } from 'cmdk';
 import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { categorizeClip, CLIP_CATEGORIES, ClipCategory, ClipCategoryId } from '../clipCategories';
+import {
+  categorizeClip,
+  CLIP_CATEGORIES,
+  ClipCategory,
+  ClipCategoryId,
+  isWorldTwinOfCharacterInfoClip,
+} from '../clipCategories';
 import { WorkbenchClip } from '../store';
 
 // cmdk mounts every item it is given, so a list longer than this is cut and asks for a
@@ -43,18 +49,26 @@ const CATEGORY_ORDER = new Map(CLIP_CATEGORIES.map((category, index) => [categor
  * then by a search; the list is grouped by the finer kind within each category.
  */
 export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: ClipBrowserProps) {
-  const entries = useMemo<ClipEntry[]>(
-    () =>
-      clips.map((clip) => {
+  const entries = useMemo<ClipEntry[]>(() => {
+    const namesByFolder = new Map<string, Set<string>>();
+    for (const clip of clips) {
+      const names = namesByFolder.get(clip.folder) ?? new Set<string>();
+      names.add(fileName(clip));
+      namesByFolder.set(clip.folder, names);
+    }
+    return clips
+      .filter(
+        (clip) => !isWorldTwinOfCharacterInfoClip(fileName(clip), namesByFolder.get(clip.folder)!),
+      )
+      .map((clip) => {
         const category = categorizeClip(fileName(clip));
         return {
           clip,
           category,
           key: `${category.tail} ${category.group} ${categoryLabel(category.category)}`.toLowerCase(),
         };
-      }),
-    [clips],
-  );
+      });
+  }, [clips]);
 
   const sources = useMemo(() => {
     const folders = [...new Set(clips.filter((clip) => !clip.own).map((clip) => clip.folder))];
