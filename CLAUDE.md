@@ -564,10 +564,13 @@ Non-obvious specifics that are easy to get wrong:
 - **`Transform3DSystem` is registered as a `'render'` system** (not logic) — it runs in
   `updateRender` after the logic tick. Moving it changes frame semantics.
 - **A glTF skeleton is posed in three render systems**: `SkeletalAnimationSystem` (ANIMATION)
-  resets the local TRS to the bind pose and applies the clip at its current time — every frame,
-  playing or paused — then layers edit that local pose (`FacialSystem`, FACIAL), then
+  plays the entity's animation graph (`AnimGraphComponent`, `renderer/animation/`: clip /
+  blend1d / stateMachine, flattened into weighted clips and blended from the bind pose by
+  `PoseAccumulator`) — every frame, playing or paused — then layers edit that local pose
+  (`FacialSystem`, FACIAL), then
   `SkeletonPoseSystem` (SKELETON_POSE) composes world matrices and palettes; later slots
-  read the result: `ANIMATION_DRIVEN` decides state from the clip's parameters, then `SocketSystem`
+  read the result (and what the playing state plays, `AnimGraphComponent.current`, never the
+  skeleton — `SkeletonComponent` holds pose buffers only): `ANIMATION_DRIVEN` decides state from the clip's parameters, then `SocketSystem`
   (SOCKETS) carries an entity on a node of another
   entity's pose (`SocketComponent`: an HGRP weapon in a hand) by writing
   `Transform3DComponent.parentMatrix` — the frame that entity's own TRS is expressed in. A layer adds to the sampled pose, so the sampling stage must define

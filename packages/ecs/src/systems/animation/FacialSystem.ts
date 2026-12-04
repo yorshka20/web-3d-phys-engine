@@ -1,5 +1,6 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -21,7 +22,7 @@ import { resolveGLTFModel } from './skeletonModel';
  * The facial layer: between the clip sampling (SkeletalAnimationSystem) and the pose
  * composition (SkeletonPoseSystem), sets the face bones of every entity whose model has a face
  * rig (GLTFModel.facial). The weights are the resting emotion, overridden per region by the face
- * clip that accompanies the playing body clip (GLTFAnimation.facial), with the auto-blink laid
+ * clip that accompanies the body clip the playing state plays (AnimGraphComponent.current), with the auto-blink laid
  * over it unless the face clip pauses it. The same weights drive the rig's blendshapes (the brow morph targets).
  * How far the rig's pose replaces the body clip's own face channels is the clip's
  * `AnimEmotionWeight` curve (facialApplyWeight): a clip that animates the face itself switches
@@ -53,14 +54,14 @@ export class FacialSystem extends System {
         face.nextBlink = rig.blink ? this.blinkInterval(rig.blink) : 0;
       }
 
-      const animation = model?.animations?.[skeleton.clipIndex];
+      const playing = entity.tryGetComponent(AnimGraphComponent)?.current;
       const animator = entity.tryGetComponent(AnimatorStateComponent);
-      if (animator && !animator.faceRig && animation && animator.stateOf(animation.name)) {
+      if (animator && !animator.faceRig && playing?.state && animator.stateAt(playing.state)) {
         face.blinkTime = -1;
         continue;
       }
-      const clip = animation?.facial;
-      facialClipWeights(rig, clip, skeleton.time, face.weights);
+      const clip = playing?.clip.facial;
+      facialClipWeights(rig, clip, playing?.time ?? 0, face.weights);
 
       if (rig.blink && !rig.disableBlink && !clip?.pauseAutoBlink) {
         this.advanceBlink(face, rig.blink, deltaTime);

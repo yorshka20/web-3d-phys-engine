@@ -8,15 +8,15 @@ import {
   EntityRenderVfxComponent,
 } from '@ecs/components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { World } from '@ecs/core/ecs/World';
 import { PARTICLE_STEP } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
-import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
+import { hgrpPlayingNow } from './animatorStates';
 import type { HGRPStageCharacter } from './characters';
 import {
   type LoadedEntityVfx,
@@ -246,15 +246,9 @@ export function loadHGRPEntityEffect(name: string): Promise<LoadedEntityVfx> {
   return tracked(loadEntityVfx(library, name));
 }
 
-/** The name of the clip the character's skeleton plays, '' before it has one. */
+/** The name of the clip the character's playing state plays, '' before it has one. */
 export function hgrpPlayingClip(character: HGRPStageCharacter): string {
-  const skeleton = character.entity?.getComponent<SkeletonComponent>(
-    SkeletonComponent.componentName,
-  );
-  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
-    | GLTFModel
-    | undefined;
-  return (skeleton && model?.animations?.[skeleton.clipIndex]?.name) || '';
+  return hgrpPlayingNow(character)?.clip.name ?? '';
 }
 
 /**
@@ -279,10 +273,10 @@ function vfxCaughtUp(world: World): boolean {
     const fx = entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName);
     if (fx.clock.kind !== 'clip') continue;
     const host = world.getEntityById(fx.clock.host);
-    const skeleton = host?.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
-    if (!skeleton) continue;
+    const playing = host?.tryGetComponent(AnimGraphComponent)?.current;
+    if (!playing) continue;
     if (!fx.simulation) return false;
-    const target = Math.max(0, skeleton.elapsed - fx.startTime);
+    const target = Math.max(0, playing.elapsed - fx.startTime);
     if (Math.abs(target - fx.time) > PARTICLE_STEP) return false;
   }
   return true;

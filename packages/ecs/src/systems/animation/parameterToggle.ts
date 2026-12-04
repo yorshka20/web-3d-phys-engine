@@ -84,7 +84,7 @@ export interface ToggleEvent {
 export interface ToggleClip {
   // Identity of the playing clip; another one is a clip change
   clip: object;
-  // The clip's played seconds (SkeletonComponent.elapsed)
+  // The clip's played seconds (its state's clock, AnimPlayback.elapsed)
   elapsed: number;
   // The parameter at a played time; undefined when the clip does not carry it
   value(played: number): number | undefined;

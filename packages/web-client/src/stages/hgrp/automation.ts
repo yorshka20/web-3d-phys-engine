@@ -1,4 +1,3 @@
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { World } from '@ecs/core/ecs/World';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
@@ -27,7 +26,7 @@ import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { chooseHGRPClipState, stopHGRPAnimator } from './animatorStates';
+import { chooseHGRPClipState, pickHGRPPlayingClip } from './animatorStates';
 import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
@@ -140,12 +139,8 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   }
   if (request.time !== undefined) {
     for (const character of posed) {
-      const skeleton = character.entity?.getComponent<SkeletonComponent>(
-        SkeletonComponent.componentName,
-      );
       // A held frame is the clip on screen at that time, not an entrance handing over to idle
-      if (skeleton) skeleton.next = undefined;
-      stopHGRPAnimator(character);
+      pickHGRPPlayingClip(character);
       seekPlayback(request.time, character);
       setPlaybackPlaying(false, character);
     }

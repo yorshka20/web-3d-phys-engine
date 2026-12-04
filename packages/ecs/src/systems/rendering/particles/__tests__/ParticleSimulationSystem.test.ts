@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Transform3DComponent } from '../../../../components/physics/Transform3DComponent';
 import { ParticleEffectComponent } from '../../../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../../../components/rendering/ParticleRenderComponent';
-import { SkeletonComponent } from '../../../../components/rendering/SkeletonComponent';
+import { AnimGraphComponent } from '../../../../components/rendering/AnimGraphComponent';
+import type { GLTFAnimation } from '@renderer/assets/GltfModel';
 import { World } from '../../../../core/ecs/World';
 import { ParticleSimulationSystem } from '../../ParticleSimulationSystem';
 import { effect, resources, system } from './fixtures';
@@ -53,10 +54,21 @@ describe('ParticleSimulationSystem', () => {
 
   it('follows the host playhead, freezes with it and re-simulates a scrub', () => {
     const host = world.createEntity('object');
-    const skeleton = world.createComponent(SkeletonComponent, {}) as SkeletonComponent;
-    host.addComponent(skeleton);
+    const playback = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
+    host.addComponent(playback);
     world.addEntity(host);
-    skeleton.time = 0.5;
+    // The host's playing state, its clock at `elapsed`
+    const play = (elapsed: number) => {
+      playback.current = {
+        clip: { name: 'clip', duration: 20 } as GLTFAnimation,
+        time: elapsed,
+        elapsed,
+        loop: false,
+        speed: 1,
+        state: undefined,
+      };
+    };
+    play(0.5);
     const entity = spawn({
       effect: fx,
       resources,
@@ -68,20 +80,20 @@ describe('ParticleSimulationSystem', () => {
     );
     const count = () => effectComponent.simulation!.systems[0].simulation.count;
 
-    skeleton.time = 1.55;
+    play(1.55);
     particles.update(1 / 60);
     expect(count()).toBe(10);
     // Paused: the frame time passes, the playhead does not
     for (let i = 0; i < 10; i++) particles.update(1 / 60);
     expect(count()).toBe(10);
     // Scrubbed back
-    skeleton.time = 1.05;
+    play(1.05);
     particles.update(1 / 60);
     expect(count()).toBe(5);
     expect(effectComponent.time).toBeCloseTo(0.55, 6);
 
     effectComponent.stopEmitting();
-    skeleton.time = 10;
+    play(10);
     particles.update(1 / 60);
     expect(effectComponent.finished).toBe(true);
   });

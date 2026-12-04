@@ -1,3 +1,4 @@
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -8,7 +9,6 @@ import { System } from '../../core/ecs/System';
 import { sampleClipParameter } from '@renderer/assets/clipParameters';
 import { clipTimeAt } from '@renderer/assets/clipPose';
 import { toggleDrawn, type ToggleEvent } from './parameterToggle';
-import { resolveGLTFModel } from './skeletonModel';
 
 /**
  * Runs every ParameterToggleComponent's state machine over its driver's clip play, sets the
@@ -34,11 +34,12 @@ export class ParameterToggleSystem extends System {
       );
       const driver = this.world.getEntityById(toggle.driver);
       const skeleton = driver?.tryGetComponent(SkeletonComponent);
-      const clip = driver && skeleton && resolveGLTFModel(driver)?.animations?.[skeleton.clipIndex];
-      if (!skeleton || !clip) {
+      const playing = driver?.tryGetComponent(AnimGraphComponent)?.current;
+      if (!skeleton || !playing) {
         render.setVisible(false);
         continue;
       }
+      const { clip, loop, speed } = playing;
       const name = clip.name ?? '';
       const ignored = toggle.ignoredIn?.test(name) ?? false;
       const undriven = toggle.shownUndrivenIn?.test(name) ?? false;
@@ -46,14 +47,14 @@ export class ParameterToggleSystem extends System {
       const { restarted, events } = timeline.update(
         {
           clip,
-          elapsed: skeleton.elapsed,
+          elapsed: playing.elapsed,
           value: (played) =>
             ignored
               ? undefined
               : sampleClipParameter(
                   clip.parameters,
                   toggle.parameter,
-                  clipTimeAt(clip, played, skeleton.loop),
+                  clipTimeAt(clip, played * speed, loop),
                 ),
           undriven,
         },

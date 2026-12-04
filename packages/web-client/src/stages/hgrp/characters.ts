@@ -5,6 +5,7 @@ import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesCompone
 import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
 import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
@@ -52,7 +53,9 @@ import {
   hgrpEntranceClips,
   loadHGRPPropClips,
   playHGRPAnimatorEntrance,
-  stopHGRPAnimator,
+  playHGRPClip,
+  setHGRPPlaying,
+  stopHGRPPlayback,
 } from './animatorStates';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
@@ -667,7 +670,8 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   // until the character comes on stage (playHGRPEntrance); a character without stage clips
   // of its own keeps it — the pool still offers it every other character's clip, but only
   // when the user asks for one.
-  entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
+  entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  entity.addComponent(world.createComponent(AnimGraphComponent, {}));
   // Its clips' Animator parameters (WeaponHide, the decos' hide curves), which show and hide its props
   entity.addComponent(world.createComponent(AnimCurvesComponent, {}));
   // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
@@ -907,7 +911,7 @@ export async function setHGRPWeapon(
     );
     // A skinned weapon (the funnels) is posed from its own skeleton, in its bind pose
     if (model?.nodes) {
-      entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
+      entity.addComponent(world.createComponent(SkeletonComponent, {}));
     }
     // Drawn with the character, and with the prop whose prefab holds its socket
     entity.addComponent(
@@ -1023,23 +1027,12 @@ function requestedClipOf(character: HGRPStageCharacter): HGRPClipSource | undefi
 // the overview idle through the Animator's exit-time transitions; a requested clip loops instead,
 // and a character without either holds its bind pose
 function playHGRPEntrance(character: HGRPStageCharacter): void {
-  const skeleton = character.entity?.getComponent<SkeletonComponent>(
-    SkeletonComponent.componentName,
-  );
-  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
-    | GLTFModel
-    | undefined;
-  if (!skeleton || !model) return;
   const requested = requestedClipOf(character);
-  skeleton.next = undefined;
   if (requested) {
-    stopHGRPAnimator(character);
-    skeleton.clipIndex = (model.animations ?? []).findIndex((clip) => clip.name === requested.name);
-    skeleton.loop = true;
-    skeleton.time = 0;
-    skeleton.playing = true;
-  } else if (!playHGRPAnimatorEntrance(character, skeleton, model)) {
-    skeleton.playing = false;
+    playHGRPClip(character, requested.name, { loop: true });
+    setHGRPPlaying(character, true);
+  } else if (!playHGRPAnimatorEntrance(character)) {
+    stopHGRPPlayback(character);
   }
 }
 

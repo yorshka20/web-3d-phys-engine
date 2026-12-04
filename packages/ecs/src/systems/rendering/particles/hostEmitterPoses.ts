@@ -41,7 +41,11 @@ export class HostEmitterPoses implements EmitterPoses {
       segment = next;
     }
     const clip = model.animations![segment.clip];
-    const clipTime = clipTimeAt(clip, segment.played + (time - segment.from), segment.loop);
+    const clipTime = clipTimeAt(
+      clip,
+      (segment.played + (time - segment.from)) * segment.speed,
+      segment.loop,
+    );
     this.sampler.nodeMatrix(model, clip, clipTime, node, this.node);
     placeOnSocket(this.placed, this.node, local, follow);
     mat4.multiply(out, this.hostWorld, this.placed);

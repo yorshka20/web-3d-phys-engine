@@ -54,8 +54,8 @@ export interface SpawnedClipEffect {
 /** One left over from the previous clip, still playing out. */
 export interface LeftoverClipEffect {
   entity: string;
-  // The new clip's played time at the change (SkeletonComponent.elapsed): a seek back before
-  // it leaves that clip's past
+  // The new clip's played time at the change (its state's clock, AnimPlayback.elapsed): a seek
+  // back before it leaves that clip's past
   handoff: number;
 }
 

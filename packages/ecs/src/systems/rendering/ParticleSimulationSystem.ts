@@ -1,7 +1,7 @@
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
-import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
@@ -55,9 +55,9 @@ export class ParticleSimulationSystem extends System {
         target = fx.elapsed;
       } else {
         const host = this.world.getEntityById(fx.clock.host);
-        const skeleton = host?.tryGetComponent(SkeletonComponent);
-        // Without its host the effect holds where it is
-        target = skeleton ? skeleton.elapsed - fx.startTime : fx.simulation.time;
+        const playing = host?.tryGetComponent(AnimGraphComponent)?.current;
+        // Without its host's play the effect holds where it is
+        target = playing ? playing.elapsed - fx.startTime : fx.simulation.time;
       }
 
       const root = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;

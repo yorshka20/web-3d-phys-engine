@@ -1,12 +1,11 @@
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
-import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
-import { resolveGLTFModel } from './skeletonModel';
 
 /**
  * Shows and hides the parts bound by each ParameterVisibilityComponent from this frame's
@@ -53,11 +52,8 @@ export class ParameterVisibilitySystem extends System {
   }
 }
 
-// Whether the entity's playing clip is a state of its own Animator controller
+// Whether the entity plays a state of its own Animator controller
 function playsAnimatorState(entity: Entity): boolean {
-  const skeleton = entity.tryGetComponent(SkeletonComponent);
-  const clip = skeleton && resolveGLTFModel(entity)?.animations?.[skeleton.clipIndex];
-  const name = clip?.name;
-  if (name === undefined) return false;
-  return (entity.tryGetComponent(AnimatorStateComponent)?.statesOf(name).length ?? 0) > 0;
+  const state = entity.tryGetComponent(AnimGraphComponent)?.current?.state;
+  return state !== undefined && !!entity.tryGetComponent(AnimatorStateComponent)?.stateAt(state);
 }

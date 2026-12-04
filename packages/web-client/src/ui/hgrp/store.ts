@@ -1,5 +1,5 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
@@ -76,7 +76,11 @@ import {
 import {
   chooseHGRPClipState,
   hgrpClipStates,
-  stopHGRPAnimator,
+  hgrpPlaybackLoops,
+  hgrpPlayingNow,
+  pickHGRPPlayingClip,
+  playHGRPClip,
+  setHGRPPlaying,
 } from '../../stages/hgrp/animatorStates';
 import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
@@ -233,15 +237,8 @@ export function subjectHGRPCharacter(): HGRPStageCharacter | undefined {
   return focusedHGRPCharacter() ?? hgrpStage.characters.find(hgrpOnStage);
 }
 
-function skeletonOf(character: HGRPStageCharacter | undefined): SkeletonComponent | undefined {
-  return character?.entity?.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
-}
-
-function attachedClipName(character: HGRPStageCharacter, index: number): string {
-  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
-    | GLTFModel
-    | undefined;
-  return model?.animations?.[index]?.name ?? '';
+function playbackOf(character: HGRPStageCharacter | undefined): AnimGraphComponent | undefined {
+  return character?.entity?.tryGetComponent(AnimGraphComponent);
 }
 
 export function animationClipsOf(assetId: string): GLTFAnimation[] {
@@ -257,23 +254,24 @@ function clipFolderLabel(clip: HGRPClipSource): string {
 
 function readPlayback(): WorkbenchPlayback {
   const subject = subjectHGRPCharacter();
-  const skeleton = skeletonOf(subject);
-  if (!subject || !skeleton) {
+  const playback = playbackOf(subject);
+  if (!subject || !playback) {
     return { clip: '', states: [], state: 0, playing: false, loop: true, speed: 1, duration: 0 };
   }
-  const clip = attachedClipName(subject, skeleton.clipIndex);
+  const playing = hgrpPlayingNow(subject);
+  const clip = playing?.clip.name ?? '';
   const duration =
     subject.source.clips.find((entry) => entry.name === clip)?.duration ??
-    animationClipsOf(subject.assetId)[skeleton.clipIndex]?.duration ??
+    playing?.clip.duration ??
     0;
   const { names, chosen, distinct } = hgrpClipStates(subject, clip);
   return {
     clip,
     states: distinct ? names : [],
     state: chosen,
-    playing: skeleton.playing,
-    loop: skeleton.loop,
-    speed: skeleton.speed,
+    playing: playback.playing,
+    loop: hgrpPlaybackLoops(subject),
+    speed: playback.speed,
     duration,
   };
 }
@@ -385,7 +383,8 @@ let playheadTime = 0;
 let playheadFrame = 0;
 
 function readPlayheadTime(): number {
-  return skeletonOf(subjectHGRPCharacter())?.time ?? 0;
+  const subject = subjectHGRPCharacter();
+  return (subject && hgrpPlayingNow(subject)?.time) ?? 0;
 }
 
 // The animation system owns the clock; this samples it once per frame while something
@@ -401,13 +400,13 @@ function samplePlayhead(): void {
   }
   const shown = getWorkbenchSnapshot().playback;
   const subject = subjectHGRPCharacter();
-  const skeleton = skeletonOf(subject);
+  const playback = playbackOf(subject);
   if (
     subject &&
-    skeleton &&
-    (skeleton.playing !== shown.playing ||
-      skeleton.loop !== shown.loop ||
-      attachedClipName(subject, skeleton.clipIndex) !== shown.clip)
+    playback &&
+    (playback.playing !== shown.playing ||
+      hgrpPlaybackLoops(subject) !== shown.loop ||
+      (hgrpPlayingNow(subject)?.clip.name ?? '') !== shown.clip)
   ) {
     emitStoreChange();
   }
@@ -602,18 +601,11 @@ export async function selectClipForCharacter(
   character: HGRPStageCharacter,
   name: string,
 ): Promise<void> {
-  const skeleton = skeletonOf(character);
-  if (!skeleton) return;
+  if (!playbackOf(character)) return;
   try {
-    const index = await ensureHGRPClip(character, name);
-    // A pick ends an entrance still running: its one-shot setting goes with its handover
-    if (stopHGRPAnimator(character) || skeleton.next) {
-      skeleton.next = undefined;
-      skeleton.loop = true;
-    }
-    skeleton.clipIndex = index;
-    skeleton.time = 0;
-    skeleton.playing = true;
+    await ensureHGRPClip(character, name);
+    playHGRPClip(character, name);
+    setHGRPPlaying(character, true);
     emitStoreChange();
   } catch (error) {
     console.error(error);
@@ -635,26 +627,25 @@ export function selectClipState(index: number): void {
 }
 
 export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {
-  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
-  if (skeleton) skeleton.playing = playing;
+  const character = target ?? subjectHGRPCharacter();
+  if (character) setHGRPPlaying(character, playing);
   emitStoreChange();
 }
 
 export function setPlaybackLoop(loop: boolean, target?: HGRPStageCharacter): void {
-  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
-  if (skeleton) skeleton.loop = loop;
+  const character = target ?? subjectHGRPCharacter();
+  if (character) pickHGRPPlayingClip(character, loop);
   emitStoreChange();
 }
 
 export function setPlaybackSpeed(speed: number, target?: HGRPStageCharacter): void {
-  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
-  if (skeleton) skeleton.speed = speed;
+  const playback = playbackOf(target ?? subjectHGRPCharacter());
+  if (playback) playback.speed = speed;
   emitStoreChange();
 }
 
 export function seekPlayback(time: number, target?: HGRPStageCharacter): void {
-  const skeleton = skeletonOf(target ?? subjectHGRPCharacter());
-  if (skeleton) skeleton.time = time;
+  playbackOf(target ?? subjectHGRPCharacter())?.graph?.seek(time);
 }
 
 export function selectLookPreset(id: string): void {

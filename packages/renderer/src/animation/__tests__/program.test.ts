@@ -72,7 +72,8 @@ describe('AnimGraphInstance', () => {
     expect(summary(looping.evaluate(clips))).toEqual([
       { clip: 'walk', state: undefined, weight: 1, time: 0.6 },
     ]);
-    expect(looping.dominant!.elapsed).toBeCloseTo(0.8, 9);
+    expect(looping.current(clips)).toMatchObject({ clip: library.get('walk'), state: undefined });
+    expect(looping.current(clips)!.elapsed).toBeCloseTo(0.8, 9);
 
     const held = new AnimGraphInstance(
       compileAnimGraph({ name: 'one', root: { kind: 'clip', clip: 'enter', loop: false } }),
@@ -95,6 +96,12 @@ describe('AnimGraphInstance', () => {
       { clip: 'enter', state: 'enter', weight: 0.9, time: 1.85 },
       { clip: 'idle', state: 'idle', weight: 0.1, time: 2.05 },
     ]);
+    // The state entered plays from the crossfade's start, though the one it leaves still weighs more
+    expect(graph.current(clips)).toMatchObject({
+      state: 'idle',
+      clip: library.get('idle'),
+      loop: true,
+    });
     graph.advance(0.5, clips);
     expect(summary(graph.evaluate(clips))).toEqual([
       { clip: 'idle', state: 'idle', weight: 1, time: 2.55 },
@@ -116,6 +123,7 @@ describe('AnimGraphInstance', () => {
       { clip: 'walk', state: 'move', weight: 0.25, time: 0.2 },
       { clip: 'run', state: 'move', weight: 0.75, time: 0.2 },
     ]);
+    expect(graph.current(clips)?.clip.name).toBe('run');
   });
 
   it('consumes a trigger when a transition takes it and drops it at the end of the frame', () => {

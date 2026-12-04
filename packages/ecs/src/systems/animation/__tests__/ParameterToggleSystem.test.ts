@@ -2,6 +2,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { EntityRenderVfxComponent } from '../../../components/rendering/EntityRenderVfxComponent';
 import { ParameterToggleComponent } from '../../../components/rendering/ParameterToggleComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
@@ -39,7 +40,7 @@ const model = {
 
 describe('ParameterToggleSystem', () => {
   let world: World;
-  let skeleton: SkeletonComponent;
+  let playback: AnimGraphComponent;
   let prop: Entity;
   let vfx: EntityRenderVfxComponent;
 
@@ -59,10 +60,12 @@ describe('ParameterToggleSystem', () => {
         descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: ASSET },
       }),
     );
-    skeleton = world.createComponent(SkeletonComponent, { loop: false }) as SkeletonComponent;
+    const skeleton = world.createComponent(SkeletonComponent, {}) as SkeletonComponent;
     // Posed: the prop has somewhere to stand
     skeleton.worldMatrices = new Float32Array(16);
     driver.addComponent(skeleton);
+    playback = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
+    driver.addComponent(playback);
     world.addEntity(driver);
 
     prop = world.createEntity('object');
@@ -81,15 +84,28 @@ describe('ParameterToggleSystem', () => {
     world.addEntity(prop);
   });
 
+  // The driver's state playing clip `index`, held at its end, its clock at `elapsed`
+  const play = (index: number, elapsed: number) => {
+    const clip = model.animations![index];
+    playback.current = {
+      clip,
+      time: Math.min(elapsed, clip.duration),
+      elapsed,
+      loop: false,
+      speed: 1,
+      state: undefined,
+    };
+  };
+
   const visible = () =>
     prop.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName).isVisible();
 
   it('shows the prop when the parameter falls and plays its appear effect then', async () => {
-    skeleton.time = 0.5;
+    play(0, 0.5);
     await world.updateRender(1 / 60);
     expect(visible()).toBe(false);
 
-    skeleton.advance(1.5, 1);
+    play(0, 1.5);
     await world.updateRender(1 / 60);
     expect(visible()).toBe(true);
     const plays = vfx.events.filter((event) => event.kind === 'play');
@@ -99,8 +115,7 @@ describe('ParameterToggleSystem', () => {
   });
 
   it('follows the owner switch and the undriven rule of the clip', async () => {
-    skeleton.clipIndex = 1;
-    skeleton.time = 0;
+    play(1, 0);
     await world.updateRender(1 / 60);
     expect(visible()).toBe(true);
 

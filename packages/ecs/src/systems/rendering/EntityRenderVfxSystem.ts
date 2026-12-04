@@ -7,6 +7,7 @@ import {
   EntityRenderVfxComponent,
   EntityRenderVfxContribution,
 } from '../../components/rendering/EntityRenderVfxComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
@@ -18,7 +19,7 @@ import {
 } from '@renderer/assets/vfx/entityTypes';
 import type { EntityVfxAfterImage } from '@renderer/assets/vfx/entityTypes';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { clipTimeAt } from '@renderer/assets/clipPose';
+import { AnimGraphInstance, compileAnimGraph } from '@renderer/animation/program';
 import type { RenderEntityVfx } from '@renderer/frame/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { growByInstanceBounds, resolveGLTFModel } from '../animation/skeletonModel';
@@ -163,7 +164,7 @@ export class EntityRenderVfxSystem extends System {
     }
     const host = this.world.getEntityById(vfx.clock.host);
     // Without its host the effects hold where they are
-    return host?.tryGetComponent(SkeletonComponent)?.elapsed ?? vfx.time;
+    return host?.tryGetComponent(AnimGraphComponent)?.current?.elapsed ?? vfx.time;
   }
 
   private contributions(
@@ -291,6 +292,7 @@ export class EntityRenderVfxSystem extends System {
     if (!model || !hostTransform) return undefined;
     const hostRender = host.tryGetComponent(WebGPU3DRenderComponent);
     const hostSkeleton = host.tryGetComponent(SkeletonComponent);
+    const hostPlaying = host.tryGetComponent(AnimGraphComponent)?.current;
 
     const ghost = this.world.createEntity('object');
     ghost.setLabel(`${host.getLabel()}/${effect.name}#${capture.index}`);
@@ -310,16 +312,21 @@ export class EntityRenderVfxSystem extends System {
     transform.parentMatrix = hostTransform.getWorldMatrix();
     ghost.addComponent(transform);
     if (hostSkeleton) {
-      const skeleton = this.world.createComponent(SkeletonComponent, {
-        clipIndex: hostSkeleton.clipIndex,
-        loop: hostSkeleton.loop,
-        playing: false,
-      }) as SkeletonComponent;
-      const clip = model.animations?.[hostSkeleton.clipIndex];
-      // The host's played time at the capture: its clock runs on with the clip's
-      const played = hostSkeleton.elapsed - (vfx.time - capture.at);
-      skeleton.time = clip ? clipTimeAt(clip, Math.max(played, 0), hostSkeleton.loop) : 0;
-      ghost.addComponent(skeleton);
+      ghost.addComponent(this.world.createComponent(SkeletonComponent, {}));
+      if (hostPlaying) {
+        const { clip, loop, speed } = hostPlaying;
+        const graph = new AnimGraphInstance(
+          compileAnimGraph({
+            name: 'capture',
+            root: { kind: 'clip', clip: clip.name, loop, speed },
+          }),
+        );
+        // The host's played time at the capture: its clock runs on with the clip's
+        graph.seek(Math.max(hostPlaying.elapsed - (vfx.time - capture.at), 0));
+        ghost.addComponent(
+          this.world.createComponent(AnimGraphComponent, { graph, playing: false }),
+        );
+      }
     }
     const render = this.world.createComponent(WebGPU3DRenderComponent, {
       visible: false,

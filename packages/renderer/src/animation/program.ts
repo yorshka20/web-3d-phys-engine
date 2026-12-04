@@ -17,10 +17,7 @@ export interface AnimOverlaySample {
   time: number;
 }
 
-/**
- * One clip's share of the frame: what the pose accumulator samples, and what a consumer of the
- * playing state reads (the dominant contribution — the largest weight — stands for the graph).
- */
+/** One clip's share of the frame, for the pose accumulator. */
 export interface AnimContribution {
   clip: GLTFAnimation;
   time: number;
@@ -31,6 +28,22 @@ export interface AnimContribution {
   // included); outside any state, the graph's own clock
   state: string | undefined;
   elapsed: number;
+}
+
+/**
+ * What the graph plays now, for whatever follows the playing state rather than the blend (the
+ * effects a state fires on entry, its face clip, its props' visibility): the clip of the most
+ * recently entered state — at the start of a crossfade too, as an Animator enters a state when
+ * its transition starts — and, within a blend, the heaviest child.
+ */
+export interface AnimPlayback {
+  clip: GLTFAnimation;
+  time: number;
+  // The state's clock (AnimContribution.elapsed); clip time is `elapsed × speed`, wrapped or held
+  elapsed: number;
+  loop: boolean;
+  speed: number;
+  state: string | undefined;
 }
 
 interface CompiledClip {
@@ -238,6 +251,14 @@ export class AnimGraphInstance {
   private readonly machines: MachineState[];
   private readonly output: AnimContribution[] = [];
   private readonly pool: AnimContribution[] = [];
+  private readonly playback: AnimPlayback = {
+    clip: undefined as unknown as GLTFAnimation,
+    time: 0,
+    elapsed: 0,
+    loop: true,
+    speed: 1,
+    state: undefined,
+  };
 
   constructor(readonly program: AnimProgram) {
     this.params = Float64Array.from(program.defaults);
@@ -329,13 +350,37 @@ export class AnimGraphInstance {
     return this.output;
   }
 
-  /** The largest contribution of the last `evaluate`. */
-  get dominant(): AnimContribution | undefined {
-    let best: AnimContribution | undefined;
-    for (const contribution of this.output) {
-      if (!best || contribution.weight > best.weight) best = contribution;
+  /** The clip the current state plays; undefined while it is not attached. */
+  current(clips: AnimClipSource): AnimPlayback | undefined {
+    let node = this.program.root;
+    let elapsed = this.clock;
+    let state: string | undefined;
+    for (;;) {
+      if (node.kind === 'stateMachine') {
+        const machine = this.machines[node.index];
+        elapsed = machine.elapsed;
+        state = node.names[machine.current];
+        node = node.states[machine.current];
+      } else if (node.kind === 'blend1d') {
+        let heaviest = node.children[0];
+        let most = -1;
+        forBlend1d(node, this.params, (child, weight) => {
+          if (weight > most) [heaviest, most] = [child, weight];
+        });
+        node = heaviest;
+      } else {
+        const clip = clips(node.clip);
+        if (!clip) return undefined;
+        const playback = this.playback;
+        playback.clip = clip;
+        playback.time = clipTimeAt(clip, elapsed * node.speed, node.loop);
+        playback.elapsed = elapsed;
+        playback.loop = node.loop;
+        playback.speed = node.speed;
+        playback.state = state;
+        return playback;
+      }
     }
-    return best;
   }
 
   private transition(

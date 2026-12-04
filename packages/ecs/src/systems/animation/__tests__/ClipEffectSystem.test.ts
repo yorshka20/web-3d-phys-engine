@@ -1,3 +1,4 @@
+import { clipTimeAt } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -5,7 +6,7 @@ import { mat4 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
-import { AnimatorStateComponent } from '../../../components/rendering/AnimatorStateComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import {
   ClipEffectsComponent,
   type ClipEffectTrigger,
@@ -71,14 +72,21 @@ describe('ClipEffectSystem', () => {
   let world: World;
   let host: Entity;
   let skeleton: SkeletonComponent;
+  let playback: AnimGraphComponent;
   let clips: ClipEffectsComponent;
+  let model: GLTFModel;
+  // What the host's graph plays, as SkeletalAnimationSystem would report it
+  let clipIndex = 0;
+  let state: string | undefined;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
     world = new World();
     world.addSystem(new ClipEffectSystem());
     world.addSystem(new ParticleSimulationSystem());
-    const model = {
+    clipIndex = 0;
+    state = undefined;
+    model = {
       nodes: [
         {
           name: 'root',
@@ -130,7 +138,9 @@ describe('ClipEffectSystem', () => {
       }),
     );
     host.addComponent(world.createComponent(Transform3DComponent, { position: [5, 0, 0] }));
-    skeleton = world.createComponent(SkeletonComponent, { playing: true }) as SkeletonComponent;
+    skeleton = world.createComponent(SkeletonComponent, {}) as SkeletonComponent;
+    playback = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
+    host.addComponent(playback);
     // A composed pose: the hand one metre up
     skeleton.worldMatrices = new Float32Array(32);
     skeleton.worldMatrices.set(mat4.create(), 0);
@@ -159,9 +169,22 @@ describe('ClipEffectSystem', () => {
     world.addEntity(host);
   });
 
-  // One frame: the playhead moves the way SkeletalAnimationSystem would move it
-  async function frame(time: number) {
-    skeleton.time = time;
+  // The playing state's clock at `elapsed`
+  function play(elapsed: number) {
+    const clip = model.animations![clipIndex];
+    playback.current = {
+      clip,
+      time: clipTimeAt(clip, elapsed, true),
+      elapsed,
+      loop: true,
+      speed: 1,
+      state,
+    };
+  }
+
+  // One frame: the state's clock moves (or is sought) the way SkeletalAnimationSystem moves it
+  async function frame(elapsed: number) {
+    play(elapsed);
     await world.updateRender(STEP);
   }
 
@@ -215,7 +238,7 @@ describe('ClipEffectSystem', () => {
     await frame(0.5);
     const [first, second] = effects();
     const finishing = clips.spawned[0].entity;
-    skeleton.clipIndex = 1;
+    clipIndex = 1;
     await frame(0.1);
     // finishOnExit goes with its clip, live particles and all
     expect(world.getEntityById(finishing)).toBeUndefined();
@@ -237,7 +260,7 @@ describe('ClipEffectSystem', () => {
     for (let t = 0.2; t <= 1.3; t += 0.1) await frame(t);
     const survivor = clips.leftovers[0].entity;
     const time = second.time;
-    skeleton.clipIndex = 0;
+    clipIndex = 0;
     await frame(0.1);
     expect(clips.leftovers.map(({ entity }) => entity)).toEqual([survivor]);
     expect(second.time).toBeCloseTo(time, 6);
@@ -277,7 +300,7 @@ describe('ClipEffectSystem', () => {
     // Leaving the clip removes the effect at the old clip's time; the calls move onto the new
     // clip's clock
     await frame(0.5);
-    skeleton.clipIndex = 1;
+    clipIndex = 1;
     await frame(0.1);
     expect(
       calls().map(([kind, at, , carriedAt]) => [kind, Number(at).toFixed(6), carriedAt]),
@@ -291,26 +314,13 @@ describe('ClipEffectSystem', () => {
   });
 
   it("plays a shared clip as its Animator's state, swapping a playing clip's effects", async () => {
-    const state = (path: string) => ({ path, clip: 'entrance', loop: false, layers: [] });
-    const animator = world.createComponent(AnimatorStateComponent, {
-      byClip: new Map([
-        [
-          'entrance',
-          [
-            state('Base Layer.Overview.Start'),
-            state('Base Layer.Overview.FromEquip'),
-            state('Base Layer.Overview.FromDoc'),
-          ],
-        ],
-      ]),
-    }) as AnimatorStateComponent;
-    host.addComponent(animator);
+    state = 'Base Layer.Overview.Start';
     clips.effects.set('looping', { effect: looping, resources });
     await frame(0);
     await frame(0.5);
     expect(effects()).toHaveLength(2);
 
-    animator.enterState('Base Layer.Overview.FromEquip');
+    state = 'Base Layer.Overview.FromEquip';
     await frame(0.55);
     // The first state's effects are gone at once; the second's stands at the playhead
     expect(clips.leftovers).toHaveLength(0);
@@ -319,16 +329,9 @@ describe('ClipEffectSystem', () => {
     expect(effects()[0].startTime).toBe(0);
     expect(liveCount(effects()[0])).toBe(5);
 
-    // The choice stays with the clip across a change and back
-    skeleton.clipIndex = 1;
-    await frame(0.1);
-    skeleton.clipIndex = 0;
-    await frame(0.1);
-    expect(clips.spawned.map(({ trigger }) => trigger.node)).toEqual([0]);
-
     // A state that fires no effects plays the clip with none
-    animator.chooseState('entrance', 2);
-    await frame(0.2);
+    state = 'Base Layer.Overview.FromDoc';
+    await frame(0.6);
     expect(clips.spawned).toHaveLength(0);
   });
 
@@ -337,27 +340,22 @@ describe('ClipEffectSystem', () => {
     await frame(0);
     const fx = effects().find((effect) => effect.effect === looping)!;
     // Playback crosses the 3 s clip's end: the playhead wraps, the played time runs on
-    for (let t = STEP; t <= 3.5; t += STEP) {
-      skeleton.advance(t % 3, STEP);
-      await world.updateRender(STEP);
-    }
-    expect(skeleton.time).toBeLessThan(0.6);
-    expect(skeleton.elapsed).toBeCloseTo(3.5, 2);
+    let t = 0;
+    while (t + STEP <= 3.5) await frame((t += STEP));
+    expect(playback.current!.time).toBeLessThan(0.6);
     expect(effects()).toContain(fx);
-    expect(fx.time).toBeCloseTo(skeleton.elapsed, 2);
+    expect(fx.time).toBeCloseTo(t, 2);
     // Still emitting at its steady rate, not restarted at the wrap
     expect(liveCount(fx)).toBe(10);
 
     // A seek is a fresh start of the clip: the effects re-simulate from there
-    skeleton.time = 0.25;
-    await world.updateRender(STEP);
-    expect(skeleton.elapsed).toBe(0.25);
+    await frame(0.25);
     expect(liveCount(fx)).toBe(2);
   });
 
   it("places a stationary effect at its clip's start pose, however late it spawns", async () => {
     clips.effects.delete('burning');
-    skeleton.clipIndex = 1;
+    clipIndex = 1;
     await frame(0);
     // The effect arrives two seconds in, the live hand 3 m up by then
     skeleton.worldMatrices!.set(mat4.fromTranslation(mat4.create(), [0, 3, 0]), 16);
@@ -395,12 +393,12 @@ describe('ClipEffectSystem', () => {
         ],
       ],
     ]);
-    skeleton.clipIndex = 1;
+    clipIndex = 1;
     await frame(0);
     clips.effects.set('trail', { effect: trail, resources });
     await frame(2);
     const [fx] = effects();
-    expect(fx.emitter!.segments).toEqual([{ from: 0, clip: 1, played: 0, loop: true }]);
+    expect(fx.emitter!.segments).toEqual([{ from: 0, clip: 1, played: 0, loop: true, speed: 1 }]);
     const batch = world
       .getEntityById(clips.spawned[0].entity)!
       .getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName).batches[0];
@@ -414,16 +412,21 @@ describe('ClipEffectSystem', () => {
     expect(Math.max(...ys)).toBeGreaterThan(2.8);
 
     // Handed over to another clip, its path goes on through that clip's poses
-    skeleton.clipIndex = 0;
-    skeleton.time = 0;
-    await world.updateRender(STEP);
-    expect(fx.emitter!.segments[1]).toEqual({ from: fx.time, clip: 0, played: 0, loop: true });
+    clipIndex = 0;
+    await frame(0);
+    expect(fx.emitter!.segments[1]).toEqual({
+      from: fx.time,
+      clip: 0,
+      played: 0,
+      loop: true,
+      speed: 1,
+    });
   });
 
   it('restarts from nothing on request, and hides with its host', async () => {
     clips.effects.set('looping', { effect: looping, resources });
     await frame(0);
-    skeleton.clipIndex = 1;
+    clipIndex = 1;
     await frame(0.1);
     // The looping leftover and the new clip's effect; the finishing one went with its clip
     expect(effects()).toHaveLength(2);

@@ -20,6 +20,8 @@ export interface AnimatorState {
   // Its motion (GLTFAnimation.name) and whether the state loops it
   clip: string;
   loop: boolean;
+  // Clip seconds per second of the state's clock; 1 when absent
+  speed?: number;
   layers: readonly AnimatorStateLayer[];
   // The transition Unity takes on its own once the motion has played (no condition)
   exit?: AnimatorStateExit;
@@ -46,10 +48,10 @@ export interface AnimatorStateProps {
 }
 
 /**
- * The Animator state machine of a skinned entity as far as the viewer plays it: the viewer
- * plays a clip, so which of the states sharing it the clip stands for is a choice per clip,
- * the first by default. SkeletalAnimationSystem plays the chosen state's prop layers beside
- * the clip; whatever else hangs off a state reads the same choice.
+ * The Animator controller of a skinned entity as far as the viewer reads it: the states that
+ * play each clip, with their props' clips and exit-time transitions. What the entity plays is
+ * its animation graph (AnimGraphComponent), built from these states by whoever picks the
+ * playback; whatever hangs off the playing state looks the state up here by its path.
  */
 export class AnimatorStateComponent extends Component {
   static componentName = 'AnimatorState';
@@ -59,17 +61,11 @@ export class AnimatorStateComponent extends Component {
   // (SkeletalMorphComponent). Character Info's display model (CharUIModelMono) does not: while
   // one of its states plays, the clip's own face channels are the face, as in the game.
   faceRig = true;
-  // The chosen state per clip, an index into byClip's list; a clip absent here plays its first
-  readonly chosenStates = new Map<string, number>();
-  // Whether playback follows the state machine's exit-time transitions (SkeletalAnimationSystem
-  // cues the next state), as from the Character Info entrance; a clip picked by hand plays on
-  // its own
-  following = false;
+  private byPath = new Map<string, AnimatorState>();
 
   constructor(props: AnimatorStateProps) {
     super(AnimatorStateComponent.componentName);
-    this.byClip = props.byClip;
-    this.faceRig = props.faceRig ?? true;
+    this.assign(props);
   }
 
   /** The states that play `clip`, empty for a clip no state plays. */
@@ -77,53 +73,28 @@ export class AnimatorStateComponent extends Component {
     return this.byClip.get(clip) ?? [];
   }
 
-  /** The index of the state `clip` plays as. */
-  indexOf(clip: string): number {
-    return this.chosenStates.get(clip) ?? 0;
-  }
-
-  /** The state `clip` plays as; undefined for a clip no state plays. */
-  stateOf(clip: string): AnimatorState | undefined {
-    return this.statesOf(clip)[this.indexOf(clip)];
-  }
-
   /** The state at full path `path`, if one plays a clip. */
   stateAt(path: string): AnimatorState | undefined {
-    for (const states of this.byClip.values()) {
-      const state = states.find((candidate) => candidate.path === path);
-      if (state) return state;
-    }
-    return undefined;
-  }
-
-  /** Makes the state at `path` the one its clip plays as. */
-  enterState(path: string): AnimatorState {
-    const state = this.stateAt(path);
-    if (!state) throw new RangeError(`no state ${path}`);
-    this.chosenStates.set(state.clip, this.statesOf(state.clip).indexOf(state));
-    return state;
-  }
-
-  /** Plays `clip` as its state `index` from now on. */
-  chooseState(clip: string, index: number): void {
-    const count = this.statesOf(clip).length;
-    if (!Number.isInteger(index) || index < 0 || index >= count) {
-      throw new RangeError(`clip ${clip} has ${count} states, no state ${index}`);
-    }
-    this.chosenStates.set(clip, index);
+    return this.byPath.get(path);
   }
 
   recreate(props: AnimatorStateProps): void {
     this.reset();
-    this.byClip = props.byClip;
-    this.faceRig = props.faceRig ?? true;
+    this.assign(props);
   }
 
   reset(): void {
     super.reset();
     this.byClip = new Map();
-    this.chosenStates.clear();
-    this.following = false;
+    this.byPath = new Map();
     this.faceRig = true;
+  }
+
+  private assign(props: AnimatorStateProps): void {
+    this.byClip = props.byClip;
+    this.byPath = new Map(
+      [...props.byClip.values()].flat().map((state) => [state.path, state] as const),
+    );
+    this.faceRig = props.faceRig ?? true;
   }
 }

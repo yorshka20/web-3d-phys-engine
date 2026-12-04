@@ -9,8 +9,9 @@ import type {
 /**
  * Where an effect's time comes from. `free` advances with the frame time unless `paused` (its
  * time can still be set through `elapsed`, a rewind re-simulating). `clip` follows the time
- * the host entity's clip has played (SkeletonComponent.elapsed, which runs on through a looping
- * clip's wraps): a paused host freezes the effect, a seek back re-simulates it.
+ * the host entity's clip has played (its state's clock, AnimPlayback.elapsed, which runs on
+ * through a looping clip's wraps): a paused host freezes the effect, a seek back re-simulates
+ * it.
  */
 export type ParticleEffectClock =
   | { kind: 'free'; paused?: boolean }
@@ -22,9 +23,11 @@ export interface EffectEmitterSegment {
   from: number;
   // Index into the host model's animations
   clip: number;
-  // The clip's played time at `from` (SkeletonComponent.elapsed)
+  // The clip's played time at `from` (its state's clock, AnimPlayback.elapsed)
   played: number;
   loop: boolean;
+  // Clip seconds per played second
+  speed: number;
 }
 
 /**

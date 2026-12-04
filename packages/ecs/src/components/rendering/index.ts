@@ -1,5 +1,6 @@
 export * from './AnimationComponent';
 export * from './AnimCurvesComponent';
+export * from './AnimGraphComponent';
 export * from './AnimatorStateComponent';
 export * from './ParameterToggleComponent';
 export * from './ParameterVisibilityComponent';
