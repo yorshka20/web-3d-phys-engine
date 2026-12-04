@@ -1,25 +1,50 @@
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
-import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
+import {
+  LocomotionAnimComponent,
+  type TurnInPlaceParams,
+} from '../../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent, type Gait } from '../../components/movement/MoveIntentComponent';
+import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { wrapAngle } from './angles';
+import type { AnimGraphInstance } from '@animation/graph/program';
+import { animatorHash } from '@animation/clip/parameters';
 
 // The clips' own numbering of the gaits (their GaitMark curve)
 const GAIT_MARK: Record<Gait, number> = { walk: 1, run: 2, sprint: 3 };
+
+// The turn-on-the-spot clips' curves: 1 while the turn just entered may still take a new
+// angle, then below 0; and the share of the clip's turn played so far, 0 → 1
+const NEW_TURN = animatorHash('isDuringNewTurnInsitu');
+const TURN_PLAYED = animatorHash('turnAnimRootMotionPercent');
+// The client's rules for a turn under way (CharacterAnimationBlackboard._UpdateTurningInsitu):
+// another turn follows once the way to face is this much further than the turn has left and
+// at least MIN_AGAIN away; while the way to face is still swinging faster than SWINGING the
+// clips turn at their own pace, after it the turn is warped to land on it, by at most
+// MAX_WARP. The client's swing test is 0.5° a frame, at 60 frames a second.
+const AGAIN_RATIO = 1.5;
+const MIN_AGAIN = (20 * Math.PI) / 180;
+const SWINGING = (30 * Math.PI) / 180;
+const MAX_WARP = 3;
 
 /**
  * Feeds each character's movement and intent to the parameters of its animation graph, before
  * the graph plays: the movement as the last frame left it, which the clips then follow (the
  * movement of this frame takes the root motion they play).
+ *
+ * It also steers the turn on the spot the way the client does: it keeps each turn's angle,
+ * tells the graph when the way to face got away from the turn under way, and warps the
+ * clips' turn (CharacterMovementComponent.rootTurnScale) so that the turn ends facing the way
+ * asked, whatever angle its clips were animated for.
  */
 export class LocomotionAnimSystem extends System {
   constructor() {
     super('LocomotionAnimSystem', SystemPriorities.LOCOMOTION_ANIM, 'render');
   }
 
-  update(): void {
+  update(deltaTime: number): void {
     for (const entity of this.world.getEntitiesWithComponents([
       CharacterMovementComponent,
       MoveIntentComponent,
@@ -28,9 +53,10 @@ export class LocomotionAnimSystem extends System {
     ])) {
       const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
       if (!graph) continue;
-      const { params } = entity.getComponent<LocomotionAnimComponent>(
+      const locomotion = entity.getComponent<LocomotionAnimComponent>(
         LocomotionAnimComponent.componentName,
       );
+      const { params } = locomotion;
       const movement = entity.getComponent<CharacterMovementComponent>(
         CharacterMovementComponent.componentName,
       );
@@ -44,6 +70,62 @@ export class LocomotionAnimSystem extends System {
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
       if (params.jumping) graph.set(params.jumping, movement.jumping);
+      if (params.turnInPlace) {
+        const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
+        turnInPlace(params.turnInPlace, locomotion, movement, intent, curves, graph, deltaTime);
+      }
     }
   }
+}
+
+function turnInPlace(
+  params: TurnInPlaceParams,
+  state: LocomotionAnimComponent,
+  movement: CharacterMovementComponent,
+  intent: MoveIntentComponent,
+  curves: ReadonlyMap<number, number> | undefined,
+  graph: AnimGraphInstance,
+  deltaTime: number,
+): void {
+  const [fx, fz] = intent.face;
+  const faceYaw = fx !== 0 || fz !== 0 ? Math.atan2(fx, fz) : undefined;
+  const angle = faceYaw === undefined ? 0 : wrapAngle(faceYaw - movement.yaw);
+  const swing =
+    faceYaw === undefined || state.faceYaw === undefined || deltaTime <= 0
+      ? 0
+      : Math.abs(wrapAngle(faceYaw - state.faceYaw)) / deltaTime;
+  state.faceYaw = faceYaw;
+  graph.set(params.face, angle);
+
+  // A turn's clips raise their new-turn curve as it is entered: that turn plays in the state
+  // other than the last one's
+  const window = curves?.get(NEW_TURN) ?? 0;
+  if (window > 0 && state.turnWindow <= 0) state.turnOnA = !state.turnOnA;
+  state.turnWindow = window;
+  graph.set(params.onA, state.turnOnA);
+
+  const played = curves?.get(TURN_PLAYED);
+  if (played !== undefined && (played < 0.01 || played > 0.99)) state.turnAngle = 0;
+  // The turn under way takes the angle while its window is open; outside it, the angle waits
+  // in the state the next turn enters
+  const current = state.turnOnA ? params.angleA : params.angleB;
+  const next = state.turnOnA ? params.angleB : params.angleA;
+  if (window > 0) {
+    state.turnAngle = Math.abs(angle);
+    graph.set(current, angle);
+  } else {
+    graph.set(next, angle);
+  }
+
+  let again = false;
+  let warp = 1;
+  if (played !== undefined) {
+    const remaining = Math.abs(angle);
+    // What the turn has left to turn, by the angle it set out on
+    const left = Math.abs(1 - played) * state.turnAngle;
+    again = left * AGAIN_RATIO < remaining && remaining > MIN_AGAIN;
+    if (swing <= SWINGING && left > 0) warp = Math.min(remaining / left, MAX_WARP);
+  }
+  graph.set(params.again, again);
+  movement.rootTurnScale = warp;
 }

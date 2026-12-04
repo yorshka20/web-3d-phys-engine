@@ -75,7 +75,7 @@ export class CharacterMovementSystem extends System {
       vec3.set(this.rooted, 0, 0, 0);
       let rootTurn = 0;
       if (motion) {
-        rootTurn = yawOf(motion.rotation);
+        rootTurn = yawOf(motion.rotation) * movement.rootTurnScale;
         vec3.transformQuat(this.rooted, movement.pivot, motion.rotation);
         vec3.subtract(this.rooted, this.rooted, movement.pivot);
         vec3.add(this.rooted, this.rooted, motion.translation);

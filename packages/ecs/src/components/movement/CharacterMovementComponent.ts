@@ -41,6 +41,10 @@ export class CharacterMovementComponent extends Component {
   jumpDelay = 0;
   gravity = 9.81;
 
+  // The clips' turn is played this many times over (root motion warp): a turn on the spot
+  // animated for 90° or 180° lands on the angle actually asked for
+  rootTurnScale = 1;
+
   // Ground speed along the facing, units/s
   speed = 0;
   // Facing about world up, radians: yaw 0 faces +Z
@@ -76,6 +80,7 @@ export class CharacterMovementComponent extends Component {
     this.jumpHeight = 0;
     this.jumpDelay = 0;
     this.gravity = 9.81;
+    this.rootTurnScale = 1;
     this.speed = 0;
     this.yaw = 0;
     this.ground = undefined;

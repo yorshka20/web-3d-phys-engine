@@ -37,7 +37,8 @@ import {
 // shared set (`_common/<bodyType>`): its in-place gait cycles, blended by ground speed at the
 // speeds they are animated for and kept in step by their phase curve, entered through a start
 // toward the asked direction and left through a stop on the foot the cycle stands on; Space
-// jumps off the foot the cycle stands on and lands back into the cycle or the stand.
+// jumps off the foot the cycle stands on and lands back into the cycle or the stand. A tap of
+// a direction key from a stand turns on the spot toward it.
 
 const GAIT_CYCLES = {
   idle: 'idle_loop',
@@ -56,6 +57,14 @@ const PARAMS = {
   turn: 'turn',
   gait: 'gait',
   jumping: 'jumping',
+} as const;
+// The turn on the spot's parameters (LocomotionAnimSystem steers them)
+const TURN_PARAMS = {
+  face: 'face',
+  angleA: 'turnA',
+  angleB: 'turnB',
+  onA: 'turnOnA',
+  again: 'turnAgain',
 } as const;
 // The clips' numbering of the gaits (their GaitMark curve); LocomotionAnimSystem's too
 const GAIT_MARK: Record<Gait, number> = { walk: 1, run: 2, sprint: 3 };
@@ -85,6 +94,23 @@ const STARTS: Record<Gait, readonly { clip: string; turn: number }[]> = {
     { clip: 'sprint_start_rb', turn: (-3 * Math.PI) / 4 },
   ],
 };
+/**
+ * The turns on the spot, by the turn they are animated for (radians, positive to the left),
+ * blended by the angle a turn sets out on; the root motion is warped to land on it exactly.
+ */
+const TURNS: readonly { clip: string; at: number }[] = [
+  { clip: 'idle_turn_r_180', at: -Math.PI },
+  { clip: 'idle_turn_r_90', at: -Math.PI / 2 },
+  { clip: 'idle_turn_l_0', at: 0 },
+  { clip: 'idle_turn_l_90', at: Math.PI / 2 },
+  { clip: 'idle_turn_l_180', at: Math.PI },
+];
+// A stand turns toward a way to face further off than this; nearer, it stays as it is (the
+// client's least angle a turn chains on)
+const TURN_ABOVE = (20 * Math.PI) / 180;
+// Raised while a turn just entered may still take a new angle; another turn follows only
+// after it
+const NEW_TURN_CURVE = 'isDuringNewTurnInsitu';
 // The stops, one per foot it plants; a body type may lack one or both of a gait's
 const STOPS: Record<Gait, readonly string[]> = {
   walk: ['walk_stop_l', 'walk_stop_r'],
@@ -209,6 +235,7 @@ export async function enterHGRPControl(
   const named = (suffix: string) => commonClipName(bodyType, suffix);
   const wanted = [
     ...Object.values(GAIT_CYCLES),
+    ...TURNS.map((turn) => turn.clip),
     ...GAITS.flatMap((gait) => [...STARTS[gait].map((start) => start.clip), ...STOPS[gait]]),
     ...[...Object.values(JUMP_STARTS), ...Object.values(JUMP_LANDS), FALL].flatMap((clip) =>
       FEET.map((foot) => footed(clip, foot)),
@@ -266,7 +293,11 @@ export async function enterHGRPControl(
   };
 
   const footHash = animatorHash(FOOT_CURVE);
-  const { graph: locomotion, jumps } = locomotionGraph(bodyType, gaitSpeeds, (suffix) => {
+  const {
+    graph: locomotion,
+    jumps,
+    turns,
+  } = locomotionGraph(bodyType, gaitSpeeds, (suffix) => {
     const clip = loaded.get(suffix);
     return clip && { name: named(suffix), foot: sampleClipParameter(clip.parameters, footHash, 0) };
   });
@@ -285,7 +316,11 @@ export async function enterHGRPControl(
       gravity: GRAVITY * rig.scale,
     }),
   );
-  entity.addComponent(world.createComponent(LocomotionAnimComponent, { params: PARAMS }));
+  entity.addComponent(
+    world.createComponent(LocomotionAnimComponent, {
+      params: turns ? { ...PARAMS, turnInPlace: TURN_PARAMS } : PARAMS,
+    }),
+  );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));
 
   if (camera) {
@@ -354,7 +389,12 @@ interface LocomotionClip {
  * The locomotion state machine: stand, start, move, stop, jump. `clip` gives a body-type clip
  * by its suffix, undefined where the body type lacks it; `jumps` is whether it can jump.
  *
- * - **idle** stands; asked to move, it starts in the asked gait toward the asked direction.
+ * - **idle** stands; asked to move, it starts in the asked gait toward the asked direction;
+ *   asked to face further off than TURN_ABOVE (a tapped direction), it turns on the spot.
+ * - **turn_a / turn_b** turn on the spot (TURNS blended by the turn's angle, its root motion
+ *   warped onto it), alternately, so that a turn can follow one that has not faded out yet
+ *   when the way to face moves on; once it stops blocking it starts as the stand does when
+ *   asked to move, and settles into the stand at its end.
  * - **start_<gait>_<i>** steps off (STARTS), moved by the code; near its end it hands over to
  *   the cycle in step, or stops if let go.
  * - **move** is the gait cycles blended by speed, in step (the stand at 0, so slowing below a
@@ -373,7 +413,7 @@ function locomotionGraph(
   bodyType: string,
   gaitSpeeds: Record<Gait, number>,
   clip: (suffix: string) => LocomotionClip | undefined,
-): { graph: AnimGraphDef; jumps: boolean } {
+): { graph: AnimGraphDef; jumps: boolean; turns: boolean } {
   const named = (suffix: string): string | undefined => clip(suffix)?.name;
   const needed = (suffix: string): string => {
     const name = named(suffix);
@@ -398,6 +438,9 @@ function locomotionGraph(
   const transitions: AnimTransitionDef[] = [];
   const moving = { param: PARAMS.moving, op: '==', value: true } as const;
   const still = { param: PARAMS.moving, op: '==', value: false } as const;
+  const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+
+  const turnStates = turnInPlaceStates(clip, states, transitions, still);
 
   // Each gait's stop state, or the next slower gait's where it has none
   const stopOf = {} as Record<Gait, string>;
@@ -434,6 +477,12 @@ function locomotionGraph(
       }
       transitions.push(
         { from: 'idle', to: name, when, duration: START_BLEND },
+        ...turnStates.map((from) => ({
+          from,
+          to: name,
+          when: [...when, released],
+          duration: START_BLEND,
+        })),
         { from: name, to: 'move', exitTime: START_EXIT, duration: CYCLE_BLEND, sync: PHASE_CURVE },
         { from: name, to: stopOf[gait], when: [still], duration: CYCLE_BLEND, sync: PHASE_CURVE },
       );
@@ -492,11 +541,68 @@ function locomotionGraph(
         [PARAMS.turn]: { type: 'float' },
         [PARAMS.gait]: { type: 'float' },
         [PARAMS.jumping]: { type: 'bool' },
+        [TURN_PARAMS.face]: { type: 'float' },
+        [TURN_PARAMS.angleA]: { type: 'float' },
+        [TURN_PARAMS.angleB]: { type: 'float' },
+        [TURN_PARAMS.onA]: { type: 'bool' },
+        [TURN_PARAMS.again]: { type: 'bool' },
       },
       root: { kind: 'stateMachine', entry: 'idle', states, transitions },
     },
     jumps,
+    turns: turnStates.length > 0,
   };
+}
+
+/**
+ * Adds the turn on the spot's two states and their transitions among themselves and to the
+ * stand (see locomotionGraph), and returns their names; none where the body type has no turn.
+ */
+function turnInPlaceStates(
+  clip: (suffix: string) => LocomotionClip | undefined,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+  still: AnimCondition,
+): string[] {
+  const children = TURNS.flatMap(({ clip: suffix, at }) => {
+    const turn = clip(suffix);
+    return turn ? [{ at, node: { kind: 'clip', clip: turn.name, loop: false } as const }] : [];
+  });
+  if (children.length === 0) return [];
+  const pair = [
+    { state: 'turn_a', angle: TURN_PARAMS.angleA, onA: false },
+    { state: 'turn_b', angle: TURN_PARAMS.angleB, onA: true },
+  ];
+  for (const [i, { state, angle, onA }] of pair.entries()) {
+    states[state] = { kind: 'blend1d', param: angle, children };
+    // The stand enters the state the last turn did not play in
+    const next = { param: TURN_PARAMS.onA, op: '==', value: onA } as const;
+    for (const side of [
+      { param: TURN_PARAMS.face, op: '>', value: TURN_ABOVE },
+      { param: TURN_PARAMS.face, op: '<', value: -TURN_ABOVE },
+    ] as const) {
+      transitions.push({
+        from: 'idle',
+        to: state,
+        when: [still, next, side],
+        duration: START_BLEND,
+      });
+    }
+    transitions.push(
+      {
+        from: state,
+        to: pair[1 - i].state,
+        when: [
+          still,
+          { param: TURN_PARAMS.again, op: '==', value: true },
+          { curve: NEW_TURN_CURVE, op: '<', value: 0 },
+        ],
+        duration: START_BLEND,
+      },
+      { from: state, to: 'idle', exitTime: STOP_EXIT, duration: SETTLE_BLEND },
+    );
+  }
+  return pair.map(({ state }) => state);
 }
 
 /**

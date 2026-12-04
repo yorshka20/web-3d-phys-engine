@@ -95,6 +95,11 @@ describe('CharacterMovementSystem', () => {
     expect(movement.yaw).toBeCloseTo(Math.PI / 2, 6);
     expect(Array.from(feet())).toEqual([4, 0, -1].map((v) => expect.closeTo(v, 5)));
     expect(movement.speed).toBeCloseTo(5, 5);
+
+    // A warped turn plays its yaw that many times over
+    movement.rootTurnScale = 0.5;
+    await world.updateRender(0.1);
+    expect(movement.yaw).toBeCloseTo((3 * Math.PI) / 4, 6);
   });
 
   it('jumps after its delay, flies with its takeoff speed and facing, and lands', async () => {

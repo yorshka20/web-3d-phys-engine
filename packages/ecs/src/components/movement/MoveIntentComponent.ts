@@ -15,6 +15,9 @@ export class MoveIntentComponent extends Component {
   gait: Gait = 'run';
   // Asks for a jump this frame: an edge, not a held key
   jump = false;
+  // World x / z of the way to face while standing (a tapped direction, later what an AI looks
+  // at); zero for no preference
+  readonly face: [number, number] = [0, 0];
 
   constructor() {
     super(MoveIntentComponent.componentName);
@@ -30,5 +33,7 @@ export class MoveIntentComponent extends Component {
     this.direction[1] = 0;
     this.gait = 'run';
     this.jump = false;
+    this.face[0] = 0;
+    this.face[1] = 0;
   }
 }

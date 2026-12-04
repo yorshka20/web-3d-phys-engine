@@ -13,6 +13,29 @@ export interface LocomotionAnimParams {
   gait?: string;
   // Bool: from the asked jump until the character lands
   jumping?: string;
+  // The turn on the spot toward the way to face (MoveIntentComponent.face)
+  turnInPlace?: TurnInPlaceParams;
+}
+
+/**
+ * A turn on the spot plays in one of two alternating states, so a turn can follow a turn
+ * that is still fading out: the one entered next reads its own angle while the other's stays
+ * where it was.
+ */
+export interface TurnInPlaceParams {
+  // Float: the way to face's angle from the facing now, radians in (-π, π], positive to the
+  // left; 0 without a way to face
+  face: string;
+  // Float: the angle each of the two turn states turns by, radians, positive to the left; it
+  // follows `face` while its turn may still take a new angle (the clips' isDuringNewTurnInsitu
+  // curve), then holds
+  angleA: string;
+  angleB: string;
+  // Bool: the turn last entered is A's; the next one enters B's
+  onA: string;
+  // Bool: the way to face moved on faster than the turn under way can reach it; another
+  // turn should follow
+  again: string;
 }
 
 export interface LocomotionAnimProps {
@@ -28,6 +51,14 @@ export class LocomotionAnimComponent extends Component {
 
   params: LocomotionAnimParams = {};
 
+  // The turn on the spot as LocomotionAnimSystem last left it: which state the turn under way
+  // plays in, the clips' new-turn curve, the angle the turn set out to turn by (radians, its
+  // size) and the way to face's heading (radians; undefined without one)
+  turnOnA = false;
+  turnWindow = 0;
+  turnAngle = 0;
+  faceYaw: number | undefined = undefined;
+
   constructor(props: LocomotionAnimProps) {
     super(LocomotionAnimComponent.componentName);
     this.params = { ...props.params };
@@ -41,5 +72,9 @@ export class LocomotionAnimComponent extends Component {
   reset(): void {
     super.reset();
     this.params = {};
+    this.turnOnA = false;
+    this.turnWindow = 0;
+    this.turnAngle = 0;
+    this.faceYaw = undefined;
   }
 }
