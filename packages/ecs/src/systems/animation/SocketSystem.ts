@@ -14,7 +14,7 @@ import { placeOnSocket } from './socketPlacement';
  */
 export class SocketSystem extends System {
   constructor() {
-    super('SocketSystem', SystemPriorities.ANIMATION_DRIVEN, 'render');
+    super('SocketSystem', SystemPriorities.SOCKETS, 'render');
   }
 
   private readonly placed = mat4.create();

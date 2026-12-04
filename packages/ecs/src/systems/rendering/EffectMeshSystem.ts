@@ -32,7 +32,7 @@ export class EffectMeshSystem extends System {
   private readonly bone = mat4.create();
 
   constructor() {
-    super('EffectMeshSystem', SystemPriorities.PARTICLES, 'render');
+    super('EffectMeshSystem', SystemPriorities.EFFECT_MESH, 'render');
   }
 
   update(): void {
