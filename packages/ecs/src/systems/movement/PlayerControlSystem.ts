@@ -10,9 +10,12 @@ import { System } from '../../core/ecs/System';
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
  * W/S along the active camera's view over the ground, A/D across it, Shift to sprint and Alt
- * to walk. The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
+ * to walk, Space to jump. The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
+  // Space as the last frame saw it: a jump is asked on the press, not while held
+  private jumpHeld = false;
+
   constructor() {
     super('PlayerControlSystem', SystemPriorities.PLAYER_CONTROL, 'render');
   }
@@ -57,11 +60,14 @@ export class PlayerControlSystem extends System {
       }
     }
     const gait = input?.sprint ? 'sprint' : input?.walk ? 'walk' : 'run';
+    const jump = Boolean(input?.up) && !this.jumpHeld;
+    this.jumpHeld = Boolean(input?.up);
     for (const entity of controlled) {
       const intent = entity.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);
       intent.direction[0] = x;
       intent.direction[1] = z;
       intent.gait = gait;
+      intent.jump = jump;
     }
   }
 }

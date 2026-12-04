@@ -96,4 +96,34 @@ describe('CharacterMovementSystem', () => {
     expect(Array.from(feet())).toEqual([4, 0, -1].map((v) => expect.closeTo(v, 5)));
     expect(movement.speed).toBeCloseTo(5, 5);
   });
+
+  it('jumps after its delay, flies with its takeoff speed and facing, and lands', async () => {
+    // 1 unit high under 8 units/s²: off the ground at 4 units/s, back down a second later
+    Object.assign(movement, { jumpHeight: 1, jumpDelay: 0.25, gravity: 8 });
+    intent.direction[1] = 1;
+    await world.updateRender(0.5);
+    expect(movement.speed).toBeCloseTo(4, 6);
+
+    intent.jump = true;
+    await world.updateRender(0.25);
+    expect(intent.jump).toBe(false);
+    expect(movement.jumping).toBe(true);
+    expect(feet()[1]).toBeCloseTo(0, 6);
+
+    // Let go and turned away in the air: neither slows nor turns it
+    intent.direction[1] = 0;
+    intent.direction[0] = 1;
+    const z = feet()[2];
+    await world.updateRender(0.5);
+    expect(movement.airborne).toBe(true);
+    // At the top, twice the size
+    expect(feet()[1]).toBeCloseTo(2, 5);
+    expect(movement.yaw).toBe(0);
+    expect(movement.speed).toBeCloseTo(4, 6);
+    expect(feet()[2] - z).toBeCloseTo(4, 5);
+
+    await world.updateRender(0.6);
+    expect(movement.jumping).toBe(false);
+    expect(feet()[1]).toBe(0);
+  });
 });

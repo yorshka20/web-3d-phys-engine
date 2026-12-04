@@ -12,6 +12,7 @@ import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { CameraModeManager } from '@ecs/systems/rendering/CameraModeManager';
 import { stanceSpeedOf } from '@renderer/animation/gait';
+import { takeoffTimeOf } from '@renderer/animation/takeoff';
 import type {
   AnimCondition,
   AnimGraphDef,
@@ -19,6 +20,7 @@ import type {
   AnimTransitionDef,
 } from '@renderer/animation/graph';
 import { AnimGraphInstance, compileAnimGraph } from '@renderer/animation/program';
+import { animatorHash, sampleClipParameter } from '@renderer/assets/clipParameters';
 import type { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { cameraViews } from '../../ui/camera/views';
@@ -33,7 +35,8 @@ import {
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
 // shared set (`_common/<bodyType>`): its in-place gait cycles, blended by ground speed at the
 // speeds they are animated for and kept in step by their phase curve, entered through a start
-// toward the asked direction and left through a stop on the foot the cycle stands on.
+// toward the asked direction and left through a stop on the foot the cycle stands on; Space
+// jumps off the foot the cycle stands on and lands back into the cycle or the stand.
 
 const GAIT_CYCLES = {
   idle: 'idle_loop',
@@ -46,7 +49,13 @@ const GAITS = ['walk', 'run', 'sprint'] as const;
 // The phase curve the gait cycles, starts and stops carry: 0 → 1 over a cycle, from the left
 // foot's step
 const PHASE_CURVE = 'SG_TimeRef';
-const PARAMS = { speed: 'speed', moving: 'moving', turn: 'turn', gait: 'gait' } as const;
+const PARAMS = {
+  speed: 'speed',
+  moving: 'moving',
+  turn: 'turn',
+  gait: 'gait',
+  jumping: 'jumping',
+} as const;
 // The clips' numbering of the gaits (their GaitMark curve); LocomotionAnimSystem's too
 const GAIT_MARK: Record<Gait, number> = { walk: 1, run: 2, sprint: 3 };
 
@@ -81,6 +90,35 @@ const STOPS: Record<Gait, readonly string[]> = {
   run: ['run_stop_l', 'run_stop_r'],
   sprint: ['sprint_stop_l', 'sprint_stop_r'],
 };
+/**
+ * The jumps, by the ground speed they take off at (the stand's 0 and the gait cycles'): each
+ * kind's start off either foot, and the fall and landing that follow a start by the same foot
+ * — the one it holds up through the flight. A body type may lack any of them; a speed takes
+ * the nearest kind it has.
+ */
+const FEET = ['l', 'r'] as const;
+type Foot = (typeof FEET)[number];
+const JUMP_STARTS: Partial<Record<GaitCycle, string>> = {
+  idle: 'idle_jump_start',
+  run: 'run_jump_start',
+  sprint: 'sprint_jump_start',
+};
+const JUMP_LANDS: Partial<Record<GaitCycle, string>> = {
+  idle: 'idle_jump_land',
+  walk: 'walk_jump_land',
+  run: 'run_jump_land',
+  sprint: 'sprint_jump_land',
+};
+const FALL = 'fall_loop';
+const footed = (clip: string, foot: Foot) => `${clip}_${foot}`;
+// The curve marking which foot a clip stands on (its sign); a jump start begins on its own
+const FOOT_CURVE = 'SG_FootMark';
+// Held at 1 while a landing must play on, 0 once it may hand over
+const BLOCK_CURVE = 'BlockTransition';
+// Placeholders until the export carries the game's MovementSetting (`_maxJumpHeight`,
+// `_gravity`), in the Avatar's normalized units (≈ m): the jump climbs this high
+const JUMP_HEIGHT = 1;
+const GRAVITY = 9.81;
 // Crossfade lengths, seconds
 const START_BLEND = 0.15;
 const CYCLE_BLEND = 0.2;
@@ -88,6 +126,8 @@ const SETTLE_BLEND = 0.3;
 // A start hands over to the cycle, and a stop settles into the stand, this far through
 const START_EXIT = 0.9;
 const STOP_EXIT = 0.9;
+// A jump's start goes into the fall this far through, if the character is still in the air
+const JUMP_EXIT = 0.9;
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
 const BODY_TYPE_FOLDER = /^_common\/([^/]+)\//;
@@ -169,6 +209,9 @@ export async function enterHGRPControl(
   const wanted = [
     ...Object.values(GAIT_CYCLES),
     ...GAITS.flatMap((gait) => [...STARTS[gait].map((start) => start.clip), ...STOPS[gait]]),
+    ...[...Object.values(JUMP_STARTS), ...Object.values(JUMP_LANDS), FALL].flatMap((clip) =>
+      FEET.map((foot) => footed(clip, foot)),
+    ),
   ].filter((suffix) => pool.has(named(suffix)));
   const loaded = new Map<string, GLTFAnimation>();
   await Promise.all(
@@ -193,6 +236,15 @@ export async function enterHGRPControl(
     gaitSpeeds[gait] = speed * rig.scale;
   }
 
+  // The game holds one takeoff delay for every start (MovementSetting `_jumpDelay`); until it
+  // is exported, the median of the starts' own takeoffs
+  const takeoffs = Object.values(JUMP_STARTS)
+    .flatMap((clip) => FEET.map((foot) => loaded.get(footed(clip, foot))))
+    .map((clip) => clip && takeoffTimeOf(clip))
+    .filter((time): time is number => time !== undefined)
+    .sort((a, b) => a - b);
+  const jumpDelay = takeoffs[takeoffs.length >> 1];
+
   const lookAt: [number, number, number] = [
     character.anchor[0],
     headHeight(character, model),
@@ -212,9 +264,11 @@ export async function enterHGRPControl(
     locked: cameraViews().isLocked(),
   };
 
-  const locomotion = locomotionGraph(bodyType, gaitSpeeds, (suffix) =>
-    loaded.has(suffix) ? named(suffix) : undefined,
-  );
+  const footHash = animatorHash(FOOT_CURVE);
+  const { graph: locomotion, jumps } = locomotionGraph(bodyType, gaitSpeeds, (suffix) => {
+    const clip = loaded.get(suffix);
+    return clip && { name: named(suffix), foot: sampleClipParameter(clip.parameters, footHash, 0) };
+  });
   playback.graph = new AnimGraphInstance(compileAnimGraph(locomotion));
   playback.playing = true;
   playback.speed = 1;
@@ -225,6 +279,9 @@ export async function enterHGRPControl(
     world.createComponent(CharacterMovementComponent, {
       gaitSpeeds,
       pivot: [character.anchor[0], character.anchor[1], character.anchor[2]],
+      jumpHeight: jumps && jumpDelay !== undefined ? JUMP_HEIGHT * rig.scale : 0,
+      jumpDelay,
+      gravity: GRAVITY * rig.scale,
     }),
   );
   entity.addComponent(world.createComponent(LocomotionAnimComponent, { params: PARAMS }));
@@ -285,9 +342,16 @@ function headHeight(character: HGRPStageCharacter, model: GLTFModel): number {
   return worlds[index * 16 + 13];
 }
 
+// A body-type clip of the locomotion: its name, and the foot mark it begins on (undefined
+// where it carries none)
+interface LocomotionClip {
+  name: string;
+  foot: number | undefined;
+}
+
 /**
- * The locomotion state machine: stand, start, move, stop. `clip` names a body-type clip by its
- * suffix, undefined where the body type lacks it.
+ * The locomotion state machine: stand, start, move, stop, jump. `clip` gives a body-type clip
+ * by its suffix, undefined where the body type lacks it; `jumps` is whether it can jump.
  *
  * - **idle** stands; asked to move, it starts in the asked gait toward the asked direction.
  * - **start_<gait>_<i>** steps off (STARTS), moved by the code; near its end it hands over to
@@ -299,14 +363,19 @@ function headHeight(character: HGRPStageCharacter, model: GLTFModel): number {
  *   entered in step), carried by its root motion; it settles into the stand, or goes back to
  *   the cycle when asked to move again. A gait without stops of its own stops with the next
  *   slower gait's.
+ * - **jump_<kind>_<foot>** takes off from any state on the ground, the kind nearest the
+ *   ground speed, off the foot the source stands on (its foot mark, where it has one); held in
+ *   the air it goes into **fall_<foot>**, and back on the ground into **land_<kind>_<foot>**,
+ *   which hands over to the cycle in step once it stops blocking, or settles into the stand.
  */
 function locomotionGraph(
   bodyType: string,
   gaitSpeeds: Record<Gait, number>,
-  clip: (suffix: string) => string | undefined,
-): AnimGraphDef {
+  clip: (suffix: string) => LocomotionClip | undefined,
+): { graph: AnimGraphDef; jumps: boolean } {
+  const named = (suffix: string): string | undefined => clip(suffix)?.name;
   const needed = (suffix: string): string => {
-    const name = clip(suffix);
+    const name = named(suffix);
     if (!name) throw new Error(`[hgrp] ${bodyType} has no ${suffix}`);
     return name;
   };
@@ -332,7 +401,7 @@ function locomotionGraph(
   // Each gait's stop state, or the next slower gait's where it has none
   const stopOf = {} as Record<Gait, string>;
   for (const gait of GAITS) {
-    const stops = STOPS[gait].map(clip).filter((name): name is string => name !== undefined);
+    const stops = STOPS[gait].map(named).filter((name): name is string => name !== undefined);
     if (stops.length > 0) {
       stopOf[gait] = `stop_${gait}`;
       states[stopOf[gait]] = {
@@ -347,7 +416,7 @@ function locomotionGraph(
   }
 
   for (const gait of GAITS) {
-    const starts = STARTS[gait].filter((start) => clip(start.clip) !== undefined);
+    const starts = STARTS[gait].filter((start) => named(start.clip) !== undefined);
     if (starts.length === 0) throw new Error(`[hgrp] ${bodyType} has no ${gait} start`);
     starts.forEach((start, i) => {
       const name = `start_${gait}_${i}`;
@@ -410,14 +479,159 @@ function locomotionGraph(
     );
   }
 
+  const grounded = Object.keys(states);
+  const jumps = jumpStates(clip, gaitSpeeds, grounded, stopOf, states, transitions);
+
   return {
-    name: `locomotion ${bodyType}`,
-    params: {
-      [PARAMS.speed]: { type: 'float' },
-      [PARAMS.moving]: { type: 'bool' },
-      [PARAMS.turn]: { type: 'float' },
-      [PARAMS.gait]: { type: 'float' },
+    graph: {
+      name: `locomotion ${bodyType}`,
+      params: {
+        [PARAMS.speed]: { type: 'float' },
+        [PARAMS.moving]: { type: 'bool' },
+        [PARAMS.turn]: { type: 'float' },
+        [PARAMS.gait]: { type: 'float' },
+        [PARAMS.jumping]: { type: 'bool' },
+      },
+      root: { kind: 'stateMachine', entry: 'idle', states, transitions },
     },
-    root: { kind: 'stateMachine', entry: 'idle', states, transitions },
+    jumps,
   };
+}
+
+/**
+ * Adds the jump's states and transitions to the locomotion (see locomotionGraph): into a
+ * start from each of the `grounded` states, then fall and landing. False, adding nothing,
+ * where the body type lacks a start or a landing.
+ */
+function jumpStates(
+  clip: (suffix: string) => LocomotionClip | undefined,
+  gaitSpeeds: Record<Gait, number>,
+  grounded: readonly string[],
+  stopOf: Readonly<Record<Gait, string>>,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): boolean {
+  const speedOf = (kind: GaitCycle) => (kind === 'idle' ? 0 : gaitSpeeds[kind]);
+  // Each kind's clips by foot, of the kinds the body type has any of
+  const kinds = (table: Partial<Record<GaitCycle, string>>) =>
+    (Object.keys(table) as GaitCycle[])
+      .map((kind) => ({
+        kind,
+        clips: FEET.map((foot) => ({ foot, clip: clip(footed(table[kind]!, foot)) })).filter(
+          (entry): entry is { foot: Foot; clip: LocomotionClip } => entry.clip !== undefined,
+        ),
+      }))
+      .filter((entry) => entry.clips.length > 0)
+      .sort((a, b) => speedOf(a.kind) - speedOf(b.kind));
+  const starts = kinds(JUMP_STARTS);
+  const lands = kinds(JUMP_LANDS);
+  if (starts.length === 0 || lands.length === 0) return false;
+
+  const jumping = { param: PARAMS.jumping, op: '==', value: true } as const;
+  const down = { param: PARAMS.jumping, op: '==', value: false } as const;
+  // The speed band each kind takes: nearer its speed than its neighbours'
+  const band = (list: readonly { kind: GaitCycle }[], i: number): AnimCondition[] => {
+    const when: AnimCondition[] = [];
+    const [slower, faster] = [list[i - 1], list[i + 1]];
+    const speed = speedOf(list[i].kind);
+    if (slower) {
+      when.push({ param: PARAMS.speed, op: '>=', value: (speedOf(slower.kind) + speed) / 2 });
+    }
+    if (faster) {
+      when.push({ param: PARAMS.speed, op: '<', value: (speed + speedOf(faster.kind)) / 2 });
+    }
+    return when;
+  };
+
+  // Landings first: a landing is on the ground, and takes off again as the other states do
+  const landings: { kind: GaitCycle; foot: Foot; state: string }[] = [];
+  for (const { kind, clips } of lands) {
+    for (const { foot, clip: land } of clips) {
+      const state = `land_${kind}_${foot}`;
+      states[state] = { kind: 'clip', clip: land.name, loop: false };
+      landings.push({ kind, foot, state });
+    }
+  }
+
+  // Taking off comes before anything else a state on the ground may do
+  const takeoffs: AnimTransitionDef[] = [];
+  const airborne: { state: string; foot: Foot }[] = [];
+  starts.forEach(({ kind, clips }, i) => {
+    const when = [jumping, ...band(starts, i)];
+    for (const { foot, clip: start } of clips) {
+      const state = `jump_${kind}_${foot}`;
+      states[state] = { kind: 'clip', clip: start.name, loop: false };
+      airborne.push({ state, foot });
+    }
+    for (const from of [...grounded, ...landings.map((landing) => landing.state)]) {
+      // Off the foot the source stands on, where both feet have a start and the source and
+      // starts carry the foot mark; else the first start there is
+      if (clips.length > 1) {
+        for (const { foot, clip: start } of clips) {
+          if (!start.foot) continue;
+          takeoffs.push({
+            from,
+            to: `jump_${kind}_${foot}`,
+            when: [...when, { curve: FOOT_CURVE, op: start.foot > 0 ? '>' : '<', value: 0 }],
+            duration: START_BLEND,
+          });
+        }
+      }
+      takeoffs.push({ from, to: `jump_${kind}_${clips[0].foot}`, when, duration: START_BLEND });
+    }
+  });
+  transitions.unshift(...takeoffs);
+
+  for (const foot of FEET) {
+    const fall = clip(footed(FALL, foot));
+    if (!fall) continue;
+    const state = `fall_${foot}`;
+    states[state] = { kind: 'clip', clip: fall.name };
+    for (const start of airborne.filter((entry) => entry.foot === foot)) {
+      transitions.push({
+        from: start.state,
+        to: state,
+        exitTime: JUMP_EXIT,
+        duration: CYCLE_BLEND,
+      });
+    }
+    airborne.push({ state, foot });
+  }
+
+  lands.forEach(({ kind, clips }, i) => {
+    const when = [down, ...band(lands, i)];
+    // Onto the landing by the foot held up, or the kind's other where it lacks that one
+    for (const { state, foot } of airborne) {
+      const land = clips.find((entry) => entry.foot === foot) ?? clips[0];
+      transitions.push({
+        from: state,
+        to: `land_${kind}_${land.foot}`,
+        when,
+        duration: START_BLEND,
+      });
+    }
+  });
+  // Once a landing stops blocking it goes on as the cycle does: into the cycle while asked to
+  // move, else a landing that runs on stops in its gait, in step, and one from a stand settles
+  for (const { kind, state } of landings) {
+    const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+    transitions.push({
+      from: state,
+      to: 'move',
+      when: [{ param: PARAMS.moving, op: '==', value: true }, released],
+      duration: CYCLE_BLEND,
+      sync: PHASE_CURVE,
+    });
+    if (kind !== 'idle') {
+      transitions.push({
+        from: state,
+        to: stopOf[kind],
+        when: [{ param: PARAMS.moving, op: '==', value: false }, released],
+        duration: CYCLE_BLEND,
+        sync: PHASE_CURVE,
+      });
+    }
+    transitions.push({ from: state, to: 'idle', exitTime: STOP_EXIT, duration: SETTLE_BLEND });
+  }
+  return true;
 }

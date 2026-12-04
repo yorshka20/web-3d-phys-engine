@@ -13,6 +13,8 @@ export class MoveIntentComponent extends Component {
   // World x / z
   readonly direction: [number, number] = [0, 0];
   gait: Gait = 'run';
+  // Asks for a jump this frame: an edge, not a held key
+  jump = false;
 
   constructor() {
     super(MoveIntentComponent.componentName);
@@ -27,5 +29,6 @@ export class MoveIntentComponent extends Component {
     this.direction[0] = 0;
     this.direction[1] = 0;
     this.gait = 'run';
+    this.jump = false;
   }
 }

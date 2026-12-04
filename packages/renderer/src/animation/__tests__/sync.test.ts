@@ -254,3 +254,53 @@ describe('a transition in step', () => {
     ).toThrow(/selects outside a state/);
   });
 });
+
+describe('a curve condition', () => {
+  const BLOCK = 'BlockTransition';
+  const land: GLTFAnimation = {
+    ...clipOf('land', 1),
+    parameters: [
+      {
+        name: BLOCK,
+        hash: animatorHash(BLOCK),
+        sampler: {
+          input: Float32Array.from([0, 1]),
+          output: Float32Array.from([1, 0]),
+          interpolation: 'LINEAR',
+        },
+      },
+    ],
+  };
+  const library = new Map([land, clipOf('bare', 1), clipOf('run', 1)].map((c) => [c.name, c]));
+  const clips = (name: string) => library.get(name);
+  const graph = (from: string): AnimGraphDef => ({
+    name: 'landing',
+    params: {},
+    root: {
+      kind: 'stateMachine',
+      entry: 'land',
+      states: {
+        land: { kind: 'clip', clip: from, loop: false },
+        run: { kind: 'clip', clip: 'run' },
+      },
+      transitions: [
+        { from: 'land', to: 'run', when: [{ curve: BLOCK, op: '<', value: 0.5 }], duration: 0 },
+      ],
+    },
+  });
+
+  it('holds once the source state plays the curve past the value', () => {
+    const instance = new AnimGraphInstance(compileAnimGraph(graph('land')));
+    instance.advance(0.4, clips);
+    expect(instance.state).toBe('land');
+    instance.advance(0.2, clips);
+    expect(instance.state).toBe('run');
+  });
+
+  it('never holds on a clip without the curve', () => {
+    const instance = new AnimGraphInstance(compileAnimGraph(graph('bare')));
+    instance.advance(0.9, clips);
+    instance.advance(0.5, clips);
+    expect(instance.state).toBe('land');
+  });
+});

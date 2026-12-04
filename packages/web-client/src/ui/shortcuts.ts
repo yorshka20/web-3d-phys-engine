@@ -59,7 +59,11 @@ registerShortcut({
   key: 'W A S D',
   description: 'Move the camera target, or the controlled character',
 });
-registerShortcut({ code: 'Space', key: 'Space / C', description: 'Target up / down' });
+registerShortcut({
+  code: 'Space',
+  key: 'Space / C',
+  description: 'Target up / down, or jump (controlled character)',
+});
 registerShortcut({ code: 'ShiftLeft', key: 'Shift', description: 'Move faster / sprint' });
 registerShortcut({ code: 'AltLeft', key: 'Alt', description: 'Walk (controlled character)' });
 

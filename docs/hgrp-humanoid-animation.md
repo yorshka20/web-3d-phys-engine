@@ -267,6 +267,9 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
   `WeaponHide ≥ 0.1` hides the weapon meshes and `RootMotionWeight` /
   `RootMotionRotationWeight` mix the root motion into a controlled character's travel; the other
   named parameters (`FootIKWeight`, `ClothRightLeft`, `Deco<n>Hide`) are carried, not acted on yet.
+  A graph transition can also test a curve of what its source state plays (`{ curve, op, value }`,
+  false where that clip lacks it): the locomotion graph takes off on the foot `SG_FootMark`
+  marks and leaves a landing once `BlockTransition` (a 0/1 flag) drops.
 
 ## 6. Open points
 

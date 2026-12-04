@@ -8,6 +8,9 @@ export interface CharacterMovementProps {
   acceleration?: number;
   deceleration?: number;
   turnRate?: number;
+  jumpHeight?: number;
+  jumpDelay?: number;
+  gravity?: number;
 }
 
 /**
@@ -15,6 +18,10 @@ export interface CharacterMovementProps {
  * it faces, its speed approaching what its MoveIntentComponent asks for and its facing turning
  * toward the asked direction. Speeds and lengths are in the entity's own units (its model
  * space), so they hold at any scale the entity is drawn at.
+ *
+ * A jump waits `jumpDelay` for the start to crouch and push off, then leaves the ground at the
+ * speed that climbs `jumpHeight` under `gravity`, and flies with the ground speed and facing
+ * it took off with until it is back on the ground. A jump height of 0 never jumps.
  */
 export class CharacterMovementComponent extends Component {
   static componentName = 'CharacterMovement';
@@ -29,6 +36,10 @@ export class CharacterMovementComponent extends Component {
   deceleration = 12;
   // rad/s
   turnRate = 2 * Math.PI;
+  // units, s, units/s²
+  jumpHeight = 0;
+  jumpDelay = 0;
+  gravity = 9.81;
 
   // Ground speed along the facing, units/s
   speed = 0;
@@ -36,6 +47,14 @@ export class CharacterMovementComponent extends Component {
   yaw = 0;
   // World point of the pivot; taken from the transform on the first update
   ground: Vec3 | undefined = undefined;
+  // From the asked jump until it lands; off the ground from its takeoff
+  jumping = false;
+  airborne = false;
+  // Seconds left before a jump leaves the ground
+  takeoffIn = 0;
+  // Height of the pivot above the ground point, and its speed up, units and units/s
+  height = 0;
+  verticalSpeed = 0;
 
   constructor(props: CharacterMovementProps) {
     super(CharacterMovementComponent.componentName);
@@ -54,9 +73,17 @@ export class CharacterMovementComponent extends Component {
     this.acceleration = 8;
     this.deceleration = 12;
     this.turnRate = 2 * Math.PI;
+    this.jumpHeight = 0;
+    this.jumpDelay = 0;
+    this.gravity = 9.81;
     this.speed = 0;
     this.yaw = 0;
     this.ground = undefined;
+    this.jumping = false;
+    this.airborne = false;
+    this.takeoffIn = 0;
+    this.height = 0;
+    this.verticalSpeed = 0;
   }
 
   private apply(props: CharacterMovementProps): void {
@@ -69,5 +96,8 @@ export class CharacterMovementComponent extends Component {
     this.acceleration = props.acceleration ?? this.acceleration;
     this.deceleration = props.deceleration ?? this.deceleration;
     this.turnRate = props.turnRate ?? this.turnRate;
+    this.jumpHeight = props.jumpHeight ?? this.jumpHeight;
+    this.jumpDelay = props.jumpDelay ?? this.jumpDelay;
+    this.gravity = props.gravity ?? this.gravity;
   }
 }

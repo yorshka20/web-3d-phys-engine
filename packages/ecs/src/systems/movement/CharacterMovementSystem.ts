@@ -22,7 +22,8 @@ const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
  *
  * The code's part: the facing turns toward the asked direction at the turn rate, the speed
  * approaches the asked share of the gait's speed, and the character travels along its facing —
- * its cycles are animated walking forward, so it never slides sideways.
+ * its cycles are animated walking forward, so it never slides sideways. In the air it keeps
+ * the speed and facing it took off with and falls under gravity, whatever the clips play.
  *
  * A render system, right after the animation: the motion the clips played this frame moves
  * the character on the frame it is drawn in, and a camera following it sees it move every
@@ -60,10 +61,14 @@ export class CharacterMovementSystem extends System {
         movement.ground = [ground[0], ground[1], ground[2]];
         movement.yaw = transform.rotation[1];
       }
+      const flying = movement.airborne;
+      this.jump(movement, intent.jump, deltaTime);
+      intent.jump = false;
+
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
-      const weight = Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
+      const weight = flying ? 0 : Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
       const rotationWeight = curves?.get(ROOT_MOTION_ROTATION_WEIGHT) ?? 0;
-      const motion = entity.tryGetComponent(RootMotionComponent);
+      const motion = flying ? undefined : entity.tryGetComponent(RootMotionComponent);
 
       // The clips' travel: where their motion carries the pivot, in the world
       const yaw = movement.yaw;
@@ -81,16 +86,17 @@ export class CharacterMovementSystem extends System {
 
       const [dx, dz] = intent.direction;
       const share = Math.min(Math.hypot(dx, dz), 1);
-      if (rotationWeight > 0 || (weight > 0 && rootTurn !== 0)) {
+      const turning = !flying && (rotationWeight > 0 || (weight > 0 && rootTurn !== 0));
+      if (turning) {
         movement.yaw = wrapAngle(yaw + rootTurn);
-      } else if (share > 0) {
+      } else if (!flying && share > 0) {
         const turn = wrapAngle(Math.atan2(dx, dz) - yaw);
         const step = movement.turnRate * deltaTime;
         movement.yaw = wrapAngle(yaw + Math.max(-step, Math.min(step, turn)));
       }
       const wanted = share * movement.gaitSpeeds[intent.gait];
       const rate = wanted > movement.speed ? movement.acceleration : movement.deceleration;
-      const speed = approach(movement.speed, wanted, rate * deltaTime);
+      const speed = flying ? movement.speed : approach(movement.speed, wanted, rate * deltaTime);
 
       const travel = speed * scale * deltaTime;
       const ground = movement.ground;
@@ -107,9 +113,38 @@ export class CharacterMovementSystem extends System {
       transform.setRotation([0, movement.yaw, 0]);
       transform.setPosition([
         ground[0] - this.offset[0],
-        ground[1] - this.offset[1],
+        ground[1] + movement.height * scale - this.offset[1],
         ground[2] - this.offset[2],
       ]);
+    }
+  }
+
+  /**
+   * Plays the jump for `deltaTime`: an asked jump starts on the ground, leaves it once its
+   * delay is over, then rises and falls under gravity until it is back down.
+   */
+  private jump(movement: CharacterMovementComponent, asked: boolean, deltaTime: number): void {
+    if (asked && !movement.jumping && movement.jumpHeight > 0) {
+      movement.jumping = true;
+      movement.takeoffIn = movement.jumpDelay;
+    }
+    if (!movement.jumping) return;
+    let flight = deltaTime;
+    if (!movement.airborne) {
+      movement.takeoffIn -= deltaTime;
+      if (movement.takeoffIn > 0) return;
+      flight = -movement.takeoffIn;
+      movement.airborne = true;
+      movement.verticalSpeed = Math.sqrt(2 * movement.gravity * movement.jumpHeight);
+    }
+    const g = movement.gravity;
+    movement.height += movement.verticalSpeed * flight - 0.5 * g * flight * flight;
+    movement.verticalSpeed -= g * flight;
+    if (movement.height <= 0 && movement.verticalSpeed < 0) {
+      movement.height = 0;
+      movement.verticalSpeed = 0;
+      movement.airborne = false;
+      movement.jumping = false;
     }
   }
 }

@@ -43,6 +43,7 @@ export class LocomotionAnimSystem extends System {
         graph.set(params.turn, moving ? wrapAngle(Math.atan2(dx, dz) - movement.yaw) : 0);
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
+      if (params.jumping) graph.set(params.jumping, movement.jumping);
     }
   }
 }

@@ -3,6 +3,7 @@ import { sampleClipParameter } from '../assets/clipParameters';
 import { clipTimeAt } from '../assets/clipPose';
 import type { GLTFAnimation } from '../assets/GltfModel';
 import type {
+  AnimCompare,
   AnimCondition,
   AnimGraphDef,
   AnimNodeDef,
@@ -77,7 +78,13 @@ interface CompiledSelect {
 
 interface CompiledCondition {
   param: number;
-  op: '>' | '<' | '>=' | '<=' | '==' | '!=';
+  op: AnimCompare;
+  value: number;
+}
+
+interface CompiledCurveCondition {
+  curve: number;
+  op: AnimCompare;
   value: number;
 }
 
@@ -86,6 +93,7 @@ interface CompiledTransition {
   from: number;
   to: number;
   conditions: CompiledCondition[];
+  curves: CompiledCurveCondition[];
   triggers: number[];
   exitTime: number | undefined;
   duration: number;
@@ -229,10 +237,17 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
     }
     if (!(transition.duration >= 0)) fail(`${where} has a negative duration`);
     const conditions: CompiledCondition[] = [];
+    const curves: CompiledCurveCondition[] = [];
     const triggers: number[] = [];
     for (const condition of when as readonly AnimCondition[]) {
       if ('trigger' in condition) {
         triggers.push(paramOf(condition.trigger, where, ['trigger']));
+      } else if ('curve' in condition) {
+        curves.push({
+          curve: animatorHash(condition.curve),
+          op: condition.op,
+          value: condition.value,
+        });
       } else {
         conditions.push({
           param: paramOf(condition.param, where, ['float', 'bool']),
@@ -245,6 +260,7 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
       from: transition.from === '*' ? ANY_STATE : indexOf(transition.from, 'source'),
       to: indexOf(transition.to, 'target'),
       conditions,
+      curves,
       triggers,
       exitTime: transition.exitTime,
       duration: transition.duration,
@@ -472,6 +488,16 @@ export class AnimGraphInstance {
     return this.playbackIn(node, machine.elapsed, phase, root.names[machine.current], clips);
   }
 
+  // What a machine's current state (its node given) plays now
+  private playingNow(
+    node: PlayableNode,
+    machine: MachineState,
+    clips: AnimClipSource,
+  ): AnimPlayback | undefined {
+    const phase = this.phaseOf(node, machine.phase, machine.elapsed, clips);
+    return this.playbackIn(node, machine.elapsed, phase, undefined, clips);
+  }
+
   // The clip a state's node plays (a blend's heaviest child) at its clock
   private playbackIn(
     node: PlayableNode,
@@ -525,6 +551,9 @@ export class AnimGraphInstance {
         transition.from === machine.current ||
         (transition.from === ANY_STATE && transition.to !== machine.current);
       if (!applies || !this.conditionsHold(transition)) continue;
+      if (transition.curves.length > 0 && !this.curvesHold(transition, from, machine, clips)) {
+        continue;
+      }
       // The time past the exit point carries into the target, so the handover holds no frame
       let overshoot = 0;
       if (transition.exitTime !== undefined) {
@@ -578,9 +607,11 @@ export class AnimGraphInstance {
     const unsynced: AnimEntry = { selected: 0, elapsed: undefined, phase: Number.NaN };
     const curve = transition.sync;
     if (curve === undefined) return unsynced;
-    const from = stateNode(node, machine.current, machine.selected);
-    const phase = this.phaseOf(from, machine.phase, machine.elapsed, clips);
-    const playing = this.playbackIn(from, machine.elapsed, phase, undefined, clips);
+    const playing = this.playingNow(
+      stateNode(node, machine.current, machine.selected),
+      machine,
+      clips,
+    );
     const p = playing && sampleClipParameter(playing.clip.parameters, curve, playing.time);
     if (p === undefined) return unsynced;
     const target = node.states[transition.to];
@@ -612,20 +643,23 @@ export class AnimGraphInstance {
   private conditionsHold(transition: CompiledTransition): boolean {
     for (const trigger of transition.triggers) if (!(this.params[trigger] > 0)) return false;
     for (const { param, op, value } of transition.conditions) {
-      const v = this.params[param];
-      const holds =
-        op === '>'
-          ? v > value
-          : op === '<'
-            ? v < value
-            : op === '>='
-              ? v >= value
-              : op === '<='
-                ? v <= value
-                : op === '=='
-                  ? v === value
-                  : v !== value;
-      if (!holds) return false;
+      if (!compare(this.params[param], op, value)) return false;
+    }
+    return true;
+  }
+
+  // The transition's curve conditions on what the machine's current state plays now
+  private curvesHold(
+    transition: CompiledTransition,
+    from: PlayableNode,
+    machine: MachineState,
+    clips: AnimClipSource,
+  ): boolean {
+    const playing = this.playingNow(from, machine, clips);
+    if (!playing) return false;
+    for (const { curve, op, value } of transition.curves) {
+      const v = sampleClipParameter(playing.clip.parameters, curve, playing.time);
+      if (v === undefined || !compare(v, op, value)) return false;
     }
     return true;
   }
@@ -903,4 +937,21 @@ function cycleLengthOf(node: PlayableNode, params: Float64Array, clips: AnimClip
 function stateNode(machine: CompiledStateMachine, state: number, selected: number): PlayableNode {
   const node = machine.states[state];
   return node.kind === 'select' ? node.children[selected] : node;
+}
+
+function compare(v: number, op: AnimCompare, value: number): boolean {
+  switch (op) {
+    case '>':
+      return v > value;
+    case '<':
+      return v < value;
+    case '>=':
+      return v >= value;
+    case '<=':
+      return v <= value;
+    case '==':
+      return v === value;
+    case '!=':
+      return v !== value;
+  }
 }

@@ -11,6 +11,8 @@ export interface LocomotionAnimParams {
   turn?: string;
   // Float: the asked gait as the clips number it (their GaitMark curve): walk 1, run 2, sprint 3
   gait?: string;
+  // Bool: from the asked jump until the character lands
+  jumping?: string;
 }
 
 export interface LocomotionAnimProps {

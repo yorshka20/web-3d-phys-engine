@@ -69,9 +69,14 @@ export type AnimNodeDef =
   | AnimSelectNodeDef
   | AnimStateMachineDef;
 
+export type AnimCompare = '>' | '<' | '>=' | '<=' | '==' | '!=';
+
 export type AnimCondition =
-  | { param: string; op: '>' | '<' | '>=' | '<=' | '==' | '!='; value: number | boolean }
-  | { trigger: string };
+  | { param: string; op: AnimCompare; value: number | boolean }
+  | { trigger: string }
+  // A curve (an Animator parameter, by name) of what the source state plays — its heaviest
+  // clip, where it is now; never holds while that clip does not carry the curve
+  | { curve: string; op: AnimCompare; value: number };
 
 export interface AnimTransitionDef {
   // A state name, or '*' for any state other than `to`
