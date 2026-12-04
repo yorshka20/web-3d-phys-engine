@@ -1,3 +1,4 @@
+import type { ReadonlyMat4 } from 'gl-matrix';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
 import type { ParticleEffectResources } from '../../systems/rendering/particles/ParticleEffectSimulation';
@@ -10,7 +11,7 @@ export interface ClipEffectTrigger {
   // The carrying node, as an index into the host model's nodes
   node: number;
   // From the node's frame to the mount the effect is authored under, column-major 4x4
-  local: ArrayLike<number>;
+  local: ReadonlyMat4;
   // How a carried root follows the mount
   follow: SocketFollow;
   // Placed where the mount is when it spawns — its point and rotation, at the firing

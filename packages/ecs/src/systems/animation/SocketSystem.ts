@@ -33,14 +33,14 @@ export class SocketSystem extends System {
       const pose = host?.tryGetComponent(SkeletonComponent)?.worldMatrices;
       // The host's first pose is composed on its first animation tick
       if (!hostTransform || !pose) continue;
-      const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
+      const parent = (transform.parentMatrix ??= new Float32Array(16));
       placeOnSocket(
         this.placed,
         pose.subarray(socket.node * 16, socket.node * 16 + 16),
         socket.local,
         socket.follow,
       );
-      mat4.multiply(parent, hostTransform.getWorldMatrix() as unknown as mat4, this.placed);
+      mat4.multiply(parent, hostTransform.getWorldMatrix(), this.placed);
     }
   }
 }

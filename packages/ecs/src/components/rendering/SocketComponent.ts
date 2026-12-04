@@ -1,3 +1,4 @@
+import type { ReadonlyMat4 } from 'gl-matrix';
 import { Component } from '@ecs/core/ecs/Component';
 
 /**
@@ -19,7 +20,7 @@ export interface SocketComponentProps {
   // SkeletonComponent.worldMatrices[node])
   node: number;
   // From the node's frame to the socket, column-major 4x4
-  local: ArrayLike<number>;
+  local: ReadonlyMat4;
   // Absent: the entity is carried rigidly, its model origin at the socket
   follow?: SocketFollow;
 }

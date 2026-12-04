@@ -483,7 +483,7 @@ export class WebGPURenderSystem extends System {
       }
       const worldMatrix = gltfInstanceWorldMatrix(
         mat4.create(),
-        entityWorldMatrix as mat4,
+        entityWorldMatrix,
         instance,
         skeleton,
       );

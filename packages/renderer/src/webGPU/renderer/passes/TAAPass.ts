@@ -102,7 +102,7 @@ export class TAAPass {
     this.current = 1 - this.current;
     const bindGroup = this.ensureBindGroup(this.current, previous);
 
-    mat4.invert(this.invViewProj, camera.viewProjectionMatrix as unknown as mat4);
+    mat4.invert(this.invViewProj, camera.viewProjectionMatrix);
     this.paramsData.set(this.prevViewProj, 0);
     this.paramsData.set(this.invViewProj, 16);
     this.paramsData[32] = taaSettings.blend;
@@ -125,7 +125,7 @@ export class TAAPass {
     renderPass.draw(3);
     renderPass.end();
 
-    mat4.copy(this.prevViewProj, camera.viewProjectionMatrix as unknown as mat4);
+    mat4.copy(this.prevViewProj, camera.viewProjectionMatrix);
     this.historyValid = true;
   }
 

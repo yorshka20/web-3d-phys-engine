@@ -217,7 +217,7 @@ function parseAnchors(
     }
     const node = paths.get(path);
     if (node === undefined) throw new Error(`${label}: the model has no node ${path}`);
-    const inverseFrame = quat.invert(quat.create(), entry.frame.rotation as unknown as quat);
+    const inverseFrame = quat.invert(quat.create(), entry.frame.rotation);
     anchors.set(followableNodeType, { node, inverseFrame });
   });
   return anchors;
@@ -405,7 +405,7 @@ function placeLight(
     return;
   }
   const node = follower.anchor.node;
-  mat4.copy(scratchNode, worlds.subarray(node * 16, node * 16 + 16) as unknown as mat4);
+  mat4.copy(scratchNode, worlds.subarray(node * 16, node * 16 + 16));
   mat4.getTranslation(position, scratchNode);
   if (!follower.withRotation) {
     vec3.add(position, position, follower.offset);
@@ -473,7 +473,7 @@ export class HGRPLightRigSystem extends System {
         SkeletonComponent.componentName,
       );
       stepAlphas(rig, deltaTime);
-      const world = transform.getWorldMatrix() as unknown as mat4;
+      const world = transform.getWorldMatrix();
       mat3.fromMat4(scratchRotation, world);
       for (const [group, alpha] of rig.alpha) {
         for (const member of rig.groups.get(group) ?? []) {
@@ -484,8 +484,8 @@ export class HGRPLightRigSystem extends System {
           vec3.transformMat3(scratchDirection, scratchDirection, scratchRotation);
           vec3.normalize(scratchDirection, scratchDirection);
           const out = pooled(active.length);
-          vec3.copy(out.position as vec3, scratchPosition);
-          vec3.copy(out.spotDirection as vec3, scratchDirection);
+          vec3.copy(out.position, scratchPosition);
+          vec3.copy(out.spotDirection, scratchDirection);
           const intensity = member.intensity * weight;
           out.color[0] = light.color[0] * intensity;
           out.color[1] = light.color[1] * intensity;

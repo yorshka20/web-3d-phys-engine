@@ -249,7 +249,7 @@ export class MVPUniformManager {
     if (jx === 0 && jy === 0) {
       return camera.projectionMatrix;
     }
-    mat4.copy(this.jitteredProjection, camera.projectionMatrix as unknown as mat4);
+    mat4.copy(this.jitteredProjection, camera.projectionMatrix);
     this.jitteredProjection[8] -= jx;
     this.jitteredProjection[9] -= jy;
     return this.jitteredProjection as unknown as Float32Array;

@@ -174,7 +174,7 @@ export class EntityRenderVfxSystem extends System {
     const model = resolveGLTFModel(entity);
     const transform = entity.tryGetComponent(Transform3DComponent);
     if (playing.length === 0 || !model || !transform) return [];
-    const world = transform.getWorldMatrix() as mat4;
+    const world = transform.getWorldMatrix();
 
     const out: EntityRenderVfxContribution[] = [];
     for (const { helper, playback } of playing) {

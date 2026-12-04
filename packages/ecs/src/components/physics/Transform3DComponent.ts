@@ -150,7 +150,7 @@ export class Transform3DComponent extends Component {
       this.scale,
     );
     if (this.parentMatrix) {
-      mat4.multiply(worldMatrix, this.parentMatrix as unknown as mat4, worldMatrix);
+      mat4.multiply(worldMatrix, this.parentMatrix, worldMatrix);
     }
 
     return new Float32Array(worldMatrix);

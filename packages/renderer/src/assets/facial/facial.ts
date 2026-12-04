@@ -183,13 +183,13 @@ export function attachFacialRig(model: GLTFModel, facialJson: unknown): FacialRi
     const parent = bone.parentFrame ?? IDENTITY_FRAME;
     const own = bone.frame ?? IDENTITY_FRAME;
     framed[b] = bone.frame || bone.parentFrame ? 1 : 0;
-    quat.invert(q, parent.slice(0, 4) as unknown as quat);
+    quat.invert(q, parent.slice(0, 4));
     preQ.set(q as Float32Array, b * 4);
-    vec3.transformQuat(t, parent.slice(4, 7) as unknown as vec3, q);
+    vec3.transformQuat(t, parent.slice(4, 7), q);
     preT.set(vec3.negate(t, t) as Float32Array, b * 3);
     postQ.set(own.slice(0, 4), b * 4);
     postT.set(own.slice(4, 7), b * 3);
-    mat3.fromQuat(m, own.slice(0, 4) as unknown as quat);
+    mat3.fromQuat(m, own.slice(0, 4));
     for (let k = 0; k < 9; k++) postS[b * 9 + k] = m[k] * m[k];
   });
   const ctrlNames = Object.keys(json.ctrls);
@@ -393,11 +393,11 @@ export function applyFacialPose(
     vec3.transformQuat(frameT, frameT, faceQ);
     vec3.set(faceT, accum[a], accum[a + 1], accum[a + 2]);
     vec3.add(faceT, faceT, frameT);
-    const preQ = rig.preQ.subarray(b * 4, b * 4 + 4) as unknown as quat;
+    const preQ = rig.preQ.subarray(b * 4, b * 4 + 4);
     vec3.transformQuat(faceT, faceT, preQ);
     for (let k = 0; k < 3; k++) translations[node * 3 + k] = rig.preT[b * 3 + k] + faceT[k];
     quat.multiply(faceQ, preQ, faceQ);
-    quat.multiply(faceQ, faceQ, rig.postQ.subarray(b * 4, b * 4 + 4) as unknown as quat);
+    quat.multiply(faceQ, faceQ, rig.postQ.subarray(b * 4, b * 4 + 4));
     rotations.set(faceQ as Float32Array, node * 4);
     // The scale in the frame's axes: diag(Rᵀ · S · R), R the frame's rotation
     const postS = rig.postS.subarray(b * 9, b * 9 + 9);

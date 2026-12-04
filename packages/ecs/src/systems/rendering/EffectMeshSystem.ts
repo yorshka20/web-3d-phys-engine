@@ -46,10 +46,7 @@ export class EffectMeshSystem extends System {
       }
       if (fx.meshes.entities.length === 0) continue;
 
-      const root =
-        (entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() as unknown as
-          | mat4
-          | undefined) ?? this.identity;
+      const root = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
       const onStage = fx.simulation?.onStage ?? true;
       const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {
@@ -60,10 +57,10 @@ export class EffectMeshSystem extends System {
         const transform = mesh.getComponent<Transform3DComponent>(
           Transform3DComponent.componentName,
         );
-        const nodeMatrix = node.nodeMatrix as unknown as mat4;
+        const nodeMatrix = node.nodeMatrix;
         const active = pose ? pose.nodeToRoot(node.node, nodeMatrix) : true;
         const enabled = pose ? pose.enabledAt(node.node, node.restEnabled) : node.restEnabled;
-        const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
+        const parent = (transform.parentMatrix ??= new Float32Array(16));
         if (node.palette) {
           mat4.copy(parent, root);
           if (pose) this.poseSkin(node, (bone, out) => pose.nodeToRoot(bone, out));
@@ -153,8 +150,8 @@ export class EffectMeshSystem extends System {
     bones.forEach((bone, i) => {
       toRoot(bone, this.bone);
       const at = i * 16;
-      const out = palette.subarray(at, at + 16) as unknown as mat4;
-      mat4.multiply(out, this.bone, bindPoses.subarray(at, at + 16) as unknown as mat4);
+      const out = palette.subarray(at, at + 16);
+      mat4.multiply(out, this.bone, bindPoses.subarray(at, at + 16));
     });
   }
 

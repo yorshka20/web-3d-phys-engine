@@ -217,12 +217,7 @@ export class ClipPoseSampler {
             : this.scale;
         sampleGLTFSampler(sampler, time, rotation ? 4 : 3, rotation, target, 0);
       }
-      mat4.fromRotationTranslationScale(
-        this.local,
-        this.rotation as unknown as quat,
-        this.translation,
-        this.scale,
-      );
+      mat4.fromRotationTranslationScale(this.local, this.rotation, this.translation, this.scale);
       mat4.multiply(out, this.local, out);
     }
     return out;

@@ -371,16 +371,10 @@ export function musclesFromWorld(
     const axes = rig.nodes[index].axes;
     const map = BONE_MUSCLES[bone];
     if (!axes || (map[0] < 0 && map[1] < 0 && map[2] < 0)) continue;
-    mat4.getRotation(
-      scratchLocalQ,
-      worlds.subarray(index * 16, index * 16 + 16) as unknown as mat4,
-    );
+    mat4.getRotation(scratchLocalQ, worlds.subarray(index * 16, index * 16 + 16));
     const parent = rig.nodes[index].parent;
     if (parent >= 0) {
-      mat4.getRotation(
-        scratchParentInv,
-        worlds.subarray(parent * 16, parent * 16 + 16) as unknown as mat4,
-      );
+      mat4.getRotation(scratchParentInv, worlds.subarray(parent * 16, parent * 16 + 16));
       quat.conjugate(scratchParentInv, quat.normalize(scratchParentInv, scratchParentInv));
       quat.multiply(scratchLocalQ, scratchParentInv, scratchLocalQ);
     }
@@ -448,25 +442,20 @@ export function composeRigWorld(
   for (let i = 0; i < rig.nodes.length; i++) {
     mat4.fromRotationTranslationScale(
       scratchLocal,
-      pose.rotations.subarray(i * 4, i * 4 + 4) as unknown as quat,
-      pose.translations.subarray(i * 3, i * 3 + 3) as unknown as vec3,
-      pose.scales.subarray(i * 3, i * 3 + 3) as unknown as vec3,
+      pose.rotations.subarray(i * 4, i * 4 + 4),
+      pose.translations.subarray(i * 3, i * 3 + 3),
+      pose.scales.subarray(i * 3, i * 3 + 3),
     );
-    const world = out.subarray(i * 16, i * 16 + 16) as unknown as mat4;
+    const world = out.subarray(i * 16, i * 16 + 16);
     const parent = rig.nodes[i].parent;
     if (parent < 0) mat4.copy(world, scratchLocal);
-    else
-      mat4.multiply(
-        world,
-        out.subarray(parent * 16, parent * 16 + 16) as unknown as mat4,
-        scratchLocal,
-      );
+    else mat4.multiply(world, out.subarray(parent * 16, parent * 16 + 16), scratchLocal);
   }
   return out;
 }
 
 const worldOf = (worlds: Float64Array, index: number) =>
-  worlds.subarray(index * 16, index * 16 + 16) as unknown as mat4;
+  worlds.subarray(index * 16, index * 16 + 16);
 
 const scratchP = vec3.create();
 const scratchQ = quat.create();

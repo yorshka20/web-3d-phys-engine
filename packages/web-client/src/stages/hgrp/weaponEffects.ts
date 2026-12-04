@@ -83,7 +83,7 @@ export async function spawnHGRPWeaponEffects(
       const effect = loaded[at];
       if (!effect) return [];
       const local = new Float32Array(16);
-      mat4.multiply(local, socket.local, placement.local as unknown as mat4);
+      mat4.multiply(local, socket.local, placement.local);
       return [
         addEffectEntity(world, {
           label: `${entities[index].getLabel()}/${placement.effect}`,

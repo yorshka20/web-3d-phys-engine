@@ -145,9 +145,9 @@ export class EffectPose {
     this.time = time;
     this.composed.fill(0);
     this.effect.nodes.forEach((node, index) => {
-      vec3.copy(this.position, node.position as vec3);
-      quat.normalize(this.rotation, node.rotation as quat);
-      vec3.copy(this.scale, node.scale as vec3);
+      vec3.copy(this.position, node.position);
+      quat.normalize(this.rotation, node.rotation);
+      vec3.copy(this.scale, node.scale);
       let active = node.active;
       if (time >= this.start) {
         for (const { animation, track } of this.tracks[index]) {

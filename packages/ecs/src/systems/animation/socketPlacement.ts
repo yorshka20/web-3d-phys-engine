@@ -1,4 +1,4 @@
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { mat4, quat, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import type { SocketFollow } from '../../components/rendering/SocketComponent';
 
 const rotation = quat.create();
@@ -13,13 +13,13 @@ const socket = mat4.create();
  */
 export function placeOnSocket(
   out: mat4,
-  node: ArrayLike<number>,
-  local: ArrayLike<number>,
+  node: ReadonlyMat4,
+  local: ReadonlyMat4,
   follow: SocketFollow | undefined,
 ): mat4 {
-  mat4.multiply(socket, node as mat4, local as mat4);
+  mat4.multiply(socket, node, local);
   if (!follow) return mat4.copy(out, socket);
-  vec3.transformMat4(point, follow.offset as vec3, socket);
+  vec3.transformMat4(point, follow.offset, socket);
   if (follow.rotation) mat4.getRotation(rotation, socket);
   else quat.identity(rotation);
   if (follow.scale) mat4.getScaling(scaling, socket);

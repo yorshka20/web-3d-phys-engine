@@ -163,7 +163,7 @@ export class CharacterShadowPass {
     this.radius = Math.max(vec3.length(extent) * 0.5 * POSE_PADDING, 1e-3);
 
     // Look at the volume from the light. `up` is the world up unless the light is vertical.
-    const direction = vec3.normalize(vec3.create(), sceneSettings.lightDirection as vec3);
+    const direction = vec3.normalize(vec3.create(), sceneSettings.lightDirection);
     const eye = vec3.scaleAndAdd(vec3.create(), center, direction, this.radius);
     const up: vec3 = Math.abs(direction[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
     const view = mat4.lookAt(mat4.create(), eye, center, up);

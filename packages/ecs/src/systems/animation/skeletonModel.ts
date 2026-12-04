@@ -30,7 +30,7 @@ export function gltfInstanceWorldMatrix(
     instance.skinIndex === undefined && skeleton?.worldMatrices
       ? skeleton.worldMatrices.subarray(instance.node * 16, instance.node * 16 + 16)
       : undefined;
-  return mat4.multiply(out, entityWorld, (posedNode as unknown as mat4) ?? instance.worldMatrix);
+  return mat4.multiply(out, entityWorld, posedNode ?? instance.worldMatrix);
 }
 
 const scratchMatrix = mat4.create();
@@ -69,7 +69,7 @@ export function growByInstanceBounds(
     return;
   }
   for (const [joint, box] of jointBoxes(geometry) as ReadonlyMap<number, Box>) {
-    const jointMatrix = palette.subarray(joint * 16, joint * 16 + 16) as unknown as mat4;
+    const jointMatrix = palette.subarray(joint * 16, joint * 16 + 16);
     mat4.multiply(scratchMatrix, entityWorld, jointMatrix);
     growByBox(min, max, scratchMatrix, box);
   }

@@ -1,6 +1,6 @@
 import { ClipPoseSampler, clipTimeAt } from '@renderer/assets/clipPose';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { mat4 } from 'gl-matrix';
+import { mat4, type ReadonlyMat4 } from 'gl-matrix';
 import type { EffectEmitter } from '../../../components/rendering/ParticleEffectComponent';
 import { placeOnSocket } from '../../animation/socketPlacement';
 import type { EmitterPoses } from './ParticleEffectSimulation';
@@ -22,13 +22,13 @@ export class HostEmitterPoses implements EmitterPoses {
    * Points the source at one effect for this frame. False when the emitter's clips are not all
    * on the model, which then cannot say where the root was.
    */
-  bind(emitter: EffectEmitter, model: GLTFModel, hostWorld: ArrayLike<number>): boolean {
+  bind(emitter: EffectEmitter, model: GLTFModel, hostWorld: ReadonlyMat4): boolean {
     const animations = model.animations ?? [];
     if (emitter.segments.length === 0) return false;
     if (emitter.segments.some((segment) => !animations[segment.clip])) return false;
     this.emitter = emitter;
     this.model = model;
-    mat4.copy(this.hostWorld, hostWorld as mat4);
+    mat4.copy(this.hostWorld, hostWorld);
     return true;
   }
 

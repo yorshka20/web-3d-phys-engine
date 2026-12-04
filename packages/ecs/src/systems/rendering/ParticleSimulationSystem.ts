@@ -60,9 +60,7 @@ export class ParticleSimulationSystem extends System {
         target = skeleton ? skeleton.elapsed - fx.startTime : fx.simulation.time;
       }
 
-      const root =
-        (entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() as mat4 | undefined) ??
-        this.identity;
+      const root = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
       fx.simulation.advance(target, root, fx.stopEmittingAt, this.emitterPoses(fx));
       fx.simulation.write(camera);
       fx.finished = fx.simulation.finished(fx.stopEmittingAt);

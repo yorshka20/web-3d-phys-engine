@@ -84,11 +84,7 @@ export class SkeletonPoseSystem extends System {
       if (parent < 0) {
         target.set(this.scratchLocal);
       } else {
-        mat4.multiply(
-          target as unknown as mat4,
-          world.subarray(parent * 16, parent * 16 + 16) as unknown as mat4,
-          this.scratchLocal,
-        );
+        mat4.multiply(target, world.subarray(parent * 16, parent * 16 + 16), this.scratchLocal);
       }
 
       for (const child of nodes[index].children) {
@@ -105,12 +101,9 @@ export class SkeletonPoseSystem extends System {
       const palette = skeleton.palettes[s];
       for (let j = 0; j < skin.joints.length; j++) {
         mat4.multiply(
-          palette.subarray(j * 16, j * 16 + 16) as unknown as mat4,
-          skeleton.worldMatrices!.subarray(
-            skin.joints[j] * 16,
-            skin.joints[j] * 16 + 16,
-          ) as unknown as mat4,
-          skin.inverseBindMatrices.subarray(j * 16, j * 16 + 16) as unknown as mat4,
+          palette.subarray(j * 16, j * 16 + 16),
+          skeleton.worldMatrices!.subarray(skin.joints[j] * 16, skin.joints[j] * 16 + 16),
+          skin.inverseBindMatrices.subarray(j * 16, j * 16 + 16),
         );
       }
     }
