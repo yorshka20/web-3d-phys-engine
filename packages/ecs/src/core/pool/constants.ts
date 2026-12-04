@@ -5,6 +5,10 @@ import { LifecycleComponent } from '../../components/core/LifecycleComponent';
 import { Input3DComponent } from '../../components/interaction/Input3DComponent';
 import { InputComponent } from '../../components/interaction/InputComponent';
 import { PickupComponent } from '../../components/interaction/PickupComponent';
+import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
+import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
+import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
@@ -113,4 +117,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   EffectMeshComponent,
   EntityRenderVfxComponent,
   AfterImageGhostComponent,
+  MoveIntentComponent,
+  PlayerControlComponent,
+  CharacterMovementComponent,
+  LocomotionAnimComponent,
 ];

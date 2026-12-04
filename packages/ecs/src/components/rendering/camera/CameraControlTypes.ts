@@ -3,7 +3,7 @@ import { Vec3 } from '@ecs/types/types';
 /**
  * Camera control modes for different interaction styles
  */
-export type CameraControlMode = 'fps' | 'orbit' | 'free' | 'fixed';
+export type CameraControlMode = 'fps' | 'orbit' | 'free' | 'fixed' | 'follow';
 
 /**
  * Camera control configuration interface
@@ -53,6 +53,27 @@ export interface CameraControlConfig {
   fixed?: {
     // No additional settings needed
   };
+
+  // Follow mode settings: a third-person camera on an entity, turned by the mouse
+  // (FollowCameraSystem). Lengths are in the target's own units (its model space), so the
+  // framing holds whatever the target's scale.
+  follow?: {
+    // The followed entity's id; the camera holds still without one
+    target: string | undefined;
+    // The point of the target the camera looks at, in its model space
+    offset: Vec3;
+    distance: number;
+    minDistance: number;
+    maxDistance: number;
+    rotationSensitivity: number;
+    zoomSensitivity: number;
+    // Elevation of the camera above the look-at point, radians
+    minPitch: number;
+    maxPitch: number;
+    // Time constant, in seconds, of the look-at point's exponential approach to the target's
+    // point: the camera trails a start or a stop instead of being bolted to the character
+    damping: number;
+  };
 }
 
 /**
@@ -76,6 +97,16 @@ export interface CameraControlState {
     goalElevation: number;
     goalDistance: number;
     goalTarget: Vec3;
+  };
+
+  // Follow mode specific state. The camera sits at `point` + distance along (yaw, pitch), the
+  // orbit convention: yaw 0 looks along -Z from +Z.
+  follow?: {
+    yaw: number;
+    pitch: number;
+    distance: number;
+    // The look-at point, world space; undefined until the first frame places it on the target
+    point: Vec3 | undefined;
   };
 
   // FPS mode specific state
@@ -152,5 +183,21 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
 
   fixed: {
     mode: 'fixed',
+  },
+
+  follow: {
+    mode: 'follow',
+    follow: {
+      target: undefined,
+      offset: [0, 1.4, 0],
+      distance: 3.5,
+      minDistance: 1,
+      maxDistance: 8,
+      rotationSensitivity: 0.005,
+      zoomSensitivity: 0.002,
+      minPitch: -0.6,
+      maxPitch: 1.2,
+      damping: 0.08,
+    },
   },
 };

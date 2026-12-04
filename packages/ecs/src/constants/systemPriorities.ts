@@ -30,16 +30,20 @@ export enum SystemPriorities {
   // they must not depend on each other's output; a dependency gets its own slot.
   DAMAGE_TEXT = 8000, // Render damage text
   STATE_EFFECT = 8001, // Process state effects
-  ANIMATION = 8002, // Process animation: sample clips into the local pose
-  FACIAL = 8003, // Layer the face (emotion, face clip, blink) on the sampled pose
-  SKELETON_POSE = 8004, // Compose the local pose into world matrices and joint palettes
-  CLIP_EFFECTS = 8005, // Spawn what the playing clip brings, before the sockets place it
-  ANIMATION_DRIVEN = 8006, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
-  SOCKETS = 8007, // Place carried entities on their host's composed pose
-  PARTICLES = 8008, // Simulate particle effects on the frame's final transforms (sockets placed)
-  EFFECT_MESH = 8009, // Place and show effect mesh renderers from the frame's simulated effects
-  ENTITY_VFX = 8010, // Evaluate entity render VFX on the frame's final transforms
-  LIGHT_GROUPS = 8011, // Step light group cross-fades into the member lights' weights
+  PLAYER_CONTROL = 8002, // Turn the player's input into a move intent, relative to the camera
+  CHARACTER_MOVEMENT = 8003, // Move characters over the ground from their intent
+  LOCOMOTION_ANIM = 8004, // Feed the frame's movement to the animation graphs' parameters
+  ANIMATION = 8005, // Process animation: sample clips into the local pose
+  FACIAL = 8006, // Layer the face (emotion, face clip, blink) on the sampled pose
+  SKELETON_POSE = 8007, // Compose the local pose into world matrices and joint palettes
+  CLIP_EFFECTS = 8008, // Spawn what the playing clip brings, before the sockets place it
+  ANIMATION_DRIVEN = 8009, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
+  SOCKETS = 8010, // Place carried entities on their host's composed pose
+  PARTICLES = 8011, // Simulate particle effects on the frame's final transforms (sockets placed)
+  EFFECT_MESH = 8012, // Place and show effect mesh renderers from the frame's simulated effects
+  ENTITY_VFX = 8013, // Evaluate entity render VFX on the frame's final transforms
+  LIGHT_GROUPS = 8014, // Step light group cross-fades into the member lights' weights
+  FOLLOW_CAMERA = 8015, // Place follow cameras on their targets' final transforms
   RENDER = 9999, // Final rendering
 }
 

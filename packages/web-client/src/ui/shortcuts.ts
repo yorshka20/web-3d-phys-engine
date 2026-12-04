@@ -54,9 +54,14 @@ function dispatch(event: KeyboardEvent): void {
 
 // The keys other systems own, listed so the hint is complete. Registered on first import so
 // a shortcut declared later cannot take them.
-registerShortcut({ code: 'KeyW', key: 'W A S D', description: 'Move the camera target' });
+registerShortcut({
+  code: 'KeyW',
+  key: 'W A S D',
+  description: 'Move the camera target, or the controlled character',
+});
 registerShortcut({ code: 'Space', key: 'Space / C', description: 'Target up / down' });
-registerShortcut({ code: 'ShiftLeft', key: 'Shift', description: 'Move faster' });
+registerShortcut({ code: 'ShiftLeft', key: 'Shift', description: 'Move faster / sprint' });
+registerShortcut({ code: 'AltLeft', key: 'Alt', description: 'Walk (controlled character)' });
 
 const HINT_STYLE = `
 #shortcut-hint {

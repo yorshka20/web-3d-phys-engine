@@ -1,8 +1,10 @@
 import { Button } from '@radix-ui/themes';
-import { Focus, RotateCcw, ScanFace } from 'lucide-react';
+import { Focus, Footprints, LogOut, RotateCcw, ScanFace } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   applyCameraView,
+  enterControl,
+  exitControl,
   faceCameraSubject,
   frameCameraSubject,
   getActiveCameraComponents,
@@ -26,6 +28,7 @@ export function CameraTab({ snapshot }: CameraTabProps) {
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
   const [selectedView, setSelectedView] = useState('');
+  const [bodyType, setBodyType] = useState('');
 
   // Pull live orbit values only while the Camera tab is mounted
   useEffect(() => {
@@ -46,7 +49,54 @@ export function CameraTab({ snapshot }: CameraTabProps) {
   const orbitState = control.getOrbitState();
   const pos = transform.getPosition();
 
+  const { control: controlMode } = snapshot;
+  const controlled = controlMode.controlled;
   const sections: SectionDefinition[] = [
+    {
+      id: 'control',
+      title: 'Third-person control',
+      defaultOpen: true,
+      render: () =>
+        controlled ? (
+          <div className="hgrp-field-list">
+            <div className="hgrp-readout-pill">
+              {controlled.label} · {controlled.bodyType} locomotion
+            </div>
+            <div className="hgrp-readout-pill">
+              WASD move · Shift sprint · Alt walk · drag to turn the camera · wheel to zoom
+            </div>
+            <Button size="1" variant="soft" onClick={exitControl}>
+              <LogOut size={12} />
+              Exit control
+            </Button>
+          </div>
+        ) : controlMode.available ? (
+          <div className="hgrp-field-list">
+            <SelectField
+              label="Locomotion set"
+              value={bodyType}
+              options={[
+                { value: '', label: 'Choose body type…' },
+                ...controlMode.bodyTypes.map((type) => ({ value: type, label: type })),
+              ]}
+              onValueChange={setBodyType}
+            />
+            <Button
+              size="1"
+              variant="soft"
+              disabled={!bodyType}
+              onClick={() => void enterControl(bodyType)}
+            >
+              <Footprints size={12} />
+              Control {snapshot.subjectLabel}
+            </Button>
+          </div>
+        ) : (
+          <div className="hgrp-readout-pill">
+            The focused character needs an Avatar to be controlled.
+          </div>
+        ),
+    },
     {
       id: 'views',
       title: 'Quick views',

@@ -18,6 +18,7 @@ export interface Input3DState {
 
   // other controls
   sprint: boolean; // Shift - sprint
+  walk: boolean; // Alt - walk
 
   // mouse locked state
   isMouseLocked: boolean;
@@ -40,6 +41,7 @@ export class Input3DComponent extends Component {
     lastMouseX: 0,
     lastMouseY: 0,
     sprint: false,
+    walk: false,
     isMouseLocked: false,
   };
 
@@ -113,6 +115,7 @@ export class Input3DComponent extends Component {
       lastMouseX: 0,
       lastMouseY: 0,
       sprint: false,
+      walk: false,
       isMouseLocked: false,
     };
   }

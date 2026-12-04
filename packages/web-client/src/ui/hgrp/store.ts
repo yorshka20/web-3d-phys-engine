@@ -83,6 +83,14 @@ import {
   setHGRPPlaying,
 } from '../../stages/hgrp/animatorStates';
 import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
+import {
+  canControlHGRPCharacter,
+  enterHGRPControl,
+  exitHGRPControl,
+  hgrpBodyTypes,
+  hgrpControlled,
+  onHGRPControlChange,
+} from '../../stages/hgrp/control';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
@@ -121,6 +129,15 @@ export interface WorkbenchPlayback {
   loop: boolean;
   speed: number;
   duration: number;
+}
+
+// Control mode (stages/hgrp/control.ts) as the camera tab offers it for the subject
+export interface WorkbenchControl {
+  // The character under control and its locomotion set; undefined outside control mode
+  controlled: { assetId: string; label: string; bodyType: string } | undefined;
+  // Whether the subject can be put under control, and the locomotion sets its pool offers
+  available: boolean;
+  bodyTypes: string[];
 }
 
 export interface WorkbenchLayoutState {
@@ -194,6 +211,7 @@ export interface WorkbenchSnapshot {
   activeLookId: string;
   views: typeof CAMERA_VIEW_PRESETS;
   cameraLocked: boolean;
+  control: WorkbenchControl;
   hidden: boolean;
   shortcutsOpen: boolean;
   aboutOpen: boolean;
@@ -276,6 +294,19 @@ function readPlayback(): WorkbenchPlayback {
   };
 }
 
+function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl {
+  const controlled = hgrpControlled();
+  return {
+    controlled: controlled && {
+      assetId: controlled.character.assetId,
+      label: controlled.character.label,
+      bodyType: controlled.bodyType,
+    },
+    available: subject !== undefined && canControlHGRPCharacter(subject),
+    bodyTypes: subject ? hgrpBodyTypes(subject) : [],
+  };
+}
+
 let cachedSnapshot: WorkbenchSnapshot | undefined;
 
 export function getWorkbenchSnapshot(): WorkbenchSnapshot {
@@ -310,6 +341,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     activeLookId,
     views: CAMERA_VIEW_PRESETS,
     cameraLocked: cameraViews().isLocked(),
+    control: readControl(subject),
     hidden: isUIHidden(),
     shortcutsOpen,
     aboutOpen,
@@ -332,6 +364,7 @@ export function connectHGRPWorkbench(world: World): () => void {
     onUIHiddenChange(emitStoreChange),
     onHGRPLoadProgress(scheduleLoadRefresh),
     cameraViews().onChange(emitStoreChange),
+    onHGRPControlChange(emitStoreChange),
   ];
 
   return () => {
@@ -549,6 +582,7 @@ export async function toggleCharacterOnStage(assetId: string, visible: boolean):
   if (focusedHGRPCharacter() === character) {
     focusHGRPCharacter(undefined, false);
   }
+  releaseControlOf(character);
   await setHGRPCharacterVisible(connectedWorld, character, false);
 }
 
@@ -604,6 +638,7 @@ export async function selectClipForCharacter(
   if (!playbackOf(character)) return;
   try {
     await ensureHGRPClip(character, name);
+    releaseControlOf(character);
     playHGRPClip(character, name);
     setHGRPPlaying(character, true);
     emitStoreChange();
@@ -622,8 +657,31 @@ export async function selectSubjectClip(name: string): Promise<void> {
 export function selectClipState(index: number): void {
   const subject = subjectHGRPCharacter();
   if (!subject) return;
+  releaseControlOf(subject);
   chooseHGRPClipState(subject, hgrpPlayingClip(subject), index);
   emitStoreChange();
+}
+
+// ---- Control mode ----
+
+// Control mode plays the character's locomotion: whatever gives it another graph ends it first
+function releaseControlOf(character: HGRPStageCharacter): void {
+  if (connectedWorld && hgrpControlled()?.character === character) exitHGRPControl(connectedWorld);
+}
+
+/** Puts the subject under the player's control, moving with `bodyType`'s locomotion set. */
+export async function enterControl(bodyType: string): Promise<void> {
+  const subject = subjectHGRPCharacter();
+  if (!subject || !connectedWorld) return;
+  try {
+    await enterHGRPControl(connectedWorld, subject, bodyType);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+export function exitControl(): void {
+  if (connectedWorld) exitHGRPControl(connectedWorld);
 }
 
 export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {
@@ -634,7 +692,9 @@ export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter
 
 export function setPlaybackLoop(loop: boolean, target?: HGRPStageCharacter): void {
   const character = target ?? subjectHGRPCharacter();
-  if (character) pickHGRPPlayingClip(character, loop);
+  if (!character) return;
+  releaseControlOf(character);
+  pickHGRPPlayingClip(character, loop);
   emitStoreChange();
 }
 

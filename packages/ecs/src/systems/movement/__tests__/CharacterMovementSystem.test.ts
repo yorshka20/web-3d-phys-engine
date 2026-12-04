@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
+import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
+import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { World } from '../../../core/ecs/World';
+import { CharacterMovementSystem } from '../CharacterMovementSystem';
+import { vec3 } from 'gl-matrix';
+
+describe('CharacterMovementSystem', () => {
+  let world: World;
+  let intent: MoveIntentComponent;
+  let movement: CharacterMovementComponent;
+  let transform: Transform3DComponent;
+
+  beforeEach(() => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    world.addSystem(new CharacterMovementSystem());
+    const character = world.createEntity('object');
+    // Drawn at twice its size, its feet off its origin
+    transform = world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      scale: [2, 2, 2],
+    }) as Transform3DComponent;
+    intent = world.createComponent(MoveIntentComponent, {}) as MoveIntentComponent;
+    movement = world.createComponent(CharacterMovementComponent, {
+      gaitSpeeds: { walk: 1, run: 4, sprint: 6 },
+      pivot: [1, 0, 2],
+      acceleration: 8,
+      deceleration: 8,
+      turnRate: Math.PI,
+    }) as CharacterMovementComponent;
+    for (const component of [transform, intent, movement]) character.addComponent(component);
+    world.addEntity(character);
+  });
+
+  // Where the pivot is drawn
+  const feet = () => vec3.transformMat4(vec3.create(), movement.pivot, transform.getWorldMatrix());
+
+  it('speeds up to the gait and travels along its facing, at its drawn scale', async () => {
+    intent.direction[1] = 1;
+    await world.updateRender(0.25);
+    expect(movement.speed).toBeCloseTo(2, 6);
+    // 2 units/s for a quarter second, twice the size: 1 unit along +Z from the feet at [2, 0, 4]
+    expect(Array.from(feet())).toEqual([2, 0, 5].map((v) => expect.closeTo(v, 5)));
+    await world.updateRender(0.5);
+    expect(movement.speed).toBeCloseTo(4, 6);
+  });
+
+  it('turns about its pivot at the turn rate, toward the asked direction', async () => {
+    intent.direction[0] = 1;
+    intent.gait = 'walk';
+    await world.updateRender(0.25);
+    expect(movement.yaw).toBeCloseTo(Math.PI / 4, 6);
+    expect(transform.rotation[1]).toBeCloseTo(Math.PI / 4, 6);
+    await world.updateRender(0.5);
+    expect(movement.yaw).toBeCloseTo(Math.PI / 2, 6);
+    // Still standing over the same ground point, moved only by its speed along the facing
+    const travelled = vec3.distance(feet(), [2, 0, 4]);
+    expect(travelled).toBeGreaterThan(0);
+    expect(feet()[1]).toBeCloseTo(0, 6);
+  });
+
+  it('slows to a stop without an intent', async () => {
+    intent.direction[1] = 1;
+    await world.updateRender(0.5);
+    intent.direction[1] = 0;
+    await world.updateRender(0.25);
+    expect(movement.speed).toBeCloseTo(2, 6);
+    await world.updateRender(1);
+    expect(movement.speed).toBe(0);
+  });
+});

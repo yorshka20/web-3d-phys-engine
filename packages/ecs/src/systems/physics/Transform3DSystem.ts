@@ -72,9 +72,10 @@ export class Transform3DSystem extends System {
       }
 
       // An orbit camera's keys move its target (OrbitCameraControlSystem), which places the
-      // camera every frame; a fixed camera does not move
+      // camera every frame; a follow camera's move the player's character (PlayerControlSystem)
+      // and it is placed on that (FollowCameraSystem); a fixed camera does not move
       const mode = entity.tryGetComponent(CameraControlComponent)?.getMode();
-      if (mode === 'orbit' || mode === 'fixed') continue;
+      if (mode === 'orbit' || mode === 'follow' || mode === 'fixed') continue;
 
       // Handle movement
       if (physics) {
@@ -114,6 +115,9 @@ export class Transform3DSystem extends System {
             break;
           case 'orbit':
             // Orbit camera is handled by OrbitCameraControlSystem
+            break;
+          case 'follow':
+            // Follow camera is handled by FollowCameraSystem
             break;
           case 'free':
             this.handleFreeCameraTransform(entity, transform, camera, deltaTime);
@@ -237,6 +241,9 @@ export class Transform3DSystem extends System {
           break;
         case 'orbit':
           // Orbit rotation is handled by OrbitCameraControlSystem
+          break;
+        case 'follow':
+          // Follow rotation is handled by FollowCameraSystem
           break;
         case 'free':
           this.handleFreeRotation(control, input, mouseDeltaX, mouseDeltaY);

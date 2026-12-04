@@ -5,6 +5,7 @@ import {
   Transform3DComponent,
 } from '@ecs/components';
 import {
+  CameraControlConfig,
   CameraControlMode,
   DEFAULT_CAMERA_CONTROLS,
 } from '@ecs/components/rendering/camera/CameraControlTypes';
@@ -122,6 +123,29 @@ export class CameraModeManager {
       // Create new control component if it doesn't exist
       entity.addComponent(new CameraControlComponent({ mode: 'fixed' }));
     }
+  }
+
+  /**
+   * Switch camera to follow `target` (FollowCameraSystem), looking at it from `yaw` / `pitch`
+   * — the orbit convention, so an orbit view's azimuth and elevation carry over unchanged.
+   */
+  static switchToFollowMode(
+    entity: Entity,
+    follow: Partial<NonNullable<CameraControlConfig['follow']>> & { target: string },
+    view: { yaw: number; pitch: number },
+  ): void {
+    const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+    let control = entity.tryGetComponent(CameraControlComponent);
+    if (!control) {
+      control = new CameraControlComponent({ mode: 'follow' });
+      entity.addComponent(control);
+    }
+    camera?.setControlMode('follow');
+    control.updateConfig({ follow: { ...DEFAULT_CAMERA_CONTROLS.follow.follow!, ...follow } });
+    control.setMode('follow');
+    const state = control.getFollowState()!;
+    state.yaw = view.yaw;
+    state.pitch = view.pitch;
   }
 
   /**

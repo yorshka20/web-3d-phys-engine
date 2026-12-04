@@ -15,9 +15,13 @@ import { ClipEffectSystem } from '@ecs/systems/animation/ClipEffectSystem';
 import { ParameterToggleSystem } from '@ecs/systems/animation/ParameterToggleSystem';
 import { ParameterVisibilitySystem } from '@ecs/systems/animation/ParameterVisibilitySystem';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
+import { CharacterMovementSystem } from '@ecs/systems/movement/CharacterMovementSystem';
+import { LocomotionAnimSystem } from '@ecs/systems/movement/LocomotionAnimSystem';
+import { PlayerControlSystem } from '@ecs/systems/movement/PlayerControlSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { EffectMeshSystem } from '@ecs/systems/rendering/EffectMeshSystem';
+import { FollowCameraSystem } from '@ecs/systems/rendering/FollowCameraSystem';
 import { EntityRenderVfxSystem } from '@ecs/systems/rendering/EntityRenderVfxSystem';
 import { LightGroupSystem } from '@ecs/systems/rendering/LightGroupSystem';
 import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulationSystem';
@@ -79,6 +83,9 @@ export async function bootApp({
       description: 'Show or hide the orbit target marker',
     });
   }
+  world.addSystem(new PlayerControlSystem());
+  world.addSystem(new CharacterMovementSystem());
+  world.addSystem(new LocomotionAnimSystem());
   world.addSystem(new SkeletalAnimationSystem());
   world.addSystem(new FacialSystem());
   world.addSystem(new SkeletonPoseSystem());
@@ -90,6 +97,7 @@ export async function bootApp({
   world.addSystem(new EffectMeshSystem());
   world.addSystem(new EntityRenderVfxSystem());
   world.addSystem(new LightGroupSystem());
+  world.addSystem(new FollowCameraSystem());
   world.addSystem(new WebGPURenderSystem(rootElement));
 
   const camera = create3DCamera(world, cameraConfig);

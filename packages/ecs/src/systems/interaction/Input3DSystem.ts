@@ -16,6 +16,8 @@ const KEY_MAP_3D = {
   KeyC: 'down',
   ShiftLeft: 'sprint',
   ShiftRight: 'sprint',
+  AltLeft: 'walk',
+  AltRight: 'walk',
 } as const;
 
 type KeyMap3D = typeof KEY_MAP_3D;
@@ -30,6 +32,7 @@ export class Input3DSystem extends System {
     up: false,
     down: false,
     sprint: false,
+    walk: false,
   };
 
   private inputEntities: Set<Entity> = new Set();
@@ -202,6 +205,7 @@ export class Input3DSystem extends System {
           up: this.keyState.up,
           down: this.keyState.down,
           sprint: this.keyState.sprint,
+          walk: this.keyState.walk,
         });
       }
     }

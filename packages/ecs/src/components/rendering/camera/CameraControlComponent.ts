@@ -246,6 +246,14 @@ export class CameraControlComponent extends Component {
     return this.config.orbit;
   }
 
+  getFollowConfig() {
+    return this.config.follow;
+  }
+
+  getFollowState(): CameraControlState['follow'] {
+    return this.state.follow;
+  }
+
   /**
    * Get free configuration
    */
@@ -322,6 +330,17 @@ export class CameraControlComponent extends Component {
           fps: { yaw: 0, pitch: 0, roll: 0 },
         };
 
+      case 'follow':
+        return {
+          ...baseState,
+          follow: {
+            yaw: 0,
+            pitch: 0.2,
+            distance: this.config.follow?.distance ?? 3.5,
+            point: undefined,
+          },
+        };
+
       case 'fixed':
       default:
         return baseState;
@@ -349,6 +368,7 @@ export class CameraControlComponent extends Component {
       orbit: mergeNested(base.orbit, updates.orbit),
       free: mergeNested(base.free, updates.free),
       fixed: mergeNested(base.fixed, updates.fixed),
+      follow: mergeNested(base.follow, updates.follow),
     };
   }
 
