@@ -3,6 +3,7 @@ import {
   PARTICLE_INSTANCE,
   PARTICLE_INSTANCE_FLOATS,
   type ParticleBatch,
+  type RenderMaterialOverride,
   TRAIL_SEGMENT,
 } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
@@ -466,6 +467,16 @@ export class ParticleEffectSimulation {
       return this.pose.nodeToRoot(index, out);
     }
     return effectNodeToRoot(this.effect, index, out).active;
+  }
+
+  /**
+   * The material properties the effect's clips drive on node `index`'s renderer at the time
+   * the last advance reached; undefined when none do.
+   */
+  materialAt(index: number): RenderMaterialOverride | undefined {
+    if (!this.pose) return undefined;
+    this.pose.at(this.effectTime);
+    return this.pose.materialAt(index);
   }
 
   /** The effect is over, or its systems are done: nothing alive, nothing more to emit. */

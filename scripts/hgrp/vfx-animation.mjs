@@ -12,7 +12,13 @@
  *
  * Only what the viewer draws is kept: a track on a node that is not on the node chain of a
  * particle system or a drawn (non-skinned) mesh renderer is left out, as is a channel that
- * stays at the node's rest value. Material curves are reported as unsupported.
+ * stays at the node's rest value.
+ *
+ * A renderer's material curves (`material.<property>` on a MeshRenderer / SkinnedMeshRenderer)
+ * become the `material` channel of the renderer's node: Unity writes them through the
+ * renderer's property block, so they reach every material of that renderer. The export splits
+ * a vector into one curve per component (materialPart 0..3, x..w) and stores a float at part
+ * 8; a vector must arrive whole, since the property block replaces all four components.
  */
 
 import fs from 'node:fs';
@@ -21,6 +27,8 @@ import { fbxClipEvaluator } from './fbx-anim.mjs';
 import { readFbx } from './fbx-read.mjs';
 
 const EPSILON = 1e-5;
+const MATERIAL_RENDERERS = new Set(['MeshRenderer', 'SkinnedMeshRenderer']);
+const FLOAT_PART = 8;
 const round = (value) => Math.round(value * 1e5) / 1e5;
 
 /** The Animator rows (animator-controller.mjs readAnimators) of `_vfx`, by effect name. */
@@ -70,6 +78,9 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   }
   const byPath = effectPaths(effect, effectAnchor);
   const drawn = drawnChains(effect);
+  // A skinned renderer is not drawn yet, its material track is kept for when it is
+  const renderers = new Set(effect.meshRenderers.map((renderer) => renderer.node));
+  const materialParts = new Map();
 
   const rate = entry.sampleRate || 30;
   const frames = Math.max(1, Math.round(entry.stopTime * rate) + 1);
@@ -102,8 +113,33 @@ function cookAnimator(effect, row, vfxSrc, drop) {
         trackOf(node).active = resample(curve.values, curves.sampleRate, rate, frames).map((v) =>
           v >= 0.5 ? 1 : 0,
         );
+      } else if (
+        MATERIAL_RENDERERS.has(curve.typeID) &&
+        curve.attributeName.startsWith('material.')
+      ) {
+        const node = byPath.get(curve.pathName);
+        if (node === undefined || !renderers.has(node)) continue;
+        const values = resample(curve.values, curves.sampleRate, rate, frames).map(round);
+        const property = curve.attributeName.slice('material.'.length);
+        const parts = materialParts.get(node) ?? materialParts.set(node, new Map()).get(node);
+        if (!parts.has(property)) parts.set(property, new Map());
+        parts.get(property).set(curve.materialPart, values);
       } else {
         drop(`animatorClip:${curve.typeID}.${curve.attributeName}`, where);
+      }
+    }
+  }
+  for (const [node, properties] of materialParts) {
+    for (const [property, parts] of properties) {
+      const material = (trackOf(node).material ??= {});
+      if (parts.size === 1 && parts.has(FLOAT_PART)) {
+        (material.floats ??= {})[property] = parts.get(FLOAT_PART);
+      } else if ([0, 1, 2, 3].every((part) => parts.has(part)) && parts.size === 4) {
+        const vector = [];
+        for (let i = 0; i < frames; i++) for (let c = 0; c < 4; c++) vector.push(parts.get(c)[i]);
+        (material.vectors ??= {})[property] = vector;
+      } else {
+        drop(`animatorClip:materialParts(${[...parts.keys()].join(',')}).${property}`, where);
       }
     }
   }

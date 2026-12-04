@@ -1,5 +1,13 @@
 import type { VfxAnimation, VfxEffect, VfxNodeTrack } from '@renderer/assets/vfx/types';
+import type { RenderMaterialOverride } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
+
+type Vec4 = [number, number, number, number];
+
+interface MaterialWrites extends RenderMaterialOverride {
+  floats: Record<string, number>;
+  vectors: Record<string, Vec4>;
+}
 
 interface NodeTrack {
   animation: VfxAnimation;
@@ -11,7 +19,8 @@ interface NodeTrack {
  * activity (VfxEffect.nodes) unless one of the effect's Animator clips (VfxEffect.animations)
  * keys it. A clip plays from the effect's spawn at its state's speed, and one that does not
  * loop holds its last frame. Between sampled frames positions and scales interpolate linearly,
- * rotations spherically, and activity keeps the earlier frame's value.
+ * rotations spherically, and activity keeps the earlier frame's value. Material properties
+ * (VfxNodeTrack.material) interpolate linearly.
  */
 export class EffectPose {
   private readonly effect: VfxEffect;
@@ -22,6 +31,10 @@ export class EffectPose {
   private readonly chainActive: Uint8Array;
   private readonly composed: Uint8Array;
   private time = Number.NaN;
+  // Sampled frame of the posed time: frames i and j, u of the way from i to j
+  private i = 0;
+  private j = 0;
+  private u = 0;
 
   private readonly position = vec3.create();
   private readonly rotation = quat.create();
@@ -61,6 +74,35 @@ export class EffectPose {
       n = node.parent;
     }
     return true;
+  }
+
+  /** Whether a clip drives material properties on node `index`'s renderer. */
+  drivesMaterial(index: number): boolean {
+    return this.tracks[index]?.some(({ track }) => track.material) ?? false;
+  }
+
+  /**
+   * The material properties the clips drive on node `index`'s renderer at the posed time;
+   * undefined when none do.
+   */
+  materialAt(index: number): RenderMaterialOverride | undefined {
+    let out: MaterialWrites | undefined;
+    for (const { animation, track } of this.tracks[index]) {
+      const material = track.material;
+      if (!material) continue;
+      out ??= { keywords: [], floats: {}, vectors: {}, textures: {} };
+      this.frame(animation, this.time);
+      const { i, j, u } = this;
+      for (const [name, values] of Object.entries(material.floats ?? {})) {
+        out.floats[name] = values[i] * (1 - u) + values[j] * u;
+      }
+      for (const [name, values] of Object.entries(material.vectors ?? {})) {
+        const v: Vec4 = [0, 0, 0, 0];
+        for (let c = 0; c < 4; c++) v[c] = values[i * 4 + c] * (1 - u) + values[j * 4 + c] * u;
+        out.vectors[name] = v;
+      }
+    }
+    return out;
   }
 
   /** Poses the nodes at effect time `time`. */
@@ -112,6 +154,16 @@ export class EffectPose {
     return active;
   }
 
+  // The sampled frames of `animation` around effect time `time`, into i, j and u
+  private frame(animation: VfxAnimation, time: number): void {
+    const last = Math.max(animation.frames - 1, 0);
+    let frame = Math.max(0, time) * animation.speed * animation.rate;
+    frame = animation.loop && last > 0 ? frame % last : Math.min(frame, last);
+    this.i = Math.min(Math.floor(frame), last);
+    this.j = Math.min(this.i + 1, last);
+    this.u = frame - this.i;
+  }
+
   // Writes the track's channels at `time` over the current local values; returns the activity
   private sample(
     animation: VfxAnimation,
@@ -119,13 +171,9 @@ export class EffectPose {
     time: number,
     active: boolean,
   ): boolean {
-    const last = animation.frames - 1;
-    if (last < 0) return active;
-    let frame = Math.max(0, time) * animation.speed * animation.rate;
-    frame = animation.loop && last > 0 ? frame % last : Math.min(frame, last);
-    const i = Math.min(Math.floor(frame), last);
-    const j = Math.min(i + 1, last);
-    const u = frame - i;
+    if (animation.frames < 1) return active;
+    this.frame(animation, time);
+    const { i, j, u } = this;
     if (track.position) lerp3(this.position, track.position, i, j, u);
     if (track.scale) lerp3(this.scale, track.scale, i, j, u);
     if (track.rotation) {

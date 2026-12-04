@@ -3,6 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
 import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -16,7 +17,14 @@ import { RectArea, Vec3 } from '@ecs/types/types';
 import { markSceneSurface } from '@ecs/utils/sceneSurface';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { PMXModel } from '@renderer/assets/PMXModel';
-import { CameraData, FrameData, ParticleBatch, RenderData } from '@renderer/frame/types';
+import {
+  CameraData,
+  FrameData,
+  ParticleBatch,
+  RenderData,
+  RenderEntityVfx,
+  RenderMaterialOverride,
+} from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
 import { createWebGPURenderer } from '@renderer/webGPU/create';
@@ -25,6 +33,7 @@ import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/type
 import { mat3, mat4 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
 import { instanceEntityVfx } from './EntityRenderVfxSystem';
+import { emptyWrites, mergeWrites } from './entityVfx/writes';
 
 /**
  * Responsibilities:
@@ -401,6 +410,10 @@ export class WebGPURenderSystem extends System {
     const vfx = entity.hasComponent(EntityRenderVfxComponent.componentName)
       ? entity.getComponent<EntityRenderVfxComponent>(EntityRenderVfxComponent.componentName)
       : undefined;
+    const animated = entity.hasComponent(AnimatedMaterialComponent.componentName)
+      ? entity.getComponent<AnimatedMaterialComponent>(AnimatedMaterialComponent.componentName)
+          .override
+      : undefined;
 
     // One renderable per (mesh instance × primitive): each glTF scene node carries its own
     // baked world matrix, composed here with the entity transform. geometryId identifies the
@@ -427,7 +440,10 @@ export class WebGPURenderSystem extends System {
       const mesh = gltfModel.meshes[instance.meshIndex];
       // The posed weights of a model with a skeleton component, else the mesh's defaults
       const morphWeights = skeleton?.morphWeights[instanceIndex] ?? mesh.weights;
-      const instanceVfx = vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined;
+      const instanceVfx = drawVfx(
+        animated,
+        vfx ? instanceEntityVfx(vfx, instanceIndex) : undefined,
+      );
       mesh.primitives.forEach((primitive, primitiveIndex) => {
         renderData.push({
           entityId: entity.numericId,
@@ -841,4 +857,17 @@ export class WebGPURenderSystem extends System {
       far: cameraComponent.far,
     };
   }
+}
+
+// The material state of one draw: the clip-driven properties, then the entity render VFX
+// writes over them
+function drawVfx(
+  animated: RenderMaterialOverride | undefined,
+  vfx: Omit<RenderEntityVfx, 'key'> | undefined,
+): Omit<RenderEntityVfx, 'key'> | undefined {
+  if (!animated) return vfx;
+  const override = emptyWrites();
+  mergeWrites(override, animated);
+  if (vfx?.override) mergeWrites(override, vfx.override);
+  return { override, overlays: vfx?.overlays ?? [] };
 }

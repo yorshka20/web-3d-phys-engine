@@ -303,7 +303,9 @@ export interface VfxEffect {
  * seconds, `frames` frames in all. The clip runs on the effect's time from its spawn at `speed`
  * (the state's); one that does not `loop` holds its last frame. A track keys only the channels
  * the clip animates, in the frame of VfxNode (position, rotation as a quaternion, scale);
- * `active` is the node's GameObject activity (1 / 0) per frame.
+ * `active` is the node's GameObject activity (1 / 0) per frame. `material` holds the material
+ * properties the clip drives on the node's renderer, by HLSL name: Unity writes them through
+ * the renderer's property block, over every material of the renderer.
  */
 export interface VfxAnimation {
   clip: string;
@@ -320,6 +322,10 @@ export interface VfxNodeTrack {
   rotation?: number[]; // 4 per frame
   scale?: number[]; // 3 per frame
   active?: number[]; // 1 per frame
+  material?: {
+    floats?: Record<string, number[]>; // 1 per frame
+    vectors?: Record<string, number[]>; // 4 per frame
+  };
 }
 
 // A character's effect triggers (`<actor>/vfx.json`), cooked from the export's Animator state

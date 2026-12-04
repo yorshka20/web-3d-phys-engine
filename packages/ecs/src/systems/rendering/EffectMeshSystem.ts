@@ -1,5 +1,6 @@
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
@@ -18,7 +19,8 @@ import { EffectPose } from './particles/effectPose';
  * effect root's world matrix x the node chain, as the particle systems are, posed by the
  * effect's clips when it has any — shown while the effect is (ParticleRenderComponent.visible)
  * and the node chain is active, until the effect ends, and removed with the effect, however it
- * goes.
+ * goes. Material properties the effect's clips drive on a renderer go on its entity's
+ * AnimatedMaterialComponent.
  *
  * Runs after SocketSystem has placed the frame's effect roots and before extraction.
  */
@@ -67,6 +69,11 @@ export class EffectMeshSystem extends System {
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
           .setVisible(visible && active);
+        if (pose && mesh.hasComponent(AnimatedMaterialComponent.componentName)) {
+          mesh.getComponent<AnimatedMaterialComponent>(
+            AnimatedMaterialComponent.componentName,
+          ).override = pose.materialAt(node.node);
+        }
       }
     }
 
@@ -113,6 +120,9 @@ export class EffectMeshSystem extends System {
           nodeMatrix,
         }),
       );
+      if (pose?.drivesMaterial(def.node)) {
+        mesh.addComponent(world.createComponent(AnimatedMaterialComponent, {}));
+      }
       world.addEntity(mesh);
       ids.push(mesh.id);
     }

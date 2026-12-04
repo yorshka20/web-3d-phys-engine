@@ -54,6 +54,32 @@ describe('EffectPose', () => {
     expect(xAt(new EffectPose(animated({ speed: 2 })), 0.25)).toBeCloseTo(0.5, 6);
   });
 
+  it('drives a renderer’s material floats and vectors, interpolated', () => {
+    const pose = new EffectPose(
+      animated({
+        tracks: [
+          {
+            node: 1,
+            material: {
+              floats: { _TintColorAlpha: [0, 1, 1] },
+              vectors: { _MainTex_ST: [1, 1, 0, 0, 1, 1, 2, 0, 1, 1, 2, 0] },
+            },
+          },
+        ],
+      }),
+    );
+    expect(pose.drivesMaterial(1)).toBe(true);
+    expect(pose.drivesMaterial(0)).toBe(false);
+    pose.at(0.25);
+    expect(pose.materialAt(1)).toEqual({
+      keywords: [],
+      floats: { _TintColorAlpha: 0.25 },
+      vectors: { _MainTex_ST: [1, 1, 0.5, 0] },
+      textures: {},
+    });
+    expect(pose.materialAt(0)).toBeUndefined();
+  });
+
   it('switches a node on and off with its activity track', () => {
     const fx = animated({ tracks: [{ node: 1, active: [0, 1, 1] }] });
     fx.nodes[1].active = false;
