@@ -19,7 +19,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { clipTimeAt } from '@renderer/assets/clipPose';
 import type { RenderEntityVfx } from '@renderer/frame/types';
 import { mat4, vec3 } from 'gl-matrix';
-import { gltfInstanceWorldMatrix, resolveGLTFModel } from '../animation/skeletonModel';
+import { growByInstanceBounds, resolveGLTFModel } from '../animation/skeletonModel';
 import { AfterImageCapture, afterImageCaptures, afterImageWrites } from './entityVfx/afterImage';
 import { EntityVfxEvent, EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
 import {
@@ -86,9 +86,6 @@ interface WantedGhost {
  * (AfterImageGhostComponent), which this system keeps in step with the captures alive.
  */
 export class EntityRenderVfxSystem extends System {
-  private readonly instanceWorld = mat4.create();
-  private readonly corner = vec3.create();
-
   constructor() {
     super('EntityRenderVfxSystem', SystemPriorities.ENTITY_VFX, 'render');
   }
@@ -350,20 +347,8 @@ export class EntityRenderVfxSystem extends System {
       if (skeleton && !skeleton.isNodeActive(instance.node)) return;
       if (vfx.helperOf(index) !== helper) return;
       if (!rendererMaskSelects(rendererMask, instanceRendererType(vfx, index))) return;
-      const m = gltfInstanceWorldMatrix(this.instanceWorld, world, instance, skeleton);
       for (const { geometry } of model.meshes[instance.meshIndex].primitives) {
-        const b = geometry.bounds;
-        for (let c = 0; c < 8; c++) {
-          vec3.set(
-            this.corner,
-            (c & 1 ? b.max : b.min)[0],
-            (c & 2 ? b.max : b.min)[1],
-            (c & 4 ? b.max : b.min)[2],
-          );
-          vec3.transformMat4(this.corner, this.corner, m);
-          vec3.min(min, min, this.corner);
-          vec3.max(max, max, this.corner);
-        }
+        growByInstanceBounds(min, max, world, instance, geometry, skeleton);
       }
     });
     return { min, max };
