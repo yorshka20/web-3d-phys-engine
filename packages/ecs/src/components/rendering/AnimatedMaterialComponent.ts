@@ -3,14 +3,15 @@ import { Component } from '../../core/ecs/Component';
 
 /**
  * Material properties an animation clip drives on every renderer of the entity this frame:
- * Unity's Animator material curves, written through the renderer's property block. The system
- * that plays the clip sets `override`; WebGPURenderSystem puts it on the entity's draws, with
- * the entity's render VFX writes (EntityRenderVfxComponent) over it.
+ * Unity's Animator material curves, written through the renderer's property block. The clip's
+ * curves are the source; the system that plays the clip writes what it sampled at the current
+ * time into `sampledProperties`, and WebGPURenderSystem puts it on the entity's draws, with the
+ * entity's render VFX writes (EntityRenderVfxComponent) over it.
  */
 export class AnimatedMaterialComponent extends Component {
   static componentName = 'AnimatedMaterial';
 
-  override: RenderMaterialOverride | undefined = undefined;
+  sampledProperties: RenderMaterialOverride | undefined = undefined;
 
   constructor() {
     super(AnimatedMaterialComponent.componentName);
@@ -22,6 +23,6 @@ export class AnimatedMaterialComponent extends Component {
 
   reset(): void {
     super.reset();
-    this.override = undefined;
+    this.sampledProperties = undefined;
   }
 }

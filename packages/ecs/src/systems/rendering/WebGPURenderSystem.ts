@@ -477,7 +477,7 @@ export class WebGPURenderSystem extends System {
       : undefined;
     const animated = entity.hasComponent(AnimatedMaterialComponent.componentName)
       ? entity.getComponent<AnimatedMaterialComponent>(AnimatedMaterialComponent.componentName)
-          .override
+          .sampledProperties
       : undefined;
     // An afterimage ghost draws every primitive in its effect's material
     const ghost = entity.hasComponent(AfterImageGhostComponent.componentName)

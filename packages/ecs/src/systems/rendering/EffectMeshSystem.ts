@@ -77,7 +77,7 @@ export class EffectMeshSystem extends System {
         if (pose && mesh.hasComponent(AnimatedMaterialComponent.componentName)) {
           mesh.getComponent<AnimatedMaterialComponent>(
             AnimatedMaterialComponent.componentName,
-          ).override = pose.materialAt(node.node);
+          ).sampledProperties = pose.materialAt(node.node);
         }
       }
     }
