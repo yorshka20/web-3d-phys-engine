@@ -124,6 +124,9 @@ export type VfxVertexStream =
 
 export interface VfxRenderer {
   mode: VfxRenderMode;
+  // false: the renderer is disabled (Renderer.enabled) until a clip enables it (VfxNodeTrack.
+  // enabled); its system simulates either way
+  enabled?: boolean;
   material: string | null; // key into the effect's preset materials
   trailMaterial: string | null;
   mesh?: string; // `meshes/<name>.glb` for mode 'mesh'
@@ -272,6 +275,8 @@ export interface VfxMeshRenderer {
   // JOINTS_0 index this list) x their bind poses (column-major 4x4 each, engine frame), in the
   // effect root's space — not by its node
   skin?: VfxSkin;
+  // false: disabled (Renderer.enabled) until a clip enables it (VfxNodeTrack.enabled)
+  enabled?: boolean;
 }
 
 export interface VfxEffect {
@@ -306,9 +311,10 @@ export interface VfxEffect {
  * seconds, `frames` frames in all. The clip runs on the effect's time from its spawn at `speed`
  * (the state's); one that does not `loop` holds its last frame. A track keys only the channels
  * the clip animates, in the frame of VfxNode (position, rotation as a quaternion, scale);
- * `active` is the node's GameObject activity (1 / 0) per frame. `material` holds the material
- * properties the clip drives on the node's renderer, by HLSL name: Unity writes them through
- * the renderer's property block, over every material of the renderer.
+ * `active` is the node's GameObject activity (1 / 0) per frame, `enabled` its renderer's
+ * Renderer.enabled, which hides that renderer alone. `material` holds the material properties
+ * the clip drives on the node's renderer, by HLSL name: Unity writes them through the
+ * renderer's property block, over every material of the renderer.
  */
 export interface VfxAnimation {
   clip: string;
@@ -325,6 +331,8 @@ export interface VfxNodeTrack {
   rotation?: number[]; // 4 per frame
   scale?: number[]; // 3 per frame
   active?: number[]; // 1 per frame
+  // The node's renderer (mesh or particle system renderer) enabled, 1 / 0 per frame
+  enabled?: number[];
   material?: {
     floats?: Record<string, number[]>; // 1 per frame
     vectors?: Record<string, number[]>; // 4 per frame

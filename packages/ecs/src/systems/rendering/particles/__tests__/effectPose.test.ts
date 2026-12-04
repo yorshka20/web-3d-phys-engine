@@ -107,6 +107,19 @@ describe('EffectPose', () => {
     fx.nodes[1].active = false;
     expect(new EffectPose(fx).canBeActive(1)).toBe(false);
   });
+
+  it('switches a renderer on and off with its enabled track, resting at its own state', () => {
+    const pose = new EffectPose(animated({ tracks: [{ node: 1, enabled: [0, 1, 0] }] }));
+    expect(pose.canBeEnabled(1, false)).toBe(true);
+    pose.at(0.5);
+    expect(pose.enabledAt(1, false)).toBe(false);
+    pose.at(1);
+    expect(pose.enabledAt(1, false)).toBe(true);
+    pose.at(2);
+    expect(pose.enabledAt(1, true)).toBe(false);
+    expect(pose.enabledAt(0, true)).toBe(true);
+    expect(new EffectPose(animated({ tracks: [] })).canBeEnabled(1, false)).toBe(false);
+  });
 });
 
 describe('animated effect simulation', () => {
@@ -155,6 +168,26 @@ describe('animated effect simulation', () => {
     );
     fx.systems[0].node = 1;
     fx.nodes[1].active = false;
+    const sim = simulate(fx);
+    run(sim, 0.5, 60);
+    expect(sim.batches[0].count).toBe(0);
+    run(sim, 1.5, 60);
+    expect(sim.batches[0].count).toBe(1);
+  });
+
+  it('simulates a system whose renderer is disabled, and draws it once a clip enables it', () => {
+    const fx = animated(
+      { tracks: [{ node: 1, enabled: [0, 1, 1] }] },
+      effect(
+        system({
+          simulationSpace: 'local',
+          emission: burst,
+          startLifetime: { kind: 'const', value: 5 },
+        }),
+      ),
+    );
+    fx.systems[0].node = 1;
+    fx.systems[0].renderer = { ...fx.systems[0].renderer, enabled: false };
     const sim = simulate(fx);
     run(sim, 0.5, 60);
     expect(sim.batches[0].count).toBe(0);

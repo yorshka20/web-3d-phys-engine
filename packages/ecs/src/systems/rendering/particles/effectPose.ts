@@ -19,9 +19,9 @@ interface NodeTrack {
  * activity (VfxEffect.nodes) unless one of the effect's Animator clips (VfxEffect.animations)
  * keys it. A clip plays from the end of the effect's delay (EffectInstance keeps its Animators
  * culled and its EffectAnimation stopped until then, so the nodes rest) at its state's speed,
- * and one that does not loop holds its last frame. Between sampled frames positions and scales interpolate linearly,
- * rotations spherically, and activity keeps the earlier frame's value. Material properties
- * (VfxNodeTrack.material) interpolate linearly.
+ * and one that does not loop holds its last frame. Between sampled frames positions and scales
+ * interpolate linearly, rotations spherically, and activity and renderer enabling keep the
+ * earlier frame's value. Material properties (VfxNodeTrack.material) interpolate linearly.
  */
 export class EffectPose {
   private readonly effect: VfxEffect;
@@ -106,6 +106,28 @@ export class EffectPose {
       }
     }
     return out;
+  }
+
+  /**
+   * Whether node `index`'s renderer is enabled at the posed time: as its clips key it
+   * (VfxNodeTrack.enabled), else as it rests (`rest`, the cooked renderer's `enabled`).
+   */
+  enabledAt(index: number, rest: boolean): boolean {
+    let enabled = rest;
+    if (this.time < this.start) return enabled;
+    for (const { animation, track } of this.tracks[index] ?? []) {
+      if (!track.enabled || animation.frames < 1) continue;
+      this.frame(animation, this.time - this.start);
+      enabled = track.enabled[this.i] !== 0;
+    }
+    return enabled;
+  }
+
+  /** Whether a clip switches node `index`'s renderer on at some frame. */
+  canBeEnabled(index: number, rest: boolean): boolean {
+    return (
+      rest || (this.tracks[index]?.some(({ track }) => track.enabled?.some((v) => v)) ?? false)
+    );
   }
 
   /** Whether every clip holds its last frame from effect time `time` on. */

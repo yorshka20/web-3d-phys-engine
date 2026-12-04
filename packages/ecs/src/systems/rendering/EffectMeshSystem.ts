@@ -18,7 +18,8 @@ import { EffectPose } from './particles/effectPose';
  * first appears (or its resources change), placed every frame on the renderer's node — the
  * effect root's world matrix x the node chain, as the particle systems are, posed by the
  * effect's clips when it has any — shown while the effect is on stage (past its delay, before
- * its end) and shown (ParticleRenderComponent.visible) and the node chain is active, and
+ * its end) and shown (ParticleRenderComponent.visible), the node chain is active and the
+ * renderer enabled (Renderer.enabled, which its clips may switch), and
  * removed with the effect, however it goes. Material properties the effect's clips drive on a
  * renderer go on its entity's AnimatedMaterialComponent. A skinned renderer stands at the
  * effect root instead, its joint palette (EffectMeshComponent.palette) posed from its bones
@@ -67,6 +68,7 @@ export class EffectMeshSystem extends System {
         );
         const nodeMatrix = node.nodeMatrix as unknown as mat4;
         const active = pose ? pose.nodeToRoot(node.node, nodeMatrix) : true;
+        const enabled = pose ? pose.enabledAt(node.node, node.restEnabled) : node.restEnabled;
         const parent = (transform.parentMatrix ??= new Float32Array(16)) as unknown as mat4;
         if (node.palette) {
           mat4.copy(parent, root);
@@ -76,7 +78,7 @@ export class EffectMeshSystem extends System {
         }
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-          .setVisible(visible && active);
+          .setVisible(visible && active && enabled);
         if (pose && mesh.hasComponent(AnimatedMaterialComponent.componentName)) {
           mesh.getComponent<AnimatedMaterialComponent>(
             AnimatedMaterialComponent.componentName,
@@ -102,6 +104,8 @@ export class EffectMeshSystem extends System {
       const nodeMatrix = mat4.create();
       const { active } = effectNodeToRoot(fx.effect, def.node, nodeMatrix);
       if (!(pose ? pose.canBeActive(def.node) : active)) continue;
+      const rest = def.enabled !== false;
+      if (!(pose ? pose.canBeEnabled(def.node, rest) : rest)) continue;
 
       const mesh = world.createEntity('object');
       const skin = def.skin;
@@ -128,6 +132,7 @@ export class EffectMeshSystem extends System {
           node: def.node,
           nodeMatrix,
           skin,
+          enabled: rest,
         }),
       );
       if (skin && !pose) {

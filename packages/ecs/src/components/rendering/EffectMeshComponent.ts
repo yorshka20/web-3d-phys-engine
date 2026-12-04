@@ -10,6 +10,8 @@ export interface EffectMeshProps {
   nodeMatrix: ArrayLike<number>;
   // A skinned renderer's bones and bind poses
   skin?: VfxSkin;
+  // The renderer enabled at rest (VfxMeshRenderer.enabled); a clip may switch it
+  enabled?: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export class EffectMeshComponent extends Component {
   bones: readonly number[] = [];
   bindPoses: Float32Array | undefined = undefined;
   palette: Float32Array | undefined = undefined;
+  restEnabled = true;
 
   constructor(props: EffectMeshProps) {
     super(EffectMeshComponent.componentName);
@@ -42,6 +45,7 @@ export class EffectMeshComponent extends Component {
     this.bones = props.skin?.bones ?? [];
     this.bindPoses = props.skin ? Float32Array.from(props.skin.bindPoses) : undefined;
     this.palette = props.skin ? new Float32Array(props.skin.bones.length * 16) : undefined;
+    this.restEnabled = props.enabled ?? true;
   }
 
   recreate(props: EffectMeshProps): void {
@@ -57,5 +61,6 @@ export class EffectMeshComponent extends Component {
     this.bones = [];
     this.bindPoses = undefined;
     this.palette = undefined;
+    this.restEnabled = true;
   }
 }

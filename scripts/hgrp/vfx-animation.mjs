@@ -28,6 +28,7 @@ import { readFbx } from './fbx-read.mjs';
 
 const EPSILON = 1e-5;
 const MATERIAL_RENDERERS = new Set(['MeshRenderer', 'SkinnedMeshRenderer']);
+const RENDERERS = new Set([...MATERIAL_RENDERERS, 'ParticleSystemRenderer']);
 const FLOAT_PART = 8;
 const round = (value) => Math.round(value * 1e5) / 1e5;
 
@@ -87,6 +88,7 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   const byPath = effectPaths(effect, effectAnchor);
   const drawn = drawnChains(effect);
   const renderers = new Set(effect.meshRenderers.map((renderer) => renderer.node));
+  const systems = new Set(effect.systems.map((system) => system.node));
   const materialParts = new Map();
 
   const rate = entry.sampleRate || 30;
@@ -115,16 +117,23 @@ function cookAnimator(effect, row, vfxSrc, drop) {
     const curves = JSON.parse(fs.readFileSync(path.join(dir, entry.curvesFile), 'utf8'));
     for (const curve of curves.otherCurves ?? []) {
       if (curve.typeID === 'GameObject' && curve.attributeName === 'm_IsActive') {
-        const node = byPath.get(curve.pathName);
+        const node = byPath.get(curve.pathName ?? '');
         if (node === undefined || !drawn.has(node)) continue;
         trackOf(node).active = resample(curve.values, curves.sampleRate, rate, frames).map((v) =>
+          v >= 0.5 ? 1 : 0,
+        );
+      } else if (RENDERERS.has(curve.typeID) && curve.attributeName === 'm_Enabled') {
+        const node = byPath.get(curve.pathName ?? '');
+        const owners = curve.typeID === 'ParticleSystemRenderer' ? systems : renderers;
+        if (node === undefined || !owners.has(node)) continue;
+        trackOf(node).enabled = resample(curve.values, curves.sampleRate, rate, frames).map((v) =>
           v >= 0.5 ? 1 : 0,
         );
       } else if (
         MATERIAL_RENDERERS.has(curve.typeID) &&
         curve.attributeName?.startsWith('material.')
       ) {
-        const node = byPath.get(curve.pathName);
+        const node = byPath.get(curve.pathName ?? '');
         if (node === undefined || !renderers.has(node)) continue;
         const values = resample(curve.values, curves.sampleRate, rate, frames).map(round);
         const property = curve.attributeName.slice('material.'.length);

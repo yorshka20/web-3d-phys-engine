@@ -516,10 +516,8 @@ export class EffectCook {
 
   meshRenderer(component, meshFilter, node, where) {
     const data = component.data;
-    if (data.m_Enabled === false || data.m_Enabled === 0) {
-      this.drop(`${component.type}:disabled`, where);
-      return undefined;
-    }
+    // A disabled renderer draws nothing until one of the effect's clips enables it
+    const enabled = !(data.m_Enabled === false || data.m_Enabled === 0);
     const pptr = component.type === 'MeshRenderer' ? meshFilter?.data.m_Mesh : data.m_Mesh;
     const mesh = this.mesh(pptr, where);
     if (!mesh) return undefined;
@@ -536,6 +534,7 @@ export class EffectCook {
       mesh,
       materials: data.m_Materials.map((m) => this.material(m)),
       ...(skin ? { skin } : {}),
+      ...(enabled ? {} : { enabled: false }),
     };
   }
 
@@ -847,16 +846,17 @@ export class EffectCook {
         vertexStreams: [...DEFAULT_VERTEX_STREAMS],
       };
     }
-    const disabled = r.m_Enabled === false || r.m_Enabled === 0;
-    if (disabled) this.drop('renderer:disabled', where);
-    const mode = disabled ? 'none' : RENDER_MODES[r.m_RenderMode];
+    // A disabled renderer draws nothing until one of the effect's clips enables it; its system
+    // simulates either way
+    const enabled = !(r.m_Enabled === false || r.m_Enabled === 0);
+    const mode = RENDER_MODES[r.m_RenderMode];
     count(stats.renderModes, mode);
     if (r.m_SortMode === 4) this.drop('renderer:sortByDepth', where);
     if (num(r.m_RendererSortingFudge) !== 0) this.drop('renderer:rendererSortingFudge', where);
 
     const materials = r.m_Materials;
-    const material = disabled ? null : this.material(materials[0]);
-    const trailMaterial = trails && !disabled ? this.material(materials[1]) : null;
+    const material = this.material(materials[0]);
+    const trailMaterial = trails ? this.material(materials[1]) : null;
     if (materials.length > (trails ? 2 : 1)) this.drop('renderer:extraMaterials', where);
 
     let vertexStreams = DEFAULT_VERTEX_STREAMS;
@@ -889,6 +889,7 @@ export class EffectCook {
       minParticleSize: round(num(r.m_MinParticleSize)),
       maxParticleSize: round(num(r.m_MaxParticleSize)),
       vertexStreams: [...vertexStreams],
+      ...(enabled ? {} : { enabled: false }),
     };
     if (mode === 'mesh') {
       const meshes = [];

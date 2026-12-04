@@ -176,8 +176,9 @@ describe('EffectMeshSystem', () => {
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
       .getWorldMatrix();
     expect([placed[12], placed[13], placed[14]]).toEqual([1, 2, 3]);
-    const palette = ribbon.getComponent<EffectMeshComponent>(EffectMeshComponent.componentName)
-      .palette!;
+    const palette = ribbon.getComponent<EffectMeshComponent>(
+      EffectMeshComponent.componentName,
+    ).palette!;
     // stick-to-root (0.25, 0.5, 0, scale 2) x bind pose (0, -1, 0)
     expect([palette[0], palette[12], palette[13], palette[14]]).toEqual([2, 0.25, -1.5, 0]);
   });

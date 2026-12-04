@@ -486,6 +486,16 @@ export class ParticleEffectSimulation {
   }
 
   /**
+   * Whether node `index`'s renderer is enabled at the time the last advance reached: as the
+   * effect's clips key it, else `rest` (the cooked renderer's `enabled`).
+   */
+  enabledAt(index: number, rest: boolean): boolean {
+    if (!this.pose) return rest;
+    this.pose.at(this.effectTime);
+    return this.pose.enabledAt(index, rest);
+  }
+
+  /**
    * The material properties the effect's clips drive on node `index`'s renderer at the time
    * the last advance reached; undefined when none do.
    */
@@ -513,7 +523,12 @@ export class ParticleEffectSimulation {
       const { batch, trailBatch } = system;
       if (!batch && !trailBatch) continue;
       const shown = !this.pose || this.nodeToRoot(system.node, this.frameNode);
-      if (!drawn || !shown) {
+      // A disabled renderer hides the particles; its system simulates on
+      const enabled = this.enabledAt(
+        system.node,
+        this.effect.systems[system.index].renderer.enabled !== false,
+      );
+      if (!drawn || !shown || !enabled) {
         if (batch) batch.count = 0;
         if (trailBatch) trailBatch.count = 0;
         continue;
