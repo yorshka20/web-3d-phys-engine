@@ -267,10 +267,10 @@ function readPlayback(): WorkbenchPlayback {
     subject.source.clips.find((entry) => entry.name === clip)?.duration ??
     animationClipsOf(subject.assetId)[skeleton.clipIndex]?.duration ??
     0;
-  const { names, chosen } = hgrpClipStates(subject, clip);
+  const { names, chosen, distinct } = hgrpClipStates(subject, clip);
   return {
     clip,
-    states: names,
+    states: distinct ? names : [],
     state: chosen,
     playing: skeleton.playing,
     loop: skeleton.loop,

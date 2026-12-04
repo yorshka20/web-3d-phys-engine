@@ -2,6 +2,7 @@ import {
   type AnimatorState,
   AnimatorStateComponent,
 } from '@ecs/components/rendering/AnimatorStateComponent';
+import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { World } from '@ecs/core/ecs/World';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -179,16 +180,28 @@ export function isHGRPAnimatorClip(character: HGRPStageCharacter, clipName: stri
   return (animatorOf(character)?.statesOf(clipName).length ?? 0) > 0;
 }
 
-/** The states that play `clipName`, by controller path, and the one it plays as. */
+/**
+ * The states that play `clipName`, by controller path, the one it plays as, and whether the
+ * choice shows: whether the states differ in what the clip brings with it — the props' clips
+ * and the effects. States that share a clip mostly differ only in where they lead on, which a
+ * picked clip never follows.
+ */
 export function hgrpClipStates(
   character: HGRPStageCharacter,
   clipName: string,
-): { names: string[]; chosen: number } {
+): { names: string[]; chosen: number; distinct: boolean } {
   const animator = animatorOf(character);
-  if (!animator) return { names: [], chosen: 0 };
+  if (!animator) return { names: [], chosen: 0, distinct: false };
+  const states = animator.statesOf(clipName);
+  const effects = character.entity?.hasComponent(ClipEffectsComponent.componentName)
+    ? character.entity.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName)
+    : undefined;
+  const plays = (state: AnimatorState) =>
+    JSON.stringify([state.layers, effects?.triggersOf(clipName, state.path) ?? []]);
   return {
-    names: animator.statesOf(clipName).map((state) => state.path),
+    names: states.map((state) => state.path),
     chosen: animator.indexOf(clipName),
+    distinct: new Set(states.map(plays)).size > 1,
   };
 }
 
