@@ -197,6 +197,27 @@ describe('AnimGraphInstance', () => {
     ]);
   });
 
+  it('reports where each clip played from over the last advance', () => {
+    const graph = new AnimGraphInstance(compileAnimGraph(entrance));
+    graph.advance(1.7, clips);
+    expect(graph.evaluate(clips)[0]).toMatchObject({ previous: 0, time: 1.7 });
+    // Into idle 0.05 s past the exit point: idle played from its offset, not from its start
+    graph.advance(0.15, clips);
+    const [enter, idle] = graph.evaluate(clips);
+    expect(enter.previous).toBeCloseTo(1.7, 9);
+    expect(idle.previous).toBeCloseTo(2, 9);
+    expect(idle.time).toBeCloseTo(2.05, 9);
+    // A loop reports a span across its end as a time smaller than where it played from
+    graph.advance(2.2, clips);
+    const [wrapped] = graph.evaluate(clips);
+    expect(wrapped.previous).toBeCloseTo(2.05, 9);
+    expect(wrapped.time).toBeCloseTo(0.25, 9);
+    // A seek moves nothing
+    graph.seek(1);
+    const [sought] = graph.evaluate(clips);
+    expect(sought.previous).toBe(sought.time);
+  });
+
   it('waits for a clip to attach: it contributes nothing and nothing enters its state', () => {
     let attached = false;
     const late = (name: string) => (name === 'idle' && !attached ? undefined : clips(name));

@@ -22,3 +22,4 @@ export * from './FacialComponent';
 export * from './SkeletonComponent';
 export * from './SocketComponent';
 export * from './VisibilityParentComponent';
+export * from './RootMotionComponent';

@@ -1,6 +1,8 @@
 import { quat, vec3 } from 'gl-matrix';
 import type { GLTFAnimation } from '../assets/GltfModel';
 import { sampleGLTFSampler } from '../assets/gltfAnimations';
+import { sampleHumanoidRoot } from '../assets/humanoid/clip';
+import type { HumanoidRoot } from '../assets/humanoid/humanoid';
 
 // A foot is on the ground within this height of its lowest point over the cycle, in the
 // Avatar's normalized units (≈ m). The measured speed is flat across 1–5 cm on the body-type
@@ -13,9 +15,10 @@ const speeds = new WeakMap<GLTFAnimation, number | undefined>();
  * The ground speed an in-place humanoid cycle is animated for: a planted foot does not move
  * over the ground, so in a cycle that stays in place it slides back under the body at the
  * speed the body would travel. Measured on the clip's own data — the foot IK goals placed by
- * the body transform (`RootT`, `RootQ`), where the foot really is — as the median horizontal
- * speed of the feet over the frames they are planted. In the Avatar's normalized units per
- * second: × the playing Avatar's human scale for metres.
+ * the body transform (`RootT`, `RootQ`) in the frame of the clip's root motion, where the foot
+ * is drawn on a character that does not move — as the median horizontal speed of the feet
+ * over the frames they are planted. In the Avatar's normalized units per second: × the
+ * playing Avatar's human scale for metres.
  *
  * Undefined for a clip that is not humanoid or keys no body transform or feet.
  */
@@ -33,18 +36,16 @@ function measure(clip: GLTFAnimation): number | undefined {
   if (!humanoid || !root || !feet[0] || !feet[1] || !(clip.duration > 0)) return undefined;
   const frames = Math.max(Math.round(clip.duration * humanoid.sampleRate), 2);
   const dt = clip.duration / frames;
-  const rootT = new Float32Array(3);
-  const rootQ = new Float32Array(4);
+  const body: HumanoidRoot = { translation: vec3.create(), rotation: quat.create() };
   const goal = new Float32Array(3);
   const samples: number[] = [];
   for (const foot of feet) {
     const at = Array.from({ length: frames + 1 }, (_, f) => {
       const time = f * dt;
-      sampleGLTFSampler(root.translation, time, 3, false, rootT, 0);
-      sampleGLTFSampler(root.rotation, time, 4, true, rootQ, 0);
+      sampleHumanoidRoot(humanoid, time, body, body);
       sampleGLTFSampler(foot!.translation, time, 3, false, goal, 0);
-      const p = vec3.transformQuat(vec3.create(), goal, rootQ as unknown as quat);
-      return vec3.add(p, p, rootT);
+      const p = vec3.transformQuat(vec3.create(), goal, body.rotation);
+      return vec3.add(p, p, body.translation);
     });
     const ground = Math.min(...at.map((p) => p[1]));
     for (let f = 1; f <= frames; f++) {

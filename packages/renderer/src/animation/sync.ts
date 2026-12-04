@@ -37,3 +37,34 @@ export function clipTimeAtPhase(
   if (interpolation === 'STEP') return input[hi];
   return input[lo] + ((p - output[lo]) / (output[hi] - output[lo])) * (input[hi] - input[lo]);
 }
+
+/**
+ * The first time a one-shot clip's phase curve passes `phase` while it rises: where a clip
+ * that steps through its cycle from some point — a start, a stop — reaches a phase. Such a
+ * curve is a sawtooth (it wraps from 1 back to 0 at each new cycle) that may end on a plateau,
+ * which passes no phase. Undefined when the clip never reaches the phase, or carries no such
+ * curve.
+ */
+export function firstTimeAtPhase(
+  clip: GLTFAnimation,
+  curve: number,
+  phase: number,
+): number | undefined {
+  const parameter = clip.parameters.find((candidate) => candidate.hash === curve);
+  if (!parameter) return undefined;
+  const { input, output, interpolation } = parameter.sampler;
+  if (interpolation === 'CUBICSPLINE') {
+    throw new Error(`clip ${clip.name}: a phase curve must be keyed linearly or in steps`);
+  }
+  const p = phase - Math.floor(phase);
+  for (let k = 0; k + 1 < input.length; k++) {
+    const a = output[k];
+    // A wrap between two keys still passes the phases from a up through 1 ≡ 0 to the next key
+    const b = output[k + 1] < a - 0.5 ? output[k + 1] + 1 : output[k + 1];
+    const at = p >= a ? p : p + 1;
+    if (!(b > a) || at > b) continue;
+    if (interpolation === 'STEP') return input[k + 1];
+    return input[k] + ((at - a) / (b - a)) * (input[k + 1] - input[k]);
+  }
+  return undefined;
+}

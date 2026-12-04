@@ -84,9 +84,9 @@ export async function bootApp({
     });
   }
   world.addSystem(new PlayerControlSystem());
-  world.addSystem(new CharacterMovementSystem());
   world.addSystem(new LocomotionAnimSystem());
   world.addSystem(new SkeletalAnimationSystem());
+  world.addSystem(new CharacterMovementSystem());
   world.addSystem(new FacialSystem());
   world.addSystem(new SkeletonPoseSystem());
   world.addSystem(new ClipEffectSystem());

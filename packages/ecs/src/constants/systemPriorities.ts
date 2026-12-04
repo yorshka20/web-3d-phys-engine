@@ -31,9 +31,9 @@ export enum SystemPriorities {
   DAMAGE_TEXT = 8000, // Render damage text
   STATE_EFFECT = 8001, // Process state effects
   PLAYER_CONTROL = 8002, // Turn the player's input into a move intent, relative to the camera
-  CHARACTER_MOVEMENT = 8003, // Move characters over the ground from their intent
-  LOCOMOTION_ANIM = 8004, // Feed the frame's movement to the animation graphs' parameters
-  ANIMATION = 8005, // Process animation: sample clips into the local pose
+  LOCOMOTION_ANIM = 8003, // Feed the characters' movement to the animation graphs' parameters
+  ANIMATION = 8004, // Process animation: sample clips into the local pose
+  CHARACTER_MOVEMENT = 8005, // Move characters from their intent and the root motion just played
   FACIAL = 8006, // Layer the face (emotion, face clip, blink) on the sampled pose
   SKELETON_POSE = 8007, // Compose the local pose into world matrices and joint palettes
   CLIP_EFFECTS = 8008, // Spawn what the playing clip brings, before the sockets place it

@@ -44,6 +44,18 @@ export interface AnimBlend1dNodeDef {
   sync?: string;
 }
 
+/**
+ * One of several clips that play the same move from different points of a cycle — a stop
+ * from either foot — picked when its state is entered: through a transition that syncs on a
+ * phase curve, the clip that reaches the phase the source stood at soonest, from that point;
+ * otherwise, or when none reaches it, the first from its start. The pick holds while the
+ * state plays. A select node is a state's own node, never inside a blend.
+ */
+export interface AnimSelectNodeDef {
+  kind: 'select';
+  children: readonly AnimClipNodeDef[];
+}
+
 export interface AnimStateMachineDef {
   kind: 'stateMachine';
   entry: string;
@@ -51,7 +63,11 @@ export interface AnimStateMachineDef {
   transitions: readonly AnimTransitionDef[];
 }
 
-export type AnimNodeDef = AnimClipNodeDef | AnimBlend1dNodeDef | AnimStateMachineDef;
+export type AnimNodeDef =
+  | AnimClipNodeDef
+  | AnimBlend1dNodeDef
+  | AnimSelectNodeDef
+  | AnimStateMachineDef;
 
 export type AnimCondition =
   | { param: string; op: '>' | '<' | '>=' | '<=' | '==' | '!='; value: number | boolean }
@@ -70,6 +86,11 @@ export interface AnimTransitionDef {
   relative?: boolean;
   // Normalized time of `to` it enters at. Default 0.
   offset?: number;
+  // Enters `to` in step with `from` on this phase curve (an Animator parameter, by name): at
+  // the value the curve has on what `from` plays (its heaviest clip), which a blend synced on
+  // the same curve takes as its phase and a clip or a select as the first time its own curve
+  // passes it. `offset` applies where `to` never reaches that phase.
+  sync?: string;
 }
 
 export interface AnimGraphDef {

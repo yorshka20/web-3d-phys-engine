@@ -3,7 +3,7 @@ import { animatorHash } from '../../assets/clipParameters';
 import type { GLTFAnimation } from '../../assets/GltfModel';
 import type { AnimGraphDef } from '../graph';
 import { AnimGraphInstance, compileAnimGraph } from '../program';
-import { clipTimeAtPhase } from '../sync';
+import { clipTimeAtPhase, firstTimeAtPhase } from '../sync';
 
 const PHASE = animatorHash('SG_TimeRef');
 
@@ -126,5 +126,131 @@ describe('a synced blend', () => {
         },
       }),
     ).toThrow(/syncs children that are not clips/);
+  });
+});
+
+describe('firstTimeAtPhase', () => {
+  // Two half cycles from phase 0.5, then a plateau: 0.5 → 1 | 0 → 0.5, held
+  const start = clipOf('start', 2, [0, 0.5, 0.5001, 1, 2], [0.5, 1, 0, 0.5, 0.5]);
+
+  it('finds the first rise through the phase, past a wrap', () => {
+    expect(firstTimeAtPhase(start, PHASE, 0.75)).toBeCloseTo(0.25, 6);
+    expect(firstTimeAtPhase(start, PHASE, 0.25)).toBeCloseTo(0.75, 3);
+    expect(firstTimeAtPhase(start, PHASE, 1.25)).toBeCloseTo(0.75, 3);
+  });
+
+  it('passes the phases a wrap between two keys jumps over', () => {
+    const coarse = clipOf('coarse', 1, [0, 0.5, 1], [0.8, 0.2, 0.6]);
+    // 0.8 → 1.2 across the first segment: 0.9 is a quarter of the way, 0.1 three quarters
+    expect(firstTimeAtPhase(coarse, PHASE, 0.9)).toBeCloseTo(0.125, 6);
+    expect(firstTimeAtPhase(coarse, PHASE, 0.1)).toBeCloseTo(0.375, 6);
+  });
+
+  it('does not find a phase the clip never reaches, nor any in a clip without the curve', () => {
+    const stop = clipOf('stop', 1, [0, 0.25, 1], [0.4, 0.9, 0.9]);
+    expect(firstTimeAtPhase(stop, PHASE, 0.95)).toBeUndefined();
+    expect(firstTimeAtPhase(clipOf('plain', 1), PHASE, 0.5)).toBeUndefined();
+  });
+});
+
+describe('a transition in step', () => {
+  const library = new Map(
+    [
+      clipOf('walk', 1, [0, 1], [0, 1]),
+      // Stops planting either foot: one from phase 0.4 to 0.9, the other from 0.9 round to 0.4
+      clipOf('stop_l', 1, [0, 0.25, 1], [0.4, 0.9, 0.9]),
+      clipOf('stop_r', 1, [0, 0.05, 0.0501, 0.25, 1], [0.9, 1, 0, 0.4, 0.4]),
+      // A start that ends at phase 0.5
+      clipOf('start', 1, [0, 0.5, 0.5001, 1], [0, 1, 0, 0.5]),
+      clipOf('idle', 2),
+    ].map((c) => [c.name, c]),
+  );
+  const clips = (name: string) => library.get(name);
+  const locomotion: AnimGraphDef = {
+    name: 'locomotion',
+    params: { moving: { type: 'bool' }, speed: { type: 'float' } },
+    root: {
+      kind: 'stateMachine',
+      entry: 'idle',
+      states: {
+        idle: { kind: 'clip', clip: 'idle' },
+        start: { kind: 'clip', clip: 'start', loop: false },
+        move: {
+          kind: 'blend1d',
+          param: 'speed',
+          sync: 'SG_TimeRef',
+          children: [{ at: 0, node: { kind: 'clip', clip: 'walk' } }],
+        },
+        stop: {
+          kind: 'select',
+          children: [
+            { kind: 'clip', clip: 'stop_l', loop: false },
+            { kind: 'clip', clip: 'stop_r', loop: false },
+          ],
+        },
+      },
+      transitions: [
+        {
+          from: 'idle',
+          to: 'start',
+          when: [{ param: 'moving', op: '==', value: true }],
+          duration: 0,
+        },
+        { from: 'start', to: 'move', exitTime: 1, duration: 0, sync: 'SG_TimeRef' },
+        {
+          from: 'move',
+          to: 'stop',
+          when: [{ param: 'moving', op: '==', value: false }],
+          duration: 0,
+          sync: 'SG_TimeRef',
+        },
+      ],
+    },
+  };
+  const playing = (instance: AnimGraphInstance) => {
+    const [only] = instance.evaluate(clips);
+    return { clip: only.clip.name, time: +only.time.toFixed(4) };
+  };
+
+  it('hands a start over to the cycle at the phase the start ends on', () => {
+    const instance = new AnimGraphInstance(compileAnimGraph(locomotion));
+    instance.set('moving', true);
+    instance.advance(0.1, clips);
+    expect(instance.state).toBe('start');
+    // Past the start's end by 0.1 s: the walk carries on from phase 0.5
+    instance.advance(1.1, clips);
+    expect(instance.state).toBe('move');
+    expect(playing(instance)).toEqual({ clip: 'walk', time: 0.6 });
+  });
+
+  it('stops on the foot the cycle stands on, from that point of the stop', () => {
+    const at = (seconds: number) => {
+      const instance = new AnimGraphInstance(compileAnimGraph(locomotion));
+      instance.enter('move');
+      instance.set('moving', true);
+      instance.advance(seconds, clips);
+      instance.set('moving', false);
+      instance.advance(0, clips);
+      return playing(instance);
+    };
+    expect(at(0.65)).toEqual({ clip: 'stop_l', time: 0.125 });
+    expect(at(0.95)).toEqual({ clip: 'stop_r', time: 0.025 });
+    expect(at(0.2)).toEqual({ clip: 'stop_r', time: 0.15 });
+  });
+
+  it('keeps a select out of blends', () => {
+    expect(() =>
+      compileAnimGraph({
+        name: 'nested select',
+        params: { speed: { type: 'float' } },
+        root: {
+          kind: 'blend1d',
+          param: 'speed',
+          children: [
+            { at: 0, node: { kind: 'select', children: [{ kind: 'clip', clip: 'walk' }] } },
+          ],
+        },
+      }),
+    ).toThrow(/selects outside a state/);
   });
 });

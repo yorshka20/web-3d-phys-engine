@@ -25,7 +25,7 @@ separate table no Avatar of this project fills). A humanoid clip keys, per frame
 | muscles | 55 | one value per rotational degree of freedom of the human bones (`Spine Front-Back`, `Left Arm Down-Up`, …), nominally in [−1, 1]; the value scales the bone's angular limit for that axis |
 | `RootT`, `RootQ` | 3 + 4 | the **body transform**: mass centre and body orientation in the prefab root's space, translation divided by the Avatar's human scale |
 | IK goals | 4 × (3 + 4) | `LeftFootT/Q`, `RightFootT/Q`, `LeftHandT/Q`, `RightHandT/Q`, relative to the body transform, translation divided by the same scale |
-| `MotionT/Q` | 3 + 4 | the root motion Unity derives from the body transform per the clip's settings |
+| `MotionT/Q` | 3 + 4 | the **root motion**: where the character itself stands, as Unity derived it from the body transform per the clip's settings, in the prefab root's space, translation normalized like `RootT`; identity throughout an in-place cycle, the braking distance of a stop, the turn of a turn on the spot |
 | TDoF | 3 per bone | translation degrees of freedom; the export's clips carry them for the upper legs, the Avatars have `hasTDoF` false and ignore them |
 | generic | any | ordinary transform curves for bones outside the human rig: hair, cloth, twist helpers, IK markers, weapon sockets — the clip FBX |
 | Animator parameters | 0–10 | float curves the game's scripts read, keyed by `CRC32(name)` in the sidecar's `otherCurves`: `WeaponHide` (2765131272; 1 in the `blown_start`, `interact_touch_*`, `interact_bomb_start`, `interact_nefarp2_grab` clips — the game hides the weapon per clip through it), `RootMotionWeight` (345227111), `FootIKWeight` (729379380), `ClothRightLeft` (1624416957); the rest are unnamed |
@@ -170,7 +170,7 @@ T-pose.
 A humanoid clip becomes the same clip glb as a generic one (`hgrp-clip-format.md`): the node
 hierarchy plus one animation whose channels are the secondary bones' from the FBX, on the
 sidecar's frame grid. The body is **not** baked. Its curves ship in the same animation as
-samplers no channel targets — the muscles as SCALAR, root and goal translations as VEC3 and
+samplers no channel targets — the muscles as SCALAR, root, motion and goal translations as VEC3 and
 rotations as VEC4, keys reduced like the channels — named from the animation's
 `extras.HGRP_humanoid` by sampler index. The sidecar's Animator parameters are not humanoid
 data: they ship like a generic clip's, under `extras.HGRP_parameters` (`hgrp-clip-format.md` §8).
@@ -183,6 +183,7 @@ data: they ship like a generic clip's, under `extras.HGRP_parameters` (`hgrp-cli
     "sampleRate": 60,
     "settings": { ...as in 3.2... },
     "root":  { "translation": 3, "rotation": 4 },            // absent when the clip has no root curves
+    "motion": { "translation": 9, "rotation": 10 },          // MotionT/Q; absent when the clip has none
     "goals": { "LeftFoot": { "translation": 5, "rotation": 6 }, "RightFoot": { ... },
                "LeftHand": { ... }, "RightHand": { ... } },   // the goals the clip keys
     "muscles": { "Spine Front-Back": 7, "Spine Left-Right": 8, ... }   // the muscles the clip keys
@@ -249,17 +250,23 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
 - **Retargeting**: a humanoid clip selected on character B is solved with B's Avatar and
   written through B's binding; the muscle values, root and goals are B-independent and
   `RootT · scale_B` places B's body. B's own bind pose supplies the curves the clip lacks.
-- **Root motion**: the body transform is applied absolutely — a clip that travels moves the
-  character across the stage and snaps back on loop, like a generic clip whose `Bip001`
-  translates. `settings` and `MotionT/Q` are carried in the sidecar for a later root-motion
-  mode; nothing reads them yet.
+- **Root motion**: the body is posed relative to the clip's root motion, as Unity's Animator
+  poses it — `body = motion⁻¹ · root` (`sampleHumanoidRoot`) — so a clip that travels plays in
+  place, and the motion moves the character instead. `rootMotionOf` (renderer `animation/`)
+  reports a frame's motion from each clip's `previous → time` span (across a loop's end once),
+  blended over the humanoid weight, mirrored into model space and scaled by the Avatar.
+  Whoever moves the character decides how much of it to take: `CharacterMovementSystem` mixes
+  it with the code's travel by the clips' `RootMotionWeight` curve and takes its turn wherever
+  `RootMotionWeight` or `RootMotionRotationWeight` is above 0, as the client's movement
+  pipeline does. A character no one moves (the stage's rows) stays where it stands.
 - **Generic channels win**: a bone keyed both by a muscle and by a generic channel takes the
   generic channel (none of the export's clips does this; the FBX never keys the human bones).
 - **IK goals** are carried but not applied.
 - **Animator parameters** are sampled per frame into the entity's `AnimCurvesComponent` by hash;
   one the clip does not carry is absent, so a clip without `WeaponHide` leaves the weapon shown.
-  `WeaponHide ≥ 0.1` hides the weapon meshes; the other named parameters
-  (`RootMotionWeight`, `FootIKWeight`, `ClothRightLeft`, `Deco<n>Hide`) are carried, not acted on yet.
+  `WeaponHide ≥ 0.1` hides the weapon meshes and `RootMotionWeight` /
+  `RootMotionRotationWeight` mix the root motion into a controlled character's travel; the other
+  named parameters (`FootIKWeight`, `ClothRightLeft`, `Deco<n>Hide`) are carried, not acted on yet.
 
 ## 6. Open points
 
@@ -269,5 +276,5 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
    the long limbs fit a midpoint exactly, the torso chain and the leaves do not resolve from the
    data. It shifts the whole character by that much; the goals are the measurement to refine
    against.
-2. **Root motion**: applying `settings` (`keepOriginalPositionXZ` etc.) the way the game's
-   Animator does, so looping locomotion stays in place.
+2. **Root motion** is Unity's own (`MotionT/Q`), not rederived from `settings`; `settings` stays
+   informational.

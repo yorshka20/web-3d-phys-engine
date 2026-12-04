@@ -1,7 +1,20 @@
 import { Component } from '../../core/ecs/Component';
 
+/** The graph parameters a character's movement drives; a name left out is not driven. */
+export interface LocomotionAnimParams {
+  // Float: the ground speed, in the CharacterMovementComponent's units/s
+  speed?: string;
+  // Bool: whether the intent asks to move at all
+  moving?: string;
+  // Float: the asked direction's angle from the facing, radians in (-π, π], positive to the
+  // left (counter-clockwise seen from above); 0 while not moving
+  turn?: string;
+  // Float: the asked gait as the clips number it (their GaitMark curve): walk 1, run 2, sprint 3
+  gait?: string;
+}
+
 export interface LocomotionAnimProps {
-  speedParam: string;
+  params: LocomotionAnimParams;
 }
 
 /**
@@ -11,21 +24,20 @@ export interface LocomotionAnimProps {
 export class LocomotionAnimComponent extends Component {
   static componentName = 'LocomotionAnim';
 
-  // Float parameter set to the ground speed, in the CharacterMovementComponent's units/s
-  speedParam = '';
+  params: LocomotionAnimParams = {};
 
   constructor(props: LocomotionAnimProps) {
     super(LocomotionAnimComponent.componentName);
-    this.speedParam = props.speedParam;
+    this.params = { ...props.params };
   }
 
   recreate(props: LocomotionAnimProps): void {
     this.reset();
-    this.speedParam = props.speedParam;
+    this.params = { ...props.params };
   }
 
   reset(): void {
     super.reset();
-    this.speedParam = '';
+    this.params = {};
   }
 }

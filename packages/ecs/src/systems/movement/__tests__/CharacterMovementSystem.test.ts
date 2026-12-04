@@ -2,15 +2,20 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesComponent';
+import { RootMotionComponent } from '../../../components/rendering/RootMotionComponent';
 import { World } from '../../../core/ecs/World';
 import { CharacterMovementSystem } from '../CharacterMovementSystem';
-import { vec3 } from 'gl-matrix';
+import { animatorHash } from '@renderer/assets/clipParameters';
+import { quat, vec3 } from 'gl-matrix';
 
 describe('CharacterMovementSystem', () => {
   let world: World;
   let intent: MoveIntentComponent;
   let movement: CharacterMovementComponent;
   let transform: Transform3DComponent;
+  let motion: RootMotionComponent;
+  let curves: AnimCurvesComponent;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -30,7 +35,11 @@ describe('CharacterMovementSystem', () => {
       deceleration: 8,
       turnRate: Math.PI,
     }) as CharacterMovementComponent;
-    for (const component of [transform, intent, movement]) character.addComponent(component);
+    motion = world.createComponent(RootMotionComponent, {}) as RootMotionComponent;
+    curves = world.createComponent(AnimCurvesComponent, {}) as AnimCurvesComponent;
+    for (const component of [transform, intent, movement, motion, curves]) {
+      character.addComponent(component);
+    }
     world.addEntity(character);
   });
 
@@ -69,5 +78,22 @@ describe('CharacterMovementSystem', () => {
     expect(movement.speed).toBeCloseTo(2, 6);
     await world.updateRender(1);
     expect(movement.speed).toBe(0);
+  });
+
+  it('takes the clips’ root motion by their RootMotionWeight, turning with it', async () => {
+    // A quarter turn to the left and half a unit ahead, in the character's own frame
+    vec3.set(motion.translation, 0, 0, 0.5);
+    quat.setAxisAngle(motion.rotation, [0, 1, 0], Math.PI / 2);
+    await world.updateRender(0.1);
+    // Weight 0: the code's, standing still
+    expect(Array.from(feet())).toEqual([2, 0, 4].map((v) => expect.closeTo(v, 5)));
+    expect(movement.yaw).toBe(0);
+
+    curves.values.set(animatorHash('RootMotionWeight'), 1);
+    await world.updateRender(0.1);
+    // The origin half a unit (at twice the size) ahead, the feet turned about it
+    expect(movement.yaw).toBeCloseTo(Math.PI / 2, 6);
+    expect(Array.from(feet())).toEqual([4, 0, -1].map((v) => expect.closeTo(v, 5)));
+    expect(movement.speed).toBeCloseTo(5, 5);
   });
 });

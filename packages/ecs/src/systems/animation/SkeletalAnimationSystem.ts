@@ -1,11 +1,13 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
+import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { PoseAccumulator } from '@renderer/animation/accumulator';
 import { clipSourceOf } from '@renderer/animation/clipSource';
+import { rootMotionOf } from '@renderer/animation/rootMotion';
 import type { GLTFAnimation, GLTFModel } from '@renderer/assets/GltfModel';
 import { resolveGLTFModel } from './skeletonModel';
 
@@ -23,7 +25,8 @@ import { resolveGLTFModel } from './skeletonModel';
  * frame's result. A humanoid clip's body is solved against the model's Avatar
  * (GLTFModel.humanoid), once for all the humanoid clips playing.
  *
- * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent.
+ * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent
+ * and, on a frame the graph advanced, the motion of the advance to its RootMotionComponent.
  */
 export class SkeletalAnimationSystem extends System {
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
@@ -53,12 +56,16 @@ export class SkeletalAnimationSystem extends System {
       accumulator.begin();
       const animation = entity.tryGetComponent(AnimGraphComponent);
       const graph = animation?.graph;
+      const motion = entity.tryGetComponent(RootMotionComponent);
+      motion?.clear();
       if (animation && graph) {
         const clips = clipSourceOf(model);
         if (animation.playing) graph.advance(deltaTime * animation.speed, clips);
-        for (const { clip, time, weight, overlays } of graph.evaluate(clips)) {
+        const contributions = graph.evaluate(clips);
+        for (const { clip, time, weight, overlays } of contributions) {
           this.warnUnbound(accumulator.add(clip, time, weight, overlays), model, clip);
         }
+        if (motion && animation.playing) rootMotionOf(model, contributions, motion);
         animation.current = graph.current(clips);
       } else if (animation) {
         animation.current = undefined;

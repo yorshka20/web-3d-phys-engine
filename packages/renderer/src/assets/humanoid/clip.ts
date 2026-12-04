@@ -25,6 +25,12 @@ export interface GLTFHumanoidClip {
   settings: Record<string, unknown>;
   /** The body transform, normalized: translation is multiplied by the target rig's scale. */
   root?: { translation: GLTFAnimationSampler; rotation: GLTFAnimationSampler };
+  /**
+   * The root motion Unity derived from the body transform per `settings`, normalized like the
+   * root: where the character itself stands. The body is posed relative to it; absent, the
+   * clip does not move the character.
+   */
+  motion?: { translation: GLTFAnimationSampler; rotation: GLTFAnimationSampler };
   goals: Partial<
     Record<HumanoidGoal, { translation: GLTFAnimationSampler; rotation: GLTFAnimationSampler }>
   >;
@@ -37,6 +43,7 @@ interface HumanoidExtrasJson {
   sampleRate: number;
   settings?: Record<string, unknown>;
   root?: { translation: number; rotation: number };
+  motion?: { translation: number; rotation: number };
   goals?: Partial<Record<HumanoidGoal, { translation: number; rotation: number }>>;
   muscles: Record<string, number>;
 }
@@ -77,6 +84,7 @@ export function readHumanoidClipExtras(
     sampleRate: json.sampleRate,
     settings: json.settings ?? {},
     root: json.root ? pair(json.root, 'root') : undefined,
+    motion: json.motion ? pair(json.motion, 'motion') : undefined,
     goals,
     muscles,
   };
@@ -85,6 +93,7 @@ export function readHumanoidClipExtras(
 const scratchScalar = new Float32Array(1);
 const scratchVec3 = new Float32Array(3);
 const scratchQuat = new Float32Array(4);
+const scratchMotion: HumanoidRoot = { translation: vec3.create(), rotation: quat.create() };
 
 /**
  * The solver's inputs at `time`: the 55 muscle values and the body transform, each curve the
@@ -107,13 +116,52 @@ export function sampleHumanoidClip(
       musclesOut[m] = defaults.muscles[m];
     }
   }
-  if (clip.root) {
-    sampleGLTFSampler(clip.root.translation, time, 3, false, scratchVec3, 0);
-    sampleGLTFSampler(clip.root.rotation, time, 4, true, scratchQuat, 0);
-    vec3.set(rootOut.translation, scratchVec3[0], scratchVec3[1], scratchVec3[2]);
-    quat.set(rootOut.rotation, scratchQuat[0], scratchQuat[1], scratchQuat[2], scratchQuat[3]);
-  } else {
-    vec3.copy(rootOut.translation, defaults.root.translation);
-    quat.copy(rootOut.rotation, defaults.root.rotation);
+  sampleHumanoidRoot(clip, time, defaults.root, rootOut);
+}
+
+/**
+ * The body transform at `time` as the character wears it: relative to the clip's root motion
+ * (Unity poses the body in the frame of the motion, which moves the character instead). From
+ * `defaultRoot` when the clip keys no body transform.
+ */
+export function sampleHumanoidRoot(
+  clip: GLTFHumanoidClip,
+  time: number,
+  defaultRoot: HumanoidRoot,
+  rootOut: HumanoidRoot,
+): void {
+  if (!clip.root) {
+    vec3.copy(rootOut.translation, defaultRoot.translation);
+    quat.copy(rootOut.rotation, defaultRoot.rotation);
+    return;
   }
+  sampleGLTFSampler(clip.root.translation, time, 3, false, scratchVec3, 0);
+  sampleGLTFSampler(clip.root.rotation, time, 4, true, scratchQuat, 0);
+  vec3.set(rootOut.translation, scratchVec3[0], scratchVec3[1], scratchVec3[2]);
+  quat.set(rootOut.rotation, scratchQuat[0], scratchQuat[1], scratchQuat[2], scratchQuat[3]);
+  if (!clip.motion) return;
+  sampleHumanoidMotion(clip, time, scratchMotion);
+  // body = motion⁻¹ · root
+  quat.invert(scratchMotion.rotation, scratchMotion.rotation);
+  vec3.subtract(rootOut.translation, rootOut.translation, scratchMotion.translation);
+  vec3.transformQuat(rootOut.translation, rootOut.translation, scratchMotion.rotation);
+  quat.multiply(rootOut.rotation, scratchMotion.rotation, rootOut.rotation);
+}
+
+/** The clip's root motion at `time`, Unity space, normalized; identity for a clip without. */
+export function sampleHumanoidMotion(
+  clip: GLTFHumanoidClip,
+  time: number,
+  out: HumanoidRoot,
+): void {
+  if (!clip.motion) {
+    vec3.set(out.translation, 0, 0, 0);
+    quat.identity(out.rotation);
+    return;
+  }
+  sampleGLTFSampler(clip.motion.translation, time, 3, false, scratchVec3, 0);
+  sampleGLTFSampler(clip.motion.rotation, time, 4, true, scratchQuat, 0);
+  vec3.set(out.translation, scratchVec3[0], scratchVec3[1], scratchVec3[2]);
+  quat.set(out.rotation, scratchQuat[0], scratchQuat[1], scratchQuat[2], scratchQuat[3]);
+  quat.normalize(out.rotation, out.rotation);
 }

@@ -1,23 +1,37 @@
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
+import { wrapAngle } from './angles';
+import { animatorHash } from '@renderer/assets/clipParameters';
 import { quat, vec3 } from 'gl-matrix';
 
+const ROOT_MOTION_WEIGHT = animatorHash('RootMotionWeight');
+const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
+
 /**
- * Moves characters over the ground from their intent (MoveIntentComponent): the facing turns
- * toward the asked direction at the turn rate, the speed approaches the asked share of the
- * gait's speed, and the character travels along its facing — its locomotion cycles are
- * animated walking forward, so it never slides sideways.
+ * Moves characters over the ground from their intent (MoveIntentComponent) and the root motion
+ * their clips just played (RootMotionComponent), mixed the way the clips ask: the clips'
+ * `RootMotionWeight` curve blends the travel from the code's (0) to the clips' (1), and the
+ * facing is the clips' wherever they turn under a `RootMotionWeight` or
+ * `RootMotionRotationWeight` above 0, the code's otherwise. A locomotion cycle is in place and
+ * leaves it all to the code; a stop or a turn on the spot carries the character itself.
  *
- * A render system, in the loop the animation runs in: the pose and the motion it is animated
- * for are evaluated at the same instants, and a camera following the character sees it move
- * every presented frame rather than at the logic tick's steps.
+ * The code's part: the facing turns toward the asked direction at the turn rate, the speed
+ * approaches the asked share of the gait's speed, and the character travels along its facing —
+ * its cycles are animated walking forward, so it never slides sideways.
+ *
+ * A render system, right after the animation: the motion the clips played this frame moves
+ * the character on the frame it is drawn in, and a camera following it sees it move every
+ * presented frame rather than at the logic tick's steps.
  */
 export class CharacterMovementSystem extends System {
   private readonly rotation = quat.create();
   private readonly offset = vec3.create();
+  private readonly rooted = vec3.create();
 
   constructor() {
     super('CharacterMovementSystem', SystemPriorities.CHARACTER_MOVEMENT, 'render');
@@ -46,22 +60,45 @@ export class CharacterMovementSystem extends System {
         movement.ground = [ground[0], ground[1], ground[2]];
         movement.yaw = transform.rotation[1];
       }
+      const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
+      const weight = Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
+      const rotationWeight = curves?.get(ROOT_MOTION_ROTATION_WEIGHT) ?? 0;
+      const motion = entity.tryGetComponent(RootMotionComponent);
+
+      // The clips' travel: where their motion carries the pivot, in the world
+      const yaw = movement.yaw;
+      vec3.set(this.rooted, 0, 0, 0);
+      let rootTurn = 0;
+      if (motion) {
+        rootTurn = yawOf(motion.rotation);
+        vec3.transformQuat(this.rooted, movement.pivot, motion.rotation);
+        vec3.subtract(this.rooted, this.rooted, movement.pivot);
+        vec3.add(this.rooted, this.rooted, motion.translation);
+        quat.fromEuler(this.rotation, 0, (yaw * 180) / Math.PI, 0);
+        vec3.transformQuat(this.rooted, this.rooted, this.rotation);
+        vec3.scale(this.rooted, this.rooted, scale);
+      }
 
       const [dx, dz] = intent.direction;
       const share = Math.min(Math.hypot(dx, dz), 1);
-      if (share > 0) {
-        const turn = wrapAngle(Math.atan2(dx, dz) - movement.yaw);
+      if (rotationWeight > 0 || (weight > 0 && rootTurn !== 0)) {
+        movement.yaw = wrapAngle(yaw + rootTurn);
+      } else if (share > 0) {
+        const turn = wrapAngle(Math.atan2(dx, dz) - yaw);
         const step = movement.turnRate * deltaTime;
-        movement.yaw = wrapAngle(movement.yaw + Math.max(-step, Math.min(step, turn)));
+        movement.yaw = wrapAngle(yaw + Math.max(-step, Math.min(step, turn)));
       }
       const wanted = share * movement.gaitSpeeds[intent.gait];
       const rate = wanted > movement.speed ? movement.acceleration : movement.deceleration;
-      movement.speed = approach(movement.speed, wanted, rate * deltaTime);
+      const speed = approach(movement.speed, wanted, rate * deltaTime);
 
-      const travel = movement.speed * scale * deltaTime;
+      const travel = speed * scale * deltaTime;
       const ground = movement.ground;
-      ground[0] += Math.sin(movement.yaw) * travel;
-      ground[2] += Math.cos(movement.yaw) * travel;
+      ground[0] += (1 - weight) * Math.sin(movement.yaw) * travel + weight * this.rooted[0];
+      ground[2] += (1 - weight) * Math.cos(movement.yaw) * travel + weight * this.rooted[2];
+      // The clips' pace along the facing (+Z of the character's own frame)
+      const rootSpeed = motion && deltaTime > 0 ? motion.translation[2] / deltaTime : 0;
+      movement.speed = (1 - weight) * speed + weight * rootSpeed;
 
       // The transform that keeps the pivot on the ground point at this facing
       quat.fromEuler(this.rotation, 0, (movement.yaw * 180) / Math.PI, 0);
@@ -77,11 +114,11 @@ export class CharacterMovementSystem extends System {
   }
 }
 
-function approach(value: number, target: number, step: number): number {
-  return value < target ? Math.min(value + step, target) : Math.max(value - step, target);
+// The turn of a rotation about the up axis, radians
+function yawOf(q: quat): number {
+  return Math.atan2(2 * (q[3] * q[1] + q[0] * q[2]), 1 - 2 * (q[1] * q[1] + q[0] * q[0]));
 }
 
-// The angle in (-π, π]: a turn the short way round
-function wrapAngle(angle: number): number {
-  return angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
+function approach(value: number, target: number, step: number): number {
+  return value < target ? Math.min(value + step, target) : Math.max(value - step, target);
 }

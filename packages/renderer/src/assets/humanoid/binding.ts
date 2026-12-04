@@ -134,6 +134,19 @@ export function attachHumanoidRig(
   return bound;
 }
 
+/**
+ * A transform of the prefab root's space (Unity's: a body transform, a root motion) in the
+ * glb's model space, in place: the glb's world is the prefab root's space mirrored in x (the
+ * export's mirror; the scene root's axis change and the joint frames cancel out), which
+ * negates a translation's x and conjugates a rotation by negating y and z.
+ */
+export function unityToModelSpace(transform: HumanoidRoot): HumanoidRoot {
+  transform.translation[0] = -transform.translation[0];
+  transform.rotation[1] = -transform.rotation[1];
+  transform.rotation[2] = -transform.rotation[2];
+  return transform;
+}
+
 const localQ = quat.create();
 const localT = vec3.create();
 const frameQ = quat.create();
