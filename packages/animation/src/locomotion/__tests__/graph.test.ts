@@ -95,28 +95,40 @@ describe('locomotionGraph', () => {
     },
   };
   const actionGraph = () => {
-    const { graph, actions } = locomotionGraph('test', withActions, SPEEDS);
+    const { graph, actions, combo } = locomotionGraph('test', withActions, SPEEDS);
     if (graph.root.kind !== 'stateMachine') throw new Error('not a state machine');
     const { transitions } = graph.root;
     return {
       graph,
       actions,
+      combo,
       from: (state: string) => transitions.filter((t) => t.from === state),
       into: (state: string) => transitions.filter((t) => t.to === state).map((t) => t.from),
     };
   };
   const released = { curve: 'BlockTransition', op: '<', value: 0.5 };
 
-  it('enters the attack and the skill from the ground and chains the combo', () => {
-    const { graph, actions, into } = actionGraph();
+  it('enters the attack segment the combo names, and the skill, from the ground', () => {
+    const { graph, actions, combo, from, into } = actionGraph();
     expect(actions).toBe(true);
-    expect(into('attack_1')).toEqual(
-      expect.arrayContaining(['idle', 'move', 'land_idle_l', 'attack_2', 'dodge_back', 'dash_l']),
-    );
-    expect(into('attack_1')).not.toContain('jump_idle_l');
-    expect(into('attack_1')).not.toContain('fall_l');
-    expect(into('attack_1')).not.toContain('skill');
-    expect(into('attack_2')).toEqual(['attack_1']);
+    expect(combo).toEqual([
+      { state: 'attack_1', clip: 'hit_1' },
+      { state: 'attack_2', clip: 'hit_2' },
+    ]);
+    for (const [i, { state }] of combo.entries()) {
+      const sources = ['idle', 'move', 'land_idle_l', 'dodge_back', 'dash_l'];
+      expect(into(state)).toEqual(expect.arrayContaining(sources));
+      expect(into(state)).not.toContain('jump_idle_l');
+      expect(into(state)).not.toContain('fall_l');
+      expect(into(state)).not.toContain('skill');
+      for (const t of from('idle').filter((t) => t.to === state)) {
+        expect(t.when).toContainEqual({ param: 'combo', op: '==', value: i });
+      }
+    }
+    // A segment is cut short by another, never re-entered from itself
+    expect(into('attack_1')).toContain('attack_2');
+    expect(into('attack_1')).not.toContain('attack_1');
+    expect(into('attack_2')).toContain('attack_1');
     expect(into('skill')).toEqual(expect.arrayContaining(['idle', 'attack_1', 'attack_2']));
     expect(() => compileAnimGraph(graph)).not.toThrow();
   });

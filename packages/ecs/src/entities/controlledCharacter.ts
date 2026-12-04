@@ -2,12 +2,14 @@ import type { AnimationClip } from '@animation/clip/types';
 import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import {
   ACTION_PARAMS,
+  COMBO_PARAM,
   LOCOMOTION_PARAMS,
   locomotionGraph,
   type LocomotionSet,
   TURN_IN_PLACE_PARAMS,
 } from '@animation/locomotion/graph';
 import { measureLocomotion } from '@animation/locomotion/measure';
+import { AttackComboComponent } from '../components/combat/AttackComboComponent';
 import { CharacterMovementComponent } from '../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../components/movement/MoveIntentComponent';
@@ -42,6 +44,7 @@ const CONTROL_COMPONENTS = [
   CharacterMovementComponent,
   LocomotionAnimComponent,
   RootMotionComponent,
+  AttackComboComponent,
 ] as const;
 
 /**
@@ -57,7 +60,7 @@ export function takeCharacterControl(
 ): ControlledPlayback {
   const { set, scale } = options;
   const { gaitSpeeds, jumpDelay } = measureLocomotion(set, options.clip, scale);
-  const { graph, jumps, turns, actions } = locomotionGraph(options.name, set, gaitSpeeds);
+  const { graph, jumps, turns, actions, combo } = locomotionGraph(options.name, set, gaitSpeeds);
   const program = compileAnimGraph(graph);
 
   const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
@@ -91,6 +94,18 @@ export function takeCharacterControl(
     }),
   );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));
+  if (combo.length > 0) {
+    // Until skill data says otherwise, a segment keeps the chain open for as long as it plays
+    entity.addComponent(
+      world.createComponent(AttackComboComponent, {
+        param: COMBO_PARAM,
+        segments: combo.map(({ state, clip }) => ({
+          state,
+          window: options.clip(clip).duration,
+        })),
+      }),
+    );
+  }
   return previous;
 }
 

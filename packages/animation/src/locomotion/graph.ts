@@ -77,6 +77,9 @@ export const ACTION_PARAMS = {
   // A direction pressed since the state began: cuts an attack or the skill short
   steer: 'steer',
 } as const;
+// Float: the combo segment an attack asked now plays, counted from 0. The graph only follows
+// it; which segment comes next, and for how long a chain stays open, is the caller's.
+export const COMBO_PARAM = 'combo';
 
 const GAITS = ['walk', 'run', 'sprint'] as const;
 const FEET = ['l', 'r'] as const;
@@ -139,10 +142,11 @@ const JUMP_EXIT = 0.9;
  *   the air it goes into **fall_<foot>**, and back on the ground into **land_<kind>_<foot>**,
  *   which hands over to the cycle in step once it stops blocking, or settles into the stand.
  * - **attack_<n>** / **skill** (the set's actions) are entered from the locomotion when asked
- *   and play to their end, then go into the cycle when moving or into the stand. Anything asked
- *   cuts them short at once: the next attack segment, the skill, a dodge, a jump, or a
- *   direction pressed during them (into the cycle). The game lets the next segment in only
- *   after the hit, in skill data the export lacks.
+ *   and play to their end, then go into the cycle when moving or into the stand. An attack
+ *   plays segment COMBO_PARAM + 1 of the combo. Anything asked cuts them short at once: an
+ *   attack (the segment asked, from an attack or out of a dodge as from the locomotion), the
+ *   skill, a dodge, a jump, or a direction pressed during them (into the cycle). The game lets
+ *   the next segment in only after the hit, in skill data the export lacks.
  * - **dodge_back** (asked from a stand), **dash_<foot>** (asked on the move, off the foot the
  *   source stands on) and **dodge_forward** (asked moving out of an attack or the skill) hand
  *   over to the cycle once they stop blocking, or settle into the stand at their end; out of
@@ -152,7 +156,14 @@ export function locomotionGraph(
   name: string,
   set: LocomotionSet,
   gaitSpeeds: Readonly<Record<LocomotionGait, number>>,
-): { graph: AnimGraphDef; jumps: boolean; turns: boolean; actions: boolean } {
+): {
+  graph: AnimGraphDef;
+  jumps: boolean;
+  turns: boolean;
+  actions: boolean;
+  // The attack segments' states in combo order, each with the clip it plays
+  combo: readonly { state: string; clip: string }[];
+} {
   const states: Record<string, AnimNodeDef> = {
     idle: { kind: 'clip', clip: set.idle },
     move: {
@@ -292,12 +303,14 @@ export function locomotionGraph(
         [ACTION_PARAMS.skill]: { type: 'bool' },
         [ACTION_PARAMS.dodge]: { type: 'bool' },
         [ACTION_PARAMS.steer]: { type: 'bool' },
+        [COMBO_PARAM]: { type: 'float' },
       },
       root: { kind: 'stateMachine', entry: 'idle', states, transitions },
     },
     jumps,
     turns: turnStates.length > 0,
     actions: actions.kinds.size > 0,
+    combo: actions.combo,
   };
 }
 
@@ -308,13 +321,14 @@ type ActionSource = 'locomotion' | 'attack' | 'skill' | 'dodge';
 // of state on the ground (actionEntries)
 interface ActionStates {
   kinds: ReadonlyMap<string, Exclude<ActionSource, 'locomotion'>>;
+  combo: readonly { state: string; clip: string }[];
   entries: { to: string; when: readonly AnimCondition[]; from: readonly ActionSource[] }[];
 }
 
 /**
  * Adds the actions' states and the transitions out of them (see locomotionGraph). An attack
- * segment or the skill plays to its end unless cut short: by the next segment (the last one's
- * next is the first) when an attack is asked, by moving when a direction is pressed during it;
+ * segment or the skill plays to its end unless cut short: an attack segment by the segment
+ * COMBO_PARAM names when an attack is asked, either by moving when a direction is pressed;
  * a dodge or a dash plays until its clip stops blocking. Each then goes on into the cycle when
  * moving, else into the stand.
  */
@@ -336,23 +350,8 @@ function actionStates(
     const state = `attack_${i + 1}`;
     states[state] = { kind: 'clip', clip, loop: false };
     kinds.set(state, 'attack');
-    return state;
+    return { state, clip };
   });
-  attacks.forEach((state, i) => {
-    transitions.push({
-      from: state,
-      to: attacks[(i + 1) % attacks.length],
-      when: [asked(ACTION_PARAMS.attack)],
-      duration: START_BLEND,
-    });
-  });
-  if (attacks.length > 0) {
-    entries.push({
-      to: attacks[0],
-      when: [asked(ACTION_PARAMS.attack)],
-      from: ['locomotion', 'dodge'],
-    });
-  }
   if (skill) {
     states.skill = { kind: 'clip', clip: skill, loop: false };
     kinds.set('skill', 'skill');
@@ -427,7 +426,15 @@ function actionStates(
       from: ['attack', 'skill', 'dodge'],
     });
   }
-  return { kinds, entries };
+  // Asked together with a dodge or the skill, an attack yields to them
+  attacks.forEach(({ state }, i) => {
+    entries.push({
+      to: state,
+      when: [asked(ACTION_PARAMS.attack), { param: COMBO_PARAM, op: '==', value: i }],
+      from: ['locomotion', 'attack', 'dodge'],
+    });
+  });
+  return { kinds, combo: attacks, entries };
 }
 
 /**
@@ -448,7 +455,8 @@ function actionEntries(
   for (const from of ground) {
     const source = actions.kinds.get(from) ?? 'locomotion';
     for (const { to, when, from: sources } of actions.entries) {
-      if (!sources.includes(source)) continue;
+      // Into itself the state would never change, and an ask waits for the state to change
+      if (to === from || !sources.includes(source)) continue;
       entries.push({
         from,
         to,

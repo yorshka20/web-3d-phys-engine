@@ -7,6 +7,7 @@ import { InputComponent } from '../../components/interaction/InputComponent';
 import { PickupComponent } from '../../components/interaction/PickupComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
+import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { AIComponent } from '../../components/physics/AIComponent';
@@ -123,4 +124,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   PlayerControlComponent,
   CharacterMovementComponent,
   LocomotionAnimComponent,
+  AttackComboComponent,
 ];
