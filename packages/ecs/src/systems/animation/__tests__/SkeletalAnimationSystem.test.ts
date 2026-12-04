@@ -153,4 +153,18 @@ describe('SkeletalAnimationSystem transitions', () => {
     skeleton.time = 0;
     expect(skeleton.fade).toBeUndefined();
   });
+  it('replays a one-shot state looped by playback, and runs a looping one on', async () => {
+    animator.following = false;
+    skeleton.loop = true;
+    for (let i = 0; i < 9; i++) await world.updateRender(STEP);
+    // 2.25 s into a 2 s state whose motion does not loop: entered again 0.25 s ago
+    expect(skeleton.time).toBeCloseTo(0.25);
+    expect(skeleton.elapsed).toBeCloseTo(0.25);
+
+    skeleton.clipIndex = 1;
+    skeleton.time = 0;
+    for (let i = 0; i < 9; i++) await world.updateRender(STEP);
+    expect(skeleton.time).toBeCloseTo(0.25);
+    expect(skeleton.elapsed).toBeCloseTo(2.25);
+  });
 });

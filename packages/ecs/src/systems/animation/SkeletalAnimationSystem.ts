@@ -138,6 +138,17 @@ export class SkeletalAnimationSystem extends System {
     const overshoot =
       cue?.at !== undefined ? played - cue.at : !skeleton.loop ? time - clip.duration : -1;
     if (!cue || !next || overshoot < 0) {
+      // Playback looping a state whose motion does not loop is that state played again: it is
+      // entered anew, so its clock (`elapsed`: its effects, its props' clips) starts over
+      if (
+        skeleton.loop &&
+        clip.duration > 0 &&
+        time >= clip.duration &&
+        animator?.stateOf(clip.name)?.loop === false
+      ) {
+        skeleton.time = clipTimeAt(clip, time, true);
+        return clip;
+      }
       skeleton.advance(clipTimeAt(clip, time, skeleton.loop), delta);
       if (fade) {
         const fromClip = model.animations?.[fade.clipIndex];
