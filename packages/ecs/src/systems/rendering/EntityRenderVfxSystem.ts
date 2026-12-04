@@ -24,6 +24,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { growByInstanceBounds, resolveGLTFModel } from '../animation/skeletonModel';
 import { AfterImageCapture, afterImageCaptures, afterImageWrites } from './entityVfx/afterImage';
 import { EntityVfxEvent, EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
+import { freeClockTime } from './freeClock';
 import {
   additiveWrites,
   cutoffFrame,
@@ -156,7 +157,7 @@ export class EntityRenderVfxSystem extends System {
 
   private clockTime(vfx: EntityRenderVfxComponent, deltaTime: number): number {
     if (vfx.clock.kind === 'free') {
-      if (!vfx.clock.paused) vfx.elapsed += deltaTime;
+      vfx.elapsed = freeClockTime(vfx.clock.paused, vfx.elapsed, deltaTime);
       return vfx.elapsed;
     }
     const host = this.world.getEntityById(vfx.clock.host);

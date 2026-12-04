@@ -1,9 +1,7 @@
-import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '@ecs/components/rendering/ParticleRenderComponent';
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import { mat4 } from 'gl-matrix';
-import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { HGRPStageCharacter, HGRPStageWeaponSlot, HGRPWeaponSource } from './characters';
 import { loadHGRPEffect } from './vfx';
@@ -100,14 +98,13 @@ export async function spawnHGRPWeaponEffects(
 
 /**
  * Per frame, after the weapon entities' visibility is decided: each socket's effects are drawn
- * with its weapon, and stand at the frozen shader clock's time while there is one.
+ * with its weapon.
  */
 export function updateHGRPWeaponEffects(
   world: World,
   slot: HGRPStageWeaponSlot,
   visible: readonly boolean[],
 ): void {
-  const frozen = sceneSettings.shaderClock;
   slot.effects.forEach((ids, socket) => {
     for (const id of ids) {
       const entity = world.getEntityById(id);
@@ -116,12 +113,6 @@ export function updateHGRPWeaponEffects(
         ParticleRenderComponent.componentName,
       );
       if (render) render.visible = visible[socket] ?? false;
-      const fx = entity.getComponent<ParticleEffectComponent>(
-        ParticleEffectComponent.componentName,
-      );
-      if (!fx || fx.clock.kind !== 'free') continue;
-      fx.clock.paused = frozen !== undefined;
-      if (frozen !== undefined) fx.elapsed = frozen;
     }
   });
 }

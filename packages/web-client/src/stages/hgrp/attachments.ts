@@ -10,11 +10,7 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 import { isHGRPAnimatorClip } from './animatorStates';
 import { hgrpStage, HGRPStageMount, hgrpOnStage } from './characters';
-import {
-  hgrpWeaponTransitions,
-  playHGRPWeaponTransitions,
-  updateHGRPDisplayEffects,
-} from './displayEffects';
+import { hgrpWeaponTransitions, playHGRPWeaponTransitions } from './displayEffects';
 import { updateHGRPWeaponEffects } from './weaponEffects';
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
@@ -89,7 +85,6 @@ export class HGRPAttachmentSystem extends System {
   }
 
   update(): void {
-    updateHGRPDisplayEffects(this.world);
     for (const character of hgrpStage.characters) {
       const entity = character.entity;
       if (!entity) continue;

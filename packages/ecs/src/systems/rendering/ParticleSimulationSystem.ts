@@ -5,9 +5,11 @@ import { SkeletonComponent } from '../../components/rendering/SkeletonComponent'
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
+import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { mat4, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from '../animation/skeletonModel';
+import { freeClockTime } from './freeClock';
 import { HostEmitterPoses } from './particles/hostEmitterPoses';
 import { ParticleEffectSimulation } from './particles/ParticleEffectSimulation';
 
@@ -33,6 +35,7 @@ export class ParticleSimulationSystem extends System {
     ]);
     if (effects.length === 0) return;
     const camera = this.cameraPosition();
+    const done: Entity[] = [];
 
     for (const entity of effects) {
       const fx = entity.getComponent<ParticleEffectComponent>(
@@ -48,7 +51,7 @@ export class ParticleSimulationSystem extends System {
 
       let target: number;
       if (fx.clock.kind === 'free') {
-        if (!fx.clock.paused) fx.elapsed += deltaTime;
+        fx.elapsed = freeClockTime(fx.clock.paused, fx.elapsed, deltaTime);
         target = fx.elapsed;
       } else {
         const host = this.world.getEntityById(fx.clock.host);
@@ -67,7 +70,9 @@ export class ParticleSimulationSystem extends System {
       fx.simulation.advance(target, root, fx.stopEmittingAt, this.emitterPoses(fx));
       fx.simulation.write(camera);
       fx.finished = fx.simulation.finished(fx.stopEmittingAt);
+      if (fx.finished && fx.removeWhenFinished) done.push(entity);
     }
+    for (const entity of done) this.world.removeEntity(entity);
   }
 
   // The emitter's past, when the effect rides an animated host that can tell it

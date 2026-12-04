@@ -54,6 +54,8 @@ export interface ParticleEffectProps {
   stopEmittingAt?: number;
   // Where the root was at past effect times, for world-space particles born before a jump
   emitter?: EffectEmitter;
+  // A one-shot effect: ParticleSimulationSystem removes its entity once it has finished
+  removeWhenFinished?: boolean;
 }
 
 /**
@@ -71,6 +73,7 @@ export class ParticleEffectComponent extends Component {
   startTime = 0;
   stopEmittingAt: number | undefined = undefined;
   emitter: EffectEmitter | undefined = undefined;
+  removeWhenFinished = false;
   // Free clock: effect seconds elapsed
   elapsed = 0;
   // Nothing alive and nothing left to emit; the spawner may remove the entity
@@ -92,6 +95,7 @@ export class ParticleEffectComponent extends Component {
     this.startTime = props.startTime ?? 0;
     this.stopEmittingAt = props.stopEmittingAt;
     this.emitter = props.emitter;
+    this.removeWhenFinished = props.removeWhenFinished ?? false;
   }
 
   /** Effect seconds simulated so far. */
@@ -115,6 +119,7 @@ export class ParticleEffectComponent extends Component {
     this.startTime = 0;
     this.stopEmittingAt = undefined;
     this.emitter = undefined;
+    this.removeWhenFinished = false;
     this.elapsed = 0;
     this.finished = false;
     this.simulation = undefined;

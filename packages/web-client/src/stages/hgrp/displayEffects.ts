@@ -1,5 +1,4 @@
 import { EntityRenderVfxComponent } from '@ecs/components/rendering/EntityRenderVfxComponent';
-import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import type { SocketFollow } from '@ecs/components/rendering/SocketComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
@@ -8,7 +7,6 @@ import type { WeaponDisplayEvent } from '@ecs/systems/animation/weaponDisplaySta
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { gltfNodePaths } from '@renderer/assets/gltfAnimations';
 import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
-import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { HGRPStageCharacter } from './characters';
 import { hgrpVfxDisplayConfig, loadHGRPEffect, loadHGRPEntityEffect } from './vfx';
@@ -92,6 +90,7 @@ async function spawn(
   world: World,
   character: HGRPStageCharacter,
   placed: readonly PlacedDisplayEffect[],
+  oneShot: boolean,
 ): Promise<string[]> {
   const host = character.entity;
   if (!host) return [];
@@ -114,6 +113,7 @@ async function spawn(
           effect: effect.effect,
           resources: effect.resources,
           clock: { kind: 'free' },
+          removeWhenFinished: oneShot,
         },
       }),
     ];
@@ -139,7 +139,7 @@ export async function playHGRPWeaponChangeEffects(
   if (!effects) return;
   remove(world, effects.changing);
   effects.changing = [];
-  effects.changing = await spawn(world, character, effects.weaponChange);
+  effects.changing = await spawn(world, character, effects.weaponChange, true);
 }
 
 /** LoadPotentialEffects / UnloadPotentialEffects: the max-potential effects on or off. */
@@ -152,7 +152,7 @@ export async function setHGRPPotentialEffects(
   if (!effects) return;
   remove(world, effects.potentialEntities);
   effects.potentialEntities = [];
-  if (on) effects.potentialEntities = await spawn(world, character, effects.potential);
+  if (on) effects.potentialEntities = await spawn(world, character, effects.potential, false);
 }
 
 /** Every effect the character's display config can play: its weapon change and potential ones. */
@@ -172,35 +172,6 @@ export async function hgrpDisplayEffects(
 /** Whether the character's display config has max-potential effects. */
 export function hgrpHasPotentialEffects(character: HGRPStageCharacter): boolean {
   return (byCharacter.get(character.assetId)?.potential.length ?? 0) > 0;
-}
-
-/**
- * Per frame: a finished weapon change effect leaves the stage, and while the shader clock is
- * frozen the display effects stand at its time, so a picture of them is reproducible.
- */
-export function updateHGRPDisplayEffects(world: World): void {
-  const frozen = sceneSettings.shaderClock;
-  for (const effects of byCharacter.values()) {
-    effects.changing = effects.changing.filter((id) => {
-      const fx = effectOf(world, id);
-      if (fx && !fx.finished) return true;
-      remove(world, [id]);
-      return false;
-    });
-    for (const id of [...effects.changing, ...effects.potentialEntities]) {
-      const fx = effectOf(world, id);
-      if (!fx || fx.clock.kind !== 'free') continue;
-      fx.clock.paused = frozen !== undefined;
-      if (frozen !== undefined) fx.elapsed = frozen;
-    }
-  }
-}
-
-function effectOf(world: World, id: string): ParticleEffectComponent | undefined {
-  const entity = world.getEntityById(id);
-  return entity?.hasComponent(ParticleEffectComponent.componentName)
-    ? entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName)
-    : undefined;
 }
 
 /**
