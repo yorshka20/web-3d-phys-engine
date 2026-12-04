@@ -170,7 +170,14 @@ export class AssetLoader {
     console.log(`[AssetLoader] Loading GLTF model from URL: ${url}`);
     let doc: Document;
     try {
-      doc = await (await this.createGLTFIO()).read(url);
+      // A .gltf references its buffers and images by URIs relative to the document, which
+      // WebIO resolves; a binary glTF is self-contained and goes through fetchBytes, which
+      // decodes a published (gzip-compressed) payload. WebIO would pick the format by the
+      // published name's extension and miss the compression.
+      const io = await this.createGLTFIO();
+      doc = /\.gltf(?:[?#]|$)/i.test(url)
+        ? await io.read(url)
+        : await io.readBinary(await fetchBytes(url));
     } catch (error) {
       console.error(`[AssetLoader] Failed to load GLTF model ${assetId}:`, error);
       throw error;
