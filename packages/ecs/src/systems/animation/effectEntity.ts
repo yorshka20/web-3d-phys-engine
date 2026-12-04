@@ -8,6 +8,7 @@ import {
   SocketComponent,
   type SocketComponentProps,
 } from '../../components/rendering/SocketComponent';
+import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { World } from '../../core/ecs/World';
 
 export interface EffectEntityProps {
@@ -17,6 +18,8 @@ export interface EffectEntityProps {
   socket?: SocketComponentProps;
   // World matrix of a root that is not carried, column-major 4x4
   parentMatrix?: Float32Array;
+  // The entity the effect is drawn with (VisibilityParentComponent)
+  visibilityParent?: string;
 }
 
 /**
@@ -34,6 +37,11 @@ export function addEffectEntity(world: World, props: EffectEntityProps): string 
   if (props.parentMatrix) transform.parentMatrix = props.parentMatrix;
   entity.addComponent(transform);
   if (props.socket) entity.addComponent(world.createComponent(SocketComponent, props.socket));
+  if (props.visibilityParent !== undefined) {
+    entity.addComponent(
+      world.createComponent(VisibilityParentComponent, { parent: props.visibilityParent }),
+    );
+  }
   entity.addComponent(world.createComponent(ParticleEffectComponent, props.effect));
   entity.addComponent(
     world.createComponent<ParticleRenderComponent, typeof ParticleRenderComponent>(

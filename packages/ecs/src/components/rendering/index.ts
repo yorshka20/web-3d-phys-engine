@@ -15,3 +15,4 @@ export * from './render';
 export * from './FacialComponent';
 export * from './SkeletonComponent';
 export * from './SocketComponent';
+export * from './VisibilityParentComponent';

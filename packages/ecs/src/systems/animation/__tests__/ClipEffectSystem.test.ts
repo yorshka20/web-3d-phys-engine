@@ -21,6 +21,7 @@ import { World } from '../../../core/ecs/World';
 import { ParticleSimulationSystem } from '../../rendering/ParticleSimulationSystem';
 import { effect, resources, system } from '../../rendering/particles/__tests__/fixtures';
 import { ClipEffectSystem } from '../ClipEffectSystem';
+import { isDrawn } from '../../rendering/visibility';
 
 const ASSET = 'clip_effect_host';
 const STEP = 1 / 60;
@@ -436,12 +437,10 @@ describe('ClipEffectSystem', () => {
     }) as WebGPU3DRenderComponent;
     host.addComponent(hostRender);
     await frame(0.2);
-    const render = world
-      .getEntityById(clips.spawned[0].entity)!
-      .getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName);
-    expect(render.visible).toBe(false);
+    const effect = world.getEntityById(clips.spawned[0].entity)!;
+    expect(isDrawn(world, effect)).toBe(false);
     hostRender.setVisible(true);
     await frame(0.3);
-    expect(render.visible).toBe(true);
+    expect(isDrawn(world, effect)).toBe(true);
   });
 });

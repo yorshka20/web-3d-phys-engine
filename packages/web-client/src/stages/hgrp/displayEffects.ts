@@ -109,6 +109,7 @@ async function spawn(
       addEffectEntity(world, {
         label: `${character.label}/${entry.effect}`,
         socket: { host: host.id, node: entry.node, local: entry.local, follow: entry.follow },
+        visibilityParent: host.id,
         effect: {
           effect: effect.effect,
           resources: effect.resources,

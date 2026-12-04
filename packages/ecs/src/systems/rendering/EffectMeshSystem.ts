@@ -3,7 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
-import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
+import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
@@ -18,8 +18,7 @@ import { EffectPose } from './particles/effectPose';
  * first appears (or its resources change), placed every frame on the renderer's node — the
  * effect root's world matrix x the node chain, as the particle systems are, posed by the
  * effect's clips when it has any — shown while the effect is on stage (past its delay, before
- * its end) and shown (ParticleRenderComponent.visible), the node chain is active and the
- * renderer enabled (Renderer.enabled, which its clips may switch), and
+ * its end), the node chain is active and the renderer enabled (Renderer.enabled, which its clips may switch), and
  * removed with the effect, however it goes. Material properties the effect's clips drive on a
  * renderer go on its entity's AnimatedMaterialComponent. A skinned renderer stands at the
  * effect root instead, its joint palette (EffectMeshComponent.palette) posed from its bones
@@ -52,11 +51,7 @@ export class EffectMeshSystem extends System {
             .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
             .getWorldMatrix() as unknown as mat4)
         : this.identity;
-      const shown = entity.hasComponent(ParticleRenderComponent.componentName)
-        ? entity.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName)
-            .visible
-        : true;
-      const visible = shown && (fx.simulation?.onStage ?? true);
+      const onStage = fx.simulation?.onStage ?? true;
       const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {
         const mesh = this.world.getEntityById(id);
@@ -78,7 +73,7 @@ export class EffectMeshSystem extends System {
         }
         mesh
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-          .setVisible(visible && active && enabled);
+          .setVisible(onStage && active && enabled);
         if (pose && mesh.hasComponent(AnimatedMaterialComponent.componentName)) {
           mesh.getComponent<AnimatedMaterialComponent>(
             AnimatedMaterialComponent.componentName,
@@ -126,6 +121,9 @@ export class EffectMeshSystem extends System {
       );
       // Shown once placed, on this frame's update
       mesh.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+      mesh.addComponent(
+        world.createComponent(VisibilityParentComponent, { parent: effectEntity.id }),
+      );
       mesh.addComponent(
         world.createComponent(EffectMeshComponent, {
           effect: effectEntity.id,

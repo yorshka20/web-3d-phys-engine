@@ -25,6 +25,7 @@ import { growByInstanceBounds, resolveGLTFModel } from '../animation/skeletonMod
 import { AfterImageCapture, afterImageCaptures, afterImageWrites } from './entityVfx/afterImage';
 import { EntityVfxEvent, EntityVfxPlayback, resolvePlayback } from './entityVfx/playback';
 import { freeClockTime } from './freeClock';
+import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import {
   additiveWrites,
   cutoffFrame,
@@ -275,19 +276,14 @@ export class EntityRenderVfxSystem extends System {
       entity.getComponent<AfterImageGhostComponent>(
         AfterImageGhostComponent.componentName,
       ).override = afterImageWrites(spec.effect, spec.vfx.time - spec.capture.at);
-      // Drawn while its host is, once its frozen pose has been composed (the frame after it
-      // is made)
+      // Drawn (with its host, VisibilityParentComponent) once its frozen pose has been composed
+      // (the frame after it is made)
       const skeleton = entity.hasComponent(SkeletonComponent.componentName)
         ? entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName)
         : undefined;
-      const hostVisible = spec.host.hasComponent(WebGPU3DRenderComponent.componentName)
-        ? spec.host
-            .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-            .isVisible()
-        : true;
       entity
         .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-        .setVisible(hostVisible && (skeleton?.initialized ?? true));
+        .setVisible(skeleton?.initialized ?? true);
     }
   }
 
@@ -315,6 +311,7 @@ export class EntityRenderVfxSystem extends System {
 
     const ghost = this.world.createEntity('object');
     ghost.setLabel(`${host.getLabel()}/${effect.name}#${capture.index}`);
+    ghost.addComponent(this.world.createComponent(VisibilityParentComponent, { parent: host.id }));
     ghost.addComponent(
       this.world.createComponent(Mesh3DComponent, {
         descriptor: {

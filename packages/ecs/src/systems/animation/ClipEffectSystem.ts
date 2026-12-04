@@ -6,10 +6,8 @@ import {
   type LoadedClipEffect,
 } from '../../components/rendering/ClipEffectsComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
-import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -100,18 +98,6 @@ export class ClipEffectSystem extends System {
       const state = clip === undefined ? undefined : animator?.stateOf(clip)?.path;
       this.spawnReady(host, model, clips, skeleton, vfx, state);
       clips.lastElapsed = skeleton.elapsed;
-
-      const visible = host.hasComponent(WebGPU3DRenderComponent.componentName)
-        ? host
-            .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-            .isVisible()
-        : true;
-      for (const { entity } of [...clips.spawned, ...clips.leftovers]) {
-        const render = this.world
-          .getEntityById(entity)
-          ?.getComponent<ParticleRenderComponent>(ParticleRenderComponent.componentName);
-        if (render) render.visible = visible;
-      }
     }
   }
 
@@ -232,6 +218,7 @@ export class ClipEffectSystem extends System {
     return addEffectEntity(this.world, {
       label: `${host.getLabel() || host.id}/${trigger.effect}`,
       parentMatrix,
+      visibilityParent: host.id,
       socket: stationaryOn
         ? undefined
         : { host: host.id, node: trigger.node, local: trigger.local, follow: trigger.follow },

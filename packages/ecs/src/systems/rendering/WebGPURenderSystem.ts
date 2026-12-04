@@ -37,6 +37,7 @@ import { mat3, mat4 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
 import { entityVfxPreload, instanceEntityVfx } from './EntityRenderVfxSystem';
 import { emptyWrites, mergeWrites } from './entityVfx/writes';
+import { isDrawn } from './visibility';
 
 /** What WebGPURenderSystem.preload builds the GPU resources of. */
 export interface RenderPreload {
@@ -372,7 +373,7 @@ export class WebGPURenderSystem extends System {
       const particles = entity.getComponent<ParticleRenderComponent>(
         ParticleRenderComponent.componentName,
       );
-      if (!particles?.visible) continue;
+      if (!particles || !isDrawn(this.world, entity)) continue;
       for (const batch of particles.batches) if (batch.count > 0) batches.push(batch);
     }
     return batches;
@@ -410,7 +411,8 @@ export class WebGPURenderSystem extends System {
     // WebGPU3DRenderComponent.visible gates the whole entity here rather than at any
     // per-primitive site: it is the only point every mesh kind passes through, so a hidden
     // entity contributes no RenderData and therefore creates no GPU resources at all.
-    if (!transformComponent || !renderComponent || !(preload || renderComponent.isVisible())) {
+    // isDrawn adds its visibility parent's switch, up the chain.
+    if (!transformComponent || !renderComponent || !(preload || isDrawn(this.world, entity))) {
       return [];
     }
 

@@ -11,6 +11,7 @@ import { World } from '../../../core/ecs/World';
 import { EffectMeshSystem } from '../EffectMeshSystem';
 import { effect, resources } from '../particles/__tests__/fixtures';
 import type { ParticleEffectResources } from '../particles/ParticleEffectSimulation';
+import { isDrawn } from '../visibility';
 
 // root -> holder (0.5 up) -> stick (0.25 along x, scaled 2); `hidden` sits on an inactive node
 const popsicle: VfxEffect = {
@@ -119,11 +120,7 @@ describe('EffectMeshSystem', () => {
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
       .getWorldMatrix();
     expect(matrix[12]).toBe(11.25);
-    expect(
-      stick
-        .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-        .isVisible(),
-    ).toBe(false);
+    expect(isDrawn(world, stick)).toBe(false);
   });
 
   it('removes the meshes with their effect, and respawns them for new resources', async () => {

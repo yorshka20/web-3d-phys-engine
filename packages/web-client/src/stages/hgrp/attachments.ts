@@ -11,7 +11,6 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { isHGRPAnimatorClip } from './animatorStates';
 import { hgrpStage, HGRPStageMount, hgrpOnStage } from './characters';
 import { hgrpWeaponTransitions, playHGRPWeaponTransitions } from './displayEffects';
-import { updateHGRPWeaponEffects } from './weaponEffects';
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
 // per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
@@ -132,7 +131,6 @@ export class HGRPAttachmentSystem extends System {
           .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
           ?.setVisible(drawn[index]);
       });
-      updateHGRPWeaponEffects(this.world, slot, drawn);
     }
   }
 }

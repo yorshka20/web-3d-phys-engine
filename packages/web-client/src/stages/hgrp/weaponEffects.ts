@@ -1,4 +1,3 @@
-import { ParticleRenderComponent } from '@ecs/components/rendering/ParticleRenderComponent';
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import { mat4 } from 'gl-matrix';
@@ -89,30 +88,10 @@ export async function spawnHGRPWeaponEffects(
         addEffectEntity(world, {
           label: `${entities[index].getLabel()}/${placement.effect}`,
           socket: { host: host.id, node: socket.node, local },
+          visibilityParent: entities[index].id,
           effect: { effect: effect.effect, resources: effect.resources, clock: { kind: 'free' } },
         }),
       ];
     }),
   );
-}
-
-/**
- * Per frame, after the weapon entities' visibility is decided: each socket's effects are drawn
- * with its weapon.
- */
-export function updateHGRPWeaponEffects(
-  world: World,
-  slot: HGRPStageWeaponSlot,
-  visible: readonly boolean[],
-): void {
-  slot.effects.forEach((ids, socket) => {
-    for (const id of ids) {
-      const entity = world.getEntityById(id);
-      if (!entity) continue;
-      const render = entity.getComponent<ParticleRenderComponent>(
-        ParticleRenderComponent.componentName,
-      );
-      if (render) render.visible = visible[socket] ?? false;
-    }
-  });
 }
