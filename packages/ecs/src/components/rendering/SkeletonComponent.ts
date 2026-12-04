@@ -79,11 +79,6 @@ export class SkeletonComponent extends Component {
   // playing this frame switches it off. Reset every frame, like the local pose.
   nodeActive?: Uint8Array;
 
-  // The Animator float parameters a clip carries, sampled at the current time, by
-  // Animator.StringToHash of the name (CRC32: `WeaponHide` = 2765131272). Rewritten every
-  // frame the clip is applied: a clip without a parameter leaves it absent.
-  readonly parameters = new Map<number, number>();
-
   constructor(props: SkeletonComponentProps = {}) {
     super(SkeletonComponent.componentName);
     this.clipIndex = props.clipIndex ?? 0;
@@ -148,6 +143,5 @@ export class SkeletonComponent extends Component {
     this.worldMatrices = undefined;
     this.palettes = [];
     this.morphWeights = [];
-    this.parameters.clear();
   }
 }

@@ -210,7 +210,7 @@ animation's `extras.HGRP_parameters`:
 
 `hash` is CRC32 of the parameter name (Unity's `Animator.StringToHash`); `name` is present where
 the converter knows it (`scripts/hgrp/humanoid.mjs` PARAMETER_NAMES), as a label only. The engine
-reads parameters by `hash` (SkeletonComponent.parameters), the identity the Animator itself
+reads parameters by `hash` (AnimCurvesComponent.values), the identity the Animator itself
 uses, so a consumer that names a parameter (attachments.json `hideHash`: `StaticWeaponHide` =
 3506614431) finds it whether or not the clip's converter knew the name. The source is the humanoid
 sidecar's `otherCurves`, or for a generic clip the export's `clips/<clip>.curves.json` (manifest

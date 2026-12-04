@@ -1,4 +1,5 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import {
   AnimatorStateComponent,
   type AnimatorStateExit,
@@ -39,10 +40,14 @@ import { resolveGLTFModel } from './skeletonModel';
  * (GLTFModel.humanoid, attachHumanoidRig) into the same buffers first, so the clip's own
  * channels — the secondary bones — compose under the solved body, and a bone keyed both ways
  * takes the channel.
+ *
+ * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent.
  */
 export class SkeletalAnimationSystem extends System {
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
   private readonly unboundModels = new WeakSet<GLTFModel>();
+  // The curves of an entity without AnimCurvesComponent: sampled and blended like any, read by no one
+  private readonly unreadCurves = new Map<number, number>();
 
   constructor() {
     super('SkeletalAnimationSystem', SystemPriorities.ANIMATION, 'render');
@@ -71,7 +76,7 @@ export class SkeletalAnimationSystem extends System {
         },
         active: skeleton.nodeActive!,
         weights: skeleton.morphWeights,
-        parameters: skeleton.parameters,
+        curves: entity.tryGetComponent(AnimCurvesComponent)?.values ?? this.unreadCurves,
       };
       resetTarget(target, model);
 
@@ -187,7 +192,7 @@ export class SkeletalAnimationSystem extends System {
     model: GLTFModel,
     animator: AnimatorStateComponent | undefined,
   ): void {
-    sampleClipParameters(clip.parameters, time, target.parameters);
+    sampleClipParameters(clip.parameters, time, target.curves);
     applyObjects(target, clip, time, model);
     // The props' own Animators play the clips of the clip's chosen state, on the state's clock
     for (const layer of animator?.stateOf(clip.name)?.layers ?? []) {
@@ -225,7 +230,7 @@ export class SkeletalAnimationSystem extends System {
         weights: skeleton.morphWeights.map(
           (weights) => weights && new Float32Array(weights.length),
         ),
-        parameters: new Map(),
+        curves: new Map(),
       };
       this.fadeTargets.set(skeleton, target);
     }
@@ -290,12 +295,12 @@ function instancesOfNode(model: GLTFModel, node: number): readonly number[] {
   return byNode.get(node) ?? [];
 }
 
-// What a clip writes: the local pose, object activity, morph weights and Animator parameters
+// What a clip writes: the local pose, object activity, morph weights and Animator parameter curves
 interface PoseTarget {
   pose: LocalPose;
   active: Uint8Array;
   weights: (Float32Array | undefined)[];
-  parameters: Map<number, number>;
+  curves: Map<number, number>;
 }
 
 // Every frame starts from the bind pose, all objects active, the meshes' default weights
@@ -341,10 +346,10 @@ function blendTargets(from: PoseTarget, target: PoseTarget, weight: number): voi
       weights[k] = fromWeights[k] + (weights[k] - fromWeights[k]) * weight;
     }
   });
-  for (const hash of new Set([...from.parameters.keys(), ...target.parameters.keys()])) {
-    const a = from.parameters.get(hash) ?? 0;
-    const b = target.parameters.get(hash) ?? 0;
-    target.parameters.set(hash, a + (b - a) * weight);
+  for (const hash of new Set([...from.curves.keys(), ...target.curves.keys()])) {
+    const a = from.curves.get(hash) ?? 0;
+    const b = target.curves.get(hash) ?? 0;
+    target.curves.set(hash, a + (b - a) * weight);
   }
 }
 

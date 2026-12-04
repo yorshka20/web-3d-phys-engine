@@ -228,7 +228,7 @@ sampling, `binding.ts` the `HumanoidModelBinding` (`attachHumanoidRig` hangs it 
 TRS into the skeleton buffers. `SkeletalAnimationSystem.applyClip` runs it before the clip's
 channels, so the secondary bones compose under the solved body and a bone keyed both ways
 takes the channel; a humanoid clip on a model without a binding moves only its secondary bones
-(warned once). The sampled Animator parameters land in `SkeletonComponent.parameters`; the
+(warned once). The sampled Animator parameters land in the entity's `AnimCurvesComponent`; the
 HGRP stage's `HGRPWeaponHideSystem` hides the weapon meshes (`S_wpn_*`) while `WeaponHide`
 reads ≥ 0.1 (the client shows an item while its hide curve is below 0.1), on top of the user's
 own switch. The web-client fetches `avatar.json` and
@@ -256,7 +256,7 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
 - **Generic channels win**: a bone keyed both by a muscle and by a generic channel takes the
   generic channel (none of the export's clips does this; the FBX never keys the human bones).
 - **IK goals** are carried but not applied.
-- **Animator parameters** are sampled per frame into `SkeletonComponent.parameters` by name;
+- **Animator parameters** are sampled per frame into the entity's `AnimCurvesComponent` by hash;
   one the clip does not carry is absent, so a clip without `WeaponHide` leaves the weapon shown.
   `WeaponHide ≥ 0.1` hides the weapon meshes; the other named parameters
   (`RootMotionWeight`, `FootIKWeight`, `ClothRightLeft`, `Deco<n>Hide`) are carried, not acted on yet.

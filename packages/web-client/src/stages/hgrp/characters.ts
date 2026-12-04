@@ -1,6 +1,7 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
+import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
@@ -667,6 +668,8 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   // of its own keeps it — the pool still offers it every other character's clip, but only
   // when the user asks for one.
   entity.addComponent(world.createComponent(SkeletonComponent, { playing: false }));
+  // Its clips' Animator parameters (WeaponHide, the decos' hide curves), which show and hide its props
+  entity.addComponent(world.createComponent(AnimCurvesComponent, {}));
   // The face layer (FacialSystem) runs only where the model carries a face rig
   entity.addComponent(world.createComponent(FacialComponent, {}));
 

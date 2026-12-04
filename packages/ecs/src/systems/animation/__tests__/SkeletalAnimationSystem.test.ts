@@ -2,6 +2,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
+import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesComponent';
 import { AnimatorStateComponent } from '../../../components/rendering/AnimatorStateComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
 import { World } from '../../../core/ecs/World';
@@ -36,6 +37,7 @@ function holding(name: string, x: number, hide: number) {
 describe('SkeletalAnimationSystem transitions', () => {
   let world: World;
   let skeleton: SkeletonComponent;
+  let curves: AnimCurvesComponent;
   let animator: AnimatorStateComponent;
 
   beforeEach(() => {
@@ -79,6 +81,8 @@ describe('SkeletalAnimationSystem transitions', () => {
       playing: true,
     }) as SkeletonComponent;
     host.addComponent(skeleton);
+    curves = world.createComponent(AnimCurvesComponent, {}) as AnimCurvesComponent;
+    host.addComponent(curves);
     animator = world.createComponent(AnimatorStateComponent, {
       byClip: new Map([
         [
@@ -125,7 +129,7 @@ describe('SkeletalAnimationSystem transitions', () => {
     await world.updateRender(STEP);
     expect(x()).toBeCloseTo(5);
     // Parameters blend with the pose
-    expect(skeleton.parameters.get(7)).toBeCloseTo(0.5);
+    expect(curves.values.get(7)).toBeCloseTo(0.5);
 
     await world.updateRender(STEP);
     expect(skeleton.fade).toBeUndefined();

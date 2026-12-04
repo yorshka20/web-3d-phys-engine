@@ -1,4 +1,5 @@
 export * from './AnimationComponent';
+export * from './AnimCurvesComponent';
 export * from './AnimatorStateComponent';
 export * from './camera';
 export * from './ClipEffectsComponent';

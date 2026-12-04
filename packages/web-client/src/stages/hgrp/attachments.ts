@@ -1,3 +1,4 @@
+import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
@@ -14,8 +15,8 @@ import { hgrpWeaponTransitions, playHGRPWeaponTransitions } from './displayEffec
 
 // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
 // per the export's README): it shows while its Animator parameter is below 0.1. Every clip may
-// carry the parameters, which SkeletalAnimationSystem samples into SkeletonComponent.parameters
-// each frame; a clip that does not drive one leaves it absent.
+// carry the parameters, which SkeletalAnimationSystem samples into the character's
+// AnimCurvesComponent each frame; a clip that does not drive one leaves it absent.
 const HIDE_THRESHOLD = 0.1;
 
 // The client's clip naming: `A_actor_<actor>_battle_*` are combat clips
@@ -31,11 +32,11 @@ const TEAM_CLIP = /_uiteam_/;
  */
 function mountVisible(
   mount: HGRPStageMount,
-  skeleton: SkeletonComponent,
+  curves: AnimCurvesComponent | undefined,
   characterInfo: boolean,
 ): boolean {
   if (!characterInfo) return false;
-  const hide = mount.hideHash === null ? undefined : skeleton.parameters.get(mount.hideHash);
+  const hide = mount.hideHash === null ? undefined : curves?.values.get(mount.hideHash);
   return (hide ?? 0) < HIDE_THRESHOLD;
 }
 
@@ -97,7 +98,8 @@ export class HGRPAttachmentSystem extends System {
         | undefined;
       const clipName = model?.animations?.[skeleton.clipIndex]?.name;
       const characterInfo = clipName !== undefined && isHGRPAnimatorClip(character, clipName);
-      const own = character.mounts.map((mount) => mountVisible(mount, skeleton, characterInfo));
+      const curves = entity.tryGetComponent(AnimCurvesComponent);
+      const own = character.mounts.map((mount) => mountVisible(mount, curves, characterInfo));
       // A hidden host hides what it carries
       const shown = (index: number | undefined): boolean => {
         for (let host = index; host !== undefined; host = character.mounts[host].host) {
