@@ -24,7 +24,8 @@ window.addEventListener('load', () => {
     camera: stageCameraConfig[stage],
     debugChrome,
     coordinate: true,
-    targetIndicator: true,
+    // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it
+    targetIndicator: stage !== 'hgrp',
   });
 });
 

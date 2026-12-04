@@ -269,7 +269,8 @@ each system, create camera/floor/coordinate entities, run the stage the entry ha
 `game.initialize()`, `game.start()`. **Two page entries** call it: `index.html` → `main.ts`, the
 development entry with every stage behind `?stage=`; `hgrp.html` → `hgrp.ts`, the published
 HGRP-only page — one stage, no switch, no coordinate axes or orbit target marker (`bootApp`'s
-`coordinate`/`targetIndicator`). `vite build` builds `index.html`; `vite build --mode hgrp`
+`coordinate`/`targetIndicator`; the development entry's `hgrp` stage has no target marker
+either). `vite build` builds `index.html`; `vite build --mode hgrp`
 builds `hgrp.html` alone. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 
