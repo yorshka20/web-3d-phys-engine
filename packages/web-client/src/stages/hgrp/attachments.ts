@@ -50,9 +50,10 @@ function mountVisible(
 // Character Info clips (`ui_*`, 813 of 863) all carry WeaponHide. A clip that does not drive it
 // is the viewer's to decide: in a world clip the display config's showWhenFight puts it in the
 // combat clips, and the relax and interaction clips play with empty hands (laevat's ice cream is
-// eaten without the sword) — inferred from the clip set.
+// eaten without the sword) — inferred from the clip set. The team screen's clips count as not
+// driving it and show the weapon (see weaponDisplayClip).
 function undrivenWeaponVisible(clipName: string | undefined): boolean {
-  return clipName !== undefined && BATTLE_CLIP.test(clipName);
+  return clipName !== undefined && (BATTLE_CLIP.test(clipName) || TEAM_CLIP.test(clipName));
 }
 
 // The clip's WeaponHide as the weapon's state machine reads it. The team screen shows the
@@ -73,7 +74,7 @@ function weaponDisplayClip(
       team
         ? undefined
         : sampleClipParameter(clip.parameters, hideHash, clipTimeAt(clip, played, skeleton.loop)),
-    undriven: team || undrivenWeaponVisible(clip.name),
+    undriven: undrivenWeaponVisible(clip.name),
   };
 }
 
