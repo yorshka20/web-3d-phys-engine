@@ -48,6 +48,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --vfx-only           (cook the effects alone: _vfx/ and every <actor>/vfx.json)
 #           --battle-only        (rewrite every <actor>/battle.json and the _global gameplay settings alone)
 #           --roster-only        (rewrite the roster's names and portraits alone: _global/roster.json, _global/roster/)
+#           --textures-only      (bring the KTX2 copies of every converted texture folder up to date alone)
 #           --jobs <n>           (actors in flight and clip bake threads; default: CPU count)
 ```
 
@@ -118,7 +119,9 @@ tool tolerates exactly that and reports anything else.
 3. **Texture copy** (`convert.mjs`): copies `textures/*.png`. Anything without a PNG magic
    number is converted via `sips` (the first rip mislabeled TGA files; this export ships PNGs).
    The GLB carries no images: the HGRP loader binds every texture from `textures/` through
-   preset.json, so an embedded copy would only add download weight.
+   preset.json, so an embedded copy would only add download weight. Once preset.json is
+   written, the color and normal maps also get a KTX2 copy beside the PNG (see *Compressed
+   textures* below).
 4. **`material-preset.mjs`**: writes the export's preset.json scoped to the materials the GLB
    references (postmodel exports carry every LOD's `M_actor_lod_*` material), completing texture
    tiling/offset from the Unity material objects in `raw/materials_<model>/` as
@@ -229,6 +232,7 @@ packages/web-client/assets/hgrp/<actor>/   (gitignored — assets are machine-lo
                    #   signature weapon id, hideCurve + hideHash
                    #   (WeaponHide), sockets [{ path, socket (4x4, socket node -> weapon origin) }]
   textures/*.png
+  textures/*.ktx2  # GPU-compressed copies of the color and normal maps (see Compressed textures)
   clips/<clip>.glb # one animation each, on the character's skeleton (no meshes)
   clips/props/<mount>/<clip>.glb  # a prop's own clip, rooted at the character's scene root
   animator.json    # the character Animator's states: { schemaVersion: 1, entry (the state Character
@@ -300,6 +304,28 @@ renderpipeline.json are carried for the stage-lighting and post-processing work 
   readBindPose` picks the cluster matching the glb's rest.
 - A GLB material with no preset entry is default-filled by the engine (warned at load); the
   preset may contain materials with no mesh in the GLB (scoped out here).
+
+## Compressed textures (`texture-compress.mjs`) — KTX2 beside the PNG
+
+Every texture folder the converter writes (each actor's `textures/`, `_weapons/textures/`) gets a
+`<name>.ktx2` beside `<name>.png` for the files the presets use only in a slot whose content
+survives block compression: the color maps (`_BaseMap`, `_EmissionMap`, `_EmotionMap`,
+`_MainTex`, `_BlendTex`, encoded with sRGB metrics) and the normal map (`_BumpMap`, linear).
+Lookup tables and thresholded maps (ramps, LUTs, matcaps, SDF shadow maps) and the packed data
+maps whose channels are unrelated quantities (`_MetallicGlossMap`, `_SplitNormalMap`) stay PNG
+only, and so does a file that any material uses in such a slot, or whose size is not a multiple
+of 4 (BC7 and ASTC 4x4 store whole 4x4 blocks).
+
+The copy is UASTC LDR 4x4 with Zstd supercompression and its whole mip chain, encoded by
+basis_universal (vendored in `tools/hgrp-cook/vendor/basis_universal`, v2_50, Apache-2.0)
+inside the cook tool. The PNG stays beside it: it is what the viewer loads wherever it does not
+take the compressed copy.
+
+Encodes are cached by content in `tools/hgrp-cook/target/ktx2-cache/` (the first encode of the
+whole export takes about 18 minutes on 8 cores; a run that hits the cache, seconds), and a copy
+the plan no longer names is removed, so `--textures-only` after a change to the slot list is
+enough. Measured sizes and the slot-by-slot memory share: kb design `cpu-offload-assessment`
+§4.1.1.
 
 ## Animation clips (`tools/hgrp-cook`) — external clip files
 

@@ -74,7 +74,8 @@
  * rewrites lighting.json and lighting.binding.json against the already converted models — for
  * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --weather-only
  * cooks the character weather data (weather.mjs) alone, --roster-only the roster's names and
- * portraits (roster.mjs). --vfx-only cooks
+ * portraits (roster.mjs). --textures-only brings the KTX2 copies of the converted characters' and
+ * weapons' textures in line with their presets (texture-compress.mjs). --vfx-only cooks
  * the effects (vfx.mjs) alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
@@ -136,6 +137,7 @@ import { cookRoster } from './roster.mjs';
 import { cookWeather } from './weather.mjs';
 import { cookVfx } from './vfx.mjs';
 import { packVfxLibrary } from './vfx-packs.mjs';
+import { compressionPlan, compressTextures, describeCompression } from './texture-compress.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const blenderBin = process.env.BLENDER_BIN || 'blender';
@@ -155,12 +157,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--battle-only') args.battleOnly = true;
     else if (argv[i] === '--weather-only') args.weatherOnly = true;
     else if (argv[i] === '--roster-only') args.rosterOnly = true;
+    else if (argv[i] === '--textures-only') args.texturesOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] ' +
-        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only | --roster-only] ' +
+        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only | --roster-only | --textures-only] ' +
         '[--jobs N]',
     );
     process.exit(1);
@@ -1095,6 +1098,7 @@ const {
   battleOnly,
   weatherOnly,
   rosterOnly,
+  texturesOnly,
   jobs,
 } = parseArgs(process.argv);
 
@@ -1122,6 +1126,33 @@ let failed = false;
 // Started on the first clip a run bakes: a run without clips needs no Rust toolchain
 let clipBakerStarted;
 const clipBaker = () => (clipBakerStarted ??= startClipBaker({ threads: jobs }));
+
+// The KTX2 copies of a texture folder, for the materials that sample it
+async function compressFolder(log, texDir, materialSets) {
+  const result = await compressTextures(await clipBaker(), texDir, compressionPlan(materialSets));
+  log.log(describeCompression(result));
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+// Every material set sampling the weapon library's shared textures: each model's preset and its
+// refined variant's
+function weaponMaterialSets() {
+  const dir = path.join(out, WEAPONS_FOLDER);
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== 'textures')
+    .flatMap((entry) => {
+      const sets = [];
+      const preset = path.join(dir, entry.name, 'preset.json');
+      const refined = path.join(dir, entry.name, REFINED_FILE);
+      if (fs.existsSync(preset)) sets.push(readJson(preset).materials);
+      if (fs.existsSync(refined)) sets.push(readJson(refined).preset.materials);
+      return sets;
+    });
+}
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
 if (!presetOnly && !lightingOnly && !vfxOnly && !battleOnly && fs.existsSync(globalConfig)) {
@@ -1704,6 +1735,7 @@ async function convertWeaponLibrary(log) {
     path.join(outDir, 'textures'),
     [...textures].sort(),
   );
+  await compressFolder(log, path.join(outDir, 'textures'), weaponMaterialSets());
   const weapons = Object.fromEntries(
     Object.entries(index.weapons).map(([id, weapon]) => [
       id,
@@ -1742,6 +1774,7 @@ async function convertActor(actor, log) {
 
     if (presetOnly) {
       await writePreset(log, materials, texDir, glbPath, outDir, readAttachmentManifest(actorDir));
+      await compressFolder(log, texDir, [readJson(path.join(outDir, 'preset.json')).materials]);
       return true;
     }
     if (clipsOnly) {
@@ -1802,6 +1835,7 @@ async function convertActor(actor, log) {
     if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
 
     await writePreset(log, materials, texDir, glbPath, outDir, attachments);
+    await compressFolder(log, texDir, [readJson(path.join(outDir, 'preset.json')).materials]);
 
     await writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir);
 
@@ -1822,6 +1856,24 @@ async function convertActor(actor, log) {
     log.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);
     return false;
   }
+}
+
+// The KTX2 copies alone, against folders already converted
+if (texturesOnly) {
+  const log = createLog();
+  if (chars.length === 0 && fs.existsSync(path.join(out, WEAPONS_FOLDER))) {
+    log.log('\n=== _weapons ===');
+    await compressFolder(log, path.join(out, WEAPONS_FOLDER, 'textures'), weaponMaterialSets());
+  }
+  for (const actor of actors) {
+    const preset = path.join(out, actor, 'preset.json');
+    if (!fs.existsSync(preset)) continue;
+    log.log(`\n=== ${actor} ===`);
+    await compressFolder(log, path.join(out, actor, 'textures'), [readJson(preset).materials]);
+  }
+  log.flush();
+  if (clipBakerStarted) await (await clipBakerStarted).destroy();
+  process.exit(0);
 }
 
 // The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it, before

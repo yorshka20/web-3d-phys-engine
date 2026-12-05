@@ -9,6 +9,10 @@
  *   const context = await baker.context({ modelGlbPath, bindPose, reach, rig, face, meshTargets });
  *   const { row, lines } = await baker.bake(context, { clip, outClipsDir, label });
  *   baker.release(context);
+ *
+ * The same process encodes textures for the GPU (texture-compress.mjs):
+ *
+ *   const { width, height, bytes } = await baker.texture({ src, out, srgb });
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -176,6 +180,10 @@ export async function startClipBaker({ threads } = {}) {
         out: outPath,
       });
       return clipOutcome(clip, label, outPath, report);
+    },
+    /** Encode a PNG as a KTX2 file (UASTC + Zstd, with mips); `srgb` for color data. */
+    texture({ src, out, srgb }) {
+      return send({ op: 'texture', src, out, srgb });
     },
     release(context) {
       if (!exited) child.stdin.write(`${JSON.stringify({ op: 'release', context })}\n`);
