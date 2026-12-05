@@ -94,8 +94,16 @@ export interface HGRPMontage {
   layerIndex: number;
 }
 
+// A MountPoint placed on the converted glb (scripts/hgrp/vfx-mounts.mjs `place`)
+export interface HGRPMountSocket {
+  // The glb node, by its path of names below the scene ('' = the scene's first root)
+  node: string;
+  // From that node's frame to the Unity node's (the frame an effect is authored in), column-major 4x4
+  socket: number[];
+}
+
 export interface HGRPBattle {
-  schemaVersion: 1;
+  schemaVersion: 2;
   bodyType: {
     value: number;
     // BodyType enum name (`Lady`)
@@ -113,6 +121,16 @@ export interface HGRPBattle {
   } | null;
   // MountPoint enum name -> model node name ('' when the template leaves it unset)
   mountPoints: Record<string, string>;
+  // The mount points on the converted glb: the model root (MountPoint.None / ModelRoot), and each
+  // that names a node; null with the reason in `unplaced` where the glb lacks the node (the
+  // template is the world model's). Null when the cook found no converted glb.
+  mountSockets: {
+    root: HGRPMountSocket;
+    byMountPoint: Record<string, HGRPMountSocket | null>;
+    unplaced: Record<string, string>;
+  } | null;
+  // The enums the effect actions' numbers are read through, by C# name: name -> value
+  enums: Record<string, Record<string, number>>;
   // AbilitySystemData.skillDataBundle verbatim: normalAttackList, normalSkillId, dodgeSkillId,
   // ultimateSkillId, comboSkillId, defaultCmdMapping, ...
   bundle: Record<string, unknown>;
