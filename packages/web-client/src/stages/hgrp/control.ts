@@ -1,3 +1,4 @@
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
@@ -420,7 +421,12 @@ export async function enterHGRPControl(
     const view = session.orbit;
     CameraModeManager.switchToFollowMode(
       camera,
-      { target: entity.id, offset: members[session.leader].lookAt, lockPointer: true },
+      {
+        target: entity.id,
+        offset: members[session.leader].lookAt,
+        lockPointer: true,
+        ...followZoomRange(camera, entity),
+      },
       { yaw: view?.azimuth ?? 0, pitch: view?.elevation ?? 0.2 },
     );
   }
@@ -439,10 +445,23 @@ export function switchHGRPControl(world: World, index: number): void {
   switchSquadLeader(world, entity, squadUnit(next.character));
   session.leader = index;
   // The look-at point eases over to the new target by the follow camera's damping
-  activeCamera(world)
-    ?.tryGetComponent(CameraControlComponent)
-    ?.updateConfig({ follow: { target: entity.id, offset: next.lookAt } });
+  const camera = activeCamera(world);
+  camera?.tryGetComponent(CameraControlComponent)?.updateConfig({
+    follow: { target: entity.id, offset: next.lookAt, ...followZoomRange(camera, entity) },
+  });
   emit();
+}
+
+// The follow camera zooms over the free camera's distance range, which is in world units; the
+// follow camera measures its distance in units of its target's scale
+function followZoomRange(
+  camera: Entity,
+  target: Entity,
+): { minDistance: number; maxDistance: number } | undefined {
+  const orbit = camera.tryGetComponent(CameraControlComponent)?.getOrbitConfig();
+  const scale = target.tryGetComponent(Transform3DComponent)?.scale[0];
+  if (!orbit || !scale) return undefined;
+  return { minDistance: orbit.minDistance / scale, maxDistance: orbit.maxDistance / scale };
 }
 
 // World units per metre of the squad's formation led by `character`
