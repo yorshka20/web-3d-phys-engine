@@ -79,6 +79,9 @@ interface ControlSession {
   // The orbit view the camera returns to; a locked orbit keeps following its subject
   orbit: OrbitView | undefined;
   locked: boolean;
+  // While time is stopped the camera can leave its subject for the orbit camera; the follow
+  // view it left, to return to
+  freeCamera: { yaw: number; pitch: number; distance: number } | undefined;
 }
 
 /** How far entering control mode has got with one squad member's clips and skill effects. */
@@ -415,6 +418,7 @@ export async function enterHGRPControl(
     leader: members.findIndex((member) => member.character === character),
     orbit,
     locked,
+    freeCamera: undefined,
   };
 
   if (camera) {
@@ -449,6 +453,55 @@ export function switchHGRPControl(world: World, index: number): void {
   camera?.tryGetComponent(CameraControlComponent)?.updateConfig({
     follow: { target: entity.id, offset: next.lookAt, ...followZoomRange(camera, entity) },
   });
+  emit();
+}
+
+/**
+ * Stops or resumes time in control mode: the squad, its skills, effects and particles hold
+ * where they are and the player's presses are not taken, while the camera stays free to
+ * orbit and zoom (World.setTimeStopped). Leaving control mode resumes it.
+ */
+export function setHGRPTimeStopped(world: World, stopped: boolean): void {
+  if (!session || world.isTimeStopped() === stopped) return;
+  // Time runs only under the follow camera: the player's keys move the character again
+  if (!stopped) setHGRPFreeCamera(world, false);
+  world.setTimeStopped(stopped);
+  emit();
+}
+
+/** Whether the camera has left the character under control for the orbit camera. */
+export function hgrpFreeCamera(): boolean {
+  return session?.freeCamera !== undefined;
+}
+
+/**
+ * While time is stopped, hands the camera from the follow camera to the orbit camera, from
+ * the view it has, so it can move around the stopped scene on its own; `free` false gives it
+ * back to the follow camera where it left it.
+ */
+export function setHGRPFreeCamera(world: World, free: boolean): void {
+  if (!session || hgrpFreeCamera() === free || (free && !world.isTimeStopped())) return;
+  const camera = activeCamera(world);
+  const control = camera?.tryGetComponent(CameraControlComponent);
+  const follow = control?.getFollowConfig();
+  if (!camera || !control || !follow?.target) return;
+  if (free) {
+    const state = control.getFollowState();
+    const subject = world.getEntityById(follow.target);
+    const scale = subject?.tryGetComponent(Transform3DComponent)?.scale[0];
+    if (!state?.point || !scale) return;
+    const target: [number, number, number] = [state.point[0], state.point[1], state.point[2]];
+    session.freeCamera = { yaw: state.yaw, pitch: state.pitch, distance: state.distance };
+    CameraModeManager.switchToOrbitMode(camera);
+    cameraViews().setPose(
+      { azimuth: state.yaw, elevation: state.pitch, distance: state.distance * scale, target },
+      { animate: false },
+    );
+  } else {
+    const view = session.freeCamera!;
+    session.freeCamera = undefined;
+    CameraModeManager.switchToFollowMode(camera, { ...follow, target: follow.target }, view);
+  }
   emit();
 }
 
@@ -498,6 +551,8 @@ export function exitHGRPControl(world: World): void {
   if (!session) return;
   const { members, orbit, locked } = session;
   session = undefined;
+  // What the characters are given back to plays on the world's clock
+  world.setTimeStopped(false);
   for (const member of members) giveBack(member.character, member.playback);
 
   const camera = activeCamera(world);

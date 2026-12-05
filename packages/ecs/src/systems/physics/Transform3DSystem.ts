@@ -31,7 +31,7 @@ export class Transform3DSystem extends System {
   private cameraRoll: number = 0; // Roll rotation (around Z axis)
 
   constructor() {
-    super('Transform3DSystem', SystemPriorities.TRANSFORM, 'render');
+    super('Transform3DSystem', SystemPriorities.TRANSFORM, 'render', { clock: 'presentation' });
   }
 
   update(deltaTime: number): void {

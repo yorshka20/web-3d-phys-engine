@@ -41,6 +41,7 @@ import {
 import { ShadingParamsManager } from '../core/ShadingParamsManager';
 import { TextureManager } from '../core/TextureManager';
 import { BindGroupLayoutVisibility, BufferType, RenderBatch } from '../core/types';
+import type { GlobalUniforms } from '../types';
 import { BlitPass } from './passes/BlitPass';
 import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
@@ -315,9 +316,9 @@ export class WebGPURenderer implements IWebGPURenderer {
     return window.devicePixelRatio;
   }
 
-  beginFrame(): void {
+  beginFrame(frame: GlobalUniforms): void {
     // Update time manager
-    this.timeManager.updateTime(performance.now(), sceneSettings.shaderClock);
+    this.timeManager.updateTime(frame, sceneSettings.shaderClock);
 
     // Begin frame for buffer manager
     this.bufferManager.beginFrame();
@@ -928,7 +929,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     try {
       // Begin frame
-      this.beginFrame();
+      this.beginFrame(frameData.globalUniforms);
 
       // Render frame
       await this.renderTick(deltaTime, frameData);

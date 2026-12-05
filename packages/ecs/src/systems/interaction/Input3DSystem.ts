@@ -61,7 +61,7 @@ export class Input3DSystem extends System {
   private lockWanted = false;
 
   constructor(rootElement: HTMLElement) {
-    super('Input3DSystem', SystemPriorities.INPUT, 'logic');
+    super('Input3DSystem', SystemPriorities.INPUT, 'logic', { clock: 'presentation' });
     this.rootElement = rootElement;
   }
 
@@ -250,7 +250,10 @@ export class Input3DSystem extends System {
     }
   }
 
+  // A press is asked of the simulation (PlayerControlSystem), which does not run while the
+  // world's time is stopped: one made then would otherwise wait and act on resume
   private addPress(press: Input3DPress): void {
+    if (this.world.isTimeStopped()) return;
     for (const entity of this.inputEntities) {
       entity.getComponent<Input3DComponent>(Input3DComponent.componentName)?.addPress(press);
     }

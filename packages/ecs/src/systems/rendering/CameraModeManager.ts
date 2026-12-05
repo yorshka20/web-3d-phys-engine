@@ -127,12 +127,13 @@ export class CameraModeManager {
 
   /**
    * Switch camera to follow `target` (FollowCameraSystem), looking at it from `yaw` / `pitch`
-   * — the orbit convention, so an orbit view's azimuth and elevation carry over unchanged.
+   * — the orbit convention, so an orbit view's azimuth and elevation carry over unchanged —
+   * at `distance` (in units of the target's scale), else the config's.
    */
   static switchToFollowMode(
     entity: Entity,
     follow: Partial<NonNullable<CameraControlConfig['follow']>> & { target: string },
-    view: { yaw: number; pitch: number },
+    view: { yaw: number; pitch: number; distance?: number },
   ): void {
     const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
     let control = entity.tryGetComponent(CameraControlComponent);
@@ -146,6 +147,7 @@ export class CameraModeManager {
     const state = control.getFollowState()!;
     state.yaw = view.yaw;
     state.pitch = view.pitch;
+    if (view.distance !== undefined) state.distance = view.distance;
   }
 
   /**

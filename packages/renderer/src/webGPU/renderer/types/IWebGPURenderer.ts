@@ -1,4 +1,5 @@
 import { FrameData } from '@renderer/frame/types';
+import type { GlobalUniforms } from '../../types';
 
 // ===== Core WebGPU Types =====
 
@@ -127,7 +128,7 @@ export interface ContextConfig {
  */
 export interface IRenderer {
   // Frame control
-  beginFrame(): void;
+  beginFrame(frame: GlobalUniforms): void;
   endFrame(): void;
 
   onResize(): void;
@@ -180,7 +181,7 @@ export abstract class IWebGPURenderer implements IRenderer, IRenderBackend {
   abstract getAdapter(): GPUAdapter;
 
   // ===== Frame Control =====
-  abstract beginFrame(): void;
+  abstract beginFrame(frame: GlobalUniforms): void;
   abstract endFrame(): void;
 
   // ===== IRenderBackend Implementation =====

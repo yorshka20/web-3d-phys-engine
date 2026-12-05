@@ -92,6 +92,9 @@ import {
   hgrpBodyTypes,
   hgrpNeedsBodyType,
   releaseHGRPCharacter,
+  setHGRPFreeCamera,
+  setHGRPTimeStopped,
+  hgrpFreeCamera,
   hgrpControlled,
   hgrpControlLoading,
   type HGRPControlLoad,
@@ -150,6 +153,10 @@ export interface WorkbenchControl {
   bodyTypes: string[];
   // The squad in control mode, in the order its keys number it; empty outside control mode
   squad: { assetId: string; label: string; leader: boolean }[];
+  // Whether time is stopped (control mode only), and whether the camera has left the character
+  // for the orbit camera meanwhile
+  timeStopped: boolean;
+  freeCamera: boolean;
 }
 
 export interface WorkbenchLayoutState {
@@ -317,6 +324,8 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
     available: subject !== undefined && canControlHGRPCharacter(subject),
     bodyTypes: subject && hgrpNeedsBodyType(subject) ? hgrpBodyTypes(subject) : [],
     squad: readSquad(),
+    timeStopped: connectedWorld?.isTimeStopped() ?? false,
+    freeCamera: hgrpFreeCamera(),
   };
 }
 
@@ -749,6 +758,25 @@ export function exitControl(): void {
 
 export function isControlling(): boolean {
   return hgrpControlled() !== undefined;
+}
+
+/** Stops or resumes time in control mode; the camera stays free. */
+export function toggleTimeStop(): void {
+  if (connectedWorld) setHGRPTimeStopped(connectedWorld, !connectedWorld.isTimeStopped());
+}
+
+export function isTimeStopped(): boolean {
+  return isControlling() && (connectedWorld?.isTimeStopped() ?? false);
+}
+
+/** While time is stopped, frees the camera from the character or gives it back. */
+export function toggleFreeCamera(): void {
+  if (connectedWorld) setHGRPFreeCamera(connectedWorld, !hgrpFreeCamera());
+}
+
+/** Whether the squad's keys hand control: under the follow camera, not a freed one. */
+export function isLeadingSquad(): boolean {
+  return isControlling() && !hgrpFreeCamera();
 }
 
 /** Hands control to the squad's `index`th member, as numbered on the squad bar. */

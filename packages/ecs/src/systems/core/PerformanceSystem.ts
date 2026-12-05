@@ -97,7 +97,7 @@ export class PerformanceSystem extends System {
   private readonly maxTimeStep: number = 1 / 30; // Minimum 30 updates per second
 
   constructor() {
-    super('PerformanceSystem', SystemPriorities.PERFORMANCE, 'both');
+    super('PerformanceSystem', SystemPriorities.PERFORMANCE, 'both', { clock: 'presentation' });
   }
 
   update(deltaTime: number, systemType?: SystemType): void {

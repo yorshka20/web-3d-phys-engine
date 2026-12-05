@@ -74,10 +74,18 @@ export interface IComponent<T = ComponentData> extends IPoolable {
 
 export type SystemType = 'logic' | 'render' | 'both';
 
+/**
+ * Which clock a system runs on. A `simulation` system advances the world: it does not run
+ * while the world's time is stopped (World.setTimeStopped). A `presentation` system shows the
+ * world and takes the viewer's input — input, camera, render — and runs on every frame.
+ */
+export type SystemClock = 'simulation' | 'presentation';
+
 export interface ISystem {
   readonly name: string;
   readonly priority: SystemPriorities;
   readonly systemType: SystemType;
+  readonly clock: SystemClock;
   enabled: boolean;
 
   init(): void | Promise<void>;

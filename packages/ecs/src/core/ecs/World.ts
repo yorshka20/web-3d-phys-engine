@@ -29,6 +29,9 @@ export class World implements IWorld {
 
   private eventEmitter: EventEmitter = new EventEmitter();
 
+  private timeStopped = false;
+  private elapsedSimulationTime = 0;
+
   private poolManager: PoolManager = PoolManager.getInstance();
 
   constructor() {
@@ -257,8 +260,34 @@ export class World implements IWorld {
     return Array.from(this.entities).filter(condition);
   }
 
+  /**
+   * Seconds the world has run, stopped time excluded: the time its simulation systems have
+   * advanced by, and the clock time-driven shading reads.
+   */
+  get simulationTime(): number {
+    return this.elapsedSimulationTime;
+  }
+
+  isTimeStopped(): boolean {
+    return this.timeStopped;
+  }
+
+  /**
+   * Stops or resumes the world's time. While it is stopped no simulation system runs, so
+   * every state they keep — poses, clip and effect clocks, particles, movement, the input
+   * they read — holds where it was; presentation systems (input, camera, render) go on.
+   */
+  setTimeStopped(stopped: boolean): void {
+    this.timeStopped = stopped;
+  }
+
+  private runs(system: ISystem): boolean {
+    return !this.timeStopped || system.clock === 'presentation';
+  }
+
   async updateLogic(deltaTime: number): Promise<void> {
     for (const system of this.logicSystems) {
+      if (!this.runs(system)) continue;
       // skip cooldown systems
       if (!system.canInvoke()) continue;
 
@@ -268,7 +297,9 @@ export class World implements IWorld {
   }
 
   async updateRender(deltaTime: number): Promise<void> {
+    if (!this.timeStopped) this.elapsedSimulationTime += deltaTime;
     for (const system of this.renderSystems) {
+      if (!this.runs(system)) continue;
       // skip cooldown systems
       if (!system.canInvoke()) continue;
 

@@ -96,7 +96,7 @@ export class WebGPURenderSystem extends System {
   private renderStats!: RenderStats;
 
   constructor(rootElement: HTMLElement, bgImage?: HTMLImageElement) {
-    super('WebGPURenderSystem', SystemPriorities.RENDER, 'render');
+    super('WebGPURenderSystem', SystemPriorities.RENDER, 'render', { clock: 'presentation' });
 
     this.rootElement = rootElement;
     const dpr = this.getDPR();
@@ -196,9 +196,11 @@ export class WebGPURenderSystem extends System {
     return this.globalUniforms;
   }
 
+  // Time-driven shading runs on the world's simulation clock, so it stops with the world
   private updateGlobalUniforms(deltaTime?: number): void {
-    this.globalUniforms.deltaTime = deltaTime ?? this.globalUniforms.deltaTime;
-    this.globalUniforms.time = performance.now() / 1000;
+    const frameDelta = deltaTime ?? this.globalUniforms.deltaTime;
+    this.globalUniforms.deltaTime = this.world.isTimeStopped() ? 0 : frameDelta;
+    this.globalUniforms.time = this.world.simulationTime;
     this.globalUniforms.frameCount++;
     this.globalUniforms.pixelRatio = this.dpr;
   }

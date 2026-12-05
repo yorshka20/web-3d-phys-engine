@@ -2,7 +2,7 @@ import { SystemPriorities } from '../../constants/systemPriorities';
 import { SpatialGridComponent } from '../../components/physics/SpatialGridComponent';
 import { Entity } from './Entity';
 import { World } from './World';
-import { ISystem, SystemType } from './types';
+import { ISystem, SystemClock, SystemType } from './types';
 
 /**
  * Base System class that implements the System interface
@@ -23,6 +23,8 @@ export abstract class System implements ISystem {
   private frameCounter: number = 0;
   private isSkippable: boolean = true; // Whether this system can be skipped in performance mode
 
+  public readonly clock: SystemClock;
+
   constructor(
     public readonly name: string,
     public readonly priority: SystemPriorities,
@@ -30,9 +32,11 @@ export abstract class System implements ISystem {
     options?: {
       isSkippable?: boolean;
       updateFrequency?: number;
+      clock?: SystemClock;
     },
   ) {
     this.enabled = true;
+    this.clock = options?.clock ?? 'simulation';
     this.isSkippable = options?.isSkippable ?? false;
     this.updateFrequency = options?.updateFrequency ?? 1;
   }

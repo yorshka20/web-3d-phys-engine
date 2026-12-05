@@ -8,9 +8,13 @@ import { HGRP_SQUAD_SIZE } from '../../stages/hgrp/control';
 import {
   connectHGRPWorkbench,
   isControlling,
+  isLeadingSquad,
+  isTimeStopped,
   switchControl,
+  toggleFreeCamera,
   toggleInspector,
   toggleShortcuts,
+  toggleTimeStop,
 } from './store';
 import './styles/controls.css';
 import './styles/tokens.css';
@@ -46,12 +50,31 @@ export function mountHGRPWorkbench(world: World): () => void {
       key: `${index + 1}`,
       description: `Control squad member ${index + 1} (control mode)`,
       handler: () => switchControl(index),
-      when: isControlling,
+      // A freed camera is the orbit camera, whose views take the digits
+      when: isLeadingSquad,
     }),
   );
 
+  const offTimeStop = registerShortcut({
+    code: 'KeyZ',
+    key: 'Z',
+    description: 'Stop or resume time; the camera stays free (control mode)',
+    handler: toggleTimeStop,
+    when: isControlling,
+  });
+
+  const offFreeCamera = registerShortcut({
+    code: 'KeyX',
+    key: 'X',
+    description: 'Free the camera from the character, or give it back (time stopped)',
+    handler: toggleFreeCamera,
+    when: isTimeStopped,
+  });
+
   return () => {
     offInspector();
+    offTimeStop();
+    offFreeCamera();
     offHelp();
     for (const off of offSquad) off();
     root.unmount();

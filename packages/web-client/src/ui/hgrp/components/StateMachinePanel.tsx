@@ -1,5 +1,9 @@
+import { Button } from '@radix-ui/themes';
+import { Pause, Play, Video } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { getControlState, subscribeControlState } from '../controlState';
+import type { WorkbenchSnapshot } from '../store';
+import { toggleFreeCamera, toggleTimeStop } from '../store';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
 // matches the first group whose prefix it starts with
@@ -38,8 +42,49 @@ function formatParam(type: string, value: number): string {
   return value.toFixed(2);
 }
 
-/** Control mode's panel on the left edge: the locomotion state machine as it plays. */
-export function StateMachinePanel() {
+interface StateMachinePanelProps {
+  snapshot: WorkbenchSnapshot;
+}
+
+/**
+ * Control mode's column on the left edge: the locomotion state machine as it plays, and under
+ * it the time stop and, while time is stopped, the free camera.
+ */
+export function StateMachinePanel({ snapshot }: StateMachinePanelProps) {
+  const { timeStopped, freeCamera } = snapshot.control;
+  return (
+    <div className="hgrp-control-side">
+      <StateMachineView />
+      <div className="hgrp-time-controls hgrp-glass-panel">
+        <Button
+          size="1"
+          variant="soft"
+          color={timeStopped ? 'amber' : 'gray'}
+          onClick={toggleTimeStop}
+          aria-pressed={timeStopped}
+        >
+          {timeStopped ? <Play size={14} /> : <Pause size={14} />}
+          {timeStopped ? 'Resume' : 'Time stop'}
+          <span className="hgrp-time-key">Z</span>
+        </Button>
+        <Button
+          size="1"
+          variant="soft"
+          color={freeCamera ? 'amber' : 'gray'}
+          onClick={toggleFreeCamera}
+          disabled={!timeStopped}
+          aria-pressed={freeCamera}
+        >
+          <Video size={14} />
+          {freeCamera ? 'Follow' : 'Free camera'}
+          <span className="hgrp-time-key">X</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function StateMachineView() {
   const view = useSyncExternalStore(subscribeControlState, getControlState);
   if (!view) return null;
   const fading = view.fading;

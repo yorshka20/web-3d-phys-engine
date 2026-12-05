@@ -50,7 +50,7 @@ export class OrbitCameraControlSystem extends System {
   >();
 
   constructor({ targetIndicator = true }: { targetIndicator?: boolean } = {}) {
-    super('OrbitCameraControlSystem', SystemPriorities.INPUT, 'logic');
+    super('OrbitCameraControlSystem', SystemPriorities.INPUT, 'logic', { clock: 'presentation' });
     this.targetIndicatorEnabled = targetIndicator;
   }
 

@@ -22,7 +22,9 @@ export class FollowCameraSystem extends System {
   private readonly point = vec3.create();
 
   constructor() {
-    super('FollowCameraSystem', SystemPriorities.FOLLOW_CAMERA, 'render');
+    super('FollowCameraSystem', SystemPriorities.FOLLOW_CAMERA, 'render', {
+      clock: 'presentation',
+    });
   }
 
   init(): void {

@@ -10,7 +10,7 @@ import { System } from '../../core/ecs/System';
  */
 export class LightGroupSystem extends System {
   constructor() {
-    super('LightGroupSystem', SystemPriorities.LIGHT_GROUPS, 'render');
+    super('LightGroupSystem', SystemPriorities.LIGHT_GROUPS, 'render', { clock: 'presentation' });
   }
 
   update(deltaTime: number): void {

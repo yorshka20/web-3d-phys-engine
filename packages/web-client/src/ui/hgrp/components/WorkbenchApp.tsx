@@ -31,7 +31,11 @@ export function WorkbenchApp() {
         <InspectorDrawer snapshot={snapshot} onOpenShortcuts={() => setShortcutsOpen(true)} />
         {/* Under control the graph plays what the keys ask for: the transport has nothing to
             drive, the state machine is what there is to see */}
-        {snapshot.control.controlled ? <StateMachinePanel /> : <TransportBar snapshot={snapshot} />}
+        {snapshot.control.controlled ? (
+          <StateMachinePanel snapshot={snapshot} />
+        ) : (
+          <TransportBar snapshot={snapshot} />
+        )}
         <SquadBar snapshot={snapshot} />
         <ShortcutsDialog open={snapshot.shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={snapshot.aboutOpen} onOpenChange={setAboutOpen} />
