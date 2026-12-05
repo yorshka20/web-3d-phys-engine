@@ -27,11 +27,13 @@ export type JumpKind = 'idle' | LocomotionGait;
 export interface ActionPart {
   clip: string;
   // Normalized times of the clip the part begins at and hands over at; default 0 and 1. Past
-  // 1 the clip holds its last frame.
+  // 1 the clip wraps where it loops and holds its last frame otherwise.
   from?: number;
   to?: number;
   // Clip seconds per second; default 1
   speed?: number;
+  // Whether the clip loops (its own loopTime); default false
+  loop?: boolean;
   // Crossfade from the previous part, seconds; default 0
   blend?: number;
 }
@@ -471,7 +473,12 @@ function actionStates(
     const names = parts.map((_, k) => ACTION_STATES.part(name, k));
     parts.forEach((part, k) => {
       const state = names[k];
-      states[state] = { kind: 'clip', clip: part.clip, loop: false, speed: part.speed ?? 1 };
+      states[state] = {
+        kind: 'clip',
+        clip: part.clip,
+        loop: part.loop ?? false,
+        speed: part.speed ?? 1,
+      };
       kinds.set(state, kind);
       if (k > 0) continues[state] = name;
       transitions.push({

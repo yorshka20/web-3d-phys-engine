@@ -76,7 +76,7 @@ export function StateMachinePanel({ snapshot }: StateMachinePanelProps) {
           aria-pressed={freeCamera}
         >
           <Video size={14} />
-          {freeCamera ? 'Follow' : 'Free camera'}
+          {freeCamera ? 'Follow' : 'Free cam'}
           <span className="hgrp-time-key">X</span>
         </Button>
       </div>

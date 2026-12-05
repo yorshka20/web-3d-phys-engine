@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../battleData';
 import { hgrpCombat } from '../combat';
 
-const montage = (clip: string, length: number): HGRPMontage => ({
+const montage = (clip: string, length: number, loop = false): HGRPMontage => ({
   kind: 'clip',
-  clips: { main: { clip, folder: 'laevat', length, humanoid: true } },
+  clips: { main: { clip, folder: 'laevat', length, humanoid: true, loop } },
   transitionDuration: 0,
   fixedDuration: false,
   autoBlendOut: false,
@@ -88,7 +88,7 @@ const BATTLE = {
     Attack01: montage('attack_01', 4),
     Attack02: montage('attack_02', 3.5),
     Skill01: montage('normal_skill01', 3.5),
-    Skill01_end: montage('normal_skill02', 4.5),
+    Skill01_end: montage('normal_skill02', 4.5, true),
   },
 } as unknown as HGRPBattle;
 
@@ -116,16 +116,24 @@ describe('hgrpCombat', () => {
     expect(timing[2]).toEqual({ chains: [], exclusive: 52 / 30, allows: [] });
   });
 
-  it('plays a skill’s animation actions in turn, each handing over where the next starts', () => {
+  it('plays a skill’s animation actions in turn, each handing over where the next starts, looping as its clip does', () => {
     const { skill, combo } = combat();
     expect(skill).toEqual([
-      { clip: 'laevat/normal_skill01', from: 0, to: 80 / 30 / 3.5, speed: 1 },
-      { clip: 'laevat/normal_skill02', from: 0, to: 135 / 30 / 4.5, speed: 1, blend: 0.067 },
+      { clip: 'laevat/normal_skill01', from: 0, to: 80 / 30 / 3.5, speed: 1, loop: false },
+      {
+        clip: 'laevat/normal_skill02',
+        from: 0,
+        to: 135 / 30 / 4.5,
+        speed: 1,
+        loop: true,
+        blend: 0.067,
+      },
       {
         clip: 'laevat/normal_skill01',
         from: 1.25 / 3.5,
         to: (1.25 + 67 / 30) / 3.5,
         speed: 1,
+        loop: false,
         blend: 0.1,
       },
     ]);

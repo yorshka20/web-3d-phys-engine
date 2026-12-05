@@ -146,6 +146,8 @@ export interface HGRPMontageClip {
   folder: string | null;
   length: number;
   humanoid: boolean;
+  // The clip's loopTime: played past its end it wraps rather than holding its last frame
+  loop: boolean;
 }
 
 export interface HGRPMontage {

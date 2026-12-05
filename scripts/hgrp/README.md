@@ -482,8 +482,9 @@ For the characters the export gives a world template (`<actor>/battle/`), `battl
 template id (the key of per-character settings such as AIFollowSetting), the body type and its `_common` clip set, the per-character movement data, the MountPoint -> node table, the
 skill bundle verbatim, and every skill with the timeline actions the viewer acts on (animation
 montages, combo cache / allow-next windows, effects, weapon visibility, hits) on the skill's own
-30 fps frame clock. The montages those actions play are resolved to a clip and the clip folder
-that delivers it. Actions nested in branch actions are counted, not carried: they depend on
+30 fps frame clock. The montages those actions play are resolved to a clip, the clip folder
+that delivers it, and whether the clip loops (its manifest row's `settings.loopTime`; a part
+played past the clip's end wraps where it loops). Actions nested in branch actions are counted, not carried: they depend on
 gameplay state. `_global/{movement,formation,aiFollow,aiGlobal}.json` are copied verbatim.
 
 ## Names and portraits (`roster.mjs`)

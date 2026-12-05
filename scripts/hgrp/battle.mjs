@@ -59,17 +59,23 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// clip name -> the export folder (relative to its root) whose manifest delivers it, the
-// character's own folder first, then its body type's set, the other sets its montages play,
-// then the body-less placeholders, and last another character's own folder (bounda's dash attack
-// plays yvonne's humanoid clip)
+// clip name -> the export folder (relative to its root) whose manifest delivers it, with its
+// manifest row: the character's own folder first, then its body type's set, the other sets its
+// montages play, then the body-less placeholders, and last another character's own folder
+// (bounda's dash attack plays yvonne's humanoid clip)
 function clipLocator(src, actor, clipSets) {
   const others = fs
     .readdirSync(src)
     .filter((name) => !name.startsWith('_') && name !== actor)
     .sort();
   const folders = [actor, ...clipSets.map((set) => `_common/${set}`), '_common/any', ...others];
-  return (clip) => folders.find((folder) => deliveredClips(src, folder).has(clip));
+  return (clip) => {
+    for (const folder of folders) {
+      const row = deliveredClips(src, folder).get(clip);
+      if (row) return { folder, row };
+    }
+    return undefined;
+  };
 }
 
 const delivered = new Map();
@@ -78,7 +84,10 @@ function deliveredClips(src, folder) {
   if (!delivered.has(key)) {
     const manifest = path.join(key, 'clips', 'manifest.json');
     const rows = fs.existsSync(manifest) ? readJson(manifest).clips : [];
-    delivered.set(key, new Set(rows.filter((row) => row.status === 'ok').map((row) => row.name)));
+    delivered.set(
+      key,
+      new Map(rows.filter((row) => row.status === 'ok').map((row) => [row.name, row])),
+    );
   }
   return delivered.get(key);
 }
@@ -88,11 +97,14 @@ function cookMontage(montage, locate) {
   for (const [key, info] of Object.entries(montage)) {
     if (!/clipInfo$/i.test(key) || !info?.clip) continue;
     const slot = key === 'clipInfo' ? 'main' : key.replace(/ClipInfo$/, '');
+    const located = locate(info.clip);
     clips[slot] = {
       clip: info.clip,
-      folder: locate(info.clip) ?? null,
+      folder: located?.folder ?? null,
       length: info.length,
       humanoid: info.isHumanoid,
+      // The clip's own loopTime: a montage plays a looping clip on past its end, wrapped
+      loop: located?.row.settings?.loopTime ?? false,
     };
   }
   return {

@@ -108,6 +108,7 @@ export function hgrpCombat(
         from: action.startTime / clip.length,
         to: (action.startTime + played) / clip.length,
         speed: action.playbackSpeed,
+        loop: clip.loop,
         ...(k > 0 ? { blend: action.blendDuration } : {}),
       };
     });
