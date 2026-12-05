@@ -26,7 +26,7 @@ import {
   setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
-  WorkbenchSnapshot,
+  useWorkbench,
 } from '../store';
 import {
   ColorField,
@@ -319,11 +319,12 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   return <LazyAccordion sections={subSections} />;
 }
 
-interface CharacterTabProps {
-  snapshot: WorkbenchSnapshot;
-}
-
-export function CharacterTab({ snapshot }: CharacterTabProps) {
+export function CharacterTab() {
+  const subjectId = useWorkbench((state) => state.subjectId);
+  const subjectLabel = useWorkbench((state) => state.subjectLabel);
+  // Subscribed for re-renders only: the tab reads the stage and the materials directly
+  useWorkbench((state) => state.characters);
+  useWorkbench((state) => state.materialEdits);
   const loadedCharacters = hgrpStage.characters.filter((c) => Boolean(c.entity));
 
   if (loadedCharacters.length === 0) {
@@ -338,7 +339,7 @@ export function CharacterTab({ snapshot }: CharacterTabProps) {
     const materials = collectHGRPMaterials(character.assetId);
     const pristine = ensureCharacterBaseline(character, materials);
     const modified = hasMaterialOverrides(pristine, materials);
-    const isFocused = character.assetId === snapshot.subjectId;
+    const isFocused = character.assetId === subjectId;
     return {
       id: character.assetId,
       title: hgrpCharacterName(character),
@@ -350,11 +351,11 @@ export function CharacterTab({ snapshot }: CharacterTabProps) {
 
   return (
     <div className="hgrp-section-stack">
-      {snapshot.subjectLabel && (
+      {subjectLabel && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="hgrp-field-label-muted">Active subject:</span>
           <Badge size="1" color="amber" variant="soft">
-            {snapshot.subjectLabel}
+            {subjectLabel}
           </Badge>
         </div>
       )}

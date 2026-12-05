@@ -13,7 +13,7 @@ import {
   setPlaybackSpeed,
   setTransportOpen,
   subscribePlayhead,
-  WorkbenchSnapshot,
+  useWorkbench,
 } from '../store';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
@@ -30,20 +30,20 @@ function formatClock(seconds: number): string {
   return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
 }
 
-interface TransportBarProps {
-  snapshot: WorkbenchSnapshot;
-}
-
-export function TransportBar({ snapshot }: TransportBarProps) {
+export function TransportBar() {
   const [clipMenuOpen, setClipMenuOpen] = useState(false);
   const resumeAfterScrubRef = useRef(false);
   const time = useSyncExternalStore(subscribePlayhead, getPlayheadTime);
+  const subjectId = useWorkbench((state) => state.subjectId);
+  const subjectLabel = useWorkbench((state) => state.subjectLabel);
+  const clips = useWorkbench((state) => state.clips);
+  const playback = useWorkbench((state) => state.playback);
+  const open = useWorkbench((state) => state.layout.transportOpen);
 
-  if (!snapshot.subjectId) {
+  if (!subjectId) {
     return null;
   }
 
-  const { playback } = snapshot;
   const maxDuration = Math.max(playback.duration, 0.001);
   const tickBackground =
     playback.duration > 0
@@ -60,8 +60,8 @@ export function TransportBar({ snapshot }: TransportBarProps) {
         sideOffset={8}
       >
         <ClipBrowser
-          clips={snapshot.clips}
-          subjectLabel={snapshot.subjectLabel}
+          clips={clips}
+          subjectLabel={subjectLabel}
           currentClip={playback.clip}
           onSelect={(name) => {
             void selectSubjectClip(name);
@@ -72,7 +72,7 @@ export function TransportBar({ snapshot }: TransportBarProps) {
     </Popover.Root>
   );
 
-  if (!snapshot.layout.transportOpen) {
+  if (!open) {
     return (
       <footer className="hgrp-transport-wrap">
         <div className="hgrp-transport-mini hgrp-glass-panel">

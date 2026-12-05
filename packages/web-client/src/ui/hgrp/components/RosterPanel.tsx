@@ -8,22 +8,21 @@ import {
   showCharacter,
   toggleCharacterOnStage,
   toggleCharacterWeapon,
-  WorkbenchSnapshot,
+  useWorkbench,
 } from '../store';
 import { Portrait } from './Portrait';
 
-interface RosterPanelProps {
-  snapshot: WorkbenchSnapshot;
-}
-
-export function RosterPanel({ snapshot }: RosterPanelProps) {
+export function RosterPanel() {
   const [query, setQuery] = useState('');
+  const characters = useWorkbench((state) => state.characters);
+  const open = useWorkbench((state) => state.layout.rosterOpen);
+  const controlling = useWorkbench((state) => state.control.controlled !== undefined);
   const loads = useLoads();
   const loadById = new Map(loads.map((load) => [load.assetId, load.progress]));
-  const onStageCount = snapshot.characters.filter((c) => c.onStage).length;
+  const onStageCount = characters.filter((c) => c.onStage).length;
 
   // Under control the state machine panel takes the left edge; the roster folds to its pill
-  if (!snapshot.layout.rosterOpen || snapshot.control.controlled) {
+  if (!open || controlling) {
     return (
       <aside className="hgrp-roster">
         <div className="hgrp-roster-collapsed hgrp-corner-pill hgrp-glass-panel">
@@ -31,7 +30,7 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
             <Button size="1" variant="ghost" color="gray" onClick={() => setRosterOpen(true)}>
               <Users size={13} />
               <span className="hgrp-mono">
-                {onStageCount}/{snapshot.characters.length}
+                {onStageCount}/{characters.length}
               </span>
             </Button>
           </Tooltip>
@@ -42,14 +41,14 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
 
   // A name several folders share (a character's skins) is told apart by its folder
   const nameCounts = new Map<string, number>();
-  for (const c of snapshot.characters) nameCounts.set(c.name, (nameCounts.get(c.name) ?? 0) + 1);
+  for (const c of characters) nameCounts.set(c.name, (nameCounts.get(c.name) ?? 0) + 1);
 
   const normalized = query.trim().toLowerCase();
   const filtered = normalized
-    ? snapshot.characters.filter((c) =>
+    ? characters.filter((c) =>
         [c.name, c.nameCn ?? '', c.label].some((text) => text.toLowerCase().includes(normalized)),
       )
-    : snapshot.characters;
+    : characters;
 
   return (
     <aside className="hgrp-roster" aria-label="Character roster">
@@ -59,7 +58,7 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
             <Users size={14} />
             <span>Characters</span>
             <Badge size="1" color="gray" variant="soft">
-              {onStageCount}/{snapshot.characters.length}
+              {onStageCount}/{characters.length}
             </Badge>
           </span>
           <IconButton

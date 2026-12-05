@@ -1,14 +1,17 @@
 import { Button } from '@radix-ui/themes';
 import { ArrowLeft, Users } from 'lucide-react';
-import { setRosterOpen, WorkbenchSnapshot } from '../store';
+import { setRosterOpen, useWorkbench } from '../store';
 
 // The stage opens empty; until a character is on stage (or on its way), the middle of the
 // screen says where they come from. It blocks nothing: the roster it points at stays usable.
-export function EmptyStageHint({ snapshot }: { snapshot: WorkbenchSnapshot }) {
-  if (snapshot.characters.some((character) => character.onStage || character.loading)) {
+export function EmptyStageHint() {
+  const staged = useWorkbench((state) =>
+    state.characters.some((character) => character.onStage || character.loading),
+  );
+  const rosterOpen = useWorkbench((state) => state.layout.rosterOpen);
+  if (staged) {
     return null;
   }
-  const rosterOpen = snapshot.layout.rosterOpen;
   return (
     <div className="hgrp-empty-stage" role="status">
       <div className="hgrp-empty-stage-card hgrp-glass-panel">

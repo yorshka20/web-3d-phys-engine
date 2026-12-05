@@ -9,8 +9,9 @@ import {
   frameCameraSubject,
   getActiveCameraComponents,
   resetCameraView,
-  WorkbenchSnapshot,
+  useWorkbench,
 } from '../store';
+import { CAMERA_VIEW_PRESETS } from '../../camera/views';
 import {
   LazyAccordion,
   SectionDefinition,
@@ -20,11 +21,9 @@ import {
   Vec3Field,
 } from './ControlFields';
 
-interface CameraTabProps {
-  snapshot: WorkbenchSnapshot;
-}
-
-export function CameraTab({ snapshot }: CameraTabProps) {
+export function CameraTab() {
+  const controlMode = useWorkbench((state) => state.control);
+  const subjectName = useWorkbench((state) => state.subjectName);
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
   const [selectedView, setSelectedView] = useState('');
@@ -49,7 +48,6 @@ export function CameraTab({ snapshot }: CameraTabProps) {
   const orbitState = control.getOrbitState();
   const pos = transform.getPosition();
 
-  const { control: controlMode } = snapshot;
   const controlled = controlMode.controlled;
   const sections: SectionDefinition[] = [
     {
@@ -90,7 +88,7 @@ export function CameraTab({ snapshot }: CameraTabProps) {
               onClick={() => void enterControl(bodyType || undefined)}
             >
               <Footprints size={12} />
-              Control {snapshot.subjectName}
+              Control {subjectName}
             </Button>
           </div>
         ) : (
@@ -110,7 +108,7 @@ export function CameraTab({ snapshot }: CameraTabProps) {
             value={selectedView}
             options={[
               { value: '', label: 'Select preset…' },
-              ...snapshot.views.map((view) => ({
+              ...CAMERA_VIEW_PRESETS.map((view) => ({
                 value: view.id,
                 label: view.key ? `${view.label} (${view.key})` : view.label,
               })),

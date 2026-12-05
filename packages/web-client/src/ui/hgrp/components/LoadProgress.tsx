@@ -1,17 +1,10 @@
 import { Loader2 } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
 import { HGRPLoadProgress } from '../../../stages/hgrp/characters';
 import type { HGRPControlLoad } from '../../../stages/hgrp/control';
-import {
-  getControlLoad,
-  getLoads,
-  subscribeControlLoad,
-  subscribeLoads,
-  WorkbenchLoad,
-} from '../store';
+import { useWorkbench, WorkbenchLoad } from '../store';
 
 export function useLoads(): readonly WorkbenchLoad[] {
-  return useSyncExternalStore(subscribeLoads, getLoads);
+  return useWorkbench((state) => state.loads);
 }
 
 function megabytes(bytes: number): string {
@@ -87,7 +80,7 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
 
 export function LoadToast() {
   const loads = useLoads();
-  const control = useSyncExternalStore(subscribeControlLoad, getControlLoad);
+  const control = useWorkbench((state) => state.controlLoad);
   if (loads.length === 0 && !control) return null;
   return (
     <div className="hgrp-load-toast-wrap" role="status" aria-live="polite">

@@ -1,18 +1,19 @@
 import { Button, IconButton, Tabs, Tooltip } from '@radix-ui/themes';
 import { HelpCircle, Sliders, X } from 'lucide-react';
-import { InspectorTabId, setInspectorOpen, setInspectorTab, WorkbenchSnapshot } from '../store';
+import { InspectorTabId, setInspectorOpen, setInspectorTab, useWorkbench } from '../store';
 import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
 import { SceneTab } from './SceneTab';
 import { StageTab } from './StageTab';
 
 interface InspectorDrawerProps {
-  snapshot: WorkbenchSnapshot;
   onOpenShortcuts: () => void;
 }
 
-export function InspectorDrawer({ snapshot, onOpenShortcuts }: InspectorDrawerProps) {
-  if (!snapshot.layout.inspectorOpen) {
+export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
+  const open = useWorkbench((state) => state.layout.inspectorOpen);
+  const activeTab = useWorkbench((state) => state.layout.inspectorTab);
+  if (!open) {
     return (
       <div className="hgrp-inspector-corner">
         <div className="hgrp-corner-pill hgrp-glass-panel">
@@ -38,8 +39,6 @@ export function InspectorDrawer({ snapshot, onOpenShortcuts }: InspectorDrawerPr
       </div>
     );
   }
-
-  const activeTab = snapshot.layout.inspectorTab;
 
   return (
     <aside className="hgrp-inspector hgrp-glass-panel" aria-label="HGRP Inspector">
@@ -85,9 +84,9 @@ export function InspectorDrawer({ snapshot, onOpenShortcuts }: InspectorDrawerPr
         </Tabs.List>
 
         <div className="hgrp-inspector-scroll">
-          {activeTab === 'stage' && <StageTab snapshot={snapshot} />}
-          {activeTab === 'character' && <CharacterTab snapshot={snapshot} />}
-          {activeTab === 'camera' && <CameraTab snapshot={snapshot} />}
+          {activeTab === 'stage' && <StageTab />}
+          {activeTab === 'character' && <CharacterTab />}
+          {activeTab === 'camera' && <CameraTab />}
           {activeTab === 'scene' && <SceneTab />}
         </div>
       </Tabs.Root>

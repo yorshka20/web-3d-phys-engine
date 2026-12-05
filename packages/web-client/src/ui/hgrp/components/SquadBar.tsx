@@ -1,10 +1,5 @@
-import type { WorkbenchSnapshot } from '../store';
 import { Portrait } from './Portrait';
-import { switchControl } from '../store';
-
-interface SquadBarProps {
-  snapshot: WorkbenchSnapshot;
-}
+import { switchControl, useWorkbench } from '../store';
 
 /**
  * The squad in control mode, in the corner the game keeps it: one tile per member, numbered
@@ -12,8 +7,8 @@ interface SquadBarProps {
  * character's head card, where the face is (the game's squad bar icon is not in the export); a
  * character without one shows its initial.
  */
-export function SquadBar({ snapshot }: SquadBarProps) {
-  const squad = snapshot.control.squad;
+export function SquadBar() {
+  const squad = useWorkbench((state) => state.control.squad);
   if (squad.length === 0) return null;
   return (
     <div className="hgrp-squad" aria-label="Squad">

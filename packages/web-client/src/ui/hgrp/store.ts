@@ -7,6 +7,8 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { AnimationClip } from '@animation/clip/types';
+import { useStore } from 'zustand';
+import { createStore } from 'zustand/vanilla';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import {
   hgrpRefreshPermutation,
@@ -106,7 +108,8 @@ import {
   onHGRPControlLoading,
   switchHGRPControl,
 } from '../../stages/hgrp/control';
-import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
+import { cameraViews } from '../camera/views';
+import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
 export type InspectorTabId = 'stage' | 'character' | 'camera' | 'scene';
@@ -233,7 +236,11 @@ function writeLayoutMemory(layout: WorkbenchLayoutState): void {
   }
 }
 
-export interface WorkbenchSnapshot {
+// The workbench as React sees it: a projection of the stage modules (the source of truth) plus
+// the state the UI owns itself (layout, dialogs, load toasts). Components select the slice they
+// show; `patch` keeps every unchanged slice's identity, so a change re-renders only the
+// components whose slice it changed.
+export interface WorkbenchState {
   characters: WorkbenchCharacter[];
   subjectId: string | undefined;
   // The subject's folder (file names) and its name (what the UI shows)
@@ -241,44 +248,95 @@ export interface WorkbenchSnapshot {
   subjectName: string;
   clips: WorkbenchClip[];
   playback: WorkbenchPlayback;
+  control: WorkbenchControl;
   looks: HGRPLookPreset[];
   activeLookId: string;
-  views: typeof CAMERA_VIEW_PRESETS;
   cameraLocked: boolean;
-  control: WorkbenchControl;
   hidden: boolean;
   shortcutsOpen: boolean;
   aboutOpen: boolean;
   layout: WorkbenchLayoutState;
-  revision: number;
+  loads: WorkbenchLoad[];
+  // What entering control mode is loading, per squad member; undefined when it loads nothing
+  controlLoad: readonly HGRPControlLoad[] | undefined;
+  // Counts saved, reset and imported material overrides: the descriptors they edit are not
+  // part of the projection
+  materialEdits: number;
 }
 
-const storeListeners = new Set<() => void>();
+export interface WorkbenchLoad {
+  assetId: string;
+  label: string;
+  progress: HGRPLoadProgress;
+}
+
 const presetBaselines = new Map<string, HGRPShadingState>();
 
 let connectedWorld: World | undefined;
-let activeLookId = 'studio';
-let layoutState: WorkbenchLayoutState = readLayoutMemory();
-let snapshotRevision = 0;
-let shortcutsOpen = false;
 // The About notice opens by itself until a visitor has closed it once (NOTICE_STORAGE_KEY); with
 // storage unavailable it opens on every visit, which errs on the side of showing the disclaimer
 const NOTICE_STORAGE_KEY = 'hgrp.notice-acknowledged.v1';
-let aboutOpen = false;
 
-function emitStoreChange(): void {
-  snapshotRevision += 1;
-  cachedSnapshot = undefined;
-  for (const listener of storeListeners) {
-    listener();
-  }
+const NO_PLAYBACK: WorkbenchPlayback = {
+  clip: '',
+  states: [],
+  state: 0,
+  playing: false,
+  loop: true,
+  speed: 1,
+  duration: 0,
+};
+
+// Empty until connectHGRPWorkbench reads the stage: nothing is read at import time, when the
+// stage modules may not have been evaluated yet
+const workbench = createStore<WorkbenchState>()(() => ({
+  characters: [],
+  subjectId: undefined,
+  subjectLabel: '',
+  subjectName: '',
+  clips: [],
+  playback: NO_PLAYBACK,
+  control: {
+    controlled: undefined,
+    available: false,
+    bodyTypes: [],
+    squad: [],
+    timeStopped: false,
+    freeCamera: false,
+  },
+  looks: [],
+  activeLookId: 'studio',
+  cameraLocked: false,
+  hidden: false,
+  shortcutsOpen: false,
+  aboutOpen: false,
+  layout: readLayoutMemory(),
+  loads: [],
+  controlLoad: undefined,
+  materialEdits: 0,
+}));
+
+/** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
+export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
+  return useStore(workbench, selector);
 }
 
-export function subscribeWorkbench(listener: () => void): () => void {
-  storeListeners.add(listener);
-  return () => {
-    storeListeners.delete(listener);
-  };
+export function getWorkbenchState(): WorkbenchState {
+  return workbench.getState();
+}
+
+function patch(next: Partial<WorkbenchState>): void {
+  const current = workbench.getState();
+  const changed: Partial<WorkbenchState> = {};
+  let any = false;
+  for (const key of Object.keys(next) as (keyof WorkbenchState)[]) {
+    const value = keepEqual(current[key], next[key]);
+    if (value !== current[key]) {
+      (changed as Record<string, unknown>)[key] = value;
+      any = true;
+    }
+  }
+  if (any) workbench.setState(changed);
 }
 
 export function getWorkbenchWorld(): World | undefined {
@@ -308,7 +366,7 @@ function readPlayback(): WorkbenchPlayback {
   const subject = subjectHGRPCharacter();
   const playback = playbackOf(subject);
   if (!subject || !playback) {
-    return { clip: '', states: [], state: 0, playing: false, loop: true, speed: 1, duration: 0 };
+    return NO_PLAYBACK;
   }
   const playing = hgrpPlayingNow(subject);
   const clip = playing?.clip.name ?? '';
@@ -355,13 +413,15 @@ function readSquad(): WorkbenchControl['squad'] {
   }));
 }
 
-let cachedSnapshot: WorkbenchSnapshot | undefined;
+type StageProjection = Pick<
+  WorkbenchState,
+  'characters' | 'subjectId' | 'subjectLabel' | 'subjectName' | 'clips' | 'playback' | 'control'
+>;
 
-export function getWorkbenchSnapshot(): WorkbenchSnapshot {
-  if (cachedSnapshot) return cachedSnapshot;
+function readStage(): StageProjection {
   const focused = focusedHGRPCharacter();
   const subject = subjectHGRPCharacter();
-  cachedSnapshot = {
+  return {
     characters: hgrpStage.characters.map((character) => ({
       assetId: character.assetId,
       label: character.label,
@@ -389,52 +449,54 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
         }))
       : [],
     playback: readPlayback(),
-    looks: lookPresets(),
-    activeLookId,
-    views: CAMERA_VIEW_PRESETS,
-    cameraLocked: cameraViews().isLocked(),
     control: readControl(subject),
-    hidden: isUIHidden(),
-    shortcutsOpen,
-    aboutOpen,
-    layout: layoutState,
-    revision: snapshotRevision,
   };
-  return cachedSnapshot;
+}
+
+// Re-reads what the stage modules own; called after anything that changed it
+function refreshStage(): void {
+  patch(readStage());
+}
+
+function refreshLooks(): void {
+  patch({ looks: lookPresets() });
 }
 
 export function connectHGRPWorkbench(world: World): () => void {
   connectedWorld = world;
-  layoutState = readLayoutMemory();
-  aboutOpen = !noticeAcknowledged();
-  emitStoreChange();
+  patch({
+    ...readStage(),
+    looks: lookPresets(),
+    cameraLocked: cameraViews().isLocked(),
+    hidden: isUIHidden(),
+    layout: readLayoutMemory(),
+    aboutOpen: !noticeAcknowledged(),
+    controlLoad: hgrpControlLoading(),
+  });
 
   const unsubs = [
-    onHGRPStageChange(emitStoreChange),
-    onHGRPFocusChange(emitStoreChange),
-    onLookPresetsChange(emitStoreChange),
-    onUIHiddenChange(emitStoreChange),
+    onHGRPStageChange(refreshStage),
+    onHGRPFocusChange(refreshStage),
+    onHGRPControlChange(refreshStage),
+    onLookPresetsChange(refreshLooks),
+    onUIHiddenChange(() => patch({ hidden: isUIHidden() })),
+    cameraViews().onChange(() => patch({ cameraLocked: cameraViews().isLocked() })),
     onHGRPLoadProgress(scheduleLoadRefresh),
-    cameraViews().onChange(emitStoreChange),
-    onHGRPControlChange(emitStoreChange),
+    onHGRPControlLoading(scheduleControlLoadRefresh),
   ];
 
   return () => {
     for (const off of unsubs) off();
+    cancelAnimationFrame(loadFrame);
+    cancelAnimationFrame(controlLoadFrame);
+    loadFrame = 0;
+    controlLoadFrame = 0;
     connectedWorld = undefined;
   };
 }
 
 // ---- Load progress ----
 
-export interface WorkbenchLoad {
-  assetId: string;
-  label: string;
-  progress: HGRPLoadProgress;
-}
-
-const loadListeners = new Set<() => void>();
-let loads: WorkbenchLoad[] = [];
 let loadFrame = 0;
 
 // The stage reports every received chunk; the display needs at most one update per frame
@@ -442,60 +504,26 @@ function scheduleLoadRefresh(): void {
   if (loadFrame) return;
   loadFrame = requestAnimationFrame(() => {
     loadFrame = 0;
-    loads = hgrpStage.characters.flatMap((character) => {
-      const progress = hgrpLoadProgress(character.assetId);
-      return progress ? [{ assetId: character.assetId, label: character.label, progress }] : [];
+    patch({
+      loads: hgrpStage.characters.flatMap((character) => {
+        const progress = hgrpLoadProgress(character.assetId);
+        return progress ? [{ assetId: character.assetId, label: character.label, progress }] : [];
+      }),
     });
-    for (const listener of loadListeners) listener();
   });
-}
-
-export function subscribeLoads(listener: () => void): () => void {
-  loadListeners.add(listener);
-  return () => {
-    loadListeners.delete(listener);
-  };
-}
-
-export function getLoads(): readonly WorkbenchLoad[] {
-  return loads;
 }
 
 // ---- Control mode load ----
 
-const controlLoadListeners = new Set<() => void>();
-let controlLoad: readonly HGRPControlLoad[] | undefined;
 let controlLoadFrame = 0;
-let releaseControlLoading: (() => void) | undefined;
 
 // Every clip and effect that arrives reports; the display needs at most one update per frame
 function scheduleControlLoadRefresh(): void {
   if (controlLoadFrame) return;
   controlLoadFrame = requestAnimationFrame(() => {
     controlLoadFrame = 0;
-    controlLoad = hgrpControlLoading();
-    for (const listener of controlLoadListeners) listener();
+    patch({ controlLoad: hgrpControlLoading() });
   });
-}
-
-export function subscribeControlLoad(listener: () => void): () => void {
-  controlLoadListeners.add(listener);
-  if (controlLoadListeners.size === 1) {
-    controlLoad = hgrpControlLoading();
-    releaseControlLoading = onHGRPControlLoading(scheduleControlLoadRefresh);
-  }
-  return () => {
-    controlLoadListeners.delete(listener);
-    if (controlLoadListeners.size === 0) {
-      releaseControlLoading?.();
-      releaseControlLoading = undefined;
-    }
-  };
-}
-
-/** What entering control mode is loading, per squad member; undefined when it loads nothing. */
-export function getControlLoad(): readonly HGRPControlLoad[] | undefined {
-  return controlLoad;
 }
 
 // ---- Playhead ----
@@ -520,18 +548,7 @@ function samplePlayhead(): void {
     playheadTime = time;
     for (const listener of playheadListeners) listener();
   }
-  const shown = getWorkbenchSnapshot().playback;
-  const subject = subjectHGRPCharacter();
-  const playback = playbackOf(subject);
-  if (
-    subject &&
-    playback &&
-    (playback.playing !== shown.playing ||
-      hgrpPlaybackLoops(subject) !== shown.loop ||
-      (hgrpPlayingNow(subject)?.clip.name ?? '') !== shown.clip)
-  ) {
-    emitStoreChange();
-  }
+  patch({ playback: readPlayback() });
 }
 
 export function subscribePlayhead(listener: () => void): () => void {
@@ -551,45 +568,35 @@ export function getPlayheadTime(): number {
 }
 
 export function notifyInspectorChange(): void {
-  emitStoreChange();
+  refreshStage();
 }
 
 // ---- Layout actions ----
 
+function setLayout(change: Partial<WorkbenchLayoutState>): void {
+  const layout = { ...workbench.getState().layout, ...change };
+  writeLayoutMemory(layout);
+  patch({ layout });
+}
+
 export function setTopBarOpen(open: boolean): void {
-  layoutState = { ...layoutState, topBarOpen: open };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ topBarOpen: open });
 }
 
 export function setRosterOpen(open: boolean): void {
-  layoutState = { ...layoutState, rosterOpen: open };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ rosterOpen: open });
 }
 
 export function setTransportOpen(open: boolean): void {
-  layoutState = { ...layoutState, transportOpen: open };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ transportOpen: open });
 }
 
 export function setInspectorOpen(open: boolean): void {
-  layoutState = { ...layoutState, inspectorOpen: open };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ inspectorOpen: open });
 }
 
 export function collapseAllPanels(): void {
-  layoutState = {
-    ...layoutState,
-    topBarOpen: false,
-    rosterOpen: false,
-    transportOpen: false,
-    inspectorOpen: false,
-  };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ topBarOpen: false, rosterOpen: false, transportOpen: false, inspectorOpen: false });
 }
 
 function noticeAcknowledged(): boolean {
@@ -606,7 +613,6 @@ export function setAboutOpen(
   open: boolean,
   { remember = true }: { remember?: boolean } = {},
 ): void {
-  aboutOpen = open;
   if (!open && remember) {
     try {
       localStorage.setItem(NOTICE_STORAGE_KEY, '1');
@@ -614,26 +620,23 @@ export function setAboutOpen(
       // storage unavailable: the notice shows again next visit
     }
   }
-  emitStoreChange();
+  patch({ aboutOpen: open });
 }
 
 export function setShortcutsOpen(open: boolean): void {
-  shortcutsOpen = open;
-  emitStoreChange();
+  patch({ shortcutsOpen: open });
 }
 
 export function toggleShortcuts(): void {
-  setShortcutsOpen(!shortcutsOpen);
+  setShortcutsOpen(!workbench.getState().shortcutsOpen);
 }
 
 export function toggleInspector(): void {
-  setInspectorOpen(!layoutState.inspectorOpen);
+  setInspectorOpen(!workbench.getState().layout.inspectorOpen);
 }
 
 export function setInspectorTab(tab: InspectorTabId): void {
-  layoutState = { ...layoutState, inspectorOpen: true, inspectorTab: tab };
-  writeLayoutMemory(layoutState);
-  emitStoreChange();
+  setLayout({ inspectorOpen: true, inspectorTab: tab });
 }
 
 // ---- Showcase & Character actions ----
@@ -679,7 +682,7 @@ export function toggleCharacterWeapon(assetId: string): void {
   const character = hgrpStage.characters.find((entry) => entry.assetId === assetId);
   if (!character) return;
   setHGRPWeaponVisible(character, !character.weaponVisible);
-  emitStoreChange();
+  refreshStage();
 }
 
 // Mount another weapon of the character's slot type
@@ -693,7 +696,7 @@ export async function selectCharacterWeapon(
   } catch (error) {
     console.warn(`[hgrp] ${character.label}: weapon ${weaponId} not mounted`, error);
   }
-  emitStoreChange();
+  refreshStage();
 }
 
 // Show the character's weapon in its max-refinement variant, or back in its base one
@@ -707,7 +710,7 @@ export async function setCharacterWeaponRefined(
   } catch (error) {
     console.warn(`[hgrp] ${character.label}: weapon refinement not switched`, error);
   }
-  emitStoreChange();
+  refreshStage();
 }
 
 // Unlock or lock the character's max potential (its CharacterNPR_VFX layer and potential effects)
@@ -717,7 +720,7 @@ export async function setCharacterMaxPotential(
 ): Promise<void> {
   if (!connectedWorld) return;
   await setHGRPMaxPotential(connectedWorld, character, on);
-  emitStoreChange();
+  refreshStage();
 }
 
 export async function selectClipForCharacter(
@@ -730,7 +733,7 @@ export async function selectClipForCharacter(
     releaseControlOf(character);
     playHGRPClip(character, name);
     setHGRPPlaying(character, true);
-    emitStoreChange();
+    refreshStage();
   } catch (error) {
     console.error(error);
   }
@@ -748,7 +751,7 @@ export function selectClipState(index: number): void {
   if (!subject) return;
   releaseControlOf(subject);
   chooseHGRPClipState(subject, hgrpPlayingClip(subject), index);
-  emitStoreChange();
+  refreshStage();
 }
 
 // ---- Control mode ----
@@ -807,7 +810,7 @@ export function switchControl(index: number): void {
 export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {
   const character = target ?? subjectHGRPCharacter();
   if (character) setHGRPPlaying(character, playing);
-  emitStoreChange();
+  refreshStage();
 }
 
 export function setPlaybackLoop(loop: boolean, target?: HGRPStageCharacter): void {
@@ -815,13 +818,13 @@ export function setPlaybackLoop(loop: boolean, target?: HGRPStageCharacter): voi
   if (!character) return;
   releaseControlOf(character);
   pickHGRPPlayingClip(character, loop);
-  emitStoreChange();
+  refreshStage();
 }
 
 export function setPlaybackSpeed(speed: number, target?: HGRPStageCharacter): void {
   const playback = playbackOf(target ?? subjectHGRPCharacter());
   if (playback) playback.speed = speed;
-  emitStoreChange();
+  refreshStage();
 }
 
 export function seekPlayback(time: number, target?: HGRPStageCharacter): void {
@@ -830,27 +833,25 @@ export function seekPlayback(time: number, target?: HGRPStageCharacter): void {
 
 export function selectLookPreset(id: string): void {
   if (applyLookPreset(id)) {
-    activeLookId = id;
-    emitStoreChange();
+    patch({ activeLookId: id });
   }
 }
 
 export function saveCurrentLook(label: string): void {
   const saved = saveLookPreset(label);
-  activeLookId = saved.id;
-  emitStoreChange();
+  patch({ looks: lookPresets(), activeLookId: saved.id });
 }
 
 export function deleteSavedLook(id: string): void {
   const preset = lookPresets().find((entry) => entry.id === id);
   if (!preset || preset.builtin) return;
   removeLookPreset(id);
-  activeLookId = 'studio';
   applyLookPreset('studio');
-  emitStoreChange();
+  patch({ looks: lookPresets(), activeLookId: 'studio' });
 }
 
 export function exportCurrentLook(): void {
+  const { activeLookId } = workbench.getState();
   const preset = lookPresets().find((entry) => entry.id === activeLookId);
   exportLook(preset?.label ?? 'look');
 }
@@ -859,8 +860,7 @@ export function importLookFile(): void {
   importLook(() => {
     const all = lookPresets();
     const last = all[all.length - 1];
-    if (last) activeLookId = last.id;
-    emitStoreChange();
+    patch({ looks: all, ...(last && { activeLookId: last.id }) });
   });
 }
 
@@ -894,7 +894,7 @@ export function captureScreenshot(): void {
     console.warn('[hgrp-ui] no scene canvas to capture');
     return;
   }
-  const snap = getWorkbenchSnapshot();
+  const snap = workbench.getState();
   const subject = snap.subjectLabel || 'stage';
   const clip = snap.playback.clip.replace(/[\\/]/g, '_') || 'bind-pose';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -917,7 +917,7 @@ export function captureScreenshot(): void {
 export function setStageGlobalScale(scale: number): void {
   setHGRPStageScale(scale);
   applyAllHGRPPlacements();
-  emitStoreChange();
+  refreshStage();
 }
 
 export function getStageDebugOptions() {
@@ -1012,6 +1012,10 @@ export function applyMaterialState(
   }
 }
 
+function countMaterialEdit(): void {
+  patch({ materialEdits: workbench.getState().materialEdits + 1 });
+}
+
 export function ensureCharacterBaseline(
   character: HGRPStageCharacter,
   materials: HGRPMaterialDescriptor[],
@@ -1061,7 +1065,7 @@ export function saveCharacterOverrides(
   } catch (error) {
     console.warn('[hgrp-ui] Failed to persist overrides:', error);
   }
-  emitStoreChange();
+  countMaterialEdit();
 }
 
 export function resetCharacterOverrides(
@@ -1075,7 +1079,7 @@ export function resetCharacterOverrides(
     // ignore storage errors
   }
   applyMaterialState(materials, pristine);
-  emitStoreChange();
+  countMaterialEdit();
 }
 
 export function exportCharacterOverrides(
@@ -1106,7 +1110,7 @@ export function importCharacterOverrides(
       const parsed = JSON.parse(await file.text()) as HGRPShadingState;
       applyMaterialState(materials, parsed);
       onApplied();
-      emitStoreChange();
+      countMaterialEdit();
     } catch (error) {
       console.error('[hgrp-ui] Failed to import shading state:', error);
     }

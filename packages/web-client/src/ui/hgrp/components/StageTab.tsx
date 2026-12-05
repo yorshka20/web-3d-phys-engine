@@ -11,7 +11,7 @@ import {
   saveCurrentLook,
   selectLookPreset,
   setStageGlobalScale,
-  WorkbenchSnapshot,
+  useWorkbench,
 } from '../store';
 import {
   ColorField,
@@ -24,11 +24,9 @@ import {
 } from './ControlFields';
 import { WeatherFields } from './WeatherFields';
 
-interface StageTabProps {
-  snapshot: WorkbenchSnapshot;
-}
-
-export function StageTab({ snapshot }: StageTabProps) {
+export function StageTab() {
+  const looks = useWorkbench((state) => state.looks);
+  const activeLookId = useWorkbench((state) => state.activeLookId);
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -54,7 +52,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     activeSceneLightCount,
   } = opts;
   const weather = opts.weather();
-  const currentLook = snapshot.looks.find((entry) => entry.id === snapshot.activeLookId);
+  const currentLook = looks.find((entry) => entry.id === activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
 
   const sections: SectionDefinition[] = [
@@ -66,8 +64,8 @@ export function StageTab({ snapshot }: StageTabProps) {
         <div className="hgrp-field-list">
           <SelectField
             label="Preset"
-            value={snapshot.activeLookId}
-            options={snapshot.looks.map((preset) => ({
+            value={activeLookId}
+            options={looks.map((preset) => ({
               value: preset.id,
               label: preset.builtin ? preset.label : `${preset.label} (saved)`,
             }))}

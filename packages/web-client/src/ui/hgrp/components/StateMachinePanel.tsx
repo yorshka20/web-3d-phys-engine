@@ -2,7 +2,7 @@ import { Button } from '@radix-ui/themes';
 import { Pause, Play, Video } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { getControlState, subscribeControlState } from '../controlState';
-import type { WorkbenchSnapshot } from '../store';
+import { useWorkbench } from '../store';
 import { toggleFreeCamera, toggleTimeStop } from '../store';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
@@ -42,16 +42,13 @@ function formatParam(type: string, value: number): string {
   return value.toFixed(2);
 }
 
-interface StateMachinePanelProps {
-  snapshot: WorkbenchSnapshot;
-}
-
 /**
  * Control mode's column on the left edge: the locomotion state machine as it plays, and under
  * it the time stop and, while time is stopped, the free camera.
  */
-export function StateMachinePanel({ snapshot }: StateMachinePanelProps) {
-  const { timeStopped, freeCamera } = snapshot.control;
+export function StateMachinePanel() {
+  const timeStopped = useWorkbench((state) => state.control.timeStopped);
+  const freeCamera = useWorkbench((state) => state.control.freeCamera);
   return (
     <div className="hgrp-control-side">
       <StateMachineView />
