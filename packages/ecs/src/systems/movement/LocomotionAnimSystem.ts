@@ -82,7 +82,7 @@ export class LocomotionAnimSystem extends System {
 }
 
 // An ask holds until the graph moves to another state: the state it asked for, entered, or one
-// it cannot be taken from (the ask is dropped). The graph buffers no input itself: a trigger
+// it cannot be taken from (the ask is dropped). An action's later parts are its first state's. The graph buffers no input itself: a trigger
 // lasts one frame.
 function asks(
   params: LocomotionAnimComponent['params'],
@@ -91,8 +91,9 @@ function asks(
   intent: MoveIntentComponent,
   graph: AnimGraphInstance,
 ): void {
-  if (graph.state !== state.graphState) {
-    state.graphState = graph.state;
+  const current = (graph.state && state.continues[graph.state]) || graph.state;
+  if (current !== state.graphState) {
+    state.graphState = current;
     // A dodge asked on the ground is taken at once (it cuts whatever plays there short, a
     // dodge once that stops blocking): the state the graph moved on to is the dodge, which
     // goes along the facing, so the facing turns to the way asked

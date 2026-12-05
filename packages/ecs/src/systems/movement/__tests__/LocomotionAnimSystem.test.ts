@@ -38,6 +38,7 @@ describe('LocomotionAnimSystem turn on the spot', () => {
         dodge: 'dodge',
         steer: 'steer',
       },
+      continues: { attack_1_2: 'attack_1' },
     }) as LocomotionAnimComponent;
     const anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
     params = new Map();
@@ -138,6 +139,21 @@ describe('LocomotionAnimSystem turn on the spot', () => {
     await world.updateRender(1 / 60);
     await world.updateRender(1);
     expect(params.get('attack')).toBe(true);
+    graphState = 'attack_2';
+    await world.updateRender(1 / 60);
+    expect(params.get('attack')).toBe(false);
+  });
+
+  it('holds an ask across the parts of the action it was asked in', async () => {
+    graphState = 'attack_1';
+    await world.updateRender(1 / 60);
+    intent.attack = true;
+    intent.steer = true;
+    await world.updateRender(1 / 60);
+    graphState = 'attack_1_2';
+    await world.updateRender(1 / 60);
+    expect(params.get('attack')).toBe(true);
+    expect(params.get('steer')).toBe(true);
     graphState = 'attack_2';
     await world.updateRender(1 / 60);
     expect(params.get('attack')).toBe(false);

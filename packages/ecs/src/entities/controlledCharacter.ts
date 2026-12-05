@@ -2,13 +2,18 @@ import type { AnimationClip } from '@animation/clip/types';
 import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import {
   ACTION_PARAMS,
+  type ActionPart,
+  COMBO_OPEN_PARAM,
   COMBO_PARAM,
   LOCOMOTION_PARAMS,
   locomotionGraph,
   type LocomotionSet,
   TURN_IN_PLACE_PARAMS,
 } from '@animation/locomotion/graph';
-import { AttackComboComponent } from '../components/combat/AttackComboComponent';
+import {
+  AttackComboComponent,
+  type AttackComboSegment,
+} from '../components/combat/AttackComboComponent';
 import {
   CharacterMovementComponent,
   type MovementTuning,
@@ -33,6 +38,9 @@ export interface ControlledCharacterOptions {
   pivot: readonly [number, number, number];
   // How it moves, in its model units; the set's cycles are blended at the gaits' speeds
   movement: MovementTuning;
+  // The timing of each of the set's attack segments, in combo order. Without it a segment
+  // chains to the following one for as long as it plays, and an attack cuts it short at once.
+  combo?: readonly Omit<AttackComboSegment, 'states'>[];
   // The squad leader the character follows (SquadFollowSystem drives it); without one the
   // player's keys do (PlayerControlSystem)
   follow?: Entity;
@@ -66,14 +74,17 @@ export function takeCharacterControl(
   options: ControlledCharacterOptions,
 ): ControlledPlayback {
   const { set, movement } = options;
-  const { graph, jumps, turns, actions, combo } = locomotionGraph(
+  const { graph, jumps, turns, actions, combo, continues } = locomotionGraph(
     options.name,
     set,
     movement.gaitSpeeds,
   );
   const program = compileAnimGraph(graph);
-  // Until skill data says otherwise, a segment keeps the chain open for as long as it plays
-  const segments = combo.map(({ state, clip }) => ({ state, window: options.clip(clip).duration }));
+  const timing = options.combo ?? untimedCombo(set.actions?.combo ?? [], options.clip);
+  if (timing.length !== combo.length) {
+    throw new Error(`${options.name}: ${timing.length} combo timings for ${combo.length} segments`);
+  }
+  const segments = combo.map((states, i) => ({ ...timing[i], states }));
 
   // Everything above may throw; nothing below does, so a failed call leaves the entity as it was
   const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
@@ -105,15 +116,39 @@ export function takeCharacterControl(
         ...(turns ? { turnInPlace: TURN_IN_PLACE_PARAMS } : {}),
         ...(actions ? ACTION_PARAMS : {}),
       },
+      continues,
     }),
   );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));
   if (segments.length > 0) {
     entity.addComponent(
-      world.createComponent(AttackComboComponent, { param: COMBO_PARAM, segments }),
+      world.createComponent(AttackComboComponent, {
+        param: COMBO_PARAM,
+        openParam: COMBO_OPEN_PARAM,
+        segments,
+      }),
     );
   }
   return previous;
+}
+
+// Each segment chains to the following one while it plays, and lets any attack in at once
+function untimedCombo(
+  combo: readonly (readonly ActionPart[])[],
+  clip: (name: string) => AnimationClip,
+): Omit<AttackComboSegment, 'states'>[] {
+  return combo.map((parts, i) => {
+    const seconds = parts.reduce(
+      (sum, part) =>
+        sum + (((part.to ?? 1) - (part.from ?? 0)) * clip(part.clip).duration) / (part.speed ?? 1),
+      0,
+    );
+    return {
+      chains: [{ start: 0, end: seconds, next: (i + 1) % combo.length }],
+      exclusive: 0,
+      allows: [],
+    };
+  });
 }
 
 /**

@@ -29,6 +29,8 @@ import {
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
 } from './locomotionSet';
+import type { HGRPMontageClip } from './battleData';
+import { type HGRPCombat, hgrpCombat } from './combat';
 import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
 import { hgrpMovementTuning } from './movement';
 import { HGRP_SQUAD_SETTING } from './squad';
@@ -41,7 +43,8 @@ import { HGRP_SQUAD_SETTING } from './squad';
 // jumps off the foot the cycle stands on and lands back into the cycle or the stand. A tap of
 // a direction key from a stand turns on the spot toward it. The other characters on the stage
 // follow it as its squad, each with its own locomotion set. A character's body type and the
-// way it moves come from its battle data and the game's MovementSetting (movement.ts).
+// way it moves come from its battle data and the game's MovementSetting (movement.ts); its
+// attack combo and skill, from its skill data (combat.ts).
 
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
@@ -102,6 +105,17 @@ function commonClipName(bodyType: string, suffix: string): string {
   return `_common/${bodyType}/A_actor_${bodyType}_${suffix}`;
 }
 
+// A montage's clip by its name in the character's pool: its own clips go by their bare name
+function poolClipName(character: HGRPStageCharacter, clip: HGRPMontageClip): string {
+  const names = new Set(character.source.clips.map((source) => source.name));
+  const qualified = `${clip.folder}/${clip.clip}`;
+  if (clip.folder && names.has(qualified)) return qualified;
+  if (character.source.clips.some((source) => source.own && source.name === clip.clip)) {
+    return clip.clip;
+  }
+  throw new Error(`[hgrp] ${character.label}: no clip ${qualified} in the pool`);
+}
+
 function activeCamera(world: World): Entity | undefined {
   return world.getEntitiesWithComponents([ActiveCameraTag, CameraControlComponent])[0];
 }
@@ -114,7 +128,8 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 
 /**
  * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
- * loaded; as the squad's leader, the character's own attack and skill too.
+ * loaded; as the squad's leader, its attack combo and skill too: from its skill data, or for a
+ * character without, its own clips by name.
  */
 async function controlOptions(
   character: HGRPStageCharacter,
@@ -139,11 +154,15 @@ async function controlOptions(
     }),
   );
   const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
-  const own = actions
-    ? hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name))
-    : { combo: [] };
+  const combat: Partial<HGRPCombat> = !actions
+    ? {}
+    : battle
+      ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
+      : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
+  const { combo = [], skill, timing } = combat;
+  const clips = new Set([...combo.flat(), ...(skill ?? [])].map((part) => part.clip));
   await Promise.all(
-    [...own.combo, ...(own.skill ? [own.skill] : [])].map(async (name) => {
+    [...clips].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
       // replaces the list
       const index = await ensureHGRPClip(character, name);
@@ -153,7 +172,8 @@ async function controlOptions(
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   return {
     name: `locomotion ${bodyType}`,
-    set: { ...locomotion, actions: { ...locomotion.actions, ...own } },
+    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill } },
+    combo: timing,
     clip: (name) => {
       const clip = byName.get(name);
       if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);
