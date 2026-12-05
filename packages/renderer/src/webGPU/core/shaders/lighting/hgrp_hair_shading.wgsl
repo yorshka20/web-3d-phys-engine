@@ -8,7 +8,8 @@
 // horizontal n.v in object space. The surface map's G is the specular scalar (Pelica's
 // _Specular is 0 and its map lights only the bangs cards — the in-game single band), its R
 // selects the strand direction (0 = the object-space up projected onto the strand plane,
-// 1 = the mesh bitangent) and its A scales the secondary lobe.
+// 1 = the mesh bitangent) and its A scales the secondary lobe. The weather
+// (lighting/hgrp_weather.wgsl) beads the strands, darkens them and raises their highlight.
 
 // A Kajiya-Kay lobe: the sine of the angle between a strand tangent and the half vector,
 // raised to the lobe exponent, with the game's 1e-4 floor under the power.
@@ -21,7 +22,8 @@ fn hgrp_kajiya_exponent(range: f32) -> f32 {
     return f32(i32(200.0 * max(1.0 - range, 0.0)));
 }
 
-fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
+// `raw` is the interpolated frame before hgrp_face_frame faced it, `input` the faced one
+fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> {
     let dissolve_edge = hgrp_character_dissolve(
         input.uv0,
         input.uv1,
@@ -51,17 +53,19 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the
     // strand direction below — so the core sees no metallic here.
-    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
-    let core = hgrp_shade_core(
-        input.uv0,
-        hgrp_base_sample(input.uv0),
+    let wet = hgrp_weather_hair(
+        input,
+        raw,
         n,
-        n,
-        hgrp_ambient_tint(n),
-        vec4<f32>(0.0, surface.gba),
         view_dir,
-        fresnel,
+        -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z,
     );
+    let nd = wet.diffuse_normal;
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), nd, view_dir);
+    var inputs = hgrp_shade_inputs(input.uv0, hgrp_base_sample(input.uv0), nd, view_dir, 0.0, fresnel);
+    inputs.albedo = inputs.albedo * wet.shade;
+    inputs.shadow_color = inputs.shadow_color * wet.shade;
+    let core = hgrp_shade_lit(inputs, nd, hgrp_ambient_tint(nd), vec4<f32>(0.0, surface.gba));
 
     // Strand frame: the object-space up tilted by _AnisotropyDirX, projected onto the plane of
     // the specular normal — or the mesh bitangent where the surface map's R says so.
@@ -107,9 +111,10 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     let lobe2 = hgrp_kajiya(dot(t2, h), hgrp_kajiya_exponent(hgrp_material.aniso_range2)) * fade;
     // F0 = 0.04 x the specular scalar: the folded metallic leaves no albedo in it
     let f0 = vec3<f32>(0.04 * spec_scalar);
+    let spec_light = core.light * hgrp_shade_spec(core.w2);
     let spec = (band * f0 * (hgrp_material.aniso_intensity * 5.0) +
         mix(lobe2 * hgrp_material.aniso_color2.rgb * surface.a, vec3<f32>(0.0), band_max)) *
-        (core.light * hgrp_shade_spec(core.w2));
+        spec_light * wet.specular;
 
     // Strand lines: the third lobe gates a darkening of the line pattern where the primary
     // band is weak, scaled by the specular scalar, then the darkened color desaturates toward
@@ -131,7 +136,9 @@ fn hgrp_shade_hair(input: GLTFVertexOutput) -> vec4<f32> {
     );
 
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(diffuse + spec) + fresnel.emission +
+        hgrp_bright_saturation(
+            hgrp_wet_bead_color(diffuse, spec, spec_light, hgrp_half_vector(view_dir), wet),
+        ) + fresnel.emission +
             hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir) +
             dissolve_edge,
         HGRPPunctualInputs(

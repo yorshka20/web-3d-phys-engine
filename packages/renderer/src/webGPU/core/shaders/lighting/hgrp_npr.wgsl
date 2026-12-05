@@ -205,23 +205,3 @@ fn hgrp_shade_lit(
         blend.shadow_d,
     );
 }
-
-// Base + shade blend + lighting in one call, for the variants that shade their inputs as
-// sampled.
-fn hgrp_shade_core(
-    uv0: vec2<f32>,
-    base: vec4<f32>,
-    n: vec3<f32>,
-    hemi_n: vec3<f32>,
-    ambient_tint: vec3<f32>,
-    surface: vec4<f32>,
-    view_dir: vec3<f32>,
-    fresnel: HGRPStylizedFresnel,
-) -> HGRPShade {
-    return hgrp_shade_lit(
-        hgrp_shade_inputs(uv0, base, n, view_dir, 0.0, fresnel),
-        hemi_n,
-        ambient_tint,
-        surface,
-    );
-}

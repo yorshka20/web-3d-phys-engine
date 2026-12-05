@@ -6,6 +6,7 @@ import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent'
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
+import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -476,6 +477,8 @@ export class WebGPURenderSystem extends System {
     const animated = entity.tryGetComponent(AnimatedMaterialComponent)?.sampledProperties;
     // An afterimage ghost draws every primitive in its effect's material
     const ghost = entity.tryGetComponent(AfterImageGhostComponent);
+    // The weather on the entity this frame (WeatherExposureSystem)
+    const environmentEffect = entity.tryGetComponent(WeatherExposureComponent)?.effect;
     // A preload draws what every effect registered on the entity will once it plays
     const vfxPreload = preload && vfx ? entityVfxPreload(vfx) : undefined;
     const vfxKey = preload ? 'preload_vfx' : 'vfx';
@@ -537,6 +540,7 @@ export class WebGPURenderSystem extends System {
             ...instanceVfx,
             key: `${vfxKey}_${entity.id}_i${instanceIndex}_p${primitiveIndex}`,
           },
+          environmentEffect,
         };
         if (!vfxPreload) {
           renderData.push(draw);

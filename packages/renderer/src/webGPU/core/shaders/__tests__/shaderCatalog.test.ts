@@ -186,7 +186,9 @@ function expectTexturesDeclared(module: ShaderModule): void {
   const source = compose(module);
   const declared = new Set(
     Array.from(
-      source.matchAll(/(?:var|[(,])\s*(\w+)\s*:\s*texture_(?:2d<f32>|depth_2d|cube<f32>)/g),
+      source.matchAll(
+        /(?:var|[(,])\s*(\w+)\s*:\s*texture_(?:2d<f32>|2d_array<f32>|depth_2d|cube<f32>)/g,
+      ),
     ).map((m) => m[1]),
   );
   const used = Array.from(

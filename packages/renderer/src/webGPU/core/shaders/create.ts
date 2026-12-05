@@ -591,6 +591,7 @@ function hgrpNprFamilyIncludes(
           ...hgrpSubsystemIncludes(permutation),
           'lighting/hgrp_scene_light.wgsl',
           'lighting/hgrp_lighting.wgsl',
+          'lighting/hgrp_weather.wgsl',
           'lighting/hgrp_shadow.wgsl',
           'lighting/hgrp_punctual.wgsl',
           'lighting/hgrp_npr.wgsl',

@@ -28,6 +28,7 @@ import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
 import { chooseHGRPClipState, pickHGRPPlayingClip } from './animatorStates';
+import { hgrpWeather, hgrpWeatherLoaded } from './weather';
 import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
@@ -110,6 +111,19 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     setHGRPLightPage(oneOf<HGRPLightPage>('page', request.page, HGRP_LIGHT_PAGES), {
       fade: false,
     });
+  }
+  if (request.weather !== undefined || request.rain !== undefined) {
+    // The wet look needs the rain textures, not only the intensities
+    await hgrpWeatherLoaded();
+    const weather = hgrpWeather(world);
+    if (!weather) throw new Error('[hgrp] the stage has no weather entity');
+    if (request.weather !== undefined) {
+      weather.preview = request.weather === 'off' ? undefined : request.weather;
+    }
+    if (request.rain !== undefined) {
+      weather.raining = request.rain > 0;
+      weather.rainIntensity = request.rain;
+    }
   }
   if (request.clock !== undefined) {
     sceneSettings.shaderClock = request.clock === 'live' ? undefined : request.clock;

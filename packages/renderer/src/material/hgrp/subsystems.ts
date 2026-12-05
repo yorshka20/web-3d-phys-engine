@@ -215,7 +215,14 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     textures: ['_SDFLightmap', '_SDFMask'],
     wgsl: {
       include: 'lighting/hgrp/sdf.wgsl',
-      hooks: [{ fn: 'hgrp_shade_coord', off: 'vec4<f32>(shade_nl, 0.0, 1.0, 1.0)' }],
+      // The face drips where the body beads (lighting/hgrp_weather.wgsl)
+      hooks: [
+        { fn: 'hgrp_shade_coord', off: 'vec4<f32>(shade_nl, 0.0, 1.0, 1.0)' },
+        {
+          fn: 'hgrp_skin_weather',
+          off: 'hgrp_weather_skin(input, raw, n, view_dir, specular, roughness)',
+        },
+      ],
     },
   },
   // VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21): the standard shader's

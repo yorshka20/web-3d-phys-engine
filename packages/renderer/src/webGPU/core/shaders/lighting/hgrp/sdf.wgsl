@@ -63,3 +63,18 @@ fn hgrp_shade_coord(
     let shadow_gate = max(mask.g, mask.b * smoothstep(0.75, 0.25, cam_azimuth));
     return vec4<f32>(shade, tint, mask.g, shadow_gate);
 }
+
+// The skin's weather (lighting/hgrp_weather.wgsl): the face drips, gated by _SDFMask.g where
+// the body skin beads (the off-stub). `specular` is the material's specular amount, which the
+// face gates by _SDFMask.g as its dry F0 does (lighting/hgrp_npr.wgsl spec_gate).
+fn hgrp_skin_weather(
+    input: GLTFVertexOutput,
+    raw: GLTFVertexOutput,
+    n: vec3<f32>,
+    view_dir: vec3<f32>,
+    specular: f32,
+    roughness: f32,
+) -> HGRPWetSkin {
+    let mask_g = textureSample(sdf_mask, base_sampler, input.uv0).g;
+    return hgrp_weather_face(input, n, specular * mask_g, roughness, mask_g);
+}

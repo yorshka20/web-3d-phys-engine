@@ -24,6 +24,12 @@ struct GLTFVertexOutput {
     @location(4) uv0: vec2<f32>,
     @location(5) uv1: vec2<f32>,
     @location(6) color: vec4<f32>,
+    // The vertex in the mesh's bind pose (object space, morphed but not skinned): what the
+    // character weather's triplanar rain is projected from, so the drops stay pinned to the
+    // cloth as it moves (lighting/hgrp_weather.wgsl)
+    @location(7) rest_position: vec3<f32>,
+    @location(8) rest_normal: vec3<f32>,
+    @location(9) rest_tangent: vec4<f32>,
 }
 
 struct GLTFJointMatrices {

@@ -189,8 +189,9 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   color_adjustment_saturation: 242,
   color_adjustment_contrast: 243,
   back_face_normal_flip: 244,
-  fur_strands: 245,
-  fur_flow_base_strength: 246,
+  disable_rain_effect: 245,
+  fur_strands: 246,
+  fur_flow_base_strength: 247,
   dissolve_tex_st: 248,
   dissolve_emissive_color: 252,
   cut_off_direction: 256,
@@ -457,7 +458,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (127 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (128 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -475,6 +476,7 @@ describe('HGRP material contract', () => {
         '_ColorAdjustmentSaturation',
         '_ColorAdjustmentContrast',
         '_BackFaceNormalFlip',
+        '_DisableRainEffectOnMaterial',
         '_UseSpecRampMap',
         '_Smoothness',
         '_Specular',

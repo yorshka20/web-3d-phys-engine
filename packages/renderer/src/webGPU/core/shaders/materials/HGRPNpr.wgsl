@@ -6,7 +6,8 @@
 // the silk-stockings coverage and anisotropic lobe (lighting/hgrp/silk_stockings.wgsl). The surface map (_MetallicGlossMap) supplies
 // metallic, specular amount, occlusion and smoothness; without it the material's scalars
 // stand in. Group-2 bindings and the subsystem hooks come from the permutation's generated
-// fragments (material/hgrp).
+// fragments (material/hgrp). The weather (lighting/hgrp_weather.wgsl) wets the surface
+// before any of it is lit.
 
 @fragment
 fn fs_main(
@@ -22,13 +23,33 @@ fn fs_main(
         hgrp_object_origin(),
     );
     let surface_uv = hgrp_uv2_surface_uv(input.uv0, input.uv1);
-    let n = hgrp_shading_normal(
-        input.world_normal,
-        input.world_tangent,
-        input.world_bitangent,
-        surface_uv,
-    );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
+    var surface = hgrp_metallic_gloss(surface_uv);
+    // The UV2 color (formulas §1.20) rewrites the base before anything reads it
+    let base = hgrp_uv2_color(
+        hgrp_base_sample(input.uv0),
+        input.uv1,
+        normalize(input.world_normal),
+        view_dir,
+    );
+    // The weather (lighting/hgrp_weather.wgsl) beads and darkens the surface before it is lit:
+    // every later read of the normal and the roughness sees the wet surface, as in the game
+    let wet = hgrp_weather_cloth(
+        hgrp_shading_normal(
+            input.world_normal,
+            input.world_tangent,
+            input.world_bitangent,
+            surface_uv,
+        ),
+        input.world_position.y,
+        input.rest_position,
+        input.rest_normal,
+        base.rgb,
+        surface.r,
+        1.0 - surface.a,
+    );
+    let n = wet.normal;
+    surface.a = 1.0 - wet.roughness;
     let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
     // The fur shells (formulas §6.2): the layer fraction rides in uv1.x; the root AO multiplies
     // the surface occlusion and the transmission lift enters the ramp coordinate.
@@ -39,7 +60,6 @@ fn fs_main(
         n,
         view_dir,
     );
-    var surface = hgrp_metallic_gloss(surface_uv);
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times
     // the character's own shadow — the game's `P.b x _ScreenSpaceShadowMask.y` (formulas §1.5)
     let character_shadow =
@@ -49,14 +69,9 @@ fn fs_main(
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade
     // blend (formulas §1.12); with _SilkStockings off it is the identity.
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
-    // The UV2 color (formulas §1.20) rewrites the base before anything reads it
-    let base = hgrp_uv2_color(
-        hgrp_base_sample(input.uv0),
-        input.uv1,
-        normalize(input.world_normal),
-        view_dir,
-    );
     var inputs = hgrp_shade_inputs(input.uv0, base, n, view_dir, fur.shade_bias, fresnel);
+    inputs.albedo = hgrp_wet_albedo(inputs.albedo, wet);
+    inputs.shadow_color = inputs.shadow_color * wet.darken;
     let silk = hgrp_silk_coverage(inputs.albedo, inputs.shadow_color, inputs.base.a, ndotv);
     inputs.albedo = silk.albedo;
     inputs.shadow_color = silk.shadow_color;
@@ -132,9 +147,13 @@ fn fs_main(
     // silver hardware (metallic 1) it is the whole look, since a metal has no diffuse.
     let ibl = hgrp_ibl(
         f0,
-        roughness,
+        wet.ibl_roughness,
         ndotv,
-        hgrp_env_radiance(hgrp_aniso_reflect_normal(aniso, n, view_dir), view_dir, roughness),
+        hgrp_env_radiance(
+            hgrp_aniso_reflect_normal(aniso, n, view_dir),
+            view_dir,
+            wet.ibl_roughness,
+        ),
         core.w2,
         ambient_tint,
     ) +

@@ -20,6 +20,11 @@ struct MVPUniforms {
     camera_forward: vec3<f32>,         // Camera forward direction
     camera_up: vec3<f32>,              // Camera up direction
     camera_right: vec3<f32>,           // Camera right direction
+    // The draw's weather (RenderData.environmentEffect): rain, wet below the waterline, wet all
+    // over, snow, each 0..1 — the client's per-draw unity_Float4x5_Param2.x, unpacked
+    environment_effect: vec4<f32>,
+    // x: the waterline's world height (unity_Float4x5_Param2.y); yzw unused
+    environment_waterline: vec4<f32>,
 }
 
 // Per-frame scene lighting for the HGRP family (renderer/sceneSettings.ts packSceneLighting).
@@ -55,7 +60,8 @@ struct SceneLighting {
     // toward the light; zw unused
     shadow_params2: vec4<f32>,
     // x: the frame offset of dithered coverage — the TAA frame index while TAA accumulates
-    // (the game's _TaaFrameInfo.z), 0 otherwise so the pattern holds still; yzw unused
+    // (the game's _TaaFrameInfo.z), 0 otherwise so the pattern holds still; y: the character
+    // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); zw unused
     frame_params: vec4<f32>,
 }
 

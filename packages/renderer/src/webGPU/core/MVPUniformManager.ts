@@ -1,4 +1,4 @@
-import { FrameData, RenderData } from '@renderer/frame/types';
+import { FrameData, RenderData, RenderEnvironmentEffect } from '../../frame/types';
 import { mat4 } from 'gl-matrix';
 import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
@@ -60,7 +60,7 @@ export class MVPUniformManager {
   private readonly jitteredProjection = mat4.create();
 
   // Constants for uniform buffer layout
-  private readonly MVP_BUFFER_SIZE = 384; // 96 floats × 4 bytes = 384 bytes
+  private readonly MVP_BUFFER_SIZE = 416; // 104 floats × 4 bytes
   private readonly FLOATS_PER_MATRIX = 16;
   private readonly FLOATS_PER_VECTOR = 4;
 
@@ -279,6 +279,7 @@ export class MVPUniformManager {
       renderable.worldMatrix,
       renderable.normalMatrix,
       frameData,
+      renderable.environmentEffect,
     );
 
     // Update the buffer
@@ -366,6 +367,7 @@ export class MVPUniformManager {
     modelMatrix: mat4,
     normalMatrix: mat4,
     frameData: FrameData,
+    environmentEffect?: RenderEnvironmentEffect,
   ): Float32Array {
     const camera = frameData.scene.camera;
     const projectionMatrix = this.projectionFor(camera);
@@ -376,8 +378,7 @@ export class MVPUniformManager {
     mat4.multiply(mvpMatrix, viewMatrix, modelMatrix);
     mat4.multiply(mvpMatrix, projectionMatrix, mvpMatrix);
 
-    // Create complete uniform data (96 floats = 384 bytes)
-    const uniformData = new Float32Array(96);
+    const uniformData = new Float32Array(this.MVP_BUFFER_SIZE / 4);
     let offset = 0;
 
     // MVP matrix (16 floats)
@@ -423,6 +424,15 @@ export class MVPUniformManager {
     uniformData[offset++] = camera.right[1];
     uniformData[offset++] = camera.right[2];
     uniformData[offset++] = 0.0; // padding
+
+    // The draw's weather (4 floats) and waterline height (4 floats: x + padding); absent: dry
+    if (environmentEffect) {
+      uniformData[offset] = environmentEffect.rain;
+      uniformData[offset + 1] = environmentEffect.wet;
+      uniformData[offset + 2] = environmentEffect.wetGlobal;
+      uniformData[offset + 3] = environmentEffect.snow;
+      uniformData[offset + 4] = environmentEffect.waterlineY;
+    }
 
     return uniformData;
   }

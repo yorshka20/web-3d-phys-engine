@@ -97,6 +97,19 @@ export function getOrCreateHGRPFrameBindGroupLayout(
         visibility: GPUShaderStage.FRAGMENT,
         sampler: { type: 'filtering' },
       },
+      {
+        // The character rain textures (renderer/sceneWeather.ts) as one array — four separate
+        // textures would cost the heaviest permutations their headroom under the default 16
+        // sampled textures per stage — and their linear repeat sampler
+        binding: 11,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: 'float', viewDimension: '2d-array' },
+      },
+      {
+        binding: 12,
+        visibility: GPUShaderStage.FRAGMENT,
+        sampler: { type: 'filtering' },
+      },
     ],
     label: HGRP_FRAME_BIND_GROUP_LAYOUT_ID,
   });

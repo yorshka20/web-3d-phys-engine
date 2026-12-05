@@ -11,6 +11,7 @@ import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { captureStudioLook } from './lookPresets';
 import { installHGRPAutomation } from './automation';
+import { installHGRPWeather } from './weather';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
@@ -34,6 +35,7 @@ export async function createHGRPStage(world: World) {
 
   await resetHGRPStage();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
+  installHGRPWeather(world);
 
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);

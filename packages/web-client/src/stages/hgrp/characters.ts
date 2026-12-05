@@ -2,6 +2,8 @@ import { Transform3DComponent } from '@ecs/components/physics/Transform3DCompone
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
 import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
+import { AnimEventsComponent } from '@ecs/components/rendering/AnimEventsComponent';
+import { WeatherExposureComponent } from '@ecs/components/environment/WeatherExposureComponent';
 import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
 import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
@@ -59,6 +61,7 @@ import {
 } from './animatorStates';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
+import { setHGRPWeatherSource } from './weather';
 
 // The HGRP stage roster: which characters exist, which of them are on stage, and where they
 // stand. A character's assets are only fetched when it is first switched on, because one
@@ -509,6 +512,7 @@ export async function resetHGRPStage(): Promise<void> {
   hgrpStage.characters = readRoster(manifest);
   hgrpStage.weapons = await readWeapons(manifest);
   setHGRPVfxLibrary(createVfxLibrary(manifest.manifest, manifest.url));
+  setHGRPWeatherSource(manifest.manifest, manifest.url);
 }
 
 export function hgrpScaleFromUrl(): number {
@@ -674,6 +678,10 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
   entity.addComponent(world.createComponent(AnimGraphComponent, {}));
   // Its clips' Animator parameters (WeaponHide, the decos' hide curves), which show and hide its props
   entity.addComponent(world.createComponent(AnimCurvesComponent, {}));
+  // Its clips' AnimationEvents as the playhead passes them; SetWetIntensity soaks it
+  entity.addComponent(world.createComponent(AnimEventsComponent, {}));
+  // The weather reaches it: rain, and the soak its clips' events call for
+  entity.addComponent(world.createComponent(WeatherExposureComponent, {}));
   // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
   // per the export's README): it shows while its Animator parameter is below 0.1, where a clip
   // that does not drive it leaves it at the controller's default, 0. The client loads the decos

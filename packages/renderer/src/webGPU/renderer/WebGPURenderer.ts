@@ -47,6 +47,11 @@ import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
+import {
+  CHARACTER_RAIN_TEXTURE_LAYERS,
+  type CharacterRainTextures,
+  sceneWeather,
+} from './sceneWeather';
 import { DepthPrepass } from './passes/DepthPrepass';
 import { EntityVfxResolver } from './frame/EntityVfxResolver';
 import { AssetLoader } from '../core/AssetLoader';
@@ -167,6 +172,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   // Per-frame HGRP globals (group 3): rebuilt when the prepass depth texture is recreated
   private hgrpFrameBindGroup?: GPUBindGroup;
   private hgrpFrameBindGroupTargets?: SizedTextures;
+  private hgrpFrameBindGroupRain?: GPUTexture;
   // SceneLighting uniform (group 3 binding 1), rewritten from sceneSettings every frame
   private sceneLightingBuffer?: GPUBuffer;
   private readonly sceneLightingData = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4);
@@ -181,6 +187,11 @@ export class WebGPURenderer implements IWebGPURenderer {
   private characterShadowMap?: GPUTexture;
   private characterShadowSampler?: GPUSampler;
   private sceneColorSampler?: GPUSampler;
+  // Character rain textures (group 3 binding 11), built from sceneWeather.rainTextures: the
+  // images they hold (undefined: the neutral layers)
+  private characterRainTexture?: GPUTexture;
+  private characterRainSource?: CharacterRainTextures;
+  private characterRainSampler?: GPUSampler;
 
   // batch rendering
   private readonly renderBatches: Map<string, RenderBatch>;
@@ -1053,7 +1064,12 @@ export class WebGPURenderer implements IWebGPURenderer {
    * BindGroupManager, which would go stale then.
    */
   private getHGRPFrameBindGroup(): GPUBindGroup {
-    if (!this.hgrpFrameBindGroup || this.hgrpFrameBindGroupTargets !== this.sizedTextures) {
+    const rain = this.getCharacterRainTexture();
+    if (
+      !this.hgrpFrameBindGroup ||
+      this.hgrpFrameBindGroupTargets !== this.sizedTextures ||
+      this.hgrpFrameBindGroupRain !== rain
+    ) {
       this.hgrpFrameBindGroup = this.device.createBindGroup({
         label: 'hgrpFrameBindGroup',
         layout: getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
@@ -1069,9 +1085,12 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 8, resource: { buffer: this.environmentBakePass.getSHBuffer() } },
           { binding: 9, resource: this.sizedTextures.sceneColorCopy.createView() },
           { binding: 10, resource: this.getSceneColorSampler() },
+          { binding: 11, resource: rain.createView({ dimension: '2d-array' }) },
+          { binding: 12, resource: this.getCharacterRainSampler() },
         ],
       });
       this.hgrpFrameBindGroupTargets = this.sizedTextures;
+      this.hgrpFrameBindGroupRain = rain;
     }
     return this.hgrpFrameBindGroup;
   }
@@ -1113,6 +1132,55 @@ export class WebGPURenderer implements IWebGPURenderer {
       });
     }
     return this.characterShadowSampler;
+  }
+
+  // The array follows sceneWeather.rainTextures: built when a stage hands the images over,
+  // neutral layers until then — a flat normal and no mask, so only the procedural drops show
+  private getCharacterRainTexture(): GPUTexture {
+    const source = sceneWeather.rainTextures;
+    if (this.characterRainTexture && this.characterRainSource === source) {
+      return this.characterRainTexture;
+    }
+    this.characterRainTexture?.destroy();
+    if (source) {
+      this.characterRainTexture = this.textureManager.createArrayTexture(
+        'characterRainTextures',
+        CHARACTER_RAIN_TEXTURE_LAYERS.map((layer) => source[layer]),
+        'rgba8unorm',
+      );
+    } else {
+      const neutral = this.device.createTexture({
+        label: 'characterRainTextures_neutral',
+        size: { width: 1, height: 1, depthOrArrayLayers: CHARACTER_RAIN_TEXTURE_LAYERS.length },
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      const texel = [128, 128, 0, 0];
+      this.device.queue.writeTexture(
+        { texture: neutral },
+        new Uint8Array(CHARACTER_RAIN_TEXTURE_LAYERS.flatMap(() => texel)),
+        { bytesPerRow: 4, rowsPerImage: 1 },
+        { width: 1, height: 1, depthOrArrayLayers: CHARACTER_RAIN_TEXTURE_LAYERS.length },
+      );
+      this.characterRainTexture = neutral;
+    }
+    this.characterRainSource = source;
+    return this.characterRainTexture;
+  }
+
+  // The game's sampler_LinearRepeat (trilinear)
+  private getCharacterRainSampler(): GPUSampler {
+    if (!this.characterRainSampler) {
+      this.characterRainSampler = this.device.createSampler({
+        label: 'characterRainSampler',
+        magFilter: 'linear',
+        minFilter: 'linear',
+        mipmapFilter: 'linear',
+        addressModeU: 'repeat',
+        addressModeV: 'repeat',
+      });
+    }
+    return this.characterRainSampler;
   }
 
   // The game samples _SceneColorTexture through sampler_LinearClamp

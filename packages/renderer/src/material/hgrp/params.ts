@@ -797,6 +797,12 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       float('_BackFaceNormalFlip', 0, TOGGLE),
       'Unity enum On = 0 / Off = 1: 0 shades a back face with the reversed normal',
     ),
+    f32(
+      'disable_rain_effect',
+      'surface',
+      float('_DisableRainEffectOnMaterial', 0, { min: 0, max: 1, step: 0.01 }),
+      'subtracted from the draw weather before its gates: 1 keeps the material dry (lighting/hgrp_weather.wgsl)',
+    ),
     {
       name: 'fur_strands',
       type: 'f32',

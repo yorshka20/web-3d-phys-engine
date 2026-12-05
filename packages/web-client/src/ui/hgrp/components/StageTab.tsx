@@ -22,6 +22,7 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
+import { WeatherFields } from './WeatherFields';
 
 interface StageTabProps {
   snapshot: WorkbenchSnapshot;
@@ -52,6 +53,7 @@ export function StageTab({ snapshot }: StageTabProps) {
     applyFloorSettings,
     activeSceneLightCount,
   } = opts;
+  const weather = opts.weather();
   const currentLook = snapshot.looks.find((entry) => entry.id === snapshot.activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
 
@@ -407,6 +409,16 @@ export function StageTab({ snapshot }: StageTabProps) {
         </div>
       ),
     },
+    ...(weather
+      ? [
+          {
+            id: 'weather',
+            title: 'Weather',
+            badge: weather.preview ? 'preview' : weather.raining ? 'raining' : undefined,
+            render: () => <WeatherFields weather={weather} onChange={bump} />,
+          },
+        ]
+      : []),
     {
       id: 'post',
       title: 'Post-processing',

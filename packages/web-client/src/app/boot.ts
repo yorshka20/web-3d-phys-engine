@@ -28,6 +28,7 @@ import { EntityRenderVfxSystem } from '@ecs/systems/rendering/EntityRenderVfxSys
 import { LightGroupSystem } from '@ecs/systems/rendering/LightGroupSystem';
 import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulationSystem';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
+import { WeatherExposureSystem } from '@ecs/systems/environment/WeatherExposureSystem';
 import { rgba } from '@ecs/utils/color';
 import { Vertex3D } from '@renderer/geometry/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -96,6 +97,7 @@ export async function bootApp({
   world.addSystem(new ClipEffectSystem());
   world.addSystem(new ParameterVisibilitySystem());
   world.addSystem(new ParameterToggleSystem());
+  world.addSystem(new WeatherExposureSystem());
   world.addSystem(new SocketSystem());
   world.addSystem(new ParticleSimulationSystem());
   world.addSystem(new EffectMeshSystem());

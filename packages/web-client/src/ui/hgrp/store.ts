@@ -27,6 +27,7 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
+import { hgrpWeather } from '../../stages/hgrp/weather';
 import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import {
   AntiAliasingMode,
@@ -828,6 +829,7 @@ export function getStageDebugOptions() {
     floorSettings,
     applyFloorSettings,
     requestFrameHold,
+    weather: () => (connectedWorld ? hgrpWeather(connectedWorld) : undefined),
   };
 }
 

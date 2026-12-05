@@ -40,3 +40,7 @@
 // reads it with. Only the distortion shaders (VFXRefract, VFXRadialBlur) sample it.
 @group(3) @binding(9) var scene_color_copy: texture_2d<f32>;
 @group(3) @binding(10) var scene_color_sampler: sampler;
+// The character rain textures (renderer/sceneWeather.ts), one layer each: 0 cloth drops,
+// 1 cloth streaks, 2 face drip, 3 face droplet; read through the game's sampler_LinearRepeat
+@group(3) @binding(11) var character_rain_textures: texture_2d_array<f32>;
+@group(3) @binding(12) var character_rain_sampler: sampler;

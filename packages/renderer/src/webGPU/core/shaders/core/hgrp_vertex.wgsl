@@ -31,6 +31,9 @@ fn hgrp_vertex_output(input: GLTFVertexInput) -> GLTFVertexOutput {
     output.uv0 = input.texcoord_0;
     output.uv1 = input.texcoord_1;
     output.color = input.color_0;
+    output.rest_position = morphed.position;
+    output.rest_normal = morphed.normal;
+    output.rest_tangent = input.tangent;
 
     return output;
 }

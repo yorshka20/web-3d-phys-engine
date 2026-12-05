@@ -5,7 +5,8 @@
 // With the SDF subsystem on (face), the shade value is the SDF face-shadow factor instead of
 // the biased n.l and _SDFRimColor tints the albedo at grazing view (lighting/hgrp/sdf.wgsl).
 // The specular slot holds a GGX lobe gated by the SDF mask plus the nose highlight; emission
-// layers on top. The emotion atlas is still to come. Group-2 bindings and the subsystem hooks
+// layers on top. The weather (lighting/hgrp_weather.wgsl) beads the body and drips down the
+// face. The emotion atlas is still to come. Group-2 bindings and the subsystem hooks
 // come from the permutation's generated fragments (material/hgrp).
 
 @fragment
@@ -28,15 +29,22 @@ fn fs_main(
         input.uv0,
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
-    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
+    var surface = hgrp_metallic_gloss(input.uv0);
+    // The body's beads tilt the diffuse normal and leave the specular one dry; the face's drips
+    // tilt the specular normal and leave the diffuse one dry (b122 / b134)
+    let wet = hgrp_skin_weather(input, raw, n, view_dir, surface.g, 1.0 - surface.a);
+    let nd = wet.diffuse_normal;
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), nd, view_dir);
     var inputs = hgrp_shade_inputs(
         input.uv0,
         hgrp_base_sample(input.uv0),
-        n,
+        nd,
         view_dir,
         0.0,
         fresnel,
     );
+    inputs.albedo = inputs.albedo * wet.shade;
+    inputs.shadow_color = inputs.shadow_color * wet.shade;
     // The skin variants sample the diffuse ramp ONCE (b96 / b135): there is no view ramp on
     // skin, only on cloth, and their blend reads `clamp(ao + ramp.a, 0, 1)` where cloth reads
     // `clamp(ao x rampV + ramp.a, 0, 1)`. A view ramp of 1 makes the shared blend that, which
@@ -50,29 +58,33 @@ fn fs_main(
     // Pelica's a two-level region mask, both with a uniform light albedo underneath), and the
     // game shows no shadow on forward-facing bare skin — its texture importer drops the alpha,
     // so the shader reads 1. Learnings hgrp-decompiled-formulas.md §2.
-    var surface = hgrp_metallic_gloss(input.uv0);
     // ...which leaves the ceiling to the character's own shadow, the term the game reads there
     // (lighting/hgrp_shadow.wgsl): hair onto the face, a sleeve onto an arm.
     let character_shadow =
         hgrp_character_shadow(input.world_position, n, input.position.xy);
-    surface.b = mix(1.0, character_shadow, inputs.shadow_gate);
-    let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
+    surface.b = mix(1.0, character_shadow, inputs.shadow_gate) * wet.occlusion;
+    surface.a = 1.0 - wet.roughness;
+    let core = hgrp_shade_lit(inputs, hgrp_horizontal(nd), hgrp_ambient_tint(nd), surface);
 
     // Specular slot (formulas §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo, _Metallic),
     // no spec ramp; the nose highlight is added into the same slot so it is lit like a highlight.
+    // The SDF mask's gate is already in the weather's specular amount.
+    let ns = wet.spec_normal;
     let roughness = 1.0 - surface.a;
     let alpha = hgrp_ggx_alpha(roughness);
     let h = hgrp_half_vector(view_dir);
-    let d = hgrp_ggx_d(dot(n, h), alpha);
-    let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
-    let f0 = mix(vec3<f32>(0.04 * surface.g * core.spec_gate), core.albedo, surface.r);
+    let d = hgrp_ggx_d(dot(ns, h), alpha);
+    let ndotv = clamp(dot(ns, view_dir), 0.0, 1.0);
+    let f0 = mix(vec3<f32>(0.04 * wet.specular), core.albedo, surface.r);
     let highlight = hgrp_face_highlight(input.uv0, view_dir);
-    let spec = (f0 * hgrp_spec_term(d, alpha, ndotv) + highlight) *
-        (hgrp_shade_spec(core.w2)) * core.light;
+    let spec_light = hgrp_shade_spec(core.w2) * core.light;
+    let spec = (f0 * hgrp_spec_term(d, alpha, ndotv) + highlight) * spec_light;
+    let lit = hgrp_wet_bead_color(core.lit, spec, spec_light, h, wet) +
+        hgrp_wet_face_matcap(wet, surface.b);
 
     let emission = hgrp_emission(input.uv0);
     let color = hgrp_punctual_lights(
-        hgrp_bright_saturation(core.lit + spec) + emission + fresnel.emission +
+        hgrp_bright_saturation(lit) + emission + fresnel.emission +
             hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir) +
             dissolve_edge,
         HGRPPunctualInputs(

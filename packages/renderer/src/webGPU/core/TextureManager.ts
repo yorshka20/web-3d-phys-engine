@@ -151,42 +151,86 @@ export class TextureManager {
     return texture;
   }
 
+  /**
+   * A 2D array texture with one layer per image (all of one size), with its mip chain. Not
+   * registered: the caller owns it and destroys it when it replaces the images.
+   */
+  createArrayTexture(
+    label: string,
+    images: readonly ImageBitmap[],
+    format: GPUTextureFormat,
+  ): GPUTexture {
+    const { width, height } = images[0];
+    const texture = this.device.createTexture({
+      label,
+      size: { width, height, depthOrArrayLayers: images.length },
+      format,
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+      mipLevelCount: mipLevelCountFor(width, height),
+    });
+    images.forEach((image, layer) => {
+      if (image.width !== width || image.height !== height) {
+        throw new Error(
+          `${label}: layer ${layer} is ${image.width}x${image.height}, not ${width}x${height}`,
+        );
+      }
+      this.device.queue.copyExternalImageToTexture(
+        { source: image },
+        { texture, origin: { x: 0, y: 0, z: layer } },
+        { width, height },
+      );
+    });
+    this.generateMipmaps(texture);
+    return texture;
+  }
+
   // Fills levels 1..n of a texture from level 0 (shaders/passes/mipmap.wgsl), one render pass
-  // per level, submitted at once. Sampling the source view of an sRGB format decodes and the
-  // target view re-encodes, so color maps average in linear light like Unity's importer does.
+  // per level and array layer, submitted at once. Sampling the source view of an sRGB format
+  // decodes and the target view re-encodes, so color maps average in linear light like Unity's
+  // importer does.
   generateMipmaps(texture: GPUTexture): void {
     if (texture.mipLevelCount <= 1) {
       return;
     }
     const pipeline = this.mipPipeline(texture.format);
     const encoder = this.device.createCommandEncoder({ label: `mipmaps_${texture.label}` });
-    for (let level = 1; level < texture.mipLevelCount; level++) {
-      const bindGroup = this.device.createBindGroup({
-        label: `mipmaps_${texture.label}_${level}`,
-        layout: this.mipBindGroupLayout!,
-        entries: [
-          {
-            binding: 0,
-            resource: texture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 }),
-          },
-          { binding: 1, resource: this.mipSampler! },
-        ],
-      });
-      const pass = encoder.beginRenderPass({
-        label: `mipmaps_${texture.label}_${level}`,
-        colorAttachments: [
-          {
-            view: texture.createView({ baseMipLevel: level, mipLevelCount: 1 }),
-            loadOp: 'clear',
-            storeOp: 'store',
-            clearValue: [0, 0, 0, 0],
-          },
-        ],
-      });
-      pass.setPipeline(pipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.draw(3);
-      pass.end();
+    for (let layer = 0; layer < texture.depthOrArrayLayers; layer++) {
+      const levelView = (level: number) =>
+        texture.createView({
+          dimension: '2d',
+          baseMipLevel: level,
+          mipLevelCount: 1,
+          baseArrayLayer: layer,
+          arrayLayerCount: 1,
+        });
+      for (let level = 1; level < texture.mipLevelCount; level++) {
+        const bindGroup = this.device.createBindGroup({
+          label: `mipmaps_${texture.label}_${layer}_${level}`,
+          layout: this.mipBindGroupLayout!,
+          entries: [
+            { binding: 0, resource: levelView(level - 1) },
+            { binding: 1, resource: this.mipSampler! },
+          ],
+        });
+        const pass = encoder.beginRenderPass({
+          label: `mipmaps_${texture.label}_${layer}_${level}`,
+          colorAttachments: [
+            {
+              view: levelView(level),
+              loadOp: 'clear',
+              storeOp: 'store',
+              clearValue: [0, 0, 0, 0],
+            },
+          ],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3);
+        pass.end();
+      }
     }
     this.device.queue.submit([encoder.finish()]);
   }

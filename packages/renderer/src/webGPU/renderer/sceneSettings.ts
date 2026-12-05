@@ -1,5 +1,6 @@
 import { HGRP_TEXTURE_SLOTS } from '../../material/hgrp';
 import { sceneEnvironment } from './sceneEnvironment';
+import { sceneWeather } from './sceneWeather';
 
 // Global scene presentation controls, mutated by stages and the calibration GUI
 // (module-scoped singleton, same rule as tonemapSettings — pass-level state that belongs
@@ -219,6 +220,6 @@ export function packSceneLighting(
   } else {
     out.fill(0, 24, 48);
   }
-  out.set([ditherFrame, 0, 0, 0], 48);
+  out.set([ditherFrame, sceneWeather.textureTiling, 0, 0], 48);
   return out;
 }
