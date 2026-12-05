@@ -132,6 +132,7 @@ import { completePreset, readRawMaterials } from './material-preset.mjs';
 import { cookBattle } from './battle.mjs';
 import { cookWeather } from './weather.mjs';
 import { cookVfx } from './vfx.mjs';
+import { packVfxLibrary } from './vfx-packs.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const blenderBin = process.env.BLENDER_BIN || 'blender';
@@ -1845,6 +1846,10 @@ if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !b
   if (fs.existsSync(path.join(src, '_vfx', 'index.json'))) await cookVfx({ src, out, chars });
   else console.log('\n[vfx] no _vfx/index.json in the export, effects skipped');
 }
+
+// The published form of the effect library: packs by the folders naming the effects, so after
+// anything that writes effects or the files naming them (triggers, battle timelines, weapons)
+if (!presetOnly && !lightingOnly && !clipsOnly) packVfxLibrary(out);
 
 console.log(
   `\n[convert] ${actors.length} actors in ${((Date.now() - t0) / 1000).toFixed(0)}s with ${jobs} jobs` +

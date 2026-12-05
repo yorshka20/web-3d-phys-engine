@@ -8,6 +8,7 @@ import type { FolderApi } from 'tweakpane';
 import type { HGRPAssetManifest } from './hgrp/assetManifest';
 import {
   createVfxLibrary,
+  listVfxEffects,
   loadVfxEffect,
   type VfxLibrary,
   type VfxMaterialReport,
@@ -31,6 +32,7 @@ export interface CookedEffectReport extends VfxMaterialReport {
 // Module scope: the debug tab is rebuilt whenever it is shown, the state must survive it
 const cooked = {
   library: undefined as VfxLibrary | undefined,
+  effects: [] as string[],
   error: '',
   effect: DEFAULT_COOKED_EFFECT,
   entity: undefined as Entity | undefined,
@@ -51,8 +53,9 @@ export async function createCookedEffect(world: World, position: [number, number
   cooked.entity = entity;
   try {
     cooked.library = await fetchCookedLibrary();
-    if (!cooked.library.effects.includes(cooked.effect)) {
-      cooked.effect = cooked.library.effects[0] ?? '';
+    cooked.effects = await listVfxEffects(cooked.library);
+    if (!cooked.effects.includes(cooked.effect)) {
+      cooked.effect = cooked.effects[0] ?? '';
     }
     if (cooked.effect) await playCookedEffect(world, cooked.effect);
   } catch (error) {
@@ -170,7 +173,7 @@ export function mountCookedEffectFolder(
   const pickerBinding = folder
     .addBinding(picker, 'effect', {
       label: 'effect',
-      options: Object.fromEntries(library.effects.map((name) => [name, name])),
+      options: Object.fromEntries(cooked.effects.map((name) => [name, name])),
     })
     .on('change', (ev) => {
       if (ev.value === cooked.effect || cooked.loading) return;

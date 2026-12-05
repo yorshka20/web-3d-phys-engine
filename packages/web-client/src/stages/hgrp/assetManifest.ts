@@ -53,10 +53,11 @@ export const HGRP_ASSET_KINDS = {
   // (scripts/hgrp/vfx-weapons.mjs); the effects themselves are the library's
   weaponEffects: /^_weapons\/[^/]+\/effects\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
-  // The effect library (scripts/hgrp/vfx.mjs): one effect and its materials per prefab, the
-  // meshes and textures they share; a character's triggers name its effects
-  vfxEffect: /^_vfx\/[^/]+\.vfx\.json$/,
-  vfxPreset: /^_vfx\/[^/]+\.preset\.json$/,
+  // The effect library (scripts/hgrp/vfx.mjs): the effects with their materials, published in
+  // packs by the folders naming them (scripts/hgrp/vfx-packs.mjs), and the meshes and textures
+  // they share; a character's triggers name its effects
+  vfxPackIndex: /^_vfx\/packs\/index\.json$/,
+  vfxPack: /^_vfx\/packs\/(?!index\.json$)[^/]+\.json$/,
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
   vfxTexture: /^_vfx\/textures\/[^/]+\.png$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),

@@ -249,6 +249,8 @@ packages/web-client/assets/hgrp/_vfx/            # the effect library (vfx.mjs)
   <effect>.preset.json   # its materials, `character` = the effect
   meshes/<mesh>.glb      # the meshes the effects draw or emit from
   textures/*.png         # every texture the effect presets reference, once
+  packs/<owners>.json    # what the page loads: effects + presets grouped by the folders naming them (vfx-packs.mjs)
+  packs/index.json       # effect name -> its pack
 packages/web-client/assets/hgrp/<actor>/vfx.json # HGRPVfxTriggers: character clip -> states -> effects, each on a glb node
 packages/web-client/assets/hgrp/_global/renderpipeline.json
 ```
@@ -425,6 +427,13 @@ evaluation, stepped keys, wrap modes; gradient key times in 1/65535, fixed mode 
 key), PPtrs are indices or file names, and what the format does not carry is listed per effect in
 `unsupported` and counted in the report the run prints. Entity render VFX (`_vfx/entity/`) are
 not cooked yet.
+
+The page never reads the per-effect files: `convert.mjs` then packs them (`vfx-packs.mjs`), one
+JSON per set of top-level asset folders whose data names the effect (`laevat.json`,
+`_global+laevat.json`; an effect no data plays is loaded alone and packed alone,
+`_unowned.<name>.json`), plus an index from effect to pack. One file per effect and per preset
+was more files than a Pages deployment takes (20000); a character's effects now arrive in a few
+requests.
 
 Facts the cook depends on:
 

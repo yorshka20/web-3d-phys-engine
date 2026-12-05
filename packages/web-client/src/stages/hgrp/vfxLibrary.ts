@@ -20,7 +20,9 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
 
 // The cooked effect library (`<hgrp root>/_vfx/`, scripts/hgrp/vfx.mjs) as the particle
-// simulation consumes it: an effect with everything its renderers draw with resolved — its
+// simulation consumes it. Effects and their presets come in packs (`_vfx/packs/`,
+// scripts/hgrp/vfx-packs.mjs): the pack index names each effect's pack, and a pack is fetched
+// once, with every effect in it, the first time one of them is asked for. Then each effect is an effect with everything its renderers draw with resolved — its
 // materials built from its preset, their textures and its meshes registered. A material whose
 // shader has an HGRP particle path becomes the HGRP material the character stages build from
 // the same preset format; any other effect shader goes through a stand-in adapter onto
@@ -35,6 +37,20 @@ import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
 // (VfxMeshRenderer.skin) is one skinned instance: its joint palette is EffectMeshSystem's.
 
 const VFX_ROOT = '_vfx/';
+const VFX_PACK_SCHEMA_VERSION = 1;
+
+interface VfxPack {
+  schemaVersion: number;
+  effects: Record<string, VfxEffect>;
+  // By preset file name (VfxEffect.preset)
+  presets: Record<string, HGRPPreset>;
+}
+
+interface VfxPackIndex {
+  schemaVersion: number;
+  // Effect name -> pack name (`_vfx/packs/<pack>.json`)
+  packs: Record<string, string>;
+}
 const VFX_ENTITY_ROOT = `${VFX_ROOT}entity/`;
 // Unity BlendMode enum values (UnityEngine.Rendering.BlendMode)
 const BLEND_ONE = 1;
@@ -44,8 +60,9 @@ const BLEND_ONE_MINUS_SRC_ALPHA = 10;
 export interface VfxLibrary {
   manifestUrl: string;
   manifest: HGRPAssetManifest;
-  // Every effect the manifest publishes, by name
-  effects: string[];
+  // The pack index, fetched on first use
+  index?: Promise<VfxPackIndex>;
+  readonly packs: Map<string, Promise<VfxPack>>;
   // Loads by effect name, shared by every caller
   readonly loads: Map<string, Promise<LoadedVfxEffect>>;
   // Every entity render VFX the manifest publishes, by name
@@ -74,19 +91,49 @@ export interface LoadedEntityVfx {
 }
 
 export function createVfxLibrary(manifest: HGRPAssetManifest, manifestUrl: string): VfxLibrary {
-  const named = (kind: 'vfxEffect' | 'vfxEntity', prefix: string, suffix: string) =>
-    Object.keys(manifest.files)
-      .filter((path) => hgrpAssetKind(path) === kind)
-      .map((path) => path.slice(prefix.length, -suffix.length))
-      .sort();
   return {
     manifestUrl,
     manifest,
-    effects: named('vfxEffect', VFX_ROOT, '.vfx.json'),
+    packs: new Map(),
     loads: new Map(),
-    entityEffects: named('vfxEntity', VFX_ENTITY_ROOT, '.entity.json'),
+    entityEffects: Object.keys(manifest.files)
+      .filter((path) => hgrpAssetKind(path) === 'vfxEntity')
+      .map((path) => path.slice(VFX_ENTITY_ROOT.length, -'.entity.json'.length))
+      .sort(),
     entityLoads: new Map(),
   };
+}
+
+function packIndex(library: VfxLibrary): Promise<VfxPackIndex> {
+  if (!library.index) {
+    const index = fetchJson<VfxPackIndex>(vfxUrl(library, 'packs/index.json')).then((read) => {
+      if (read.schemaVersion !== VFX_PACK_SCHEMA_VERSION) {
+        throw new Error(
+          `${VFX_ROOT}packs/index.json schema ${read.schemaVersion}, expected ` +
+            `${VFX_PACK_SCHEMA_VERSION} (re-run scripts/hgrp/convert.mjs --vfx-only)`,
+        );
+      }
+      return read;
+    });
+    index.catch(() => (library.index = undefined));
+    library.index = index;
+  }
+  return library.index;
+}
+
+function loadPack(library: VfxLibrary, pack: string): Promise<VfxPack> {
+  let load = library.packs.get(pack);
+  if (!load) {
+    load = fetchJson<VfxPack>(vfxUrl(library, `packs/${pack}.json`));
+    load.catch(() => library.packs.delete(pack));
+    library.packs.set(pack, load);
+  }
+  return load;
+}
+
+/** Every effect the library publishes, by name. */
+export async function listVfxEffects(library: VfxLibrary): Promise<string[]> {
+  return Object.keys((await packIndex(library)).packs).sort();
 }
 
 /** `name` with its resources, loaded on first use. A failed load is retried on the next ask. */
@@ -94,8 +141,11 @@ export function loadVfxEffect(library: VfxLibrary, name: string): Promise<Loaded
   let load = library.loads.get(name);
   if (!load) {
     load = (async () => {
-      const effect = await fetchJson<VfxEffect>(vfxUrl(library, `${name}.vfx.json`));
-      const preset = await fetchJson<HGRPPreset>(vfxUrl(library, effect.preset));
+      const pack = (await packIndex(library)).packs[name];
+      if (!pack) throw new Error(`effect ${name} is not in the effect library`);
+      const { effects, presets } = await loadPack(library, pack);
+      const effect = effects[name];
+      const preset = presets[effect.preset];
       const { resources, materials } = await resolveResources(library, effect, preset);
       return { effect, resources, materials };
     })();
