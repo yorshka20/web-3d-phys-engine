@@ -15,12 +15,13 @@ export interface LocomotionAnimParams {
   jumping?: string;
   // The turn on the spot toward the way to face (MoveIntentComponent.face)
   turnInPlace?: TurnInPlaceParams;
-  // Bool: an attack / the skill / the ultimate is asked and waits for the graph to take it: raised by the
+  // Bool: an attack / a skill is asked and waits for the graph to take it: raised by the
   // intent's edge, held until the graph's state changes (the asked state entered, or another
   // that drops the ask)
   attack?: string;
   skill?: string;
   ultimate?: string;
+  comboSkill?: string;
   // Bool: a dodge is asked, held the same way; a dodge on the move turns the character to the
   // way asked as the graph enters it
   dodge?: string;
@@ -82,6 +83,7 @@ export class LocomotionAnimComponent extends Component {
   attackAsked = false;
   skillAsked = false;
   ultimateAsked = false;
+  comboSkillAsked = false;
   dodgeAsked = false;
   // The way a dodge asked on the ground goes (radians); undefined without one
   dodgeYaw: number | undefined = undefined;
@@ -114,6 +116,7 @@ export class LocomotionAnimComponent extends Component {
     this.attackAsked = false;
     this.skillAsked = false;
     this.ultimateAsked = false;
+    this.comboSkillAsked = false;
     this.dodgeAsked = false;
     this.dodgeYaw = undefined;
     this.steered = false;

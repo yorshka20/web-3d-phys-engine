@@ -22,12 +22,12 @@ const STANDING_SHARE = 0.1;
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
  * W/S along the active camera's view over the ground, A/D across it, a press of Ctrl to toggle
- * walking, Space to jump, a left click to attack, E for the skill and Q for the ultimate. A
- * press of Shift dodges (on the move a dash); held, the move goes on as a sprint. From a
- * stand, a tap of the direction keys turns the character on the spot toward the tapped
- * direction (MoveIntentComponent.face) and a hold moves it. While its graph holds the player
- * off (the start of an ultimate), the character is asked nothing. The keys arrive on the
- * camera's Input3DComponent, where Input3DSystem writes them.
+ * walking, Space to jump, a left click to attack, E for the skill, Q for the ultimate and R
+ * for the combo skill. A press of Shift dodges (on the move a dash); held, the move goes on as
+ * a sprint. From a stand, a tap of the direction keys turns the character on the spot toward
+ * the tapped direction (MoveIntentComponent.face) and a hold moves it. While its graph holds
+ * the player off (the start of an ultimate or a combo skill), the character is asked nothing.
+ * The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
   // Walking instead of running: a press of the walk key toggles it
@@ -90,6 +90,7 @@ export class PlayerControlSystem extends System {
     const jump = pressed('up');
     const skill = pressed('skill');
     const ultimate = pressed('ultimate');
+    const comboSkill = pressed('comboSkill');
     const attack = pressed('click');
     // The player's one character decides whether it stands: the first controlled one
     const movement = controlled[0].tryGetComponent(CharacterMovementComponent);
@@ -107,6 +108,7 @@ export class PlayerControlSystem extends System {
         intent.attack = false;
         intent.skill = false;
         intent.ultimate = false;
+        intent.comboSkill = false;
         intent.dodge = false;
         intent.steer = false;
         continue;
@@ -118,6 +120,7 @@ export class PlayerControlSystem extends System {
       intent.attack = attack;
       intent.skill = skill;
       intent.ultimate = ultimate;
+      intent.comboSkill = comboSkill;
       intent.dodge = dodge;
       intent.steer = steer;
       // A tap sets the way to face; moving off drops it, the move's own direction leads

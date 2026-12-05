@@ -17,10 +17,11 @@ export class MoveIntentComponent extends Component {
   speedScale = 1;
   // Asks for a jump this frame: an edge, not a held key
   jump = false;
-  // Ask for the next normal attack, the skill, the ultimate or a dodge this frame: edges
+  // Ask for the next normal attack, the skill, the ultimate, the combo skill or a dodge this frame: edges
   attack = false;
   skill = false;
   ultimate = false;
+  comboSkill = false;
   dodge = false;
   // A direction key went down this frame: an edge (held keys keep `direction`, not this)
   steer = false;
@@ -46,6 +47,7 @@ export class MoveIntentComponent extends Component {
     this.attack = false;
     this.skill = false;
     this.ultimate = false;
+    this.comboSkill = false;
     this.dodge = false;
     this.steer = false;
     this.face[0] = 0;

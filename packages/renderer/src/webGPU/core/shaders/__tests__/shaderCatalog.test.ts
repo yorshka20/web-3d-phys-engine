@@ -99,6 +99,8 @@ const PARTICLE_STREAM_LAYOUTS: string[][] = [
   ['position', 'normal', 'color', 'uv', 'uv2', 'custom1'],
   ['position', 'normal', 'color', 'uv', 'custom1', 'custom2'],
   ['position', 'color', 'uv', 'animBlend', 'center', 'ageLifetime', 'animFrame'],
+  ['position', 'normal', 'color', 'uv', 'uv2', 'center', 'custom1X'],
+  ['position', 'color', 'uv', 'custom1XY', 'custom2XYZ'],
 ];
 
 function particleShaderIds(): string[] {

@@ -15,6 +15,7 @@ export type Input3DPress =
   | 'walk'
   | 'skill'
   | 'ultimate'
+  | 'comboSkill'
   | 'cursor'
   | 'click';
 
@@ -39,6 +40,7 @@ export interface Input3DState {
   walk: boolean; // Ctrl - walk
   skill: boolean; // E - skill
   ultimate: boolean; // Q - ultimate skill
+  comboSkill: boolean; // R - combo skill
 
   // mouse locked state
   isMouseLocked: boolean;
@@ -68,6 +70,7 @@ export class Input3DComponent extends Component {
     walk: false,
     skill: false,
     ultimate: false,
+    comboSkill: false,
     isMouseLocked: false,
   };
 
@@ -156,6 +159,7 @@ export class Input3DComponent extends Component {
       walk: false,
       skill: false,
       ultimate: false,
+      comboSkill: false,
       isMouseLocked: false,
     };
   }

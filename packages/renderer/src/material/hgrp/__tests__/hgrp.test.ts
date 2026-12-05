@@ -1434,6 +1434,13 @@ describe('VFXBaseV2 particle path', () => {
       'uv2',
       'custom1',
     ]);
+    // A custom data stream names its width: custom1X fills one component
+    expect(hgrpParticleTexcoordStreams(['uv', 'uv2', 'center', 'custom1X', 'custom2'])).toEqual([
+      'uv',
+      'uv2',
+      'center',
+      'custom1X',
+    ]);
     expect(() => hgrpParticleTexcoordStreams(['uv', 'size', 'custom1'])).toThrow(/size/);
     expect(() => hgrpParticleTexcoordStreams(['uv', 'vertexID'])).toThrow(/vertexID/);
   });

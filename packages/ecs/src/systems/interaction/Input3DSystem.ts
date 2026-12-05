@@ -23,6 +23,7 @@ const KEY_MAP_3D = {
   AltRight: 'cursor',
   KeyE: 'skill',
   KeyQ: 'ultimate',
+  KeyR: 'comboSkill',
 } as const;
 
 // A left press released within this many pixels of where it went down is a click; further, it
@@ -44,6 +45,7 @@ export class Input3DSystem extends System {
     walk: false,
     skill: false,
     ultimate: false,
+    comboSkill: false,
     cursor: false,
   };
 
@@ -228,6 +230,7 @@ export class Input3DSystem extends System {
           walk: this.keyState.walk,
           skill: this.keyState.skill,
           ultimate: this.keyState.ultimate,
+          comboSkill: this.keyState.comboSkill,
         });
       }
     }

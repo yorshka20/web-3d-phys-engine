@@ -70,7 +70,14 @@ export class LocomotionAnimSystem extends System {
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
       if (params.jumping) graph.set(params.jumping, movement.jumping);
-      if (params.attack || params.skill || params.ultimate || params.dodge || params.steer) {
+      if (
+        params.attack ||
+        params.skill ||
+        params.ultimate ||
+        params.comboSkill ||
+        params.dodge ||
+        params.steer
+      ) {
         asks(params, locomotion, movement, intent, graph);
       }
       if (params.turnInPlace) {
@@ -101,6 +108,7 @@ function asks(
     state.attackAsked = false;
     state.skillAsked = false;
     state.ultimateAsked = false;
+    state.comboSkillAsked = false;
     state.dodgeAsked = false;
     state.dodgeYaw = undefined;
     state.steered = false;
@@ -109,6 +117,7 @@ function asks(
   state.attackAsked ||= intent.attack;
   state.skillAsked ||= intent.skill;
   state.ultimateAsked ||= intent.ultimate;
+  state.comboSkillAsked ||= intent.comboSkill;
   if (intent.dodge) {
     const [dx, dz] = intent.direction;
     state.dodgeAsked = true;
@@ -117,11 +126,13 @@ function asks(
   intent.attack = false;
   intent.skill = false;
   intent.ultimate = false;
+  intent.comboSkill = false;
   intent.dodge = false;
   intent.steer = false;
   if (params.attack) graph.set(params.attack, state.attackAsked);
   if (params.skill) graph.set(params.skill, state.skillAsked);
   if (params.ultimate) graph.set(params.ultimate, state.ultimateAsked);
+  if (params.comboSkill) graph.set(params.comboSkill, state.comboSkillAsked);
   if (params.dodge) graph.set(params.dodge, state.dodgeAsked);
   if (params.steer) graph.set(params.steer, state.steered);
 }

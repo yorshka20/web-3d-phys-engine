@@ -95,6 +95,10 @@ describe('locomotionGraph', () => {
         { clip: 'skill_clip', from: 0.4, to: 0.9 },
       ],
       ultimate: [{ clip: 'ult' }],
+      comboSkill: [
+        { clip: 'combo_skill', to: 0.2 },
+        { clip: 'combo_skill', from: 0.2 },
+      ],
       dodge: { forward: 'df', back: 'db' },
       dash: { l: { clip: 'dash_l', foot: -1 }, r: { clip: 'dash_r', foot: 1 } },
     },
@@ -161,7 +165,7 @@ describe('locomotionGraph', () => {
 
   it('plays an action’s parts in turn, each cut short by a direction, the last ending it', () => {
     const { from, states, continues } = actionGraph();
-    expect(continues).toEqual({ skill_2: 'skill', skill_3: 'skill' });
+    expect(continues).toMatchObject({ skill_2: 'skill', skill_3: 'skill' });
     expect(states.skill_2).toEqual({ kind: 'clip', clip: 'skill_end', loop: false, speed: 0.5 });
     expect(from('skill').find((t) => t.to === 'skill_2')).toMatchObject({
       exitTime: 0.5,
@@ -191,6 +195,16 @@ describe('locomotionGraph', () => {
     const to = from('ultimate').map((t) => t.to);
     expect(to).toEqual(expect.arrayContaining(['move', 'idle', 'dodge_back', 'jump_idle_l']));
     expect(into('skill')).toContain('ultimate');
+  });
+
+  it('enters the combo skill from the ground and the other skills, its parts in turn', () => {
+    const { from, into, continues } = actionGraph();
+    expect(into('combo_skill')).toEqual(
+      expect.arrayContaining(['idle', 'move', 'attack_1', 'skill', 'ultimate', 'dodge_back']),
+    );
+    expect(continues.combo_skill_2).toBe('combo_skill');
+    expect(from('combo_skill').find((t) => t.to === 'combo_skill_2')?.offset).toBe(0.2);
+    expect(into('ultimate')).toContain('combo_skill_2');
   });
 
   it('dashes off the foot the locomotion stands on, and enters actions out of a dodge once it stops blocking', () => {

@@ -28,6 +28,9 @@ import {
 //   ageLifetime   1           ParticleVertexInput.inst_age_percent
 //   custom1       4           ParticleVertexInput.inst_custom1
 //   custom2       4           ParticleVertexInput.inst_custom2
+//   custom<n>X    1           its x (Unity's Custom<n>X stream)
+//   custom<n>XY   2           its x, y
+//   custom<n>XYZ  3           its x, y, z
 //
 // A component no stream fills reads as the input assembler widens a short attribute: 0 for x,
 // y and z, 1 for w. A stream whose width the cooked list does not state (size, rotation,
@@ -49,6 +52,12 @@ export const HGRP_PARTICLE_STREAMS = {
   ageLifetime: { components: 1, source: 'input.inst_age_percent' },
   custom1: { components: 4, source: 'input.inst_custom1' },
   custom2: { components: 4, source: 'input.inst_custom2' },
+  custom1X: { components: 1, source: 'input.inst_custom1.x' },
+  custom1XY: { components: 2, source: 'input.inst_custom1' },
+  custom1XYZ: { components: 3, source: 'input.inst_custom1' },
+  custom2X: { components: 1, source: 'input.inst_custom2.x' },
+  custom2XY: { components: 2, source: 'input.inst_custom2' },
+  custom2XYZ: { components: 3, source: 'input.inst_custom2' },
 } as const satisfies Record<string, { components: number; source: string }>;
 
 export type HGRPParticleStream = keyof typeof HGRP_PARTICLE_STREAMS;

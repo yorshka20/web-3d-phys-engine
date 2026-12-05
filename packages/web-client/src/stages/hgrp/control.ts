@@ -187,9 +187,11 @@ async function controlOptions(
   const combat: Partial<HGRPCombat> = battle
     ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
     : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
-  const { combo = [], skill, ultimate, timing, holds } = combat;
+  const { combo = [], skill, ultimate, comboSkill, timing, holds } = combat;
   const clips = new Set(
-    [...combo.flat(), ...(skill ?? []), ...(ultimate ?? [])].map((part) => part.clip),
+    [...combo.flat(), ...(skill ?? []), ...(ultimate ?? []), ...(comboSkill ?? [])].map(
+      (part) => part.clip,
+    ),
   );
   await Promise.all(
     [...clips].map(async (name) => {
@@ -202,7 +204,7 @@ async function controlOptions(
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   return {
     name: `locomotion ${bodyType}`,
-    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill, ultimate } },
+    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill, ultimate, comboSkill } },
     combo: timing,
     holds,
     clip: (name) => {
