@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { testTuning } from './tuning';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
@@ -28,7 +29,7 @@ describe('LocomotionAnimSystem turn on the spot', () => {
     const character = world.createEntity('object');
     intent = world.createComponent(MoveIntentComponent, {}) as MoveIntentComponent;
     movement = world.createComponent(CharacterMovementComponent, {
-      gaitSpeeds: { walk: 1, run: 4, sprint: 6 },
+      tuning: testTuning(),
     }) as CharacterMovementComponent;
     const locomotion = world.createComponent(LocomotionAnimComponent, {
       params: {

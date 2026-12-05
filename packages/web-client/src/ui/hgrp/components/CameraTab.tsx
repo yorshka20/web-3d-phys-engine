@@ -72,20 +72,22 @@ export function CameraTab({ snapshot }: CameraTabProps) {
           </div>
         ) : controlMode.available ? (
           <div className="hgrp-field-list">
-            <SelectField
-              label="Locomotion set"
-              value={bodyType}
-              options={[
-                { value: '', label: 'Choose body type…' },
-                ...controlMode.bodyTypes.map((type) => ({ value: type, label: type })),
-              ]}
-              onValueChange={setBodyType}
-            />
+            {controlMode.bodyTypes.length > 0 && (
+              <SelectField
+                label="Locomotion set"
+                value={bodyType}
+                options={[
+                  { value: '', label: 'Choose body type…' },
+                  ...controlMode.bodyTypes.map((type) => ({ value: type, label: type })),
+                ]}
+                onValueChange={setBodyType}
+              />
+            )}
             <Button
               size="1"
               variant="soft"
-              disabled={!bodyType}
-              onClick={() => void enterControl(bodyType)}
+              disabled={controlMode.bodyTypes.length > 0 && !bodyType}
+              onClick={() => void enterControl(bodyType || undefined)}
             >
               <Footprints size={12} />
               Control {snapshot.subjectLabel}

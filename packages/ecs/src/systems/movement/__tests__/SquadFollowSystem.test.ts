@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { testTuning } from './tuning';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
 import { SquadComponent, type SquadSetting } from '../../../components/movement/SquadComponent';
@@ -34,7 +35,7 @@ describe('SquadFollowSystem', () => {
   const character = (ground: [number, number, number]): [Entity, CharacterMovementComponent] => {
     const entity = world.createEntity('object');
     const movement = world.createComponent(CharacterMovementComponent, {
-      gaitSpeeds: { walk: 1, run: 4, sprint: 6 },
+      tuning: testTuning(),
     }) as CharacterMovementComponent;
     movement.ground = ground;
     entity.addComponent(movement);

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { testTuning } from '../../movement/__tests__/tuning';
 import { AttackComboComponent } from '../../../components/combat/AttackComboComponent';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
@@ -18,7 +19,7 @@ describe('AttackComboSystem', () => {
     world.addSystem(new AttackComboSystem());
     const character = world.createEntity('object');
     movement = world.createComponent(CharacterMovementComponent, {
-      gaitSpeeds: { walk: 1, run: 4, sprint: 6 },
+      tuning: testTuning(),
     }) as CharacterMovementComponent;
     const combo = world.createComponent(AttackComboComponent, {
       param: 'combo',

@@ -155,7 +155,8 @@ export class SquadFollowSystem extends System {
     if (fromLeader > setting.teleportDis * unit) {
       ground[0] = target[0];
       ground[2] = target[1];
-      movement.speed = movement.driveSpeed = 0;
+      movement.speed = 0;
+      movement.velocity[0] = movement.velocity[1] = 0;
       follower.following = false;
       stand(intent);
       return;

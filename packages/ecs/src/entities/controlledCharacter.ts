@@ -8,9 +8,11 @@ import {
   type LocomotionSet,
   TURN_IN_PLACE_PARAMS,
 } from '@animation/locomotion/graph';
-import { measureLocomotion } from '@animation/locomotion/measure';
 import { AttackComboComponent } from '../components/combat/AttackComboComponent';
-import { CharacterMovementComponent } from '../components/movement/CharacterMovementComponent';
+import {
+  CharacterMovementComponent,
+  type MovementTuning,
+} from '../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../components/movement/PlayerControlComponent';
@@ -27,13 +29,10 @@ export interface ControlledCharacterOptions {
   set: LocomotionSet;
   // A clip of the set by its name there; every name in the set must resolve
   clip: (name: string) => AnimationClip;
-  // The clips' normalized units in the character's model units (a humanoid's human scale)
-  scale: number;
   // The model-space point the character stands on and turns about
   pivot: readonly [number, number, number];
-  // How high a jump climbs and the gravity it falls under, in the clips' units
-  jumpHeight: number;
-  gravity: number;
+  // How it moves, in its model units; the set's cycles are blended at the gaits' speeds
+  movement: MovementTuning;
   // The squad leader the character follows (SquadFollowSystem drives it); without one the
   // player's keys do (PlayerControlSystem)
   follow?: Entity;
@@ -66,9 +65,12 @@ export function takeCharacterControl(
   entity: Entity,
   options: ControlledCharacterOptions,
 ): ControlledPlayback {
-  const { set, scale } = options;
-  const { gaitSpeeds, jumpDelay } = measureLocomotion(set, options.clip, scale);
-  const { graph, jumps, turns, actions, combo } = locomotionGraph(options.name, set, gaitSpeeds);
+  const { set, movement } = options;
+  const { graph, jumps, turns, actions, combo } = locomotionGraph(
+    options.name,
+    set,
+    movement.gaitSpeeds,
+  );
   const program = compileAnimGraph(graph);
   // Until skill data says otherwise, a segment keeps the chain open for as long as it plays
   const segments = combo.map(({ state, clip }) => ({ state, window: options.clip(clip).duration }));
@@ -92,11 +94,8 @@ export function takeCharacterControl(
   );
   entity.addComponent(
     world.createComponent(CharacterMovementComponent, {
-      gaitSpeeds,
+      tuning: jumps ? movement : { ...movement, jumpHeight: 0 },
       pivot: [options.pivot[0], options.pivot[1], options.pivot[2]],
-      jumpHeight: jumps && jumpDelay !== undefined ? options.jumpHeight * scale : 0,
-      jumpDelay,
-      gravity: options.gravity * scale,
     }),
   );
   entity.addComponent(

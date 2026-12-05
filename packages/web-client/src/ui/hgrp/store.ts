@@ -89,6 +89,7 @@ import {
   enterHGRPControl,
   exitHGRPControl,
   hgrpBodyTypes,
+  hgrpNeedsBodyType,
   releaseHGRPCharacter,
   hgrpControlled,
   onHGRPControlChange,
@@ -137,7 +138,8 @@ export interface WorkbenchPlayback {
 export interface WorkbenchControl {
   // The character under control and its locomotion set; undefined outside control mode
   controlled: { assetId: string; label: string; bodyType: string } | undefined;
-  // Whether the subject can be put under control, and the locomotion sets its pool offers
+  // Whether the subject can be put under control, and the locomotion sets to choose from for
+  // a subject whose battle data does not name its body type (empty when it does)
   available: boolean;
   bodyTypes: string[];
 }
@@ -305,7 +307,7 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
       bodyType: controlled.bodyType,
     },
     available: subject !== undefined && canControlHGRPCharacter(subject),
-    bodyTypes: subject ? hgrpBodyTypes(subject) : [],
+    bodyTypes: subject && hgrpNeedsBodyType(subject) ? hgrpBodyTypes(subject) : [],
   };
 }
 
@@ -671,8 +673,11 @@ function releaseControlOf(character: HGRPStageCharacter): void {
   if (connectedWorld) releaseHGRPCharacter(connectedWorld, character);
 }
 
-/** Puts the subject under the player's control, moving with `bodyType`'s locomotion set. */
-export async function enterControl(bodyType: string): Promise<void> {
+/**
+ * Puts the subject under the player's control, moving with its body type's locomotion set;
+ * `bodyType` for a subject without battle data.
+ */
+export async function enterControl(bodyType?: string): Promise<void> {
   const subject = subjectHGRPCharacter();
   if (!subject || !connectedWorld) return;
   try {
