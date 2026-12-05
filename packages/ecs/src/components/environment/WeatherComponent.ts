@@ -1,0 +1,51 @@
+import { Component } from '../../core/ecs/Component';
+import type { WetnessSettings } from './wetness';
+
+/** Intensities the draws of every exposed character take instead of their own (preview). */
+export interface WeatherPreview {
+  rain: number;
+  wet: number;
+  wetGlobal: number;
+  snow: number;
+  // World height of the waterline the `wet` channel soaks up to
+  waterlineY: number;
+}
+
+export interface WeatherComponentProps {
+  settings?: WetnessSettings;
+}
+
+/**
+ * The weather of the scene, on its environment entity (one per world): whether it rains on the
+ * characters and how hard, on the client's rain scale (0..100). `settings` are the
+ * WaterInteractSettings that turn an intensity into wetness; without them nothing is wetted by
+ * rain or by a clip's SetWetIntensity, and only `preview` shows the shading. `preview` mirrors
+ * the client's HGCharacterVolume preview (charRainEffectPreview*): set, it replaces every
+ * character's own intensities, as `_CharacterParams10.x` does in the shader.
+ */
+export class WeatherComponent extends Component {
+  static componentName = 'Weather';
+
+  settings: WetnessSettings | undefined;
+  raining = false;
+  rainIntensity = 0;
+  preview: WeatherPreview | undefined = undefined;
+
+  constructor(props: WeatherComponentProps = {}) {
+    super(WeatherComponent.componentName);
+    this.settings = props.settings;
+  }
+
+  recreate(props: WeatherComponentProps = {}): void {
+    this.reset();
+    this.settings = props.settings;
+  }
+
+  reset(): void {
+    super.reset();
+    this.settings = undefined;
+    this.raining = false;
+    this.rainIntensity = 0;
+    this.preview = undefined;
+  }
+}

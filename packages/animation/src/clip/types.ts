@@ -1,4 +1,5 @@
 import type { FacialClip } from '../facial/facial';
+import type { ClipEvent } from './events';
 import type { HumanoidClip } from '../humanoid/clip';
 import type { ClipObjects } from './objects';
 import type { ClipParameter } from './parameters';
@@ -33,4 +34,6 @@ export interface AnimationClip {
   // Objects switched on and off and blend shape weights (extras.HGRP_activation /
   // HGRP_blendShapes)
   objects: ClipObjects;
+  // AnimationEvents by time (extras.HGRP_events): SetWetIntensity, WeaponVisible, …
+  events: ClipEvent[];
 }

@@ -5,6 +5,7 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponent';
 import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesComponent';
+import { AnimEventsComponent } from '../../../components/rendering/AnimEventsComponent';
 import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
 import { World } from '../../../core/ecs/World';
@@ -33,6 +34,7 @@ function holding(name: string, x: number, hide: number) {
     ],
     parameters: [{ hash: 7, sampler: undefined as unknown }],
     objects: { activation: [], blendShapes: [] },
+    events: [],
   };
 }
 
@@ -41,6 +43,7 @@ describe('SkeletalAnimationSystem', () => {
   let skeleton: SkeletonComponent;
   let curves: AnimCurvesComponent;
   let playback: AnimGraphComponent;
+  let events: AnimEventsComponent;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -48,6 +51,13 @@ describe('SkeletalAnimationSystem', () => {
     world.addSystem(new SkeletalAnimationSystem());
     const start = holding('start', 0, 1);
     const idle = holding('idle', 10, 0);
+    idle.events = [0, 0.6, 1.5].map((time) => ({
+      time,
+      functionName: `at${time}`,
+      stringParameter: '',
+      floatParameter: time,
+      intParameter: 0,
+    })) as never;
     for (const clip of [start, idle]) clip.parameters[0].sampler = clip.samplers[1];
     const model = {
       nodes: [
@@ -83,6 +93,8 @@ describe('SkeletalAnimationSystem', () => {
     host.addComponent(curves);
     playback = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
     host.addComponent(playback);
+    events = world.createComponent(AnimEventsComponent, {}) as AnimEventsComponent;
+    host.addComponent(events);
     world.addEntity(host);
   });
 
@@ -139,5 +151,25 @@ describe('SkeletalAnimationSystem', () => {
     playback.speed = 2;
     await world.updateRender(STEP);
     expect(playback.current?.elapsed).toBeCloseTo(2 * STEP);
+  });
+
+  it("fires the playing clip's events as its clock passes them, loops included", async () => {
+    play({ name: 'idle', root: { kind: 'clip', clip: 'idle' } });
+    const fired = async () => {
+      await world.updateRender(STEP);
+      return events.fired.map((event) => event.functionName);
+    };
+    // Entering the clip fires what is keyed at its start
+    expect(await fired()).toEqual(['at0']);
+    expect(await fired()).toEqual([]);
+    expect(await fired()).toEqual(['at0.6']);
+    for (let i = 0; i < 2; i++) await fired();
+    expect(await fired()).toEqual(['at1.5']);
+    expect(await fired()).toEqual([]);
+    // 2 s: the clock wraps onto the clip's start
+    expect(await fired()).toEqual(['at0']);
+
+    playback.playing = false;
+    expect(await fired()).toEqual([]);
   });
 });

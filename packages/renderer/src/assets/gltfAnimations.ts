@@ -5,6 +5,7 @@ import type { RigNode } from '@animation/rig';
 import { nodePaths } from '@animation/rig';
 import { readAccessorFloats } from './accessor';
 import { readClipObjectExtras } from '@animation/clip/objects';
+import { readClipEventExtras } from '@animation/clip/events';
 import { readClipParameterExtras } from '@animation/clip/parameters';
 import { readFacialClipExtras } from '@animation/facial/facial';
 import { readHumanoidClipExtras } from '@animation/humanoid/clip';
@@ -71,6 +72,7 @@ export function convertGLTFAnimations(
       facial: readFacialClipExtras(animation.getExtras(), samplers),
       parameters: readClipParameterExtras(animation.getExtras(), samplers),
       objects,
+      events: readClipEventExtras(animation.getExtras()),
     };
   });
   return { animations: converted, droppedChannels };

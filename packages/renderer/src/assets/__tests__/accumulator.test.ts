@@ -48,6 +48,7 @@ function clip(name: string, extra: Partial<AnimationClip>): AnimationClip {
     samplers: [],
     parameters: [],
     objects: { activation: [], blendShapes: [] },
+    events: [],
     ...extra,
   };
 }

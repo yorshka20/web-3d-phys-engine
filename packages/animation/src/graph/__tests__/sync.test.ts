@@ -33,6 +33,7 @@ function clipOf(
         ]
       : [],
     objects: { activation: [], blendShapes: [] },
+    events: [],
   };
 }
 

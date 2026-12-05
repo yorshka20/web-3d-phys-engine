@@ -24,6 +24,9 @@ import { ShapeComponent } from '../../components/physics/shape/ShapeComponent';
 import { SpiralMovementComponent } from '../../components/projectile/SpiralProjectileComponent';
 import { AnimationComponent } from '../../components/rendering/AnimationComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { AnimEventsComponent } from '../../components/rendering/AnimEventsComponent';
+import { WeatherComponent } from '../../components/environment/WeatherComponent';
+import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
@@ -114,6 +117,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ClipEffectsComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
+  AnimEventsComponent,
   RootMotionComponent,
   AnimGraphComponent,
   ParameterVisibilityComponent,
@@ -129,4 +133,6 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AttackComboComponent,
   SquadComponent,
   SquadFollowerComponent,
+  WeatherComponent,
+  WeatherExposureComponent,
 ];

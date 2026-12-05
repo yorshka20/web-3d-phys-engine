@@ -499,7 +499,7 @@ export function bakeClipOntoModel(
   modelDoc,
   clipFbxPath,
   bindPose,
-  { name, animatorName, humanoid, facial, curves, reach, meshTargets } = {},
+  { name, animatorName, humanoid, facial, curves, reach, meshTargets, events } = {},
 ) {
   if (!reach) throw new Error("bakeClipOntoModel needs the joints' reach (readJointReach)");
   const bodyRoot = skinBodyRoot(modelDoc);
@@ -750,6 +750,7 @@ export function bakeClipOntoModel(
     meshTargets,
   );
   keys += objects.keys;
+  writeEventExtras(animation, events);
 
   return {
     name: animation.getName(),
@@ -878,6 +879,26 @@ function writeParameterExtras(doc, animation, buffer, { parameters, times }) {
   });
   animation.setExtras({ ...animation.getExtras(), HGRP_parameters: entries });
   return keys;
+}
+
+/**
+ * Ship a clip's AnimationEvents as `extras.HGRP_events`, verbatim but for the fields the engine
+ * cannot use (the object reference, the send-message options): the client's handlers are keyed
+ * by `functionName` (SetWetIntensity, WeaponVisible, PostAudioEvent, ...) and each reads the one
+ * parameter it is written for. Sorted by time, as Unity fires them.
+ */
+function writeEventExtras(animation, events = []) {
+  if (events.length === 0) return;
+  const entries = [...events]
+    .sort((a, b) => a.time - b.time)
+    .map(({ time, functionName, data, floatParameter, intParameter }) => ({
+      time,
+      functionName,
+      stringParameter: data ?? '',
+      floatParameter: floatParameter ?? 0,
+      intParameter: intParameter ?? 0,
+    }));
+  animation.setExtras({ ...animation.getExtras(), HGRP_events: entries });
 }
 
 // Controller weights are 0..1 blend factors; 1e-4 is far below a visible eyelid step
@@ -1057,7 +1078,11 @@ function writeObjectExtras(doc, animation, buffer, objects, times, meshTargets) 
  * model's skeleton, no channels, and the curves' Animator parameters and object curves on the
  * file's frame grid. Returns the bake report writeClipGlb's caller reads.
  */
-export async function writeCurvesClipGlb(modelGlbPath, outPath, { name, curves, meshTargets }) {
+export async function writeCurvesClipGlb(
+  modelGlbPath,
+  outPath,
+  { name, curves, meshTargets, events },
+) {
   const io = createClipIO();
   const doc = await io.read(modelGlbPath);
   stripToSkeleton(doc);
@@ -1073,6 +1098,7 @@ export async function writeCurvesClipGlb(modelGlbPath, outPath, { name, curves, 
   }
   const objects = writeObjectExtras(doc, animation, buffer, curves.objects, times, meshTargets);
   keys += objects.keys;
+  writeEventExtras(animation, events);
   await writeClip(io, doc, outPath);
   return {
     name,

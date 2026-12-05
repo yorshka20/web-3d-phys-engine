@@ -66,6 +66,10 @@ export const HGRP_ASSET_KINDS = {
   // The gameplay settings every character shares: MovementSettings, the squad's formation and
   // follow / AI settings (verbatim from the export)
   gameplaySettings: /^_global\/(?:movement|formation|aiFollow|aiGlobal)\.json$/,
+  // The character weather data (scripts/hgrp/weather.mjs, weatherData.ts): the wetness curves,
+  // the rain textures' tiling and the textures themselves
+  weather: /^_global\/weather\.json$/,
+  weatherTexture: /^_global\/weather\/[^/]+\.png$/,
   // Entity render VFX (scripts/hgrp/vfx-entity.mjs): one effect per file, an additive one's
   // material beside it; their textures are the library's
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,

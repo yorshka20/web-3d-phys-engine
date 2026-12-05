@@ -72,7 +72,8 @@
  * textures — for a re-exported material set. --clips-only rebakes the clips of the selected
  * characters (and the _common sets) against the already converted models. --lighting-only
  * rewrites lighting.json and lighting.binding.json against the already converted models — for
- * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --vfx-only cooks
+ * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --weather-only
+ * cooks the character weather data (weather.mjs) alone. --vfx-only cooks
  * the effects (vfx.mjs) alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
@@ -129,6 +130,7 @@ import {
 import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
 import { cookBattle } from './battle.mjs';
+import { cookWeather } from './weather.mjs';
 import { cookVfx } from './vfx.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -147,12 +149,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--weapons-only') args.weaponsOnly = true;
     else if (argv[i] === '--vfx-only') args.vfxOnly = true;
     else if (argv[i] === '--battle-only') args.battleOnly = true;
+    else if (argv[i] === '--weather-only') args.weatherOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] ' +
-        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only] ' +
+        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only] ' +
         '[--jobs N]',
     );
     process.exit(1);
@@ -757,6 +760,7 @@ function readClipManifest(clipDir) {
       sidecar: row.humanoid && row.humanoidFile ? path.join(clipDir, row.humanoidFile) : undefined,
       // A generic clip's Animator parameters (WeaponHide, Deco<n>Hide, …) and object curves
       curves: !row.humanoid && row.curvesFile ? path.join(clipDir, row.curvesFile) : undefined,
+      events: row.events ?? [],
     }));
   // An `ok` row whose files are not there is a broken delivery, not a clip to drop: a humanoid
   // row without its sidecar would otherwise vanish from the conversion without a word
@@ -1044,8 +1048,15 @@ const {
   weaponsOnly,
   vfxOnly,
   battleOnly,
+  weatherOnly,
   jobs,
 } = parseArgs(process.argv);
+
+// The character weather data is JSON and a few textures, independent of every actor
+if (weatherOnly) {
+  cookWeather({ src, out });
+  process.exit(0);
+}
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -1795,6 +1806,21 @@ if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && !battleOnly && c
 if (battleOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !vfxOnly)) {
   if (fs.existsSync(path.join(src, '_global', 'battleEnums.json'))) cookBattle({ src, out, chars });
   else console.log('\n[battle] no _global/battleEnums.json in the export, world data skipped');
+}
+
+// The weather data is global, like the shared clip sets: a filtered run leaves it alone
+if (
+  !weaponsOnly &&
+  !presetOnly &&
+  !lightingOnly &&
+  !clipsOnly &&
+  !vfxOnly &&
+  !battleOnly &&
+  chars.length === 0
+) {
+  if (fs.existsSync(path.join(src, '_global', 'rain', 'waterInteract.json')))
+    cookWeather({ src, out });
+  else console.log('\n[weather] no _global/rain/ in the export, weather data skipped');
 }
 
 // The effects come last: a full run rebuilds the actor folders their triggers (vfx.json) are

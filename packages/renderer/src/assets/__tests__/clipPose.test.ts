@@ -89,6 +89,7 @@ describe('ClipPoseSampler', () => {
     ],
     parameters: [],
     objects: { activation: [], blendShapes: [] },
+    events: [],
   };
 
   it('composes a node along its parent chain as the full pose does', () => {

@@ -11,6 +11,7 @@ function clipOf(name: string, duration: number): AnimationClip {
     samplers: [],
     parameters: [],
     objects: { activation: [], blendShapes: [] },
+    events: [],
   };
 }
 

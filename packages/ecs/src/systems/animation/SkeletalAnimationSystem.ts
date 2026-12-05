@@ -1,13 +1,16 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { AnimEventsComponent } from '../../components/rendering/AnimEventsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { PoseAccumulator } from '@animation/graph/accumulator';
+import { clipEventsPassed } from '@animation/clip/events';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { PoseInertializer } from '@animation/graph/inertialization';
+import type { AnimPlayback } from '@animation/graph/program';
 import { rootMotionOf } from '@animation/locomotion/rootMotion';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -32,7 +35,8 @@ import { resolveGLTFModel } from './skeletonModel';
  * before any layer sees it.
  *
  * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent
- * and, on a frame the graph advanced, the motion of the advance to its RootMotionComponent.
+ * and, on a frame the graph advanced, the motion of the advance to its RootMotionComponent and
+ * the AnimationEvents the playing state's clip passed to its AnimEventsComponent.
  */
 export class SkeletalAnimationSystem extends System {
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
@@ -41,6 +45,9 @@ export class SkeletalAnimationSystem extends System {
   private readonly unreadCurves = new Map<number, number>();
   private readonly accumulators = new WeakMap<SkeletonComponent, PoseAccumulator>();
   private readonly inertializers = new WeakMap<PoseAccumulator, PoseInertializer>();
+  // What each event listener's state played as of the previous frame: the start of the window
+  // this frame's events are taken from
+  private readonly lastPlayed = new WeakMap<AnimEventsComponent, AnimPlayback>();
 
   constructor() {
     super('SkeletalAnimationSystem', SystemPriorities.ANIMATION, 'render');
@@ -77,6 +84,8 @@ export class SkeletalAnimationSystem extends System {
       } else if (animation) {
         animation.current = undefined;
       }
+      const events = entity.tryGetComponent(AnimEventsComponent);
+      if (events) this.collectEvents(events, animation?.current, animation?.playing ?? false);
       const pose = {
         translations: skeleton.translations!,
         rotations: skeleton.rotations!,
@@ -93,6 +102,41 @@ export class SkeletalAnimationSystem extends System {
         this.inertializerOf(accumulator, model).apply(pose, played, graph.takeInertialization());
       }
     }
+  }
+
+  /**
+   * The events the playing state's clip passed since the previous frame (Unity fires the
+   * events of the clip it plays; pose graph design §3.8). A state that keeps playing the same
+   * clip fires what its clock moved over, loops included; a state just entered — or replayed
+   * from its start — fires from the clip's start. A paused graph fires nothing, so a scrubbed
+   * clip never replays its events.
+   */
+  private collectEvents(
+    events: AnimEventsComponent,
+    current: AnimPlayback | undefined,
+    playing: boolean,
+  ): void {
+    events.fired.length = 0;
+    const last = this.lastPlayed.get(events);
+    if (current) this.lastPlayed.set(events, { ...current });
+    else this.lastPlayed.delete(events);
+    if (!current || !playing || current.clip.events.length === 0) return;
+    const { clip } = current;
+    const continued =
+      last !== undefined &&
+      last.clip === clip &&
+      last.state === current.state &&
+      current.elapsed >= last.elapsed;
+    if (!continued) {
+      clipEventsPassed(clip.events, clip.duration, -1, current.time, 0, events.fired);
+      return;
+    }
+    const wraps =
+      current.loop && clip.duration > 0
+        ? Math.floor((current.elapsed * current.speed) / clip.duration) -
+          Math.floor((last.elapsed * last.speed) / clip.duration)
+        : 0;
+    clipEventsPassed(clip.events, clip.duration, last.time, current.time, wraps, events.fired);
   }
 
   private inertializerOf(accumulator: PoseAccumulator, model: GLTFModel): PoseInertializer {

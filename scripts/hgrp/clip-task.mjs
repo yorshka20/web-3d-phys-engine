@@ -53,8 +53,14 @@ export default async function bakeClip({
         curves,
         reach,
         meshTargets,
+        events: clip.events,
       })
-    : await writeCurvesClipGlb(modelGlbPath, outPath, { name: clip.name, curves, meshTargets });
+    : await writeCurvesClipGlb(modelGlbPath, outPath, {
+        name: clip.name,
+        curves,
+        meshTargets,
+        events: clip.events,
+      });
   for (const note of report.notes ?? []) {
     lines.push({ level: 'log', text: `[clips] ${label}/${clip.name}: ${note}` });
   }

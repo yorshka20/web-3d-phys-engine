@@ -151,6 +151,23 @@ export interface RenderData {
 
   // Entity render VFX playing on this draw (a weapon's appear dissolve, an overlay fading out)
   vfx?: RenderEntityVfx;
+  // Weather on this draw; absent: dry
+  environmentEffect?: RenderEnvironmentEffect;
+}
+
+/**
+ * The weather on a draw's entity (the client's character environment effect, per-draw data
+ * `unity_Float4x5_Param2`): how hard it is rained on, soaked up to a waterline, soaked all over
+ * and snowed on, each 0..1. The HGRP character shading wets and snows the surface from these
+ * (shaders/lighting/hgrp_weather.wgsl); a draw without them is dry.
+ */
+export interface RenderEnvironmentEffect {
+  rain: number;
+  // Soaked below `waterlineY` (world height)
+  wet: number;
+  wetGlobal: number;
+  snow: number;
+  waterlineY: number;
 }
 
 /**
