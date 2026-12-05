@@ -102,6 +102,18 @@ export const COMBO_PARAM = 'combo';
 // attack is taken at once.
 export const COMBO_OPEN_PARAM = 'comboOpen';
 
+// The root states the set's actions play in: an attack segment's (counted from 0), the
+// skill's, the dodges' and the dash off each foot
+export const ACTION_STATES = {
+  attack: (segment: number) => `attack_${segment + 1}`,
+  skill: 'skill',
+  // The state of an action's part k (from 0): an action plays its parts in turn
+  part: (action: string, k: number) => (k === 0 ? action : `${action}_${k + 1}`),
+  dodgeBack: 'dodge_back',
+  dodgeForward: 'dodge_forward',
+  dash: (foot: LocomotionFoot) => `dash_${foot}`,
+} as const;
+
 const GAITS = ['walk', 'run', 'sprint'] as const;
 const FEET = ['l', 'r'] as const;
 // The clips' numbering of the gaits (their GaitMark curve); LocomotionAnimSystem's too
@@ -379,7 +391,7 @@ function actionStates(
   // any of them short, and the last ends the action
   const action = (name: string, kind: 'attack' | 'skill', parts: readonly ActionPart[]) => {
     if (parts.length === 0) throw new Error(`${name} plays no clip`);
-    const names = parts.map((_, k) => (k === 0 ? name : `${name}_${k + 1}`));
+    const names = parts.map((_, k) => ACTION_STATES.part(name, k));
     parts.forEach((part, k) => {
       const state = names[k];
       states[state] = { kind: 'clip', clip: part.clip, loop: false, speed: part.speed ?? 1 };
@@ -411,11 +423,11 @@ function actionStates(
     });
     return names;
   };
-  const attacks = combo.map((parts, i) => action(`attack_${i + 1}`, 'attack', parts));
+  const attacks = combo.map((parts, i) => action(ACTION_STATES.attack(i), 'attack', parts));
   if (skill) {
-    action('skill', 'skill', skill);
+    action(ACTION_STATES.skill, 'skill', skill);
     entries.push({
-      to: 'skill',
+      to: ACTION_STATES.skill,
       when: [asked(ACTION_PARAMS.skill)],
       from: ['locomotion', 'attack', 'dodge'],
     });
@@ -434,9 +446,9 @@ function actionStates(
     );
   };
   if (dodge?.back) {
-    ends('dodge_back', dodge.back);
+    ends(ACTION_STATES.dodgeBack, dodge.back);
     entries.push({
-      to: 'dodge_back',
+      to: ACTION_STATES.dodgeBack,
       when: [dodgeAsked, still],
       from: ['locomotion', 'attack', 'skill', 'dodge'],
     });
@@ -445,26 +457,26 @@ function actionStates(
     const clip = dash?.[foot];
     return clip ? [{ foot, clip }] : [];
   });
-  for (const { foot, clip } of dashes) ends(`dash_${foot}`, clip.clip);
+  for (const { foot, clip } of dashes) ends(ACTION_STATES.dash(foot), clip.clip);
   const forward = dodge?.forward;
-  if (forward) ends('dodge_forward', forward);
+  if (forward) ends(ACTION_STATES.dodgeForward, forward);
   const onTheMove = [dodgeAsked, moving];
   if (dashes.length > 0) {
     if (dashes.length > 1) {
       for (const { foot, clip } of dashes) {
         if (!clip.foot) continue;
         entries.push({
-          to: `dash_${foot}`,
+          to: ACTION_STATES.dash(foot),
           when: [...onTheMove, { curve: FOOT_CURVE, op: clip.foot > 0 ? '>' : '<', value: 0 }],
           from: ['locomotion'],
         });
       }
     }
-    entries.push({ to: `dash_${dashes[0].foot}`, when: onTheMove, from: ['locomotion'] });
+    entries.push({ to: ACTION_STATES.dash(dashes[0].foot), when: onTheMove, from: ['locomotion'] });
   }
   if (forward) {
     entries.push({
-      to: 'dodge_forward',
+      to: ACTION_STATES.dodgeForward,
       when: onTheMove,
       from:
         dashes.length > 0
@@ -473,7 +485,7 @@ function actionStates(
     });
   } else if (dashes.length > 0) {
     entries.push({
-      to: `dash_${dashes[0].foot}`,
+      to: ACTION_STATES.dash(dashes[0].foot),
       when: onTheMove,
       from: ['attack', 'skill', 'dodge'],
     });

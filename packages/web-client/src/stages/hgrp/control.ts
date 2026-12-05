@@ -33,6 +33,7 @@ import type { HGRPMontageClip } from './battleData';
 import { type HGRPCombat, hgrpCombat } from './combat';
 import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
 import { hgrpMovementTuning } from './movement';
+import { attachHGRPSkillVfx, detachHGRPSkillVfx, loadHGRPSkillVfx } from './skillVfx';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
@@ -228,6 +229,7 @@ export async function enterHGRPControl(
   );
   const entity = character.entity;
   if (!entity) throw new Error(`[hgrp] ${character.label} is not loaded`);
+  const skillVfx = loadHGRPSkillVfx(character, modelOf(character));
   const [options, ...settled] = await Promise.allSettled([
     controlOptions(character, bodyType, {}),
     ...candidates.map(async (other) =>
@@ -243,12 +245,14 @@ export async function enterHGRPControl(
     character.anchor[2],
   ];
 
+  const skills = await skillVfx;
   if (session) exitHGRPControl(world);
 
   const camera = activeCamera(world);
   const orbit = camera?.tryGetComponent(CameraControlComponent)?.getOrbitGoal();
   const locked = cameraViews().isLocked();
   const playback = takeCharacterControl(world, entity, options.value);
+  attachHGRPSkillVfx(world, character, skills);
   chosenBodyTypes.set(character.assetId, bodyType);
   leadSquad(world, entity, squad, hgrpStage.globalScale * character.scale);
   const followers: ControlSession['followers'] = [];
@@ -298,6 +302,7 @@ export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter
 }
 
 function giveBack(character: HGRPStageCharacter, playback: ControlledPlayback): void {
+  detachHGRPSkillVfx(character);
   if (character.entity) releaseCharacterControl(character.entity, playback);
   applyHGRPPlacement(character);
 }

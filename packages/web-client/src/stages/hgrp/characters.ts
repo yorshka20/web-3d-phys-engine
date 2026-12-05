@@ -129,8 +129,8 @@ interface HGRPCharacterSource {
   vfxUrl?: string;
   // Its Animator states and what its props play in each (animatorStates.ts)
   animatorUrl?: string;
-  // Its world side: skills, body type, movement data (battleData.ts); the characters the
-  // export gives a world template
+  // Its world side: skills and their timelines, where their effects mount, body type, movement
+  // data (battleData.ts); the characters the export gives a world template
   battleUrl?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClipUrls: Record<string, string>;

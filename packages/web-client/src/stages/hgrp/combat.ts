@@ -1,5 +1,6 @@
 import type { AttackComboSegment } from '@ecs/components/combat/AttackComboComponent';
-import type { ActionPart } from '@animation/locomotion/graph';
+import type { StateSkill } from '@ecs/components/combat/StateSkillsComponent';
+import { ACTION_STATES, type ActionPart } from '@animation/locomotion/graph';
 import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from './battleData';
 
 // A character's normal attack and skill as its skill data gives them (battle.json; decompiled
@@ -21,6 +22,52 @@ export interface HGRPCombat {
   skill?: ActionPart[];
 }
 
+function skillOf(battle: HGRPBattle, id: string): HGRPSkill {
+  const skill = battle.skills[id];
+  if (!skill) throw new Error(`[hgrp] battle.json has no skill ${id}`);
+  return skill;
+}
+
+function actionsOf<K extends HGRPSkillAction['kind']>(skill: HGRPSkill, kind: K) {
+  return skill.actions.filter((action): action is TimelineAction<K> => action.kind === kind);
+}
+
+// The attack segments: normalAttackList, then the skills the attack command reaches from them
+// that the list leaves out (a branch)
+function segmentsOf(battle: HGRPBattle): string[] {
+  const list = battle.bundle.normalAttackList;
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error('[hgrp] battle.json has no normalAttackList');
+  }
+  const segments = list.map(String);
+  for (let i = 0; i < segments.length; i++) {
+    for (const cache of actionsOf(skillOf(battle, segments[i]), 'comboCache')) {
+      for (const mapping of cache.mappings) {
+        if (mapping.cmdType === ATTACK_COMMAND && !segments.includes(mapping.skillId)) {
+          segments.push(mapping.skillId);
+        }
+      }
+    }
+  }
+  return segments;
+}
+
+// A skill's animation actions in the order they play, each one part of the action
+function animationsOf(battle: HGRPBattle, id: string): TimelineAction<'animation'>[] {
+  const skill = skillOf(battle, id);
+  // An action that starts once the skill is over never plays
+  const animations = actionsOf(skill, 'animation')
+    .filter((action) => action.start < skill.durationFrame)
+    .sort((a, b) => a.start - b.start);
+  if (animations.length === 0) throw new Error(`[hgrp] skill ${id} plays no animation`);
+  return animations;
+}
+
+function normalSkillOf(battle: HGRPBattle): string | undefined {
+  const id = battle.bundle.normalSkillId;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
 /**
  * The combat moves of a character with `battle`'s skill data; `clipName` names a montage's
  * clip in the character's clip pool.
@@ -29,36 +76,11 @@ export function hgrpCombat(
   battle: HGRPBattle,
   clipName: (clip: HGRPMontageClip) => string,
 ): HGRPCombat {
-  const skillOf = (id: string): HGRPSkill => {
-    const skill = battle.skills[id];
-    if (!skill) throw new Error(`[hgrp] battle.json has no skill ${id}`);
-    return skill;
-  };
-  const actionsOf = <K extends HGRPSkillAction['kind']>(skill: HGRPSkill, kind: K) =>
-    skill.actions.filter((action): action is TimelineAction<K> => action.kind === kind);
-
-  const list = battle.bundle.normalAttackList;
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new Error('[hgrp] battle.json has no normalAttackList');
-  }
-  const segments = list.map(String);
-  for (let i = 0; i < segments.length; i++) {
-    for (const cache of actionsOf(skillOf(segments[i]), 'comboCache')) {
-      for (const mapping of cache.mappings) {
-        if (mapping.cmdType === ATTACK_COMMAND && !segments.includes(mapping.skillId)) {
-          segments.push(mapping.skillId);
-        }
-      }
-    }
-  }
+  const segments = segmentsOf(battle);
 
   const partsOf = (id: string): ActionPart[] => {
-    const skill = skillOf(id);
-    // An action that starts once the skill is over never plays
-    const animations = actionsOf(skill, 'animation')
-      .filter((action) => action.start < skill.durationFrame)
-      .sort((a, b) => a.start - b.start);
-    if (animations.length === 0) throw new Error(`[hgrp] skill ${id} plays no animation`);
+    const skill = skillOf(battle, id);
+    const animations = animationsOf(battle, id);
     return animations.map((action, k) => {
       const montage = battle.montages[action.montage];
       if (!montage) throw new Error(`[hgrp] skill ${id}: no montage ${action.montage}`);
@@ -81,7 +103,7 @@ export function hgrpCombat(
   };
 
   const timingOf = (id: string): Omit<AttackComboSegment, 'states'> => {
-    const skill = skillOf(id);
+    const skill = skillOf(battle, id);
     const seconds = (frame: number) => frame / skill.frameRate;
     const window = (action: HGRPSkillAction) => ({
       start: seconds(action.start),
@@ -102,10 +124,28 @@ export function hgrpCombat(
     };
   };
 
-  const skillId = battle.bundle.normalSkillId;
+  const skillId = normalSkillOf(battle);
   return {
     combo: segments.map(partsOf),
     timing: segments.map(timingOf),
-    ...(typeof skillId === 'string' && skillId ? { skill: partsOf(skillId) } : {}),
+    ...(skillId ? { skill: partsOf(skillId) } : {}),
   };
+}
+
+/**
+ * The skill each attack and skill state of the control mode's graph casts (hgrpCombat's
+ * actions, one state per part), with where on the skill's timeline the state begins.
+ */
+export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> {
+  const casts: Record<string, StateSkill> = {};
+  const add = (cast: string, skill: string) => {
+    const { frameRate } = skillOf(battle, skill);
+    animationsOf(battle, skill).forEach((action, k) => {
+      casts[ACTION_STATES.part(cast, k)] = { skill, cast, offset: action.start / frameRate };
+    });
+  };
+  segmentsOf(battle).forEach((skill, i) => add(ACTION_STATES.attack(i), skill));
+  const skill = normalSkillOf(battle);
+  if (skill) add(ACTION_STATES.skill, skill);
+  return casts;
 }

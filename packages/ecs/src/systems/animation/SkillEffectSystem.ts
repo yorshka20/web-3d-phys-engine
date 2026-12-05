@@ -1,0 +1,318 @@
+import { mat3, mat4, quat, vec3, type ReadonlyMat4, type ReadonlyVec3 } from 'gl-matrix';
+import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import {
+  type LoadedSkillEffect,
+  type SkillEffectAction,
+  type SkillEffectMount,
+  type SkillEffectPlacement,
+  SkillEffectsComponent,
+  type SpawnedSkillEffect,
+} from '../../components/rendering/SkillEffectsComponent';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
+import { System } from '../../core/ecs/System';
+import { addEffectEntity } from './effectEntity';
+
+const FORWARD: ReadonlyVec3 = [0, 0, 1];
+const UP: ReadonlyVec3 = [0, 1, 0];
+
+// The host as the frame's placements read it
+interface HostFrame {
+  host: Entity;
+  world: ReadonlyMat4;
+  // Posed model matrices, 16 per node
+  pose: Float32Array;
+  // World units per host model unit
+  unit: number;
+  // World height of the ground the host stands on
+  groundY: number;
+}
+
+/**
+ * Plays the effects of the skill a host casts (SkillCastComponent) the way the client's skill
+ * timeline runs its EffectActions: an action's effect spawns when the cast reaches the action's
+ * start, placed on its mount (EffectManager.CreateEffectByCfg); when the cast reaches the
+ * action's end, or the cast ends or is replaced before that, the action ends (EffectAction.
+ * OnEnd) — the effect lets go of what the action asks it to, and is removed if the action
+ * releases it or ended within its interrupt time, otherwise it plays out on its own.
+ *
+ * An effect runs on its own clock from its spawn and outlives the cast. While it follows its
+ * mount the system places it every frame from the host's composed pose (BattleNormalEffect.
+ * FollowTick); what it does not follow stays where the effect was put.
+ *
+ * Runs after the pose is composed, before the particles are simulated.
+ */
+export class SkillEffectSystem extends System {
+  private readonly frame = mat4.create();
+  private readonly point = vec3.create();
+  private readonly vector = vec3.create();
+  private readonly along = vec3.create();
+  private readonly forward = mat4.create();
+  private readonly rotation = quat.create();
+  private readonly look = quat.create();
+  private readonly scaling = vec3.create();
+
+  constructor() {
+    super('SkillEffectSystem', SystemPriorities.SKILL_EFFECTS, 'render');
+  }
+
+  update(deltaTime: number): void {
+    for (const host of this.world.getEntitiesWithComponents([
+      SkillEffectsComponent,
+      SkillCastComponent,
+      SkeletonComponent,
+      Transform3DComponent,
+    ])) {
+      const effects = host.getComponent<SkillEffectsComponent>(SkillEffectsComponent.componentName);
+      const cast = host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
+      const pose = host.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+      // The pose places the effects: nothing spawns before the host's first one
+      if (!pose.worldMatrices) continue;
+      const world = host
+        .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+        .getWorldMatrix();
+      const at: HostFrame = {
+        host,
+        world,
+        pose: pose.worldMatrices,
+        unit: Math.hypot(world[0], world[1], world[2]),
+        groundY: host.tryGetComponent(CharacterMovementComponent)?.ground?.[1] ?? world[13],
+      };
+
+      effects.spawned = effects.spawned.filter((spawned) => this.effectOf(spawned) !== undefined);
+      if (cast.cast !== effects.cast || (cast.skill === undefined && effects.skill !== undefined)) {
+        this.endHeld(effects);
+        effects.cast = cast.cast;
+        effects.skill = cast.skill;
+        effects.elapsed = 0;
+        effects.started = new Set();
+      }
+      if (effects.skill !== undefined) {
+        effects.elapsed = cast.elapsed;
+        const actions = effects.bySkill.get(effects.skill) ?? [];
+        actions.forEach((action, index) => {
+          if (effects.started.has(index) || action.start > cast.elapsed) return;
+          effects.started.add(index);
+          const loaded = effects.effects.get(action.effect);
+          // Ran into this frame by the time the cast is at; the free clock adds the frame
+          const ran = cast.elapsed - action.start - deltaTime;
+          if (loaded) effects.spawned.push(this.spawn(at, action, loaded, ran));
+        });
+        for (const spawned of effects.spawned) {
+          if (!spawned.ended && cast.elapsed >= spawned.action.end) {
+            this.end(spawned, spawned.action.end - spawned.action.start);
+          }
+        }
+      }
+      for (const spawned of effects.spawned) this.follow(at, spawned);
+    }
+  }
+
+  // Ends the actions still held, at the time the cast had reached
+  private endHeld(effects: SkillEffectsComponent): void {
+    for (const spawned of effects.spawned) {
+      if (spawned.ended) continue;
+      const { start, end } = spawned.action;
+      this.end(spawned, Math.min(effects.elapsed, end) - start);
+    }
+  }
+
+  // EffectAction.OnEnd, `ran` seconds after the action started
+  private end(spawned: SpawnedSkillEffect, ran: number): void {
+    const { release } = spawned.action;
+    spawned.ended = true;
+    if (release.unpackPosition) spawned.followsMount = false;
+    if (release.unpackRotation) spawned.followsRotationMount = false;
+    if (release.byAction || (release.interruptTime > 0 && ran <= release.interruptTime)) {
+      const entity = this.world.getEntityById(spawned.entity);
+      if (entity) this.world.removeEntity(entity);
+    }
+  }
+
+  private spawn(
+    at: HostFrame,
+    action: SkillEffectAction,
+    loaded: LoadedSkillEffect,
+    ran: number,
+  ): SpawnedSkillEffect {
+    const { placement } = action;
+    this.pointOf(at, placement, this.point);
+    this.rotationOf(at, placement, this.rotation);
+    vec3.scale(this.scaling, placement.scale, at.unit);
+    const parentMatrix = new Float32Array(16);
+    mat4.fromRotationTranslationScale(parentMatrix, this.rotation, this.point, this.scaling);
+    const entity = addEffectEntity(this.world, {
+      label: `${at.host.getLabel() || at.host.id}/${action.effect}`,
+      parentMatrix,
+      visibilityParent: at.host.id,
+      effect: {
+        effect: loaded.effect,
+        resources: loaded.resources,
+        clock: { kind: 'free' },
+        removeWhenFinished: true,
+      },
+    });
+    const fx = this.world
+      .getEntityById(entity)!
+      .getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName);
+    fx.elapsed = ran;
+    return {
+      entity,
+      action,
+      ended: false,
+      followsMount: placement.follow,
+      followsRotationMount: placement.rotation === 'rotationMount',
+    };
+  }
+
+  // BattleNormalEffect.FollowTick: what the effect still follows, placed from this frame's pose
+  private follow(at: HostFrame, spawned: SpawnedSkillEffect): void {
+    const entity = this.world.getEntityById(spawned.entity);
+    const fx = entity?.tryGetComponent(ParticleEffectComponent);
+    const parent = entity?.tryGetComponent(Transform3DComponent)?.parentMatrix;
+    if (!fx || !parent) return;
+    const { placement } = spawned.action;
+    if (
+      spawned.followsMount &&
+      placement.unpackPointAfter > 0 &&
+      fx.elapsed > placement.unpackPointAfter
+    ) {
+      spawned.followsMount = false;
+    }
+    if (
+      spawned.followsRotationMount &&
+      placement.unpackRotationAfter > 0 &&
+      fx.elapsed > placement.unpackRotationAfter
+    ) {
+      spawned.followsRotationMount = false;
+    }
+    // The mount's own rotation is followed with its point (the follow target), the rotation
+    // mount's on its own (the follow rotation target)
+    const followsRotation =
+      placement.rotation === 'mount'
+        ? spawned.followsMount
+        : placement.rotation === 'rotationMount' && spawned.followsRotationMount;
+    if (!spawned.followsMount && !followsRotation) return;
+    mat4.getTranslation(this.point, parent);
+    mat4.getRotation(this.rotation, parent);
+    mat4.getScaling(this.scaling, parent);
+    if (spawned.followsMount) this.pointOf(at, placement, this.point);
+    if (followsRotation) this.rotationOf(at, placement, this.rotation);
+    mat4.fromRotationTranslationScale(parent, this.rotation, this.point, this.scaling);
+  }
+
+  // The effect root's world point (EffectManager._CalcEffectPosition, BattleNormalEffect.
+  // SetRootPosition / FollowTick)
+  private pointOf(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
+    this.mountFrame(at, placement.mount, this.frame);
+    mat4.getTranslation(out, this.frame);
+    vec3.scale(this.vector, placement.offset, at.unit);
+    if (placement.follow) {
+      mat4.getRotation(this.look, this.frame);
+    } else {
+      const along = this.offsetAlong(at, placement, this.along);
+      if (vec3.squaredLength(along) > 0) lookRotation(this.look, along);
+      else this.spawnRotation(at, placement, this.look);
+    }
+    vec3.transformQuat(this.vector, this.vector, this.look);
+    vec3.add(out, out, this.vector);
+    if (placement.grounded) out[1] = at.groundY;
+    return out;
+  }
+
+  // EffectManager._CalcEffectOffsetDirection
+  private offsetAlong(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
+    if (placement.offsetAlong.kind === 'direction') this.direction(at, placement, out);
+    else this.forwardOf(at, placement.offsetAlong.of, out);
+    if (placement.offsetReversed) vec3.negate(out, out);
+    return out;
+  }
+
+  private rotationOf(at: HostFrame, placement: SkillEffectPlacement, out: quat): quat {
+    switch (placement.rotation) {
+      case 'mount':
+        return mat4.getRotation(out, this.mountFrame(at, placement.mount, this.frame));
+      case 'rotationMount':
+        mat4.getRotation(out, this.mountFrame(at, placement.rotationMount, this.frame));
+        return quat.multiply(out, out, placement.selfRotation);
+      case 'spawn':
+        return this.spawnRotation(at, placement, out);
+    }
+  }
+
+  // EffectInstance.SetRootDir and SetRootDirOffset: the look along the direction, then the
+  // effect's own rotation
+  private spawnRotation(at: HostFrame, placement: SkillEffectPlacement, out: quat): quat {
+    const direction = this.direction(at, placement, vec3.create());
+    if (vec3.squaredLength(direction) > 0) lookRotation(out, direction);
+    else quat.identity(out);
+    return quat.multiply(out, out, placement.selfRotation);
+  }
+
+  // EffectManager._CalcEffectDirection
+  private direction(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
+    switch (placement.direction) {
+      case 'rotationMount':
+        this.forwardOf(at, placement.rotationMount, out);
+        break;
+      case 'world':
+        vec3.copy(out, FORWARD);
+        break;
+      case 'none':
+        vec3.zero(out);
+        break;
+    }
+    if (placement.directionReversed) vec3.negate(out, out);
+    return out;
+  }
+
+  private forwardOf(at: HostFrame, mount: SkillEffectMount, out: vec3): vec3 {
+    const frame = this.mountFrame(at, mount, this.forward);
+    return vec3.normalize(out, vec3.set(out, frame[8], frame[9], frame[10]));
+  }
+
+  // World matrix of a mount: host world × posed node × local
+  private mountFrame(at: HostFrame, mount: SkillEffectMount, out: mat4): mat4 {
+    const node = at.pose.subarray(mount.node * 16, mount.node * 16 + 16);
+    mat4.multiply(out, at.world, node);
+    return mat4.multiply(out, out, mount.local);
+  }
+
+  private effectOf(spawned: SpawnedSkillEffect): ParticleEffectComponent | undefined {
+    return this.world.getEntityById(spawned.entity)?.tryGetComponent(ParticleEffectComponent);
+  }
+}
+
+const lookAxes = mat3.create();
+const lookX = vec3.create();
+const lookY = vec3.create();
+const lookZ = vec3.create();
+
+/**
+ * Unity's Quaternion.LookRotation(forward, up) in the engine's frame (the mirror through x
+ * maps Unity's look onto the same construction): +z along `forward`, +x along up × forward.
+ */
+export function lookRotation(out: quat, forward: ReadonlyVec3): quat {
+  vec3.normalize(lookZ, forward);
+  vec3.cross(lookX, UP, lookZ);
+  if (vec3.squaredLength(lookX) < 1e-12) return quat.rotationTo(out, FORWARD, lookZ);
+  vec3.normalize(lookX, lookX);
+  vec3.cross(lookY, lookZ, lookX);
+  mat3.set(
+    lookAxes,
+    lookX[0],
+    lookX[1],
+    lookX[2],
+    lookY[0],
+    lookY[1],
+    lookY[2],
+    lookZ[0],
+    lookZ[1],
+    lookZ[2],
+  );
+  return quat.normalize(out, quat.fromMat3(out, lookAxes));
+}

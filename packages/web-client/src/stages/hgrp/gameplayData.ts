@@ -29,7 +29,15 @@ function fetchJson<T>(url: string): Promise<T> {
 /** The character's battle.json; undefined for a character the export gives no world template. */
 export async function hgrpBattleOf(character: HGRPStageCharacter): Promise<HGRPBattle | undefined> {
   const url = character.source.battleUrl;
-  return url ? fetchJson<HGRPBattle>(url) : undefined;
+  if (!url) return undefined;
+  const battle = await fetchJson<HGRPBattle>(url);
+  if (battle.schemaVersion !== 2) {
+    throw new Error(
+      `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 2 ` +
+        '(re-run scripts/hgrp/convert.mjs --battle-only)',
+    );
+  }
+  return battle;
 }
 
 /** The gameplay settings every character shares (`_global/`). */
