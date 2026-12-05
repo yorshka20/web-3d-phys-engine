@@ -2,7 +2,7 @@
 
 .hgrp-workbench {
   /* The squad bar's room in the bottom-left corner, which the state machine panel leaves it */
-  --hgrp-squad-height: 96px;
+  --hgrp-squad-height: 84px;
   position: fixed;
   inset: 0;
   z-index: 900;
@@ -195,6 +195,23 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+
+.hgrp-roster-portrait {
+  --portrait-size: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.hgrp-roster-item:not(.on-stage) .hgrp-roster-portrait {
+  opacity: 0.6;
+}
+
+.hgrp-roster-code {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--hgrp-text-muted);
 }
 
 .hgrp-roster-item:not(.on-stage) .hgrp-roster-name {
@@ -539,68 +556,103 @@
   left: var(--hgrp-edge);
   bottom: var(--hgrp-edge);
   display: flex;
-  gap: 8px;
+  gap: 10px;
   z-index: 915;
 }
 
+/* A tile: the head card cut to a square around the face, the name under it */
 .hgrp-squad-member {
   position: relative;
   pointer-events: auto;
   width: 64px;
-  padding: 6px 4px 5px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  border: none;
+  background: none;
   cursor: pointer;
   font: inherit;
-  opacity: 0.72;
+  opacity: 0.6;
   transition:
     opacity 120ms,
-    border-color 120ms,
     transform 120ms;
 }
 
 .hgrp-squad-member:hover {
-  opacity: 1;
+  opacity: 0.9;
 }
 
 .hgrp-squad-member.leader {
   opacity: 1;
+  transform: translateY(-3px);
+}
+
+.hgrp-squad-frame {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(20, 20, 24, 0.7);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition:
+    border-color 120ms,
+    box-shadow 120ms;
+}
+
+.hgrp-squad-member.leader .hgrp-squad-frame {
   border-color: var(--hgrp-accent);
-  transform: translateY(-4px);
+  box-shadow:
+    0 0 0 2px var(--hgrp-accent-soft),
+    0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-.hgrp-squad-key {
-  position: absolute;
-  top: 3px;
-  left: 5px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--hgrp-text-muted);
-}
-
-.hgrp-squad-member.leader .hgrp-squad-key {
-  color: var(--hgrp-accent);
-}
-
-.hgrp-squad-portrait {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1px solid var(--hgrp-border-strong);
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 18px;
+.hgrp-squad-card {
+  --portrait-size: 56px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--hgrp-text);
 }
 
-.hgrp-squad-member.leader .hgrp-squad-portrait {
-  border-color: var(--hgrp-accent);
-  background: var(--hgrp-accent-soft);
+/*
+ * A head card (Portrait.tsx): the texture scaled so the sprite's crop is the box's height, the
+ * crop's middle at the box's middle. The crop and texture size arrive as unitless pixels.
+ */
+.hgrp-portrait {
+  width: var(--portrait-size);
+  height: var(--portrait-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-repeat: no-repeat;
+  background-size:
+    calc(var(--portrait-size) * var(--tex-w) / var(--crop-h))
+    calc(var(--portrait-size) * var(--tex-h) / var(--crop-h));
+  background-position:
+    calc(var(--portrait-size) / 2 - var(--portrait-size) * (var(--crop-x) + var(--crop-w) / 2) / var(--crop-h))
+    calc(-1 * var(--portrait-size) * var(--crop-y) / var(--crop-h));
+}
+
+.hgrp-squad-key {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  bottom: 0;
+  min-width: 16px;
+  padding: 1px 4px;
+  border-top-right-radius: 6px;
+  background: rgba(0, 0, 0, 0.72);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-squad-member.leader .hgrp-squad-key {
+  background: var(--hgrp-accent);
+  color: #111;
 }
 
 .hgrp-squad-name {
@@ -608,8 +660,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--hgrp-text);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
 /* ---- State machine panel (control mode: on the left edge, the roster folded above it) ---- */

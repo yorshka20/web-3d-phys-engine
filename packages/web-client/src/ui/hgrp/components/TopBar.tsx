@@ -49,7 +49,7 @@ export function TopBar({ snapshot }: TopBarProps) {
             aria-label="Expand toolbar"
           >
             <span className="hgrp-brand-dot" />
-            <span className="hgrp-brand">{snapshot.subjectLabel || 'HGRP'}</span>
+            <span className="hgrp-brand">{snapshot.subjectName || 'HGRP'}</span>
             <ChevronDown size={13} style={{ opacity: 0.7 }} />
           </button>
         </Tooltip>
@@ -63,7 +63,7 @@ export function TopBar({ snapshot }: TopBarProps) {
         <div className="hgrp-topbar-group">
           <span className="hgrp-brand-dot" />
           <Badge size="1" color={snapshot.subjectLabel ? 'amber' : 'gray'} variant="soft">
-            {snapshot.subjectLabel || 'Stage'}
+            {snapshot.subjectName || 'Stage'}
           </Badge>
         </div>
 

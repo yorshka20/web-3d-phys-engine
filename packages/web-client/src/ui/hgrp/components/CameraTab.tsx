@@ -60,7 +60,7 @@ export function CameraTab({ snapshot }: CameraTabProps) {
         controlled ? (
           <div className="hgrp-field-list">
             <div className="hgrp-readout-pill">
-              {controlled.label} · {controlled.bodyType} locomotion
+              {controlled.name} · {controlled.bodyType} locomotion
             </div>
             <div className="hgrp-readout-pill">
               WASD move · Shift sprint · Alt walk · drag to turn the camera · wheel to zoom
@@ -90,7 +90,7 @@ export function CameraTab({ snapshot }: CameraTabProps) {
               onClick={() => void enterControl(bodyType || undefined)}
             >
               <Footprints size={12} />
-              Control {snapshot.subjectLabel}
+              Control {snapshot.subjectName}
             </Button>
           </div>
         ) : (

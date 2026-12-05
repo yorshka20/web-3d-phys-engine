@@ -1,7 +1,11 @@
 import { Badge, Button, TextField } from '@radix-ui/themes';
 import { Download, RotateCcw, Save, Search, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { HGRPStageCharacter, hgrpWeaponsFor } from '../../../stages/hgrp/characters';
+import {
+  hgrpCharacterName,
+  HGRPStageCharacter,
+  hgrpWeaponsFor,
+} from '../../../stages/hgrp/characters';
 import { hgrpHasPotentialEffects } from '../../../stages/hgrp/displayEffects';
 import {
   applyHGRPPlacement,
@@ -337,7 +341,7 @@ export function CharacterTab({ snapshot }: CharacterTabProps) {
     const isFocused = character.assetId === snapshot.subjectId;
     return {
       id: character.assetId,
-      title: character.label,
+      title: hgrpCharacterName(character),
       badge: modified ? 'OVERRIDES' : isFocused ? 'FOCUSED' : undefined,
       defaultOpen: isFocused || loadedCharacters.length === 1,
       render: () => <CharacterInspector character={character} />,

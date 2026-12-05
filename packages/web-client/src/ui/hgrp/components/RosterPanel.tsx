@@ -10,6 +10,7 @@ import {
   toggleCharacterWeapon,
   WorkbenchSnapshot,
 } from '../store';
+import { Portrait } from './Portrait';
 
 interface RosterPanelProps {
   snapshot: WorkbenchSnapshot;
@@ -39,9 +40,15 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
     );
   }
 
+  // A name several folders share (a character's skins) is told apart by its folder
+  const nameCounts = new Map<string, number>();
+  for (const c of snapshot.characters) nameCounts.set(c.name, (nameCounts.get(c.name) ?? 0) + 1);
+
   const normalized = query.trim().toLowerCase();
   const filtered = normalized
-    ? snapshot.characters.filter((c) => c.label.toLowerCase().includes(normalized))
+    ? snapshot.characters.filter((c) =>
+        [c.name, c.nameCn ?? '', c.label].some((text) => text.toLowerCase().includes(normalized)),
+      )
     : snapshot.characters;
 
   return (
@@ -95,14 +102,18 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
                   type="button"
                   className="hgrp-roster-focus-btn"
                   onClick={() => void showCharacter(character.assetId)}
-                  title={character.onStage ? 'Focus character' : 'Load and focus character'}
+                  title={`${character.name}${character.nameCn ? ` ${character.nameCn}` : ''} (${character.label}) · ${character.onStage ? 'focus' : 'load and focus'}`}
                 >
                   {character.loading ? (
                     <Loader2 size={12} className="hgrp-spin" />
                   ) : (
                     <span className="hgrp-status-dot" />
                   )}
-                  <span className="hgrp-roster-name">{character.label}</span>
+                  <Portrait portrait={character.portrait} className="hgrp-roster-portrait" />
+                  <span className="hgrp-roster-name">{character.name}</span>
+                  {nameCounts.get(character.name)! > 1 && (
+                    <span className="hgrp-roster-code">{character.label}</span>
+                  )}
                 </button>
 
                 {character.onStage && character.hasWeapons && (
@@ -112,7 +123,7 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
                       pressed={character.weaponVisible}
                       color="amber"
                       onClick={() => toggleCharacterWeapon(character.assetId)}
-                      aria-label={`Toggle weapon for ${character.label}`}
+                      aria-label={`Toggle weapon for ${character.name}`}
                     >
                       <Swords size={12} />
                     </ToggleIconButton>
@@ -130,7 +141,7 @@ export function RosterPanel({ snapshot }: RosterPanelProps) {
                   onCheckedChange={(checked) =>
                     void toggleCharacterOnStage(character.assetId, checked)
                   }
-                  aria-label={`Show ${character.label} on stage`}
+                  aria-label={`Show ${character.name} on stage`}
                 />
               </div>
             );

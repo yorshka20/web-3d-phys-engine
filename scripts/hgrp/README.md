@@ -47,6 +47,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --weapons-only       (rebuild the weapon library _weapons/ alone)
 #           --vfx-only           (cook the effects alone: _vfx/ and every <actor>/vfx.json)
 #           --battle-only        (rewrite every <actor>/battle.json and the _global gameplay settings alone)
+#           --roster-only        (rewrite the roster's names and portraits alone: _global/roster.json, _global/roster/)
 #           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
@@ -253,6 +254,8 @@ packages/web-client/assets/hgrp/_vfx/            # the effect library (vfx.mjs)
   packs/index.json       # effect name -> its pack
 packages/web-client/assets/hgrp/<actor>/vfx.json # HGRPVfxTriggers: character clip -> states -> effects, each on a glb node
 packages/web-client/assets/hgrp/_global/renderpipeline.json
+packages/web-client/assets/hgrp/_global/roster.json     # roster.mjs: folder -> CharacterTable name {cn, en}, rarity, portrait
+packages/web-client/assets/hgrp/_global/roster/<charId>.png    # the head card texture, verbatim (roster.json carries its sprite crop)
 ```
 
 The GLB + preset.json are the hand-offs the engine reads: `stages/hgrp/characters.ts` derives
@@ -482,3 +485,17 @@ montages, combo cache / allow-next windows, effects, weapon visibility, hits) on
 30 fps frame clock. The montages those actions play are resolved to a clip and the clip folder
 that delivers it. Actions nested in branch actions are counted, not carried: they depend on
 gameplay state. `_global/{movement,formation,aiFollow,aiGlobal}.json` are copied verbatim.
+
+## Names and portraits (`roster.mjs`)
+
+Cooked from the export's squad UI (`_global/ui/ui.json`) at the end of a full run, or alone with
+`--roster-only`. A character folder is matched to its CharacterTable entry by
+`chr_<id>_<folder>`; a skin folder (`endminfink`, `minghe02`, `chenpast`) has no entry of its
+own and takes the one entry with its id (`_global/characters.json` `id`), so it shows that
+character's name and card. The portrait is the horizontal head card (`charhorheadicon`), the
+only portrait kind the export delivers; the game's squad bar icon (`charbattleicon`) sits in a
+bundle the exporter cannot read yet. mimino is not in this client's CharacterTable and keeps its
+folder name. The card's texture ships verbatim with the sprite's crop and the texture size; the
+page reads it through `stages/hgrp/roster.ts` and draws the middle of the crop with CSS
+(`HGRPPortrait`). The UI shows the English name, searches the Chinese one too, and tells folders
+sharing a name apart by their folder.

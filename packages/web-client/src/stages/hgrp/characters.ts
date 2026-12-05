@@ -51,6 +51,7 @@ import {
   setHGRPPotentialEffects,
 } from './displayEffects';
 import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettingName } from './gameplaySettings';
+import { type HGRPCharacterIdentity, loadHGRPRoster } from './roster';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
@@ -267,9 +268,18 @@ export function hgrpWeaponsFor(character: HGRPStageCharacter): HGRPWeaponSource[
     : [];
 }
 
+/** What the UI calls a character: the game's name where the data has one, else its folder. */
+export function hgrpCharacterName(character: HGRPStageCharacter): string {
+  return character.identity?.name.en ?? character.label;
+}
+
 export interface HGRPStageCharacter {
   assetId: string;
+  // The character folder (`laevat`): the id URLs, logs and the asset set use
   label: string;
+  // What the game calls it and its head card (roster.ts); undefined for a folder the data does
+  // not name
+  identity: HGRPCharacterIdentity | undefined;
   source: HGRPCharacterSource;
   // Undefined until the character is first switched on (assets fetched, entity created)
   entity: Entity | undefined;
@@ -432,6 +442,7 @@ function readRoster({
       character: {
         assetId: `hgrp_${folder}`,
         label: folder,
+        identity: undefined,
         source: {
           modelUrl,
           presetUrl,
@@ -542,6 +553,10 @@ export async function resetHGRPStage(): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
   const manifest = await fetchHGRPAssetManifest();
   hgrpStage.characters = readRoster(manifest);
+  const identities = await loadHGRPRoster(manifest.manifest, manifest.url);
+  for (const character of hgrpStage.characters) {
+    character.identity = identities.get(character.label);
+  }
   hgrpStage.weapons = await readWeapons(manifest);
   hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(manifest);
   setHGRPVfxLibrary(createVfxLibrary(manifest.manifest, manifest.url));

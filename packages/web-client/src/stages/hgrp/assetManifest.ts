@@ -71,6 +71,9 @@ export const HGRP_ASSET_KINDS = {
   // the rain textures' tiling and the textures themselves
   weather: /^_global\/weather\.json$/,
   weatherTexture: /^_global\/weather\/[^/]+\.png$/,
+  // The roster's names and head-card portraits (scripts/hgrp/roster.mjs, roster.ts)
+  roster: /^_global\/roster\.json$/,
+  rosterPortrait: /^_global\/roster\/[^/]+\.png$/,
   // Entity render VFX (scripts/hgrp/vfx-entity.mjs): one effect per file, an additive one's
   // material beside it; their textures are the library's
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,

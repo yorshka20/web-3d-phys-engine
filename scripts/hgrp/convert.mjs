@@ -73,7 +73,8 @@
  * characters (and the _common sets) against the already converted models. --lighting-only
  * rewrites lighting.json and lighting.binding.json against the already converted models — for
  * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --weather-only
- * cooks the character weather data (weather.mjs) alone. --vfx-only cooks
+ * cooks the character weather data (weather.mjs) alone, --roster-only the roster's names and
+ * portraits (roster.mjs). --vfx-only cooks
  * the effects (vfx.mjs) alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
@@ -130,6 +131,7 @@ import {
 import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
 import { cookBattle } from './battle.mjs';
+import { cookRoster } from './roster.mjs';
 import { cookWeather } from './weather.mjs';
 import { cookVfx } from './vfx.mjs';
 import { packVfxLibrary } from './vfx-packs.mjs';
@@ -151,12 +153,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--vfx-only') args.vfxOnly = true;
     else if (argv[i] === '--battle-only') args.battleOnly = true;
     else if (argv[i] === '--weather-only') args.weatherOnly = true;
+    else if (argv[i] === '--roster-only') args.rosterOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] ' +
-        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only] ' +
+        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only | --roster-only] ' +
         '[--jobs N]',
     );
     process.exit(1);
@@ -1065,12 +1068,19 @@ const {
   vfxOnly,
   battleOnly,
   weatherOnly,
+  rosterOnly,
   jobs,
 } = parseArgs(process.argv);
 
 // The character weather data is JSON and a few textures, independent of every actor
 if (weatherOnly) {
   cookWeather({ src, out });
+  process.exit(0);
+}
+// The roster's names and portraits likewise (roster.mjs)
+const hasSquadUI = fs.existsSync(path.join(src, '_global', 'ui', 'ui.json'));
+if (rosterOnly) {
+  cookRoster({ src, out });
   process.exit(0);
 }
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
@@ -1838,6 +1848,8 @@ if (
   if (fs.existsSync(path.join(src, '_global', 'rain', 'waterInteract.json')))
     cookWeather({ src, out });
   else console.log('\n[weather] no _global/rain/ in the export, weather data skipped');
+  if (hasSquadUI) cookRoster({ src, out });
+  else console.log('\n[roster] no _global/ui/ in the export, names and portraits skipped');
 }
 
 // The effects come last: a full run rebuilds the actor folders their triggers (vfx.json) are

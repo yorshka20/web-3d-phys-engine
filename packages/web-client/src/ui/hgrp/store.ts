@@ -58,6 +58,7 @@ import {
   setHGRPWeaponRefined,
   setHGRPWeaponVisible,
   hgrpOnStage,
+  hgrpCharacterName,
 } from '../../stages/hgrp/characters';
 import {
   focusedHGRPCharacter,
@@ -85,6 +86,7 @@ import {
   playHGRPClip,
   setHGRPPlaying,
 } from '../../stages/hgrp/animatorStates';
+import type { HGRPPortrait } from '../../stages/hgrp/roster';
 import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import {
   canControlHGRPCharacter,
@@ -111,7 +113,12 @@ export type InspectorTabId = 'stage' | 'character' | 'camera' | 'scene';
 
 export interface WorkbenchCharacter {
   assetId: string;
+  // The character folder; `name` is what the game calls it (the folder where it names none)
   label: string;
+  name: string;
+  // The game's Chinese name, for search
+  nameCn: string | undefined;
+  portrait: HGRPPortrait | undefined;
   onStage: boolean;
   loading: boolean;
   focused: boolean;
@@ -147,13 +154,18 @@ export interface WorkbenchPlayback {
 // Control mode (stages/hgrp/control.ts) as the camera tab offers it for the subject
 export interface WorkbenchControl {
   // The character under control and its locomotion set; undefined outside control mode
-  controlled: { assetId: string; label: string; bodyType: string } | undefined;
+  controlled: { assetId: string; name: string; bodyType: string } | undefined;
   // Whether the subject can be put under control, and the locomotion sets to choose from for
   // a subject whose battle data does not name its body type (empty when it does)
   available: boolean;
   bodyTypes: string[];
   // The squad in control mode, in the order its keys number it; empty outside control mode
-  squad: { assetId: string; label: string; leader: boolean }[];
+  squad: {
+    assetId: string;
+    name: string;
+    portrait: HGRPPortrait | undefined;
+    leader: boolean;
+  }[];
   // Whether time is stopped (control mode only), and whether the camera has left the character
   // for the orbit camera meanwhile
   timeStopped: boolean;
@@ -224,7 +236,9 @@ function writeLayoutMemory(layout: WorkbenchLayoutState): void {
 export interface WorkbenchSnapshot {
   characters: WorkbenchCharacter[];
   subjectId: string | undefined;
+  // The subject's folder (file names) and its name (what the UI shows)
   subjectLabel: string;
+  subjectName: string;
   clips: WorkbenchClip[];
   playback: WorkbenchPlayback;
   looks: HGRPLookPreset[];
@@ -319,7 +333,7 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
   return {
     controlled: controlled && {
       assetId: controlled.character.assetId,
-      label: controlled.character.label,
+      name: hgrpCharacterName(controlled.character),
       bodyType: controlled.bodyType,
     },
     available: subject !== undefined && canControlHGRPCharacter(subject),
@@ -335,7 +349,8 @@ function readSquad(): WorkbenchControl['squad'] {
   if (!squad) return [];
   return squad.members.map((member, index) => ({
     assetId: member.assetId,
-    label: member.label,
+    name: hgrpCharacterName(member),
+    portrait: member.identity?.portrait,
     leader: index === squad.leader,
   }));
 }
@@ -350,6 +365,9 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     characters: hgrpStage.characters.map((character) => ({
       assetId: character.assetId,
       label: character.label,
+      name: hgrpCharacterName(character),
+      nameCn: character.identity?.name.cn,
+      portrait: character.identity?.portrait,
       onStage: hgrpOnStage(character),
       loading: isHGRPCharacterLoading(character),
       focused: character === focused,
@@ -358,6 +376,7 @@ export function getWorkbenchSnapshot(): WorkbenchSnapshot {
     })),
     subjectId: subject?.assetId,
     subjectLabel: subject?.label ?? '',
+    subjectName: subject ? hgrpCharacterName(subject) : '',
     clips: subject
       ? subject.source.clips.map((clip) => ({
           name: clip.name,
