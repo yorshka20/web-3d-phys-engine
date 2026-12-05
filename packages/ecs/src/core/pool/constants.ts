@@ -56,6 +56,7 @@ import { VisibilityParentComponent } from '../../components/rendering/Visibility
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
+import { SkillCameraComponent } from '../../components/rendering/camera/SkillCameraComponent';
 import { RenderComponent } from '../../components/rendering/render/RenderComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { DeathMarkComponent } from '../../components/state/DeathMarkComponent';
@@ -122,6 +123,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ParticleEffectComponent,
   ClipEffectsComponent,
   SkillEffectsComponent,
+  SkillCameraComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
   AnimEventsComponent,

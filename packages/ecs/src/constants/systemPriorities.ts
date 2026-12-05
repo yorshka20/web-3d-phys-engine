@@ -48,6 +48,7 @@ export enum SystemPriorities {
   ENTITY_VFX = 8017, // Evaluate entity render VFX on the frame's final transforms
   LIGHT_GROUPS = 8018, // Step light group cross-fades into the member lights' weights
   FOLLOW_CAMERA = 8019, // Place follow cameras on their targets' final transforms
+  SKILL_CAMERA = 8020, // Let a followed character's skill camera take over (or blend back to) the follow camera's view
   RENDER = 9999, // Final rendering
 }
 

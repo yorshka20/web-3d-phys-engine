@@ -1,6 +1,7 @@
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import { type StateSkill, StateSkillsComponent } from '@ecs/components/combat/StateSkillsComponent';
 import { SkillSpawnsComponent } from '@ecs/components/combat/SkillSpawnsComponent';
+import { SkillCameraComponent } from '@ecs/components/rendering/camera/SkillCameraComponent';
 import {
   type LoadedSkillEffect,
   type SkillEffectAction,
@@ -15,6 +16,7 @@ import type { HGRPBattle } from './battleData';
 import type { HGRPStageCharacter } from './characters';
 import { hgrpCombatCasts } from './combat';
 import { hgrpBattleOf } from './gameplayData';
+import { type HGRPSkillCameras, loadHGRPSkillCameras } from './skillCamera';
 import { characterMounts, EffectActionReader, SELF_SOURCES } from './skillEffectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from './skillSpawns';
 import { loadHGRPEffect } from './vfx';
@@ -40,6 +42,8 @@ export interface HGRPSkillVfx {
   spawns: HGRPSkillSpawns;
   // Every effect the skills and what they spawn play, by name
   effects: Map<string, LoadedSkillEffect>;
+  // The views the skills take over (skillCamera.ts)
+  cameras: HGRPSkillCameras;
 }
 
 /**
@@ -109,6 +113,7 @@ export async function loadHGRPSkillVfx(
     ),
   );
   progress?.add(names.size);
+  const cameras = loadHGRPSkillCameras(character, battle, skillIds, mounts.root);
   await Promise.all(
     [...names].map((name) =>
       loadHGRPEffect(name)
@@ -130,7 +135,7 @@ export async function loadHGRPSkillVfx(
       );
     }
   }
-  return { byState, bySkill, spawns, effects };
+  return { byState, bySkill, spawns, effects, cameras: await cameras };
 }
 
 /**
@@ -182,6 +187,14 @@ export function attachHGRPSkillVfx(
     spawning.aims = aims;
   } else {
     entity.addComponent(world.createComponent(SkillSpawnsComponent, { bySkill, library, aims }));
+  }
+  const cameraProps = { bySkill: skills.cameras.bySkill, mount: skills.cameras.mount };
+  const cameras = entity.tryGetComponent(SkillCameraComponent);
+  if (cameras) {
+    cameras.bySkill = cameraProps.bySkill;
+    cameras.mount = cameraProps.mount;
+  } else {
+    entity.addComponent(world.createComponent(SkillCameraComponent, cameraProps));
   }
   entity.addComponent(world.createComponent(StateSkillsComponent, { byState: skills.byState }));
 }

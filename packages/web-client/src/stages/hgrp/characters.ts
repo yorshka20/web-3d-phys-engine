@@ -139,6 +139,8 @@ interface HGRPCharacterSource {
   battleUrl?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClipUrls: Record<string, string>;
+  // Its skill camera tracks, by path in the folder (`cameras/<clip>.json`, as battle.json names them)
+  skillCameraUrls: Record<string, string>;
 }
 
 // attachments.json, as scripts/hgrp/convert.mjs writes it
@@ -375,6 +377,18 @@ function readRoster({
   const fileIn = (kind: HGRPAssetKind, folder: string, name: string) =>
     filesOf(kind).get(`${folder}/${name}`);
 
+  const inFolder = (kind: HGRPAssetKind) => {
+    const byFolder = new Map<string, Record<string, string>>();
+    for (const [path, url] of filesOf(kind)) {
+      const folder = folderOf(path);
+      const urls = byFolder.get(folder) ?? {};
+      urls[path.slice(folder.length + 1)] = url;
+      byFolder.set(folder, urls);
+    }
+    return byFolder;
+  };
+  const skillCameraUrlsByFolder = inFolder('skillCamera');
+
   const propClipUrlsByFolder = new Map<string, Record<string, string>>();
   for (const [path, url] of filesOf('propClip')) {
     const folder = folderOf(path);
@@ -458,6 +472,7 @@ function readRoster({
           animatorUrl: fileIn('animator', folder, 'animator.json'),
           battleUrl: fileIn('battle', folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
+          skillCameraUrls: skillCameraUrlsByFolder.get(folder) ?? {},
         },
         entity: undefined,
         visible: false,

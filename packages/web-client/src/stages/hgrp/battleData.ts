@@ -82,6 +82,16 @@ export type HGRPSkillAction =
       data: Record<string, unknown>;
     }
   | {
+      // AnimatedCameraAction: the skill camera `key` (`HGRPBattle.cameras`) takes the view
+      kind: 'camera';
+      start: number;
+      end: number;
+      key: string;
+      // AnimatedCameraAction verbatim, minus the action header fields: duration, easeOut,
+      // easeOutTime, followPosition, followRotation, horizontalInheritType, ...
+      data: Record<string, unknown>;
+    }
+  | {
       // FindTargetAction: the targets a selector finds are kept under `data.targetGroupKey`
       kind: 'findTarget';
       start: number;
@@ -170,7 +180,7 @@ export interface HGRPMountSocket {
 }
 
 export interface HGRPBattle {
-  schemaVersion: 2;
+  schemaVersion: 3;
   // The entity template's id (`chr_0038_purrche`): the key of per-character gameplay settings
   // (AIFollowSetting.followSetting)
   templateId: string;
@@ -228,6 +238,9 @@ export interface HGRPBattle {
       data: Record<string, unknown>;
     }
   >;
+  // Skill camera key (skillCameraConfig) -> its clip and the cooked track, a path in the
+  // character folder; a key the export names no clip for is not here
+  cameras: Record<string, { clip: string; track: string }>;
   // Effect name -> the export's resolution (`{prefab}` / `{entityVfx}`, null: no asset)
   effects: Record<string, unknown>;
 }

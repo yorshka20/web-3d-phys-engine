@@ -31,9 +31,9 @@ export async function hgrpBattleOf(character: HGRPStageCharacter): Promise<HGRPB
   const url = character.source.battleUrl;
   if (!url) return undefined;
   const battle = await fetchJson<HGRPBattle>(url);
-  if (battle.schemaVersion !== 2) {
+  if (battle.schemaVersion !== 3) {
     throw new Error(
-      `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 2 ` +
+      `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 3 ` +
         '(re-run scripts/hgrp/convert.mjs --battle-only)',
     );
   }

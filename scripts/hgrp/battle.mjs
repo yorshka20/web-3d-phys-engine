@@ -28,6 +28,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { cookSkillCameras } from './skill-cameras.mjs';
 import { readVfxMounts } from './vfx-mounts.mjs';
 
 // SkillData.get_duration / TimelineAction: frames are 1/30 s (game-src SkillData.cs,
@@ -188,6 +189,8 @@ function cookAction(action, start, end) {
       return { kind: 'findTarget', ...frames, data: strip(action) };
     case 'ConvertToTargetContext+Data':
       return { kind: 'convertTarget', ...frames, data: strip(action) };
+    case 'AnimatedCameraAction+AnimatedCameraActionData':
+      return { kind: 'camera', ...frames, key: action.cameraAnimKey, data: strip(action) };
     default:
       return { kind: null, type };
   }
@@ -485,8 +488,16 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
     }
   }
 
+  const { cameras, unresolved: camerasUnresolved } = cookSkillCameras({
+    src,
+    out,
+    actor,
+    template,
+    locate,
+  });
+
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     templateId: template.id,
     bodyType: {
       value: template.bodyType.bodyType,
@@ -507,6 +518,8 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
     abilityEntities,
     projectiles,
     effects,
+    cameras,
+    camerasUnresolved,
   };
 }
 
@@ -527,6 +540,7 @@ export async function cookBattle({ src, out, chars = [] }) {
     nestedEffects: 0,
     missingMontages: 0,
     clipsUnresolved: 0,
+    camerasUnresolved: 0,
     mountsUnplaced: 0,
     withoutGlb: [],
   };
@@ -539,6 +553,7 @@ export async function cookBattle({ src, out, chars = [] }) {
     totals.effects += Object.keys(battle.effects).length;
     totals.nestedEffects += Object.values(battle.skills).reduce((n, s) => n + s.nestedEffects, 0);
     totals.missingMontages += battle.missingMontages.length;
+    totals.camerasUnresolved += battle.camerasUnresolved.length;
     if (!battle.mountSockets) totals.withoutGlb.push(actor);
     else totals.mountsUnplaced += Object.keys(battle.mountSockets.unplaced).length;
     for (const m of Object.values(battle.montages)) {
@@ -556,7 +571,8 @@ export async function cookBattle({ src, out, chars = [] }) {
     `[battle] ${totals.actors} actors, ${totals.skills} skills, ${totals.effects} timeline effects ` +
       `(${totals.nestedEffects} more under Switch-like branches, not carried), ${totals.missingMontages} montages ` +
       `not in the AnimationConfig, ${totals.clipsUnresolved} montage clips with no delivered clip, ` +
-      `${totals.mountsUnplaced} mount points not in the glb` +
+      `${totals.mountsUnplaced} mount points not in the glb, ` +
+      `${totals.camerasUnresolved} skill camera keys the export names no clip for` +
       (totals.withoutGlb.length > 0
         ? `; no glb (mounts not placed): ${totals.withoutGlb.join(', ')}`
         : ''),

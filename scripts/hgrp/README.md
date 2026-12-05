@@ -487,6 +487,15 @@ that delivers it, and whether the clip loops (its manifest row's `settings.loopT
 played past the clip's end wraps where it loops). Actions nested in branch actions are counted, not carried: they depend on
 gameplay state. `_global/{movement,formation,aiFollow,aiGlobal}.json` are copied verbatim.
 
+The skill cameras (`skill-cameras.mjs`): the template's `skillCameraConfig` names a camera clip
+per key; each clip's root position, rotation and `Camera.field of view` (`.curves.json`
+`transformCurves` / `otherCurves`) are converted to the engine frame and written to
+`<actor>/cameras/<clip>.json`, and `battle.json` `cameras` maps key -> track. The export names a
+key's clip only by PathID and a native path hash, so a key is resolved through the `clipName`
+the export writes beside them; a key without one is counted, never matched by name.
+AnimatedCameraActions become `camera` timeline actions; `SkillCameraSystem` plays them over the
+follow camera.
+
 ## Names and portraits (`roster.mjs`)
 
 Cooked from the export's squad UI (`_global/ui/ui.json`) at the end of a full run, or alone with
