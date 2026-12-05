@@ -13,15 +13,33 @@
  * weapon visibility, hits); every other action type is counted per skill, not carried. Actions
  * nested in a branch (IfElse, Switch, ...) depend on gameplay state the viewer does not have:
  * they are counted (`nestedEffects`), not flattened into the timeline.
+ *
+ * Where a skill's effects mount is resolved here as well: every MountPoint the template names
+ * is placed on the converted glb the way the Animator effects are (vfx-mounts.mjs), so the
+ * runtime carries an effect on a glb node in the Unity node's own frame. The enums the effect
+ * actions' numbers are read through travel with the file (`enums`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readVfxMounts } from './vfx-mounts.mjs';
 
 // SkillData.get_duration / TimelineAction: frames are 1/30 s (game-src SkillData.cs,
 // TimelineAction.cs)
 const SKILL_FRAME_RATE = 30;
 
 const GLOBAL_FILES = ['movement.json', 'formation.json', 'aiFollow.json', 'aiGlobal.json'];
+
+// The enums an effect action's configuration (EffectActionCfg) is read through, by C# name
+const COOKED_ENUMS = [
+  'MountPoint',
+  'BattleEffectType',
+  'EffectMoveType',
+  'EffectRotType',
+  'EffectDirectionType',
+  'OffsetDir',
+  'PositionType',
+  'TargetSource',
+];
 
 const shortType = (type) => type.split(',')[0].split('.').pop();
 
@@ -166,7 +184,41 @@ function enumName(enums, name, value) {
   return Object.keys(values).find((key) => values[key] === value);
 }
 
-function cookActor({ src, actor, enums, bodyTypes, characters }) {
+/**
+ * The MountPoints of the character placed on its converted glb: the model root, and each
+ * template mount point that names a node, as `{ node, socket }` (vfx-mounts.mjs `place`: the raw
+ * glb node path, and the column-major transform from that node to the Unity node's frame), or
+ * null with the reason in `unplaced` when the glb has no such node (the template is the world
+ * model's, the glb the Character Info model's). Null without a converted glb.
+ */
+async function cookMountSockets({ src, out, actor, mountPoints }) {
+  const glbPath = path.join(out, actor, `${actor}.glb`);
+  if (!fs.existsSync(glbPath)) return null;
+  const mounts = await readVfxMounts({
+    actorDir: path.join(src, actor),
+    actor,
+    glbPath,
+    layoutPath: path.join(out, actor, 'attachments.json'),
+  });
+  const place = (node) => {
+    const placement = mounts.place(null, node);
+    return { node: placement.node, socket: placement.socket };
+  };
+  const byMountPoint = {};
+  const unplaced = {};
+  for (const [name, node] of Object.entries(mountPoints)) {
+    if (!node) continue;
+    try {
+      byMountPoint[name] = place(node);
+    } catch (error) {
+      byMountPoint[name] = null;
+      unplaced[name] = error.message;
+    }
+  }
+  return { root: place(null), byMountPoint, unplaced };
+}
+
+async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
   const dir = path.join(src, actor, 'battle');
   const template = readJson(path.join(dir, 'template.json')).data;
   const skillsFile = readJson(path.join(dir, 'skills.json'));
@@ -219,7 +271,7 @@ function cookActor({ src, actor, enums, bodyTypes, characters }) {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     bodyType: {
       value: template.bodyType.bodyType,
       name: enumName(enums, 'BodyType', template.bodyType.bodyType) ?? template.bodyType.CustomName,
@@ -230,6 +282,8 @@ function cookActor({ src, actor, enums, bodyTypes, characters }) {
       ? { data: movementComponent.movementData, proxyShape: movementComponent.proxyShape }
       : null,
     mountPoints,
+    mountSockets: await cookMountSockets({ src, out, actor, mountPoints }),
+    enums: Object.fromEntries(COOKED_ENUMS.map((name) => [name, enums[name].values])),
     bundle: skillsFile.bundle,
     skills,
     montages,
@@ -238,7 +292,7 @@ function cookActor({ src, actor, enums, bodyTypes, characters }) {
   };
 }
 
-export function cookBattle({ src, out, chars = [] }) {
+export async function cookBattle({ src, out, chars = [] }) {
   const enums = readJson(path.join(src, '_global', 'battleEnums.json')).enums;
   const bodyTypes = readJson(path.join(src, '_global', 'bodyTypes.json'));
   const characters = readJson(path.join(src, '_global', 'characters.json')).characters;
@@ -255,9 +309,11 @@ export function cookBattle({ src, out, chars = [] }) {
     nestedEffects: 0,
     missingMontages: 0,
     clipsUnresolved: 0,
+    mountsUnplaced: 0,
+    withoutGlb: [],
   };
   for (const actor of actors) {
-    const battle = cookActor({ src, actor, enums, bodyTypes, characters });
+    const battle = await cookActor({ src, out, actor, enums, bodyTypes, characters });
     fs.mkdirSync(path.join(out, actor), { recursive: true });
     fs.writeFileSync(path.join(out, actor, 'battle.json'), JSON.stringify(battle));
     totals.actors++;
@@ -265,6 +321,8 @@ export function cookBattle({ src, out, chars = [] }) {
     totals.effects += Object.keys(battle.effects).length;
     totals.nestedEffects += Object.values(battle.skills).reduce((n, s) => n + s.nestedEffects, 0);
     totals.missingMontages += battle.missingMontages.length;
+    if (!battle.mountSockets) totals.withoutGlb.push(actor);
+    else totals.mountsUnplaced += Object.keys(battle.mountSockets.unplaced).length;
     for (const m of Object.values(battle.montages)) {
       for (const c of Object.values(m.clips)) if (!c.folder) totals.clipsUnresolved++;
     }
@@ -279,7 +337,11 @@ export function cookBattle({ src, out, chars = [] }) {
   console.log(
     `[battle] ${totals.actors} actors, ${totals.skills} skills, ${totals.effects} timeline effects ` +
       `(${totals.nestedEffects} more inside branches, not carried), ${totals.missingMontages} montages ` +
-      `not in the AnimationConfig, ${totals.clipsUnresolved} montage clips with no delivered clip`,
+      `not in the AnimationConfig, ${totals.clipsUnresolved} montage clips with no delivered clip, ` +
+      `${totals.mountsUnplaced} mount points not in the glb` +
+      (totals.withoutGlb.length > 0
+        ? `; no glb (mounts not placed): ${totals.withoutGlb.join(', ')}`
+        : ''),
   );
   return totals;
 }

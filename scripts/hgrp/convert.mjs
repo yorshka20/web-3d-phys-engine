@@ -1801,11 +1801,12 @@ if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && !battleOnly && c
   failed = failed || !commonOk;
 }
 
-// The world side (skills, mount points, gameplay settings) is JSON alone, written into the
-// actor folders a full run has just rebuilt
+// The world side (skills, mount points, gameplay settings), written into the actor folders a
+// full run has just rebuilt; its mount points are placed on the glbs converted there
 if (battleOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !vfxOnly)) {
-  if (fs.existsSync(path.join(src, '_global', 'battleEnums.json'))) cookBattle({ src, out, chars });
-  else console.log('\n[battle] no _global/battleEnums.json in the export, world data skipped');
+  if (fs.existsSync(path.join(src, '_global', 'battleEnums.json'))) {
+    await cookBattle({ src, out, chars });
+  } else console.log('\n[battle] no _global/battleEnums.json in the export, world data skipped');
 }
 
 // The weather data is global, like the shared clip sets: a filtered run leaves it alone
