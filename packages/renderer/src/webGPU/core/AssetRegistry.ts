@@ -236,26 +236,42 @@ export class AssetRegistry {
   }
 
   /**
-   * Calculate memory size of data
+   * Calculate memory size of data: the bytes of every typed array and ArrayBuffer it holds.
+   * A model's vertex and animation data is all typed arrays, so the walk counts what occupies
+   * memory without serializing it: a character model holds megabytes of them, and views'
+   * shared buffer is counted once.
    */
   private calculateSize(data: unknown): number {
-    if (data instanceof ArrayBuffer) {
-      return data.byteLength;
-    }
-    if (
-      data instanceof Float32Array ||
-      data instanceof Uint16Array ||
-      data instanceof Uint32Array
-    ) {
-      return data.byteLength;
-    }
     if (typeof data === 'string') {
       return data.length * 2; // UTF-16
     }
-    if (typeof data === 'object' && data !== null) {
-      return JSON.stringify(data).length * 2; // Rough estimate
+    let bytes = 0;
+    const seen = new Set<object>();
+    const stack: unknown[] = [data];
+    while (stack.length > 0) {
+      const value = stack.pop();
+      if (typeof value !== 'object' || value === null || seen.has(value)) {
+        continue;
+      }
+      seen.add(value);
+      if (value instanceof ArrayBuffer) {
+        bytes += value.byteLength;
+      } else if (ArrayBuffer.isView(value)) {
+        if (!seen.has(value.buffer)) {
+          seen.add(value.buffer);
+          bytes += value.buffer.byteLength;
+        }
+      } else if (value instanceof Map) {
+        for (const entry of value.values()) stack.push(entry);
+      } else if (value instanceof Set) {
+        for (const entry of value) stack.push(entry);
+      } else if (Array.isArray(value)) {
+        for (const entry of value) stack.push(entry);
+      } else if (Object.getPrototypeOf(value) === Object.prototype) {
+        for (const entry of Object.values(value)) stack.push(entry);
+      }
     }
-    return 0;
+    return bytes;
   }
 
   /**
