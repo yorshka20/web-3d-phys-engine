@@ -3,7 +3,7 @@ import type { StateSkill } from '@ecs/components/combat/StateSkillsComponent';
 import { ACTION_STATES, type ActionPart } from '@animation/locomotion/graph';
 import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from './battleData';
 
-// A character's normal attack and skill as its skill data gives them (battle.json; decompiled
+// A character's normal attack, skill and ultimate as its skill data gives them (battle.json; decompiled
 // AbilitySystem: SkillComponent, ComboCacheAction, AllowNextSkillAction, PlayAnimation;
 // workbook 2026-12-05-movement-real-data).
 
@@ -20,6 +20,11 @@ export interface HGRPCombat {
   timing: Omit<AttackComboSegment, 'states'>[];
   // The normal skill (E)
   skill?: ActionPart[];
+  // The ultimate skill (Q)
+  ultimate?: ActionPart[];
+  // The ultimate's states that hold the player off, for the seconds of each state's clock its
+  // exclusive time lasts (the client takes no movement or other skill before it)
+  holds: Record<string, number>;
 }
 
 function skillOf(battle: HGRPBattle, id: string): HGRPSkill {
@@ -63,8 +68,11 @@ function animationsOf(battle: HGRPBattle, id: string): TimelineAction<'animation
   return animations;
 }
 
-function normalSkillOf(battle: HGRPBattle): string | undefined {
-  const id = battle.bundle.normalSkillId;
+function bundleSkillOf(
+  battle: HGRPBattle,
+  field: 'normalSkillId' | 'ultimateSkillId',
+): string | undefined {
+  const id = battle.bundle[field];
   return typeof id === 'string' && id ? id : undefined;
 }
 
@@ -124,16 +132,29 @@ export function hgrpCombat(
     };
   };
 
-  const skillId = normalSkillOf(battle);
+  const holdsOf = (cast: string, id: string): Record<string, number> => {
+    const { exclusiveFrame, frameRate } = skillOf(battle, id);
+    const holds: Record<string, number> = {};
+    animationsOf(battle, id).forEach((action, k) => {
+      const hold = (exclusiveFrame - action.start) / frameRate;
+      if (hold > 0) holds[ACTION_STATES.part(cast, k)] = hold;
+    });
+    return holds;
+  };
+
+  const skillId = bundleSkillOf(battle, 'normalSkillId');
+  const ultimateId = bundleSkillOf(battle, 'ultimateSkillId');
   return {
     combo: segments.map(partsOf),
     timing: segments.map(timingOf),
     ...(skillId ? { skill: partsOf(skillId) } : {}),
+    ...(ultimateId ? { ultimate: partsOf(ultimateId) } : {}),
+    holds: ultimateId ? holdsOf(ACTION_STATES.ultimate, ultimateId) : {},
   };
 }
 
 /**
- * The skill each attack and skill state of the control mode's graph casts (hgrpCombat's
+ * The skill each attack, skill and ultimate state of the control mode's graph casts (hgrpCombat's
  * actions, one state per part), with where on the skill's timeline the state begins.
  */
 export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> {
@@ -145,7 +166,9 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
     });
   };
   segmentsOf(battle).forEach((skill, i) => add(ACTION_STATES.attack(i), skill));
-  const skill = normalSkillOf(battle);
+  const skill = bundleSkillOf(battle, 'normalSkillId');
   if (skill) add(ACTION_STATES.skill, skill);
+  const ultimate = bundleSkillOf(battle, 'ultimateSkillId');
+  if (ultimate) add(ACTION_STATES.ultimate, ultimate);
   return casts;
 }

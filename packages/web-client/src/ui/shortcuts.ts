@@ -80,6 +80,7 @@ registerShortcut({
   description: 'Free the cursor while held (control mode)',
 });
 registerShortcut({ code: 'KeyE', key: 'E', description: 'Skill (controlled character)' });
+registerShortcut({ code: 'KeyQ', key: 'Q', description: 'Ultimate skill (controlled character)' });
 
 const HINT_STYLE = `
 #shortcut-hint {

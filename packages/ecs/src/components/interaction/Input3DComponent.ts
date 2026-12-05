@@ -14,6 +14,7 @@ export type Input3DPress =
   | 'sprint'
   | 'walk'
   | 'skill'
+  | 'ultimate'
   | 'cursor'
   | 'click';
 
@@ -37,6 +38,7 @@ export interface Input3DState {
   sprint: boolean; // Shift - sprint
   walk: boolean; // Ctrl - walk
   skill: boolean; // E - skill
+  ultimate: boolean; // Q - ultimate skill
 
   // mouse locked state
   isMouseLocked: boolean;
@@ -65,6 +67,7 @@ export class Input3DComponent extends Component {
     sprint: false,
     walk: false,
     skill: false,
+    ultimate: false,
     isMouseLocked: false,
   };
 
@@ -152,6 +155,7 @@ export class Input3DComponent extends Component {
       sprint: false,
       walk: false,
       skill: false,
+      ultimate: false,
       isMouseLocked: false,
     };
   }

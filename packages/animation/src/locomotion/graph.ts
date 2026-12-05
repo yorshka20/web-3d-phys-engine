@@ -62,11 +62,12 @@ export interface LocomotionSet {
     lands: Partial<Record<JumpKind, Partial<Record<LocomotionFoot, FootedClip>>>>;
   };
   // What the character does standing its ground: the normal attack's segments, which the
-  // caller chains (COMBO_PARAM), the skill, and the dodge (forward on the move, back from a
-  // stand)
+  // caller chains (COMBO_PARAM), the skill, the ultimate skill, and the dodge (forward on the
+  // move, back from a stand)
   actions?: {
     combo: readonly (readonly ActionPart[])[];
     skill?: readonly ActionPart[];
+    ultimate?: readonly ActionPart[];
     dodge?: { forward?: string; back?: string };
     // The dash a tap of the dodge key makes on the move, by the foot it goes off
     dash?: Partial<Record<LocomotionFoot, FootedClip>>;
@@ -91,6 +92,7 @@ export const TURN_IN_PLACE_PARAMS = {
 export const ACTION_PARAMS = {
   attack: 'attack',
   skill: 'skill',
+  ultimate: 'ultimate',
   dodge: 'dodge',
   // A direction pressed since the state began: cuts an attack or the skill short
   steer: 'steer',
@@ -103,10 +105,11 @@ export const COMBO_PARAM = 'combo';
 export const COMBO_OPEN_PARAM = 'comboOpen';
 
 // The root states the set's actions play in: an attack segment's (counted from 0), the
-// skill's, the dodges' and the dash off each foot
+// skill's, the ultimate's, the dodges' and the dash off each foot
 export const ACTION_STATES = {
   attack: (segment: number) => `attack_${segment + 1}`,
   skill: 'skill',
+  ultimate: 'ultimate',
   // The state of an action's part k (from 0): an action plays its parts in turn
   part: (action: string, k: number) => (k === 0 ? action : `${action}_${k + 1}`),
   dodgeBack: 'dodge_back',
@@ -176,12 +179,15 @@ const JUMP_EXIT = 0.9;
  *   ground speed, off the foot the source stands on (its foot mark, where it has one); held in
  *   the air it goes into **fall_<foot>**, and back on the ground into **land_<kind>_<foot>**,
  *   which hands over to the cycle in step once it stops blocking, or settles into the stand.
- * - **attack_<n>** / **skill** (the set's actions) are entered from the locomotion when asked
- *   and play their parts in turn (**attack_<n>_<k>**, **skill_<k>** after the first) to the
- *   last one's end, then go into the cycle when moving or into the stand. An attack plays
- *   segment COMBO_PARAM + 1 of the combo. Anything asked cuts them short at once: the skill, a
- *   dodge, a jump, a direction pressed during them (into the cycle), or an attack (the segment
- *   asked, out of a dodge as from the locomotion; from an attack once COMBO_OPEN_PARAM lets it).
+ * - **attack_<n>** / **skill** / **ultimate** (the set's actions) are entered from the
+ *   locomotion when asked and play their parts in turn (**attack_<n>_<k>**, **skill_<k>**,
+ *   **ultimate_<k>** after the first) to the last one's end, then go into the cycle when moving
+ *   or into the stand. An attack plays segment COMBO_PARAM + 1 of the combo. Anything asked
+ *   cuts them short at once: the skill or the ultimate (each the other), a dodge, a jump, a
+ *   direction pressed during them (into the cycle), or an attack (the segment asked, out of a
+ *   dodge as from the locomotion; from an attack once COMBO_OPEN_PARAM lets it). How long the
+ *   player is held off an action before anything is asked is the caller's
+ *   (LocomotionAnimComponent.holds).
  * - **dodge_back** (asked from a stand), **dash_<foot>** (asked on the move, off the foot the
  *   source stands on) and **dodge_forward** (asked moving out of an attack or the skill) hand
  *   over to the cycle once they stop blocking, or settle into the stand at their end; out of
@@ -338,6 +344,7 @@ export function locomotionGraph(
         [TURN_IN_PLACE_PARAMS.again]: { type: 'bool' },
         [ACTION_PARAMS.attack]: { type: 'bool' },
         [ACTION_PARAMS.skill]: { type: 'bool' },
+        [ACTION_PARAMS.ultimate]: { type: 'bool' },
         [ACTION_PARAMS.dodge]: { type: 'bool' },
         [ACTION_PARAMS.steer]: { type: 'bool' },
         [COMBO_PARAM]: { type: 'float' },
@@ -353,8 +360,9 @@ export function locomotionGraph(
   };
 }
 
-// What an action interrupts: the locomotion, an attack segment, the skill, a dodge or dash
-type ActionSource = 'locomotion' | 'attack' | 'skill' | 'dodge';
+// What an action interrupts: the locomotion, an attack segment, the skill, the ultimate, a
+// dodge or dash
+type ActionSource = 'locomotion' | 'attack' | 'skill' | 'ultimate' | 'dodge';
 
 // The action states (actionStates), by what they are, and the entries into them from each kind
 // of state on the ground (actionEntries)
@@ -377,7 +385,7 @@ function actionStates(
   states: Record<string, AnimNodeDef>,
   transitions: AnimTransitionDef[],
 ): ActionStates {
-  const { combo = [], skill, dodge, dash } = set.actions ?? {};
+  const { combo = [], skill, ultimate, dodge, dash } = set.actions ?? {};
   const moving = { param: LOCOMOTION_PARAMS.moving, op: '==', value: true } as const;
   const still = { param: LOCOMOTION_PARAMS.moving, op: '==', value: false } as const;
   const pressed = { param: ACTION_PARAMS.steer, op: '==', value: true } as const;
@@ -389,7 +397,11 @@ function actionStates(
   const continues: Record<string, string> = {};
   // An action's states, one per part; the parts hand over in turn, a direction pressed cuts
   // any of them short, and the last ends the action
-  const action = (name: string, kind: 'attack' | 'skill', parts: readonly ActionPart[]) => {
+  const action = (
+    name: string,
+    kind: 'attack' | 'skill' | 'ultimate',
+    parts: readonly ActionPart[],
+  ) => {
     if (parts.length === 0) throw new Error(`${name} plays no clip`);
     const names = parts.map((_, k) => ACTION_STATES.part(name, k));
     parts.forEach((part, k) => {
@@ -429,7 +441,16 @@ function actionStates(
     entries.push({
       to: ACTION_STATES.skill,
       when: [asked(ACTION_PARAMS.skill)],
-      from: ['locomotion', 'attack', 'dodge'],
+      from: ['locomotion', 'attack', 'ultimate', 'dodge'],
+    });
+  }
+  // The skill and the ultimate cut each other short
+  if (ultimate) {
+    action(ACTION_STATES.ultimate, 'ultimate', ultimate);
+    entries.push({
+      to: ACTION_STATES.ultimate,
+      when: [asked(ACTION_PARAMS.ultimate)],
+      from: ['locomotion', 'attack', 'skill', 'dodge'],
     });
   }
 
@@ -450,7 +471,7 @@ function actionStates(
     entries.push({
       to: ACTION_STATES.dodgeBack,
       when: [dodgeAsked, still],
-      from: ['locomotion', 'attack', 'skill', 'dodge'],
+      from: ['locomotion', 'attack', 'skill', 'ultimate', 'dodge'],
     });
   }
   const dashes = FEET.flatMap((foot) => {
@@ -480,14 +501,14 @@ function actionStates(
       when: onTheMove,
       from:
         dashes.length > 0
-          ? ['attack', 'skill', 'dodge']
-          : ['locomotion', 'attack', 'skill', 'dodge'],
+          ? ['attack', 'skill', 'ultimate', 'dodge']
+          : ['locomotion', 'attack', 'skill', 'ultimate', 'dodge'],
     });
   } else if (dashes.length > 0) {
     entries.push({
       to: ACTION_STATES.dash(dashes[0].foot),
       when: onTheMove,
-      from: ['attack', 'skill', 'dodge'],
+      from: ['attack', 'skill', 'ultimate', 'dodge'],
     });
   }
   // Asked together with a dodge or the skill, an attack yields to them
@@ -529,7 +550,7 @@ function actionEntries(
       // Into itself the state would never change, and an ask waits for the state to change
       if (to === from || !sources.includes(source)) continue;
       // An attack or the skill is cut mid-motion; a dodge only once its clip released it
-      const cut = source === 'attack' || source === 'skill';
+      const cut = source === 'attack' || source === 'skill' || source === 'ultimate';
       entries.push({
         from,
         to,

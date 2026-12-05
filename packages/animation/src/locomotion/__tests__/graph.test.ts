@@ -94,6 +94,7 @@ describe('locomotionGraph', () => {
         { clip: 'skill_end', speed: 0.5, blend: 0.1 },
         { clip: 'skill_clip', from: 0.4, to: 0.9 },
       ],
+      ultimate: [{ clip: 'ult' }],
       dodge: { forward: 'df', back: 'db' },
       dash: { l: { clip: 'dash_l', foot: -1 }, r: { clip: 'dash_r', foot: 1 } },
     },
@@ -180,6 +181,16 @@ describe('locomotionGraph', () => {
     expect(from('skill_3').find((t) => t.to === 'idle')?.exitTime).toBe(0.9);
     // Only the action's first state is entered from elsewhere
     expect(from('idle').some((t) => t.to === 'skill_2')).toBe(false);
+  });
+
+  it('enters the ultimate from the ground, and lets it and the skill cut each other short', () => {
+    const { from, into } = actionGraph();
+    expect(into('ultimate')).toEqual(
+      expect.arrayContaining(['idle', 'move', 'attack_1', 'skill', 'skill_2', 'dodge_back']),
+    );
+    const to = from('ultimate').map((t) => t.to);
+    expect(to).toEqual(expect.arrayContaining(['move', 'idle', 'dodge_back', 'jump_idle_l']));
+    expect(into('skill')).toContain('ultimate');
   });
 
   it('dashes off the foot the locomotion stands on, and enters actions out of a dodge once it stops blocking', () => {

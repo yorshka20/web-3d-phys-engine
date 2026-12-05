@@ -129,7 +129,7 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 
 /**
  * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
- * loaded. As the squad's leader, its attack combo and skill too: from its skill data, or for a
+ * loaded. As the squad's leader, its attack combo, skill and ultimate too: from its skill data, or for a
  * character without, its own clips by name; following `follow`, the pace it keeps up at.
  */
 async function controlOptions(
@@ -160,8 +160,10 @@ async function controlOptions(
     : battle
       ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
       : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
-  const { combo = [], skill, timing } = combat;
-  const clips = new Set([...combo.flat(), ...(skill ?? [])].map((part) => part.clip));
+  const { combo = [], skill, ultimate, timing, holds } = combat;
+  const clips = new Set(
+    [...combo.flat(), ...(skill ?? []), ...(ultimate ?? [])].map((part) => part.clip),
+  );
   await Promise.all(
     [...clips].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
@@ -173,8 +175,9 @@ async function controlOptions(
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   return {
     name: `locomotion ${bodyType}`,
-    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill } },
+    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill, ultimate } },
     combo: timing,
+    holds,
     clip: (name) => {
       const clip = byName.get(name);
       if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);

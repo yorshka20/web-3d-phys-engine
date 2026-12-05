@@ -45,6 +45,8 @@ export interface ControlledCharacterOptions {
   // The timing of each of the set's attack segments, in combo order. Without it a segment
   // chains to the following one for as long as it plays, and an attack cuts it short at once.
   combo?: readonly Omit<AttackComboSegment, 'states'>[];
+  // Graph states that hold the player off for their first seconds (LocomotionAnimComponent.holds)
+  holds?: Readonly<Record<string, number>>;
   // The squad leader the character follows (SquadFollowSystem drives it), and how fast it
   // keeps up by its distance; without one the player's keys drive it (PlayerControlSystem)
   follow?: { leader: Entity; speeds: FollowSpeeds };
@@ -124,6 +126,7 @@ export function takeCharacterControl(
         ...(actions ? ACTION_PARAMS : {}),
       },
       continues,
+      holds: options.holds,
     }),
   );
   entity.addComponent(world.createComponent(RootMotionComponent, {}));
