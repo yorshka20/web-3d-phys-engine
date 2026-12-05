@@ -47,6 +47,7 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
+import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettingName } from './gameplaySettings';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
@@ -128,6 +129,9 @@ interface HGRPCharacterSource {
   vfxUrl?: string;
   // Its Animator states and what its props play in each (animatorStates.ts)
   animatorUrl?: string;
+  // Its world side: skills, body type, movement data (battleData.ts); the characters the
+  // export gives a world template
+  battleUrl?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClipUrls: Record<string, string>;
 }
@@ -301,6 +305,8 @@ export const hgrpStage = {
   characters: [] as HGRPStageCharacter[],
   // The weapon library, by id
   weapons: [] as HGRPWeaponSource[],
+  // The gameplay settings every character shares (gameplaySettings.ts), by name
+  gameplaySettingUrls: {} as Partial<Record<HGRPGameplaySettingName, string>>,
 };
 
 // Clear space between two models' bind-pose bounding boxes, in layout metres.
@@ -435,6 +441,7 @@ function readRoster({
           attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
           vfxUrl: fileIn('vfxTriggers', folder, 'vfx.json'),
           animatorUrl: fileIn('animator', folder, 'animator.json'),
+          battleUrl: fileIn('battle', folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
         },
         entity: undefined,
@@ -461,6 +468,21 @@ function readRoster({
     return index < 0 ? LEADING_CHARACTER_FOLDERS.length : index;
   };
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
+}
+
+function readGameplaySettingUrls({
+  manifest,
+  url: manifestUrl,
+}: {
+  manifest: HGRPAssetManifest;
+  url: string;
+}): Partial<Record<HGRPGameplaySettingName, string>> {
+  const urls: Partial<Record<HGRPGameplaySettingName, string>> = {};
+  for (const name of HGRP_GAMEPLAY_SETTING_NAMES) {
+    const file = manifest.files[`_global/${name}.json`];
+    if (file) urls[name] = new URL(file, manifestUrl).href;
+  }
+  return urls;
 }
 
 // The weapon library: every weapon of _weapons/index.json, with the files of its model
@@ -508,6 +530,7 @@ export async function resetHGRPStage(): Promise<void> {
   const manifest = await fetchHGRPAssetManifest();
   hgrpStage.characters = readRoster(manifest);
   hgrpStage.weapons = await readWeapons(manifest);
+  hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(manifest);
   setHGRPVfxLibrary(createVfxLibrary(manifest.manifest, manifest.url));
 }
 

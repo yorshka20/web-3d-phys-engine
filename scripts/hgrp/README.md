@@ -466,8 +466,8 @@ Facts the cook depends on:
 ## World side: skills, montages, movement (`battle.mjs`)
 
 For the characters the export gives a world template (`<actor>/battle/`), `battle.mjs` writes
-`<actor>/battle.json` (type: `packages/web-client/src/stages/hgrp/battleData.ts`): the body type
-and its `_common` clip set, the per-character movement data, the MountPoint -> node table, the
+`<actor>/battle.json` (type: `packages/web-client/src/stages/hgrp/battleData.ts`): the entity
+template id (the key of per-character settings such as AIFollowSetting), the body type and its `_common` clip set, the per-character movement data, the MountPoint -> node table, the
 skill bundle verbatim, and every skill with the timeline actions the viewer acts on (animation
 montages, combo cache / allow-next windows, effects, weapon visibility, hits) on the skill's own
 30 fps frame clock. The montages those actions play are resolved to a clip and the clip folder

@@ -220,6 +220,7 @@ function cookActor({ src, actor, enums, bodyTypes, characters }) {
 
   return {
     schemaVersion: 1,
+    templateId: template.id,
     bodyType: {
       value: template.bodyType.bodyType,
       name: enumName(enums, 'BodyType', template.bodyType.bodyType) ?? template.bodyType.CustomName,

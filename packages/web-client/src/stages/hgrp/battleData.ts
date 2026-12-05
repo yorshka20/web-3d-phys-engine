@@ -96,6 +96,9 @@ export interface HGRPMontage {
 
 export interface HGRPBattle {
   schemaVersion: 1;
+  // The entity template's id (`chr_0038_purrche`): the key of per-character gameplay settings
+  // (AIFollowSetting.followSetting)
+  templateId: string;
   bodyType: {
     value: number;
     // BodyType enum name (`Lady`)
