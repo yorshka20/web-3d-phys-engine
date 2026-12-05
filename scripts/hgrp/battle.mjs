@@ -272,6 +272,7 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
 
   return {
     schemaVersion: 2,
+    templateId: template.id,
     bodyType: {
       value: template.bodyType.bodyType,
       name: enumName(enums, 'BodyType', template.bodyType.bodyType) ?? template.bodyType.CustomName,

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { FollowSpeeds } from '../../../components/movement/SquadComponent';
 import {
   assignSlots,
-  clockwiseAngle,
   followGait,
   followSpeedMultiplier,
   selectFollowGait,
+  slotAngle,
   slotPosition,
 } from '../squad';
 
@@ -16,8 +16,8 @@ const FOLLOW: FollowSpeeds = {
 };
 
 describe('squad formation', () => {
-  it('places a slot by its clockwise angle from the leader’s forward', () => {
-    // Facing +Z, 90° clockwise seen from above is +X; 180° is straight behind
+  it('places a slot by its angle from the leader’s forward toward +X', () => {
+    // Facing +Z, 90° is +X (the leader's left); 180° is straight behind
     expect(slotPosition([1, 1], [0, 1], { angle: 90, radius: 2 }, 1)).toEqual([
       expect.closeTo(3, 6),
       expect.closeTo(1, 6),
@@ -28,18 +28,18 @@ describe('squad formation', () => {
     ]);
   });
 
-  it('measures angles clockwise in [0, 360)', () => {
-    expect(clockwiseAngle([0, 1], [1, 0])).toBeCloseTo(90, 6);
-    expect(clockwiseAngle([0, 1], [-1, 0])).toBeCloseTo(270, 6);
-    expect(clockwiseAngle([1, 0], [0, 1])).toBeCloseTo(270, 6);
+  it('measures angles toward +X in [0, 360)', () => {
+    expect(slotAngle([0, 1], [1, 0])).toBeCloseTo(90, 6);
+    expect(slotAngle([0, 1], [-1, 0])).toBeCloseTo(270, 6);
+    expect(slotAngle([1, 0], [0, 1])).toBeCloseTo(270, 6);
   });
 
-  it('pairs followers with slots in clockwise order, so their paths do not cross', () => {
+  it('pairs followers with slots in angular order, so their paths do not cross', () => {
     const slots = [
-      { angle: -140, radius: 2 }, // 220°: behind on the left
-      { angle: 140, radius: 2 }, // behind on the right
+      { angle: -140, radius: 2 }, // 220°: behind toward -X
+      { angle: 140, radius: 2 }, // behind toward +X
     ];
-    // Facing +Z: the follower on the right (+X) takes the right slot
+    // Facing +Z: the follower toward +X takes the slot toward +X
     expect(
       assignSlots(
         [0, 0],
@@ -62,7 +62,7 @@ describe('squad formation', () => {
         slots,
       ),
     ).toEqual([1, 0]);
-    // More followers than slots: the last one clockwise has none
+    // More followers than slots: the last one in order has none
     expect(
       assignSlots(
         [0, 0],

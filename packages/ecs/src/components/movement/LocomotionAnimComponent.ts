@@ -15,11 +15,12 @@ export interface LocomotionAnimParams {
   jumping?: string;
   // The turn on the spot toward the way to face (MoveIntentComponent.face)
   turnInPlace?: TurnInPlaceParams;
-  // Bool: an attack / the skill is asked and waits for the graph to take it: raised by the
+  // Bool: an attack / the skill / the ultimate is asked and waits for the graph to take it: raised by the
   // intent's edge, held until the graph's state changes (the asked state entered, or another
   // that drops the ask)
   attack?: string;
   skill?: string;
+  ultimate?: string;
   // Bool: a dodge is asked, held the same way; a dodge on the move turns the character to the
   // way asked as the graph enters it
   dodge?: string;
@@ -50,6 +51,12 @@ export interface TurnInPlaceParams {
 
 export interface LocomotionAnimProps {
   params: LocomotionAnimParams;
+  // The graph's states that play on an action begun in another state (its later parts), by
+  // that state: moving into one goes on with the action, so it neither takes nor drops an ask
+  continues?: Readonly<Record<string, string>>;
+  // Seconds into a graph state, on its clock, before the player's keys reach the character
+  // again (an action that may not be cut short at first: an ultimate's exclusive time)
+  holds?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -60,6 +67,8 @@ export class LocomotionAnimComponent extends Component {
   static componentName = 'LocomotionAnim';
 
   params: LocomotionAnimParams = {};
+  continues: Readonly<Record<string, string>> = {};
+  holds: Readonly<Record<string, number>> = {};
 
   // The turn on the spot as LocomotionAnimSystem last left it: which state the turn under way
   // plays in, the clips' new-turn curve, the angle the turn set out to turn by (radians, its
@@ -68,9 +77,11 @@ export class LocomotionAnimComponent extends Component {
   turnWindow = 0;
   turnAngle = 0;
   faceYaw: number | undefined = undefined;
-  // The asks waiting for the graph, and the graph's state when last seen
+  // The asks waiting for the graph, and the graph's state when last seen (the state an action
+  // began in, while it plays on in another)
   attackAsked = false;
   skillAsked = false;
+  ultimateAsked = false;
   dodgeAsked = false;
   // The way a dodge asked on the ground goes (radians); undefined without one
   dodgeYaw: number | undefined = undefined;
@@ -80,22 +91,29 @@ export class LocomotionAnimComponent extends Component {
   constructor(props: LocomotionAnimProps) {
     super(LocomotionAnimComponent.componentName);
     this.params = { ...props.params };
+    this.continues = { ...props.continues };
+    this.holds = { ...props.holds };
   }
 
   recreate(props: LocomotionAnimProps): void {
     this.reset();
     this.params = { ...props.params };
+    this.continues = { ...props.continues };
+    this.holds = { ...props.holds };
   }
 
   reset(): void {
     super.reset();
     this.params = {};
+    this.continues = {};
+    this.holds = {};
     this.turnOnA = false;
     this.turnWindow = 0;
     this.turnAngle = 0;
     this.faceYaw = undefined;
     this.attackAsked = false;
     this.skillAsked = false;
+    this.ultimateAsked = false;
     this.dodgeAsked = false;
     this.dodgeYaw = undefined;
     this.steered = false;

@@ -6,6 +6,7 @@ import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesCom
 import { RootMotionComponent } from '../../../components/rendering/RootMotionComponent';
 import { World } from '../../../core/ecs/World';
 import { CharacterMovementSystem } from '../CharacterMovementSystem';
+import { testTuning } from './tuning';
 import { animatorHash } from '@animation/clip/parameters';
 import { quat, vec3 } from 'gl-matrix';
 
@@ -29,11 +30,8 @@ describe('CharacterMovementSystem', () => {
     }) as Transform3DComponent;
     intent = world.createComponent(MoveIntentComponent, {}) as MoveIntentComponent;
     movement = world.createComponent(CharacterMovementComponent, {
-      gaitSpeeds: { walk: 1, run: 4, sprint: 6 },
+      tuning: testTuning(),
       pivot: [1, 0, 2],
-      acceleration: 8,
-      deceleration: 8,
-      turnRate: Math.PI,
     }) as CharacterMovementComponent;
     motion = world.createComponent(RootMotionComponent, {}) as RootMotionComponent;
     curves = world.createComponent(AnimCurvesComponent, {}) as AnimCurvesComponent;
@@ -56,18 +54,40 @@ describe('CharacterMovementSystem', () => {
     expect(movement.speed).toBeCloseTo(4, 6);
   });
 
-  it('turns about its pivot at the turn rate, toward the asked direction', async () => {
+  it('eases its facing toward the asked direction while travelling along its velocity', async () => {
     intent.direction[0] = 1;
     intent.gait = 'walk';
-    await world.updateRender(0.25);
-    expect(movement.yaw).toBeCloseTo(Math.PI / 4, 6);
-    expect(transform.rotation[1]).toBeCloseTo(Math.PI / 4, 6);
-    await world.updateRender(0.5);
-    expect(movement.yaw).toBeCloseTo(Math.PI / 2, 6);
-    // Still standing over the same ground point, moved only by its speed along the facing
-    const travelled = vec3.distance(feet(), [2, 0, 4]);
-    expect(travelled).toBeGreaterThan(0);
+    await world.updateRender(0.05);
+    const first = movement.yaw;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(Math.PI / 2);
+    // The velocity points where asked at once; the facing lags behind it
+    expect(feet()[0]).toBeGreaterThan(2);
+    expect(feet()[2]).toBeCloseTo(4, 6);
+    let previous = first;
+    for (let i = 0; i < 40; i++) {
+      await world.updateRender(0.05);
+      expect(movement.yaw).toBeGreaterThanOrEqual(previous);
+      expect(movement.yaw).toBeLessThanOrEqual(Math.PI / 2);
+      previous = movement.yaw;
+    }
+    expect(movement.yaw).toBe(Math.PI / 2);
+    expect(transform.rotation[1]).toBeCloseTo(Math.PI / 2, 6);
     expect(feet()[1]).toBeCloseTo(0, 6);
+  });
+
+  it('shortens the smooth time while the ask is young', async () => {
+    const eased = async (byMoveTime?: (seconds: number) => number) => {
+      movement.tuning = testTuning({ rotationSmoothByMoveTime: byMoveTime });
+      movement.yaw = 0;
+      movement.yawRate = 0;
+      movement.moveTime = 0;
+      intent.direction[0] = 1;
+      await world.updateRender(0.05);
+      return movement.yaw;
+    };
+    const plain = await eased();
+    expect(await eased(() => 0.5)).toBeGreaterThan(plain);
   });
 
   it('slows to a stop without an intent', async () => {
@@ -117,33 +137,48 @@ describe('CharacterMovementSystem', () => {
     expect(movement.speed).toBeCloseTo(4, 6);
   });
 
-  it('jumps after its delay, flies with its takeoff speed and facing, and lands', async () => {
+  it('jumps after its delay with the takeoff speed, flies and lands', async () => {
     // 1 unit high under 8 units/s²: off the ground at 4 units/s, back down a second later
-    Object.assign(movement, { jumpHeight: 1, jumpDelay: 0.25, gravity: 8 });
+    movement.tuning = testTuning({ jumpHeight: 1, jumpDelay: 0.25 });
     intent.direction[1] = 1;
     await world.updateRender(0.5);
     expect(movement.speed).toBeCloseTo(4, 6);
 
     intent.jump = true;
+    const z0 = feet()[2];
     await world.updateRender(0.25);
     expect(intent.jump).toBe(false);
     expect(movement.jumping).toBe(true);
+    // Held through the delay
     expect(feet()[1]).toBeCloseTo(0, 6);
+    expect(feet()[2]).toBeCloseTo(z0, 6);
+    // Leaves along the ask at the run's takeoff speed
+    expect(movement.velocity[1]).toBeCloseTo(3, 6);
 
-    // Let go and turned away in the air: neither slows nor turns it
+    // Let go in the air: slows at the air's deceleration, and does not turn
     intent.direction[1] = 0;
-    intent.direction[0] = 1;
-    const z = feet()[2];
     await world.updateRender(0.5);
     expect(movement.airborne).toBe(true);
     // At the top, twice the size
     expect(feet()[1]).toBeCloseTo(2, 5);
     expect(movement.yaw).toBe(0);
-    expect(movement.speed).toBeCloseTo(4, 6);
-    expect(feet()[2] - z).toBeCloseTo(4, 5);
+    expect(movement.velocity[1]).toBeCloseTo(2, 6);
 
     await world.updateRender(0.6);
     expect(movement.jumping).toBe(false);
     expect(feet()[1]).toBe(0);
+  });
+
+  it('takes a jump asked just before landing on landing', async () => {
+    movement.tuning = testTuning({ jumpHeight: 1, jumpBufferTime: 0.2 });
+    intent.jump = true;
+    await world.updateRender(0.9);
+    expect(movement.airborne).toBe(true);
+    intent.jump = true;
+    await world.updateRender(0.15);
+    expect(movement.jumping).toBe(false);
+    // Landed at 1 s, and off again on the next frame from the buffered ask
+    await world.updateRender(0.01);
+    expect(movement.jumping).toBe(true);
   });
 });

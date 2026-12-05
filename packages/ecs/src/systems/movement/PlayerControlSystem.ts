@@ -1,11 +1,14 @@
 import { Input3DComponent, type Input3DPress } from '../../components/interaction/Input3DComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { TapOrHold } from './tapOrHold';
 
@@ -19,10 +22,11 @@ const STANDING_SHARE = 0.1;
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
  * W/S along the active camera's view over the ground, A/D across it, a press of Ctrl to toggle
- * walking, Space to jump, a left click to attack and E for the skill. A press of Shift dodges
- * (on the move a dash); held, the move goes on as a sprint. From a stand, a tap of the
- * direction keys turns the character on the spot toward the tapped direction
- * (MoveIntentComponent.face) and a hold moves it. The keys arrive on the
+ * walking, Space to jump, a left click to attack, E for the skill and Q for the ultimate. A
+ * press of Shift dodges (on the move a dash); held, the move goes on as a sprint. From a
+ * stand, a tap of the direction keys turns the character on the spot toward the tapped
+ * direction (MoveIntentComponent.face) and a hold moves it. While its graph holds the player
+ * off (the start of an ultimate), the character is asked nothing. The keys arrive on the
  * camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
@@ -85,21 +89,35 @@ export class PlayerControlSystem extends System {
     const gait = input?.sprint ? 'sprint' : this.walking ? 'walk' : 'run';
     const jump = pressed('up');
     const skill = pressed('skill');
+    const ultimate = pressed('ultimate');
     const attack = pressed('click');
     // The player's one character decides whether it stands: the first controlled one
     const movement = controlled[0].tryGetComponent(CharacterMovementComponent);
     const standing =
       !movement ||
-      (Math.abs(movement.speed) < STANDING_SHARE * movement.gaitSpeeds.walk && !movement.jumping);
+      (Math.abs(movement.speed) < STANDING_SHARE * movement.tuning.gaitSpeeds.walk &&
+        !movement.jumping);
     const { move, tap } = this.tapOrHold.update([x, z], standing, deltaTime);
     for (const entity of controlled) {
       const intent = entity.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);
+      if (heldOff(entity)) {
+        intent.direction[0] = 0;
+        intent.direction[1] = 0;
+        intent.jump = false;
+        intent.attack = false;
+        intent.skill = false;
+        intent.ultimate = false;
+        intent.dodge = false;
+        intent.steer = false;
+        continue;
+      }
       intent.direction[0] = move[0];
       intent.direction[1] = move[1];
       intent.gait = gait;
       intent.jump = jump;
       intent.attack = attack;
       intent.skill = skill;
+      intent.ultimate = ultimate;
       intent.dodge = dodge;
       intent.steer = steer;
       // A tap sets the way to face; moving off drops it, the move's own direction leads
@@ -112,4 +130,13 @@ export class PlayerControlSystem extends System {
       }
     }
   }
+}
+
+// The character's graph plays the first seconds of a state that holds the player off
+// (LocomotionAnimComponent.holds)
+function heldOff(entity: Entity): boolean {
+  const machine = entity.tryGetComponent(AnimGraphComponent)?.graph?.machine;
+  if (!machine) return false;
+  const hold = entity.tryGetComponent(LocomotionAnimComponent)?.holds[machine.current];
+  return hold !== undefined && machine.elapsed < hold;
 }

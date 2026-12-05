@@ -1,34 +1,69 @@
-import type { SquadSetting } from '@ecs/components/movement/SquadComponent';
+import type {
+  FollowSpeedRange,
+  FollowSpeeds,
+  SquadSetting,
+} from '@ecs/components/movement/SquadComponent';
+import type { HGRPBattle } from './battleData';
+import {
+  type HGRPAIFollowSetting,
+  type HGRPFollowSpeedRange,
+  type HGRPGameplaySettings,
+  unityCurve,
+} from './gameplaySettings';
 
-// The squad's formation and follow tuning, in metres and seconds. The rules are the client's
-// (FormationManager / CharacterFollowGraph / GuardFollowState, ported in ecs
-// systems/movement/squad.ts); the numbers live in its FormationSetting, AIFollowSetting and
-// AIGlobalSetting assets, which the export does not carry yet. Every value below is a
-// PLACEHOLDER chosen to look plausible, to be replaced by the exported assets (export request
-// 2026-12-04-export-locomotion item 8).
+// The squad's formation and follow tuning, in metres and seconds, from the client's
+// FormationSetting, AIFollowSetting and AIGlobalSetting (the export's _global/formation.json,
+// aiFollow.json, aiGlobal.json). The rules are the client's (FormationManager /
+// CharacterFollowGraph / GuardFollowState), ported in ecs systems/movement/squad.ts.
 
-// Unity's AnimationCurve, until the curves are exported: no change of speed with distance
-const FLAT = () => 1;
+// CharacterFollowBehavior: a character's entity template id, else this entry
+const COMMON_FOLLOW = 'common';
 
-export const HGRP_SQUAD_SETTING: SquadSetting = {
-  // PLACEHOLDER: three places behind the leader, left, right and straight back
-  slots: [
-    { angle: 140, radius: 2 },
-    { angle: -140, radius: 2 },
-    { angle: 180, radius: 3 },
-  ],
-  slotRefreshInterval: 0.5, // PLACEHOLDER
-  inPosTolerance: 0.5, // PLACEHOLDER
-  loosePosTolerance: 2.5, // PLACEHOLDER
-  teleportDis: 20, // PLACEHOLDER
-  changeGaitDis: 3, // PLACEHOLDER
-  predictedTime: 0.5, // PLACEHOLDER
-  speedRecordTime: 0.5, // PLACEHOLDER
-  // PLACEHOLDER: the distance bands of each gait
-  follow: {
-    walk: { minDistance: 0, maxDistance: 2, speedCurve: FLAT },
-    run: { minDistance: 1.5, maxDistance: 6, speedCurve: FLAT },
-    sprint: { minDistance: 6, maxDistance: 12, speedCurve: FLAT },
-  },
-  gaitChangeCD: 0.5, // PLACEHOLDER
-};
+/** The squad setting every squad shares. */
+export function hgrpSquadSetting({
+  formation,
+  aiGlobal,
+}: Pick<HGRPGameplaySettings, 'formation' | 'aiGlobal'>): SquadSetting {
+  if (formation.slotSchemes.length === 0) throw new Error('[hgrp] formation.json has no scheme');
+  return {
+    // Unity's angle turns toward its +X, the leader's right; ours toward +X, its left: the
+    // export's mirror puts the same side under the negated angle
+    schemes: formation.slotSchemes.map(({ slots }) =>
+      slots.map(({ angle, radius }) => ({ angle: -angle, radius })),
+    ),
+    slotRefreshInterval: formation.slotRefreshInterval,
+    inPosTolerance: formation.inPosTolerance,
+    loosePosTolerance: formation.loosePosTolerance,
+    teleportDis: formation.teleportDis,
+    changeGaitDis: formation.changeGaitDis,
+    predictedTime: formation.predictedTime,
+    speedRecordTime: formation.speedRecordTime,
+    gaitChangeCD: aiGlobal.gaitChangeCD,
+  };
+}
+
+/**
+ * How fast a follower with `battle`'s entity template keeps up with its slot: its own
+ * AIFollowSetting entry, else the common one.
+ */
+export function hgrpFollowSpeeds(
+  aiFollow: HGRPAIFollowSetting,
+  battle: HGRPBattle | undefined,
+): FollowSpeeds {
+  const { _keyData: keys, _valueData: values } = aiFollow.followSetting;
+  const own = battle ? keys.indexOf(battle.templateId) : -1;
+  const index = own >= 0 ? own : keys.indexOf(COMMON_FOLLOW);
+  const entry = values[index];
+  if (!entry) throw new Error(`[hgrp] aiFollow.json has no ${COMMON_FOLLOW} entry`);
+  const key = keys[index];
+  const range = (raw: HGRPFollowSpeedRange, gait: string): FollowSpeedRange => ({
+    minDistance: raw.minDistance,
+    maxDistance: raw.maxDistance,
+    speedCurve: unityCurve(raw.speedCurve, `aiFollow ${key} ${gait}`),
+  });
+  return {
+    walk: range(entry.walkSpeedSetting, 'walk'),
+    run: range(entry.runSpeedSetting, 'run'),
+    sprint: range(entry.sprintSpeedSetting, 'sprint'),
+  };
+}

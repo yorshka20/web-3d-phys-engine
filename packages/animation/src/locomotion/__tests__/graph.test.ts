@@ -88,20 +88,27 @@ describe('locomotionGraph', () => {
   const withActions = {
     ...full,
     actions: {
-      combo: ['hit_1', 'hit_2'],
-      skill: 'skill_clip',
+      combo: [[{ clip: 'hit_1' }], [{ clip: 'hit_2' }]],
+      skill: [
+        { clip: 'skill_clip', to: 0.5 },
+        { clip: 'skill_end', speed: 0.5, blend: 0.1 },
+        { clip: 'skill_clip', from: 0.4, to: 0.9 },
+      ],
+      ultimate: [{ clip: 'ult' }],
       dodge: { forward: 'df', back: 'db' },
       dash: { l: { clip: 'dash_l', foot: -1 }, r: { clip: 'dash_r', foot: 1 } },
     },
   };
   const actionGraph = () => {
-    const { graph, actions, combo } = locomotionGraph('test', withActions, SPEEDS);
+    const { graph, actions, combo, continues } = locomotionGraph('test', withActions, SPEEDS);
     if (graph.root.kind !== 'stateMachine') throw new Error('not a state machine');
     const { transitions } = graph.root;
     return {
       graph,
       actions,
       combo,
+      continues,
+      states: graph.root.states,
       from: (state: string) => transitions.filter((t) => t.from === state),
       into: (state: string) => transitions.filter((t) => t.to === state).map((t) => t.from),
     };
@@ -111,11 +118,8 @@ describe('locomotionGraph', () => {
   it('enters the attack segment the combo names, and the skill, from the ground', () => {
     const { graph, actions, combo, from, into } = actionGraph();
     expect(actions).toBe(true);
-    expect(combo).toEqual([
-      { state: 'attack_1', clip: 'hit_1' },
-      { state: 'attack_2', clip: 'hit_2' },
-    ]);
-    for (const [i, { state }] of combo.entries()) {
+    expect(combo).toEqual([['attack_1'], ['attack_2']]);
+    for (const [i, [state]] of combo.entries()) {
       const sources = ['idle', 'move', 'land_idle_l', 'dodge_back', 'dash_l'];
       expect(into(state)).toEqual(expect.arrayContaining(sources));
       expect(into(state)).not.toContain('jump_idle_l');
@@ -125,8 +129,12 @@ describe('locomotionGraph', () => {
         expect(t.when).toContainEqual({ param: 'combo', op: '==', value: i });
       }
     }
-    // A segment is cut short by another, never re-entered from itself
+    // A segment is cut short by another once the combo lets it, never re-entered from itself
     expect(into('attack_1')).toContain('attack_2');
+    const open = { param: 'comboOpen', op: '==', value: true };
+    expect(from('attack_2').find((t) => t.to === 'attack_1')?.when).toContainEqual(open);
+    expect(from('idle').find((t) => t.to === 'attack_1')?.when).not.toContainEqual(open);
+    expect(from('dash_l').find((t) => t.to === 'attack_1')?.when).not.toContainEqual(open);
     expect(into('attack_1')).not.toContain('attack_1');
     expect(into('attack_2')).toContain('attack_1');
     expect(into('skill')).toEqual(expect.arrayContaining(['idle', 'attack_1', 'attack_2']));
@@ -149,6 +157,40 @@ describe('locomotionGraph', () => {
     expect(to.indexOf('dodge_back')).toBeLessThan(to.indexOf('attack_2'));
     // An attack is a stand: the dash is the locomotion's
     expect(to).not.toContain('dash_l');
+  });
+
+  it('plays an action’s parts in turn, each cut short by a direction, the last ending it', () => {
+    const { from, states, continues } = actionGraph();
+    expect(continues).toEqual({ skill_2: 'skill', skill_3: 'skill' });
+    expect(states.skill_2).toEqual({ kind: 'clip', clip: 'skill_end', loop: false, speed: 0.5 });
+    expect(from('skill').find((t) => t.to === 'skill_2')).toMatchObject({
+      exitTime: 0.5,
+      offset: 0,
+      duration: 0.1,
+    });
+    expect(from('skill_2').find((t) => t.to === 'skill_3')).toMatchObject({
+      exitTime: 1,
+      offset: 0.4,
+      duration: 0,
+    });
+    for (const part of ['skill', 'skill_2', 'skill_3']) {
+      const steer = from(part).find((t) => t.to === 'move' && t.exitTime === undefined);
+      expect(steer?.when, part).toContainEqual({ param: 'steer', op: '==', value: true });
+    }
+    expect(from('skill_2').some((t) => t.to === 'idle')).toBe(false);
+    expect(from('skill_3').find((t) => t.to === 'idle')?.exitTime).toBe(0.9);
+    // Only the action's first state is entered from elsewhere
+    expect(from('idle').some((t) => t.to === 'skill_2')).toBe(false);
+  });
+
+  it('enters the ultimate from the ground, and lets it and the skill cut each other short', () => {
+    const { from, into } = actionGraph();
+    expect(into('ultimate')).toEqual(
+      expect.arrayContaining(['idle', 'move', 'attack_1', 'skill', 'skill_2', 'dodge_back']),
+    );
+    const to = from('ultimate').map((t) => t.to);
+    expect(to).toEqual(expect.arrayContaining(['move', 'idle', 'dodge_back', 'jump_idle_l']));
+    expect(into('skill')).toContain('ultimate');
   });
 
   it('dashes off the foot the locomotion stands on, and enters actions out of a dodge once it stops blocking', () => {

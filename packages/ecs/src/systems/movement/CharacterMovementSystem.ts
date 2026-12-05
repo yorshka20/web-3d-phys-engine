@@ -6,11 +6,23 @@ import { RootMotionComponent } from '../../components/rendering/RootMotionCompon
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { wrapAngle } from './angles';
+import {
+  airTurn,
+  airVelocity,
+  fall,
+  groundVelocity,
+  smoothDampAngle,
+  takeoffVelocity,
+} from './motion';
 import { animatorHash } from '@animation/clip/parameters';
 import { quat, vec3 } from 'gl-matrix';
 
 const ROOT_MOTION_WEIGHT = animatorHash('RootMotionWeight');
 const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
+// RotatorComponent: within ROTATION_LINEAR_THRESHOLD (3°) of the target, a step under 0.01°
+// ends the turn on the target
+const ROTATION_SNAP = (3 * Math.PI) / 180;
+const SETTLED_STEP = (0.01 * Math.PI) / 180;
 
 /**
  * Moves characters over the ground from their intent (MoveIntentComponent) and the root motion
@@ -20,10 +32,12 @@ const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
  * `RootMotionRotationWeight` above 0, the code's otherwise. A locomotion cycle is in place and
  * leaves it all to the code; a stop or a turn on the spot carries the character itself.
  *
- * The code's part: the facing turns toward the asked direction at the turn rate, the speed
- * approaches the asked share of the gait's speed, and the character travels along its facing —
- * its cycles are animated walking forward, so it never slides sideways. In the air it keeps
- * the speed and facing it took off with and falls under gravity, whatever the clips play.
+ * The code's part follows the client's movement pipelines (./motion): on the ground the
+ * velocity accelerates toward the asked direction up to the gait's speed and brakes without
+ * an ask, and the facing eases toward the asked direction on its own; the character travels
+ * along its velocity, so a sharp turn swings wide rather than pivoting on the spot. A jump
+ * leaves with its takeoff velocity, is steered in the air and falls under the tuning's
+ * gravities, whatever the clips play.
  *
  * A render system, right after the animation: the motion the clips played this frame moves
  * the character on the frame it is drawn in, and a camera following it sees it move every
@@ -61,9 +75,16 @@ export class CharacterMovementSystem extends System {
         movement.ground = [ground[0], ground[1], ground[2]];
         movement.yaw = transform.rotation[1];
       }
-      const flying = movement.airborne;
-      this.jump(movement, intent.jump, deltaTime);
+      const tuning = movement.tuning;
+      const [dx, dz] = intent.direction;
+      const share = Math.min(Math.hypot(dx, dz), 1);
+      const length = Math.hypot(dx, dz);
+      const asked: [number, number] = share > 0 ? [dx / length, dz / length] : [0, 0];
+      // From the asked jump on the character is the air's: held through the jump's delay,
+      // then flying for the part of the frame past it
+      const flight = this.jump(movement, intent, asked, deltaTime);
       intent.jump = false;
+      const flying = flight !== undefined;
 
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
       const weight = flying ? 0 : Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
@@ -84,30 +105,32 @@ export class CharacterMovementSystem extends System {
         vec3.scale(this.rooted, this.rooted, scale);
       }
 
-      const [dx, dz] = intent.direction;
-      const share = Math.min(Math.hypot(dx, dz), 1);
-      const turning = !flying && (rotationWeight > 0 || (weight > 0 && rootTurn !== 0));
-      if (turning) {
-        movement.yaw = wrapAngle(yaw + rootTurn);
-      } else if (!flying && share > 0) {
-        const turn = wrapAngle(Math.atan2(dx, dz) - yaw);
-        const step = movement.turnRate * deltaTime;
-        movement.yaw = wrapAngle(yaw + Math.max(-step, Math.min(step, turn)));
+      movement.moveTime = share > 0 ? Math.max(movement.moveTime, 0) + deltaTime : 0;
+      const v = movement.velocity;
+      if (flying) {
+        airVelocity(v, [asked[0] * share, asked[1] * share], intent.gait, tuning, flight);
+        movement.yaw = airTurn(yaw, asked, movement, tuning, flight);
+      } else {
+        const turning = rotationWeight > 0 || (weight > 0 && rootTurn !== 0);
+        if (turning) {
+          movement.yaw = wrapAngle(yaw + rootTurn);
+          movement.yawRate = 0;
+        } else if (share > 0) {
+          movement.yaw = this.turnToward(movement, Math.atan2(dx, dz), intent.gait, deltaTime);
+        } else {
+          movement.yawRate = 0;
+        }
+        const cap = tuning.gaitSpeeds[intent.gait] * intent.speedScale;
+        groundVelocity(v, asked, intent.gait, cap, tuning, deltaTime);
       }
-      const wanted = share * movement.gaitSpeeds[intent.gait] * intent.speedScale;
-      const rate = wanted > movement.driveSpeed ? movement.acceleration : movement.deceleration;
-      const speed = flying
-        ? movement.speed
-        : approach(movement.driveSpeed, wanted, rate * deltaTime);
-      movement.driveSpeed = speed;
 
-      const travel = speed * scale * deltaTime;
+      const travel = scale * (flight ?? deltaTime);
       const ground = movement.ground;
-      ground[0] += (1 - weight) * Math.sin(movement.yaw) * travel + weight * this.rooted[0];
-      ground[2] += (1 - weight) * Math.cos(movement.yaw) * travel + weight * this.rooted[2];
+      ground[0] += (1 - weight) * v[0] * travel + weight * this.rooted[0];
+      ground[2] += (1 - weight) * v[1] * travel + weight * this.rooted[2];
       // The clips' pace along the facing (+Z of the character's own frame)
       const rootSpeed = motion && deltaTime > 0 ? motion.translation[2] / deltaTime : 0;
-      movement.speed = (1 - weight) * speed + weight * rootSpeed;
+      movement.speed = (1 - weight) * Math.hypot(v[0], v[1]) + weight * rootSpeed;
 
       // The transform that keeps the pivot on the ground point at this facing
       quat.fromEuler(this.rotation, 0, (movement.yaw * 180) / Math.PI, 0);
@@ -123,32 +146,78 @@ export class CharacterMovementSystem extends System {
   }
 
   /**
-   * Plays the jump for `deltaTime`: an asked jump starts on the ground, leaves it once its
-   * delay is over, then rises and falls under gravity until it is back down.
+   * Eases the facing toward `target` (RotatorComponent's SmoothDampFuzzy mode): the gait's
+   * smooth time, shortened while the ask is young by the tuning's curve of how long it has
+   * lasted, and settled once within ROTATION_SNAP of the target and barely moving.
    */
-  private jump(movement: CharacterMovementComponent, asked: boolean, deltaTime: number): void {
-    if (asked && !movement.jumping && movement.jumpHeight > 0) {
-      movement.jumping = true;
-      movement.takeoffIn = movement.jumpDelay;
+  private turnToward(
+    movement: CharacterMovementComponent,
+    target: number,
+    gait: MoveIntentComponent['gait'],
+    deltaTime: number,
+  ): number {
+    const { tuning } = movement;
+    const byMoveTime = tuning.rotationSmoothByMoveTime;
+    const smoothTime =
+      tuning.rotationSmoothTime[gait] * (byMoveTime ? byMoveTime(movement.moveTime) : 1);
+    const [yaw, rate] = smoothDampAngle(
+      movement.yaw,
+      target,
+      movement.yawRate,
+      smoothTime,
+      deltaTime,
+    );
+    movement.yawRate = rate;
+    if (
+      Math.abs(wrapAngle(target - yaw)) < ROTATION_SNAP &&
+      Math.abs(yaw - movement.yaw) < SETTLED_STEP
+    ) {
+      movement.yawRate = 0;
+      return wrapAngle(target);
     }
-    if (!movement.jumping) return;
+    return wrapAngle(yaw);
+  }
+
+  /**
+   * Plays the jump for `deltaTime` (MovePipelineJump / MovePipelineAir): an asked jump, or
+   * one buffered before landing, starts on the ground with the takeoff velocity, leaves it
+   * once its delay is over at the speed that climbs the jump height, then flies until it is
+   * back down. Returns the seconds of this frame it flew (0 through the delay); undefined on
+   * the ground, the landing frame included.
+   */
+  private jump(
+    movement: CharacterMovementComponent,
+    intent: MoveIntentComponent,
+    asked: readonly [number, number],
+    deltaTime: number,
+  ): number | undefined {
+    const { tuning } = movement;
+    if (intent.jump) movement.jumpBuffered = tuning.jumpBufferTime;
+    const wanted = intent.jump || movement.jumpBuffered > 0;
+    movement.jumpBuffered = Math.max(movement.jumpBuffered - deltaTime, 0);
+    if (wanted && !movement.jumping && tuning.jumpHeight > 0) {
+      movement.jumping = true;
+      movement.jumpBuffered = 0;
+      movement.takeoffIn = tuning.jumpDelay;
+      movement.airTurnSpeed = tuning.airTurn.initial;
+      takeoffVelocity(movement.velocity, asked, intent.gait, tuning);
+    }
+    if (!movement.jumping) return undefined;
     let flight = deltaTime;
     if (!movement.airborne) {
       movement.takeoffIn -= deltaTime;
-      if (movement.takeoffIn > 0) return;
+      if (movement.takeoffIn > 0) return 0;
       flight = -movement.takeoffIn;
       movement.airborne = true;
-      movement.verticalSpeed = Math.sqrt(2 * movement.gravity * movement.jumpHeight);
+      movement.apexIn = 0;
+      movement.verticalSpeed = Math.sqrt(2 * tuning.gravity * tuning.jumpHeight);
     }
-    const g = movement.gravity;
-    movement.height += movement.verticalSpeed * flight - 0.5 * g * flight * flight;
-    movement.verticalSpeed -= g * flight;
-    if (movement.height <= 0 && movement.verticalSpeed < 0) {
-      movement.height = 0;
-      movement.verticalSpeed = 0;
+    if (fall(movement, tuning, flight)) {
       movement.airborne = false;
       movement.jumping = false;
+      return undefined;
     }
+    return flight;
   }
 }
 
