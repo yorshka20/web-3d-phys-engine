@@ -38,15 +38,16 @@ export enum SystemPriorities {
   FACIAL = 8007, // Layer the face (emotion, face clip, blink) on the sampled pose
   SKELETON_POSE = 8008, // Compose the local pose into world matrices and joint palettes
   SKILL_CAST = 8009, // Report the skill the action just played casts (SkillCastComponent)
-  CLIP_EFFECTS = 8010, // Spawn what the playing clip brings, before the sockets place it
-  SKILL_EFFECTS = 8011, // Spawn and place what the cast skill's timeline brings
-  ANIMATION_DRIVEN = 8012, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
-  SOCKETS = 8013, // Place carried entities on their host's composed pose
-  PARTICLES = 8014, // Simulate particle effects on the frame's final transforms (sockets placed)
-  EFFECT_MESH = 8015, // Place and show effect mesh renderers from the frame's simulated effects
-  ENTITY_VFX = 8016, // Evaluate entity render VFX on the frame's final transforms
-  LIGHT_GROUPS = 8017, // Step light group cross-fades into the member lights' weights
-  FOLLOW_CAMERA = 8018, // Place follow cameras on their targets' final transforms
+  SKILL_SPAWNS = 8010, // Spawn, move and retire the entities the cast skill's timeline brings (they cast skills too)
+  CLIP_EFFECTS = 8011, // Spawn what the playing clip brings, before the sockets place it
+  SKILL_EFFECTS = 8012, // Spawn and place what the cast skill's timeline brings
+  ANIMATION_DRIVEN = 8013, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
+  SOCKETS = 8014, // Place carried entities on their host's composed pose
+  PARTICLES = 8015, // Simulate particle effects on the frame's final transforms (sockets placed)
+  EFFECT_MESH = 8016, // Place and show effect mesh renderers from the frame's simulated effects
+  ENTITY_VFX = 8017, // Evaluate entity render VFX on the frame's final transforms
+  LIGHT_GROUPS = 8018, // Step light group cross-fades into the member lights' weights
+  FOLLOW_CAMERA = 8019, // Place follow cameras on their targets' final transforms
   RENDER = 9999, // Final rendering
 }
 

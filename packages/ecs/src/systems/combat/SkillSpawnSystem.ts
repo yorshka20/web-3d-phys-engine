@@ -1,0 +1,520 @@
+import { mat4, quat, vec3, type ReadonlyMat4 } from 'gl-matrix';
+import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import {
+  type ProjectileTemplate,
+  type SkillCondition,
+  type SkillContextTarget,
+  type SkillSpawnAction,
+  type SkillSpawnAnchor,
+  type SkillSpawnDirection,
+  type SkillSpawnPoint,
+  SkillSpawnsComponent,
+  type SkillTargetFinder,
+} from '../../components/combat/SkillSpawnsComponent';
+import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
+import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import {
+  type SkillEffectMount,
+  SkillEffectsComponent,
+} from '../../components/rendering/SkillEffectsComponent';
+import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
+import { System } from '../../core/ecs/System';
+import { lookRotation } from '../animation/SkillEffectSystem';
+import { ParticleRandom } from '../rendering/particles/random';
+import {
+  launchProjectile,
+  projectileFinished,
+  type ProjectileFlight,
+  stepProjectile,
+} from './projectileFlight';
+
+// What an action's points and directions are read against
+interface SpawnFrame {
+  host: Entity;
+  source: Entity;
+  target: vec3 | undefined;
+  context: Map<string, SkillContextTarget[]>;
+  // World units per metre
+  unit: number;
+}
+
+// What an anchor stands for this frame
+type Anchored = { entity: Entity } | { point: vec3 };
+
+/**
+ * Plays what a skill's timeline brings into the world besides effects (SkillSpawnsComponent):
+ * an entity born where its action says, looking where it says, casting its own skill
+ * (SpawnAbilityEntity); a projectile launched from one point toward another (LaunchProjectile);
+ * the host finished (FinishOwnerAction); targets found and kept under a name for later actions
+ * to stand on (FindTargetAction, ConvertToTargetContext), and branches on how many entities
+ * those name (IfElseAction on CheckEntityNum). A cast with no target aims where its skill's aim
+ * puts it, in the caster's frame, at the cast's start.
+ *
+ * What it spawns is a host like the caster — its own SkillCastComponent, SkillEffectsComponent
+ * and SkillSpawnsComponent, from the caster's SkillSpawnLibrary — with no skeleton: its root
+ * stands for every mount. It lives (SpawnedHostComponent) until its lifetime runs out, its
+ * flight finishes or a timeline finishes it; then its cast ends, so its effect actions end as
+ * the client's do when an entity dies, and it is removed once the effects it spawned are gone.
+ * A projectile finishing lets go of its main effects and stops them emitting
+ * (ProjectileEffectSubComponent._FinishMainEffect).
+ *
+ * Runs after the pose is composed and the cast reported, before the effects are spawned, so a
+ * host born this frame plays its effects from its first frame.
+ */
+export class SkillSpawnSystem extends System {
+  private readonly random = new ParticleRandom(0x5eed);
+  private readonly warned = new Set<string>();
+  private readonly frame = mat4.create();
+  private readonly look = quat.create();
+
+  constructor() {
+    super('SkillSpawnSystem', SystemPriorities.SKILL_SPAWNS, 'render');
+  }
+
+  update(deltaTime: number): void {
+    for (const host of this.world.getEntitiesWithComponents([
+      SkillSpawnsComponent,
+      SkillCastComponent,
+      Transform3DComponent,
+    ])) {
+      const spawns = host.getComponent<SkillSpawnsComponent>(SkillSpawnsComponent.componentName);
+      const cast = host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
+      const spawned = host.tryGetComponent(SpawnedHostComponent);
+      if (spawned) this.live(host, spawned, cast, spawns, deltaTime);
+      this.play(host, spawned, spawns, cast);
+      if (spawned?.finished && this.effectsGone(host)) this.world.removeEntity(host);
+    }
+  }
+
+  // A spawned host's clock: its flight, its cast, its lifetime
+  private live(
+    host: Entity,
+    spawned: SpawnedHostComponent,
+    cast: SkillCastComponent,
+    spawns: SkillSpawnsComponent,
+    deltaTime: number,
+  ): void {
+    if (spawned.finished) return;
+    spawned.age += deltaTime;
+    if (spawned.flight) {
+      stepProjectile(spawned.flight, deltaTime);
+      this.place(host, spawned.flight);
+    }
+    if (cast.skill !== undefined) {
+      cast.elapsed += deltaTime;
+      const duration = spawns.library.durations.get(cast.skill);
+      if (duration !== undefined && cast.elapsed >= duration) cast.end();
+    }
+    if (
+      spawned.age >= spawned.lifetime ||
+      (spawned.flight !== undefined && projectileFinished(spawned.flight))
+    ) {
+      this.finish(host, spawned, cast);
+    }
+  }
+
+  private finish(host: Entity, spawned: SpawnedHostComponent, cast: SkillCastComponent): void {
+    spawned.finished = true;
+    cast.end();
+    if (!spawned.flight) return;
+    // Its main effects are the ones its cast still holds
+    for (const effect of host.tryGetComponent(SkillEffectsComponent)?.spawned ?? []) {
+      if (effect.ended) continue;
+      effect.followsMount = false;
+      effect.followsRotationMount = false;
+      this.world
+        .getEntityById(effect.entity)
+        ?.tryGetComponent(ParticleEffectComponent)
+        ?.stopEmitting();
+    }
+  }
+
+  private effectsGone(host: Entity): boolean {
+    const spawned = host.tryGetComponent(SkillEffectsComponent)?.spawned ?? [];
+    return spawned.every((effect) => !this.world.getEntityById(effect.entity));
+  }
+
+  // Starts the actions of the cast that its time has reached
+  private play(
+    host: Entity,
+    spawned: SpawnedHostComponent | undefined,
+    spawns: SkillSpawnsComponent,
+    cast: SkillCastComponent,
+  ): void {
+    if (cast.cast !== spawns.cast || (cast.skill === undefined && spawns.skill !== undefined)) {
+      spawns.cast = cast.cast;
+      spawns.skill = cast.skill;
+      spawns.started = new Set();
+      spawns.context = new Map();
+      // A spawned host keeps the target it was born with
+      if (!spawned) spawns.target = this.aim(host, spawns, cast.skill);
+    }
+    if (spawns.skill === undefined) return;
+    const actions = spawns.bySkill.get(spawns.skill) ?? [];
+    const frame: SpawnFrame = {
+      host,
+      source: (spawned && this.world.getEntityById(spawned.source)) || host,
+      target: spawns.target,
+      context: spawns.context,
+      unit: spawned?.unit ?? scaleOf(worldOf(host)),
+    };
+    actions.forEach((action, index) => {
+      if (spawns.started.has(index) || action.start > cast.elapsed) return;
+      spawns.started.add(index);
+      this.run(frame, spawns, action, cast.elapsed - action.start);
+    });
+  }
+
+  // Skill._GetDummyTargetHandle: the caster's point plus its root's turn of the aim
+  private aim(host: Entity, spawns: SkillSpawnsComponent, skill: string | undefined) {
+    const aim = skill === undefined ? undefined : spawns.aims.get(skill);
+    return aim ? vec3.transformMat4(vec3.create(), aim, worldOf(host)) : undefined;
+  }
+
+  private run(
+    frame: SpawnFrame,
+    spawns: SkillSpawnsComponent,
+    action: SkillSpawnAction,
+    ran: number,
+  ): void {
+    switch (action.kind) {
+      case 'entity':
+        return this.spawnEntity(frame, spawns, action, ran);
+      case 'projectile':
+        return this.launch(frame, spawns, action);
+      case 'finish': {
+        const spawned = frame.host.tryGetComponent(SpawnedHostComponent);
+        const cast = frame.host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
+        if (spawned && !spawned.finished) this.finish(frame.host, spawned, cast);
+        return;
+      }
+      case 'find':
+        return this.find(frame, action);
+      case 'keep': {
+        const from = this.resolve(frame, action.from);
+        if (!from) return void frame.context.delete(action.key);
+        frame.context.set(action.key, [contextTarget(from)]);
+        return;
+      }
+      case 'branch': {
+        const taken = action.when.every((condition) => this.holds(frame, condition));
+        for (const inner of taken ? action.then : action.else) {
+          this.run(frame, spawns, inner, ran);
+        }
+        return;
+      }
+    }
+  }
+
+  // FindTargetAction: the targets the finder picks around the center, looking along the direction
+  private find(frame: SpawnFrame, action: Extract<SkillSpawnAction, { kind: 'find' }>): void {
+    const center = this.resolve(frame, action.center);
+    if (!center) return void frame.context.delete(action.key);
+    const point =
+      'point' in center
+        ? vec3.clone(center.point)
+        : mat4.getTranslation(vec3.create(), worldOf(center.entity));
+    if (action.grounded) point[1] = this.groundOf(frame);
+    const along = this.direction(frame, action.direction, point);
+    frame.context.set(action.key, this.pick(frame, action.finder, point, along));
+  }
+
+  private pick(
+    frame: SpawnFrame,
+    finder: SkillTargetFinder,
+    center: vec3,
+    along: vec3,
+  ): SkillContextTarget[] {
+    switch (finder.kind) {
+      case 'point': {
+        // FixedPointFinder: the offset in the look along the direction, turned by the rotation
+        const look = quat.create();
+        if (vec3.squaredLength(along) > 0) lookRotation(look, along);
+        quat.multiply(look, look, finder.rotation);
+        const offset = vec3.scale(vec3.create(), finder.offset, frame.unit);
+        vec3.transformQuat(offset, offset, look);
+        return [{ point: vec3.add(offset, center, offset) }];
+      }
+      case 'mainCharacter':
+        return [{ entity: frame.source.id }];
+      case 'hostile':
+        return this.world
+          .getEntitiesByType('enemy')
+          .filter((entity) => entity.active)
+          .map((entity) => ({ entity: entity.id }));
+    }
+  }
+
+  // CheckEntityNum: the entities named, compared
+  private holds(frame: SpawnFrame, condition: SkillCondition): boolean {
+    const { of } = condition;
+    let targets: SkillContextTarget[];
+    if (of.kind === 'find') {
+      targets = this.pick(frame, of.finder, vec3.create(), vec3.create());
+    } else if (typeof of.anchor === 'object') {
+      targets = frame.context.get(of.anchor.context) ?? [];
+    } else {
+      const anchored = this.resolve(frame, of.anchor);
+      targets = anchored ? [contextTarget(anchored)] : [];
+    }
+    const count = targets.filter(
+      (target) => 'entity' in target && this.world.getEntityById(target.entity),
+    ).length;
+    switch (condition.compare) {
+      case 'lt':
+        return count < condition.than;
+      case 'le':
+        return count <= condition.than;
+      case 'gt':
+        return count > condition.than;
+      case 'ge':
+        return count >= condition.than;
+      case 'eq':
+        return count === condition.than;
+    }
+  }
+
+  // The entity or point an anchor stands for; undefined when it names nothing there is
+  private resolve(frame: SpawnFrame, anchor: SkillSpawnAnchor): Anchored | undefined {
+    if (anchor === 'owner') return { entity: frame.host };
+    if (anchor === 'source') return { entity: frame.source };
+    if (anchor === 'target') return frame.target && { point: frame.target };
+    const [first] = frame.context.get(anchor.context) ?? [];
+    if (!first) return undefined;
+    if ('point' in first) return { point: first.point };
+    const entity = this.world.getEntityById(first.entity);
+    return entity && { entity };
+  }
+
+  private spawnEntity(
+    frame: SpawnFrame,
+    spawns: SkillSpawnsComponent,
+    action: Extract<SkillSpawnAction, { kind: 'entity' }>,
+    ran: number,
+  ): void {
+    const point = this.pointOf(frame, action.at);
+    if (!point) return;
+    const direction = this.direction(frame, action.facing, point);
+    if (action.clampToXZ) direction[1] = 0;
+    const rotation = quat.create();
+    if (vec3.squaredLength(direction) > 0) lookRotation(rotation, direction);
+    quat.multiply(rotation, rotation, action.rotationOffset);
+    const entity = this.addHost(frame, spawns, `${action.entity.id}`, rotation, point, {
+      source: frame.source.id,
+      lifetime: action.entity.lifetime,
+      unit: frame.unit,
+    });
+    if (action.skill !== undefined) {
+      entity
+        .getComponent<SkillCastComponent>(SkillCastComponent.componentName)
+        .begin(action.skill, ran);
+    }
+  }
+
+  private launch(
+    frame: SpawnFrame,
+    spawns: SkillSpawnsComponent,
+    action: Extract<SkillSpawnAction, { kind: 'projectile' }>,
+  ): void {
+    const from = this.pointOf(frame, action.from);
+    const to = from && this.pointOf(frame, action.to);
+    if (!from || !to) return;
+    const template: ProjectileTemplate = action.projectile;
+    const flight = launchProjectile(template, from, to, frame.unit, () => this.random.next());
+    const rotation = lookRotation(quat.create(), flight.heading);
+    const entity = this.addHost(frame, spawns, template.id, rotation, from, {
+      source: frame.source.id,
+      lifetime: Infinity,
+      unit: frame.unit,
+      flight,
+    });
+    entity.getComponent<SkillCastComponent>(SkillCastComponent.componentName).begin(template.skill);
+  }
+
+  private addHost(
+    frame: SpawnFrame,
+    spawns: SkillSpawnsComponent,
+    name: string,
+    rotation: quat,
+    point: vec3,
+    props: ConstructorParameters<typeof SpawnedHostComponent>[0],
+  ): Entity {
+    const { library } = spawns;
+    const entity = this.world.createEntity(props.flight ? 'projectile' : 'object');
+    entity.setLabel(`${frame.host.getLabel() || frame.host.id}/${name}`);
+    const transform = this.world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }) as Transform3DComponent;
+    transform.parentMatrix = new Float32Array(16);
+    mat4.fromRotationTranslationScale(transform.parentMatrix, rotation, point, [
+      frame.unit,
+      frame.unit,
+      frame.unit,
+    ]);
+    entity.addComponent(transform);
+    entity.addComponent(
+      this.world.createComponent(VisibilityParentComponent, { parent: frame.source.id }),
+    );
+    entity.addComponent(this.world.createComponent(SkillCastComponent, {}));
+    const effects = this.world.createComponent(SkillEffectsComponent, {
+      bySkill: library.effects,
+    }) as SkillEffectsComponent;
+    effects.effects = library.loaded;
+    entity.addComponent(effects);
+    const own = this.world.createComponent(SkillSpawnsComponent, {
+      bySkill: library.spawns,
+      library,
+    }) as SkillSpawnsComponent;
+    own.target = spawns.target && vec3.clone(spawns.target);
+    entity.addComponent(own);
+    entity.addComponent(this.world.createComponent(SpawnedHostComponent, props));
+    this.world.addEntity(entity);
+    return entity;
+  }
+
+  // A projectile's root on its flight, facing the way it moves
+  private place(host: Entity, flight: ProjectileFlight): void {
+    const parent = host.tryGetComponent(Transform3DComponent)?.parentMatrix;
+    if (!parent) return;
+    lookRotation(this.look, flight.heading);
+    mat4.fromRotationTranslationScale(parent, this.look, flight.position, [
+      flight.unit,
+      flight.unit,
+      flight.unit,
+    ]);
+  }
+
+  // The world point of a spawn point; undefined when what it stands on is not there
+  private pointOf(frame: SpawnFrame, point: SkillSpawnPoint): vec3 | undefined {
+    const out = vec3.create();
+    let rotation: quat | undefined;
+    const anchored = this.resolve(frame, point.anchor);
+    if (!anchored) {
+      return this.skip(
+        point.anchor === 'target' ? 'no target: the skill has no aim' : 'no context target',
+      );
+    }
+    if ('point' in anchored) {
+      vec3.copy(out, anchored.point);
+    } else {
+      const mounted = this.mountFrame(anchored.entity, point.mount, this.frame);
+      if (!mounted) return this.skip('the anchor has no pose yet');
+      mat4.getTranslation(out, mounted);
+      rotation = mat4.getRotation(quat.create(), mounted);
+    }
+    if (vec3.squaredLength(point.offset) > 0) {
+      const offset = vec3.scale(vec3.create(), point.offset, frame.unit);
+      const { offsetIn } = point;
+      if (offsetIn.kind === 'mount' && rotation) vec3.transformQuat(offset, offset, rotation);
+      else if (offsetIn.kind === 'look') {
+        const along = this.direction(frame, offsetIn.along, out);
+        if (vec3.squaredLength(along) > 0) {
+          vec3.transformQuat(offset, offset, lookRotation(this.look, along));
+        }
+      }
+      vec3.add(out, out, offset);
+    }
+    if (point.grounded) out[1] = this.groundOf(frame);
+    return out;
+  }
+
+  // The height of the ground the source stands on
+  private groundOf(frame: SpawnFrame): number {
+    return (
+      frame.source.tryGetComponent(CharacterMovementComponent)?.ground?.[1] ??
+      worldOf(frame.source)[13]
+    );
+  }
+
+  // From `from`, the direction a spawn reads; zero where there is none
+  private direction(frame: SpawnFrame, direction: SkillSpawnDirection, from: vec3): vec3 {
+    const out = vec3.create();
+    switch (direction.kind) {
+      case 'world':
+        return vec3.set(out, 0, 0, 1);
+      case 'forward': {
+        const anchored = this.resolve(frame, direction.of);
+        if (!anchored || 'point' in anchored) return out;
+        const world = worldOf(anchored.entity);
+        return vec3.normalize(out, vec3.set(out, world[8], world[9], world[10]));
+      }
+      case 'toward': {
+        const at = this.anchorPoint(frame, direction.anchor);
+        return at ? vec3.subtract(out, at, from) : out;
+      }
+      case 'between': {
+        const a = this.anchorPoint(frame, direction.from);
+        const b = this.anchorPoint(frame, direction.to);
+        return a && b ? vec3.subtract(out, b, a) : out;
+      }
+      case 'camera': {
+        const [camera] = this.world.getEntitiesWithComponents([
+          ActiveCameraTag,
+          Camera3DComponent,
+          Transform3DComponent,
+        ]);
+        if (!camera) return out;
+        const eye = camera.getComponent<Transform3DComponent>(Transform3DComponent.componentName);
+        const view = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+        return vec3.subtract(out, view.getTarget(), eye.getPosition());
+      }
+    }
+  }
+
+  private anchorPoint(frame: SpawnFrame, anchor: SkillSpawnAnchor): vec3 | undefined {
+    const anchored = this.resolve(frame, anchor);
+    if (!anchored) return undefined;
+    if ('point' in anchored) return anchored.point;
+    return mat4.getTranslation(vec3.create(), worldOf(anchored.entity));
+  }
+
+  // World matrix of a mount: entity world × posed node × local (an entity with no skeleton is
+  // its root alone); with no mount, the entity's root
+  private mountFrame(
+    entity: Entity,
+    mount: SkillEffectMount | undefined,
+    out: mat4,
+  ): mat4 | undefined {
+    const world = worldOf(entity);
+    if (!mount) return mat4.copy(out, world);
+    const skeleton = entity.tryGetComponent(SkeletonComponent);
+    if (!skeleton) return mat4.multiply(out, world, mount.local);
+    const pose = skeleton.worldMatrices;
+    if (!pose) return undefined;
+    mat4.multiply(out, world, pose.subarray(mount.node * 16, mount.node * 16 + 16));
+    return mat4.multiply(out, out, mount.local);
+  }
+
+  private skip(reason: string): undefined {
+    if (!this.warned.has(reason)) {
+      this.warned.add(reason);
+      console.warn(`[SkillSpawnSystem] an action is left out: ${reason}`);
+    }
+    return undefined;
+  }
+}
+
+function worldOf(entity: Entity): ReadonlyMat4 {
+  return entity
+    .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+    .getWorldMatrix();
+}
+
+function scaleOf(world: ReadonlyMat4): number {
+  return Math.hypot(world[0], world[1], world[2]);
+}
+
+function contextTarget(anchored: Anchored): SkillContextTarget {
+  return 'point' in anchored
+    ? { point: vec3.clone(anchored.point) }
+    : { entity: anchored.entity.id };
+}

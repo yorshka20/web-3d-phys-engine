@@ -19,6 +19,8 @@ import { addEffectEntity } from './effectEntity';
 
 const FORWARD: ReadonlyVec3 = [0, 0, 1];
 const UP: ReadonlyVec3 = [0, 1, 0];
+// The pose of a host with no skeleton: its root alone, node 0
+const ROOT_POSE = new Float32Array(mat4.create());
 
 // The host as the frame's placements read it
 interface HostFrame {
@@ -64,21 +66,21 @@ export class SkillEffectSystem extends System {
     for (const host of this.world.getEntitiesWithComponents([
       SkillEffectsComponent,
       SkillCastComponent,
-      SkeletonComponent,
       Transform3DComponent,
     ])) {
       const effects = host.getComponent<SkillEffectsComponent>(SkillEffectsComponent.componentName);
       const cast = host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
-      const pose = host.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
-      // The pose places the effects: nothing spawns before the host's first one
-      if (!pose.worldMatrices) continue;
+      const skeleton = host.tryGetComponent(SkeletonComponent);
+      // The pose places the effects: nothing spawns before the host's first one. A host with no
+      // skeleton is its root alone.
+      if (skeleton && !skeleton.worldMatrices) continue;
       const world = host
         .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
         .getWorldMatrix();
       const at: HostFrame = {
         host,
         world,
-        pose: pose.worldMatrices,
+        pose: skeleton?.worldMatrices ?? ROOT_POSE,
         unit: Math.hypot(world[0], world[1], world[2]),
         groundY: host.tryGetComponent(CharacterMovementComponent)?.ground?.[1] ?? world[13],
       };

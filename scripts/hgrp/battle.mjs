@@ -10,9 +10,16 @@
  *   _global/aiGlobal.json    the AIGlobalSetting, verbatim
  *
  * A skill keeps the timeline actions the viewer acts on (animation, combo windows, effects,
- * weapon visibility, hits); every other action type is counted per skill, not carried. Actions
- * nested in a branch (IfElse, Switch, ...) depend on gameplay state the viewer does not have:
- * they are counted (`nestedEffects`), not flattened into the timeline.
+ * weapon visibility, hits, the entities and projectiles it spawns, the owner it finishes, the
+ * targets it finds and keeps by name); every other action type is counted per skill, not
+ * carried. An IfElse whose conditions only ask whether the caster is the main character is
+ * decided here for the character the player controls: the actions of the branch it takes join
+ * the timeline in its window. Any other IfElse is kept as a `branch` — its conditions as data,
+ * the actions of either side cooked — for the runtime to decide on the state it has. Actions
+ * under other branching actions (Switch, ...) are counted (`nestedEffects`), not carried.
+ *
+ * The templates the spawn and projectile actions name travel with the file (`abilityEntities`,
+ * `projectiles`), and so do the effects of the projectiles.
  *
  * Where a skill's effects mount is resolved here as well: every MountPoint the template names
  * is placed on the converted glb the way the Animator effects are (vfx-mounts.mjs), so the
@@ -29,7 +36,8 @@ const SKILL_FRAME_RATE = 30;
 
 const GLOBAL_FILES = ['movement.json', 'formation.json', 'aiFollow.json', 'aiGlobal.json'];
 
-// The enums an effect action's configuration (EffectActionCfg) is read through, by C# name
+// The enums an effect action's configuration (EffectActionCfg), the spawn, launch and find
+// actions' target settings and the branch conditions are read through, by C# name
 const COOKED_ENUMS = [
   'MountPoint',
   'BattleEffectType',
@@ -39,6 +47,10 @@ const COOKED_ENUMS = [
   'OffsetDir',
   'PositionType',
   'TargetSource',
+  'ActionTargetType',
+  'DirectionType',
+  'CompareType',
+  'FactionTarget',
 ];
 
 const shortType = (type) => type.split(',')[0].split('.').pop();
@@ -143,24 +155,104 @@ function cookAction(action, start, end) {
       return { kind: 'weaponVisible', ...frames, data: strip(action) };
     case 'DamageAction+DamageActionData':
       return { kind: 'damage', ...frames };
+    case 'SpawnAbilityEntity+Data':
+      return {
+        kind: 'spawn',
+        ...frames,
+        entity: action.abilityEntityId,
+        skill: action.abilityEntitySkillId,
+        data: strip(action),
+      };
+    case 'LaunchProjectile+Data':
+      return {
+        kind: 'projectile',
+        ...frames,
+        projectile: action.projectileId,
+        data: strip(action),
+      };
+    case 'FinishOwnerAction+Data':
+      return { kind: 'finishOwner', ...frames, data: strip(action) };
+    case 'FindTargetAction+FindTargetActionData':
+      return { kind: 'findTarget', ...frames, data: strip(action) };
+    case 'ConvertToTargetContext+Data':
+      return { kind: 'convertTarget', ...frames, data: strip(action) };
     default:
       return { kind: null, type };
   }
 }
 
-function cookSkill(skill) {
+// The TargetSources that name the main character, by who casts the skill (game-src
+// Selector.TargetSource: Source 1, Owner 4, MainCharacter 5): a character's own skill is owned by
+// the character; a skill an ability entity or a projectile casts is owned by that entity, its
+// source being the character that spawned it
+const MAIN_CHARACTER_SOURCES = { character: [1, 4, 5], entity: [1, 5] };
+const DECIDABLE_SOURCES = [1, 4, 5];
+
+// The branch an IfElse takes when it only asks whether the main character is a target it can
+// name (CheckMainCharacterCondition): its succeed actions when every condition holds, its fail
+// actions when its one condition does not; undefined when it asks anything else
+function mainCharacterBranch(action, owner) {
+  if (shortType(action.$type) !== 'IfElseAction+IfElseActionData') return undefined;
+  const conditions = (action.conditionAction?.actionData ?? []).filter((c) => c.isEnable !== false);
+  if (conditions.length === 0) return undefined;
+  const holds = [];
+  for (const condition of conditions) {
+    const source = condition.checkTarget?.targetSource;
+    if (shortType(condition.$type) !== 'CheckMainCharacterCondition+Data') return undefined;
+    if (!DECIDABLE_SOURCES.includes(source)) return undefined;
+    holds.push(MAIN_CHARACTER_SOURCES[owner].includes(source));
+  }
+  if (holds.every(Boolean)) return action.succeedActions?.actionData ?? [];
+  if (holds.length === 1) return action.failActions?.actionData ?? [];
+  return undefined;
+}
+
+// `owner`: 'character' for a skill the character casts, 'entity' for one an ability entity or
+// a projectile it spawned casts
+function cookSkill(skill, owner) {
   const actions = [];
   const otherActions = {};
   let nestedEffects = 0;
+  // An IfElse decided by who casts is flattened; any other keeps its conditions for the runtime
+  // to decide (`branch`), its actions cooked into `then` / `else`, unless neither has one
+  const visit = (action, entry, branch, into) => {
+    if (action.isEnable === false) return;
+    const taken = mainCharacterBranch(action, owner);
+    if (taken) {
+      for (const inner of taken) visit(inner, entry, true, into);
+      return;
+    }
+    if (shortType(action.$type) === 'IfElseAction+IfElseActionData') {
+      const then = [];
+      const otherwise = [];
+      for (const inner of action.succeedActions?.actionData ?? [])
+        visit(inner, entry, branch, then);
+      for (const inner of action.failActions?.actionData ?? [])
+        visit(inner, entry, branch, otherwise);
+      if (then.length > 0 || otherwise.length > 0) {
+        into.push({
+          kind: 'branch',
+          start: entry._startFrame,
+          end: entry._endFrame,
+          conditions: (action.conditionAction?.actionData ?? [])
+            .filter((c) => c.isEnable !== false)
+            .map((c) => ({ type: shortType(c.$type), ...strip(c) })),
+          then,
+          else: otherwise,
+        });
+      }
+      return;
+    }
+    const cooked = cookAction(action, entry._startFrame, entry._endFrame);
+    if (cooked.kind) into.push(branch ? { ...cooked, mainCharacterBranch: true } : cooked);
+    else {
+      otherActions[cooked.type] = (otherActions[cooked.type] ?? 0) + 1;
+      nestedEffects += JSON.stringify(action).split('EffectAction+EffectActionData').length - 1;
+    }
+  };
   for (const entry of skill.actionGroupData?.timelineActions ?? []) {
     for (const action of entry._sequenceActionData?.actionData ?? []) {
-      if (action.isEnable === false) continue;
-      const cooked = cookAction(action, entry._startFrame, entry._endFrame);
-      if (cooked.kind) actions.push(cooked);
-      else {
-        otherActions[cooked.type] = (otherActions[cooked.type] ?? 0) + 1;
-        nestedEffects += JSON.stringify(action).split('EffectAction+EffectActionData').length - 1;
-      }
+      visit(action, entry, false, actions);
     }
   }
   actions.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -173,9 +265,97 @@ function cookSkill(skill) {
     characterReturnToIdle: skill.characterReturnToIdle,
     dontInterruptCombo: skill.dontInterruptCombo,
     blackboard: skill.blackboard,
+    // Where a skill cast with no target aims (Skill._GetDummyTargetHandle)
+    dummy: { canDummyCast: skill.canDummyCast, positionOffset: skill.dummyPositionOffset },
     actions,
     otherActions,
     nestedEffects,
+  };
+}
+
+const skillIdOf = (asset) =>
+  asset
+    .split('/')
+    .pop()
+    .replace(/\.json$/, '');
+
+// The effect lists of a projectile (ProjectileComponentData), each of EffectActionCfg
+const PROJECTILE_EFFECT_LISTS = [
+  'mainEffects',
+  'launchEffects',
+  'reachEffects',
+  'hitEffects',
+  'blockEffects',
+  'finishEffects',
+];
+
+// The skills an ability entity or a projectile casts rather than the character: those their
+// templates hold, and those a spawn or launch action has them cast
+function spawnedSkills(skillsFile) {
+  const ids = new Set();
+  const templates = [
+    ...Object.values(skillsFile.abilityEntities ?? {}),
+    ...Object.values(skillsFile.projectiles ?? {}),
+  ];
+  for (const { data } of templates) {
+    for (const asset of data.skillDataBundle?.allActiveSkillId ?? []) ids.add(skillIdOf(asset));
+    for (const c of data.componentList ?? []) {
+      for (const asset of c.skillDataBundle?.allActiveSkillId ?? []) ids.add(skillIdOf(asset));
+    }
+  }
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.$type === 'string') {
+      const type = shortType(node.$type);
+      if (type === 'SpawnAbilityEntity+Data' && node.abilityEntitySkillId) {
+        ids.add(node.abilityEntitySkillId);
+      } else if (type === 'LaunchProjectile+Data') {
+        for (const key of [
+          'skillIdOnLaunch',
+          'projectileSkillId',
+          'skillIdOnBlock',
+          'skillIdOnReach',
+          'skillIdOnFinish',
+        ]) {
+          if (node[key]) ids.add(node[key]);
+        }
+      }
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  visit(skillsFile.skills);
+  return ids;
+}
+
+const componentOf = (template, type) =>
+  template.componentList?.find((c) => shortType(c.$type) === type);
+
+// An ability entity template (AbilityEntityTemplateData): its own fields, verbatim, and the skills
+// its ability system holds
+function cookAbilityEntity(template) {
+  const { componentList: _c, skillDataBundle, $type: _t, bornTag: _b, ...data } = template;
+  return {
+    data,
+    root: componentOf(template, 'AbilityEntityRootComponentData') ?? null,
+    skills: (skillDataBundle?.allActiveSkillId ?? []).map(skillIdOf),
+  };
+}
+
+// A projectile template (ProjectileTemplateData): its emit / hit mount points and its
+// ProjectileComponentData verbatim, minus the collider shapes (the viewer has nothing to hit)
+function cookProjectile(template) {
+  const {
+    colliderShapeData: _c,
+    blockColliderShapeData: _b,
+    ...data
+  } = componentOf(template, 'ProjectileComponentData') ?? {};
+  return {
+    useWeaponEmitMountPoint: template.useWeaponEmitMountPoint,
+    emitMountPoint: template.emitMountPoint,
+    weaponIndex: template.weaponIndex,
+    weaponMountPoint: template.weaponMountPoint,
+    hitMountPoint: template.hitMountPoint,
+    data,
   };
 }
 
@@ -248,8 +428,9 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
 
   const skills = {};
   const montagesUsed = new Set();
+  const entitySkills = spawnedSkills(skillsFile);
   for (const [id, skill] of Object.entries(skillsFile.skills)) {
-    skills[id] = cookSkill(skill);
+    skills[id] = cookSkill(skill, entitySkills.has(id) ? 'entity' : 'character');
     for (const a of skills[id].actions) if (a.kind === 'animation') montagesUsed.add(a.montage);
   }
   const montages = {};
@@ -262,11 +443,33 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
     else montages[name] = cookMontage(montage, locate);
   }
 
+  const abilityEntities = Object.fromEntries(
+    Object.entries(skillsFile.abilityEntities ?? {}).map(([id, entry]) => [
+      id,
+      cookAbilityEntity(entry.data),
+    ]),
+  );
+  const projectiles = Object.fromEntries(
+    Object.entries(skillsFile.projectiles ?? {}).map(([id, entry]) => [
+      id,
+      cookProjectile(entry.data),
+    ]),
+  );
+
   const effects = {};
-  for (const skill of Object.values(skills)) {
-    for (const a of skill.actions) {
-      if (a.kind === 'effect' && a.effect)
-        effects[a.effect] = skillsFile.effects?.[a.effect] ?? null;
+  const named = (name) => {
+    if (name) effects[name] = skillsFile.effects?.[name] ?? null;
+  };
+  const nameEffects = (actions) => {
+    for (const a of actions) {
+      if (a.kind === 'effect') named(a.effect);
+      if (a.kind === 'branch') nameEffects([...a.then, ...a.else]);
+    }
+  };
+  for (const skill of Object.values(skills)) nameEffects(skill.actions);
+  for (const projectile of Object.values(projectiles)) {
+    for (const list of PROJECTILE_EFFECT_LISTS) {
+      for (const cfg of projectile.data[list] ?? []) named(cfg.effectName);
     }
   }
 
@@ -289,6 +492,8 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
     skills,
     montages,
     missingMontages,
+    abilityEntities,
+    projectiles,
     effects,
   };
 }
@@ -337,7 +542,7 @@ export async function cookBattle({ src, out, chars = [] }) {
   }
   console.log(
     `[battle] ${totals.actors} actors, ${totals.skills} skills, ${totals.effects} timeline effects ` +
-      `(${totals.nestedEffects} more inside branches, not carried), ${totals.missingMontages} montages ` +
+      `(${totals.nestedEffects} more under Switch-like branches, not carried), ${totals.missingMontages} montages ` +
       `not in the AnimationConfig, ${totals.clipsUnresolved} montage clips with no delivered clip, ` +
       `${totals.mountsUnplaced} mount points not in the glb` +
       (totals.withoutGlb.length > 0

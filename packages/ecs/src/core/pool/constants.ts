@@ -9,6 +9,8 @@ import { CharacterMovementComponent } from '../../components/movement/CharacterM
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { SkillSpawnsComponent } from '../../components/combat/SkillSpawnsComponent';
+import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { StateSkillsComponent } from '../../components/combat/StateSkillsComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { SquadComponent } from '../../components/movement/SquadComponent';
@@ -137,6 +139,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   LocomotionAnimComponent,
   AttackComboComponent,
   SkillCastComponent,
+  SkillSpawnsComponent,
+  SpawnedHostComponent,
   StateSkillsComponent,
   SquadComponent,
   SquadFollowerComponent,

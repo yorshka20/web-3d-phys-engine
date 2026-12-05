@@ -55,7 +55,68 @@ export type HGRPSkillAction =
       kind: 'damage';
       start: number;
       end: number;
+    }
+  | {
+      // SpawnAbilityEntity: an ability entity (`HGRPBattle.abilityEntities`) is born, casting
+      // `skill` ('' casts none)
+      kind: 'spawn';
+      start: number;
+      end: number;
+      entity: string;
+      skill: string;
+      data: Record<string, unknown>;
+    }
+  | {
+      // LaunchProjectile: a projectile (`HGRPBattle.projectiles`) is launched
+      kind: 'projectile';
+      start: number;
+      end: number;
+      projectile: string;
+      data: Record<string, unknown>;
+    }
+  | {
+      // FinishOwnerAction: the entity `data.owner` names is finished
+      kind: 'finishOwner';
+      start: number;
+      end: number;
+      data: Record<string, unknown>;
+    }
+  | {
+      // FindTargetAction: the targets a selector finds are kept under `data.targetGroupKey`
+      kind: 'findTarget';
+      start: number;
+      end: number;
+      data: Record<string, unknown>;
+    }
+  | {
+      // ConvertToTargetContext: the targets `data.convertFrom` names are kept under
+      // `data.targetGroupKey`
+      kind: 'convertTarget';
+      start: number;
+      end: number;
+      data: Record<string, unknown>;
+    }
+  | {
+      // IfElseAction the cook cannot decide: `then` runs when every condition holds, `else`
+      // otherwise, at once at `start`
+      kind: 'branch';
+      start: number;
+      end: number;
+      conditions: ({ type: string } & Record<string, unknown>)[];
+      then: HGRPTimelineAction[];
+      else: HGRPTimelineAction[];
     };
+
+// An action taken from the succeed (or fail) actions of an IfElse that only asks whether the
+// caster is the main character: decided for the character the player controls
+export type HGRPTimelineAction = HGRPSkillAction & { mainCharacterBranch?: true };
+
+// A Unity Vector3 as the export writes it
+export interface HGRPVector3 {
+  x: number;
+  y: number;
+  z: number;
+}
 
 export interface HGRPSkill {
   // Timeline frames per second (SkillData.get_duration: durationFrame / 30)
@@ -67,11 +128,15 @@ export interface HGRPSkill {
   characterReturnToIdle: boolean;
   dontInterruptCombo: boolean | undefined;
   blackboard: unknown;
-  // The top-level timeline actions of the kinds above, by start frame
-  actions: HGRPSkillAction[];
+  // Where a cast with no target aims (Skill._GetDummyTargetHandle): when `canDummyCast`, at
+  // `positionOffset` in the caster's root frame
+  dummy: { canDummyCast: boolean; positionOffset: HGRPVector3 };
+  // The top-level timeline actions of the kinds above, those of the main character's branches
+  // and the branches left to the runtime, by start frame
+  actions: HGRPTimelineAction[];
   // Every other top-level action type, with its count (not carried)
   otherActions: Record<string, number>;
-  // EffectActions inside branch actions (IfElse, Switch, ...), not carried
+  // EffectActions inside branching actions other than IfElse (Switch, ...), not carried
   nestedEffects: number;
 }
 
@@ -142,6 +207,25 @@ export interface HGRPBattle {
   montages: Record<string, HGRPMontage>;
   // Montages named by skills of another character, which this AnimationConfig does not have
   missingMontages: string[];
+  // AbilityEntityTemplateData by id: its own fields verbatim (`data`: lifeType, duration, moveType,
+  // hasModel, modelKey, ...), its AbilityEntityRootComponentData and its skills' ids
+  abilityEntities: Record<
+    string,
+    { data: Record<string, unknown>; root: Record<string, unknown> | null; skills: string[] }
+  >;
+  // ProjectileTemplateData by id: its mount points and its ProjectileComponentData verbatim
+  // (move modes, finish rules, effect lists), minus the collider shapes
+  projectiles: Record<
+    string,
+    {
+      useWeaponEmitMountPoint: boolean | number;
+      emitMountPoint: number;
+      weaponIndex: number;
+      weaponMountPoint: number;
+      hitMountPoint: number;
+      data: Record<string, unknown>;
+    }
+  >;
   // Effect name -> the export's resolution (`{prefab}` / `{entityVfx}`, null: no asset)
   effects: Record<string, unknown>;
 }

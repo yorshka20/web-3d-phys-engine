@@ -51,6 +51,7 @@ const skill = (
   characterReturnToIdle: true,
   dontInterruptCombo: undefined,
   blackboard: null,
+  dummy: { canDummyCast: false, positionOffset: { x: 0, y: 0, z: 0 } },
   actions,
   otherActions: {},
   nestedEffects: 0,

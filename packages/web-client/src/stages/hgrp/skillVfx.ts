@@ -1,23 +1,22 @@
-import { quat } from 'gl-matrix';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import { type StateSkill, StateSkillsComponent } from '@ecs/components/combat/StateSkillsComponent';
+import { SkillSpawnsComponent } from '@ecs/components/combat/SkillSpawnsComponent';
 import {
   type LoadedSkillEffect,
   type SkillEffectAction,
-  type SkillEffectMount,
-  type SkillEffectPlacement,
   SkillEffectsComponent,
 } from '@ecs/components/rendering/SkillEffectsComponent';
 import type { World } from '@ecs/core/ecs/World';
 import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { ACTION_STATES } from '@animation/locomotion/graph';
-import { nodePaths } from '@animation/rig';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPBattle, HGRPMountSocket, HGRPSkillAction } from './battleData';
+import type { HGRPBattle } from './battleData';
 import type { HGRPStageCharacter } from './characters';
 import { hgrpCombatCasts } from './combat';
 import { hgrpBattleOf } from './gameplayData';
+import { characterMounts, EffectActionReader, SELF_SOURCES } from './skillEffectActions';
+import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from './skillSpawns';
 import { loadHGRPEffect } from './vfx';
 
 // The effects of a controlled character's skills (`<actor>/battle.json`, scripts/hgrp/battle.mjs):
@@ -30,52 +29,16 @@ import { loadHGRPEffect } from './vfx';
 // An action is read through the client's EffectManager.CreateEffectByCfg for the cases the
 // viewer can stand for; an action it cannot (a target other than the caster, a mount on a world
 // weapon or the camera, a value from a blackboard, ...) is left out and counted, never guessed.
-// Actions nested in branch actions are not in the cooked timeline at all.
-
-// BattleNormalEffect counts its unpack delays in frames of 1/30 s
-const EFFECT_FRAME_RATE = 30;
-
-// battle.json's effect action configuration (EffectActionCfg), the fields read here
-interface EffectActionCfg {
-  fxType: number;
-  moveType: number;
-  mountPoint: number;
-  useWeaponMountPoint: boolean;
-  rotType: number;
-  rotMountPoint: number;
-  rotUseWeaponMountPoint: boolean;
-  directionRef: number;
-  revertDir: boolean;
-  useTargetRotation: boolean;
-  positionOffset: { x: number; y: number; z: number };
-  usePositionOffsetBB: boolean;
-  offsetDir: number;
-  offsetDirRevert: boolean;
-  selfRotation: { x: number; y: number; z: number };
-  useSelfRotationBB: boolean;
-  scale: { x: number; y: number; z: number };
-  useScaleBB: boolean;
-  grounded: boolean;
-  followGrounded: boolean;
-  useCameraViewportAnchor: boolean;
-  releaseByAction: boolean;
-  interruptTime: number;
-  unpackFollowTargetOnRelease: boolean;
-  unpackFollowTargetRotOnRelease: boolean;
-  unpackPosDelayFrame: number;
-  unpackRotDelayFrame: number;
-}
-
-interface EffectActionData extends Record<string, unknown> {
-  targetSettings: { targetSource: number };
-  effectSource: { targetSource: number };
-  effectActionCfg: EffectActionCfg;
-}
+// Actions nested in branch actions are in the cooked timeline only where the branch is decided
+// by which character casts (CheckMainCharacterCondition). What the skills spawn — ability
+// entities, projectiles — is read by skillSpawns.ts and shares the loaded effects.
 
 /** A character's skill effects, resolved on its model and loaded. */
 export interface HGRPSkillVfx {
   byState: Record<string, StateSkill>;
   bySkill: Map<string, SkillEffectAction[]>;
+  spawns: HGRPSkillSpawns;
+  // Every effect the skills and what they spawn play, by name
   effects: Map<string, LoadedSkillEffect>;
 }
 
@@ -115,15 +78,17 @@ export async function loadHGRPSkillVfx(
     console.error(`[hgrp] ${character.label}: battle.json failed to load`, error);
     return undefined;
   }
-  if (!battle || !model?.nodes || !model.roots) return undefined;
-  if (!battle.mountSockets) {
+  if (!battle || !model) return undefined;
+  const mounts = characterMounts(battle, model);
+  if (!mounts) {
     console.warn(`[hgrp] ${character.label}: battle.json has no mount points; no skill effects`);
     return undefined;
   }
-  const reader = new EffectActionReader(battle, model);
+  const reader = new EffectActionReader(battle, mounts, SELF_SOURCES.character);
   const byState = skillsByState(battle);
+  const skillIds = new Set(Object.values(byState).map((entry) => entry.skill));
   const bySkill = new Map<string, SkillEffectAction[]>();
-  for (const skillId of new Set(Object.values(byState).map((entry) => entry.skill))) {
+  for (const skillId of skillIds) {
     const skill = battle.skills[skillId];
     if (!skill) continue;
     const { frameRate } = skill;
@@ -136,7 +101,13 @@ export async function loadHGRPSkillVfx(
     );
   }
   const effects = new Map<string, LoadedSkillEffect>();
-  const names = new Set([...bySkill.values()].flatMap((actions) => actions.map((a) => a.effect)));
+  const resolved = resolveHGRPSkillSpawns(battle, skillIds, mounts, effects);
+  const { spawns } = resolved;
+  const names = new Set(
+    [...bySkill.values(), ...spawns.library.effects.values()].flatMap((actions) =>
+      actions.map((a) => a.effect),
+    ),
+  );
   progress?.add(names.size);
   await Promise.all(
     [...names].map((name) =>
@@ -148,13 +119,18 @@ export async function loadHGRPSkillVfx(
         .finally(() => progress?.done()),
     ),
   );
-  if (reader.skipped.size > 0) {
-    console.log(
-      `[hgrp] ${character.label}: skill effect actions left out —`,
-      Object.fromEntries(reader.skipped),
-    );
+  for (const [what, skips] of [
+    ['skill effect actions', reader.skips],
+    ['skill spawns', resolved.skips],
+  ] as const) {
+    if (skips.counts.size > 0) {
+      console.log(
+        `[hgrp] ${character.label}: ${what} left out —`,
+        Object.fromEntries(skips.counts),
+      );
+    }
   }
-  return { byState, bySkill, effects };
+  return { byState, bySkill, spawns, effects };
 }
 
 /**
@@ -175,7 +151,7 @@ export function preloadHGRPSkillVfx(skills: HGRPSkillVfx): Promise<void> {
 
 /**
  * Gives `character`'s entity its skill effects, cast from its control-mode graph's action
- * states. Effects it spawned under an earlier control stay with it.
+ * states. Effects and entities it spawned under an earlier control stay with it.
  */
 export function attachHGRPSkillVfx(
   world: World,
@@ -198,6 +174,15 @@ export function attachHGRPSkillVfx(
     component.effects = skills.effects;
     entity.addComponent(component);
   }
+  const { bySkill, library, aims } = skills.spawns;
+  const spawning = entity.tryGetComponent(SkillSpawnsComponent);
+  if (spawning) {
+    spawning.bySkill = bySkill;
+    spawning.library = library;
+    spawning.aims = aims;
+  } else {
+    entity.addComponent(world.createComponent(SkillSpawnsComponent, { bySkill, library, aims }));
+  }
   entity.addComponent(world.createComponent(StateSkillsComponent, { byState: skills.byState }));
 }
 
@@ -207,175 +192,4 @@ export function detachHGRPSkillVfx(character: HGRPStageCharacter): void {
   if (!entity?.tryGetComponent(StateSkillsComponent)) return;
   entity.removeComponent(StateSkillsComponent.componentName);
   entity.tryGetComponent(SkillCastComponent)?.end();
-}
-
-// The caster itself: the viewer has no other entity to target
-const SELF_SOURCES = ['Source', 'Owner', 'MainCharacter'];
-
-/** Reads effect actions into SkillEffectSystem's terms, counting what it leaves out by reason. */
-class EffectActionReader {
-  readonly skipped = new Map<string, number>();
-  private readonly nodes: Map<string, number>;
-  private readonly root: number;
-
-  constructor(
-    private readonly battle: HGRPBattle,
-    model: GLTFModel,
-  ) {
-    this.nodes = nodePaths(model.nodes!, model.roots!);
-    this.root = model.roots![0];
-  }
-
-  read(
-    action: Extract<HGRPSkillAction, { kind: 'effect' }>,
-    frameRate: number,
-  ): SkillEffectAction | undefined {
-    const result = this.resolve(action);
-    if (typeof result === 'string') {
-      this.skipped.set(result, (this.skipped.get(result) ?? 0) + 1);
-      return undefined;
-    }
-    const { placement, cfg } = result;
-    return {
-      effect: action.effect!,
-      start: action.start / frameRate,
-      end: action.end / frameRate,
-      placement,
-      release: {
-        byAction: cfg.releaseByAction,
-        interruptTime: cfg.interruptTime,
-        unpackPosition: cfg.unpackFollowTargetOnRelease,
-        unpackRotation: cfg.unpackFollowTargetRotOnRelease,
-      },
-    };
-  }
-
-  private value(enumName: string, name: string): number {
-    const value = this.battle.enums[enumName]?.[name];
-    if (value === undefined) throw new Error(`[hgrp] battle.json enum ${enumName} has no ${name}`);
-    return value;
-  }
-
-  private nameOf(enumName: string, value: number): string {
-    const values = this.battle.enums[enumName] ?? {};
-    return Object.keys(values).find((name) => values[name] === value) ?? String(value);
-  }
-
-  // The placement, or why the action is left out
-  private resolve(
-    action: Extract<HGRPSkillAction, { kind: 'effect' }>,
-  ): { placement: SkillEffectPlacement; cfg: EffectActionCfg } | string {
-    const data = action.data as EffectActionData;
-    const cfg = data.effectActionCfg;
-    if (!action.effect) return 'no effect name';
-    const asset = this.battle.effects[action.effect] as { prefab?: string } | null | undefined;
-    if (!asset?.prefab) return 'no effect prefab (entity VFX or no asset)';
-    for (const source of [data.targetSettings.targetSource, data.effectSource.targetSource]) {
-      const name = this.nameOf('TargetSource', source);
-      if (!SELF_SOURCES.includes(name)) return `targets ${name}, not the caster`;
-    }
-    if (cfg.usePositionOffsetBB || cfg.useSelfRotationBB || cfg.useScaleBB) {
-      return 'a value from a blackboard';
-    }
-    if (cfg.useCameraViewportAnchor) return 'anchored to the camera viewport';
-
-    const fxType = this.nameOf('BattleEffectType', cfg.fxType);
-    const moveType = this.nameOf('EffectMoveType', cfg.moveType);
-    // A weapon effect follows its mount whatever its move type, looking along world +z
-    // (EffectManager.CreateEffectByCfg, BattleEffectType.WeaponVfx)
-    const weapon = fxType === 'WeaponVfx';
-    if (!weapon && fxType !== 'Normal') return `effect type ${fxType}`;
-    if (!weapon && !['Stationary', 'FollowTarget', 'FollowSource'].includes(moveType)) {
-      return `move type ${moveType}`;
-    }
-    const follow = weapon || moveType !== 'Stationary';
-    if (cfg.useWeaponMountPoint) return 'mounted on a world weapon';
-    const mount = this.mount(cfg.mountPoint);
-    if (typeof mount === 'string') return mount;
-
-    const rotFollows = cfg.rotType === this.value('EffectRotType', 'FollowTarget');
-    const rotation: SkillEffectPlacement['rotation'] =
-      follow && cfg.useTargetRotation ? 'mount' : rotFollows ? 'rotationMount' : 'spawn';
-    const directionRef = this.nameOf('EffectDirectionType', cfg.directionRef);
-    let direction: SkillEffectPlacement['direction'] | undefined;
-    if (weapon || cfg.rotType !== this.value('EffectRotType', 'Stationary')) direction = 'world';
-    else if (directionRef === 'Target' || directionRef === 'Source') direction = 'rotationMount';
-    // From the caster to itself: no direction, the look is left as it was
-    else if (directionRef === 'SourceToTarget' || directionRef === 'TargetToSource') {
-      direction = 'none';
-    }
-
-    const offset: [number, number, number] = [
-      -cfg.positionOffset.x,
-      cfg.positionOffset.y,
-      cfg.positionOffset.z,
-    ];
-    const hasOffset = offset.some((v) => v !== 0);
-    const offsetDir = this.nameOf('OffsetDir', cfg.offsetDir);
-    let offsetAlong: SkillEffectPlacement['offsetAlong'] = { kind: 'direction' };
-    if (!follow && hasOffset && offsetDir !== 'Self') {
-      if (offsetDir !== 'Source' && offsetDir !== 'Target') return `offset along ${offsetDir}`;
-      offsetAlong = { kind: 'forward', of: this.rootMount() };
-    }
-    const needsDirection =
-      rotation === 'spawn' || (!follow && hasOffset && offsetAlong.kind === 'direction');
-    if (needsDirection && !direction) return `direction ${directionRef}`;
-    let rotationMount = mount;
-    if (rotation === 'rotationMount' || direction === 'rotationMount') {
-      if (cfg.rotUseWeaponMountPoint) return 'rotation from a world weapon';
-      const resolved = this.mount(cfg.rotMountPoint);
-      if (typeof resolved === 'string') return `rotation ${resolved}`;
-      rotationMount = resolved;
-    }
-
-    return {
-      cfg,
-      placement: {
-        follow,
-        mount,
-        unpackPointAfter: follow ? cfg.unpackPosDelayFrame / EFFECT_FRAME_RATE : 0,
-        unpackRotationAfter: follow ? cfg.unpackRotDelayFrame / EFFECT_FRAME_RATE : 0,
-        offset,
-        offsetAlong,
-        offsetReversed: cfg.offsetDirRevert,
-        grounded: follow ? cfg.followGrounded : cfg.grounded,
-        rotation,
-        rotationMount,
-        direction: direction ?? 'none',
-        directionReversed: cfg.revertDir,
-        selfRotation: unityEuler(cfg.selfRotation),
-        scale: [cfg.scale.x, cfg.scale.y, cfg.scale.z],
-      },
-    };
-  }
-
-  private rootMount(): SkillEffectMount {
-    return this.socketMount(this.battle.mountSockets!.root)!;
-  }
-
-  // A MountPoint on the model: None (the entity root) and ModelRoot stand on the model root
-  private mount(value: number): SkillEffectMount | string {
-    const name = this.nameOf('MountPoint', value);
-    if (name === 'None' || name === 'ModelRoot') return this.rootMount();
-    const sockets = this.battle.mountSockets!;
-    const socket = sockets.byMountPoint[name];
-    if (socket === undefined) return `mount point ${name} not in the template`;
-    if (socket === null) return `mount point ${name} not in the glb`;
-    return this.socketMount(socket) ?? `mount point ${name}: node ${socket.node} not in the model`;
-  }
-
-  private socketMount(socket: HGRPMountSocket): SkillEffectMount | undefined {
-    const node = socket.node === '' ? this.root : this.nodes.get(socket.node);
-    return node === undefined ? undefined : { node, local: Float32Array.from(socket.socket) };
-  }
-}
-
-// Unity's Quaternion.Euler (z, then x, then y, degrees), mirrored into the engine's frame
-function unityEuler({ x, y, z }: { x: number; y: number; z: number }): quat {
-  const rad = Math.PI / 180;
-  const qx = quat.setAxisAngle(quat.create(), [1, 0, 0], x * rad);
-  const qy = quat.setAxisAngle(quat.create(), [0, 1, 0], y * rad);
-  const qz = quat.setAxisAngle(quat.create(), [0, 0, 1], z * rad);
-  const q = quat.multiply(quat.create(), qy, quat.multiply(quat.create(), qx, qz));
-  return quat.set(q, q[0], -q[1], -q[2], q[3]);
 }
