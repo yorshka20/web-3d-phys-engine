@@ -56,6 +56,20 @@ describe('PlayerControlSystem', () => {
     expect(intent.gait).toBe('sprint');
   });
 
+  it('toggles walking with a press of the walk key', async () => {
+    keys.setState({ forward: true });
+    await world.updateRender(1 / 60);
+    expect(intent.gait).toBe('run');
+    keys.addPress('walk');
+    await world.updateRender(1 / 60);
+    expect(intent.gait).toBe('walk');
+    await world.updateRender(1 / 60);
+    expect(intent.gait).toBe('walk');
+    keys.addPress('walk');
+    await world.updateRender(1 / 60);
+    expect(intent.gait).toBe('run');
+  });
+
   it('drops the presses made while no one is controlled', async () => {
     world.removeEntity(world.getEntitiesWithComponents([PlayerControlComponent])[0]);
     keys.addPress('click');

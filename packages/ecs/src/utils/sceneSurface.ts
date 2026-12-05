@@ -8,7 +8,9 @@ export function markSceneSurface(element: HTMLElement): void {
   element.dataset.sceneSurface = 'true';
 }
 
+// While the pointer is locked no overlay can be pointed at: every mouse event is the scene's
 export function isSceneSurfaceEvent(event: Event): boolean {
+  if (document.pointerLockElement) return true;
   return event.target instanceof HTMLElement && event.target.dataset.sceneSurface === 'true';
 }
 

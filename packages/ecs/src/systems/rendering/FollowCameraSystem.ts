@@ -10,7 +10,8 @@ import { vec3 } from 'gl-matrix';
 
 /**
  * Third-person cameras (CameraControlComponent in 'follow' mode): the camera looks at a point
- * of its target entity from a distance, turned by dragging with the left button and pulled in
+ * of its target entity from a distance, turned by the mouse while the cursor is locked to it
+ * (else by dragging with the left button) and pulled in
  * or out by the wheel. The look-at point trails the target's point by the config's damping, so
  * the camera eases into a start or a stop instead of being bolted to the character.
  *
@@ -53,7 +54,8 @@ export class FollowCameraSystem extends System {
       if (input) {
         const [dx, dy] = input.getMouseDelta();
         if (dx !== 0 || dy !== 0) {
-          if (input.getState().mouseButtons.has(0)) {
+          const mouse = input.getState();
+          if (mouse.isMouseLocked || mouse.mouseButtons.has(0)) {
             state.yaw -= dx * config.rotationSensitivity;
             state.pitch = Math.max(
               config.minPitch,

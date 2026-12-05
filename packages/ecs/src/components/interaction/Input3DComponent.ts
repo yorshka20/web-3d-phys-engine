@@ -14,6 +14,7 @@ export type Input3DPress =
   | 'sprint'
   | 'walk'
   | 'skill'
+  | 'cursor'
   | 'click';
 
 export interface Input3DState {
@@ -34,7 +35,7 @@ export interface Input3DState {
 
   // other controls
   sprint: boolean; // Shift - sprint
-  walk: boolean; // Alt - walk
+  walk: boolean; // Ctrl - walk
   skill: boolean; // E - skill
 
   // mouse locked state

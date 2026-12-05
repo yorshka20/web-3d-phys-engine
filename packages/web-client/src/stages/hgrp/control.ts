@@ -228,7 +228,7 @@ export async function enterHGRPControl(
     const view = session.orbit;
     CameraModeManager.switchToFollowMode(
       camera,
-      { target: entity.id, offset: lookAt },
+      { target: entity.id, offset: lookAt, lockPointer: true },
       { yaw: view?.azimuth ?? 0, pitch: view?.elevation ?? 0.2 },
     );
   }

@@ -69,7 +69,16 @@ registerShortcut({
   key: 'Shift',
   description: 'Move faster; dodge or dash (press), sprint (hold, controlled character)',
 });
-registerShortcut({ code: 'AltLeft', key: 'Alt', description: 'Walk (controlled character)' });
+registerShortcut({
+  code: 'ControlLeft',
+  key: 'Ctrl',
+  description: 'Walk / run toggle (controlled character)',
+});
+registerShortcut({
+  code: 'AltLeft',
+  key: 'Alt',
+  description: 'Free the cursor while held (control mode)',
+});
 registerShortcut({ code: 'KeyE', key: 'E', description: 'Skill (controlled character)' });
 
 const HINT_STYLE = `

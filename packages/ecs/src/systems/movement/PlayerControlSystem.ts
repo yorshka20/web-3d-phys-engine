@@ -18,13 +18,16 @@ const STANDING_SHARE = 0.1;
 
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
- * W/S along the active camera's view over the ground, A/D across it, Alt to walk, Space to
- * jump, a left click to attack and E for the skill. A press of Shift dodges (on the move a
- * dash); held, the move goes on as a sprint. From a stand, a tap of the direction keys turns the character on the spot toward the
- * tapped direction (MoveIntentComponent.face) and a hold moves it. The keys arrive on the
+ * W/S along the active camera's view over the ground, A/D across it, a press of Ctrl to toggle
+ * walking, Space to jump, a left click to attack and E for the skill. A press of Shift dodges
+ * (on the move a dash); held, the move goes on as a sprint. From a stand, a tap of the
+ * direction keys turns the character on the spot toward the tapped direction
+ * (MoveIntentComponent.face) and a hold moves it. The keys arrive on the
  * camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
+  // Walking instead of running: a press of the walk key toggles it
+  private walking = false;
   private readonly tapOrHold = new TapOrHold(TAP_WINDOW);
 
   constructor() {
@@ -78,7 +81,8 @@ export class PlayerControlSystem extends System {
     }
     const steer = (['forward', 'backward', 'left', 'right'] as const).some(pressed);
     const dodge = pressed('sprint');
-    const gait = input?.sprint ? 'sprint' : input?.walk ? 'walk' : 'run';
+    if (pressed('walk')) this.walking = !this.walking;
+    const gait = input?.sprint ? 'sprint' : this.walking ? 'walk' : 'run';
     const jump = pressed('up');
     const skill = pressed('skill');
     const attack = pressed('click');

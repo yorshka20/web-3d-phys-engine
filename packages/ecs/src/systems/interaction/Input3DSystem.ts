@@ -16,8 +16,11 @@ const KEY_MAP_3D = {
   KeyC: 'down',
   ShiftLeft: 'sprint',
   ShiftRight: 'sprint',
-  AltLeft: 'walk',
-  AltRight: 'walk',
+  ControlLeft: 'walk',
+  ControlRight: 'walk',
+  // Held, it frees the cursor a camera keeps locked
+  AltLeft: 'cursor',
+  AltRight: 'cursor',
   KeyE: 'skill',
 } as const;
 
@@ -39,6 +42,7 @@ export class Input3DSystem extends System {
     sprint: false,
     walk: false,
     skill: false,
+    cursor: false,
   };
 
   private inputEntities: Set<Entity> = new Set();
@@ -49,6 +53,8 @@ export class Input3DSystem extends System {
   // Where the left button went down on the scene; undefined while it is up
   private pressedAt: [number, number] | undefined;
   private isPointerLocked: boolean = false;
+  // Whether the active camera asked for the lock as of the last update
+  private lockWanted = false;
 
   constructor(rootElement: HTMLElement) {
     super('Input3DSystem', SystemPriorities.INPUT, 'logic');
@@ -61,7 +67,6 @@ export class Input3DSystem extends System {
     window.addEventListener('keyup', this.handleKeyUp);
 
     // mouse events
-    this.rootElement.addEventListener('click', this.handleCanvasClick);
     this.rootElement.addEventListener('mousemove', this.handleMouseMove);
     this.rootElement.addEventListener('mousedown', this.handleMouseDown);
     this.rootElement.addEventListener('mouseup', this.handleMouseUp);
@@ -83,7 +88,6 @@ export class Input3DSystem extends System {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
 
-    this.rootElement.removeEventListener('click', this.handleCanvasClick);
     this.rootElement.removeEventListener('mousemove', this.handleMouseMove);
     this.rootElement.removeEventListener('mousedown', this.handleMouseDown);
     this.rootElement.removeEventListener('mouseup', this.handleMouseUp);
@@ -126,6 +130,7 @@ export class Input3DSystem extends System {
       this.updateKeyboardState();
       if (!event.repeat) this.addPress(action);
       event.preventDefault();
+      if (action === 'cursor' && this.isPointerLocked) document.exitPointerLock();
     }
 
     // ESC exit pointer lock
@@ -141,16 +146,9 @@ export class Input3DSystem extends System {
       this.keyState[action] = false;
       this.updateKeyboardState();
       if (!isTypingTarget(event.target)) event.preventDefault();
-    }
-  };
-
-  private handleCanvasClick = (event: MouseEvent) => {
-    if (!isSceneSurfaceEvent(event)) return;
-    if (!this.isPointerLocked) {
-      // Check if any active camera requires pointer lock
-      if (this.shouldLockPointer()) {
-        this.rootElement.requestPointerLock();
-      }
+      // The browser grants the lock only within a short while of a gesture (the key's own
+      // press): a cursor held longer than that is locked again by the next press on the scene
+      if (action === 'cursor' && this.wantsLock()) this.requestLock();
     }
   };
 
@@ -171,6 +169,11 @@ export class Input3DSystem extends System {
     // mouseup/mousemove stay unfiltered: a drag that started on the surface must keep
     // tracking and be releasable anywhere.
     if (!isSceneSurfaceEvent(event)) return;
+    // The press that takes the cursor does nothing else: not a click, not a drag
+    if (!this.isPointerLocked && this.wantsLock()) {
+      this.requestLock();
+      return;
+    }
     if (event.button === 0) this.pressedAt = [event.clientX, event.clientY];
     this.mouseButtons.add(event.button);
     this.updateMouseButtons();
@@ -269,6 +272,17 @@ export class Input3DSystem extends System {
     }
   }
 
+  // The active camera locks the cursor, unless the cursor key holds it free
+  private wantsLock(): boolean {
+    return this.shouldLockPointer() && !this.keyState.cursor;
+  }
+
+  private requestLock(): void {
+    // Refused without a recent gesture; pointerlockerror reports it, and the next press on
+    // the scene asks again
+    this.rootElement.requestPointerLock()?.catch?.(() => undefined);
+  }
+
   /**
    * Check if any active camera requires pointer lock
    */
@@ -286,8 +300,11 @@ export class Input3DSystem extends System {
       );
       if (control) {
         const mode = control.getMode();
-        // Only FPS and Free modes require pointer lock
+        // FPS and Free modes require pointer lock; a follow camera when its config asks
         if (mode === 'fps' || mode === 'free') {
+          return true;
+        }
+        if (mode === 'follow' && control.getFollowConfig()?.lockPointer) {
           return true;
         }
       }
@@ -336,5 +353,13 @@ export class Input3DSystem extends System {
   update(_deltaTime: number): void {
     // Mouse delta clearing is now handled by Transform3DSystem after processing
     // to avoid double clearing which was causing mouse rotation issues
+
+    // The lock follows the active camera: given up once it no longer asks for it (a camera
+    // mode left), taken as it starts asking. Taking it may be refused without a gesture;
+    // then the next press on the scene takes it.
+    const wanted = this.wantsLock();
+    if (this.isPointerLocked && !wanted) document.exitPointerLock();
+    if (wanted && !this.lockWanted && !this.isPointerLocked) this.requestLock();
+    this.lockWanted = wanted;
   }
 }

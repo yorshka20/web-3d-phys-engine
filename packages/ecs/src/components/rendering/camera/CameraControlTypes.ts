@@ -73,6 +73,9 @@ export interface CameraControlConfig {
     // Time constant, in seconds, of the look-at point's exponential approach to the target's
     // point: the camera trails a start or a stop instead of being bolted to the character
     damping: number;
+    // The cursor is locked to the view (Input3DSystem): the mouse turns the camera without a
+    // button held
+    lockPointer: boolean;
   };
 }
 
@@ -198,6 +201,7 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
       minPitch: -0.6,
       maxPitch: 1.2,
       damping: 0.08,
+      lockPointer: false,
     },
   },
 };
