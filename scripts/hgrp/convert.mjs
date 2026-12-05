@@ -94,7 +94,6 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { Piscina } from 'piscina';
 import {
   attachmentFiles,
   attachmentPresetPaths,
@@ -129,6 +128,7 @@ import {
   humanoidAvatarPath,
   humanoidRigCheck,
 } from './humanoid.mjs';
+import { startClipBaker } from './clip-cook.mjs';
 import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
 import { cookBattle } from './battle.mjs';
@@ -853,14 +853,13 @@ async function readAvatarFor(folder, modelGlbPath) {
 /**
  * Bake every clip of `<folder>/clips` (generic FBX clips, and humanoid sidecar + FBX pairs
  * solved against the folder's Avatar — humanoidAvatarPath) onto the character whose glb and
- * FBX are given, writing `<outClipsDir>/<clip>.glb`; the clips are baked on `pool`
- * (clip-task.mjs). The output folder is
+ * FBX are given, writing `<outClipsDir>/<clip>.glb`; the clips are baked by the native baker
+ * (clip-cook.mjs). The output folder is
  * rebuilt from scratch. Returns `ok`, and for a folder with humanoid clips `avatar`: the
  * Avatar's path and its binding to the glb (avatarBinding), for the caller to write beside
  * the character's model.
  */
 async function convertClips(
-  pool,
   log,
   folder,
   modelGlbPath,
@@ -913,21 +912,19 @@ async function convertClips(
   }
   let ok = manifest.missing.length === 0;
   const index = [];
+  const baker = await clipBaker();
+  const context = await baker.context({
+    modelGlbPath,
+    bindPose,
+    reach,
+    rig: avatar?.rig,
+    face,
+    meshTargets,
+  });
   const results = await Promise.allSettled(
-    clips.map((clip) =>
-      pool.run({
-        clip,
-        modelGlbPath,
-        bindPose,
-        reach,
-        outClipsDir,
-        label,
-        rig: avatar?.rig,
-        face,
-        meshTargets,
-      }),
-    ),
+    clips.map((clip) => baker.bake(context, { clip, outClipsDir, label })),
   );
+  baker.release(context);
   results.forEach((result, i) => {
     if (result.status === 'fulfilled') {
       for (const { level, text } of result.value.lines) log[level](text);
@@ -960,7 +957,7 @@ async function convertClips(
 
 // The shared body-type clip sets: each folder's manifest names the actor whose rig it was
 // baked on, and the clips land beside the characters under _common/<bodyType>/clips.
-async function convertCommonClips(pool, src, out) {
+async function convertCommonClips(src, out) {
   const commonDir = path.join(src, '_common');
   if (!fs.existsSync(commonDir)) return true;
   let ok = true;
@@ -985,7 +982,6 @@ async function convertCommonClips(pool, src, out) {
             path.join(out, actor),
           );
           const converted = await convertClips(
-            pool,
             log,
             folder,
             skeleton.path,
@@ -1123,11 +1119,9 @@ function writeAvatar(avatar, outDir) {
 const actors =
   weaponsOnly || vfxOnly || battleOnly ? [] : chars.length > 0 ? chars : listActors(src);
 let failed = false;
-const pool = new Piscina({
-  filename: new URL('./clip-task.mjs', import.meta.url).href,
-  minThreads: jobs,
-  maxThreads: jobs,
-});
+// Started on the first clip a run bakes: a run without clips needs no Rust toolchain
+let clipBakerStarted;
+const clipBaker = () => (clipBakerStarted ??= startClipBaker({ threads: jobs }));
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
 if (!presetOnly && !lightingOnly && !vfxOnly && !battleOnly && fs.existsSync(globalConfig)) {
@@ -1224,7 +1218,6 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
     face = { actorDir, actor, ctrls: compileFacialRig(rigFile, nodeNames).ctrls };
   }
   const clips = await convertClips(
-    pool,
     log,
     actorDir,
     skeleton.path,
@@ -1429,24 +1422,24 @@ async function convertAnimator(log, actor, actorDir, attachments, layout, outDir
     resetDir(bakeDir);
     fs.mkdirSync(outClipsDir, { recursive: true });
     const meshTargets = await readMeshTargets(attachment.glbPath, attachment.fbx);
+    const baker = await clipBaker();
+    const context = await baker.context({
+      modelGlbPath: attachment.glbPath,
+      bindPose: attachment.bindPose,
+      // The prefab's paths are the grafted mount's below its root node
+      reach: new Map(
+        [...reach]
+          .filter(([nodePath]) => nodePath.startsWith(`${mountPath}/`))
+          .map(([nodePath, value]) => [nodePath.slice(mountPath.length + 1), value]),
+      ),
+      meshTargets,
+    });
     const results = await Promise.allSettled(
       clips.map((clip) =>
-        pool.run({
-          clip,
-          modelGlbPath: attachment.glbPath,
-          bindPose: attachment.bindPose,
-          // The prefab's paths are the grafted mount's below its root node
-          reach: new Map(
-            [...reach]
-              .filter(([nodePath]) => nodePath.startsWith(`${mountPath}/`))
-              .map(([nodePath, value]) => [nodePath.slice(mountPath.length + 1), value]),
-          ),
-          outClipsDir: bakeDir,
-          label: `${actor}/${mount.name}`,
-          meshTargets,
-        }),
+        baker.bake(context, { clip, outClipsDir: bakeDir, label: `${actor}/${mount.name}` }),
       ),
     );
+    baker.release(context);
     const baked = new Set();
     for (const [i, result] of results.entries()) {
       if (result.status === 'rejected') {
@@ -1853,7 +1846,7 @@ await forEachConcurrent(actors, jobs, async (actor) => {
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
 if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && !battleOnly && chars.length === 0) {
-  const commonOk = await convertCommonClips(pool, src, out);
+  const commonOk = await convertCommonClips(src, out);
   failed = failed || !commonOk;
 }
 
@@ -1897,5 +1890,5 @@ console.log(
   `\n[convert] ${actors.length} actors in ${((Date.now() - t0) / 1000).toFixed(0)}s with ${jobs} jobs` +
     (failed ? ' — FAILED, see above' : ''),
 );
-await pool.destroy();
+if (clipBakerStarted) await (await clipBakerStarted).destroy();
 process.exit(failed ? 1 : 0);

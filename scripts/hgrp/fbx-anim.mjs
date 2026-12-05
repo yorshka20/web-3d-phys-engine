@@ -15,28 +15,6 @@ import { fbxChildren } from './fbx-read.mjs';
 
 const FBX_TICKS_PER_SECOND = 46186158000;
 
-// FbxTime::EMode -> frames per second; 14 (custom) reads GlobalSettings.CustomFrameRate
-const FRAME_RATES = {
-  0: 30,
-  1: 120,
-  2: 100,
-  3: 60,
-  4: 50,
-  5: 48,
-  6: 30,
-  7: 30,
-  8: 29.97,
-  9: 29.97,
-  10: 25,
-  11: 24,
-  12: 1000,
-  13: 23.976,
-  15: 96,
-  16: 72,
-  17: 59.94,
-  18: 119.88,
-};
-
 function objects(tree) {
   return tree.nodes.find((node) => node.name === 'Objects')?.children ?? [];
 }
@@ -110,38 +88,6 @@ export function fbxHierarchy(tree) {
   }
   const roots = [...nodes.values()].filter((node) => !node.parent);
   return { nodes, roots };
-}
-
-/**
- * The animation's name, time span and frame rate. The export writes the stack without a
- * time span, so the span is the extent of the curves' keys; the rate is the file's TimeMode.
- */
-export function fbxTimeline(tree) {
-  const name = fbxTakeName(tree);
-  let start = Infinity;
-  let stop = -Infinity;
-  for (const curve of objects(tree).filter((node) => node.name === 'AnimationCurve')) {
-    const times = fbxChildren(curve, 'KeyTime')[0]?.props[0];
-    if (!times || times.length === 0) continue;
-    start = Math.min(start, Number(times[0]) / FBX_TICKS_PER_SECOND);
-    stop = Math.max(stop, Number(times[times.length - 1]) / FBX_TICKS_PER_SECOND);
-  }
-  if (!(stop >= start)) throw new Error('the FBX animation has no keys');
-  const settings = properties70(
-    tree.nodes.find((node) => node.name === 'GlobalSettings') ?? { children: [] },
-  );
-  const mode = Number(settings.get('TimeMode')?.[0] ?? 0);
-  const custom = Number(settings.get('CustomFrameRate')?.[0] ?? -1);
-  const fps = mode === 14 ? custom : FRAME_RATES[mode];
-  if (!(fps > 0)) throw new Error(`FBX TimeMode ${mode} has no frame rate`);
-  return { name, start, stop, fps };
-}
-
-/** The name of the file's animation take (its AnimationStack). */
-export function fbxTakeName(tree) {
-  const stack = objects(tree).find((node) => node.name === 'AnimationStack');
-  if (!stack) throw new Error('the FBX holds no animation stack');
-  return objectName(stack);
 }
 
 /** Node name path below `top` ("Root/Bip001/...") for every FBX node under it. */

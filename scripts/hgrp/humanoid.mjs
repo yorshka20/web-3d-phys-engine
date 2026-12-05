@@ -24,7 +24,7 @@ export { Humanoid };
 // before 2026-09-10 numbered the muscles straight through and misnamed everything after the
 // left leg — rather than trusting the names.
 const GOAL_SLOTS = { LeftFoot: 14, RightFoot: 21, LeftHand: 28, RightHand: 35 };
-const EXPECTED_INDEX = new Map();
+export const EXPECTED_INDEX = new Map();
 for (const [i, c] of ['x', 'y', 'z'].entries()) EXPECTED_INDEX.set(`RootT.${c}`, 7 + i);
 for (const [i, c] of ['x', 'y', 'z', 'w'].entries()) EXPECTED_INDEX.set(`RootQ.${c}`, 10 + i);
 for (const [goal, base] of Object.entries(GOAL_SLOTS)) {
@@ -44,7 +44,7 @@ for (const [goal, base] of Object.entries(GOAL_SLOTS)) {
 // Animator float parameters ride in a clip's `otherCurves` (the humanoid sidecar, or a generic
 // clip's curves.json) under CRC32(name) — Unity's Animator.StringToHash. These are the names the
 // game's scripts are known to read; any other hash stays unnamed rather than guessed.
-const PARAMETER_NAMES = new Map(
+export const PARAMETER_NAMES = new Map(
   [
     'WeaponHide',
     'RootMotionWeight',
@@ -114,21 +114,6 @@ export function readObjectCurves(json, frames) {
     }
   }
   return { activation, blendShapes, unbound, ignored };
-}
-
-/**
- * A generic clip's curves.json: its frame grid, Animator parameters and object curves
- * (readObjectCurves). A clip that moves no bone is this file alone (manifest `file: null`).
- */
-export function readClipCurves(json) {
-  const frames = json.frameCount;
-  return {
-    frames,
-    sampleRate: json.sampleRate,
-    start: json.startTime ?? 0,
-    parameters: readAnimatorParameters(json, frames),
-    objects: readObjectCurves(json, frames),
-  };
 }
 
 /** The character folder a manifest's animator was baked on: `chr_0023_antal_uimodel` -> `antal`. */

@@ -48,14 +48,14 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --vfx-only           (cook the effects alone: _vfx/ and every <actor>/vfx.json)
 #           --battle-only        (rewrite every <actor>/battle.json and the _global gameplay settings alone)
 #           --roster-only        (rewrite the roster's names and portraits alone: _global/roster.json, _global/roster/)
-#           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
+#           --jobs <n>           (actors in flight and clip bake threads; default: CPU count)
 ```
 
 Re-running is safe: a full run rebuilds the actor's output folder from scratch. Clips are baked
-on a worker pool (`clip-task.mjs`, one task per clip) while several actors are converted at
+by one native process (`tools/hgrp-cook`, a thread pool) while several actors are converted at
 once; each actor's log is printed as one block when it is done. The whole 2026-12-01 export
-(44 actors, `_common`, 6020 clips) cooks in about 6.5 minutes on a 10-core machine, peaking at
-about 4 GB; Blender takes 2–3 s of that per actor, a clip about 0.2 s of one core.
+(44 actors, `_common`, about 6000 clips) cooks in about 3 minutes on a 10-core machine, Blender
+2–3 s of that per actor; `--clips-only` rebakes every clip in under 80 s.
 
 **Checking a converter change.** A change meant to leave the output alone (a speed-up, a
 refactor) is checked against a run of the previous code on the same export:
@@ -144,7 +144,7 @@ tool tolerates exactly that and reports anything else.
    `JOINTS_0`/`WEIGHTS_0`, or the skin has no inverse bind matrices. A mesh on a node without a
    skin is a rigid prop (a weapon parented to a hand joint) and is listed as `rigid=`. It also
    prints mesh/joint/morph/material counts.
-7. **Clips** (`clip-glb.mjs`, see below): every `clips/<clip>.fbx` the manifest marks `ok` is
+7. **Clips** (`tools/hgrp-cook`, see below): every `clips/<clip>.fbx` the manifest marks `ok` is
    baked onto the character's skeleton as `clips/<clip>.glb`, with the face clip it plays with
    (`facial/anim/<suffix>.json`) in the same file (`docs/hgrp-clip-format.md` §7). After the last
    character, the `_common/<bodyType>` sets are baked on the actor their manifest names.
@@ -301,7 +301,7 @@ renderpipeline.json are carried for the stage-lighting and post-processing work 
 - A GLB material with no preset entry is default-filled by the engine (warned at load); the
   preset may contain materials with no mesh in the GLB (scoped out here).
 
-## Animation clips (`clip-glb.mjs`) — external clip files
+## Animation clips (`tools/hgrp-cook`) — external clip files
 
 The clip file contract for anyone producing clips (format, node-path rule, coordinate frames,
 delivery routes, validation with `scripts/hgrp/clip-check.mjs`) is `docs/hgrp-clip-format.md`.
@@ -318,7 +318,17 @@ its `_loop`), then the body-type sets, then every other character's as `<folder>
 playable on any rig through the shared Bip001 chain; a character with no clips of its own starts
 paused in bind pose.
 
-How a clip FBX is read (`fbx-read.mjs`, `fbx-anim.mjs`; no Blender involved):
+The bake itself is a native tool, `tools/hgrp-cook` (Rust; `convert.mjs` builds it with
+`cargo build --release` on first use, so a Rust toolchain is required). `clip-cook.mjs` starts
+one process per run and sends it, once per character, what is read from the converted model in
+Node (the skeleton document, bind pose, joints' reach, mesh targets), then one request per clip;
+the tool reads the clip's files, bakes on a thread pool and writes the glb itself. It is a
+byte-exact port of the former JS bake — gl-matrix's float32 storage and operand order,
+gltf-transform 4.2.1's writer layout with EXT_meshopt_compression (the vendored meshoptimizer
+0.22 vertex codec; the filters ported), JSON.stringify's number and key order — so a change to
+the bake is a change to the crate, checked with `cook-compare.mjs` like any other.
+
+How a clip FBX is read (`tools/hgrp-cook/src/fbx.rs`; no Blender involved):
 
 - The FBX is parsed directly. Node transforms are `Lcl Translation` / `Lcl Rotation`
   (Euler XYZ, degrees) / `Lcl Scaling`, no pivots or pre-rotations (the reader refuses them);

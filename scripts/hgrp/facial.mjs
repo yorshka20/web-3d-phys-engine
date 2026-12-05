@@ -22,7 +22,7 @@ export const FACIAL_SAMPLE_RATE = 60;
 // SkeletalMorphMappingData.partType -> the region a face clip / an emotion pose groups it under
 const REGIONS = { 1: 'eyeR', 2: 'eyeL', 4: 'browR', 8: 'browL', 16: 'mouth', 32: 'shader' };
 // The face clip / emotion pose field each region's curves live in
-const CLIP_FIELDS = {
+export const CLIP_FIELDS = {
   browCurveL: 'browL',
   browCurveR: 'browR',
   eyeCurveL: 'eyeL',
@@ -215,14 +215,6 @@ export function readEmotion(globalFacialDir, emotionName, ctrls) {
 }
 
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
-
-/** The face clip a character's body clip `A_actor_<actor>_<suffix>` plays with, if any. */
-export function facialClipFileFor(actorDir, actor, clipName) {
-  const prefix = `A_actor_${actor}_`;
-  if (!clipName.startsWith(prefix)) return undefined;
-  const file = path.join(actorDir, 'facial', 'anim', `${clipName.slice(prefix.length)}.json`);
-  return fs.existsSync(file) ? file : undefined;
-}
 
 // The emotion every character rests in: the client's default `idlea` (eye / brow / mouth
 // `normal`, blink_02 every 3–4 s). Which emotion Character Info selects is not in the export.

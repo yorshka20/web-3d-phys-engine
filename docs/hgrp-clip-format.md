@@ -3,7 +3,7 @@
 How an animation clip reaches the engine, written for whoever produces clips (an export tool,
 an agent driving Unity) rather than for the renderer. The engine side is
 `packages/renderer/src/assets/gltfAnimations.ts`; the producer is `scripts/hgrp/convert.mjs`
-(`clip-glb.mjs`), which bakes the export's clip FBX files; the golden reference is
+(the bake is `tools/hgrp-cook`), which bakes the export's clip FBX files; the golden reference is
 `packages/web-client/assets/hgrp/pelica/clips/A_actor_pelica_gacha_ani.glb`.
 
 ## 1. What a clip file is
@@ -51,7 +51,7 @@ rig through the shared `Bip001` bone chain; bones the target rig lacks are dropp
 | Root motion | Keep it. `Bip001` (pelvis) translation is animated; the scene root is not. |
 | Count | One animation per file. A file with several is accepted (they attach as `<name>#i`) but is not the convention. |
 | Encoding | Plain float accessors, or `EXT_meshopt_compression` (decoded at load; quantized outputs such as normalized int16 rotations are read normalized). The converter writes the latter (`scripts/hgrp/clip-io.mjs`). |
-| Key reduction | If you reduce keys, bound the error in **world space**, not per channel: a joint's error moves everything it carries, and independent per-joint errors sum along a chain into a visible jitter at hair, tails and held props. The converter keeps every point a joint carries within 0.1 mm (`clip-glb.mjs` `ERROR_BOUND`). |
+| Key reduction | If you reduce keys, bound the error in **world space**, not per channel: a joint's error moves everything it carries, and independent per-joint errors sum along a chain into a visible jitter at hair, tails and held props. The converter keeps every point a joint carries within 0.1 mm (`tools/hgrp-cook/src/bake.rs` `ERROR_BOUND`). |
 
 ## 3. Node hierarchy and the path rule
 
@@ -124,7 +124,7 @@ Requirements for the FBX:
 reproduce the model glb's node hierarchy *and rest TRS* (copy them from the model glb, or from
 the golden clip), and channel values must be expressed in those node frames. The joint frames
 are Blender's, not Unity's, so a value cannot be copied over from a Unity local TRS: either
-re-express world transforms through the glb's rest the way `clip-glb.mjs` does, or take the
+re-express world transforms through the glb's rest the way the converter's bake (`tools/hgrp-cook`) does, or take the
 first producer's shortcut — the mirror `translation (x, y, z) -> (-x, y, z)`,
 `rotation (x, y, z, w) -> (x, -y, -z, w)`, scale unchanged, applied to every Unity local TRS,
 with `Root` driven by the constant rotation `(-0.7071, 0, 0, 0.7071)` (the inverse of the scene
