@@ -61,7 +61,8 @@ export function CameraTab() {
               {controlled.name} · {controlled.bodyType} locomotion
             </div>
             <div className="hgrp-readout-pill">
-              WASD move · Shift sprint · Alt walk · drag to turn the camera · wheel to zoom
+              WASD move · Shift sprint · Ctrl walk / run · mouse turns the camera (click to capture
+              the cursor) · hold Alt to free the cursor · wheel to zoom
             </div>
             <Button size="1" variant="soft" onClick={exitControl}>
               <LogOut size={12} />
