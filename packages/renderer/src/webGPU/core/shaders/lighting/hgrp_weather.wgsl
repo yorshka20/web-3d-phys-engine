@@ -23,7 +23,10 @@ struct HGRPWeather {
 
 fn hgrp_weather(world_y: f32) -> HGRPWeather {
     let e = mvp.environment_effect;
-    let waterline = smoothstep(-0.2, 0.15, mvp.environment_waterline.x - world_y) * e.y;
+    // The soak's edge is authored in metres: the height difference converts from world units
+    // (core/hgrp_transform.wgsl)
+    let below = (mvp.environment_waterline.x - world_y) / hgrp_model_scale();
+    let waterline = smoothstep(-0.2, 0.15, below) * e.y;
     return HGRPWeather(e.x, waterline, max(e.z, waterline));
 }
 
@@ -459,7 +462,12 @@ fn hgrp_weather_hair(
         clamp(1.2 * fract(p.y * -3.0 + fract((s.x + s.y) * s.z)) + clamp(p.z * 10.0, 0.0, 1.0), 0.0, 1.0),
     );
     let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
-    let screen = smoothstep(0.0, 4.0, abs(mvp.projection_matrix[1].y) / view_depth);
+    // The game's view depth is in metres
+    let screen = smoothstep(
+        0.0,
+        4.0,
+        abs(mvp.projection_matrix[1].y) * hgrp_model_scale() / view_depth,
+    );
     var wet = hgrp_wet_beads(
         weather,
         HGRPBeadStyle(vec2<f32>(32.0, 48.3456), 4.34, 0.65, 0.661901),
