@@ -37,14 +37,16 @@ export enum SystemPriorities {
   CHARACTER_MOVEMENT = 8006, // Move characters from their intent and the root motion just played
   FACIAL = 8007, // Layer the face (emotion, face clip, blink) on the sampled pose
   SKELETON_POSE = 8008, // Compose the local pose into world matrices and joint palettes
-  CLIP_EFFECTS = 8009, // Spawn what the playing clip brings, before the sockets place it
-  ANIMATION_DRIVEN = 8010, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
-  SOCKETS = 8011, // Place carried entities on their host's composed pose
-  PARTICLES = 8012, // Simulate particle effects on the frame's final transforms (sockets placed)
-  EFFECT_MESH = 8013, // Place and show effect mesh renderers from the frame's simulated effects
-  ENTITY_VFX = 8014, // Evaluate entity render VFX on the frame's final transforms
-  LIGHT_GROUPS = 8015, // Step light group cross-fades into the member lights' weights
-  FOLLOW_CAMERA = 8016, // Place follow cameras on their targets' final transforms
+  SKILL_CAST = 8009, // Report the skill the action just played casts (SkillCastComponent)
+  CLIP_EFFECTS = 8010, // Spawn what the playing clip brings, before the sockets place it
+  SKILL_EFFECTS = 8011, // Spawn and place what the cast skill's timeline brings
+  ANIMATION_DRIVEN = 8012, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
+  SOCKETS = 8013, // Place carried entities on their host's composed pose
+  PARTICLES = 8014, // Simulate particle effects on the frame's final transforms (sockets placed)
+  EFFECT_MESH = 8015, // Place and show effect mesh renderers from the frame's simulated effects
+  ENTITY_VFX = 8016, // Evaluate entity render VFX on the frame's final transforms
+  LIGHT_GROUPS = 8017, // Step light group cross-fades into the member lights' weights
+  FOLLOW_CAMERA = 8018, // Place follow cameras on their targets' final transforms
   RENDER = 9999, // Final rendering
 }
 

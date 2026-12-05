@@ -20,6 +20,7 @@ export * from './ParticleRenderComponent';
 export * from './render';
 export * from './FacialComponent';
 export * from './SkeletonComponent';
+export * from './SkillEffectsComponent';
 export * from './SocketComponent';
 export * from './VisibilityParentComponent';
 export * from './RootMotionComponent';

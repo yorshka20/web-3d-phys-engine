@@ -126,6 +126,8 @@ interface HGRPCharacterSource {
   attachmentsUrl?: string;
   // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
   vfxUrl?: string;
+  // Its world side: skills, their timelines and where their effects mount (battleData.ts)
+  battleUrl?: string;
   // Its Animator states and what its props play in each (animatorStates.ts)
   animatorUrl?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
@@ -434,6 +436,7 @@ function readRoster({
           lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
           attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
           vfxUrl: fileIn('vfxTriggers', folder, 'vfx.json'),
+          battleUrl: fileIn('battle', folder, 'battle.json'),
           animatorUrl: fileIn('animator', folder, 'animator.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
         },

@@ -29,6 +29,7 @@ import {
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
 } from './locomotionSet';
+import { attachHGRPSkillVfx, detachHGRPSkillVfx, loadHGRPSkillVfx } from './skillVfx';
 import { HGRP_SQUAD_SETTING } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
@@ -182,6 +183,7 @@ export async function enterHGRPControl(
   const candidates = hgrpStage.characters.filter(
     (other) => other !== character && other.visible && canControlHGRPCharacter(other),
   );
+  const skillVfx = loadHGRPSkillVfx(character, modelOf(character));
   const [options, ...settled] = await Promise.allSettled([
     controlOptions(character, bodyType, true),
     ...candidates.map((other) => controlOptions(other, followerBodyType(other, bodyType), false)),
@@ -195,12 +197,14 @@ export async function enterHGRPControl(
     character.anchor[2],
   ];
 
+  const skills = await skillVfx;
   if (session) exitHGRPControl(world);
 
   const camera = activeCamera(world);
   const orbit = camera?.tryGetComponent(CameraControlComponent)?.getOrbitGoal();
   const locked = cameraViews().isLocked();
   const playback = takeCharacterControl(world, entity, options.value);
+  attachHGRPSkillVfx(world, character, skills);
   chosenBodyTypes.set(character.assetId, bodyType);
   leadSquad(world, entity, HGRP_SQUAD_SETTING, hgrpStage.globalScale * character.scale);
   const followers: ControlSession['followers'] = [];
@@ -253,6 +257,7 @@ export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter
 }
 
 function giveBack(character: HGRPStageCharacter, playback: ControlledPlayback): void {
+  detachHGRPSkillVfx(character);
   if (character.entity) releaseCharacterControl(character.entity, playback);
   applyHGRPPlacement(character);
 }

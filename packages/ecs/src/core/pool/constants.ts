@@ -8,6 +8,8 @@ import { PickupComponent } from '../../components/interaction/PickupComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
+import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { StateSkillsComponent } from '../../components/combat/StateSkillsComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { SquadComponent } from '../../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../../components/movement/SquadFollowerComponent';
@@ -30,6 +32,7 @@ import { ParameterToggleComponent } from '../../components/rendering/ParameterTo
 import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { ClipEffectsComponent } from '../../components/rendering/ClipEffectsComponent';
+import { SkillEffectsComponent } from '../../components/rendering/SkillEffectsComponent';
 import { DamageTextComponent } from '../../components/rendering/DamageTextComponent';
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
@@ -112,6 +115,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ParticleRenderComponent,
   ParticleEffectComponent,
   ClipEffectsComponent,
+  SkillEffectsComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
   RootMotionComponent,
@@ -127,6 +131,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CharacterMovementComponent,
   LocomotionAnimComponent,
   AttackComboComponent,
+  SkillCastComponent,
+  StateSkillsComponent,
   SquadComponent,
   SquadFollowerComponent,
 ];
