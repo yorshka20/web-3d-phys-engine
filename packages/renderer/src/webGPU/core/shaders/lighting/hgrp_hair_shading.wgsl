@@ -60,12 +60,11 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
         view_dir,
         -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z,
     );
-    let nd = wet.diffuse_normal;
-    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), nd, view_dir);
-    var inputs = hgrp_shade_inputs(input.uv0, hgrp_base_sample(input.uv0), nd, view_dir, 0.0, fresnel);
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
+    var inputs = hgrp_shade_inputs(input.uv0, hgrp_base_sample(input.uv0), n, view_dir, 0.0, fresnel);
     inputs.albedo = inputs.albedo * wet.shade;
     inputs.shadow_color = inputs.shadow_color * wet.shade;
-    let core = hgrp_shade_lit(inputs, nd, hgrp_ambient_tint(nd), vec4<f32>(0.0, surface.gba));
+    let core = hgrp_shade_lit(inputs, n, hgrp_ambient_tint(n), vec4<f32>(0.0, surface.gba));
 
     // Strand frame: the object-space up tilted by _AnisotropyDirX, projected onto the plane of
     // the specular normal — or the mesh bitangent where the surface map's R says so.
@@ -143,6 +142,7 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
             dissolve_edge,
         HGRPPunctualInputs(
             input.world_position,
+            n,
             n,
             normalize(input.world_normal),
             view_dir,

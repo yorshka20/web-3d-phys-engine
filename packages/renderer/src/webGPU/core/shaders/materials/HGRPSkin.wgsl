@@ -30,15 +30,14 @@ fn fs_main(
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
-    // The body's beads tilt the diffuse normal and leave the specular one dry; the face's drips
-    // tilt the specular normal and leave the diffuse one dry (b122 / b134)
+    // The body's beads add a glint and leave both normals dry; the face's drips tilt the
+    // specular normal (b122 / b134)
     let wet = hgrp_skin_weather(input, raw, n, view_dir, surface.g, 1.0 - surface.a);
-    let nd = wet.diffuse_normal;
-    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), nd, view_dir);
+    let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     var inputs = hgrp_shade_inputs(
         input.uv0,
         hgrp_base_sample(input.uv0),
-        nd,
+        n,
         view_dir,
         0.0,
         fresnel,
@@ -64,7 +63,7 @@ fn fs_main(
         hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = mix(1.0, character_shadow, inputs.shadow_gate) * wet.occlusion;
     surface.a = 1.0 - wet.roughness;
-    let core = hgrp_shade_lit(inputs, hgrp_horizontal(nd), hgrp_ambient_tint(nd), surface);
+    let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
 
     // Specular slot (formulas §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo, _Metallic),
     // no spec ramp; the nose highlight is added into the same slot so it is lit like a highlight.
@@ -90,6 +89,7 @@ fn fs_main(
         HGRPPunctualInputs(
             input.world_position,
             n,
+            ns,
             normalize(input.world_normal),
             view_dir,
             ndotv,

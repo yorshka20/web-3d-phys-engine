@@ -32,15 +32,17 @@ fn fs_main(
         normalize(input.world_normal),
         view_dir,
     );
-    // The weather (lighting/hgrp_weather.wgsl) beads and darkens the surface before it is lit:
-    // every later read of the normal and the roughness sees the wet surface, as in the game
+    let n = hgrp_shading_normal(
+        input.world_normal,
+        input.world_tangent,
+        input.world_bitangent,
+        surface_uv,
+    );
+    // The weather (lighting/hgrp_weather.wgsl) beads and darkens the surface before it is lit.
+    // The drops tilt the specular normal only (`ns`: the GGX lobe, its n.v and the reflection,
+    // b544 L914-942); the ramp, the rim and the light rig's diffuse read the dry normal.
     let wet = hgrp_weather_cloth(
-        hgrp_shading_normal(
-            input.world_normal,
-            input.world_tangent,
-            input.world_bitangent,
-            surface_uv,
-        ),
+        n,
         input.world_position.y,
         input.rest_position,
         input.rest_normal,
@@ -48,9 +50,9 @@ fn fs_main(
         surface.r,
         1.0 - surface.a,
     );
-    let n = wet.normal;
+    let ns = wet.normal;
     surface.a = 1.0 - wet.roughness;
-    let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
+    let ndotv = clamp(dot(ns, view_dir), 0.0, 1.0);
     // The fur shells (formulas §6.2): the layer fraction rides in uv1.x; the root AO multiplies
     // the surface occlusion and the transmission lift enters the ramp coordinate.
     let fur = hgrp_fur(
@@ -93,13 +95,13 @@ fn fs_main(
     // Anisotropy (formulas §1.15) stretches D along the tangent frame and reinterprets the
     // surface map's G; without it the frame is inert and G is the specular amount
     let aniso = hgrp_anisotropy(
-        n,
+        ns,
         normalize(input.world_normal),
         input.world_tangent,
         handedness,
         surface.g,
     );
-    let d = hgrp_aniso_ggx_d(aniso, aniso.main, n, h, alpha);
+    let d = hgrp_aniso_ggx_d(aniso, aniso.main, ns, h, alpha);
     let f0 = mix(vec3<f32>(0.04 * aniso.dielectric), core.albedo, metallic);
     // The clear coat (formulas §1.14) takes the spec ramp for its own F0 on a coated material
     let coat = hgrp_clear_coat(input.uv0, normalize(input.world_normal), n, view_dir);
@@ -110,7 +112,7 @@ fn fs_main(
     );
     let silk_lobe = hgrp_silk_spec_term(
         input.uv0,
-        n,
+        ns,
         input.world_tangent,
         handedness,
         view_dir,
@@ -125,7 +127,7 @@ fn fs_main(
     let coat_fresnel = hgrp_clear_coat_fresnel(coat, view_dir, h);
     let coat_keep = vec3<f32>(1.0) - coat_fresnel;
     let base_spec = f0 * rs * (hgrp_spec_term(d, alpha, ndotv) + silk_lobe) +
-        hgrp_aniso_second_lobe(aniso, f0, n, h, view_dir, alpha);
+        hgrp_aniso_second_lobe(aniso, f0, ns, h, view_dir, alpha);
     let spec = (base_spec * coat_keep * coat_keep +
         hgrp_clear_coat_lobe(coat, coat_fresnel, view_dir, h)) *
         (hgrp_shade_spec(core.w2) * core.light);
@@ -150,7 +152,7 @@ fn fs_main(
         wet.ibl_roughness,
         ndotv,
         hgrp_env_radiance(
-            hgrp_aniso_reflect_normal(aniso, n, view_dir),
+            hgrp_aniso_reflect_normal(aniso, ns, view_dir),
             view_dir,
             wet.ibl_roughness,
         ),
@@ -173,6 +175,7 @@ fn fs_main(
         HGRPPunctualInputs(
             input.world_position,
             n,
+            ns,
             normalize(input.world_normal),
             view_dir,
             ndotv,

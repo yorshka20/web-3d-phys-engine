@@ -18,8 +18,11 @@ const HGRP_LIGHT_FOG: f32 = 4.0;
 // ones the key light already read, so an additional light differs from it only in light(N).
 struct HGRPPunctualInputs {
     world_position: vec3<f32>,
-    // The shading normal: the ramp coordinate, the rim and the specular all read it
+    // The shading normal: the ramp coordinate and the rim read it
     n: vec3<f32>,
+    // The normal the GGX lobe reads: the rain's drops tilt it on wet cloth, and only it
+    // (b544 L1323); elsewhere it is n
+    spec_n: vec3<f32>,
     // The geometric normal, which only the fog light's directional falloff reads
     geom_n: vec3<f32>,
     view_dir: vec3<f32>,
@@ -171,7 +174,7 @@ fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
             let d = hgrp_aniso_ggx_d(
                 s.anisotropy,
                 s.anisotropy.main,
-                s.n,
+                s.spec_n,
                 h,
                 mix(s.ggx_alpha, a, s.anisotropy.d_bias),
             );

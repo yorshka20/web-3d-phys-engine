@@ -66,6 +66,7 @@ fn hgrp_shade_eye(
         HGRPPunctualInputs(
             world_position,
             n_shade,
+            n_shade,
             n,
             view_dir,
             clamp(dot(n_shade, view_dir), 0.0, 1.0),

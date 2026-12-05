@@ -274,14 +274,15 @@ fn hgrp_beads(
     );
 }
 
-// A wet skin or hair surface. Body skin and hair bead (the beads tilt the diffuse normal; the
-// lit color is `lit + spec x spec_scale + (lit + spec) x boost + glint x glint_weight x light`,
-// hgrp_wet_bead_color; albedo and shadow color x `shade`); the face drips instead (the drips
-// tilt the specular normal, `occlusion` darkens its lighting ceiling, `specular` and
-// `roughness` replace its own, `matcap` weighs the droplet highlight, hgrp_wet_face_matcap).
-// Fields a surface does not use hold their neutral values.
+// A wet skin or hair surface. Body skin and hair bead: the lit color is `lit + spec x
+// spec_scale + (lit + spec) x boost + glint x glint_weight x light` (hgrp_wet_bead_color), the
+// glint lit through the bead's own normal, which nothing else reads (b122 L1004, b162 L1025);
+// albedo and shadow color x `shade`. The face drips instead: the drips tilt the specular
+// normal, `occlusion` darkens its lighting ceiling, `specular` and `roughness` replace its own,
+// `matcap` weighs the droplet highlight (hgrp_wet_face_matcap). The diffuse normal stays dry on
+// every surface. Fields a surface does not use hold their neutral values.
 struct HGRPWetSkin {
-    diffuse_normal: vec3<f32>,
+    glint_normal: vec3<f32>,
     spec_normal: vec3<f32>,
     shade: f32,
     occlusion: f32,
@@ -497,7 +498,7 @@ fn hgrp_wet_bead_color(
     half_vector: vec3<f32>,
     wet: HGRPWetSkin,
 ) -> vec3<f32> {
-    let bead_n = wet.diffuse_normal;
+    let bead_n = wet.glint_normal;
     let across = normalize(vec3<f32>(-bead_n.z, 0.001, bead_n.x));
     let glint = smoothstep(0.15, 0.1, abs(dot(half_vector, across))) *
         smoothstep(0.07, 0.02, abs(dot(half_vector, cross(bead_n, across)))) *
