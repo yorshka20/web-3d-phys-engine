@@ -143,7 +143,7 @@ fn fs_main(
 
     // Opacity: the near-camera fade over view depth, and the soft fade where the sheet meets
     // the opaque scene (the depth prepass, cleared to the far plane where nothing was drawn)
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let fade = hgrp_vfx.near_fade;
     let near_fade = mix(
         1.0,

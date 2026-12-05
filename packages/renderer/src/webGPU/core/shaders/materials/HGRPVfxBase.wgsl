@@ -78,8 +78,9 @@ fn hgrp_vfxbase_vertex(
 
     let to_camera = mvp.camera_pos - world_position;
     let distance = length(to_camera);
+    let units = hgrp_vfx_units_per_metre();
     let camera_offset = to_camera / distance
-        * (min(max(0.0, distance - 1.0), p.vert_camera_offset) + 0.001);
+        * (min(max(0.0, distance - units), p.vert_camera_offset * units) + 0.001 * units);
     let placed = world_position + offset + camera_offset;
 
     var out: HGRPVfxBaseVaryings;
@@ -258,7 +259,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
         vec3<f32>(1000.0),
     );
 
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let near_fade = hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     alpha = clamp(alpha * hgrp_vfxbase_soft_blend(input.position, view_depth) * near_fade, 0.0, 1.0);
 

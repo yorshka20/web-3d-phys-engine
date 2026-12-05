@@ -38,7 +38,7 @@ fn hgrp_effect_vertex(
     texcoord1: vec4<f32>,
     color: vec4<f32>,
 ) -> HGRPEffectVaryings {
-    let placed = world_position + normalize(mvp.camera_pos - world_position) * 0.001;
+    let placed = world_position + normalize(mvp.camera_pos - world_position) * (0.001 * hgrp_vfx_units_per_metre());
     var out: HGRPEffectVaryings;
     out.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(placed, 1.0);
     out.world_position = placed;
@@ -86,7 +86,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let blend = hgrp_vfxrefract_blend(uv, custom1.y, offset);
     let rgb = clamp(masked.rgb * blend.rgb, vec3<f32>(0.0), vec3<f32>(1000.0));
 
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let alpha = clamp(
         masked.a * blend.a
             * hgrp_vfxrefract_soft_blend(input.position, view_depth)

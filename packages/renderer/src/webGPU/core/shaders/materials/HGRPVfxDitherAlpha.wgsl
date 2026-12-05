@@ -44,7 +44,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let main = hgrp_vfx_as_alpha(textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb)), p.main_as_alpha);
     let normal = hgrp_vfxditheralpha_normal(input.world_normal, input.world_tangent, uv_a, uv_b, custom1.y);
 
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let coverage = p.tint_color.a * vcol.a * p.tint_alpha * main.a *
         hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     let alpha = pow(clamp(coverage, 0.0, 1.0), p.dither_exp);

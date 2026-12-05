@@ -61,6 +61,10 @@ export const sceneSettings = {
   // rules out.
   ambientIntensity: 0.5,
 
+  // World units per metre of the game's world: the scale a stage lays its world out at. The
+  // effect shaders' lengths are metres (core/hgrp_vfx_common.wgsl hgrp_vfx_units_per_metre).
+  worldUnitsPerMetre: 1,
+
   // Seconds the group-0 time uniform reports instead of the wall clock, with a zero delta:
   // freezes time-driven shading (scrolling VFX) so a captured frame is reproducible.
   // undefined runs the real clock.
@@ -220,6 +224,6 @@ export function packSceneLighting(
   } else {
     out.fill(0, 24, 48);
   }
-  out.set([ditherFrame, sceneWeather.textureTiling, 0, 0], 48);
+  out.set([ditherFrame, sceneWeather.textureTiling, sceneSettings.worldUnitsPerMetre, 0], 48);
   return out;
 }

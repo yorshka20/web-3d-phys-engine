@@ -41,7 +41,9 @@ export function getOrCreateHGRPFrameBindGroupLayout(
       },
       {
         binding: 1,
-        visibility: GPUShaderStage.FRAGMENT,
+        // Vertex-visible as well: the effect shaders' vertex stages measure their metre lengths
+        // (the pull toward the camera, world-axis offsets) by the world's units per metre.
+        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
         buffer: { type: 'uniform' },
       },
       {

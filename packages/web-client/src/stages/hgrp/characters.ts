@@ -27,6 +27,7 @@ import {
   type ParticleEffectResources,
 } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
+import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
@@ -528,8 +529,17 @@ async function readWeapons({
   });
 }
 
+/**
+ * Sets the layout's uniform scale. It is the world's units per metre, which the renderer's
+ * effect shaders measure the game's metre lengths in, so the two change together.
+ */
+export function setHGRPStageScale(scale: number): void {
+  hgrpStage.globalScale = scale;
+  sceneSettings.worldUnitsPerMetre = scale;
+}
+
 export async function resetHGRPStage(): Promise<void> {
-  hgrpStage.globalScale = hgrpScaleFromUrl();
+  setHGRPStageScale(hgrpScaleFromUrl());
   const manifest = await fetchHGRPAssetManifest();
   hgrpStage.characters = readRoster(manifest);
   hgrpStage.weapons = await readWeapons(manifest);

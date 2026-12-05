@@ -34,7 +34,7 @@ fn hgrp_vfxice_vertex(
     world_tangent: vec4<f32>,
     uv0: vec2<f32>,
 ) -> HGRPVfxIceVaryings {
-    let placed = world_position + normalize(mvp.camera_pos - world_position) * 0.001;
+    let placed = world_position + normalize(mvp.camera_pos - world_position) * (0.001 * hgrp_vfx_units_per_metre());
     var out: HGRPVfxIceVaryings;
     out.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(placed, 1.0);
     out.world_position = placed;
@@ -57,7 +57,7 @@ fn fs_main(input: HGRPVfxIceVaryings) -> @location(0) vec4<f32> {
     let object_x = mvp.model_matrix[0].xyz;
     let position_uv = vec2<f32>(
         dot(object_x / dot(object_x, object_x), input.world_position - origin) + 1.0,
-        input.world_position.y,
+        input.world_position.y / hgrp_vfx_units_per_metre(),
     );
     // Unity's v-up UV space (core/hgrp_uv.wgsl), which the world-y position set already is
     let uv_base = select(hgrp_unity_uv(input.uv0), position_uv, p.uv_set != 0.0);

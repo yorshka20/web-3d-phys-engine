@@ -39,6 +39,7 @@ import {
 } from '@renderer/webGPU/renderer/sceneSettings';
 import {
   applyAllHGRPPlacements,
+  setHGRPStageScale,
   applyHGRPPlacement,
   ensureHGRPClip,
   HGRPClipSource,
@@ -895,7 +896,7 @@ export function captureScreenshot(): void {
 // ---- Stage & Post settings helpers ----
 
 export function setStageGlobalScale(scale: number): void {
-  hgrpStage.globalScale = scale;
+  setHGRPStageScale(scale);
   applyAllHGRPPlacements();
   emitStoreChange();
 }

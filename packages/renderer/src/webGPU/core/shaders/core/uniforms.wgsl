@@ -61,7 +61,8 @@ struct SceneLighting {
     shadow_params2: vec4<f32>,
     // x: the frame offset of dithered coverage — the TAA frame index while TAA accumulates
     // (the game's _TaaFrameInfo.z), 0 otherwise so the pattern holds still; y: the character
-    // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); zw unused
+    // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); z: world
+    // units per metre (sceneSettings.worldUnitsPerMetre); w unused
     frame_params: vec4<f32>,
 }
 

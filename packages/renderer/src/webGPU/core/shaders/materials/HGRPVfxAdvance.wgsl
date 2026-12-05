@@ -118,7 +118,7 @@ fn fs_main(input: HGRPVfxAdvanceVaryings, @builtin(front_facing) front_facing: b
     let edge = dissolve.y;
     let rgb_edged = mix(col.rgb, p.dissolve_emissive_color.rgb * edge * p.tint_intensity, vec3<f32>(edge));
 
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let fade = p.near_fade;
     let near_fade = select(
         1.0,

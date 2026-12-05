@@ -3,6 +3,19 @@
 // depth prepass the same way. Needs the group-1 `mvp` binding and the group-3 `scene_depth`
 // and `scene_lighting`.
 
+// The game's effect parameters that are lengths (near-camera fade, soft fade, screen-UV depth,
+// the pull toward the camera, world-axis offsets) are metres of its world, and the stage may
+// scale its world (sceneSettings.worldUnitsPerMetre). Every such length converts here: the
+// draw's own model scale is no measure of it, an effect's nodes scale and animate their own.
+fn hgrp_vfx_units_per_metre() -> f32 {
+    return scene_lighting.frame_params.z;
+}
+
+// Metres in front of the camera of a world position
+fn hgrp_vfx_view_metres(world_position: vec3<f32>) -> f32 {
+    return -(mvp.view_matrix * vec4<f32>(world_position, 1.0)).z / hgrp_vfx_units_per_metre();
+}
+
 fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
     // HLSL mul(row vector, float2x2(m.xy, m.zw)) about the UV centre
     let c = uv - vec2<f32>(0.5);
@@ -34,12 +47,12 @@ fn hgrp_vfx_disturb_offset(texel: vec4<f32>, bi: f32, as_normal: f32, u: f32, v:
     return select(vec2<f32>(h * u, h * v), from_normal, as_normal != 0.0);
 }
 
-// View-space depth (metres in front of the camera) of a stored depth value, for the standard
-// 0..1 perspective projection the renderer uses: clip.z = a·z + b, clip.w = −z.
+// Metres in front of the camera of a stored depth value, for the standard 0..1 perspective
+// projection the renderer uses: clip.z = a·z + b, clip.w = −z.
 fn hgrp_vfx_view_depth(depth: f32) -> f32 {
     let a = mvp.projection_matrix[2][2];
     let b = mvp.projection_matrix[3][2];
-    return b / (depth + a);
+    return b / (depth + a) / hgrp_vfx_units_per_metre();
 }
 
 // The screen-space UV set: the pixel (its integer corner) as −1..1 with the aspect folded into
@@ -56,11 +69,12 @@ fn hgrp_vfx_screen_uv(
     let screen_size = vec2<f32>(textureDimensions(scene_depth));
     let ndc = floor(frag_position.xy) / screen_size * 2.0 - vec2<f32>(1.0);
     let origin = mvp.model_matrix * vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    let view_offset = (mvp.view_matrix * vec4<f32>(world_position - origin.xyz, 0.0)).xy;
+    let units = hgrp_vfx_units_per_metre();
+    let view_offset = (mvp.view_matrix * vec4<f32>(world_position - origin.xyz, 0.0)).xy / units;
     var uv = mix(vec2<f32>(ndc.x, ndc.y * screen_size.y / screen_size.x), view_offset, local_pivot_space);
-    uv.y = mix(uv.y, world_position.y, pos_y_as_screen_v);
-    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2];
-    let origin_depth = -(mvp.view_matrix * origin).z;
+    uv.y = mix(uv.y, world_position.y / units, pos_y_as_screen_v);
+    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2] / units;
+    let origin_depth = hgrp_vfx_view_metres(origin.xyz);
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
 }
 

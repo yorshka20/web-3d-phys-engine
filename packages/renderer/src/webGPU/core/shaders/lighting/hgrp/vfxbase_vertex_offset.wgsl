@@ -13,7 +13,7 @@ fn hgrp_vfxbase_vertex_offset(
     let p = hgrp_vfxbase;
     let axis_dir = (mvp.model_matrix * vec4<f32>(p.offset_dir.xyz, 0.0)).xyz;
     var dir = select(axis_dir, normal_dir, p.offset_switch_dir == 2.0);
-    dir = select(dir, p.offset_dir.xyz, p.offset_switch_dir == 1.0);
+    dir = select(dir, p.offset_dir.xyz * hgrp_vfx_units_per_metre(), p.offset_switch_dir == 1.0);
     let offset_uv = hgrp_unity_uv(uv) * p.offset_tex_st.xy + p.offset_tex_st.zw
         + p.offset_speed.xy * time_data.time + p.offset_speed.zw * custom1_y;
     let push = textureSampleLevel(offset_tex, base_sampler, hgrp_unity_uv(offset_uv), 0.0).x * (1.0 + p.bi_offset)

@@ -9,7 +9,7 @@
 //   centre    projected to a top-left screen uv c; n = 2c − 1; outside when
 //             sqrt(n.x² + n.y + n.y) > 1.414 — the game's code, as written — then (1 + norm(n))/2,
 //             else sat(c); plus _CanterOffset.xy
-//   blur      v = suv − centre; d = v·|v|^(Power / dz), dz = the centre's view depth past the
+//   blur      v = suv − centre; d = v·|v|^(Power / dz), dz = the centre's view depth (metres) past the
 //             near plane (RadialBlurWithScreenDepth) or 1; s = Intensity (× vertex alpha in a
 //             particle); rgb = (c0 + Σ_{i=1,2} ½(S(suv − d·i·s) + S(suv − d·(i − ½)·s))) / 3
 //   out       (rgb, TintColorAlpha) × mask; alpha × near fade
@@ -67,10 +67,10 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
         outside,
     );
     let v = screen_uv - (clamped_centre + p.canter_offset.xy);
-    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2];
+    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2] / hgrp_vfx_units_per_metre();
     let dz = select(
         1.0,
-        max(0.01, -(mvp.view_matrix * vec4<f32>(centre, 1.0)).z - near),
+        max(0.01, hgrp_vfx_view_metres(centre) - near),
         p.with_screen_depth != 0.0,
     );
     let d = v * pow(abs(v), vec2<f32>(p.power / dz));
@@ -85,7 +85,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let blurred = vec4<f32>(sum / 3.0, p.tint_alpha)
         * hgrp_vfxradialblur_mask(input.texcoord0.xy, input.texcoord1.w);
 
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let alpha = clamp(blurred.a * hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade), 0.0, 1.0);
     return hgrp_debug_view(
         vec4<f32>(clamp(blurred.rgb, vec3<f32>(0.0), vec3<f32>(1000.0)), alpha),

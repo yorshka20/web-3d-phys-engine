@@ -86,7 +86,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         vec4<f32>(p.tint_intensity, p.tint_intensity, p.tint_intensity, p.tint_alpha) * main;
 
     let view = normalize(mvp.camera_pos - input.world_position);
-    let view_depth = -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let fresnel = pow(abs(dot(input.world_normal, view)), p.fresnel_strength);
     let alpha = clamp(
         tinted.a * hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade) *
