@@ -118,11 +118,12 @@ import {
   readJointReach,
   readMeshTargets,
 } from './clip-glb.mjs';
-import { fbxHierarchy, fbxPathsBelow } from './fbx-anim.mjs';
+import { fbxHierarchy, fbxImpliedBinds, fbxPathsBelow } from './fbx-anim.mjs';
 import { fbxMeshClusterBinds, fbxRestPose, readFbx } from './fbx-read.mjs';
 import {
   actorOfAnimator,
   avatarBinding,
+  avatarHumanBoneNames,
   describeOffsets,
   Humanoid,
   humanoidAvatarPath,
@@ -316,9 +317,14 @@ const UV_SETS_EXTRA = 'hgrpUvSets';
 //   2. a bone's body bind is F^-1 x c over its candidates and the frames, the one nearest the
 //      Pose — a frame other than identity only on a clear match, so a bone the Pose holds in
 //      another pose keeps its cluster as is;
-//   3. a joint whose glb rest is not that bind is moved onto it (the shared skin's inverse
-//      bind follows; clip-glb.mjs readBindPose then takes the glb rest as such a joint's bind);
-//   4. a mesh with a cluster that disagrees with a joint's rest gets its own skin,
+//   3. a joint no mesh binds takes the bind its skinned children other than humanoid bones
+//      imply through their default locals (fbx-anim.mjs fbxImpliedBinds) — Blender rests it at the Pose, which for
+//      sweetpie's weightless arm bones is the T-pose while their helpers were bound in the
+//      A-pose;
+//   4. a joint whose glb rest is not its bind is moved onto it, parents first (the shared
+//      skin's inverse bind follows; clip-glb.mjs readBindPose then takes the glb rest as such a
+//      joint's bind);
+//   5. a mesh with a cluster that disagrees with a joint's rest gets its own skin,
 //      IBM_mesh = IBM_shared x rest x TL_mesh^-1, and sits at rest where rest x TL_mesh^-1
 //      puts it — on the tail — following the joints from there.
 // A character whose clusters all agree with the rest is left untouched.
@@ -468,6 +474,23 @@ async function alignBindFrames(glbPath, fbxPath) {
     }
     binds.set(joint, best);
   }
+  const { binds: implied, disagreeing } = fbxImpliedBinds(
+    hierarchy,
+    (node) => {
+      const joint = jointOfBone(node.id);
+      return joint ? binds.get(joint)?.bind : undefined;
+    },
+    avatarHumanBoneNames(fbxPath),
+  );
+  for (const [boneId, bind] of implied) {
+    const joint = jointOfBone(boneId);
+    if (joint) binds.set(joint, { bind });
+  }
+  if (disagreeing.length > 0) {
+    report.push(
+      `${disagreeing.length} unskinned joint(s) whose skinned children disagree on their bind, rest kept: ${disagreeing.join(', ')}`,
+    );
+  }
 
   let changed = false;
   const depth = (node) => {
@@ -475,15 +498,13 @@ async function alignBindFrames(glbPath, fbxPath) {
     for (let n = node; parentOf.get(n); n = parentOf.get(n)) d++;
     return d;
   };
-  const moved = joints
-    .filter(
-      (joint) =>
-        binds.has(joint) &&
-        matrixDeviation(worlds.get(joint), binds.get(joint).bind) > BIND_FRAME_TOLERANCE,
-    )
-    .sort((a, b) => depth(a) - depth(b));
-  for (const joint of moved) {
+  // Parents first, each checked against the rest worlds as moving its ancestors left them: a
+  // joint whose own rest was right moves with a parent that did not
+  const ordered = joints.filter((joint) => binds.has(joint)).sort((a, b) => depth(a) - depth(b));
+  const initialWorlds = new Map(joints.map((joint) => [joint, mat4.clone(worlds.get(joint))]));
+  for (const joint of ordered) {
     const { bind, index, candidate } = binds.get(joint);
+    if (matrixDeviation(worlds.get(joint), bind) <= BIND_FRAME_TOLERANCE) continue;
     const from = mat4.getTranslation(vec3.create(), worlds.get(joint));
     const local = mat4.multiply(
       mat4.create(),
@@ -494,14 +515,23 @@ async function alignBindFrames(glbPath, fbxPath) {
     joint.setRotation(Array.from(mat4.getRotation(quat.create(), local)));
     joint.setScale(Array.from(mat4.getScaling(vec3.create(), local)));
     restWorlds();
+    changed = true;
+    const distance = vec3.distance(from, mat4.getTranslation(vec3.create(), bind)).toFixed(3);
+    report.push(
+      candidate
+        ? `${joint.getName()}: rest built from ${candidate.meshes.map((m) => m.replace(/^S_actor_/, '')).join('+')} in frame ${index}, ` +
+            `moved ${distance} m onto the skeleton's`
+        : `${joint.getName()}: no mesh binds it, rest moved ${distance} m onto the bind its skinned children imply`,
+    );
+  }
+  // The shared skin binds every joint at its rest, including one an ancestor's move carried
+  // onto its bind without a move of its own
+  for (const joint of joints) {
+    if (matrixDeviation(initialWorlds.get(joint), worlds.get(joint)) <= BIND_FRAME_TOLERANCE)
+      continue;
     mat4.invert(
       sharedIbm.subarray(jointIndex.get(joint) * 16, jointIndex.get(joint) * 16 + 16),
-      bind,
-    );
-    changed = true;
-    report.push(
-      `${joint.getName()}: rest built from ${candidate.meshes.map((m) => m.replace(/^S_actor_/, '')).join('+')} in frame ${index}, ` +
-        `moved ${vec3.distance(from, mat4.getTranslation(vec3.create(), bind)).toFixed(3)} m onto the skeleton's`,
+      worlds.get(joint),
     );
   }
 

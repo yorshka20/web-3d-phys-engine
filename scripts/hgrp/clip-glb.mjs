@@ -30,6 +30,7 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import {
   fbxClipEvaluator,
   fbxHierarchy,
+  fbxImpliedBinds,
   fbxPathsBelow,
   fbxRestWorlds,
   fbxTakeName,
@@ -38,7 +39,7 @@ import {
 } from './fbx-anim.mjs';
 import { createClipIO, writeClip } from './clip-io.mjs';
 import { fbxClusterBinds, readFbx } from './fbx-read.mjs';
-import { Humanoid, mirrored } from './humanoid.mjs';
+import { avatarHumanBoneNames, Humanoid, mirrored } from './humanoid.mjs';
 
 // How far, in metres, key reduction may move any point a joint carries. A bound on a joint's
 // own channel values is not one: the same 0.1° is invisible at a finger and a millimetre at the
@@ -337,7 +338,8 @@ async function measureReach(glbPath, mounted) {
 
 /**
  * The character's bind pose in FBX frames, by node path below the prefab root: a skinned
- * bone's world matrix is its skin cluster's TransformLink; a node nothing is skinned to (IK
+ * bone's world matrix is its skin cluster's TransformLink; a node nothing is skinned to takes
+ * the bind its skinned children imply (fbxImpliedBinds), and one without such children (IK
  * targets, sockets, nubs) hangs off its parent's bind by its own rest offset. The node
  * defaults alone are NOT the bind pose — the export leaves the prefab in a T-pose while the
  * meshes were skinned in an A-pose 0.4 m away at the hands — and the glb's rest is the latter.
@@ -366,16 +368,11 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
   const glbPaths = glbPathsBelow(tops[0]);
   const glbRest = glbRestWorlds(tops[0]);
 
-  const worlds = new Map();
-  const local = mat4.create();
-  const r = quat.create();
-  let skinned = 0;
+  // A skinned node's bind is one of its clusters
+  const skinnedWorlds = new Map();
   const ambiguous = [];
-  const stack = [...hierarchy.roots];
-  while (stack.length > 0) {
-    const node = stack.pop();
+  for (const node of hierarchy.nodes.values()) {
     const candidates = clusterBinds.get(node.id);
-    let world;
     if (candidates) {
       const glbNode = glbPaths.byPath.get(pathOfId.get(node.id));
       const rest = glbNode ? glbRest.get(glbNode) : undefined;
@@ -397,12 +394,29 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
       // it), so the glb rest IS its bind — the clusters describe those meshes, not the skeleton
       if (bestDifference > 1e-3) {
         ambiguous.push(`${node.name} (${bestDifference.toFixed(3)})`);
-        world = mat4.clone(rest);
+        skinnedWorlds.set(node.id, mat4.clone(rest));
       } else {
-        world = mat4.clone(best);
+        skinnedWorlds.set(node.id, mat4.clone(best));
       }
-      skinned++;
-    } else {
+    }
+  }
+  const skinned = skinnedWorlds.size;
+  // An unskinned node with skinned children was bound where they imply (convert.mjs
+  // alignBindFrames rests the glb joint there); any other hangs off its parent's bind by its
+  // own default offset
+  const { binds: implied } = fbxImpliedBinds(
+    hierarchy,
+    (node) => skinnedWorlds.get(node.id),
+    avatarHumanBoneNames(modelFbxPath),
+  );
+  const worlds = new Map();
+  const local = mat4.create();
+  const r = quat.create();
+  const stack = [...hierarchy.roots];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    let world = skinnedWorlds.get(node.id) ?? implied.get(node.id);
+    if (!world) {
       quaternionFromEulerXYZ(r, node.rotation);
       mat4.fromRotationTranslationScale(local, r, node.translation, node.scale);
       world = mat4.create();

@@ -180,6 +180,52 @@ export function fbxRestWorlds(hierarchy) {
   return worlds;
 }
 
+// How far (max matrix element) the binds a node's skinned children imply may spread before the
+// node is left without one
+const IMPLIED_BIND_TOLERANCE = 1e-3;
+
+/**
+ * The bind world of every node no mesh is skinned to whose skinned children say where it was:
+ * child bind x child default local^-1, by node id. Such a node's Pose-node entry is the
+ * prefab's current pose, not the pose the meshes were bound in, and the two can be far apart:
+ * sweetpie's arm bones carry no weights (their twist and corrective helpers do), so the Pose
+ * holds them in the T-pose while the helpers' clusters are A-pose, 48° apart. Taking the Pose
+ * as their bind turns every helper's rest local by that much away from its default local, the
+ * value Unity holds it at while no clip keys it. `bindOf(node)` gives a skinned node's bind;
+ * an unskinned child with an implied bind counts like a skinned one. A child named in
+ * `humanBones` (the Avatar's) says nothing: the prefab's T-pose moved the humanoid bones away
+ * from the pose they were bound in (sweetpie's elbows and ankles), while every other joint
+ * keeps the local it was bound at. A node whose children imply different binds gets none
+ * (`disagreeing` names it).
+ */
+export function fbxImpliedBinds(hierarchy, bindOf, humanBones = new Set()) {
+  const binds = new Map();
+  const disagreeing = [];
+  const local = mat4.create();
+  const r = quat.create();
+  const visit = (node) => {
+    for (const child of node.children) visit(child);
+    if (bindOf(node)) return;
+    const implied = [];
+    for (const child of node.children) {
+      if (humanBones.has(child.name)) continue;
+      const childBind = bindOf(child) ?? binds.get(child.id);
+      if (!childBind) continue;
+      quaternionFromEulerXYZ(r, child.rotation);
+      mat4.fromRotationTranslationScale(local, r, child.translation, child.scale);
+      implied.push(mat4.multiply(mat4.create(), childBind, mat4.invert(local, local)));
+    }
+    if (implied.length === 0) return;
+    const spread = Math.max(
+      ...implied.map((m) => Math.max(...m.map((v, i) => Math.abs(v - implied[0][i])))),
+    );
+    if (spread > IMPLIED_BIND_TOLERANCE) disagreeing.push(node.name);
+    else binds.set(node.id, implied[0]);
+  };
+  for (const root of hierarchy.roots) visit(root);
+  return { binds, disagreeing };
+}
+
 // Per model id: { 'Lcl Translation': { x: {t, v}, y, z }, 'Lcl Rotation': ..., 'Lcl Scaling': ... }
 // with the curve node's defaults filling a component that has no curve.
 function readCurves(tree) {

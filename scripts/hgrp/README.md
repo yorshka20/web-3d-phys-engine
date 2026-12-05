@@ -101,8 +101,14 @@ tool tolerates exactly that and reports anything else.
    file's frame (the bind nearest the Pose is the body's, the other is `F × body`), every
    bone's body bind is the candidate-and-frame combination nearest the Pose (a frame other
    than identity only on a clear match, so a bone the Pose merely holds in another pose keeps
-   its cluster), a joint whose glb rest is not that bind is moved onto it (with the shared
-   skin's inverse bind; `readBindPose` then takes the glb rest as such a joint's bind), and
+   its cluster), a joint no mesh binds takes the bind its skinned non-humanoid children imply
+   through their default locals (`fbx-anim.mjs fbxImpliedBinds`: Blender rests such a joint at
+   the Pose, which is the prefab's T-pose — sweetpie's weightless arm bones sat 48° off the
+   A-pose their twist helpers were bound in, so every helper no clip keys held a wrong local;
+   humanoid children are left out because the T-pose moved only the humanoid bones), a joint
+   whose glb rest is not its bind is moved onto it, parents first (every joint whose rest world
+   changed, by its own move or an ancestor's, gets its shared inverse bind rewritten;
+   `readBindPose` takes the same binds), and
    every mesh with a cluster that disagrees with a joint's rest gets its own glTF skin — the
    same joints, `IBM = IBM_shared × rest × TL_mesh⁻¹` — which the engine already drives per
    instance (`skinIndex`). The log lines `[skins] <joint>: rest built from <mesh> in frame 1,

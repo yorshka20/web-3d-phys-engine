@@ -151,6 +151,19 @@ export function humanoidAvatarPath(folder) {
 }
 
 /**
+ * The node names of the humanoid bones of the Avatar beside the model FBX `modelFbxPath`
+ * (humanoidAvatarPath of its folder): empty for a model without one.
+ */
+export function avatarHumanBoneNames(modelFbxPath) {
+  const avatarPath = humanoidAvatarPath(path.dirname(modelFbxPath));
+  if (!avatarPath || !fs.existsSync(avatarPath)) return new Set();
+  const { humanBones } = JSON.parse(fs.readFileSync(avatarPath, 'utf8'));
+  return new Set(
+    humanBones.filter((bone) => bone.path).map((bone) => path.posix.basename(bone.path)),
+  );
+}
+
+/**
  * A clip sidecar as dense per-frame arrays: `muscles` (55 per frame, MUSCLES order),
  * `rootT` (3), `rootQ` (4), `motionT` (3), `motionQ` (4), `goals[name].t/q`, with
  * `musclePresent`, `rootPresent`, `motionPresent` and `goalPresent` saying which of them the
