@@ -36,7 +36,11 @@ export function findActorFbx(actorDir, actor) {
 // The manifest (schemaVersion 2): the prop mounts with their prefabs, the weapon sockets, and
 // the `weapon` block — the character's weapon type, default and signature weapon, which any
 // library weapon of that type may replace (null for a character without a CharacterTable row:
-// its sockets then hold nothing)
+// its sockets then hold nothing). The world model's weapons (`worldWeapon` / `worldWeaponSocket`
+// rows, eleventh drop) are parented at runtime by the world's WeaponComponent, not mounted on the
+// Character Info model these mounts are grafted into: they are returned apart, as `worldMounts`.
+const WORLD_KINDS = new Set(['worldWeapon', 'worldWeaponSocket']);
+
 export function readAttachmentManifest(actorDir) {
   const dir = path.join(actorDir, 'attachments');
   const file = path.join(dir, 'manifest.json');
@@ -46,9 +50,13 @@ export function readAttachmentManifest(actorDir) {
     throw new Error(`${file}: schemaVersion ${manifest.schemaVersion}, expected 2`);
   }
   const weapon = manifest.weapon ?? null;
-  const mounts = (manifest.mounts ?? []).filter((mount) => mount.kind !== 'weapon' || weapon);
+  const rows = manifest.mounts ?? [];
+  const mounts = rows.filter(
+    (mount) => !WORLD_KINDS.has(mount.kind) && (mount.kind !== 'weapon' || weapon),
+  );
+  const worldMounts = rows.filter((mount) => WORLD_KINDS.has(mount.kind));
   checkDecoHideCurves(file, mounts);
-  return { dir, mounts, weapon };
+  return { dir, mounts, worldMounts, weapon };
 }
 
 // The client names a deco's hide parameter `Deco{n}Hide` with n the count of decos loaded so far

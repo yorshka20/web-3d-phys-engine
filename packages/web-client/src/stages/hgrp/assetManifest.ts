@@ -60,6 +60,12 @@ export const HGRP_ASSET_KINDS = {
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
   vfxTexture: /^_vfx\/textures\/[^/]+\.png$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),
+  // The world side of a character (scripts/hgrp/battle.mjs, battleData.ts): skills and their
+  // timelines, montages, mount points, body type, movement data
+  battle: inCharacter(String.raw`battle\.json`),
+  // The gameplay settings every character shares: MovementSettings, the squad's formation and
+  // follow / AI settings (verbatim from the export)
+  gameplaySettings: /^_global\/(?:movement|formation|aiFollow|aiGlobal)\.json$/,
   // Entity render VFX (scripts/hgrp/vfx-entity.mjs): one effect per file, an additive one's
   // material beside it; their textures are the library's
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,

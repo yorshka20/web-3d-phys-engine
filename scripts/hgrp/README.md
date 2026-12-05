@@ -46,6 +46,7 @@ node scripts/hgrp/convert.mjs --src <export-root> --chars yvonne --clips-only
 #           --lighting-only      (rewrite lighting.json + lighting.binding.json only, against the converted models)
 #           --weapons-only       (rebuild the weapon library _weapons/ alone)
 #           --vfx-only           (cook the effects alone: _vfx/ and every <actor>/vfx.json)
+#           --battle-only        (rewrite every <actor>/battle.json and the _global gameplay settings alone)
 #           --jobs <n>           (actors in flight and clip worker threads; default: CPU count)
 ```
 
@@ -461,3 +462,14 @@ Facts the cook depends on:
   and checked on its skinned joints (identity by construction): a prop that fails the check
   (mimino deco 3, wolfgd deco 1), a mount point missing from the model and a prop clip without a
   character clip drop their triggers, all listed in the report.
+
+## World side: skills, montages, movement (`battle.mjs`)
+
+For the characters the export gives a world template (`<actor>/battle/`), `battle.mjs` writes
+`<actor>/battle.json` (type: `packages/web-client/src/stages/hgrp/battleData.ts`): the body type
+and its `_common` clip set, the per-character movement data, the MountPoint -> node table, the
+skill bundle verbatim, and every skill with the timeline actions the viewer acts on (animation
+montages, combo cache / allow-next windows, effects, weapon visibility, hits) on the skill's own
+30 fps frame clock. The montages those actions play are resolved to a clip and the clip folder
+that delivers it. Actions nested in branch actions are counted, not carried: they depend on
+gameplay state. `_global/{movement,formation,aiFollow,aiGlobal}.json` are copied verbatim.

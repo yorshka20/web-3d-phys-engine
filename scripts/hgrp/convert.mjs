@@ -128,6 +128,7 @@ import {
 } from './humanoid.mjs';
 import { compileFacialRig, writeFacialJson } from './facial.mjs';
 import { completePreset, readRawMaterials } from './material-preset.mjs';
+import { cookBattle } from './battle.mjs';
 import { cookVfx } from './vfx.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -145,12 +146,13 @@ function parseArgs(argv) {
     else if (argv[i] === '--lighting-only') args.lightingOnly = true;
     else if (argv[i] === '--weapons-only') args.weaponsOnly = true;
     else if (argv[i] === '--vfx-only') args.vfxOnly = true;
+    else if (argv[i] === '--battle-only') args.battleOnly = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] ' +
-        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only] ' +
+        '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only] ' +
         '[--jobs N]',
     );
     process.exit(1);
@@ -1032,8 +1034,18 @@ async function verifyGlb(glbPath, log) {
   return problems;
 }
 
-const { src, chars, out, presetOnly, clipsOnly, lightingOnly, weaponsOnly, vfxOnly, jobs } =
-  parseArgs(process.argv);
+const {
+  src,
+  chars,
+  out,
+  presetOnly,
+  clipsOnly,
+  lightingOnly,
+  weaponsOnly,
+  vfxOnly,
+  battleOnly,
+  jobs,
+} = parseArgs(process.argv);
 // The character's Avatar (verbatim) and its binding to the glb go beside the model, once
 // convertClips has checked the Avatar against the glb and measured the binding
 function writeAvatar(avatar, outDir) {
@@ -1041,7 +1053,8 @@ function writeAvatar(avatar, outDir) {
   fs.copyFileSync(avatar.path, path.join(outDir, 'avatar.json'));
   fs.writeFileSync(path.join(outDir, 'avatar.binding.json'), JSON.stringify(avatar.binding));
 }
-const actors = weaponsOnly || vfxOnly ? [] : chars.length > 0 ? chars : listActors(src);
+const actors =
+  weaponsOnly || vfxOnly || battleOnly ? [] : chars.length > 0 ? chars : listActors(src);
 let failed = false;
 const pool = new Piscina({
   filename: new URL('./clip-task.mjs', import.meta.url).href,
@@ -1050,7 +1063,7 @@ const pool = new Piscina({
 });
 
 const globalConfig = path.join(src, '_global', 'renderpipeline.json');
-if (!presetOnly && !lightingOnly && !vfxOnly && fs.existsSync(globalConfig)) {
+if (!presetOnly && !lightingOnly && !vfxOnly && !battleOnly && fs.existsSync(globalConfig)) {
   fs.mkdirSync(path.join(out, '_global'), { recursive: true });
   fs.copyFileSync(globalConfig, path.join(out, '_global', 'renderpipeline.json'));
   console.log('[convert] copied _global/renderpipeline.json');
@@ -1753,7 +1766,10 @@ async function convertActor(actor, log) {
 
 // The weapon library belongs to no actor: a full run (or --weapons-only) rebuilds it, before
 // the actors, whose clips size the weapon sockets from it (characterReach)
-if (weaponsOnly || (!presetOnly && !lightingOnly && !clipsOnly && !vfxOnly && chars.length === 0)) {
+if (
+  weaponsOnly ||
+  (!presetOnly && !lightingOnly && !clipsOnly && !vfxOnly && !battleOnly && chars.length === 0)
+) {
   const log = createLog();
   failed = !(await convertWeaponLibrary(log)) || failed;
   log.flush();
@@ -1769,14 +1785,21 @@ await forEachConcurrent(actors, jobs, async (actor) => {
 
 // The shared sets are baked on their own actors' rigs and do not belong to any --chars
 // selection; a filtered run leaves them alone.
-if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && chars.length === 0) {
+if (!weaponsOnly && !presetOnly && !lightingOnly && !vfxOnly && !battleOnly && chars.length === 0) {
   const commonOk = await convertCommonClips(pool, src, out);
   failed = failed || !commonOk;
 }
 
+// The world side (skills, mount points, gameplay settings) is JSON alone, written into the
+// actor folders a full run has just rebuilt
+if (battleOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !vfxOnly)) {
+  if (fs.existsSync(path.join(src, '_global', 'battleEnums.json'))) cookBattle({ src, out, chars });
+  else console.log('\n[battle] no _global/battleEnums.json in the export, world data skipped');
+}
+
 // The effects come last: a full run rebuilds the actor folders their triggers (vfx.json) are
 // written into. A --chars run cooks those actors' triggers and the effects they use.
-if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly)) {
+if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !battleOnly)) {
   if (fs.existsSync(path.join(src, '_vfx', 'index.json'))) await cookVfx({ src, out, chars });
   else console.log('\n[vfx] no _vfx/index.json in the export, effects skipped');
 }
