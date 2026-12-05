@@ -107,6 +107,8 @@ const WALK_PIVOT_EXIT = 0.5;
 const START_BLEND = 0.15;
 const CYCLE_BLEND = 0.2;
 const SETTLE_BLEND = 0.3;
+// How long the pose an action was cut short in takes to settle into what cut it (inertial)
+const INTERRUPT_BLEND = 0.3;
 // A start hands over to the cycle, and a stop settles into the stand, this far through
 const START_EXIT = 0.9;
 const STOP_EXIT = 0.9;
@@ -363,7 +365,7 @@ function actionStates(
   }
   for (const from of kinds.keys()) {
     transitions.push(
-      { from, to: 'move', when: [moving, pressed], duration: START_BLEND },
+      { from, to: 'move', when: [moving, pressed], duration: INTERRUPT_BLEND, inertial: true },
       { from, to: 'move', when: [moving], exitTime: 1, duration: SETTLE_BLEND },
       { from, to: 'idle', exitTime: 1, duration: SETTLE_BLEND },
     );
@@ -457,11 +459,13 @@ function actionEntries(
     for (const { to, when, from: sources } of actions.entries) {
       // Into itself the state would never change, and an ask waits for the state to change
       if (to === from || !sources.includes(source)) continue;
+      // An attack or the skill is cut mid-motion; a dodge only once its clip released it
+      const cut = source === 'attack' || source === 'skill';
       entries.push({
         from,
         to,
         when: [...when, ...(source === 'dodge' ? [released] : [])],
-        duration: START_BLEND,
+        ...(cut ? { duration: INTERRUPT_BLEND, inertial: true } : { duration: START_BLEND }),
       });
     }
   }

@@ -7,6 +7,7 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { PoseAccumulator } from '@animation/graph/accumulator';
 import { clipSourceOf } from '@animation/graph/clipSource';
+import { PoseInertializer } from '@animation/graph/inertialization';
 import { rootMotionOf } from '@animation/locomotion/rootMotion';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -26,6 +27,10 @@ import { resolveGLTFModel } from './skeletonModel';
  * frame's result. A humanoid clip's body is solved against the model's Avatar
  * (GLTFModel.humanoid), once for all the humanoid clips playing.
  *
+ * An inertial transition (AnimTransitionDef.inertial) cuts the graph to its target; the pose
+ * the cut left then decays into the graph's over the transition's length (PoseInertializer),
+ * before any layer sees it.
+ *
  * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent
  * and, on a frame the graph advanced, the motion of the advance to its RootMotionComponent.
  */
@@ -35,6 +40,7 @@ export class SkeletalAnimationSystem extends System {
   // The curves of an entity without AnimCurvesComponent: blended like any, read by no one
   private readonly unreadCurves = new Map<number, number>();
   private readonly accumulators = new WeakMap<SkeletonComponent, PoseAccumulator>();
+  private readonly inertializers = new WeakMap<PoseAccumulator, PoseInertializer>();
 
   constructor() {
     super('SkeletalAnimationSystem', SystemPriorities.ANIMATION, 'render');
@@ -71,17 +77,31 @@ export class SkeletalAnimationSystem extends System {
       } else if (animation) {
         animation.current = undefined;
       }
+      const pose = {
+        translations: skeleton.translations!,
+        rotations: skeleton.rotations!,
+        scales: skeleton.scales!,
+      };
       accumulator.finalize({
-        pose: {
-          translations: skeleton.translations!,
-          rotations: skeleton.rotations!,
-          scales: skeleton.scales!,
-        },
+        pose,
         active: skeleton.nodeActive!,
         weights: skeleton.morphWeights,
         curves: entity.tryGetComponent(AnimCurvesComponent)?.values ?? this.unreadCurves,
       });
+      if (graph) {
+        const played = animation.playing ? deltaTime * animation.speed : 0;
+        this.inertializerOf(accumulator, model).apply(pose, played, graph.takeInertialization());
+      }
     }
+  }
+
+  private inertializerOf(accumulator: PoseAccumulator, model: GLTFModel): PoseInertializer {
+    let inertializer = this.inertializers.get(accumulator);
+    if (!inertializer) {
+      inertializer = new PoseInertializer(model.nodes!.length);
+      this.inertializers.set(accumulator, inertializer);
+    }
+    return inertializer;
   }
 
   private accumulatorOf(skeleton: SkeletonComponent, model: GLTFModel): PoseAccumulator {

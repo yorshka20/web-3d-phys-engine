@@ -197,6 +197,38 @@ describe('AnimGraphInstance', () => {
     ]);
   });
 
+  it('cuts on an inertial transition and asks the pose to inertialize, once', () => {
+    const graph = new AnimGraphInstance(
+      compileAnimGraph({
+        ...entrance,
+        root: {
+          ...(entrance.root as Extract<AnimGraphDef['root'], { kind: 'stateMachine' }>),
+          transitions: [
+            {
+              from: 'enter',
+              to: 'idle',
+              when: [{ trigger: 'jump' }],
+              duration: 0.3,
+              inertial: true,
+            },
+          ],
+        },
+      }),
+    );
+    graph.advance(0.5, clips);
+    expect(graph.takeInertialization()).toBeUndefined();
+    graph.trigger('jump');
+    graph.advance(0.1, clips);
+    expect(summary(graph.evaluate(clips))).toEqual([
+      { clip: 'idle', state: 'idle', weight: 1, time: 0 },
+    ]);
+    expect(graph.machine?.fading).toBeUndefined();
+    expect(graph.takeInertialization()).toBe(0.3);
+    expect(graph.takeInertialization()).toBeUndefined();
+    graph.seek(1);
+    expect(graph.takeInertialization()).toBe(0);
+  });
+
   it('reports where each clip played from over the last advance', () => {
     const graph = new AnimGraphInstance(compileAnimGraph(entrance));
     graph.advance(1.7, clips);

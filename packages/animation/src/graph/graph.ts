@@ -96,6 +96,10 @@ export interface AnimTransitionDef {
   // the same curve takes as its phase and a clip or a select as the first time its own curve
   // passes it. `offset` applies where `to` never reaches that phase.
   sync?: string;
+  // Cuts to `to` at once and asks the pose to inertialize over `duration` instead of
+  // crossfading (AnimGraphInstance.takeInertialization): for a transition that cuts a motion
+  // short, where blending in the target from its first frame drops the source's momentum
+  inertial?: boolean;
 }
 
 export interface AnimGraphDef {

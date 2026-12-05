@@ -112,6 +112,7 @@ interface CompiledTransition {
   offset: number;
   // The phase curve's hash, when the transition enters in step
   sync: number | undefined;
+  inertial: boolean;
 }
 
 interface CompiledStateMachine {
@@ -278,6 +279,7 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
       relative: transition.relative ?? false,
       offset: transition.offset ?? 0,
       sync: transition.sync === undefined ? undefined : animatorHash(transition.sync),
+      inertial: transition.inertial ?? false,
     };
   };
 
@@ -357,6 +359,8 @@ export class AnimGraphInstance {
   private clockFrom = 0;
   private phaseFrom: PhaseClock = Number.NaN;
   private readonly machines: MachineState[];
+  // The longest inertialization an inertial transition asked since the last take
+  private inertialization: number | undefined;
   private readonly output: AnimContribution[] = [];
   private readonly pool: AnimContribution[] = [];
   private readonly playback: AnimPlayback = {
@@ -446,6 +450,18 @@ export class AnimGraphInstance {
     machine.phase = machine.phaseFrom = Number.NaN;
     machine.selected = 0;
     machine.source = undefined;
+    this.inertialization = 0;
+  }
+
+  /**
+   * The length of the inertialization an inertial transition fired since the last call asks
+   * for, once: the pose it cut away from must decay into the graph's from this frame on. 0
+   * after a seek or an `enter`, a jump nothing should decay across: any inertialization ends.
+   */
+  takeInertialization(): number | undefined {
+    const duration = this.inertialization;
+    this.inertialization = undefined;
+    return duration;
   }
 
   /** Moves every playing clock to `seconds` and ends every crossfade: a seek of the playhead. */
@@ -457,6 +473,7 @@ export class AnimGraphInstance {
       machine.phase = machine.phaseFrom = Number.NaN;
       machine.source = undefined;
     }
+    this.inertialization = 0;
   }
 
   /**
@@ -605,17 +622,19 @@ export class AnimGraphInstance {
       const duration = transition.relative ? transition.duration * fromLength : transition.duration;
       if (Number.isNaN(toLength) || Number.isNaN(duration)) continue;
 
-      machine.source = machine.source
-        ? { kind: 'frozen', contributions: this.snapshot(node, machine, clips) }
-        : {
-            kind: 'live',
-            state: machine.current,
-            elapsed: machine.elapsed,
-            phase: machine.phase,
-            elapsedFrom: machine.elapsedFrom,
-            phaseFrom: machine.phaseFrom,
-            selected: machine.selected,
-          };
+      machine.source = transition.inertial
+        ? undefined
+        : machine.source
+          ? { kind: 'frozen', contributions: this.snapshot(node, machine, clips) }
+          : {
+              kind: 'live',
+              state: machine.current,
+              elapsed: machine.elapsed,
+              phase: machine.phase,
+              elapsedFrom: machine.elapsedFrom,
+              phaseFrom: machine.phaseFrom,
+              selected: machine.selected,
+            };
       machine.current = transition.to;
       machine.selected = entry.selected;
       machine.elapsedFrom = entry.elapsed ?? transition.offset * toLength;
@@ -626,6 +645,10 @@ export class AnimGraphInstance {
       machine.progress = overshoot;
       machine.duration = duration;
       if (overshoot >= duration) machine.source = undefined;
+      // After a seek this frame the pose jumped anyway: nothing to carry across it
+      if (transition.inertial && duration > 0 && this.inertialization !== 0) {
+        this.inertialization = Math.max(this.inertialization ?? 0, duration);
+      }
       for (const trigger of transition.triggers) this.params[trigger] = 0;
       return;
     }
