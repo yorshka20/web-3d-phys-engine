@@ -104,6 +104,9 @@ export interface HGRPMountSocket {
 
 export interface HGRPBattle {
   schemaVersion: 2;
+  // The entity template's id (`chr_0038_purrche`): the key of per-character gameplay settings
+  // (AIFollowSetting.followSetting)
+  templateId: string;
   bodyType: {
     value: number;
     // BodyType enum name (`Lady`)

@@ -1,9 +1,12 @@
 import { Component } from '../../core/ecs/Component';
 import type { Gait } from './MoveIntentComponent';
+import type { FollowSpeeds } from './SquadComponent';
 
 export interface SquadFollowerProps {
   // The entity id of the squad's leader (its SquadComponent)
   leader: string;
+  // The follower's own (AIFollowSetting by its entity template)
+  speeds: FollowSpeeds;
 }
 
 /**
@@ -15,6 +18,7 @@ export class SquadFollowerComponent extends Component {
   static componentName = 'SquadFollower';
 
   leader = '';
+  speeds!: FollowSpeeds;
   following = false;
   // The leader's gait the follower keeps pace with, and the seconds before it takes another
   leaderGait: Gait | undefined = undefined;
@@ -23,11 +27,13 @@ export class SquadFollowerComponent extends Component {
   constructor(props: SquadFollowerProps) {
     super(SquadFollowerComponent.componentName);
     this.leader = props.leader;
+    this.speeds = props.speeds;
   }
 
   recreate(props: SquadFollowerProps): void {
     this.reset();
     this.leader = props.leader;
+    this.speeds = props.speeds;
   }
 
   reset(): void {

@@ -90,7 +90,8 @@ export class PlayerControlSystem extends System {
     const movement = controlled[0].tryGetComponent(CharacterMovementComponent);
     const standing =
       !movement ||
-      (Math.abs(movement.speed) < STANDING_SHARE * movement.gaitSpeeds.walk && !movement.jumping);
+      (Math.abs(movement.speed) < STANDING_SHARE * movement.tuning.gaitSpeeds.walk &&
+        !movement.jumping);
     const { move, tap } = this.tapOrHold.update([x, z], standing, deltaTime);
     for (const entity of controlled) {
       const intent = entity.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);

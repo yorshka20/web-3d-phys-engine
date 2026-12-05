@@ -5,9 +5,9 @@ import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 
 /**
- * Keeps each character's attack combo (AttackComboComponent) and tells its animation graph
- * which segment an attack plays, before the graph plays: entering a segment opens the chain
- * for the next one for the segment's window; the window running out or a jump breaks it.
+ * Keeps each character's attack combo (AttackComboComponent) and tells its animation graph,
+ * before the graph plays, which segment an attack plays and whether it may cut the segment
+ * under way short: entering a segment's first state begins it; a jump breaks the chain.
  */
 export class AttackComboSystem extends System {
   constructor() {
@@ -22,18 +22,18 @@ export class AttackComboSystem extends System {
       const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
       if (!graph) continue;
       const combo = entity.getComponent<AttackComboComponent>(AttackComboComponent.componentName);
-      combo.remaining = Math.max(combo.remaining - deltaTime, 0);
+      combo.elapsed += deltaTime;
       if (graph.state !== combo.graphState) {
         combo.graphState = graph.state;
-        const entered = combo.segments.findIndex((segment) => segment.state === graph.state);
-        if (entered >= 0) {
-          combo.next = (entered + 1) % combo.segments.length;
-          combo.remaining = combo.segments[entered].window;
+        const begun = combo.segments.findIndex((segment) => segment.states[0] === graph.state);
+        if (begun >= 0) {
+          combo.segment = begun;
+          combo.elapsed = 0;
         }
       }
       if (entity.tryGetComponent(CharacterMovementComponent)?.jumping) combo.breakChain();
-      if (combo.remaining <= 0) combo.breakChain();
       graph.set(combo.param, combo.next);
+      graph.set(combo.openParam, combo.open);
     }
   }
 }

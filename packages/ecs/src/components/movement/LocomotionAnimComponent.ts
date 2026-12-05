@@ -50,6 +50,9 @@ export interface TurnInPlaceParams {
 
 export interface LocomotionAnimProps {
   params: LocomotionAnimParams;
+  // The graph's states that play on an action begun in another state (its later parts), by
+  // that state: moving into one goes on with the action, so it neither takes nor drops an ask
+  continues?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -60,6 +63,7 @@ export class LocomotionAnimComponent extends Component {
   static componentName = 'LocomotionAnim';
 
   params: LocomotionAnimParams = {};
+  continues: Readonly<Record<string, string>> = {};
 
   // The turn on the spot as LocomotionAnimSystem last left it: which state the turn under way
   // plays in, the clips' new-turn curve, the angle the turn set out to turn by (radians, its
@@ -68,7 +72,8 @@ export class LocomotionAnimComponent extends Component {
   turnWindow = 0;
   turnAngle = 0;
   faceYaw: number | undefined = undefined;
-  // The asks waiting for the graph, and the graph's state when last seen
+  // The asks waiting for the graph, and the graph's state when last seen (the state an action
+  // began in, while it plays on in another)
   attackAsked = false;
   skillAsked = false;
   dodgeAsked = false;
@@ -80,16 +85,19 @@ export class LocomotionAnimComponent extends Component {
   constructor(props: LocomotionAnimProps) {
     super(LocomotionAnimComponent.componentName);
     this.params = { ...props.params };
+    this.continues = { ...props.continues };
   }
 
   recreate(props: LocomotionAnimProps): void {
     this.reset();
     this.params = { ...props.params };
+    this.continues = { ...props.continues };
   }
 
   reset(): void {
     super.reset();
     this.params = {};
+    this.continues = {};
     this.turnOnA = false;
     this.turnWindow = 0;
     this.turnAngle = 0;

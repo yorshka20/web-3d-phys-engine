@@ -1,6 +1,7 @@
 import { sampleClipParameter, animatorHash } from '@animation/clip/parameters';
 import type { AnimationClip } from '@animation/clip/types';
 import {
+  type ActionPart,
   FOOT_CURVE,
   type FootedClip,
   type JumpKind,
@@ -180,13 +181,23 @@ export function hgrpLocomotionSet(
 const ATTACK_CLIP = /^A_actor_[^_]+_battle_attack_?(\d+)$/;
 const SKILL_CLIP = /^A_actor_[^_]+_battle_normal_skill(\d*)$/;
 
-/** The normal attack and the skill among a character's own clip names. */
-export function hgrpActionClips(names: readonly string[]): { combo: string[]; skill?: string } {
+/**
+ * The normal attack and the skill among a character's own clip names, for a character without
+ * skill data (combat.ts reads them from it): each a whole clip.
+ */
+export function hgrpActionClips(names: readonly string[]): {
+  combo: ActionPart[][];
+  skill?: ActionPart[];
+} {
   const numbered = (pattern: RegExp) =>
     names
       .map((name) => ({ name, match: pattern.exec(name) }))
       .filter((entry): entry is { name: string; match: RegExpExecArray } => entry.match !== null)
       .sort((a, b) => Number(a.match[1]) - Number(b.match[1]))
       .map((entry) => entry.name);
-  return { combo: numbered(ATTACK_CLIP), skill: numbered(SKILL_CLIP)[0] };
+  const skill = numbered(SKILL_CLIP)[0];
+  return {
+    combo: numbered(ATTACK_CLIP).map((clip) => [{ clip }]),
+    ...(skill ? { skill: [{ clip: skill }] } : {}),
+  };
 }

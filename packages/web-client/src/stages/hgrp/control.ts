@@ -29,21 +29,23 @@ import {
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
 } from './locomotionSet';
-import { HGRP_SQUAD_SETTING } from './squad';
+import type { HGRPMontageClip } from './battleData';
+import { type HGRPCombat, hgrpCombat } from './combat';
+import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
+import { hgrpMovementTuning } from './movement';
+import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
 // shared set (`_common/<bodyType>`): its in-place gait cycles, blended by ground speed at the
-// speeds they are animated for and kept in step by their phase curve, entered through a start
+// gaits' speeds and kept in step by their phase curve, entered through a start
 // toward the asked direction and left through a stop on the foot the cycle stands on; Space
 // jumps off the foot the cycle stands on and lands back into the cycle or the stand. A tap of
 // a direction key from a stand turns on the spot toward it. The other characters on the stage
-// follow it as its squad, each with its own locomotion set.
+// follow it as its squad, each with its own locomotion set. A character's body type and the
+// way it moves come from its battle data and the game's MovementSetting (movement.ts); its
+// attack combo and skill, from its skill data (combat.ts).
 
-// Placeholders until the export carries the game's MovementSetting (`_maxJumpHeight`,
-// `_gravity`), in the Avatar's normalized units (≈ m): the jump climbs this high
-const JUMP_HEIGHT = 1;
-const GRAVITY = 9.81;
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
 const BODY_TYPE_FOLDER = /^_common\/([^/]+)\//;
@@ -79,6 +81,11 @@ export function hgrpControlled(): { character: HGRPStageCharacter; bodyType: str
   return session && { character: session.character, bodyType: session.bodyType };
 }
 
+/** Whether the character's body type must be chosen: it has no battle data to say. */
+export function hgrpNeedsBodyType(character: HGRPStageCharacter): boolean {
+  return character.source.battleUrl === undefined;
+}
+
 /** The body types whose locomotion set is in the character's clip pool. */
 export function hgrpBodyTypes(character: HGRPStageCharacter): string[] {
   const types = new Set<string>();
@@ -98,6 +105,17 @@ function commonClipName(bodyType: string, suffix: string): string {
   return `_common/${bodyType}/A_actor_${bodyType}_${suffix}`;
 }
 
+// A montage's clip by its name in the character's pool: its own clips go by their bare name
+function poolClipName(character: HGRPStageCharacter, clip: HGRPMontageClip): string {
+  const names = new Set(character.source.clips.map((source) => source.name));
+  const qualified = `${clip.folder}/${clip.clip}`;
+  if (clip.folder && names.has(qualified)) return qualified;
+  if (character.source.clips.some((source) => source.own && source.name === clip.clip)) {
+    return clip.clip;
+  }
+  throw new Error(`[hgrp] ${character.label}: no clip ${qualified} in the pool`);
+}
+
 function activeCamera(world: World): Entity | undefined {
   return world.getEntitiesWithComponents([ActiveCameraTag, CameraControlComponent])[0];
 }
@@ -110,13 +128,16 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 
 /**
  * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
- * loaded; with `actions`, the character's own attack and skill too.
+ * loaded. As the squad's leader, its attack combo and skill too: from its skill data, or for a
+ * character without, its own clips by name; following `follow`, the pace it keeps up at.
  */
 async function controlOptions(
   character: HGRPStageCharacter,
   bodyType: string,
-  actions: boolean,
+  { follow }: { follow?: Entity },
 ): Promise<ControlledCharacterOptions> {
+  const [settings, battle] = await Promise.all([hgrpGameplaySettings(), hgrpBattleOf(character)]);
+  const actions = !follow;
   const model = modelOf(character);
   const rig = model?.humanoid?.rig;
   if (!character.entity || !model || !rig) {
@@ -133,11 +154,15 @@ async function controlOptions(
     }),
   );
   const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
-  const own = actions
-    ? hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name))
-    : { combo: [] };
+  const combat: Partial<HGRPCombat> = !actions
+    ? {}
+    : battle
+      ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
+      : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
+  const { combo = [], skill, timing } = combat;
+  const clips = new Set([...combo.flat(), ...(skill ?? [])].map((part) => part.clip));
   await Promise.all(
-    [...own.combo, ...(own.skill ? [own.skill] : [])].map(async (name) => {
+    [...clips].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
       // replaces the list
       const index = await ensureHGRPClip(character, name);
@@ -147,47 +172,70 @@ async function controlOptions(
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   return {
     name: `locomotion ${bodyType}`,
-    set: { ...locomotion, actions: { ...locomotion.actions, ...own } },
+    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill } },
+    combo: timing,
     clip: (name) => {
       const clip = byName.get(name);
       if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);
       return clip;
     },
-    scale: rig.scale,
     pivot: character.anchor,
-    jumpHeight: JUMP_HEIGHT,
-    gravity: GRAVITY,
+    movement: hgrpMovementTuning(settings.movement, battle, { follower: !!follow }),
+    ...(follow
+      ? { follow: { leader: follow, speeds: hgrpFollowSpeeds(settings.aiFollow, battle) } }
+      : {}),
   };
 }
 
-// The body type a follower moves with: the one last chosen for it under control, else its
-// leader's. The export does not say which body type a character is (export request
-// 2026-12-04-export-locomotion item 2).
-function followerBodyType(character: HGRPStageCharacter, leaderBodyType: string): string {
+/**
+ * The body type whose locomotion set `character` moves with: its own (battle.json's body type
+ * clip set); for a character without battle data the one `asked`, else the one last chosen
+ * for it, else `fallback`.
+ */
+async function bodyTypeOf(
+  character: HGRPStageCharacter,
+  asked?: string,
+  fallback?: string,
+): Promise<string> {
+  const own = (await hgrpBattleOf(character))?.bodyType.clipSet;
   const chosen = chosenBodyTypes.get(character.assetId);
-  return chosen && hgrpBodyTypes(character).includes(chosen) ? chosen : leaderBodyType;
+  const available = hgrpBodyTypes(character);
+  const bodyType =
+    own ?? asked ?? (chosen && available.includes(chosen) ? chosen : undefined) ?? fallback;
+  if (!bodyType)
+    throw new Error(`[hgrp] ${character.label} has no battle data: choose a body type`);
+  if (!available.includes(bodyType)) {
+    throw new Error(`[hgrp] ${character.label}: no ${bodyType} locomotion set in the clip pool`);
+  }
+  return bodyType;
 }
 
 /**
- * Puts `character` under the player's control, moving with `bodyType`'s locomotion, and the
- * other characters on the stage that can move into its squad, following it: their gait
- * cycles load first, the characters keep what they play until they are there. Another
- * character under control is let go first. A follower that fails to load stays on the stage.
+ * Puts `character` under the player's control, moving with its body type's locomotion
+ * (`bodyType` for a character without battle data), and the other characters on the stage
+ * that can move into its squad, following it: their gait cycles load first, the characters
+ * keep what they play until they are there. Another character under control is let go first.
+ * A follower that fails to load stays on the stage.
  */
 export async function enterHGRPControl(
   world: World,
   character: HGRPStageCharacter,
-  bodyType: string,
+  asked?: string,
 ): Promise<void> {
+  const bodyType = await bodyTypeOf(character, asked);
   const candidates = hgrpStage.characters.filter(
     (other) => other !== character && other.visible && canControlHGRPCharacter(other),
   );
+  const entity = character.entity;
+  if (!entity) throw new Error(`[hgrp] ${character.label} is not loaded`);
   const [options, ...settled] = await Promise.allSettled([
-    controlOptions(character, bodyType, true),
-    ...candidates.map((other) => controlOptions(other, followerBodyType(other, bodyType), false)),
+    controlOptions(character, bodyType, {}),
+    ...candidates.map(async (other) =>
+      controlOptions(other, await bodyTypeOf(other, undefined, bodyType), { follow: entity }),
+    ),
   ]);
   if (options.status === 'rejected') throw options.reason;
-  const entity = character.entity!;
+  const squad = hgrpSquadSetting(await hgrpGameplaySettings());
   const model = modelOf(character)!;
   const lookAt: [number, number, number] = [
     character.anchor[0],
@@ -202,7 +250,7 @@ export async function enterHGRPControl(
   const locked = cameraViews().isLocked();
   const playback = takeCharacterControl(world, entity, options.value);
   chosenBodyTypes.set(character.assetId, bodyType);
-  leadSquad(world, entity, HGRP_SQUAD_SETTING, hgrpStage.globalScale * character.scale);
+  leadSquad(world, entity, squad, hgrpStage.globalScale * character.scale);
   const followers: ControlSession['followers'] = [];
   settled.forEach((result, index) => {
     const follower = candidates[index];
@@ -213,10 +261,7 @@ export async function enterHGRPControl(
     // takeCharacterControl leaves the entity as it was when it throws: the squad goes on
     // without this one, and the leader stays under control
     try {
-      const playback = takeCharacterControl(world, follower.entity!, {
-        ...result.value,
-        follow: entity,
-      });
+      const playback = takeCharacterControl(world, follower.entity!, result.value);
       followers.push({ character: follower, playback });
     } catch (error) {
       console.error(`[hgrp] ${follower.label} cannot follow:`, error);

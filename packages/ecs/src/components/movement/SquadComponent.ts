@@ -1,8 +1,9 @@
 import { Component } from '../../core/ecs/Component';
 
-/** A place in the formation, relative to the leader: Quaternion.Euler(0, angle, 0) · forward · radius. */
+/** A place in the formation, relative to the leader: `angle` about up from its forward, at `radius`. */
 export interface FormationSlot {
-  // Degrees, clockwise seen from above (from the leader's forward toward its right)
+  // Degrees from the leader's forward toward +X: its left, the way yaw turns (in the client's
+  // left-handed frame its right, so a client angle comes in negated)
   angle: number;
   radius: number;
 }
@@ -24,10 +25,11 @@ export interface FollowSpeeds {
   sprint: FollowSpeedRange;
 }
 
-/** The fields of the client's FormationSetting, AIFollowSetting and AIGlobalSetting this port reads. */
+/** The fields of the client's FormationSetting and AIGlobalSetting this port reads. */
 export interface SquadSetting {
-  // The slots of the formation's scheme, the second slot onward (the first is the leader's)
-  slots: readonly FormationSlot[];
+  // The formation's slot schemes by squad size: scheme i places i + 1 followers (the
+  // followers' slots; the leader's own is not among them), the last one any more
+  schemes: readonly (readonly FormationSlot[])[];
   // Seconds between slot reassignments while the leader moves
   slotRefreshInterval: number;
   // A follower this close to its slot is in place; a follower this close to the leader does
@@ -43,7 +45,6 @@ export interface SquadSetting {
   // `speedRecordTime` seconds
   predictedTime: number;
   speedRecordTime: number;
-  follow: FollowSpeeds;
   // Seconds a follower keeps the leader's gait it last took before taking another
   gaitChangeCD: number;
 }
@@ -65,7 +66,8 @@ export class SquadComponent extends Component {
   setting!: SquadSetting;
   unit = 1;
 
-  // Each follower's slot (an index into setting.slots), by entity id
+  // The scheme the slots were last assigned in, and each follower's slot in it, by entity id
+  scheme: readonly FormationSlot[] = [];
   readonly slotOf = new Map<string, number>();
   // Seconds until the slots are reassigned; reassigned only while the leader moves
   refreshIn = 0;
@@ -86,6 +88,7 @@ export class SquadComponent extends Component {
 
   reset(): void {
     super.reset();
+    this.scheme = [];
     this.slotOf.clear();
     this.refreshIn = 0;
     this.speedLog.length = 0;

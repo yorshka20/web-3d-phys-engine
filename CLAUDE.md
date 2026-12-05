@@ -37,10 +37,12 @@ pnpm dev
 ### Tests
 
 **Vitest is the only test runner** (Jest was removed 2026-12-03). There is **no root `test`
-script** and no root vitest config — tests run per package. Three packages have a Vitest setup:
+script** and no root vitest config — tests run per package. Four packages have a Vitest setup:
 ecs (`packages/ecs/vitest.config.ts`, jsdom + setup file), renderer
-(`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders) and
-animation (`packages/animation/vitest.config.ts`, node environment, its own alias only):
+(`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders),
+animation (`packages/animation/vitest.config.ts`, node environment, its own alias only) and
+web-client (`packages/web-client/vitest.config.ts`, node environment, the renderer's aliases;
+the stage modules' pure data resolution):
 
 ```bash
 pnpm --filter @web-3d-phys-engine/ecs test:run        # all ecs tests
@@ -50,6 +52,7 @@ pnpm --filter @web-3d-phys-engine/ecs exec vitest run -t "name pattern"         
 pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material   # HGRP contract tests (green)
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
 pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid solver, face rig
+pnpm --filter @web-3d-phys-engine/web-client test     # hgrp gameplay data resolution
 ```
 
 Tests that load a converted glb (clip sampling, root motion, gait speeds, the humanoid binding)
