@@ -65,6 +65,7 @@ import {
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
 import { createVfxLibrary } from './vfxLibrary';
 import { setHGRPWeatherSource } from './weather';
+import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 
 // The HGRP stage roster: which characters exist, which of them are on stage, and where they
 // stand. A character's assets are only fetched when it is first switched on, because one
@@ -271,8 +272,8 @@ export function hgrpWeaponsFor(character: HGRPStageCharacter): HGRPWeaponSource[
 }
 
 /** What the UI calls a character: the game's name where the data has one, else its folder. */
-export function hgrpCharacterName(character: HGRPStageCharacter): string {
-  return character.identity?.name.en ?? character.label;
+export function hgrpCharacterName(character: HGRPStageCharacter): Text {
+  return character.identity ? gameText(character.identity.name) : untranslated(character.label);
 }
 
 export interface HGRPStageCharacter {

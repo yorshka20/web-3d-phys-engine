@@ -44,7 +44,7 @@ export function installUIVisibility(): void {
   registerShortcut({
     code: 'KeyH',
     key: 'H',
-    description: 'Hide or show every panel',
+    description: { en: 'Hide or show every panel', zh: '隐藏或显示所有面板' },
     handler: () => setUIHidden(!isUIHidden()),
   });
 }

@@ -2,6 +2,8 @@ import { Loader2 } from 'lucide-react';
 import { HGRPLoadProgress } from '../../../stages/hgrp/characters';
 import type { HGRPControlLoad } from '../../../stages/hgrp/control';
 import { useWorkbench, WorkbenchLoad } from '../store';
+import { useText } from '../../i18n/locale';
+import { type Messages, useMessages } from '../messages';
 
 export function useLoads(): readonly WorkbenchLoad[] {
   return useWorkbench((state) => state.loads);
@@ -16,14 +18,19 @@ function fraction(progress: HGRPLoadProgress): number | undefined {
   return progress.total > 0 ? Math.min(1, progress.loaded / progress.total) : 0;
 }
 
-function phaseText(progress: HGRPLoadProgress): string {
+function phaseText(progress: HGRPLoadProgress, t: Messages['load']): string {
   switch (progress.phase) {
     case 'download':
-      return `${megabytes(progress.loaded)} / ${megabytes(progress.total)} MB · ${progress.filesDone}/${progress.files} files`;
+      return t.download(
+        megabytes(progress.loaded),
+        megabytes(progress.total),
+        progress.filesDone,
+        progress.files,
+      );
     case 'processing':
-      return `Building materials · ${megabytes(progress.total)} MB`;
+      return t.processing(megabytes(progress.total));
     case 'setup':
-      return 'Rigging & entrance';
+      return t.setup;
   }
 }
 
@@ -41,15 +48,20 @@ export function LoadBar({ progress }: { progress: HGRPLoadProgress }) {
   );
 }
 
-function controlLoadText({ clips, effects, compiling, ready }: HGRPControlLoad): string {
-  if (ready) return 'ready';
-  if (compiling) return `compiling ${effects.total} effects`;
-  return `clips ${clips.done}/${clips.total} · effects ${effects.done}/${effects.total}`;
+function controlLoadText(
+  { clips, effects, compiling, ready }: HGRPControlLoad,
+  t: Messages['load'],
+): string {
+  if (ready) return t.controlReady;
+  if (compiling) return t.controlCompiling(effects.total);
+  return t.controlProgress(clips.done, clips.total, effects.done, effects.total);
 }
 
 // Entering control mode: every squad member's clips and skill effects load, then the effects'
 // pipelines compile. The bar counts what has arrived; once only compiling is left it sweeps.
 function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) {
+  const t = useMessages().load;
+  const tx = useText();
   const total = members.reduce((sum, m) => sum + m.clips.total + m.effects.total, 0);
   const done = members.reduce((sum, m) => sum + m.clips.done + m.effects.done, 0);
   const arriving = total > 0 && done < total;
@@ -58,7 +70,7 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
     <div className="hgrp-load-toast hgrp-glass-panel">
       <div className="hgrp-load-toast-row">
         <Loader2 size={13} className="hgrp-spin" />
-        <span className="hgrp-load-toast-name">Entering control mode</span>
+        <span className="hgrp-load-toast-name">{t.enteringControl}</span>
         {value !== undefined && (
           <span className="hgrp-mono hgrp-load-toast-pct">{Math.round(value * 100)}%</span>
         )}
@@ -69,9 +81,10 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
           style={value === undefined ? undefined : { width: `${value * 100}%` }}
         />
       </div>
-      {members.map((member) => (
-        <span key={member.label} className="hgrp-mono hgrp-load-toast-detail">
-          {member.label} · {controlLoadText(member)}
+      {/* One record per squad slot, in slot order */}
+      {members.map((member, slot) => (
+        <span key={slot} className="hgrp-mono hgrp-load-toast-detail">
+          {tx(member.name)} · {controlLoadText(member, t)}
         </span>
       ))}
     </div>
@@ -81,23 +94,25 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
 export function LoadToast() {
   const loads = useLoads();
   const control = useWorkbench((state) => state.controlLoad);
+  const t = useMessages().load;
+  const tx = useText();
   if (loads.length === 0 && !control) return null;
   return (
     <div className="hgrp-load-toast-wrap" role="status" aria-live="polite">
       {control && <ControlLoadToast members={control} />}
-      {loads.map(({ assetId, label, progress }) => {
+      {loads.map(({ assetId, name, progress }) => {
         const value = fraction(progress);
         return (
           <div key={assetId} className="hgrp-load-toast hgrp-glass-panel">
             <div className="hgrp-load-toast-row">
               <Loader2 size={13} className="hgrp-spin" />
-              <span className="hgrp-load-toast-name">Loading {label}</span>
+              <span className="hgrp-load-toast-name">{t.loading(tx(name))}</span>
               {value !== undefined && (
                 <span className="hgrp-mono hgrp-load-toast-pct">{Math.round(value * 100)}%</span>
               )}
             </div>
             <LoadBar progress={progress} />
-            <span className="hgrp-mono hgrp-load-toast-detail">{phaseText(progress)}</span>
+            <span className="hgrp-mono hgrp-load-toast-detail">{phaseText(progress, t)}</span>
           </div>
         );
       })}

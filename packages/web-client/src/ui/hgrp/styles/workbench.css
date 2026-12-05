@@ -626,11 +626,12 @@
   align-items: center;
   justify-content: center;
   background-repeat: no-repeat;
-  background-size:
-    calc(var(--portrait-size) * var(--tex-w) / var(--crop-h))
+  background-size: calc(var(--portrait-size) * var(--tex-w) / var(--crop-h))
     calc(var(--portrait-size) * var(--tex-h) / var(--crop-h));
-  background-position:
-    calc(var(--portrait-size) / 2 - var(--portrait-size) * (var(--crop-x) + var(--crop-w) / 2) / var(--crop-h))
+  background-position: calc(
+      var(--portrait-size) / 2 - var(--portrait-size) * (var(--crop-x) + var(--crop-w) / 2) /
+        var(--crop-h)
+    )
     calc(-1 * var(--portrait-size) * var(--crop-y) / var(--crop-h));
 }
 

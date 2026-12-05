@@ -1,5 +1,6 @@
 import { Button, Dialog, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ReactNode } from 'react';
+import { useMessages } from '../messages';
 
 interface AboutDialogProps {
   open: boolean;
@@ -55,67 +56,59 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 // what viewing costs, and the software it is built on. Opens by itself on a first visit
 // (store: aboutOpen).
 export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
+  const t = useMessages().about;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Content maxWidth="560px">
-        <Dialog.Title>About HGRP Viewer</Dialog.Title>
-        <Dialog.Description size="2">
-          HGRP Viewer is a personal rendering study: a hobby WebGPU renderer that re-implements the
-          character shading of Arknights: Endfield, used to learn and test real-time rendering
-          techniques. It has no commercial purpose of any kind — it is free, carries no ads and
-          earns no revenue.
-        </Dialog.Description>
+        <Dialog.Title>{t.title}</Dialog.Title>
+        <Dialog.Description size="2">{t.intro}</Dialog.Description>
 
         <Text as="p" size="2" mt="3" color="gray">
-          It is a work in progress: expect differences from the game and other visual issues.
+          {t.wip}
         </Text>
 
-        <Section title="Ownership">
+        <Section title={t.ownership}>
           <Text as="p" size="2">
-            All characters, models, textures and animations shown here belong to Hypergryph /
-            Gryphline, and ownership of them always remains with the official rights holders. They
-            are used solely for study and non-commercial exchange. This project is unofficial and is
-            not affiliated with or endorsed by Hypergryph or Gryphline.
+            {t.ownershipText}
           </Text>
           <Text as="p" size="2">
-            If you hold rights to any of this content and want it removed, please contact the
-            maintainer on <ExternalLink href={MAINTAINER_GITHUB}>GitHub</ExternalLink>; it will be
-            taken down promptly.
+            {t.removalBefore}
+            <ExternalLink href={MAINTAINER_GITHUB}>GitHub</ExternalLink>
+            {t.removalAfter}
           </Text>
         </Section>
 
-        <Section title="Before you start">
+        <Section title={t.beforeYouStart}>
           <Text as="p" size="2">
-            The viewer needs a browser with WebGPU and hardware acceleration — a current desktop
-            Chrome or Edge works best. Each character downloads about 30–110 MB when first put on
-            stage, and each animation roughly half a megabyte; downloads stay cached in your browser
-            for later visits. Wi-Fi is recommended on metered connections.
+            {t.requirements}
           </Text>
         </Section>
 
-        <Section title="Credits">
+        <Section title={t.credits}>
           <Text as="p" size="2">
-            Built with{' '}
+            {t.builtWith}
             {OPEN_SOURCE.map((entry, index) => (
               <span key={entry.name}>
-                {index > 0 && (index === OPEN_SOURCE.length - 1 ? ' and ' : ', ')}
+                {index > 0 &&
+                  (index === OPEN_SOURCE.length - 1 ? t.listLastSeparator : t.listSeparator)}
                 <ExternalLink href={entry.url}>{entry.name}</ExternalLink>{' '}
                 <Text color="gray">({entry.license})</Text>
               </span>
             ))}
-            . Environment lighting uses HDRIs from{' '}
-            <ExternalLink href="https://polyhaven.com/">Poly Haven</ExternalLink> (CC0).
+            {t.hdriBefore}
+            <ExternalLink href="https://polyhaven.com/">Poly Haven</ExternalLink>
+            {t.hdriAfter}
           </Text>
         </Section>
 
         <Separator size="4" my="4" />
         <Flex justify="between" align="center">
           <Text size="1" color="gray">
-            Last updated {BUILD_DATE}
+            {t.lastUpdated(BUILD_DATE)}
           </Text>
           <Dialog.Close>
             <Button size="2" variant="soft">
-              Got it
+              {t.gotIt}
             </Button>
           </Dialog.Close>
         </Flex>

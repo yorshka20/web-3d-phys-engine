@@ -15,6 +15,8 @@ import {
   subscribePlayhead,
   useWorkbench,
 } from '../store';
+import { useText } from '../../i18n/locale';
+import { useMessages } from '../messages';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
 
@@ -35,10 +37,13 @@ export function TransportBar() {
   const resumeAfterScrubRef = useRef(false);
   const time = useSyncExternalStore(subscribePlayhead, getPlayheadTime);
   const subjectId = useWorkbench((state) => state.subjectId);
-  const subjectLabel = useWorkbench((state) => state.subjectLabel);
+  const subjectName = useWorkbench((state) => state.subjectName);
   const clips = useWorkbench((state) => state.clips);
   const playback = useWorkbench((state) => state.playback);
   const open = useWorkbench((state) => state.layout.transportOpen);
+  const m = useMessages();
+  const t = m.transport;
+  const tx = useText();
 
   if (!subjectId) {
     return null;
@@ -61,7 +66,7 @@ export function TransportBar() {
       >
         <ClipBrowser
           clips={clips}
-          subjectLabel={subjectLabel}
+          subjectName={subjectName ? tx(subjectName) : ''}
           currentClip={playback.clip}
           onSelect={(name) => {
             void selectSubjectClip(name);
@@ -76,27 +81,23 @@ export function TransportBar() {
     return (
       <footer className="hgrp-transport-wrap">
         <div className="hgrp-transport-mini hgrp-glass-panel">
-          <Tooltip content={playback.playing ? 'Pause' : 'Play'}>
+          <Tooltip content={playback.playing ? m.common.pause : m.common.play}>
             <IconButton
               size="1"
               variant="solid"
               color="amber"
               radius="full"
               onClick={() => setPlaybackPlaying(!playback.playing)}
-              aria-label={playback.playing ? 'Pause' : 'Play'}
+              aria-label={playback.playing ? m.common.pause : m.common.play}
             >
               {playback.playing ? <Pause size={12} /> : <Play size={12} />}
             </IconButton>
           </Tooltip>
 
           {renderClipPopover(
-            <button
-              type="button"
-              className="hgrp-transport-mini-clip"
-              aria-label="Select animation clip"
-            >
+            <button type="button" className="hgrp-transport-mini-clip" aria-label={t.selectClip}>
               <Film size={12} style={{ flexShrink: 0, color: 'var(--hgrp-accent)' }} />
-              <span className="hgrp-clip-trigger-name">{playback.clip || 'Bind pose'}</span>
+              <span className="hgrp-clip-trigger-name">{playback.clip || t.bindPose}</span>
             </button>,
           )}
 
@@ -104,13 +105,13 @@ export function TransportBar() {
             {formatClock(time)}
           </span>
 
-          <Tooltip content="Expand timeline">
+          <Tooltip content={t.expand}>
             <IconButton
               size="1"
               variant="ghost"
               color="gray"
               onClick={() => setTransportOpen(true)}
-              aria-label="Expand playback timeline"
+              aria-label={t.expandLabel}
             >
               <ChevronUp size={13} />
             </IconButton>
@@ -125,10 +126,10 @@ export function TransportBar() {
       <div className="hgrp-transport hgrp-glass-panel">
         <div className="hgrp-transport-row">
           {renderClipPopover(
-            <button type="button" className="hgrp-clip-trigger" aria-label="Select animation clip">
+            <button type="button" className="hgrp-clip-trigger" aria-label={t.selectClip}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                 <Film size={13} style={{ flexShrink: 0, color: 'var(--hgrp-accent)' }} />
-                <span className="hgrp-clip-trigger-name">{playback.clip || 'Bind pose'}</span>
+                <span className="hgrp-clip-trigger-name">{playback.clip || t.bindPose}</span>
               </span>
               <ChevronsUpDown size={13} style={{ flexShrink: 0, opacity: 0.65 }} />
             </button>,
@@ -143,8 +144,8 @@ export function TransportBar() {
               <Select.Trigger
                 variant="ghost"
                 className="hgrp-clip-state"
-                title="The Animator state the clip plays as, which picks its effects"
-                aria-label="Clip state"
+                title={t.stateHint}
+                aria-label={t.stateLabel}
               />
               <Select.Content position="popper">
                 {playback.states.map((state, index) => (
@@ -157,25 +158,25 @@ export function TransportBar() {
           )}
 
           <div className="hgrp-transport-controls">
-            <Tooltip content={playback.playing ? 'Pause' : 'Play'}>
+            <Tooltip content={playback.playing ? m.common.pause : m.common.play}>
               <IconButton
                 size="1"
                 variant="solid"
                 color="amber"
                 onClick={() => setPlaybackPlaying(!playback.playing)}
-                aria-label={playback.playing ? 'Pause' : 'Play'}
+                aria-label={playback.playing ? m.common.pause : m.common.play}
               >
                 {playback.playing ? <Pause size={13} /> : <Play size={13} />}
               </IconButton>
             </Tooltip>
 
-            <Tooltip content={playback.loop ? 'Loop enabled' : 'Loop disabled'}>
+            <Tooltip content={playback.loop ? t.loopOn : t.loopOff}>
               <ToggleIconButton
                 size="1"
                 pressed={playback.loop}
                 color="amber"
                 onClick={() => setPlaybackLoop(!playback.loop)}
-                aria-label="Toggle loop"
+                aria-label={t.loopLabel}
               >
                 <Repeat size={13} />
               </ToggleIconButton>
@@ -193,14 +194,14 @@ export function TransportBar() {
               ))}
             </SegmentedControl.Root>
 
-            <Tooltip content="Collapse timeline">
+            <Tooltip content={t.collapse}>
               <IconButton
                 size="1"
                 variant="ghost"
                 color="gray"
                 className="hgrp-transport-collapse"
                 onClick={() => setTransportOpen(false)}
-                aria-label="Collapse playback timeline"
+                aria-label={t.collapseLabel}
               >
                 <ChevronDown size={14} />
               </IconButton>
@@ -231,7 +232,7 @@ export function TransportBar() {
               step={0.001}
               value={[Math.min(time, maxDuration)]}
               onValueChange={([next]) => seekPlayback(next)}
-              aria-label="Clip timeline"
+              aria-label={t.timeline}
             />
             <div className="hgrp-timeline-ticks" style={{ background: tickBackground }} />
           </div>

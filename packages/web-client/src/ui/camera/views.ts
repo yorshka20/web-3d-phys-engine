@@ -4,6 +4,7 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
+import type { Text } from '../i18n/text';
 import { registerShortcut } from '../shortcuts';
 
 export interface WorldSphere {
@@ -15,7 +16,7 @@ export interface WorldSphere {
 // character's front (the row faces +z); elevation is signed up.
 export interface CameraViewPreset {
   id: string;
-  label: string;
+  label: Text;
   key?: string;
   azimuth: number;
   elevation: number;
@@ -24,11 +25,34 @@ export interface CameraViewPreset {
 const degrees = (value: number) => (value * Math.PI) / 180;
 
 export const CAMERA_VIEW_PRESETS: readonly CameraViewPreset[] = [
-  { id: 'front', label: 'Front', key: '1', azimuth: 0, elevation: degrees(4) },
-  { id: 'three-quarter', label: 'Three-quarter', azimuth: degrees(35), elevation: degrees(10) },
-  { id: 'side', label: 'Side', key: '3', azimuth: degrees(90), elevation: degrees(4) },
-  { id: 'back', label: 'Back', azimuth: degrees(180), elevation: degrees(4) },
-  { id: 'top', label: 'Top', key: '7', azimuth: 0, elevation: degrees(80) },
+  {
+    id: 'front',
+    label: { en: 'Front', zh: '正面' },
+    key: '1',
+    azimuth: 0,
+    elevation: degrees(4),
+  },
+  {
+    id: 'three-quarter',
+    label: { en: 'Three-quarter', zh: '四分之三侧' },
+    azimuth: degrees(35),
+    elevation: degrees(10),
+  },
+  {
+    id: 'side',
+    label: { en: 'Side', zh: '侧面' },
+    key: '3',
+    azimuth: degrees(90),
+    elevation: degrees(4),
+  },
+  { id: 'back', label: { en: 'Back', zh: '背面' }, azimuth: degrees(180), elevation: degrees(4) },
+  {
+    id: 'top',
+    label: { en: 'Top', zh: '顶部' },
+    key: '7',
+    azimuth: 0,
+    elevation: degrees(80),
+  },
 ];
 
 // What F and a view preset frame: the stage that has characters on it says which sphere,
@@ -197,25 +221,25 @@ function registerCameraShortcuts(views: CameraViews): void {
   registerShortcut({
     code: 'KeyF',
     key: 'F',
-    description: 'Frame the character',
+    description: { en: 'Frame the character', zh: '框住角色全身' },
     handler: () => views.focus(),
   });
   registerShortcut({
     code: 'KeyG',
     key: 'G',
-    description: 'Face close-up',
+    description: { en: 'Face close-up', zh: '面部特写' },
     handler: () => views.face(),
   });
   registerShortcut({
     code: 'KeyL',
     key: 'L',
-    description: 'Lock the camera on the framed character',
+    description: { en: 'Lock the camera on the framed character', zh: '相机锁定在框住的角色上' },
     handler: () => views.setLocked(!views.isLocked()),
   });
   registerShortcut({
     code: 'Home',
     key: 'Home',
-    description: 'Reset the view',
+    description: { en: 'Reset the view', zh: '重置视角' },
     handler: () => views.reset(),
   });
   for (const preset of CAMERA_VIEW_PRESETS) {
@@ -223,7 +247,7 @@ function registerCameraShortcuts(views: CameraViews): void {
     registerShortcut({
       code: `Digit${preset.key}`,
       key: preset.key,
-      description: `${preset.label} view`,
+      description: { en: `${preset.label.en} view`, zh: `${preset.label.zh}视角` },
       handler: () => views.preset(preset.id),
       when: () => views.isOrbiting(),
     });

@@ -10,6 +10,9 @@ import {
   isWorldTwinOfCharacterInfoClip,
 } from '../clipCategories';
 import { WorkbenchClip } from '../store';
+import type { Text } from '../../i18n/text';
+import { useLocale } from '../../i18n/locale';
+import { useMessages } from '../messages';
 
 // cmdk mounts every item it is given, so a list longer than this is cut and asks for a
 // narrower category or a search instead
@@ -21,13 +24,14 @@ const ALL = 'all';
 interface ClipEntry {
   clip: WorkbenchClip;
   category: ClipCategory;
-  // Lowercased name, group and category: what the search matches against
+  // Lowercased name, group and category in every language: what the search matches against
   key: string;
 }
 
 interface ClipBrowserProps {
   clips: readonly WorkbenchClip[];
-  subjectLabel: string;
+  // The subject's name as the list shows it
+  subjectName: string;
   currentClip: string;
   onSelect: (name: string) => void;
 }
@@ -37,8 +41,8 @@ function fileName(clip: WorkbenchClip): string {
   return clip.name.slice(clip.name.lastIndexOf('/') + 1);
 }
 
-function categoryLabel(id: ClipCategoryId): string {
-  return CLIP_CATEGORIES.find((category) => category.id === id)?.label ?? id;
+function categoryLabel(id: ClipCategoryId): Text {
+  return CLIP_CATEGORIES.find((category) => category.id === id)!.label;
 }
 
 const CATEGORY_ORDER = new Map(CLIP_CATEGORIES.map((category, index) => [category.id, index]));
@@ -48,7 +52,9 @@ const CATEGORY_ORDER = new Map(CLIP_CATEGORIES.map((category, index) => [categor
  * body-type set, another character, everything), then by what they are for (clipCategories),
  * then by a search; the list is grouped by the finer kind within each category.
  */
-export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: ClipBrowserProps) {
+export function ClipBrowser({ clips, subjectName, currentClip, onSelect }: ClipBrowserProps) {
+  const t = useMessages().clips;
+  const locale = useLocale();
   const entries = useMemo<ClipEntry[]>(() => {
     const namesByFolder = new Map<string, Set<string>>();
     for (const clip of clips) {
@@ -62,11 +68,16 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
       )
       .map((clip) => ({ clip, category: categorizeClip(fileName(clip)) }))
       .filter(({ category }) => category.category !== 'unlisted')
-      .map(({ clip, category }) => ({
-        clip,
-        category,
-        key: `${category.tail} ${category.group} ${categoryLabel(category.category)}`.toLowerCase(),
-      }));
+      .map(({ clip, category }) => {
+        const label = categoryLabel(category.category);
+        return {
+          clip,
+          category,
+          key: [category.tail, category.group.en, category.group.zh, label.en, label.zh]
+            .join(' ')
+            .toLowerCase(),
+        };
+      });
   }, [clips]);
 
   const sources = useMemo(() => {
@@ -115,7 +126,7 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
       .sort(
         (a, b) =>
           CATEGORY_ORDER.get(a.category.category)! - CATEGORY_ORDER.get(b.category.category)! ||
-          a.category.group.localeCompare(b.category.group) ||
+          a.category.group.en.localeCompare(b.category.group.en) ||
           a.clip.name.localeCompare(b.clip.name),
       );
     const shown = listed.slice(0, LIST_LIMIT);
@@ -123,20 +134,20 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
     for (const entry of shown) {
       const heading =
         category === ALL
-          ? `${categoryLabel(entry.category.category)} · ${entry.category.group}`
-          : entry.category.group;
+          ? `${categoryLabel(entry.category.category)[locale]} · ${entry.category.group[locale]}`
+          : entry.category.group[locale];
       const list = byGroup.get(heading);
       if (list) list.push(entry);
       else byGroup.set(heading, [entry]);
     }
     return { byGroup: [...byGroup], hidden: listed.length - shown.length };
-  }, [matched, category]);
+  }, [matched, category, locale]);
 
   const sourceLabel =
     source === OWN
-      ? subjectLabel
+      ? subjectName
       : source === ALL
-        ? 'every character'
+        ? t.everyCharacterSource
         : source.replace('_common/', '');
 
   return (
@@ -148,17 +159,17 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
             value={query}
             onValueChange={setQuery}
             className="hgrp-cmdk-input"
-            placeholder={`Search ${sourceLabel}'s clips`}
+            placeholder={t.search(sourceLabel)}
           />
         </div>
         <Select.Root size="1" value={source} onValueChange={setSource}>
-          <Select.Trigger className="hgrp-clip-browser-source" aria-label="Clips from" />
+          <Select.Trigger className="hgrp-clip-browser-source" aria-label={t.sourceLabel} />
           <Select.Content position="popper" className="hgrp-clip-browser-source-menu">
-            <Select.Item value={OWN}>{subjectLabel}</Select.Item>
-            <Select.Item value={ALL}>Every character</Select.Item>
+            <Select.Item value={OWN}>{subjectName}</Select.Item>
+            <Select.Item value={ALL}>{t.everyCharacter}</Select.Item>
             {sources.bodyTypes.length > 0 && (
               <Select.Group>
-                <Select.Label>Shared body type</Select.Label>
+                <Select.Label>{t.sharedBodyType}</Select.Label>
                 {sources.bodyTypes.map((folder) => (
                   <Select.Item key={folder} value={folder}>
                     {folder.replace('_common/', '')}
@@ -168,7 +179,7 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
             )}
             {sources.characters.length > 0 && (
               <Select.Group>
-                <Select.Label>Other characters</Select.Label>
+                <Select.Label>{t.otherCharacters}</Select.Label>
                 {sources.characters.map((folder) => (
                   <Select.Item key={folder} value={folder}>
                     {folder}
@@ -181,14 +192,14 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
       </div>
 
       <div className="hgrp-clip-browser-body">
-        <nav className="hgrp-clip-browser-rail" aria-label="Clip categories">
+        <nav className="hgrp-clip-browser-rail" aria-label={t.categories}>
           <button
             type="button"
             className="hgrp-clip-browser-category"
             aria-pressed={category === ALL}
             onClick={() => setCategory(ALL)}
           >
-            <span>All</span>
+            <span>{t.all}</span>
             <span className="hgrp-mono">{matched.length}</span>
           </button>
           {CLIP_CATEGORIES.map(({ id, label }) => {
@@ -202,7 +213,7 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
                 aria-pressed={category === id}
                 onClick={() => setCategory(id)}
               >
-                <span>{label}</span>
+                <span>{label[locale]}</span>
                 <span className="hgrp-mono">{count}</span>
               </button>
             );
@@ -211,7 +222,7 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
 
         <Command.List className="hgrp-cmdk-list hgrp-clip-browser-list">
           <Command.Empty className="hgrp-cmdk-empty">
-            {query ? 'No clip matches the search here' : 'No clips in this category'}
+            {query ? t.noMatch : t.emptyCategory}
           </Command.Empty>
           {groups.byGroup.map(([heading, items]) => (
             <Command.Group key={heading} heading={heading}>
@@ -230,16 +241,13 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
                     {kind.tail}
                   </span>
                   <span className="hgrp-cmdk-meta">
-                    {!clip.drivesBody && <span className="hgrp-cmdk-badge">overlay</span>}
+                    {!clip.drivesBody && <span className="hgrp-cmdk-badge">{t.overlay}</span>}
                     {clip.bodyStill ? (
-                      <span
-                        className="hgrp-cmdk-badge warn"
-                        title="Humanoid clip, but this character has no Avatar: only the secondary bones move"
-                      >
-                        no avatar
+                      <span className="hgrp-cmdk-badge warn" title={t.noAvatarHint}>
+                        {t.noAvatar}
                       </span>
                     ) : (
-                      clip.humanoid && <span className="hgrp-cmdk-badge muted">humanoid</span>
+                      clip.humanoid && <span className="hgrp-cmdk-badge muted">{t.humanoid}</span>
                     )}
                     {clip.duration !== undefined && (
                       <span className="hgrp-mono">{clip.duration.toFixed(2)}s</span>
@@ -249,11 +257,7 @@ export function ClipBrowser({ clips, subjectLabel, currentClip, onSelect }: Clip
               ))}
             </Command.Group>
           ))}
-          {groups.hidden > 0 && (
-            <div className="hgrp-cmdk-empty">
-              {groups.hidden} more — pick a category or search to narrow the list
-            </div>
-          )}
+          {groups.hidden > 0 && <div className="hgrp-cmdk-empty">{t.more(groups.hidden)}</div>}
         </Command.List>
       </div>
     </Command>

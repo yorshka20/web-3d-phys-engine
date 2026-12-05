@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getWorkbenchWorld } from '../store';
 import { LazyAccordion, SectionDefinition } from './ControlFields';
+import { useMessages } from '../messages';
 
 function EmbeddedEntityTab() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -40,10 +41,11 @@ function EmbeddedEntityTab() {
 }
 
 export function SceneTab() {
+  const t = useMessages().scene;
   const sections: SectionDefinition[] = [
     {
       id: 'entities',
-      title: 'ECS Entities',
+      title: t.entities,
       defaultOpen: true,
       render: () => <EmbeddedEntityTab />,
     },

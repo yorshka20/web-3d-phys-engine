@@ -109,6 +109,7 @@ import {
   switchHGRPControl,
 } from '../../stages/hgrp/control';
 import { cameraViews } from '../camera/views';
+import type { Text } from '../i18n/text';
 import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
@@ -118,9 +119,7 @@ export interface WorkbenchCharacter {
   assetId: string;
   // The character folder; `name` is what the game calls it (the folder where it names none)
   label: string;
-  name: string;
-  // The game's Chinese name, for search
-  nameCn: string | undefined;
+  name: Text;
   portrait: HGRPPortrait | undefined;
   onStage: boolean;
   loading: boolean;
@@ -157,7 +156,7 @@ export interface WorkbenchPlayback {
 // Control mode (stages/hgrp/control.ts) as the camera tab offers it for the subject
 export interface WorkbenchControl {
   // The character under control and its locomotion set; undefined outside control mode
-  controlled: { assetId: string; name: string; bodyType: string } | undefined;
+  controlled: { assetId: string; name: Text; bodyType: string } | undefined;
   // Whether the subject can be put under control, and the locomotion sets to choose from for
   // a subject whose battle data does not name its body type (empty when it does)
   available: boolean;
@@ -165,7 +164,7 @@ export interface WorkbenchControl {
   // The squad in control mode, in the order its keys number it; empty outside control mode
   squad: {
     assetId: string;
-    name: string;
+    name: Text;
     portrait: HGRPPortrait | undefined;
     leader: boolean;
   }[];
@@ -243,9 +242,9 @@ function writeLayoutMemory(layout: WorkbenchLayoutState): void {
 export interface WorkbenchState {
   characters: WorkbenchCharacter[];
   subjectId: string | undefined;
-  // The subject's folder (file names) and its name (what the UI shows)
+  // The subject's folder (file names) and its name (what the UI shows); undefined without one
   subjectLabel: string;
-  subjectName: string;
+  subjectName: Text | undefined;
   clips: WorkbenchClip[];
   playback: WorkbenchPlayback;
   control: WorkbenchControl;
@@ -266,7 +265,7 @@ export interface WorkbenchState {
 
 export interface WorkbenchLoad {
   assetId: string;
-  label: string;
+  name: Text;
   progress: HGRPLoadProgress;
 }
 
@@ -293,7 +292,7 @@ const workbench = createStore<WorkbenchState>()(() => ({
   characters: [],
   subjectId: undefined,
   subjectLabel: '',
-  subjectName: '',
+  subjectName: undefined,
   clips: [],
   playback: NO_PLAYBACK,
   control: {
@@ -426,7 +425,6 @@ function readStage(): StageProjection {
       assetId: character.assetId,
       label: character.label,
       name: hgrpCharacterName(character),
-      nameCn: character.identity?.name.cn,
       portrait: character.identity?.portrait,
       onStage: hgrpOnStage(character),
       loading: isHGRPCharacterLoading(character),
@@ -436,7 +434,7 @@ function readStage(): StageProjection {
     })),
     subjectId: subject?.assetId,
     subjectLabel: subject?.label ?? '',
-    subjectName: subject ? hgrpCharacterName(subject) : '',
+    subjectName: subject && hgrpCharacterName(subject),
     clips: subject
       ? subject.source.clips.map((clip) => ({
           name: clip.name,
@@ -507,7 +505,9 @@ function scheduleLoadRefresh(): void {
     patch({
       loads: hgrpStage.characters.flatMap((character) => {
         const progress = hgrpLoadProgress(character.assetId);
-        return progress ? [{ assetId: character.assetId, label: character.label, progress }] : [];
+        return progress
+          ? [{ assetId: character.assetId, name: hgrpCharacterName(character), progress }]
+          : [];
       }),
     });
   });
@@ -853,7 +853,7 @@ export function deleteSavedLook(id: string): void {
 export function exportCurrentLook(): void {
   const { activeLookId } = workbench.getState();
   const preset = lookPresets().find((entry) => entry.id === activeLookId);
-  exportLook(preset?.label ?? 'look');
+  exportLook(preset?.label.en ?? 'look');
 }
 
 export function importLookFile(): void {

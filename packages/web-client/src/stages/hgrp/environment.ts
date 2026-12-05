@@ -1,16 +1,25 @@
 import { decodeRadianceHDR, type EquirectImage } from '@renderer/assets/hdr';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
+import type { Text } from '../../ui/i18n/text';
 
 // The environments the stage offers, each a Poly Haven HDRI under VITE_HGRP_HDRI_BASE. The
 // game's character cubemap and probe come from the scene the character stands in; these stand
 // in for a few kinds of scene, so how much of a look is the environment can be seen by
 // switching. The outdoor ones are picked to resemble the in-game reference shots (task 11 L1).
 export const HGRP_HDRIS = [
-  { id: 'studio', label: 'Studio', file: 'studio_small_09_1k.hdr' },
-  { id: 'misty-forest', label: 'Misty forest', file: 'misty_pines_1k.hdr' },
-  { id: 'overcast-meadow', label: 'Overcast meadow', file: 'meadow_2_1k.hdr' },
-  { id: 'industrial-dusk', label: 'Industrial dusk', file: 'industrial_sunset_puresky_1k.hdr' },
-] as const;
+  { id: 'studio', label: { en: 'Studio', zh: '摄影棚' }, file: 'studio_small_09_1k.hdr' },
+  { id: 'misty-forest', label: { en: 'Misty forest', zh: '雾林' }, file: 'misty_pines_1k.hdr' },
+  {
+    id: 'overcast-meadow',
+    label: { en: 'Overcast meadow', zh: '阴天草地' },
+    file: 'meadow_2_1k.hdr',
+  },
+  {
+    id: 'industrial-dusk',
+    label: { en: 'Industrial dusk', zh: '工业区黄昏' },
+    file: 'industrial_sunset_puresky_1k.hdr',
+  },
+] as const satisfies readonly { id: string; label: Text; file: string }[];
 
 export type HGRPHdriId = (typeof HGRP_HDRIS)[number]['id'];
 

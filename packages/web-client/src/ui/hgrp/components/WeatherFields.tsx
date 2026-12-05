@@ -1,5 +1,6 @@
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { SliderField, SwitchField } from './ControlFields';
+import { useMessages } from '../messages';
 
 interface WeatherFieldsProps {
   weather: WeatherComponent;
@@ -10,6 +11,7 @@ interface WeatherFieldsProps {
 // snow builds up and melts, over time), and the preview that shows every character at fixed
 // intensities instead
 export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
+  const t = useMessages().weather;
   const preview = weather.preview;
   const setPreview = (patch: Partial<NonNullable<typeof preview>>) => {
     if (!preview) return;
@@ -20,7 +22,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
   return (
     <div className="hgrp-field-list">
       <SwitchField
-        label="Raining"
+        label={t.raining}
         checked={weather.raining}
         onCheckedChange={(v) => {
           weather.raining = v;
@@ -29,7 +31,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
         }}
       />
       <SliderField
-        label="Rain intensity"
+        label={t.rainIntensity}
         value={weather.rainIntensity}
         min={0}
         max={100}
@@ -40,7 +42,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
         }}
       />
       <SwitchField
-        label="Snowing"
+        label={t.snowing}
         checked={weather.snowing}
         onCheckedChange={(v) => {
           weather.snowing = v;
@@ -49,7 +51,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
         }}
       />
       <SliderField
-        label="Snow intensity"
+        label={t.snowIntensity}
         value={weather.snowIntensity}
         min={0}
         max={100}
@@ -60,7 +62,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
         }}
       />
       <SwitchField
-        label="Preview"
+        label={t.preview}
         checked={preview !== undefined}
         onCheckedChange={(v) => {
           weather.preview = v
@@ -72,28 +74,28 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
       {preview && (
         <>
           <SliderField
-            label="Rain"
+            label={t.rain}
             value={preview.rain}
             min={0}
             max={1}
             onChange={(v) => setPreview({ rain: v })}
           />
           <SliderField
-            label="Wetness"
+            label={t.wetness}
             value={preview.wetGlobal}
             min={0}
             max={1}
             onChange={(v) => setPreview({ wetGlobal: v })}
           />
           <SliderField
-            label="Soak"
+            label={t.soak}
             value={preview.wet}
             min={0}
             max={1}
             onChange={(v) => setPreview({ wet: v })}
           />
           <SliderField
-            label="Waterline height"
+            label={t.waterline}
             value={preview.waterlineY}
             min={-2}
             max={10}
@@ -101,7 +103,7 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
             onChange={(v) => setPreview({ waterlineY: v })}
           />
           <SliderField
-            label="Snow"
+            label={t.snow}
             value={preview.snow}
             min={0}
             max={1}

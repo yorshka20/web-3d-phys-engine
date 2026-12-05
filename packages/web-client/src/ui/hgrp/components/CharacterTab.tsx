@@ -37,6 +37,9 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
+import { gameText } from '../../i18n/text';
+import { useText } from '../../i18n/locale';
+import { useMessages } from '../messages';
 
 interface CharacterInspectorProps {
   character: HGRPStageCharacter;
@@ -46,6 +49,9 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
   const [materialFilter, setMaterialFilter] = useState('');
+  const m = useMessages();
+  const t = m.character;
+  const tx = useText();
 
   const materials = useMemo(() => collectHGRPMaterials(character.assetId), [character.assetId]);
   const pristine = useMemo(
@@ -123,12 +129,12 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   const subSections: SectionDefinition[] = [
     {
       id: `${character.assetId}:transform`,
-      title: 'Placement & weapon',
+      title: t.placement,
       render: () => (
         <div className="hgrp-field-list">
           {character.weapon && (
             <SwitchField
-              label="Show weapon"
+              label={t.showWeapon}
               checked={character.weaponVisible}
               onCheckedChange={(next) => {
                 setHGRPWeaponVisible(character, next);
@@ -139,18 +145,20 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
           )}
           {character.weapon && (
             <SelectField
-              label={`Weapon (${character.weapon.type})`}
+              label={t.weapon(character.weapon.type)}
               value={character.weapon.id ?? ''}
-              options={hgrpWeaponsFor(character).map((weapon) => ({
-                value: weapon.id,
-                label:
-                  `${'★'.repeat(weapon.rarity)} ${weapon.name.en}` +
-                  (weapon.id === character.weapon?.signatureId
-                    ? ' (signature)'
-                    : weapon.id === character.weapon?.defaultId
-                      ? ' (default)'
-                      : ''),
-              }))}
+              options={hgrpWeaponsFor(character).map((weapon) => {
+                const name = `${'★'.repeat(weapon.rarity)} ${tx(gameText(weapon.name))}`;
+                return {
+                  value: weapon.id,
+                  label:
+                    weapon.id === character.weapon?.signatureId
+                      ? t.signature(name)
+                      : weapon.id === character.weapon?.defaultId
+                        ? t.defaultWeapon(name)
+                        : name,
+                };
+              })}
               onValueChange={(next) => {
                 void selectCharacterWeapon(character, next).then(bump);
               }}
@@ -159,7 +167,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
           {character.weapon &&
             hgrpStage.weapons.find((weapon) => weapon.id === character.weapon?.id)?.refinedUrl && (
               <SwitchField
-                label="Max refinement"
+                label={t.maxRefinement}
                 checked={character.weapon.refined}
                 onCheckedChange={(next) => {
                   void setCharacterWeaponRefined(character, next).then(bump);
@@ -167,7 +175,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               />
             )}
           <Vec3Field
-            label="Offset (m)"
+            label={t.offset}
             value={[character.offset.x, character.offset.y, character.offset.z]}
             step={0.05}
             onChange={([x, y, z]) => {
@@ -179,7 +187,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             }}
           />
           <Vec3Field
-            label="Rotation (deg)"
+            label={t.rotation}
             value={[character.rotation.x, character.rotation.y, character.rotation.z]}
             min={-180}
             max={180}
@@ -193,7 +201,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             }}
           />
           <SliderField
-            label="Scale"
+            label={t.scale}
             value={character.scale}
             min={0.1}
             max={10}
@@ -215,7 +223,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             >
               <RotateCcw size={12} />
-              Reset placement
+              {t.resetPlacement}
             </Button>
           </div>
         </div>
@@ -226,8 +234,8 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   if (materials.length > 0) {
     subSections.push({
       id: `${character.assetId}:materials`,
-      title: `Materials (${materials.length})`,
-      badge: hasMaterialOverrides(pristine, materials) ? 'OVERRIDES' : undefined,
+      title: t.materials(materials.length),
+      badge: hasMaterialOverrides(pristine, materials) ? t.overrides : undefined,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-section-stack">
@@ -241,7 +249,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             >
               <Save size={12} />
-              Save
+              {m.common.save}
             </Button>
             <Button
               size="1"
@@ -250,7 +258,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               onClick={() => exportCharacterOverrides(character, materials)}
             >
               <Download size={12} />
-              Export
+              {m.common.export}
             </Button>
             <Button
               size="1"
@@ -259,7 +267,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               onClick={() => importCharacterOverrides(materials, bump)}
             >
               <Upload size={12} />
-              Import
+              {m.common.import}
             </Button>
             <Button
               size="1"
@@ -271,14 +279,14 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             >
               <RotateCcw size={12} />
-              Reset
+              {m.common.reset}
             </Button>
           </div>
 
           {(gatedLayers.some(([flag]) => flag === 'maxPotential') ||
             hgrpHasPotentialEffects(character)) && (
             <SwitchField
-              label="Max potential"
+              label={t.maxPotential}
               checked={character.maxPotential}
               onCheckedChange={(next) => {
                 void setCharacterMaxPotential(character, next).then(bump);
@@ -290,7 +298,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             .map(([flag, layers]) => (
               <SwitchField
                 key={flag}
-                label={`Layer: ${flag}`}
+                label={t.layer(flag)}
                 checked={layers.every((layer) => layer.enabled)}
                 onCheckedChange={(next) => {
                   for (const layer of layers) layer.enabled = next;
@@ -301,7 +309,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
 
           <TextField.Root
             size="1"
-            placeholder="Filter materials…"
+            placeholder={t.filterMaterials}
             value={materialFilter}
             onChange={(event) => setMaterialFilter(event.target.value)}
           >
@@ -321,18 +329,16 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
 
 export function CharacterTab() {
   const subjectId = useWorkbench((state) => state.subjectId);
-  const subjectLabel = useWorkbench((state) => state.subjectLabel);
+  const subjectName = useWorkbench((state) => state.subjectName);
   // Subscribed for re-renders only: the tab reads the stage and the materials directly
   useWorkbench((state) => state.characters);
   useWorkbench((state) => state.materialEdits);
+  const t = useMessages().character;
+  const tx = useText();
   const loadedCharacters = hgrpStage.characters.filter((c) => Boolean(c.entity));
 
   if (loadedCharacters.length === 0) {
-    return (
-      <div className="hgrp-readout-pill">
-        No characters loaded yet. Enable one from the left Roster panel.
-      </div>
-    );
+    return <div className="hgrp-readout-pill">{t.none}</div>;
   }
 
   const sections: SectionDefinition[] = loadedCharacters.map((character) => {
@@ -342,8 +348,8 @@ export function CharacterTab() {
     const isFocused = character.assetId === subjectId;
     return {
       id: character.assetId,
-      title: hgrpCharacterName(character),
-      badge: modified ? 'OVERRIDES' : isFocused ? 'FOCUSED' : undefined,
+      title: tx(hgrpCharacterName(character)),
+      badge: modified ? t.overrides : isFocused ? t.focused : undefined,
       defaultOpen: isFocused || loadedCharacters.length === 1,
       render: () => <CharacterInspector character={character} />,
     };
@@ -351,11 +357,11 @@ export function CharacterTab() {
 
   return (
     <div className="hgrp-section-stack">
-      {subjectLabel && (
+      {subjectName && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="hgrp-field-label-muted">Active subject:</span>
+          <span className="hgrp-field-label-muted">{t.activeSubject}</span>
           <Badge size="1" color="amber" variant="soft">
-            {subjectLabel}
+            {tx(subjectName)}
           </Badge>
         </div>
       )}

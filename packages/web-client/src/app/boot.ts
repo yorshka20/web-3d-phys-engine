@@ -87,7 +87,7 @@ export async function bootApp({
     registerShortcut({
       code: 'KeyT',
       key: 'T',
-      description: 'Show or hide the orbit target marker',
+      description: { en: 'Show or hide the orbit target marker', zh: '显示或隐藏环绕目标点标记' },
     });
   }
   world.addSystem(new PlayerControlSystem());

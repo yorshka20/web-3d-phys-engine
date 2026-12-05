@@ -6,6 +6,7 @@ import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/s
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { AntiAliasingMode, sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
+import { untranslated, type Text } from '../../ui/i18n/text';
 import { applyFloorSettings } from '../backdrop';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 
@@ -52,7 +53,8 @@ export interface HGRPLook {
 
 export interface HGRPLookPreset {
   id: string;
-  label: string;
+  // A saved look's label is the user's own, the same in every language
+  label: Text;
   look: HGRPLook;
   // A built-in cannot be deleted or overwritten; a saved one can
   builtin: boolean;
@@ -180,10 +182,10 @@ function variant(changes: (look: HGRPLook) => void): HGRPLook {
 function builtinPresets(): HGRPLookPreset[] {
   studio ??= currentLook();
   return [
-    { id: 'studio', label: 'Studio', builtin: true, look: studio },
+    { id: 'studio', label: { en: 'Studio', zh: '摄影棚' }, builtin: true, look: studio },
     {
       id: 'backlit',
-      label: 'Backlit',
+      label: { en: 'Backlit', zh: '逆光' },
       builtin: true,
       look: variant((look) => {
         look.lighting.lightDirection = [0.3, 0.45, -0.84];
@@ -193,7 +195,7 @@ function builtinPresets(): HGRPLookPreset[] {
     },
     {
       id: 'overcast',
-      label: 'Overcast',
+      label: { en: 'Overcast', zh: '阴天' },
       builtin: true,
       look: variant((look) => {
         look.lighting.lightDirection = [-0.2, 0.9, 0.39];
@@ -204,7 +206,7 @@ function builtinPresets(): HGRPLookPreset[] {
     },
     {
       id: 'night',
-      label: 'Night',
+      label: { en: 'Night', zh: '夜晚' },
       builtin: true,
       look: variant((look) => {
         look.lighting.lightDirection = [0.6, 0.35, 0.72];
@@ -256,7 +258,10 @@ function notify(): void {
 
 /** Built-ins first, then the saved looks in save order. */
 export function lookPresets(): HGRPLookPreset[] {
-  return [...builtinPresets(), ...readSaved().map((entry) => ({ ...entry, builtin: false }))];
+  return [
+    ...builtinPresets(),
+    ...readSaved().map((entry) => ({ ...entry, label: untranslated(entry.label), builtin: false })),
+  ];
 }
 
 export function applyLookPreset(id: string): boolean {
@@ -275,7 +280,7 @@ export function saveLookPreset(label: string): HGRPLookPreset {
   saved.push(entry);
   writeSaved(saved);
   notify();
-  return { ...entry, builtin: false };
+  return { ...entry, label: untranslated(entry.label), builtin: false };
 }
 
 export function removeLookPreset(id: string): void {

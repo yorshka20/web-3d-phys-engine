@@ -5,6 +5,7 @@ import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
 import { SceneTab } from './SceneTab';
 import { StageTab } from './StageTab';
+import { useMessages } from '../messages';
 
 interface InspectorDrawerProps {
   onOpenShortcuts: () => void;
@@ -13,24 +14,25 @@ interface InspectorDrawerProps {
 export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
   const open = useWorkbench((state) => state.layout.inspectorOpen);
   const activeTab = useWorkbench((state) => state.layout.inspectorTab);
+  const t = useMessages().inspector;
   if (!open) {
     return (
       <div className="hgrp-inspector-corner">
         <div className="hgrp-corner-pill hgrp-glass-panel">
-          <Tooltip content="Open inspector panel (P)">
+          <Tooltip content={t.open}>
             <Button size="1" variant="ghost" color="gray" onClick={() => setInspectorOpen(true)}>
               <Sliders size={13} />
-              <span>Inspector</span>
+              <span>{t.title}</span>
             </Button>
           </Tooltip>
           <span className="hgrp-divider-v" />
-          <Tooltip content="Keyboard shortcuts (?)">
+          <Tooltip content={t.shortcuts}>
             <IconButton
               size="1"
               variant="ghost"
               color="gray"
               onClick={onOpenShortcuts}
-              aria-label="Keyboard shortcuts"
+              aria-label={t.shortcutsLabel}
             >
               <HelpCircle size={13} />
             </IconButton>
@@ -41,20 +43,20 @@ export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
   }
 
   return (
-    <aside className="hgrp-inspector hgrp-glass-panel" aria-label="HGRP Inspector">
+    <aside className="hgrp-inspector hgrp-glass-panel" aria-label={t.ariaLabel}>
       <div className="hgrp-panel-header">
         <span className="hgrp-panel-title">
           <Sliders size={14} />
-          <span>Inspector</span>
+          <span>{t.title}</span>
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <Tooltip content="Keyboard shortcuts (?)">
+          <Tooltip content={t.shortcuts}>
             <IconButton
               size="1"
               variant="ghost"
               color="gray"
               onClick={onOpenShortcuts}
-              aria-label="Keyboard shortcuts"
+              aria-label={t.shortcutsLabel}
             >
               <HelpCircle size={13} />
             </IconButton>
@@ -64,7 +66,7 @@ export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
             variant="ghost"
             color="gray"
             onClick={() => setInspectorOpen(false)}
-            aria-label="Close inspector"
+            aria-label={t.close}
           >
             <X size={14} />
           </IconButton>
@@ -77,10 +79,10 @@ export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
         onValueChange={(value) => setInspectorTab(value as InspectorTabId)}
       >
         <Tabs.List size="1" className="hgrp-inspector-tablist">
-          <Tabs.Trigger value="stage">Stage</Tabs.Trigger>
-          <Tabs.Trigger value="character">Character</Tabs.Trigger>
-          <Tabs.Trigger value="camera">Camera</Tabs.Trigger>
-          <Tabs.Trigger value="scene">Scene</Tabs.Trigger>
+          <Tabs.Trigger value="stage">{t.tabs.stage}</Tabs.Trigger>
+          <Tabs.Trigger value="character">{t.tabs.character}</Tabs.Trigger>
+          <Tabs.Trigger value="camera">{t.tabs.camera}</Tabs.Trigger>
+          <Tabs.Trigger value="scene">{t.tabs.scene}</Tabs.Trigger>
         </Tabs.List>
 
         <div className="hgrp-inspector-scroll">

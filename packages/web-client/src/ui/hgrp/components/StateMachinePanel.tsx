@@ -4,28 +4,31 @@ import { useSyncExternalStore } from 'react';
 import { getControlState, subscribeControlState } from '../controlState';
 import { useWorkbench } from '../store';
 import { toggleFreeCamera, toggleTimeStop } from '../store';
+import { type Messages, useMessages } from '../messages';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
 // matches the first group whose prefix it starts with
-const GROUPS: readonly { title: string; prefixes: readonly string[] }[] = [
-  { title: 'Stand', prefixes: ['idle', 'turn_'] },
-  { title: 'Start', prefixes: ['start_'] },
-  { title: 'Move', prefixes: ['move'] },
-  { title: 'Pivot', prefixes: ['pivot_'] },
-  { title: 'Stop', prefixes: ['stop_'] },
-  { title: 'Jump', prefixes: ['jump_', 'fall_'] },
-  { title: 'Land', prefixes: ['land_'] },
-  { title: 'Action', prefixes: ['attack_', 'skill', 'ultimate', 'combo_skill', 'dodge_', 'dash_'] },
+type GroupId = keyof Messages['stateMachine']['groups'];
+
+const GROUPS: readonly { id: GroupId; prefixes: readonly string[] }[] = [
+  { id: 'stand', prefixes: ['idle', 'turn_'] },
+  { id: 'start', prefixes: ['start_'] },
+  { id: 'move', prefixes: ['move'] },
+  { id: 'pivot', prefixes: ['pivot_'] },
+  { id: 'stop', prefixes: ['stop_'] },
+  { id: 'jump', prefixes: ['jump_', 'fall_'] },
+  { id: 'land', prefixes: ['land_'] },
+  { id: 'action', prefixes: ['attack_', 'skill', 'ultimate', 'combo_skill', 'dodge_', 'dash_'] },
 ];
 
 interface Group {
-  title: string;
+  id: GroupId;
   states: { name: string; label: string }[];
 }
 
 function groupStates(states: readonly string[]): Group[] {
-  const groups: Group[] = GROUPS.map(({ title }) => ({ title, states: [] }));
-  const other: Group = { title: 'Other', states: [] };
+  const groups: Group[] = GROUPS.map(({ id }) => ({ id, states: [] }));
+  const other: Group = { id: 'other', states: [] };
   for (const name of states) {
     const index = GROUPS.findIndex(({ prefixes }) => prefixes.some((p) => name.startsWith(p)));
     const group = index < 0 ? other : groups[index];
@@ -37,8 +40,8 @@ function groupStates(states: readonly string[]): Group[] {
   return [...groups, other].filter((group) => group.states.length > 0);
 }
 
-function formatParam(type: string, value: number): string {
-  if (type !== 'float') return value ? 'on' : 'off';
+function formatParam(type: string, value: number, t: Messages['stateMachine']): string {
+  if (type !== 'float') return value ? t.on : t.off;
   return value.toFixed(2);
 }
 
@@ -49,6 +52,7 @@ function formatParam(type: string, value: number): string {
 export function StateMachinePanel() {
   const timeStopped = useWorkbench((state) => state.control.timeStopped);
   const freeCamera = useWorkbench((state) => state.control.freeCamera);
+  const t = useMessages().stateMachine;
   return (
     <div className="hgrp-control-side">
       <StateMachineView />
@@ -61,7 +65,7 @@ export function StateMachinePanel() {
           aria-pressed={timeStopped}
         >
           {timeStopped ? <Play size={14} /> : <Pause size={14} />}
-          {timeStopped ? 'Resume' : 'Time stop'}
+          {timeStopped ? t.resume : t.timeStop}
           <span className="hgrp-time-key">Z</span>
         </Button>
         <Button
@@ -73,7 +77,7 @@ export function StateMachinePanel() {
           aria-pressed={freeCamera}
         >
           <Video size={14} />
-          {freeCamera ? 'Follow' : 'Free cam'}
+          {freeCamera ? t.follow : t.freeCamera}
           <span className="hgrp-time-key">X</span>
         </Button>
       </div>
@@ -83,6 +87,7 @@ export function StateMachinePanel() {
 
 function StateMachineView() {
   const view = useSyncExternalStore(subscribeControlState, getControlState);
+  const t = useMessages().stateMachine;
   if (!view) return null;
   const fading = view.fading;
   return (
@@ -92,7 +97,7 @@ function StateMachineView() {
         <span className="hgrp-statemachine-muted">{view.elapsed.toFixed(2)}s</span>
         {fading && (
           <span className="hgrp-statemachine-muted">
-            ← {fading.from ?? 'blend'} {Math.round(fading.progress * 100)}%
+            ← {fading.from ?? t.blend} {Math.round(fading.progress * 100)}%
           </span>
         )}
       </div>
@@ -100,8 +105,8 @@ function StateMachineView() {
         {view.clip ?? '—'} @ {view.clipTime.toFixed(2)}s
       </div>
       {groupStates(view.states).map((group) => (
-        <div key={group.title} className="hgrp-statemachine-group">
-          <span className="hgrp-statemachine-group-title">{group.title}</span>
+        <div key={group.id} className="hgrp-statemachine-group">
+          <span className="hgrp-statemachine-group-title">{t.groups[group.id]}</span>
           <div className="hgrp-statemachine-chips">
             {group.states.map(({ name, label }) => {
               const current = name === view.current;
@@ -126,7 +131,7 @@ function StateMachineView() {
         {view.params.map(({ name, type, value }) => (
           <span key={name} className="hgrp-statemachine-param">
             <span className="hgrp-statemachine-muted">{name}</span>
-            {formatParam(type, value)}
+            {formatParam(type, value, t)}
           </span>
         ))}
       </div>

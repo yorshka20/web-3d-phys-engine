@@ -34,13 +34,13 @@ export function mountHGRPWorkbench(world: World): () => void {
   const offInspector = registerShortcut({
     code: 'KeyP',
     key: 'P',
-    description: 'Open or close the inspector panel',
+    description: { en: 'Open or close the inspector panel', zh: '打开或关闭检查器面板' },
     handler: toggleInspector,
   });
   const offHelp = registerShortcut({
     code: 'Question',
     key: '?',
-    description: 'Keyboard shortcuts',
+    description: { en: 'Keyboard shortcuts', zh: '键盘快捷键' },
     handler: toggleShortcuts,
   });
 
@@ -48,7 +48,10 @@ export function mountHGRPWorkbench(world: World): () => void {
     registerShortcut({
       code: `Digit${index + 1}`,
       key: `${index + 1}`,
-      description: `Control squad member ${index + 1} (control mode)`,
+      description: {
+        en: `Control squad member ${index + 1} (control mode)`,
+        zh: `操控编队第 ${index + 1} 位角色（操控模式）`,
+      },
       handler: () => switchControl(index),
       // A freed camera is the orbit camera, whose views take the digits
       when: isLeadingSquad,
@@ -58,7 +61,10 @@ export function mountHGRPWorkbench(world: World): () => void {
   const offTimeStop = registerShortcut({
     code: 'KeyZ',
     key: 'Z',
-    description: 'Stop or resume time; the camera stays free (control mode)',
+    description: {
+      en: 'Stop or resume time; the camera stays free (control mode)',
+      zh: '时停或恢复；相机仍可自由移动（操控模式）',
+    },
     handler: toggleTimeStop,
     when: isControlling,
   });
@@ -66,7 +72,10 @@ export function mountHGRPWorkbench(world: World): () => void {
   const offFreeCamera = registerShortcut({
     code: 'KeyX',
     key: 'X',
-    description: 'Free the camera from the character, or give it back (time stopped)',
+    description: {
+      en: 'Free the camera from the character, or give it back (time stopped)',
+      zh: '让相机脱离角色，或回到角色（时停中）',
+    },
     handler: toggleFreeCamera,
     when: isTimeStopped,
   });

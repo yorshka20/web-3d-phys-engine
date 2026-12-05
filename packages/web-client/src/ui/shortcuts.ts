@@ -7,12 +7,14 @@
 // where the hint says), except `?`, which has no code of its own.
 
 import { isTypingTarget } from '@ecs/utils/sceneSurface';
+import type { Text } from './i18n/text';
+import { text } from './i18n/locale';
 
 export interface Shortcut {
   code: string;
   // What the hint shows for the key: 'F', 'Home', '1', '?'
   key: string;
-  description: string;
+  description: Text;
   handler?: () => void;
   // The binding answers only while this holds. Two bindings may share a key only when both
   // have one: the key's meaning then depends on a mode (the free camera, control mode), and
@@ -29,7 +31,7 @@ export function registerShortcut(shortcut: Shortcut): () => void {
     (existing) => (existing.handler || shortcut.handler) && !(existing.when && shortcut.when),
   );
   if (clash) {
-    throw new Error(`[shortcuts] ${shortcut.key} is already bound to "${clash.description}"`);
+    throw new Error(`[shortcuts] ${shortcut.key} is already bound to "${clash.description.en}"`);
   }
   const taken = sharing[0];
   if (taken && !taken.handler && !shortcut.handler) {
@@ -67,31 +69,55 @@ function dispatch(event: KeyboardEvent): void {
 registerShortcut({
   code: 'KeyW',
   key: 'W A S D',
-  description: 'Move the camera target, or the controlled character',
+  description: {
+    en: 'Move the camera target, or the controlled character',
+    zh: '移动相机目标点，或移动操控的角色',
+  },
 });
 registerShortcut({
   code: 'Space',
   key: 'Space / C',
-  description: 'Target up / down, or jump (controlled character)',
+  description: {
+    en: 'Target up / down, or jump (controlled character)',
+    zh: '目标点上升 / 下降，或跳跃（操控角色）',
+  },
 });
 registerShortcut({
   code: 'ShiftLeft',
   key: 'Shift',
-  description: 'Move faster; dodge or dash (press), sprint (hold, controlled character)',
+  description: {
+    en: 'Move faster; dodge or dash (press), sprint (hold, controlled character)',
+    zh: '加速移动；闪避或冲刺（点按），疾跑（按住，操控角色）',
+  },
 });
 registerShortcut({
   code: 'ControlLeft',
   key: 'Ctrl',
-  description: 'Walk / run toggle (controlled character)',
+  description: { en: 'Walk / run toggle (controlled character)', zh: '走 / 跑切换（操控角色）' },
 });
 registerShortcut({
   code: 'AltLeft',
   key: 'Alt',
-  description: 'Free the cursor while held (control mode)',
+  description: {
+    en: 'Free the cursor while held (control mode)',
+    zh: '按住时释放鼠标指针（操控模式）',
+  },
 });
-registerShortcut({ code: 'KeyE', key: 'E', description: 'Skill (controlled character)' });
-registerShortcut({ code: 'KeyQ', key: 'Q', description: 'Ultimate skill (controlled character)' });
-registerShortcut({ code: 'KeyR', key: 'R', description: 'Combo skill (controlled character)' });
+registerShortcut({
+  code: 'KeyE',
+  key: 'E',
+  description: { en: 'Skill (controlled character)', zh: '战技（操控角色）' },
+});
+registerShortcut({
+  code: 'KeyQ',
+  key: 'Q',
+  description: { en: 'Ultimate skill (controlled character)', zh: '终结技（操控角色）' },
+});
+registerShortcut({
+  code: 'KeyR',
+  key: 'R',
+  description: { en: 'Combo skill (controlled character)', zh: '连携技（操控角色）' },
+});
 
 const HINT_STYLE = `
 #shortcut-hint {
@@ -143,16 +169,21 @@ export function mountShortcutHint(): () => void {
     list.hidden = !list.hidden;
     if (list.hidden) return;
     const rows = listShortcuts()
-      .map((entry) => `<tr><td>${entry.key}</td><td>${entry.description}</td></tr>`)
+      .map((entry) => `<tr><td>${entry.key}</td><td>${text(entry.description)}</td></tr>`)
       .join('');
     list.innerHTML = `<table>${rows}</table>`;
   };
   button.addEventListener('click', toggle);
-  registerShortcut({ code: 'Question', key: '?', description: 'This list', handler: toggle });
+  registerShortcut({
+    code: 'Question',
+    key: '?',
+    description: { en: 'This list', zh: '本列表' },
+    handler: toggle,
+  });
   registerShortcut({
     code: 'Escape',
     key: 'Esc',
-    description: 'Close this list',
+    description: { en: 'Close this list', zh: '关闭本列表' },
     handler: () => {
       list.hidden = true;
     },

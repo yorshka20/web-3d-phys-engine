@@ -23,6 +23,8 @@ import {
   Vec3Field,
 } from './ControlFields';
 import { WeatherFields } from './WeatherFields';
+import { useText } from '../../i18n/locale';
+import { useMessages } from '../messages';
 
 export function StageTab() {
   const looks = useWorkbench((state) => state.looks);
@@ -30,7 +32,10 @@ export function StageTab() {
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
-  const [lookName, setLookName] = useState('My look');
+  const m = useMessages();
+  const t = m.stage;
+  const tx = useText();
+  const [lookName, setLookName] = useState(t.defaultLookName);
 
   const opts = getStageDebugOptions();
   const {
@@ -58,16 +63,16 @@ export function StageTab() {
   const sections: SectionDefinition[] = [
     {
       id: 'look',
-      title: 'Look presets',
+      title: t.looks,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
           <SelectField
-            label="Preset"
+            label={t.preset}
             value={activeLookId}
             options={looks.map((preset) => ({
               value: preset.id,
-              label: preset.builtin ? preset.label : `${preset.label} (saved)`,
+              label: preset.builtin ? tx(preset.label) : m.common.savedLook(tx(preset.label)),
             }))}
             onValueChange={(id) => {
               selectLookPreset(id);
@@ -77,7 +82,7 @@ export function StageTab() {
           <div className="hgrp-action-grid">
             <Button size="1" variant="soft" onClick={() => setSaveDialogOpen(true)}>
               <Save size={12} />
-              Save as…
+              {m.common.saveAs}
             </Button>
             <Button
               size="1"
@@ -91,19 +96,19 @@ export function StageTab() {
               }}
             >
               <Trash2 size={12} />
-              Delete
+              {m.common.delete}
             </Button>
             <Button size="1" variant="soft" color="gray" onClick={exportCurrentLook}>
               <Download size={12} />
-              Export
+              {m.common.export}
             </Button>
             <Button size="1" variant="soft" color="gray" onClick={importLookFile}>
               <Upload size={12} />
-              Import
+              {m.common.import}
             </Button>
           </div>
           <SliderField
-            label="Global scale"
+            label={t.globalScale}
             value={hgrpStage.globalScale}
             min={0.1}
             max={20}
@@ -118,12 +123,12 @@ export function StageTab() {
     },
     {
       id: 'lighting',
-      title: 'Lighting & shadow',
+      title: t.lighting,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
           <SliderField
-            label="Bangs over brows"
+            label={t.bangsOverBrows}
             value={sceneSettings.hairOverBrowOpacity}
             min={0}
             max={1}
@@ -134,7 +139,7 @@ export function StageTab() {
             }}
           />
           <Vec3Field
-            label="Light direction"
+            label={t.lightDirection}
             value={sceneSettings.lightDirection}
             min={-1}
             max={1}
@@ -145,7 +150,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Light intensity"
+            label={t.lightIntensity}
             value={sceneSettings.lightIntensity}
             min={0}
             max={3}
@@ -156,7 +161,7 @@ export function StageTab() {
             }}
           />
           <ColorField
-            label="Light color"
+            label={t.lightColor}
             value={sceneSettings.lightColor}
             onChange={(next) => {
               sceneSettings.lightColor = [next[0], next[1], next[2]];
@@ -164,7 +169,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Ambient intensity"
+            label={t.ambientIntensity}
             value={sceneSettings.ambientIntensity}
             min={0}
             max={1.5}
@@ -175,7 +180,7 @@ export function StageTab() {
             }}
           />
           <SwitchField
-            label="Character self-shadow"
+            label={t.selfShadow}
             checked={sceneSettings.shadow.enabled}
             onCheckedChange={(v) => {
               sceneSettings.shadow.enabled = v;
@@ -185,7 +190,7 @@ export function StageTab() {
           {sceneSettings.shadow.enabled && (
             <>
               <SliderField
-                label="Shadow strength"
+                label={t.shadowStrength}
                 value={sceneSettings.shadow.strength}
                 min={0}
                 max={1}
@@ -196,7 +201,7 @@ export function StageTab() {
                 }}
               />
               <SliderField
-                label="Depth bias"
+                label={t.depthBias}
                 value={sceneSettings.shadow.depthBias}
                 min={0}
                 max={0.01}
@@ -207,7 +212,7 @@ export function StageTab() {
                 }}
               />
               <SliderField
-                label="Normal bias"
+                label={t.normalBias}
                 value={sceneSettings.shadow.normalBias}
                 min={0}
                 max={6}
@@ -224,11 +229,11 @@ export function StageTab() {
     },
     {
       id: 'backdrop',
-      title: 'Backdrop',
+      title: t.backdrop,
       render: () => (
         <div className="hgrp-field-list">
           <ColorField
-            label="Background"
+            label={t.background}
             value={sceneSettings.clearColor}
             onChange={(next) => {
               sceneSettings.clearColor = [next[0], next[1], next[2]];
@@ -237,12 +242,12 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Floor"
+            label={t.floor}
             value={floorSettings.mode}
             options={[
-              { value: 'checker', label: 'Checker' },
-              { value: 'solid', label: 'Solid' },
-              { value: 'hidden', label: 'Hidden' },
+              { value: 'checker', label: t.floorModes.checker },
+              { value: 'solid', label: t.floorModes.solid },
+              { value: 'hidden', label: t.floorModes.hidden },
             ]}
             onValueChange={(value) => {
               floorSettings.mode = value as typeof floorSettings.mode;
@@ -253,7 +258,7 @@ export function StageTab() {
           {floorSettings.mode !== 'hidden' && (
             <>
               <ColorField
-                label={floorSettings.mode === 'checker' ? 'Floor color A' : 'Floor color'}
+                label={floorSettings.mode === 'checker' ? t.floorColorA : t.floorColor}
                 value={floorSettings.colorA}
                 onChange={(next) => {
                   floorSettings.colorA = [next[0], next[1], next[2]];
@@ -264,7 +269,7 @@ export function StageTab() {
               {floorSettings.mode === 'checker' && (
                 <>
                   <ColorField
-                    label="Floor color B"
+                    label={t.floorColorB}
                     value={floorSettings.colorB}
                     onChange={(next) => {
                       floorSettings.colorB = [next[0], next[1], next[2]];
@@ -273,7 +278,7 @@ export function StageTab() {
                     }}
                   />
                   <SliderField
-                    label="Cell size"
+                    label={t.cellSize}
                     value={floorSettings.cellSize}
                     min={0.5}
                     max={20}
@@ -287,7 +292,7 @@ export function StageTab() {
                 </>
               )}
               <SliderField
-                label="Fade start"
+                label={t.fadeStart}
                 value={floorSettings.fadeStart}
                 min={0}
                 max={100}
@@ -299,7 +304,7 @@ export function StageTab() {
                 }}
               />
               <SliderField
-                label="Fade end"
+                label={t.fadeEnd}
                 value={floorSettings.fadeEnd}
                 min={0}
                 max={200}
@@ -317,12 +322,12 @@ export function StageTab() {
     },
     {
       id: 'light-rig',
-      title: 'Character light rig',
+      title: t.lightRig,
       badge: `${activeSceneLightCount()} / ${hgrpLightRig.loaded}`,
       render: () => (
         <div className="hgrp-field-list">
           <SwitchField
-            label="Rig enabled"
+            label={t.rigEnabled}
             checked={sceneLights.enabled}
             onCheckedChange={(v) => {
               sceneLights.enabled = v;
@@ -330,7 +335,7 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Page"
+            label={t.page}
             value={hgrpLightRig.page}
             options={lightPages.map((page) => ({ value: page, label: page }))}
             onValueChange={(value) => {
@@ -339,7 +344,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Intensity scale"
+            label={t.intensityScale}
             value={sceneLights.intensityScale}
             min={0}
             max={2}
@@ -352,7 +357,7 @@ export function StageTab() {
           {(['diffuse', 'ramp', 'specular', 'rim', 'fog'] as const).map((typeKey) => (
             <SwitchField
               key={typeKey}
-              label={`Type: ${typeKey}`}
+              label={t.lightType(typeKey)}
               checked={sceneLights.types[typeKey]}
               onCheckedChange={(v) => {
                 sceneLights.types[typeKey] = v;
@@ -365,15 +370,15 @@ export function StageTab() {
     },
     {
       id: 'environment',
-      title: 'Lighting environment (IBL + ambient)',
+      title: t.environment,
       render: () => (
         <div className="hgrp-field-list">
           <SelectField
-            label="Source"
+            label={t.source}
             value={sceneEnvironment.source}
             options={[
-              { value: 'hdri', label: 'HDRI' },
-              { value: 'procedural', label: 'Procedural sky' },
+              { value: 'hdri', label: t.sources.hdri },
+              { value: 'procedural', label: t.sources.procedural },
             ]}
             onValueChange={(value) => {
               sceneEnvironment.source = value as EnvironmentSource;
@@ -381,11 +386,14 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="HDRI"
+            label={t.hdri}
             value={hgrpEnvironment.hdri}
             options={hdris.map((hdri) => ({
               value: hdri.id,
-              label: hgrpEnvironment.loading === hdri.id ? `${hdri.label} (loading…)` : hdri.label,
+              label:
+                hgrpEnvironment.loading === hdri.id
+                  ? t.hdriLoading(tx(hdri.label))
+                  : tx(hdri.label),
             }))}
             onValueChange={(value) => {
               const done = selectHGRPEnvironment(value as typeof hgrpEnvironment.hdri);
@@ -394,7 +402,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Rotation"
+            label={t.rotation}
             value={sceneEnvironment.yaw}
             min={-180}
             max={180}
@@ -411,13 +419,13 @@ export function StageTab() {
       ? [
           {
             id: 'weather',
-            title: 'Weather',
+            title: t.weather,
             badge: weather.preview
-              ? 'preview'
+              ? t.weatherBadges.preview
               : weather.raining
-                ? 'raining'
+                ? t.weatherBadges.raining
                 : weather.snowing
-                  ? 'snowing'
+                  ? t.weatherBadges.snowing
                   : undefined,
             render: () => <WeatherFields weather={weather} onChange={bump} />,
           },
@@ -425,12 +433,12 @@ export function StageTab() {
       : []),
     {
       id: 'post',
-      title: 'Post-processing',
+      title: t.post,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
           <SliderField
-            label="Exposure"
+            label={t.exposure}
             value={sceneSettings.exposure}
             min={0.1}
             max={4}
@@ -441,7 +449,7 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Anti-aliasing"
+            label={t.antiAliasing}
             value={sceneSettings.antiAliasing}
             options={opts.aaModes.map((mode) => ({ value: mode, label: mode }))}
             onValueChange={(value) => {
@@ -450,7 +458,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="TAA blend"
+            label={t.taaBlend}
             value={taaSettings.blend}
             min={0.02}
             max={0.5}
@@ -461,7 +469,7 @@ export function StageTab() {
             }}
           />
           <SwitchField
-            label="Sharpen"
+            label={t.sharpen}
             checked={sharpenSettings.enabled}
             onCheckedChange={(value) => {
               sharpenSettings.enabled = value;
@@ -469,7 +477,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Sharpen amount"
+            label={t.sharpenAmount}
             value={sharpenSettings.amount}
             min={0}
             max={2}
@@ -480,7 +488,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Sharpen radius (px)"
+            label={t.sharpenRadius}
             value={sharpenSettings.radius}
             min={0.5}
             max={3}
@@ -491,7 +499,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Sharpen threshold"
+            label={t.sharpenThreshold}
             value={sharpenSettings.threshold}
             min={0}
             max={0.1}
@@ -502,12 +510,12 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Sharpen taps"
+            label={t.sharpenTaps}
             value={String(sharpenSettings.taps)}
             options={[
-              { value: '1', label: '1 (diagonal)' },
-              { value: '2', label: '2 (diagonal pair)' },
-              { value: '4', label: '4 (cross)' },
+              { value: '1', label: t.sharpenTapOptions[1] },
+              { value: '2', label: t.sharpenTapOptions[2] },
+              { value: '4', label: t.sharpenTapOptions[4] },
             ]}
             onValueChange={(value) => {
               sharpenSettings.taps = Number(value) as 1 | 2 | 4;
@@ -515,7 +523,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Contrast"
+            label={t.contrast}
             value={tonemapSettings.contrast}
             min={0.5}
             max={2}
@@ -526,7 +534,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Saturation"
+            label={t.saturation}
             value={tonemapSettings.saturation}
             min={0}
             max={2}
@@ -537,7 +545,7 @@ export function StageTab() {
             }}
           />
           <ColorField
-            label="Color filter"
+            label={t.colorFilter}
             value={tonemapSettings.colorFilter}
             onChange={(next) => {
               tonemapSettings.colorFilter = [next[0], next[1], next[2]];
@@ -549,11 +557,11 @@ export function StageTab() {
     },
     {
       id: 'bloom',
-      title: 'Bloom',
+      title: t.bloom,
       render: () => (
         <div className="hgrp-field-list">
           <SliderField
-            label="Threshold"
+            label={t.threshold}
             value={bloomSettings.threshold}
             min={0}
             max={4}
@@ -564,7 +572,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Character threshold"
+            label={t.characterThreshold}
             value={bloomSettings.characterThreshold}
             min={0}
             max={4}
@@ -575,7 +583,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Character intensity"
+            label={t.characterIntensity}
             value={bloomSettings.characterIntensity}
             min={0}
             max={4}
@@ -586,7 +594,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Intensity"
+            label={t.intensity}
             value={bloomSettings.intensity}
             min={0}
             max={4}
@@ -597,7 +605,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Subtract"
+            label={t.subtract}
             value={bloomSettings.subtract}
             min={0}
             max={1}
@@ -608,7 +616,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Scatter"
+            label={t.scatter}
             value={bloomSettings.scatter}
             min={0.05}
             max={0.95}
@@ -619,7 +627,7 @@ export function StageTab() {
             }}
           />
           <ColorField
-            label="Tint"
+            label={t.tint}
             value={bloomSettings.tint}
             onChange={(next) => {
               bloomSettings.tint = [next[0], next[1], next[2]];
@@ -627,7 +635,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Max iterations"
+            label={t.maxIterations}
             value={bloomSettings.maxIterations}
             min={1}
             max={8}
@@ -642,17 +650,17 @@ export function StageTab() {
     },
     {
       id: 'debug-view',
-      title: 'Debug view',
+      title: t.debugView,
       badge:
         sceneSettings.debugView.view !== 'off' ||
         sceneSettings.debugView.slot !== 'off' ||
         sceneSettings.debugView.term !== 'off'
-          ? 'ACTIVE'
+          ? t.active
           : undefined,
       render: () => (
         <div className="hgrp-field-list">
           <SelectField
-            label="Lighting term"
+            label={t.lightingTerm}
             value={sceneSettings.debugView.term}
             options={opts.terms.map((name) => ({ value: name, label: name }))}
             onValueChange={(value) => {
@@ -661,7 +669,7 @@ export function StageTab() {
             }}
           />
           <SwitchField
-            label="Hide shadow shells"
+            label={t.hideShadowShells}
             checked={sceneSettings.debugView.hideShadowShells}
             onCheckedChange={(value) => {
               sceneSettings.debugView.hideShadowShells = value;
@@ -669,7 +677,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Term gain"
+            label={t.termGain}
             value={sceneSettings.debugView.termGain}
             min={0.25}
             max={16}
@@ -680,7 +688,7 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Texture slot"
+            label={t.textureSlot}
             value={sceneSettings.debugView.slot}
             options={opts.slots.map((name) => ({ value: name, label: name }))}
             onValueChange={(value) => {
@@ -689,7 +697,7 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Channel"
+            label={t.channel}
             value={sceneSettings.debugView.channel}
             options={opts.channels.map((name) => ({ value: name, label: name }))}
             onValueChange={(value) => {
@@ -698,7 +706,7 @@ export function StageTab() {
             }}
           />
           <SelectField
-            label="Frame view"
+            label={t.frameView}
             value={sceneSettings.debugView.view}
             options={opts.views.map((name) => ({ value: name, label: name }))}
             onValueChange={(value) => {
@@ -707,7 +715,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Bloom level"
+            label={t.bloomLevel}
             value={sceneSettings.debugView.bloomLevel}
             min={0}
             max={7}
@@ -718,7 +726,7 @@ export function StageTab() {
             }}
           />
           <SliderField
-            label="Diff gain"
+            label={t.diffGain}
             value={sceneSettings.debugView.diffGain}
             min={1}
             max={64}
@@ -730,12 +738,10 @@ export function StageTab() {
           />
           <div className="hgrp-action-grid">
             <Button size="1" variant="soft" onClick={() => opts.requestFrameHold()}>
-              Hold frame again
+              {t.holdFrame}
             </Button>
           </div>
-          <div className="hgrp-readout-pill">
-            Heat: blue 1/16 · 1/4 · green 1 · yellow 4 · red 16 · white = bloom edge
-          </div>
+          <div className="hgrp-readout-pill">{t.heatLegend}</div>
         </div>
       ),
     },
@@ -747,13 +753,13 @@ export function StageTab() {
 
       <Dialog.Root open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
         <Dialog.Content maxWidth="360px">
-          <Dialog.Title>Save look preset</Dialog.Title>
+          <Dialog.Title>{t.saveLook}</Dialog.Title>
           <Dialog.Description size="2" mb="3">
-            Store the current lighting, environment, and post-processing settings in localStorage.
+            {t.saveLookDescription}
           </Dialog.Description>
           <TextField.Root
             value={lookName}
-            placeholder="Preset name"
+            placeholder={t.lookName}
             onChange={(event) => setLookName(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && lookName.trim()) {
@@ -765,7 +771,7 @@ export function StageTab() {
           <Flex gap="2" mt="4" justify="end">
             <Dialog.Close>
               <Button variant="soft" color="gray">
-                Cancel
+                {m.common.cancel}
               </Button>
             </Dialog.Close>
             <Button
@@ -774,7 +780,7 @@ export function StageTab() {
                 setSaveDialogOpen(false);
               }}
             >
-              Save
+              {m.common.save}
             </Button>
           </Flex>
         </Dialog.Content>

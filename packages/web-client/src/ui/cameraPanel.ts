@@ -71,7 +71,7 @@ export function mountCameraPanel(camera: Entity): () => void {
         '…': '',
         ...Object.fromEntries(
           CAMERA_VIEW_PRESETS.map((preset) => [
-            preset.key ? `${preset.label} (${preset.key})` : preset.label,
+            preset.key ? `${preset.label.en} (${preset.key})` : preset.label.en,
             preset.id,
           ]),
         ),

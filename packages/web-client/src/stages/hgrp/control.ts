@@ -18,10 +18,12 @@ import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { cameraViews } from '../../ui/camera/views';
+import type { Text } from '../../ui/i18n/text';
 import {
   applyHGRPPlacement,
   ensureHGRPClip,
   hasHGRPAvatar,
+  hgrpCharacterName,
   type HGRPStageCharacter,
   hgrpStage,
 } from './characters';
@@ -86,7 +88,7 @@ interface ControlSession {
 
 /** How far entering control mode has got with one squad member's clips and skill effects. */
 export interface HGRPControlLoad {
-  label: string;
+  name: Text;
   clips: { done: number; total: number };
   effects: { done: number; total: number };
   // The effects are loaded and their pipelines compiling, which reports no progress of its own
@@ -130,7 +132,7 @@ export function onHGRPControlLoading(listener: () => void): () => void {
 // The squad's load records, published as a fresh snapshot on every change
 function trackLoading(members: readonly HGRPStageCharacter[]) {
   const records: HGRPControlLoad[] = members.map((member) => ({
-    label: member.label,
+    name: hgrpCharacterName(member),
     clips: { done: 0, total: 0 },
     effects: { done: 0, total: 0 },
     compiling: false,

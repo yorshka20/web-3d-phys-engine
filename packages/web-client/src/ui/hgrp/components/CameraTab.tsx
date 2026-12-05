@@ -20,6 +20,8 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
+import { useText } from '../../i18n/locale';
+import { useMessages } from '../messages';
 
 export function CameraTab() {
   const controlMode = useWorkbench((state) => state.control);
@@ -28,6 +30,8 @@ export function CameraTab() {
   const bump = () => setTick((n) => n + 1);
   const [selectedView, setSelectedView] = useState('');
   const [bodyType, setBodyType] = useState('');
+  const t = useMessages().camera;
+  const tx = useText();
 
   // Pull live orbit values only while the Camera tab is mounted
   useEffect(() => {
@@ -40,7 +44,7 @@ export function CameraTab() {
 
   const active = getActiveCameraComponents();
   if (!active) {
-    return <div className="hgrp-readout-pill">No active camera entity found.</div>;
+    return <div className="hgrp-readout-pill">{t.noCamera}</div>;
   }
 
   const { control, camera, transform } = active;
@@ -52,31 +56,28 @@ export function CameraTab() {
   const sections: SectionDefinition[] = [
     {
       id: 'control',
-      title: 'Third-person control',
+      title: t.control,
       defaultOpen: true,
       render: () =>
         controlled ? (
           <div className="hgrp-field-list">
             <div className="hgrp-readout-pill">
-              {controlled.name} · {controlled.bodyType} locomotion
+              {t.locomotion(tx(controlled.name), controlled.bodyType)}
             </div>
-            <div className="hgrp-readout-pill">
-              WASD move · Shift sprint · Ctrl walk / run · mouse turns the camera (click to capture
-              the cursor) · hold Alt to free the cursor · wheel to zoom
-            </div>
+            <div className="hgrp-readout-pill">{t.controlHelp}</div>
             <Button size="1" variant="soft" onClick={exitControl}>
               <LogOut size={12} />
-              Exit control
+              {t.exitControl}
             </Button>
           </div>
         ) : controlMode.available ? (
           <div className="hgrp-field-list">
             {controlMode.bodyTypes.length > 0 && (
               <SelectField
-                label="Locomotion set"
+                label={t.locomotionSet}
                 value={bodyType}
                 options={[
-                  { value: '', label: 'Choose body type…' },
+                  { value: '', label: t.chooseBodyType },
                   ...controlMode.bodyTypes.map((type) => ({ value: type, label: type })),
                 ]}
                 onValueChange={setBodyType}
@@ -89,29 +90,27 @@ export function CameraTab() {
               onClick={() => void enterControl(bodyType || undefined)}
             >
               <Footprints size={12} />
-              Control {subjectName}
+              {t.controlSubject(subjectName ? tx(subjectName) : '')}
             </Button>
           </div>
         ) : (
-          <div className="hgrp-readout-pill">
-            The focused character needs an Avatar to be controlled.
-          </div>
+          <div className="hgrp-readout-pill">{t.needsAvatar}</div>
         ),
     },
     {
       id: 'views',
-      title: 'Quick views',
+      title: t.quickViews,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
           <SelectField
-            label="Preset angle"
+            label={t.presetAngle}
             value={selectedView}
             options={[
-              { value: '', label: 'Select preset…' },
+              { value: '', label: t.selectPreset },
               ...CAMERA_VIEW_PRESETS.map((view) => ({
                 value: view.id,
-                label: view.key ? `${view.label} (${view.key})` : view.label,
+                label: view.key ? `${tx(view.label)} (${view.key})` : tx(view.label),
               })),
             ]}
             onValueChange={(value) => {
@@ -123,15 +122,15 @@ export function CameraTab() {
           <div className="hgrp-action-grid">
             <Button size="1" variant="soft" onClick={frameCameraSubject}>
               <Focus size={12} />
-              Frame (F)
+              {t.frame}
             </Button>
             <Button size="1" variant="soft" onClick={faceCameraSubject}>
               <ScanFace size={12} />
-              Face (G)
+              {t.face}
             </Button>
             <Button size="1" variant="soft" color="gray" onClick={resetCameraView}>
               <RotateCcw size={12} />
-              Reset (Home)
+              {t.reset}
             </Button>
           </div>
         </div>
@@ -147,12 +146,12 @@ export function CameraTab() {
 
     sections.push({
       id: 'orbit',
-      title: 'Orbit state',
+      title: t.orbit,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-field-list">
           <Vec3Field
-            label="Target"
+            label={t.target}
             value={[orbitConfig.target[0], orbitConfig.target[1], orbitConfig.target[2]]}
             step={0.05}
             onChange={(next) => {
@@ -161,7 +160,7 @@ export function CameraTab() {
             }}
           />
           <SliderField
-            label="Distance"
+            label={t.distance}
             value={orbitState.distance}
             min={orbitConfig.minDistance}
             max={orbitConfig.maxDistance}
@@ -172,7 +171,7 @@ export function CameraTab() {
             }}
           />
           <SliderField
-            label="Azimuth (deg)"
+            label={t.azimuth}
             value={(orbitState.azimuth * 180) / Math.PI}
             min={-180}
             max={180}
@@ -183,7 +182,7 @@ export function CameraTab() {
             }}
           />
           <SliderField
-            label="Elevation (deg)"
+            label={t.elevation}
             value={(orbitState.elevation * 180) / Math.PI}
             min={-89}
             max={89}
@@ -194,7 +193,7 @@ export function CameraTab() {
             }}
           />
           <div className="hgrp-readout-pill">
-            pos: [{pos[0].toFixed(2)}, {pos[1].toFixed(2)}, {pos[2].toFixed(2)}]
+            {t.position}: [{pos[0].toFixed(2)}, {pos[1].toFixed(2)}, {pos[2].toFixed(2)}]
           </div>
         </div>
       ),
@@ -202,11 +201,11 @@ export function CameraTab() {
 
     sections.push({
       id: 'controls',
-      title: 'Sensitivity & limits',
+      title: t.sensitivity,
       render: () => (
         <div className="hgrp-field-list">
           <SliderField
-            label="Zoom sensitivity"
+            label={t.zoomSensitivity}
             value={orbitConfig.zoomSensitivity}
             min={0.0005}
             max={0.02}
@@ -214,7 +213,7 @@ export function CameraTab() {
             onChange={(v) => pushOrbit({ zoomSensitivity: v })}
           />
           <SliderField
-            label="Rotation sensitivity"
+            label={t.rotationSensitivity}
             value={orbitConfig.rotationSensitivity}
             min={0.001}
             max={0.03}
@@ -222,7 +221,7 @@ export function CameraTab() {
             onChange={(v) => pushOrbit({ rotationSensitivity: v })}
           />
           <SliderField
-            label="Pan sensitivity"
+            label={t.panSensitivity}
             value={orbitConfig.panSensitivity}
             min={0.001}
             max={0.05}
@@ -230,7 +229,7 @@ export function CameraTab() {
             onChange={(v) => pushOrbit({ panSensitivity: v })}
           />
           <SliderField
-            label="Move speed"
+            label={t.moveSpeed}
             value={orbitConfig.moveSpeed}
             min={0.5}
             max={60}
@@ -238,22 +237,22 @@ export function CameraTab() {
             onChange={(v) => pushOrbit({ moveSpeed: v })}
           />
           <SwitchField
-            label="Enable zoom"
+            label={t.enableZoom}
             checked={orbitConfig.enableZoom}
             onCheckedChange={(v) => pushOrbit({ enableZoom: v })}
           />
           <SwitchField
-            label="Enable rotation"
+            label={t.enableRotation}
             checked={orbitConfig.enableRotation}
             onCheckedChange={(v) => pushOrbit({ enableRotation: v })}
           />
           <SwitchField
-            label="Enable pan"
+            label={t.enablePan}
             checked={orbitConfig.enablePan}
             onCheckedChange={(v) => pushOrbit({ enablePan: v })}
           />
           <SliderField
-            label="Min distance"
+            label={t.minDistance}
             value={orbitConfig.minDistance}
             min={0.05}
             max={10}
@@ -261,7 +260,7 @@ export function CameraTab() {
             onChange={(v) => pushOrbit({ minDistance: v })}
           />
           <SliderField
-            label="Max distance"
+            label={t.maxDistance}
             value={orbitConfig.maxDistance}
             min={5}
             max={500}
@@ -275,11 +274,11 @@ export function CameraTab() {
 
   sections.push({
     id: 'projection',
-    title: 'Projection',
+    title: t.projection,
     render: () => (
       <div className="hgrp-field-list">
         <SliderField
-          label="Field of view (FOV)"
+          label={t.fov}
           value={camera.fov}
           min={20}
           max={120}
@@ -290,7 +289,7 @@ export function CameraTab() {
           }}
         />
         <SliderField
-          label="Near clip"
+          label={t.near}
           value={camera.near}
           min={0.001}
           max={5}
@@ -301,7 +300,7 @@ export function CameraTab() {
           }}
         />
         <SliderField
-          label="Far clip"
+          label={t.far}
           value={camera.far}
           min={10}
           max={5000}
