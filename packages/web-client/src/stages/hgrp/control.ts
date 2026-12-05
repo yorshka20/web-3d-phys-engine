@@ -33,7 +33,12 @@ import type { HGRPMontageClip } from './battleData';
 import { type HGRPCombat, hgrpCombat } from './combat';
 import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
 import { hgrpMovementTuning } from './movement';
-import { attachHGRPSkillVfx, detachHGRPSkillVfx, loadHGRPSkillVfx } from './skillVfx';
+import {
+  attachHGRPSkillVfx,
+  detachHGRPSkillVfx,
+  loadHGRPSkillVfx,
+  preloadHGRPSkillVfx,
+} from './skillVfx';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
@@ -232,7 +237,11 @@ export async function enterHGRPControl(
   );
   const entity = character.entity;
   if (!entity) throw new Error(`[hgrp] ${character.label} is not loaded`);
-  const skillVfx = loadHGRPSkillVfx(character, modelOf(character));
+  // Compiled before control starts, so the first cast of each effect does not stall
+  const skillVfx = loadHGRPSkillVfx(character, modelOf(character)).then(async (skills) => {
+    if (skills) await preloadHGRPSkillVfx(skills);
+    return skills;
+  });
   const [options, ...settled] = await Promise.allSettled([
     controlOptions(character, bodyType, {}),
     ...candidates.map(async (other) =>
