@@ -101,11 +101,12 @@ function skillsByState(battle: HGRPBattle): Record<string, StateSkill> {
 /**
  * Loads the effects of the skills `character`'s actions cast, resolved on `model`. Never
  * rejects: without battle data or a model there are none, an effect that fails to load is
- * logged and left out.
+ * logged and left out. `progress` hears how many effects there are and each one that settles.
  */
 export async function loadHGRPSkillVfx(
   character: HGRPStageCharacter,
   model: GLTFModel | undefined,
+  progress?: { add(count: number): void; done(): void },
 ): Promise<HGRPSkillVfx | undefined> {
   let battle: HGRPBattle | undefined;
   try {
@@ -136,13 +137,15 @@ export async function loadHGRPSkillVfx(
   }
   const effects = new Map<string, LoadedSkillEffect>();
   const names = new Set([...bySkill.values()].flatMap((actions) => actions.map((a) => a.effect)));
+  progress?.add(names.size);
   await Promise.all(
     [...names].map((name) =>
       loadHGRPEffect(name)
         .then(({ effect, resources }) => void effects.set(name, { effect, resources }))
         .catch((error: unknown) => {
           console.error(`[hgrp] ${character.label}: skill effect ${name} failed to load`, error);
-        }),
+        })
+        .finally(() => progress?.done()),
     ),
   );
   if (reader.skipped.size > 0) {

@@ -93,8 +93,11 @@ import {
   hgrpNeedsBodyType,
   releaseHGRPCharacter,
   hgrpControlled,
+  hgrpControlLoading,
+  type HGRPControlLoad,
   hgrpSquad,
   onHGRPControlChange,
+  onHGRPControlLoading,
   switchHGRPControl,
 } from '../../stages/hgrp/control';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
@@ -427,6 +430,43 @@ export function subscribeLoads(listener: () => void): () => void {
 
 export function getLoads(): readonly WorkbenchLoad[] {
   return loads;
+}
+
+// ---- Control mode load ----
+
+const controlLoadListeners = new Set<() => void>();
+let controlLoad: readonly HGRPControlLoad[] | undefined;
+let controlLoadFrame = 0;
+let releaseControlLoading: (() => void) | undefined;
+
+// Every clip and effect that arrives reports; the display needs at most one update per frame
+function scheduleControlLoadRefresh(): void {
+  if (controlLoadFrame) return;
+  controlLoadFrame = requestAnimationFrame(() => {
+    controlLoadFrame = 0;
+    controlLoad = hgrpControlLoading();
+    for (const listener of controlLoadListeners) listener();
+  });
+}
+
+export function subscribeControlLoad(listener: () => void): () => void {
+  controlLoadListeners.add(listener);
+  if (controlLoadListeners.size === 1) {
+    controlLoad = hgrpControlLoading();
+    releaseControlLoading = onHGRPControlLoading(scheduleControlLoadRefresh);
+  }
+  return () => {
+    controlLoadListeners.delete(listener);
+    if (controlLoadListeners.size === 0) {
+      releaseControlLoading?.();
+      releaseControlLoading = undefined;
+    }
+  };
+}
+
+/** What entering control mode is loading, per squad member; undefined when it loads nothing. */
+export function getControlLoad(): readonly HGRPControlLoad[] | undefined {
+  return controlLoad;
 }
 
 // ---- Playhead ----

@@ -79,7 +79,26 @@ interface ControlSession {
   locked: boolean;
 }
 
+/** How far entering control mode has got with one squad member's clips and skill effects. */
+export interface HGRPControlLoad {
+  label: string;
+  clips: { done: number; total: number };
+  effects: { done: number; total: number };
+  // The effects are loaded and their pipelines compiling, which reports no progress of its own
+  compiling: boolean;
+  ready: boolean;
+}
+
+// Counts the pieces of one load as they are asked for and as they arrive
+interface LoadCount {
+  add(count: number): void;
+  done(): void;
+}
+
 let session: ControlSession | undefined;
+// What entering control mode waits for, member by member; undefined while it waits for nothing
+let loading: readonly HGRPControlLoad[] | undefined;
+const loadingListeners = new Set<() => void>();
 // The body type each character was last put under control with, by asset id
 const chosenBodyTypes = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -91,6 +110,58 @@ export function onHGRPControlChange(listener: () => void): () => void {
 
 function emit(): void {
   for (const listener of listeners) listener();
+}
+
+/** What entering control mode is loading, per squad member; undefined when it loads nothing. */
+export function hgrpControlLoading(): readonly HGRPControlLoad[] | undefined {
+  return loading;
+}
+
+export function onHGRPControlLoading(listener: () => void): () => void {
+  loadingListeners.add(listener);
+  return () => loadingListeners.delete(listener);
+}
+
+// The squad's load records, published as a fresh snapshot on every change
+function trackLoading(members: readonly HGRPStageCharacter[]) {
+  const records: HGRPControlLoad[] = members.map((member) => ({
+    label: member.label,
+    clips: { done: 0, total: 0 },
+    effects: { done: 0, total: 0 },
+    compiling: false,
+    ready: false,
+  }));
+  const publish = () => {
+    loading = records.map((record) => ({
+      ...record,
+      clips: { ...record.clips },
+      effects: { ...record.effects },
+    }));
+    for (const listener of loadingListeners) listener();
+  };
+  const count = (part: { done: number; total: number }): LoadCount => ({
+    add: (n) => {
+      part.total += n;
+      publish();
+    },
+    done: () => {
+      part.done += 1;
+      publish();
+    },
+  });
+  publish();
+  return {
+    clips: (index: number) => count(records[index].clips),
+    effects: (index: number) => count(records[index].effects),
+    set: (index: number, state: Partial<Pick<HGRPControlLoad, 'compiling' | 'ready'>>) => {
+      Object.assign(records[index], state);
+      publish();
+    },
+    end: () => {
+      loading = undefined;
+      for (const listener of loadingListeners) listener();
+    },
+  };
 }
 
 /** The character under control and the locomotion set it moves with; undefined outside control mode. */
@@ -165,7 +236,8 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 async function controlOptions(
   character: HGRPStageCharacter,
   bodyType: string,
-  leader?: Entity,
+  leader: Entity | undefined,
+  progress: LoadCount,
 ): Promise<ControlledCharacterOptions> {
   const [settings, battle] = await Promise.all([hgrpGameplaySettings(), hgrpBattleOf(character)]);
   const model = modelOf(character);
@@ -177,9 +249,11 @@ async function controlOptions(
   const named = (suffix: string) => commonClipName(bodyType, suffix);
   const wanted = LOCOMOTION_CLIPS.filter((suffix) => pool.has(named(suffix)));
   const loaded = new Map<string, AnimationClip>();
+  progress.add(wanted.length);
   await Promise.all(
     wanted.map(async (suffix) => {
       const index = await ensureHGRPClip(character, named(suffix));
+      progress.done();
       loaded.set(suffix, model.animations![index]);
     }),
   );
@@ -193,11 +267,13 @@ async function controlOptions(
       (part) => part.clip,
     ),
   );
+  progress.add(clips.size);
   await Promise.all(
     [...clips].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
       // replaces the list
       const index = await ensureHGRPClip(character, name);
+      progress.done();
       byName.set(name, model.animations![index]);
     }),
   );
@@ -266,14 +342,16 @@ export async function enterHGRPControl(
   const team = hgrpStage.characters.filter(
     (member) => member === character || others.includes(member),
   );
+  const tracker = trackLoading(team);
   const prepared = await Promise.allSettled(
-    team.map(async (member) => {
+    team.map(async (member, index) => {
       const leads = member === character;
       const memberBodyType = leads ? bodyType : await bodyTypeOf(member, undefined, bodyType);
       const [options, skills] = await Promise.all([
-        controlOptions(member, memberBodyType, leads ? undefined : entity),
+        controlOptions(member, memberBodyType, leads ? undefined : entity, tracker.clips(index)),
         // Compiled before control starts, so the first cast of each effect does not stall
-        loadHGRPSkillVfx(member, modelOf(member)).then(async (loaded) => {
+        loadHGRPSkillVfx(member, modelOf(member), tracker.effects(index)).then(async (loaded) => {
+          tracker.set(index, { compiling: true });
           if (loaded) await preloadHGRPSkillVfx(loaded);
           return loaded;
         }),
@@ -283,9 +361,10 @@ export async function enterHGRPControl(
         headHeight(member, modelOf(member)!),
         member.anchor[2],
       ];
+      tracker.set(index, { compiling: false, ready: true });
       return { member, bodyType: memberBodyType, options, skills, lookAt };
     }),
-  );
+  ).finally(tracker.end);
   const leading = prepared[team.indexOf(character)];
   if (leading.status === 'rejected') throw leading.reason;
   const squad = hgrpSquadSetting(await hgrpGameplaySettings());
