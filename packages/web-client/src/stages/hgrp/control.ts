@@ -9,6 +9,7 @@ import {
   type ControlledPlayback,
   leadSquad,
   releaseCharacterControl,
+  switchSquadLeader,
   takeCharacterControl,
 } from '@ecs/entities/controlledCharacter';
 import { CameraModeManager } from '@ecs/systems/rendering/CameraModeManager';
@@ -47,22 +48,32 @@ import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 // gaits' speeds and kept in step by their phase curve, entered through a start
 // toward the asked direction and left through a stop on the foot the cycle stands on; Space
 // jumps off the foot the cycle stands on and lands back into the cycle or the stand. A tap of
-// a direction key from a stand turns on the spot toward it. The other characters on the stage
-// follow it as its squad, each with its own locomotion set. A character's body type and the
+// a direction key from a stand turns on the spot toward it. Up to three other characters on
+// the stage make up its squad and follow it, each with its own locomotion set; the player can
+// hand control to any of them, and the one let go follows in turn. A character's body type and the
 // way it moves come from its battle data and the game's MovementSetting (movement.ts); its
 // attack combo and skill, from its skill data (combat.ts).
 
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
 const BODY_TYPE_FOLDER = /^_common\/([^/]+)\//;
+// The game's squad: the character under control and up to three following it
+export const HGRP_SQUAD_SIZE = 4;
 
-interface ControlSession {
+interface SquadMember {
   character: HGRPStageCharacter;
   bodyType: string;
   // What the character played before, given back on exit
   playback: ControlledPlayback;
-  // The other characters following it, and what each played before
-  followers: { character: HGRPStageCharacter; playback: ControlledPlayback }[];
+  // The point of the character the camera looks at while it is under control, model space
+  lookAt: [number, number, number];
+}
+
+interface ControlSession {
+  // In stage order: the order the squad is shown and numbered in
+  members: SquadMember[];
+  // The member under control
+  leader: number;
   // The orbit view the camera returns to; a locked orbit keeps following its subject
   orbit: OrbitView | undefined;
   locked: boolean;
@@ -84,7 +95,20 @@ function emit(): void {
 
 /** The character under control and the locomotion set it moves with; undefined outside control mode. */
 export function hgrpControlled(): { character: HGRPStageCharacter; bodyType: string } | undefined {
-  return session && { character: session.character, bodyType: session.bodyType };
+  const leader = session?.members[session.leader];
+  return leader && { character: leader.character, bodyType: leader.bodyType };
+}
+
+/** The squad in control mode, in stage order, and which of them is under control. */
+export function hgrpSquad():
+  | { members: readonly HGRPStageCharacter[]; leader: number }
+  | undefined {
+  return (
+    session && {
+      members: session.members.map((member) => member.character),
+      leader: session.leader,
+    }
+  );
 }
 
 /** Whether the character's body type must be chosen: it has no battle data to say. */
@@ -133,17 +157,17 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 }
 
 /**
- * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
- * loaded. As the squad's leader, its attack combo, skill and ultimate too: from its skill data, or for a
- * character without, its own clips by name; following `follow`, the pace it keeps up at.
+ * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion as a squad
+ * member, its clips loaded: its attack combo and skills from its skill data, or for a
+ * character without, its own clips by name, so it can lead; and the pace it keeps up at, so
+ * it can follow. With `leader` it starts following that leader.
  */
 async function controlOptions(
   character: HGRPStageCharacter,
   bodyType: string,
-  { follow }: { follow?: Entity },
+  leader?: Entity,
 ): Promise<ControlledCharacterOptions> {
   const [settings, battle] = await Promise.all([hgrpGameplaySettings(), hgrpBattleOf(character)]);
-  const actions = !follow;
   const model = modelOf(character);
   const rig = model?.humanoid?.rig;
   if (!character.entity || !model || !rig) {
@@ -160,11 +184,9 @@ async function controlOptions(
     }),
   );
   const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
-  const combat: Partial<HGRPCombat> = !actions
-    ? {}
-    : battle
-      ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
-      : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
+  const combat: Partial<HGRPCombat> = battle
+    ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
+    : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
   const { combo = [], skill, ultimate, timing, holds } = combat;
   const clips = new Set(
     [...combo.flat(), ...(skill ?? []), ...(ultimate ?? [])].map((part) => part.clip),
@@ -189,10 +211,12 @@ async function controlOptions(
       return clip;
     },
     pivot: character.anchor,
-    movement: hgrpMovementTuning(settings.movement, battle, { follower: !!follow }),
-    ...(follow
-      ? { follow: { leader: follow, speeds: hgrpFollowSpeeds(settings.aiFollow, battle) } }
-      : {}),
+    movement: hgrpMovementTuning(settings.movement, battle, { follower: false }),
+    squad: {
+      follow: hgrpMovementTuning(settings.movement, battle, { follower: true }),
+      speeds: hgrpFollowSpeeds(settings.aiFollow, battle),
+      leader,
+    },
   };
 }
 
@@ -221,10 +245,10 @@ async function bodyTypeOf(
 
 /**
  * Puts `character` under the player's control, moving with its body type's locomotion
- * (`bodyType` for a character without battle data), and the other characters on the stage
- * that can move into its squad, following it: their gait cycles load first, the characters
- * keep what they play until they are there. Another character under control is let go first.
- * A follower that fails to load stays on the stage.
+ * (`bodyType` for a character without battle data), and up to three other characters on the
+ * stage that can move into its squad, following it: their clips and skill effects load first,
+ * the characters keep what they play until they are there. Another character under control is
+ * let go first. A follower that fails to load stays on the stage.
  */
 export async function enterHGRPControl(
   world: World,
@@ -232,68 +256,108 @@ export async function enterHGRPControl(
   asked?: string,
 ): Promise<void> {
   const bodyType = await bodyTypeOf(character, asked);
-  const candidates = hgrpStage.characters.filter(
-    (other) => other !== character && other.visible && canControlHGRPCharacter(other),
-  );
   const entity = character.entity;
   if (!entity) throw new Error(`[hgrp] ${character.label} is not loaded`);
-  // Compiled before control starts, so the first cast of each effect does not stall
-  const skillVfx = loadHGRPSkillVfx(character, modelOf(character)).then(async (skills) => {
-    if (skills) await preloadHGRPSkillVfx(skills);
-    return skills;
-  });
-  const [options, ...settled] = await Promise.allSettled([
-    controlOptions(character, bodyType, {}),
-    ...candidates.map(async (other) =>
-      controlOptions(other, await bodyTypeOf(other, undefined, bodyType), { follow: entity }),
-    ),
-  ]);
-  if (options.status === 'rejected') throw options.reason;
+  const others = hgrpStage.characters
+    .filter((other) => other !== character && other.visible && canControlHGRPCharacter(other))
+    .slice(0, HGRP_SQUAD_SIZE - 1);
+  const team = hgrpStage.characters.filter(
+    (member) => member === character || others.includes(member),
+  );
+  const prepared = await Promise.allSettled(
+    team.map(async (member) => {
+      const leads = member === character;
+      const memberBodyType = leads ? bodyType : await bodyTypeOf(member, undefined, bodyType);
+      const [options, skills] = await Promise.all([
+        controlOptions(member, memberBodyType, leads ? undefined : entity),
+        // Compiled before control starts, so the first cast of each effect does not stall
+        loadHGRPSkillVfx(member, modelOf(member)).then(async (loaded) => {
+          if (loaded) await preloadHGRPSkillVfx(loaded);
+          return loaded;
+        }),
+      ]);
+      const lookAt: [number, number, number] = [
+        member.anchor[0],
+        headHeight(member, modelOf(member)!),
+        member.anchor[2],
+      ];
+      return { member, bodyType: memberBodyType, options, skills, lookAt };
+    }),
+  );
+  const leading = prepared[team.indexOf(character)];
+  if (leading.status === 'rejected') throw leading.reason;
   const squad = hgrpSquadSetting(await hgrpGameplaySettings());
-  const model = modelOf(character)!;
-  const lookAt: [number, number, number] = [
-    character.anchor[0],
-    headHeight(character, model),
-    character.anchor[2],
-  ];
 
-  const skills = await skillVfx;
   if (session) exitHGRPControl(world);
 
   const camera = activeCamera(world);
   const orbit = camera?.tryGetComponent(CameraControlComponent)?.getOrbitGoal();
   const locked = cameraViews().isLocked();
-  const playback = takeCharacterControl(world, entity, options.value);
-  attachHGRPSkillVfx(world, character, skills);
-  chosenBodyTypes.set(character.assetId, bodyType);
-  leadSquad(world, entity, squad, hgrpStage.globalScale * character.scale);
-  const followers: ControlSession['followers'] = [];
-  settled.forEach((result, index) => {
-    const follower = candidates[index];
+  const members: SquadMember[] = [];
+  const join = ({ member, bodyType, options, skills, lookAt }: typeof leading.value) => {
+    const playback = takeCharacterControl(world, member.entity!, options);
+    attachHGRPSkillVfx(world, member, skills);
+    chosenBodyTypes.set(member.assetId, bodyType);
+    members.push({ character: member, bodyType, playback, lookAt });
+  };
+  // The leader first: the followers name it
+  join(leading.value);
+  leadSquad(world, entity, squad, squadUnit(character));
+  prepared.forEach((result, index) => {
+    const member = team[index];
+    if (member === character) return;
     if (result.status === 'rejected') {
-      console.error(`[hgrp] ${follower.label} cannot follow:`, result.reason);
+      console.error(`[hgrp] ${member.label} cannot follow:`, result.reason);
       return;
     }
     // takeCharacterControl leaves the entity as it was when it throws: the squad goes on
     // without this one, and the leader stays under control
     try {
-      const playback = takeCharacterControl(world, follower.entity!, result.value);
-      followers.push({ character: follower, playback });
+      join(result.value);
     } catch (error) {
-      console.error(`[hgrp] ${follower.label} cannot follow:`, error);
+      console.error(`[hgrp] ${member.label} cannot follow:`, error);
     }
   });
-  session = { character, bodyType, playback, followers, orbit, locked };
+  members.sort((a, b) => team.indexOf(a.character) - team.indexOf(b.character));
+  session = {
+    members,
+    leader: members.findIndex((member) => member.character === character),
+    orbit,
+    locked,
+  };
 
   if (camera) {
     const view = session.orbit;
     CameraModeManager.switchToFollowMode(
       camera,
-      { target: entity.id, offset: lookAt, lockPointer: true },
+      { target: entity.id, offset: members[session.leader].lookAt, lockPointer: true },
       { yaw: view?.azimuth ?? 0, pitch: view?.elevation ?? 0.2 },
     );
   }
   emit();
+}
+
+/**
+ * Hands control to the squad's `index`th member (stage order): the player's keys move it,
+ * the camera turns to it, and the one let go follows it with the rest. Each keeps where it is
+ * and what it plays.
+ */
+export function switchHGRPControl(world: World, index: number): void {
+  const next = session?.members[index];
+  const entity = next?.character.entity;
+  if (!session || !next || !entity || index === session.leader) return;
+  switchSquadLeader(world, entity, squadUnit(next.character));
+  session.leader = index;
+  // The look-at point eases over to the new target by the follow camera's damping
+  activeCamera(world)
+    ?.tryGetComponent(CameraControlComponent)
+    ?.updateConfig({ follow: { target: entity.id, offset: next.lookAt } });
+  emit();
+}
+
+// World units per metre of the squad's formation led by `character`
+function squadUnit(character: HGRPStageCharacter): number {
+  return hgrpStage.globalScale * character.scale;
 }
 
 /**
@@ -302,14 +366,15 @@ export async function enterHGRPControl(
  */
 export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter): void {
   if (!session) return;
-  if (session.character === character) {
+  const index = session.members.findIndex((member) => member.character === character);
+  if (index < 0) return;
+  if (index === session.leader) {
     exitHGRPControl(world);
     return;
   }
-  const index = session.followers.findIndex((follower) => follower.character === character);
-  if (index < 0) return;
-  const [follower] = session.followers.splice(index, 1);
-  giveBack(follower.character, follower.playback);
+  const [member] = session.members.splice(index, 1);
+  if (index < session.leader) session.leader -= 1;
+  giveBack(member.character, member.playback);
   emit();
 }
 
@@ -322,10 +387,9 @@ function giveBack(character: HGRPStageCharacter, playback: ControlledPlayback): 
 /** Gives the characters back to the stage: their row slots, what they played and the orbit camera. */
 export function exitHGRPControl(world: World): void {
   if (!session) return;
-  const { character, playback, followers, orbit, locked } = session;
+  const { members, orbit, locked } = session;
   session = undefined;
-  giveBack(character, playback);
-  for (const follower of followers) giveBack(follower.character, follower.playback);
+  for (const member of members) giveBack(member.character, member.playback);
 
   const camera = activeCamera(world);
   if (camera) {

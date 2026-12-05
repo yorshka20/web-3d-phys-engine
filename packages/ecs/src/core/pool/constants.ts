@@ -13,6 +13,7 @@ import { StateSkillsComponent } from '../../components/combat/StateSkillsCompone
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { SquadComponent } from '../../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../../components/movement/SquadFollowerComponent';
+import { SquadMemberComponent } from '../../components/movement/SquadMemberComponent';
 import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
@@ -139,6 +140,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   StateSkillsComponent,
   SquadComponent,
   SquadFollowerComponent,
+  SquadMemberComponent,
   WeatherComponent,
   WeatherExposureComponent,
 ];

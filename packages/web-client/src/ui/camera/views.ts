@@ -154,6 +154,12 @@ export class CameraViews {
     return this.orbit?.isTargetLocked(this.camera) ?? false;
   }
 
+  // The views move the orbit camera; another mode (a follow camera in control mode) owns the
+  // camera meanwhile
+  isOrbiting(): boolean {
+    return this.camera.tryGetComponent(CameraControlComponent)?.getMode() === 'orbit';
+  }
+
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -219,6 +225,7 @@ function registerCameraShortcuts(views: CameraViews): void {
       key: preset.key,
       description: `${preset.label} view`,
       handler: () => views.preset(preset.id),
+      when: () => views.isOrbiting(),
     });
   }
 }

@@ -19,7 +19,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
         <Table.Root size="1">
           <Table.Body>
             {shortcuts.map((entry) => (
-              <Table.Row key={entry.code}>
+              <Table.Row key={`${entry.code} ${entry.description}`}>
                 <Table.Cell width="120px">
                   <kbd className="hgrp-kbd">{entry.key}</kbd>
                 </Table.Cell>

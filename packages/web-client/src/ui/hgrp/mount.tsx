@@ -4,7 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { registerShortcut } from '../shortcuts';
 import { installUIVisibility } from '../visibility';
 import { WorkbenchApp } from './components/WorkbenchApp';
-import { connectHGRPWorkbench, toggleInspector, toggleShortcuts } from './store';
+import { HGRP_SQUAD_SIZE } from '../../stages/hgrp/control';
+import {
+  connectHGRPWorkbench,
+  isControlling,
+  switchControl,
+  toggleInspector,
+  toggleShortcuts,
+} from './store';
 import './styles/controls.css';
 import './styles/tokens.css';
 import './styles/workbench.css';
@@ -33,9 +40,20 @@ export function mountHGRPWorkbench(world: World): () => void {
     handler: toggleShortcuts,
   });
 
+  const offSquad = Array.from({ length: HGRP_SQUAD_SIZE }, (_, index) =>
+    registerShortcut({
+      code: `Digit${index + 1}`,
+      key: `${index + 1}`,
+      description: `Control squad member ${index + 1} (control mode)`,
+      handler: () => switchControl(index),
+      when: isControlling,
+    }),
+  );
+
   return () => {
     offInspector();
     offHelp();
+    for (const off of offSquad) off();
     root.unmount();
     disconnect();
     host.remove();

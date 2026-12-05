@@ -93,7 +93,9 @@ import {
   hgrpNeedsBodyType,
   releaseHGRPCharacter,
   hgrpControlled,
+  hgrpSquad,
   onHGRPControlChange,
+  switchHGRPControl,
 } from '../../stages/hgrp/control';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
@@ -143,6 +145,8 @@ export interface WorkbenchControl {
   // a subject whose battle data does not name its body type (empty when it does)
   available: boolean;
   bodyTypes: string[];
+  // The squad in control mode, in the order its keys number it; empty outside control mode
+  squad: { assetId: string; label: string; leader: boolean }[];
 }
 
 export interface WorkbenchLayoutState {
@@ -309,7 +313,18 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
     },
     available: subject !== undefined && canControlHGRPCharacter(subject),
     bodyTypes: subject && hgrpNeedsBodyType(subject) ? hgrpBodyTypes(subject) : [],
+    squad: readSquad(),
   };
+}
+
+function readSquad(): WorkbenchControl['squad'] {
+  const squad = hgrpSquad();
+  if (!squad) return [];
+  return squad.members.map((member, index) => ({
+    assetId: member.assetId,
+    label: member.label,
+    leader: index === squad.leader,
+  }));
 }
 
 let cachedSnapshot: WorkbenchSnapshot | undefined;
@@ -690,6 +705,15 @@ export async function enterControl(bodyType?: string): Promise<void> {
 
 export function exitControl(): void {
   if (connectedWorld) exitHGRPControl(connectedWorld);
+}
+
+export function isControlling(): boolean {
+  return hgrpControlled() !== undefined;
+}
+
+/** Hands control to the squad's `index`th member, as numbered on the squad bar. */
+export function switchControl(index: number): void {
+  if (connectedWorld) switchHGRPControl(connectedWorld, index);
 }
 
 export function setPlaybackPlaying(playing: boolean, target?: HGRPStageCharacter): void {

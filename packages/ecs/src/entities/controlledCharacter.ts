@@ -27,6 +27,7 @@ import {
   type SquadSetting,
 } from '../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../components/movement/SquadFollowerComponent';
+import { SquadMemberComponent, type SquadRoles } from '../components/movement/SquadMemberComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
 import type { Entity } from '../core/ecs/Entity';
@@ -40,16 +41,19 @@ export interface ControlledCharacterOptions {
   clip: (name: string) => AnimationClip;
   // The model-space point the character stands on and turns about
   pivot: readonly [number, number, number];
-  // How it moves, in its model units; the set's cycles are blended at the gaits' speeds
+  // How it moves under the player's keys, in its model units; the set's cycles are blended at
+  // the gaits' speeds
   movement: MovementTuning;
   // The timing of each of the set's attack segments, in combo order. Without it a segment
   // chains to the following one for as long as it plays, and an attack cuts it short at once.
   combo?: readonly Omit<AttackComboSegment, 'states'>[];
   // Graph states that hold the player off for their first seconds (LocomotionAnimComponent.holds)
   holds?: Readonly<Record<string, number>>;
-  // The squad leader the character follows (SquadFollowSystem drives it), and how fast it
-  // keeps up by its distance; without one the player's keys drive it (PlayerControlSystem)
-  follow?: { leader: Entity; speeds: FollowSpeeds };
+  // A squad member: how it moves following the squad's leader (at the same gait speeds) and
+  // how fast it keeps up by its distance. With `leader` it starts following that leader
+  // (SquadFollowSystem drives it); without, the player's keys drive it (PlayerControlSystem).
+  // switchSquadLeader hands the lead between members.
+  squad?: { follow: MovementTuning; speeds: FollowSpeeds; leader?: Entity };
 }
 
 /** What the entity played before it was put under control. */
@@ -65,13 +69,14 @@ const CONTROL_COMPONENTS = [
   AttackComboComponent,
   SquadFollowerComponent,
   SquadComponent,
+  SquadMemberComponent,
 ] as const;
 
 /**
  * Puts a skinned entity under the player's keys, moving with a locomotion set: its graph
  * replaces what the entity plays, and the movement components join it (PlayerControlSystem →
- * LocomotionAnimSystem → CharacterMovementSystem drive it from then on). With `follow` it is
- * a squad follower instead, moved by SquadFollowSystem after that leader. Returns what the
+ * LocomotionAnimSystem → CharacterMovementSystem drive it from then on). With a squad leader
+ * it is a follower instead, moved by SquadFollowSystem after that leader. Returns what the
  * entity played, for releaseCharacterControl.
  */
 export function takeCharacterControl(
@@ -79,7 +84,7 @@ export function takeCharacterControl(
   entity: Entity,
   options: ControlledCharacterOptions,
 ): ControlledPlayback {
-  const { set, movement } = options;
+  const { set, movement, squad } = options;
   const { graph, jumps, turns, actions, combo, continues } = locomotionGraph(
     options.name,
     set,
@@ -91,6 +96,13 @@ export function takeCharacterControl(
     throw new Error(`${options.name}: ${timing.length} combo timings for ${combo.length} segments`);
   }
   const segments = combo.map((states, i) => ({ ...timing[i], states }));
+  // A set without jumps cannot leave the ground
+  const grounded = (tuning: MovementTuning) => (jumps ? tuning : { ...tuning, jumpHeight: 0 });
+  const roles: SquadRoles | undefined = squad && {
+    lead: grounded(movement),
+    follow: grounded(squad.follow),
+    speeds: squad.speeds,
+  };
 
   // Everything above may throw; nothing below does, so a failed call leaves the entity as it was
   const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
@@ -105,19 +117,20 @@ export function takeCharacterControl(
 
   entity.addComponent(world.createComponent(MoveIntentComponent, {}));
   entity.addComponent(
-    options.follow
+    squad?.leader
       ? world.createComponent(SquadFollowerComponent, {
-          leader: options.follow.leader.id,
-          speeds: options.follow.speeds,
+          leader: squad.leader.id,
+          speeds: squad.speeds,
         })
       : world.createComponent(PlayerControlComponent, {}),
   );
   entity.addComponent(
     world.createComponent(CharacterMovementComponent, {
-      tuning: jumps ? movement : { ...movement, jumpHeight: 0 },
+      tuning: roles && squad?.leader ? roles.follow : grounded(movement),
       pivot: [options.pivot[0], options.pivot[1], options.pivot[2]],
     }),
   );
+  if (roles) entity.addComponent(world.createComponent(SquadMemberComponent, roles));
   entity.addComponent(
     world.createComponent(LocomotionAnimComponent, {
       params: {
@@ -163,10 +176,60 @@ function untimedCombo(
 
 /**
  * Makes the entity a squad's leader: the characters following it (takeCharacterControl's
- * `follow`) keep the formation of `setting`, whose metres are `unit` world units.
+ * `squad.leader`) keep the formation of `setting`, whose metres are `unit` world units.
  */
 export function leadSquad(world: World, leader: Entity, setting: SquadSetting, unit: number): void {
   leader.addComponent(world.createComponent(SquadComponent, { setting, unit }));
+}
+
+/**
+ * Hands the lead of a squad to `member`, one of its followers: the player's keys move it from
+ * now on, with its leading movement, and the squad keeps its formation (in metres of `unit`
+ * world units) around it; the old leader and every other follower follow it. Each keeps
+ * where it is and what it plays. A member that already leads stays as it is.
+ */
+export function switchSquadLeader(world: World, member: Entity, unit: number): void {
+  const follower = member.tryGetComponent(SquadFollowerComponent);
+  if (!follower) return;
+  const previous = world.getEntityById(follower.leader);
+  const squad = previous?.tryGetComponent(SquadComponent);
+  if (!previous || !squad) {
+    throw new Error(`[squad] ${member.id} follows ${follower.leader}, which leads no squad`);
+  }
+  const roles = (entity: Entity) => {
+    const found = entity.tryGetComponent(SquadMemberComponent)?.roles;
+    if (!found) throw new Error(`[squad] ${entity.id} is not a squad member`);
+    return found;
+  };
+  const [lead, demoted] = [roles(member), roles(previous)];
+  const { setting } = squad;
+
+  for (const other of world.getEntitiesWithComponents([SquadFollowerComponent])) {
+    const component = other.getComponent<SquadFollowerComponent>(
+      SquadFollowerComponent.componentName,
+    );
+    if (other !== member && component.leader === previous.id) component.leader = member.id;
+  }
+  member.removeComponent(SquadFollowerComponent.componentName);
+  member.addComponent(world.createComponent(PlayerControlComponent, {}));
+  setRole(world, member, lead.lead);
+  leadSquad(world, member, setting, unit);
+
+  previous.removeComponent(SquadComponent.componentName);
+  previous.removeComponent(PlayerControlComponent.componentName);
+  previous.addComponent(
+    world.createComponent(SquadFollowerComponent, { leader: member.id, speeds: demoted.speeds }),
+  );
+  setRole(world, previous, demoted.follow);
+}
+
+// A new role starts from a blank intent: nothing the last one asked (a press, a direction)
+// carries over to whoever drives the character now
+function setRole(world: World, entity: Entity, tuning: MovementTuning): void {
+  entity.getComponent<CharacterMovementComponent>(CharacterMovementComponent.componentName).tuning =
+    tuning;
+  entity.removeComponent(MoveIntentComponent.componentName);
+  entity.addComponent(world.createComponent(MoveIntentComponent, {}));
 }
 
 /**

@@ -14,17 +14,25 @@ export interface Shortcut {
   key: string;
   description: string;
   handler?: () => void;
+  // The binding answers only while this holds. Two bindings may share a key only when both
+  // have one: the key's meaning then depends on a mode (the free camera, control mode), and
+  // the modes must not overlap.
+  when?: () => boolean;
 }
 
 const shortcuts: Shortcut[] = [];
 let listening = false;
 
 export function registerShortcut(shortcut: Shortcut): () => void {
-  const taken = shortcuts.find((existing) => existing.code === shortcut.code);
-  if (taken && (taken.handler || shortcut.handler)) {
-    throw new Error(`[shortcuts] ${shortcut.key} is already bound to "${taken.description}"`);
+  const sharing = shortcuts.filter((existing) => existing.code === shortcut.code);
+  const clash = sharing.find(
+    (existing) => (existing.handler || shortcut.handler) && !(existing.when && shortcut.when),
+  );
+  if (clash) {
+    throw new Error(`[shortcuts] ${shortcut.key} is already bound to "${clash.description}"`);
   }
-  if (taken) {
+  const taken = sharing[0];
+  if (taken && !taken.handler && !shortcut.handler) {
     taken.description = shortcut.description;
     return () => {};
   }
@@ -46,7 +54,9 @@ export function listShortcuts(): readonly Shortcut[] {
 function dispatch(event: KeyboardEvent): void {
   if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
   const code = event.key === '?' ? 'Question' : event.code;
-  const shortcut = shortcuts.find((entry) => entry.code === code);
+  const shortcut = shortcuts.find(
+    (entry) => entry.code === code && entry.handler && (entry.when?.() ?? true),
+  );
   if (!shortcut?.handler) return;
   event.preventDefault();
   shortcut.handler();
