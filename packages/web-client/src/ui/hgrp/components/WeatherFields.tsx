@@ -6,8 +6,9 @@ interface WeatherFieldsProps {
   onChange: () => void;
 }
 
-// The rain on the characters, as the game drives it (they soak and dry over time), and the
-// preview that shows every character at fixed intensities instead
+// The rain and the snow on the characters, as the game drives them (they soak and dry, the
+// snow builds up and melts, over time), and the preview that shows every character at fixed
+// intensities instead
 export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
   const preview = weather.preview;
   const setPreview = (patch: Partial<NonNullable<typeof preview>>) => {
@@ -35,6 +36,26 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
         step={1}
         onChange={(v) => {
           weather.rainIntensity = v;
+          onChange();
+        }}
+      />
+      <SwitchField
+        label="Snowing"
+        checked={weather.snowing}
+        onCheckedChange={(v) => {
+          weather.snowing = v;
+          if (v && weather.snowIntensity <= 0) weather.snowIntensity = 60;
+          onChange();
+        }}
+      />
+      <SliderField
+        label="Snow intensity"
+        value={weather.snowIntensity}
+        min={0}
+        max={100}
+        step={1}
+        onChange={(v) => {
+          weather.snowIntensity = v;
           onChange();
         }}
       />
@@ -78,6 +99,13 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
             max={10}
             step={0.05}
             onChange={(v) => setPreview({ waterlineY: v })}
+          />
+          <SliderField
+            label="Snow"
+            value={preview.snow}
+            min={0}
+            max={1}
+            onChange={(v) => setPreview({ snow: v })}
           />
         </>
       )}

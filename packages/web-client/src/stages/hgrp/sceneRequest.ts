@@ -21,11 +21,13 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //   refined=1              weapons in their max-refinement variant (at load)
 //   maxpotential=1         max potential unlocked: the CharacterNPR_VFX layer and the
 //                          potential effects on (at load)
-//   weather=rain,wet[,soak,y]  every character shown wet (the weather preview): rain and
-//                          wetness in 0..1, optionally soaked by `soak` up to the world height
-//                          `y`; weather=off shows each character's own state again
+//   weather=rain,wet[,soak,y[,snow]]  every character shown wet (the weather preview): rain
+//                          and wetness in 0..1, optionally soaked by `soak` up to the world
+//                          height `y` and snowed on by `snow` (0..1); weather=off shows each
+//                          character's own state again
 //   rain=60                it rains on the characters at this intensity (the client's 0..100
 //                          scale; 0 stops it): they soak and dry over time
+//   snow=60                it snows on them likewise: the snow builds up and melts
 
 export interface HGRPCameraPose {
   // Degrees
@@ -53,6 +55,7 @@ export interface HGRPSceneRequest {
   maxPotential?: boolean;
   weather?: WeatherPreview | 'off';
   rain?: number;
+  snow?: number;
 }
 
 function number(raw: string | null): number | undefined {
@@ -86,11 +89,11 @@ function weatherPreview(raw: string | null): WeatherPreview | 'off' | undefined 
   if (raw === null) return undefined;
   if (raw === 'off') return 'off';
   const values = raw.split(',').map((part) => number(part));
-  if ((values.length !== 2 && values.length !== 4) || values.some((value) => value === undefined)) {
-    throw new Error(`weather must be rain,wet or rain,wet,soak,y or off: "${raw}"`);
+  if (![2, 4, 5].includes(values.length) || values.some((value) => value === undefined)) {
+    throw new Error(`weather must be rain,wet[,soak,y[,snow]] or off: "${raw}"`);
   }
-  const [rain, wetGlobal, wet = 0, waterlineY = 0] = values as number[];
-  return { rain, wetGlobal, wet, waterlineY, snow: 0 };
+  const [rain, wetGlobal, wet = 0, waterlineY = 0, snow = 0] = values as number[];
+  return { rain, wetGlobal, wet, waterlineY, snow };
 }
 
 /** The request a query string makes. Throws on a malformed value. */
@@ -119,6 +122,7 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
     maxPotential: flag(params.get('maxpotential')),
     weather: weatherPreview(params.get('weather')),
     rain: number(params.get('rain')),
+    snow: number(params.get('snow')),
   };
   for (const key of Object.keys(request) as (keyof HGRPSceneRequest)[]) {
     if (request[key] === undefined) delete request[key];

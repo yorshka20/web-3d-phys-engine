@@ -9,7 +9,8 @@
 // _Specular is 0 and its map lights only the bangs cards — the in-game single band), its R
 // selects the strand direction (0 = the object-space up projected onto the strand plane,
 // 1 = the mesh bitangent) and its A scales the secondary lobe. The weather
-// (lighting/hgrp_weather.wgsl) beads the strands, darkens them and raises their highlight.
+// (lighting/hgrp_weather.wgsl) beads the strands, darkens them and raises their highlight, and
+// snows on them.
 
 // A Kajiya-Kay lobe: the sine of the angle between a strand tangent and the half vector,
 // raised to the lobe exponent, with the game's 1e-4 floor under the power.
@@ -23,7 +24,11 @@ fn hgrp_kajiya_exponent(range: f32) -> f32 {
 }
 
 // `raw` is the interpolated frame before hgrp_face_frame faced it, `input` the faced one
-fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> {
+fn hgrp_shade_hair(
+    raw: GLTFVertexOutput,
+    input: GLTFVertexOutput,
+    front_facing: bool,
+) -> vec4<f32> {
     let dissolve_edge = hgrp_character_dissolve(
         input.uv0,
         input.uv1,
@@ -33,7 +38,7 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
     );
     // Both normals come from _SplitNormalMap: rg through the normal-map subsystem's hair
     // include, ba through the hair specular-normal subsystem.
-    let n = hgrp_shading_normal(
+    let n_dry = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
@@ -48,7 +53,7 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
     let character_shadow =
-        hgrp_character_shadow(input.world_position, n, input.position.xy);
+        hgrp_character_shadow(input.world_position, n_dry, input.position.xy);
     surface.b = surface.b * character_shadow;
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the
@@ -56,14 +61,17 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
     let wet = hgrp_weather_hair(
         input,
         raw,
-        n,
+        n_dry,
         view_dir,
         -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z,
     );
+    // The snow lays its normal over the diffuse one (b162: no roughness or metal of its own)
+    let snow = hgrp_snow_hair(n_dry, input.rest_position, input.rest_normal, front_facing);
+    let n = snow.normal;
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     var inputs = hgrp_shade_inputs(input.uv0, hgrp_base_sample(input.uv0), n, view_dir, 0.0, fresnel);
-    inputs.albedo = inputs.albedo * wet.shade;
-    inputs.shadow_color = inputs.shadow_color * wet.shade;
+    inputs.albedo = hgrp_snow_albedo(inputs.albedo * wet.shade, snow);
+    inputs.shadow_color = hgrp_snow_shadow_color(inputs.shadow_color * wet.shade, snow);
     let core = hgrp_shade_lit(inputs, n, hgrp_ambient_tint(n), vec4<f32>(0.0, surface.gba));
 
     // Strand frame: the object-space up tilted by _AnisotropyDirX, projected onto the plane of
@@ -143,7 +151,7 @@ fn hgrp_shade_hair(raw: GLTFVertexOutput, input: GLTFVertexOutput) -> vec4<f32> 
         HGRPPunctualInputs(
             input.world_position,
             n,
-            n,
+            n_dry,
             normalize(input.world_normal),
             view_dir,
             clamp(dot(n, view_dir), 0.0, 1.0),

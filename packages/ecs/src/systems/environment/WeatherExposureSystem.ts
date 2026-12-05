@@ -17,6 +17,8 @@ const SET_WET_INTENSITY = 'SetWetIntensity';
  *   it rains, drying after it stops;
  * - `wetGlobal` follows the character's clips (CharUIRainEffectMono): a SetWetIntensity event
  *   this frame soaks it at the event's intensity, or ends the soak;
+ * - `snow` follows the scene's snow (SnowController) as `rain` follows its rain, building up
+ *   and melting on the snow curves;
  * - the weather preview, when set, replaces all of them (HGCharacterVolume's preview).
  *
  * Sits where this frame's clip events exist. Without the WaterInteractSettings (weather data not
@@ -52,6 +54,14 @@ export class WeatherExposureSystem extends System {
         exposure.rain.tick(dt, settings);
         exposure.wetGlobal.tick(dt, settings);
       }
+      const snowSettings = weather?.snowSettings;
+      if (snowSettings) {
+        if (weather.snowing || exposure.snowExposed) {
+          exposure.snow.expose(weather.snowing, weather.snowIntensity, snowSettings);
+          exposure.snowExposed = weather.snowing;
+        }
+        exposure.snow.tick(dt, snowSettings);
+      }
 
       const effect = exposure.effect;
       const preview = weather?.preview;
@@ -61,7 +71,7 @@ export class WeatherExposureSystem extends System {
         effect.rain = exposure.rain.value;
         effect.wet = 0;
         effect.wetGlobal = exposure.wetGlobal.value;
-        effect.snow = 0;
+        effect.snow = exposure.snow.value;
         effect.waterlineY = 0;
       }
     }

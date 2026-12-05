@@ -1,6 +1,6 @@
 // The engine globals the HGRP character weather shading reads (lighting/hgrp_weather.wgsl):
-// the four character rain textures and their triplanar tiling, from the client's rain
-// presetting (HGRainPresettingAsset.rainCommonPreSettingParam), cooked into
+// the four character rain textures, the snow texture and their triplanar tiling, from the
+// client's rain presetting (HGRainPresettingAsset.rainCommonPreSettingParam), cooked into
 // `_global/weather.json`. How wet each character is travels per draw
 // (RenderData.environmentEffect), not here.
 
@@ -23,6 +23,8 @@ export const sceneWeather = {
   // Until a stage sets them the layers are neutral (flat normal, no mask): the procedural drops
   // still show, the textured ones do not
   rainTextures: undefined as CharacterRainTextures | undefined,
+  // _CharacterSnowEffectTex, linear; neutral until a stage sets it
+  snowTexture: undefined as ImageBitmap | undefined,
   // characterRainTextureTiling: object-space units to texture repeats
   textureTiling: 2.25,
 };

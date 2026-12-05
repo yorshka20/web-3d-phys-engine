@@ -85,14 +85,23 @@ async function loadWeather(weather: WeatherComponent): Promise<void> {
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const data = (await response.json()) as HGRPWeatherData;
     weather.settings = data.rain;
+    weather.snowSettings = {
+      maxWetness: data.snow.maxAmount,
+      drenchSmoothTime: data.snow.accumulateSmoothTime,
+      dryAfterSeconds: data.snow.meltAfterSeconds,
+      drySmoothTime: data.snow.meltSmoothTime,
+    };
     sceneWeather.textureTiling = data.characterRainTextureTiling;
-    const images = await Promise.all(
-      CHARACTER_RAIN_TEXTURE_LAYERS.map((layer) => {
-        const textureUrl = urls.get(data.textures[layer]);
-        if (!textureUrl) throw new Error(`${data.textures[layer]} is not in the asset manifest`);
-        return decodeTexture(textureUrl);
-      }),
-    );
+    const texture = (key: keyof HGRPWeatherData['textures']) => {
+      const textureUrl = urls.get(data.textures[key]);
+      if (!textureUrl) throw new Error(`${data.textures[key]} is not in the asset manifest`);
+      return decodeTexture(textureUrl);
+    };
+    const [snow, ...images] = await Promise.all([
+      texture('snow'),
+      ...CHARACTER_RAIN_TEXTURE_LAYERS.map(texture),
+    ]);
+    sceneWeather.snowTexture = snow;
     sceneWeather.rainTextures = Object.fromEntries(
       CHARACTER_RAIN_TEXTURE_LAYERS.map((layer, i) => [layer, images[i]]),
     ) as CharacterRainTextures;

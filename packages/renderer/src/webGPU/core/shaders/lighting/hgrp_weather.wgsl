@@ -570,3 +570,141 @@ fn hgrp_wet_face_matcap(wet: HGRPWetSkin, ceiling: f32) -> vec3<f32> {
     let level = clamp(scene_lighting.light_color.w, 0.5, 1.5) * scene_lighting.character_params0.w;
     return vec3<f32>(matcap * ceiling * level * wet.matcap * wet.matcap);
 }
+
+// ---- Snow (`environment_effect.w`): the [branch] after the rain on every surface (b122
+// L916-955, b134, b162, b544 L829-868). It settles on the faces turned up in the bind pose,
+// more on the lower body, whitens the albedo and the shadow color toward the game's constants,
+// roughens the surface, takes the metal away and lays its own normal map over the diffuse
+// normal. It reads uniforms only, so its texture reads need no pre-gate.
+
+fn hgrp_snow_falls() -> bool {
+    return mvp.environment_effect.w - hgrp_material.disable_rain_effect > 0.01;
+}
+
+// How snowed a surface is: the diffuse normal under the snow, its coverage, and how much it
+// darkens a dark cloth around it (1 elsewhere)
+struct HGRPSnow {
+    normal: vec3<f32>,
+    coverage: f32,
+    darken: f32,
+}
+
+fn hgrp_no_snow(n: vec3<f32>) -> HGRPSnow {
+    return HGRPSnow(n, 0.0, 1.0);
+}
+
+// The snow map projected triplanar from the bind pose, and the amount: the snow, raised on the
+// lower body (below 0.35 bind-pose units) up to three times faster
+struct HGRPSnowSample {
+    map: vec4<f32>,
+    amount: f32,
+}
+
+fn hgrp_snow_sample(rest_position: vec3<f32>, rest_normal: vec3<f32>) -> HGRPSnowSample {
+    let snow = mvp.environment_effect.w;
+    let p = rest_position * scene_lighting.frame_params.y;
+    let w = hgrp_rain_triplanar(rest_normal);
+    let map = textureSample(character_snow_texture, character_rain_sampler, p.xz) * w.y +
+        textureSample(character_snow_texture, character_rain_sampler, p.xy) * w.z +
+        textureSample(character_snow_texture, character_rain_sampler, p.zy) * w.x;
+    let amount = clamp(
+        snow + smoothstep(0.35, 0.2, rest_position.y) * clamp(snow * 3.0, 0.0, 1.0),
+        0.0,
+        1.0,
+    );
+    return HGRPSnowSample(map, amount);
+}
+
+// The coverage of a surface whose settling term is `settle` (the up-facing measure plus the
+// map's threshold, per surface): the window closes in from 2 as the amount grows
+fn hgrp_snow_coverage(amount: f32, settle: f32, front_facing: bool) -> f32 {
+    let b = amount * (2.0 - amount);
+    return smoothstep(2.0 - b, 2.35 - b, settle) * select(0.0, 1.0, front_facing);
+}
+
+// The snow's normal map over the diffuse normal `n`, its tilt doubled, by the coverage; the
+// tangent is the world up projected onto the surface (the forward axis where `n` is vertical)
+fn hgrp_snow_normal(n: vec3<f32>, map: vec4<f32>, coverage: f32) -> vec3<f32> {
+    let xy = map.xy * 2.0 - 1.0;
+    let z = max(1e-16, sqrt(1.0 - clamp(dot(xy, xy), 0.0, 1.0)));
+    let tilted = mix(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(xy * 2.0, z), coverage);
+    let tn = tilted * inverseSqrt(max(6.103515625e-05, dot(tilted, tilted)));
+    let vertical = step(0.01, 1.0 - n.y * n.y);
+    let d = mix(n.z, n.y, vertical);
+    let t = (vec3<f32>(0.0, vertical, 1.0 - vertical) - n * d) *
+        inverseSqrt(max(1e-4, 1.0 - d * d));
+    return cross(t, n) * tn.x + t * tn.y + n * tn.z;
+}
+
+// Snow on cloth (b544): settles from the faces turned up; dark dielectric cloth darkens to
+// half around it, by the map's w, less on the downward faces
+fn hgrp_snow_cloth(
+    n: vec3<f32>,
+    rest_position: vec3<f32>,
+    rest_normal: vec3<f32>,
+    front_facing: bool,
+    albedo: vec3<f32>,
+    metallic: f32,
+) -> HGRPSnow {
+    if !hgrp_snow_falls() {
+        return hgrp_no_snow(n);
+    }
+    let s = hgrp_snow_sample(rest_position, rest_normal);
+    let up = rest_normal.y;
+    let coverage = hgrp_snow_coverage(s.amount, up * 0.65 + 0.35 + s.map.z, front_facing);
+    let dark = 1.0 - smoothstep(0.35, 0.1, hgrp_luma(albedo * (1.0 - metallic)));
+    return HGRPSnow(
+        hgrp_snow_normal(n, s.map, coverage),
+        coverage,
+        mix(1.0, 0.5, s.amount * dark * s.map.w * (up * 0.25 + 0.75)),
+    );
+}
+
+// Snow on skin (b122 / b134): settles from the faces turned up. On the face it settles where
+// `face_weight` (the SDF mask's skin area, hgrp_skin_snow_weight) allows, 1 on the body; the
+// coverage then scales by the lighting ceiling squared
+fn hgrp_snow_skin(
+    n: vec3<f32>,
+    rest_position: vec3<f32>,
+    rest_normal: vec3<f32>,
+    front_facing: bool,
+    face_weight: f32,
+    ceiling: f32,
+) -> HGRPSnow {
+    if !hgrp_snow_falls() {
+        return hgrp_no_snow(n);
+    }
+    let s = hgrp_snow_sample(rest_position, rest_normal);
+    let settle = (smoothstep(-1.0, 0.0, rest_normal.y) + s.map.z) * 0.6 * face_weight;
+    let coverage = hgrp_snow_coverage(s.amount, settle, front_facing) * ceiling * ceiling;
+    return HGRPSnow(hgrp_snow_normal(n, s.map, coverage), coverage, 1.0);
+}
+
+// Snow on hair (b162): settles from the faces turned up, more readily than on cloth
+fn hgrp_snow_hair(
+    n: vec3<f32>,
+    rest_position: vec3<f32>,
+    rest_normal: vec3<f32>,
+    front_facing: bool,
+) -> HGRPSnow {
+    if !hgrp_snow_falls() {
+        return hgrp_no_snow(n);
+    }
+    let s = hgrp_snow_sample(rest_position, rest_normal);
+    let coverage = hgrp_snow_coverage(s.amount, rest_normal.y * 0.4 + 0.6 + s.map.z, front_facing);
+    return HGRPSnow(hgrp_snow_normal(n, s.map, coverage), coverage, 1.0);
+}
+
+// The snowed albedo and shadow color: darkened, then toward the snow's own colors
+fn hgrp_snow_albedo(albedo: vec3<f32>, snow: HGRPSnow) -> vec3<f32> {
+    return mix(albedo * snow.darken, vec3<f32>(0.88), snow.coverage);
+}
+
+fn hgrp_snow_shadow_color(shadow_color: vec3<f32>, snow: HGRPSnow) -> vec3<f32> {
+    return mix(shadow_color * snow.darken, vec3<f32>(0.308), snow.coverage);
+}
+
+// Snow is rough; four times the coverage reaches the full 0.9
+fn hgrp_snow_roughness(roughness: f32, snow: HGRPSnow) -> f32 {
+    return mix(roughness, 0.9, clamp(snow.coverage * 4.0, 0.0, 1.0));
+}

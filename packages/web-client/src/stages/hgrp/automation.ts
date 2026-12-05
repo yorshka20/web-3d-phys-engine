@@ -112,7 +112,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       fade: false,
     });
   }
-  if (request.weather !== undefined || request.rain !== undefined) {
+  if (request.weather !== undefined || request.rain !== undefined || request.snow !== undefined) {
     // The wet look needs the rain textures, not only the intensities
     await hgrpWeatherLoaded();
     const weather = hgrpWeather(world);
@@ -123,6 +123,10 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     if (request.rain !== undefined) {
       weather.raining = request.rain > 0;
       weather.rainIntensity = request.rain;
+    }
+    if (request.snow !== undefined) {
+      weather.snowing = request.snow > 0;
+      weather.snowIntensity = request.snow;
     }
   }
   if (request.clock !== undefined) {

@@ -13,6 +13,7 @@ export interface WeatherPreview {
 
 export interface WeatherComponentProps {
   settings?: WetnessSettings;
+  snowSettings?: WetnessSettings;
 }
 
 /**
@@ -29,16 +30,23 @@ export class WeatherComponent extends Component {
   settings: WetnessSettings | undefined;
   raining = false;
   rainIntensity = 0;
+  // The snow, on the same 0..100 scale; `snowSettings` are WaterInteractSettings' snow curves
+  // (accumulation for drenching, melting for drying)
+  snowSettings: WetnessSettings | undefined;
+  snowing = false;
+  snowIntensity = 0;
   preview: WeatherPreview | undefined = undefined;
 
   constructor(props: WeatherComponentProps = {}) {
     super(WeatherComponent.componentName);
     this.settings = props.settings;
+    this.snowSettings = props.snowSettings;
   }
 
   recreate(props: WeatherComponentProps = {}): void {
     this.reset();
     this.settings = props.settings;
+    this.snowSettings = props.snowSettings;
   }
 
   reset(): void {
@@ -46,6 +54,9 @@ export class WeatherComponent extends Component {
     this.settings = undefined;
     this.raining = false;
     this.rainIntensity = 0;
+    this.snowSettings = undefined;
+    this.snowing = false;
+    this.snowIntensity = 0;
     this.preview = undefined;
   }
 }

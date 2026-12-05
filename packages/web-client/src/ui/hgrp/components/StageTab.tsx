@@ -414,7 +414,13 @@ export function StageTab({ snapshot }: StageTabProps) {
           {
             id: 'weather',
             title: 'Weather',
-            badge: weather.preview ? 'preview' : weather.raining ? 'raining' : undefined,
+            badge: weather.preview
+              ? 'preview'
+              : weather.raining
+                ? 'raining'
+                : weather.snowing
+                  ? 'snowing'
+                  : undefined,
             render: () => <WeatherFields weather={weather} onChange={bump} />,
           },
         ]

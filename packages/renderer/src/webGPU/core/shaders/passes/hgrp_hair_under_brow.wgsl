@@ -15,5 +15,5 @@ fn fs_main(
     if hgrp_brow_cutout(input.uv0) >= hgrp_material.hair_brow_mask_threshold {
         discard;
     }
-    return hgrp_debug_view(hgrp_shade_hair(raw, input), input.uv0);
+    return hgrp_debug_view(hgrp_shade_hair(raw, input, front_facing), input.uv0);
 }

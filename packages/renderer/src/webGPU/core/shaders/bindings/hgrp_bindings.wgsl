@@ -44,3 +44,6 @@
 // 1 cloth streaks, 2 face drip, 3 face droplet; read through the game's sampler_LinearRepeat
 @group(3) @binding(11) var character_rain_textures: texture_2d_array<f32>;
 @group(3) @binding(12) var character_rain_sampler: sampler;
+// The character snow texture: xy normal, z coverage threshold, w how much the snow darkens
+// dark cloth
+@group(3) @binding(13) var character_snow_texture: texture_2d<f32>;

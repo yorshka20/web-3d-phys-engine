@@ -110,6 +110,13 @@ export function getOrCreateHGRPFrameBindGroupLayout(
         visibility: GPUShaderStage.FRAGMENT,
         sampler: { type: 'filtering' },
       },
+      {
+        // The character snow texture: its own size, so not a layer of the rain array; read
+        // through the same sampler
+        binding: 13,
+        visibility: GPUShaderStage.FRAGMENT,
+        texture: { sampleType: 'float' },
+      },
     ],
     label: HGRP_FRAME_BIND_GROUP_LAYOUT_ID,
   });

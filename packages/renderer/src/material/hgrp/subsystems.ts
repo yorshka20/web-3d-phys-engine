@@ -222,6 +222,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
           fn: 'hgrp_skin_weather',
           off: 'hgrp_weather_skin(input, raw, n, view_dir, specular, roughness)',
         },
+        { fn: 'hgrp_skin_snow_weight', off: '1.0' },
       ],
     },
   },

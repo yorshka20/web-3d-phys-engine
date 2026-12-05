@@ -25,6 +25,26 @@ const SETTINGS: WetnessSettings = {
   drySmoothTime: 5,
 };
 
+// The export's snow curves (WaterInteractSettings snowIntensityTo*, meltSnow*)
+const SNOW_SETTINGS: WetnessSettings = {
+  maxWetness: {
+    keys: [
+      [0, 0, 0, 0],
+      [12, 0, 0, 0.0025880772],
+      [40, 0.6, 0.00781624, 0.0139831565],
+      [100, 1, 0.0037014587, 0.0037014587],
+    ],
+  },
+  drenchSmoothTime: {
+    keys: [
+      [0, 6, 0, -0.030157166],
+      [100, 2.9842834, -0.030157166, -2],
+    ],
+  },
+  dryAfterSeconds: 6,
+  drySmoothTime: 10,
+};
+
 const FRAME = 1 / 60;
 
 describe('smoothDamp', () => {
@@ -59,7 +79,10 @@ describe('WeatherExposureSystem', () => {
     world = new World();
     world.addSystem(new WeatherExposureSystem());
     const environment = world.createEntity('object');
-    weather = world.createComponent(WeatherComponent, { settings: SETTINGS }) as WeatherComponent;
+    weather = world.createComponent(WeatherComponent, {
+      settings: SETTINGS,
+      snowSettings: SNOW_SETTINGS,
+    }) as WeatherComponent;
     environment.addComponent(weather);
     world.addEntity(environment);
     const character = world.createEntity('object');
@@ -111,5 +134,19 @@ describe('WeatherExposureSystem', () => {
     weather.preview = { rain: 0, wet: 1, wetGlobal: 0.5, snow: 0, waterlineY: 1.2 };
     await world.updateRender(FRAME);
     expect(exposure.effect).toEqual({ rain: 0, wet: 1, wetGlobal: 0.5, snow: 0, waterlineY: 1.2 });
+  });
+
+  it('builds snow up while it snows and melts it 6 s after it stops', async () => {
+    weather.snowing = true;
+    weather.snowIntensity = 100;
+    await run(20);
+    expect(exposure.effect.snow).toBeCloseTo(1, 2);
+    expect(exposure.effect.rain).toBe(0);
+
+    weather.snowing = false;
+    await run(5.9);
+    expect(exposure.effect.snow).toBeCloseTo(1, 2);
+    await run(40);
+    expect(exposure.effect.snow).toBeLessThan(0.01);
   });
 });

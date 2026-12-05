@@ -5,8 +5,8 @@
 // With the SDF subsystem on (face), the shade value is the SDF face-shadow factor instead of
 // the biased n.l and _SDFRimColor tints the albedo at grazing view (lighting/hgrp/sdf.wgsl).
 // The specular slot holds a GGX lobe gated by the SDF mask plus the nose highlight; emission
-// layers on top. The weather (lighting/hgrp_weather.wgsl) beads the body and drips down the
-// face. The emotion atlas is still to come. Group-2 bindings and the subsystem hooks
+// layers on top. The weather (lighting/hgrp_weather.wgsl) beads the body, drips down the
+// face and snows on both. The emotion atlas is still to come. Group-2 bindings and the subsystem hooks
 // come from the permutation's generated fragments (material/hgrp).
 
 @fragment
@@ -22,7 +22,7 @@ fn fs_main(
         mvp.view_matrix,
         hgrp_object_origin(),
     );
-    let n = hgrp_shading_normal(
+    let n_dry = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
@@ -32,7 +32,17 @@ fn fs_main(
     var surface = hgrp_metallic_gloss(input.uv0);
     // The body's beads add a glint and leave both normals dry; the face's drips tilt the
     // specular normal (b122 / b134)
-    let wet = hgrp_skin_weather(input, raw, n, view_dir, surface.g, 1.0 - surface.a);
+    let wet = hgrp_skin_weather(input, raw, n_dry, view_dir, surface.g, 1.0 - surface.a);
+    // The snow lays its normal over the diffuse one, under the drips' lighting ceiling
+    let snow = hgrp_snow_skin(
+        n_dry,
+        input.rest_position,
+        input.rest_normal,
+        front_facing,
+        hgrp_skin_snow_weight(input.uv0),
+        wet.occlusion,
+    );
+    let n = snow.normal;
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     var inputs = hgrp_shade_inputs(
         input.uv0,
@@ -42,8 +52,8 @@ fn fs_main(
         0.0,
         fresnel,
     );
-    inputs.albedo = inputs.albedo * wet.shade;
-    inputs.shadow_color = inputs.shadow_color * wet.shade;
+    inputs.albedo = hgrp_snow_albedo(inputs.albedo * wet.shade, snow);
+    inputs.shadow_color = hgrp_snow_shadow_color(inputs.shadow_color * wet.shade, snow);
     // The skin variants sample the diffuse ramp ONCE (b96 / b135): there is no view ramp on
     // skin, only on cloth, and their blend reads `clamp(ao + ramp.a, 0, 1)` where cloth reads
     // `clamp(ao x rampV + ramp.a, 0, 1)`. A view ramp of 1 makes the shared blend that, which
@@ -62,7 +72,8 @@ fn fs_main(
     let character_shadow =
         hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = mix(1.0, character_shadow, inputs.shadow_gate) * wet.occlusion;
-    surface.a = 1.0 - wet.roughness;
+    surface.a = 1.0 - hgrp_snow_roughness(wet.roughness, snow);
+    surface.r = mix(surface.r, 0.0, snow.coverage);
     let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
 
     // Specular slot (formulas §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo, _Metallic),

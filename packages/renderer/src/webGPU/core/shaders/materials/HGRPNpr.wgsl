@@ -6,8 +6,8 @@
 // the silk-stockings coverage and anisotropic lobe (lighting/hgrp/silk_stockings.wgsl). The surface map (_MetallicGlossMap) supplies
 // metallic, specular amount, occlusion and smoothness; without it the material's scalars
 // stand in. Group-2 bindings and the subsystem hooks come from the permutation's generated
-// fragments (material/hgrp). The weather (lighting/hgrp_weather.wgsl) wets the surface
-// before any of it is lit.
+// fragments (material/hgrp). The weather (lighting/hgrp_weather.wgsl) wets and snows the
+// surface before any of it is lit.
 
 @fragment
 fn fs_main(
@@ -32,7 +32,7 @@ fn fs_main(
         normalize(input.world_normal),
         view_dir,
     );
-    let n = hgrp_shading_normal(
+    let n_dry = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
@@ -42,7 +42,7 @@ fn fs_main(
     // The drops tilt the specular normal only (`ns`: the GGX lobe, its n.v and the reflection,
     // b544 L914-942); the ramp, the rim and the light rig's diffuse read the dry normal.
     let wet = hgrp_weather_cloth(
-        n,
+        n_dry,
         input.world_position.y,
         input.rest_position,
         input.rest_normal,
@@ -51,7 +51,19 @@ fn fs_main(
         1.0 - surface.a,
     );
     let ns = wet.normal;
-    surface.a = 1.0 - wet.roughness;
+    // The snow then lays its own normal over the diffuse one and roughens the surface the rain
+    // left (b544 L829-868); its colors land on the inputs below
+    let snow = hgrp_snow_cloth(
+        n_dry,
+        input.rest_position,
+        input.rest_normal,
+        front_facing,
+        base.rgb,
+        surface.r,
+    );
+    let n = snow.normal;
+    surface.a = 1.0 - hgrp_snow_roughness(wet.roughness, snow);
+    surface.r = mix(surface.r, 0.0, snow.coverage);
     let ndotv = clamp(dot(ns, view_dir), 0.0, 1.0);
     // The fur shells (formulas §6.2): the layer fraction rides in uv1.x; the root AO multiplies
     // the surface occlusion and the transmission lift enters the ramp coordinate.
@@ -73,7 +85,8 @@ fn fs_main(
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     var inputs = hgrp_shade_inputs(input.uv0, base, n, view_dir, fur.shade_bias, fresnel);
     inputs.albedo = hgrp_wet_albedo(inputs.albedo, wet);
-    inputs.shadow_color = inputs.shadow_color * wet.darken;
+    inputs.shadow_color = hgrp_snow_shadow_color(inputs.shadow_color * wet.darken, snow);
+    inputs.albedo = hgrp_snow_albedo(inputs.albedo, snow);
     let silk = hgrp_silk_coverage(inputs.albedo, inputs.shadow_color, inputs.base.a, ndotv);
     inputs.albedo = silk.albedo;
     inputs.shadow_color = silk.shadow_color;
@@ -149,12 +162,12 @@ fn fs_main(
     // silver hardware (metallic 1) it is the whole look, since a metal has no diffuse.
     let ibl = hgrp_ibl(
         f0,
-        wet.ibl_roughness,
+        hgrp_snow_roughness(wet.ibl_roughness, snow),
         ndotv,
         hgrp_env_radiance(
             hgrp_aniso_reflect_normal(aniso, ns, view_dir),
             view_dir,
-            wet.ibl_roughness,
+            hgrp_snow_roughness(wet.ibl_roughness, snow),
         ),
         core.w2,
         ambient_tint,

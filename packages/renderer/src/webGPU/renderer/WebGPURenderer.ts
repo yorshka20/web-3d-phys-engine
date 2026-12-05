@@ -172,7 +172,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   // Per-frame HGRP globals (group 3): rebuilt when the prepass depth texture is recreated
   private hgrpFrameBindGroup?: GPUBindGroup;
   private hgrpFrameBindGroupTargets?: SizedTextures;
-  private hgrpFrameBindGroupRain?: GPUTexture;
+  private hgrpFrameBindGroupWeather?: readonly [GPUTexture, GPUTexture];
   // SceneLighting uniform (group 3 binding 1), rewritten from sceneSettings every frame
   private sceneLightingBuffer?: GPUBuffer;
   private readonly sceneLightingData = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4);
@@ -192,6 +192,9 @@ export class WebGPURenderer implements IWebGPURenderer {
   private characterRainTexture?: GPUTexture;
   private characterRainSource?: CharacterRainTextures;
   private characterRainSampler?: GPUSampler;
+  // Character snow texture (group 3 binding 13), built from sceneWeather.snowTexture
+  private characterSnowTexture?: GPUTexture;
+  private characterSnowSource?: ImageBitmap;
 
   // batch rendering
   private readonly renderBatches: Map<string, RenderBatch>;
@@ -1065,10 +1068,12 @@ export class WebGPURenderer implements IWebGPURenderer {
    */
   private getHGRPFrameBindGroup(): GPUBindGroup {
     const rain = this.getCharacterRainTexture();
+    const snow = this.getCharacterSnowTexture();
     if (
       !this.hgrpFrameBindGroup ||
       this.hgrpFrameBindGroupTargets !== this.sizedTextures ||
-      this.hgrpFrameBindGroupRain !== rain
+      this.hgrpFrameBindGroupWeather?.[0] !== rain ||
+      this.hgrpFrameBindGroupWeather[1] !== snow
     ) {
       this.hgrpFrameBindGroup = this.device.createBindGroup({
         label: 'hgrpFrameBindGroup',
@@ -1087,10 +1092,11 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 10, resource: this.getSceneColorSampler() },
           { binding: 11, resource: rain.createView({ dimension: '2d-array' }) },
           { binding: 12, resource: this.getCharacterRainSampler() },
+          { binding: 13, resource: snow.createView({ dimension: '2d' }) },
         ],
       });
       this.hgrpFrameBindGroupTargets = this.sizedTextures;
-      this.hgrpFrameBindGroupRain = rain;
+      this.hgrpFrameBindGroupWeather = [rain, snow];
     }
     return this.hgrpFrameBindGroup;
   }
@@ -1149,23 +1155,45 @@ export class WebGPURenderer implements IWebGPURenderer {
         'rgba8unorm',
       );
     } else {
-      const neutral = this.device.createTexture({
-        label: 'characterRainTextures_neutral',
-        size: { width: 1, height: 1, depthOrArrayLayers: CHARACTER_RAIN_TEXTURE_LAYERS.length },
-        format: 'rgba8unorm',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-      });
-      const texel = [128, 128, 0, 0];
-      this.device.queue.writeTexture(
-        { texture: neutral },
-        new Uint8Array(CHARACTER_RAIN_TEXTURE_LAYERS.flatMap(() => texel)),
-        { bytesPerRow: 4, rowsPerImage: 1 },
-        { width: 1, height: 1, depthOrArrayLayers: CHARACTER_RAIN_TEXTURE_LAYERS.length },
+      this.characterRainTexture = this.neutralWeatherTexture(
+        'characterRainTextures_neutral',
+        CHARACTER_RAIN_TEXTURE_LAYERS.length,
       );
-      this.characterRainTexture = neutral;
     }
     this.characterRainSource = source;
     return this.characterRainTexture;
+  }
+
+  // Follows sceneWeather.snowTexture as the rain array follows its images; neutral until then,
+  // where the snow still settles on the upward faces, untextured
+  private getCharacterSnowTexture(): GPUTexture {
+    const source = sceneWeather.snowTexture;
+    if (this.characterSnowTexture && this.characterSnowSource === source) {
+      return this.characterSnowTexture;
+    }
+    this.characterSnowTexture?.destroy();
+    this.characterSnowTexture = source
+      ? this.textureManager.createArrayTexture('characterSnowTexture', [source], 'rgba8unorm')
+      : this.neutralWeatherTexture('characterSnowTexture_neutral', 1);
+    this.characterSnowSource = source;
+    return this.characterSnowTexture;
+  }
+
+  // A 1x1 weather map per layer: a flat normal (xy 0.5) and no mask or threshold (zw 0)
+  private neutralWeatherTexture(label: string, layers: number): GPUTexture {
+    const texture = this.device.createTexture({
+      label,
+      size: { width: 1, height: 1, depthOrArrayLayers: layers },
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    this.device.queue.writeTexture(
+      { texture },
+      new Uint8Array(Array.from({ length: layers }, () => [128, 128, 0, 0]).flat()),
+      { bytesPerRow: 4, rowsPerImage: 1 },
+      { width: 1, height: 1, depthOrArrayLayers: layers },
+    );
+    return texture;
   }
 
   // The game's sampler_LinearRepeat (trilinear)

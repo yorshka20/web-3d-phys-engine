@@ -78,3 +78,12 @@ fn hgrp_skin_weather(
     let mask_g = textureSample(sdf_mask, base_sampler, input.uv0).g;
     return hgrp_weather_face(input, n, specular * mask_g, roughness, mask_g);
 }
+
+// Where snow may settle on the face (b134 L676): the mask's skin area (G) times the rim tint's
+// face scale (R, gated by the camera azimuth unless G); 1 on the body (the off-stub)
+fn hgrp_skin_snow_weight(uv0: vec2<f32>) -> f32 {
+    let mask = textureSample(sdf_mask, base_sampler, uv0);
+    let cam_object = transpose(hgrp_object_to_world()) * hgrp_cam_dir();
+    let cam_azimuth = normalize(cam_object.xz).y;
+    return mask.g * mask.r * mix(clamp(cam_azimuth + 0.5, 0.0, 1.0), 1.0, mask.g);
+}
