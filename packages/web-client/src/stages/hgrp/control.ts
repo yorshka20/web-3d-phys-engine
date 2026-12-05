@@ -33,7 +33,7 @@ import type { HGRPMontageClip } from './battleData';
 import { type HGRPCombat, hgrpCombat } from './combat';
 import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
 import { hgrpMovementTuning } from './movement';
-import { HGRP_SQUAD_SETTING } from './squad';
+import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
@@ -128,16 +128,16 @@ function modelOf(character: HGRPStageCharacter): GLTFModel | undefined {
 
 /**
  * What takeCharacterControl needs to move `character` with `bodyType`'s locomotion, its clips
- * loaded; as the squad's leader, its attack combo and skill too: from its skill data, or for a
- * character without, its own clips by name.
+ * loaded. As the squad's leader, its attack combo and skill too: from its skill data, or for a
+ * character without, its own clips by name; following `follow`, the pace it keeps up at.
  */
 async function controlOptions(
   character: HGRPStageCharacter,
   bodyType: string,
-  { leader }: { leader: boolean },
+  { follow }: { follow?: Entity },
 ): Promise<ControlledCharacterOptions> {
   const [settings, battle] = await Promise.all([hgrpGameplaySettings(), hgrpBattleOf(character)]);
-  const actions = leader;
+  const actions = !follow;
   const model = modelOf(character);
   const rig = model?.humanoid?.rig;
   if (!character.entity || !model || !rig) {
@@ -180,7 +180,10 @@ async function controlOptions(
       return clip;
     },
     pivot: character.anchor,
-    movement: hgrpMovementTuning(settings.movement, battle, { follower: !leader }),
+    movement: hgrpMovementTuning(settings.movement, battle, { follower: !!follow }),
+    ...(follow
+      ? { follow: { leader: follow, speeds: hgrpFollowSpeeds(settings.aiFollow, battle) } }
+      : {}),
   };
 }
 
@@ -223,14 +226,16 @@ export async function enterHGRPControl(
   const candidates = hgrpStage.characters.filter(
     (other) => other !== character && other.visible && canControlHGRPCharacter(other),
   );
+  const entity = character.entity;
+  if (!entity) throw new Error(`[hgrp] ${character.label} is not loaded`);
   const [options, ...settled] = await Promise.allSettled([
-    controlOptions(character, bodyType, { leader: true }),
+    controlOptions(character, bodyType, {}),
     ...candidates.map(async (other) =>
-      controlOptions(other, await bodyTypeOf(other, undefined, bodyType), { leader: false }),
+      controlOptions(other, await bodyTypeOf(other, undefined, bodyType), { follow: entity }),
     ),
   ]);
   if (options.status === 'rejected') throw options.reason;
-  const entity = character.entity!;
+  const squad = hgrpSquadSetting(await hgrpGameplaySettings());
   const model = modelOf(character)!;
   const lookAt: [number, number, number] = [
     character.anchor[0],
@@ -245,7 +250,7 @@ export async function enterHGRPControl(
   const locked = cameraViews().isLocked();
   const playback = takeCharacterControl(world, entity, options.value);
   chosenBodyTypes.set(character.assetId, bodyType);
-  leadSquad(world, entity, HGRP_SQUAD_SETTING, hgrpStage.globalScale * character.scale);
+  leadSquad(world, entity, squad, hgrpStage.globalScale * character.scale);
   const followers: ControlSession['followers'] = [];
   settled.forEach((result, index) => {
     const follower = candidates[index];
@@ -256,10 +261,7 @@ export async function enterHGRPControl(
     // takeCharacterControl leaves the entity as it was when it throws: the squad goes on
     // without this one, and the leader stays under control
     try {
-      const playback = takeCharacterControl(world, follower.entity!, {
-        ...result.value,
-        follow: entity,
-      });
+      const playback = takeCharacterControl(world, follower.entity!, result.value);
       followers.push({ character: follower, playback });
     } catch (error) {
       console.error(`[hgrp] ${follower.label} cannot follow:`, error);

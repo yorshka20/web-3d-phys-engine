@@ -30,21 +30,24 @@ export function slotPosition(
   ];
 }
 
-/** The angle from `forward` to `direction`, clockwise seen from above, in [0, 360) degrees. */
-export function clockwiseAngle(
+/**
+ * The angle from `forward` to `direction` toward +X (a FormationSlot's sense), in [0, 360)
+ * degrees.
+ */
+export function slotAngle(
   forward: readonly [number, number],
   direction: readonly [number, number],
 ): number {
-  // Clockwise from above with yaw 0 facing +Z is toward +X: atan2 of (x, z)
   const degrees =
     ((Math.atan2(direction[0], direction[1]) - Math.atan2(forward[0], forward[1])) * 180) / Math.PI;
   return ((degrees % 360) + 360) % 360;
 }
 
 /**
- * Pairs followers with slots in clockwise order around the leader (FormationManager's
- * best-fit pass): the follower clockwise-first from `reference` takes the clockwise-first
- * slot, and so on. Returns each follower's slot index, in the order given.
+ * Pairs followers with slots in angular order around the leader (FormationManager's best-fit
+ * pass): the follower first from `reference` takes the first slot, and so on. The client
+ * orders clockwise in its mirrored frame; ordering both the other way round pairs them
+ * alike. Returns each follower's slot index, in the order given.
  */
 export function assignSlots(
   center: readonly [number, number],
@@ -55,7 +58,7 @@ export function assignSlots(
   const byAngle = followers
     .map((at, index) => ({
       index,
-      angle: clockwiseAngle(reference, [at[0] - center[0], at[1] - center[1]]),
+      angle: slotAngle(reference, [at[0] - center[0], at[1] - center[1]]),
     }))
     .sort((a, b) => a.angle - b.angle);
   const slotOrder = slots

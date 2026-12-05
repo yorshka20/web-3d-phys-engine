@@ -84,11 +84,16 @@ export class SquadFollowSystem extends System {
       squad.predicted[1] - center[1],
     ];
 
-    // A follower joining takes a slot at once; the rest are reassigned while the leader moves
+    // A follower joining or leaving changes the scheme and takes a slot at once; the slots are
+    // reassigned while the leader moves
+    const schemes = setting.schemes;
+    const scheme = schemes[Math.min(Math.max(members.length - 1, 0), schemes.length - 1)];
     const placed = members.filter((member) => member.movement.ground);
-    const joined = placed.some(({ entity }) => !squad.slotOf.has(entity.id));
+    const joined =
+      scheme !== squad.scheme || placed.some(({ entity }) => !squad.slotOf.has(entity.id));
     squad.refreshIn -= deltaTime;
     if (joined || (moving && squad.refreshIn <= 0)) {
+      squad.scheme = scheme;
       squad.refreshIn = setting.slotRefreshInterval;
       const reference: [number, number] =
         Math.hypot(heading[0], heading[1]) > 0 ? heading : forward;
@@ -96,7 +101,7 @@ export class SquadFollowSystem extends System {
         center,
         reference,
         placed.map(({ movement }) => [movement.ground![0], movement.ground![2]] as const),
-        setting.slots,
+        scheme,
       );
       squad.slotOf.clear();
       placed.forEach(({ entity }, index) => squad.slotOf.set(entity.id, slots[index]));
@@ -105,7 +110,7 @@ export class SquadFollowSystem extends System {
     const leaderGait = leaderIntent?.gait ?? 'run';
     const predictedFromLeader = heading[0] ** 2 + heading[1] ** 2;
     for (const member of placed) {
-      const slot = setting.slots[squad.slotOf.get(member.entity.id) ?? -1];
+      const slot = squad.scheme[squad.slotOf.get(member.entity.id) ?? -1];
       if (!slot) {
         stand(member.intent);
         continue;
@@ -191,7 +196,7 @@ export class SquadFollowSystem extends System {
         targetFromLeader: (target[0] - center[0]) ** 2 + (target[1] - center[1]) ** 2,
         predictedFromLeader,
       },
-      setting.follow,
+      follower.speeds,
     );
     intent.direction[0] = toX / toSlot;
     intent.direction[1] = toZ / toSlot;

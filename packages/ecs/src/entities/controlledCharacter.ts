@@ -21,7 +21,11 @@ import {
 import { LocomotionAnimComponent } from '../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../components/movement/PlayerControlComponent';
-import { SquadComponent, type SquadSetting } from '../components/movement/SquadComponent';
+import {
+  type FollowSpeeds,
+  SquadComponent,
+  type SquadSetting,
+} from '../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../components/movement/SquadFollowerComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
@@ -41,9 +45,9 @@ export interface ControlledCharacterOptions {
   // The timing of each of the set's attack segments, in combo order. Without it a segment
   // chains to the following one for as long as it plays, and an attack cuts it short at once.
   combo?: readonly Omit<AttackComboSegment, 'states'>[];
-  // The squad leader the character follows (SquadFollowSystem drives it); without one the
-  // player's keys do (PlayerControlSystem)
-  follow?: Entity;
+  // The squad leader the character follows (SquadFollowSystem drives it), and how fast it
+  // keeps up by its distance; without one the player's keys drive it (PlayerControlSystem)
+  follow?: { leader: Entity; speeds: FollowSpeeds };
 }
 
 /** What the entity played before it was put under control. */
@@ -100,7 +104,10 @@ export function takeCharacterControl(
   entity.addComponent(world.createComponent(MoveIntentComponent, {}));
   entity.addComponent(
     options.follow
-      ? world.createComponent(SquadFollowerComponent, { leader: options.follow.id })
+      ? world.createComponent(SquadFollowerComponent, {
+          leader: options.follow.leader.id,
+          speeds: options.follow.speeds,
+        })
       : world.createComponent(PlayerControlComponent, {}),
   );
   entity.addComponent(

@@ -2,14 +2,25 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { testTuning } from './tuning';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
-import { SquadComponent, type SquadSetting } from '../../../components/movement/SquadComponent';
+import {
+  type FollowSpeeds,
+  SquadComponent,
+  type SquadSetting,
+} from '../../../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../../../components/movement/SquadFollowerComponent';
 import type { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { SquadFollowSystem } from '../SquadFollowSystem';
 
+// One follower straight behind; two either side behind
 const SETTING: SquadSetting = {
-  slots: [{ angle: 180, radius: 2 }],
+  schemes: [
+    [{ angle: 180, radius: 2 }],
+    [
+      { angle: 135, radius: 2 },
+      { angle: 225, radius: 2 },
+    ],
+  ],
   slotRefreshInterval: 0.5,
   inPosTolerance: 0.5,
   loosePosTolerance: 2.5,
@@ -17,12 +28,12 @@ const SETTING: SquadSetting = {
   changeGaitDis: 3,
   predictedTime: 0.5,
   speedRecordTime: 0.5,
-  follow: {
-    walk: { minDistance: 0, maxDistance: 2, speedCurve: () => 1 },
-    run: { minDistance: 1.5, maxDistance: 6, speedCurve: () => 1 },
-    sprint: { minDistance: 6, maxDistance: 12, speedCurve: () => 1 },
-  },
   gaitChangeCD: 0.5,
+};
+const SPEEDS: FollowSpeeds = {
+  walk: { minDistance: 0, maxDistance: 2, speedCurve: () => 1 },
+  run: { minDistance: 1.5, maxDistance: 6, speedCurve: () => 1 },
+  sprint: { minDistance: 6, maxDistance: 12, speedCurve: () => 1 },
 };
 
 describe('SquadFollowSystem', () => {
@@ -31,6 +42,7 @@ describe('SquadFollowSystem', () => {
   let follower: CharacterMovementComponent;
   let intent: MoveIntentComponent;
   let squad: SquadComponent;
+  let leaderId: string;
 
   const character = (ground: [number, number, number]): [Entity, CharacterMovementComponent] => {
     const entity = world.createEntity('object');
@@ -53,8 +65,11 @@ describe('SquadFollowSystem', () => {
     squad = world.createComponent(SquadComponent, { setting: SETTING, unit: 2 }) as SquadComponent;
     lead.addComponent(squad);
     leader = leadMovement;
+    leaderId = lead.id;
     const [follow, followMovement] = character([0, 0, -4]);
-    follow.addComponent(world.createComponent(SquadFollowerComponent, { leader: lead.id }));
+    follow.addComponent(
+      world.createComponent(SquadFollowerComponent, { leader: lead.id, speeds: SPEEDS }),
+    );
     follower = followMovement;
     intent = follow.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);
   });
@@ -94,5 +109,18 @@ describe('SquadFollowSystem', () => {
     expect(squad.predicted[1]).toBeCloseTo(12, 6);
     expect(intent.direction[1]).toBeCloseTo(1, 6);
     expect(intent.gait).toBe('sprint');
+  });
+
+  it('takes the scheme for the squad’s size, a follower joining at once', async () => {
+    await world.updateRender(1 / 60);
+    expect(squad.scheme).toBe(SETTING.schemes[0]);
+    const [other] = character([3, 0, -3]);
+    other.addComponent(
+      world.createComponent(SquadFollowerComponent, { leader: leaderId, speeds: SPEEDS }),
+    );
+    await world.updateRender(1 / 60);
+    expect(squad.scheme).toBe(SETTING.schemes[1]);
+    // The one at +X takes the slot toward +X
+    expect(squad.slotOf.get(other.id)).toBe(0);
   });
 });
