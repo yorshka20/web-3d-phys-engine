@@ -55,6 +55,38 @@ const subInput: ParticleStepInput = {
 };
 const inverseCurrent = mat4.create();
 
+/**
+ * A parent particle as a birth sub-emitter's children inherit it (SubModule's inherit flags,
+ * VfxParticleSystem.subEmitters[].inherit): Unity adds the parent's rotation to the child's
+ * start rotation, multiplies the child's start size and start color by the parent's current
+ * ones, and shortens its lifetime by the share of the parent's life that is left.
+ */
+export interface ParentParticle {
+  readonly rotation: Float32Array; // 3
+  readonly size: Float32Array; // 3, start size × size over lifetime
+  readonly color: Float32Array; // 4, start color × color over lifetime
+  remaining: number; // 1 − age / lifetime
+}
+
+export interface SubEmitterInherit {
+  rotation: boolean;
+  size: boolean;
+  color: boolean;
+  lifetime: boolean;
+}
+
+export function createParentParticle(): ParentParticle {
+  return {
+    rotation: new Float32Array(3),
+    size: new Float32Array(3),
+    color: new Float32Array(4),
+    remaining: 1,
+  };
+}
+
+// The parent the sub-emission in progress inherits from, if its link inherits anything
+let subParent: { particle: ParentParticle; inherit: SubEmitterInherit } | null = null;
+
 const tmp3 = vec3.create();
 const boundsMin = vec3.create();
 const boundsMax = vec3.create();
@@ -240,7 +272,9 @@ export class ParticleSystemSimulation {
    * Visits every live particle with its id, age and world position at the start and the end
    * of the last step (the start reconstructed from its last motion).
    */
-  forEachParticle(visit: (id: number, age: number, previous: vec3, current: vec3) => void): void {
+  forEachParticle(
+    visit: (id: number, age: number, previous: vec3, current: vec3, index: number) => void,
+  ): void {
     const previous = vec3.create();
     const current = vec3.create();
     const dt = this.stepDt;
@@ -257,7 +291,7 @@ export class ParticleSystemSimulation {
         vec3.transformMat4(current, current, this.current);
         vec3.transformMat4(previous, previous, this.current);
       }
-      visit(this.ids[i], this.age[i], previous, current);
+      visit(this.ids[i], this.age[i], previous, current, i);
     }
   }
 
@@ -266,9 +300,40 @@ export class ParticleSystemSimulation {
    * the parent's last step of `dt` seconds (its emission timeline runs on the particle's age),
    * moving from world `previous` to `current`.
    */
-  emitBirth(state: EmitterState, age: number, dt: number, previous: vec3, current: vec3): void {
+  emitBirth(
+    state: EmitterState,
+    age: number,
+    dt: number,
+    previous: vec3,
+    current: vec3,
+    parent: { particle: ParentParticle; inherit: SubEmitterInherit } | null = null,
+  ): void {
     this.placeSubEmitter(previous, current);
+    subParent = parent;
     this.emit(age - dt, age, subInput, state, true);
+    subParent = null;
+  }
+
+  /** Particle `index` as a sub-emitter's children inherit it, into `out`. */
+  readParent(index: number, out: ParentParticle): void {
+    const def = this.def;
+    const p = index * 3;
+    const s = index * PARTICLE_RANDOMS;
+    const t = Math.min(this.age[index] / this.lifetime[index], 1);
+    const sol = def.sizeOverLifetime;
+    const rSol = this.randoms[s + Salt.SizeOverLifetime];
+    for (let k = 0; k < 3; k++) {
+      out.rotation[k] = this.rotation[p + k];
+      out.size[k] = this.startSize[p + k] * (sol ? evalCurve3(sol, k, t, rSol) : 1);
+    }
+    const c4 = index * 4;
+    if (def.colorOverLifetime) {
+      evalGradient(def.colorOverLifetime, t, this.randoms[s + Salt.ColorOverLifetime], color, 0);
+      for (let k = 0; k < 4; k++) out.color[k] = this.startColor[c4 + k] * color[k];
+    } else {
+      for (let k = 0; k < 4; k++) out.color[k] = this.startColor[c4 + k];
+    }
+    out.remaining = 1 - t;
   }
 
   /**
@@ -588,6 +653,20 @@ export class ParticleSystemSimulation {
     paths.sweep(this.time, step, def.dieWithParticles);
   }
 
+  // A sub-emitted particle's start values taken from its parent (ParentParticle)
+  private inheritParent(i: number, parent: ParentParticle, inherit: SubEmitterInherit): void {
+    const p = i * 3;
+    for (let k = 0; k < 3; k++) {
+      if (inherit.rotation) this.rotation[p + k] += parent.rotation[k];
+      if (inherit.size) this.startSize[p + k] *= parent.size[k];
+    }
+    if (inherit.color) for (let k = 0; k < 4; k++) this.startColor[i * 4 + k] *= parent.color[k];
+    if (inherit.lifetime) {
+      this.lifetime[i] = Math.max(this.lifetime[i] * parent.remaining, 1e-6);
+      this.age[i] = Math.min(this.age[i], this.lifetime[i] * 0.999999);
+    }
+  }
+
   private recordDeath(i: number): void {
     const p = i * 3;
     vec3.set(tmp, this.position[p], this.position[p + 1], this.position[p + 2]);
@@ -812,6 +891,7 @@ export class ParticleSystemSimulation {
       this.rotation[p + 2] = evalCurve(def.startRotation.x, tn, rRot) * flip;
     }
     evalGradient(def.startColor, tn, rnd[s + Salt.Color], this.startColor, i * 4);
+    if (sub && subParent) this.inheritParent(i, subParent.particle, subParent.inherit);
 
     vec3.set(tmp, shapeOut[0], shapeOut[1], shapeOut[2]);
     vec3.set(tmp2, shapeOut[3] * speed, shapeOut[4] * speed, shapeOut[5] * speed);

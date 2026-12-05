@@ -11,10 +11,13 @@ import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
 import { EffectPose } from './effectPose';
 import {
+  createParentParticle,
   type EmitterState,
   lerpMatrix,
+  type ParentParticle,
   ParticleSystemSimulation,
   type ParticleStepInput,
+  type SubEmitterInherit,
 } from './ParticleSystemSimulation';
 import { systemSeed } from './random';
 import type { ParticleShapeMesh } from './shape';
@@ -78,6 +81,8 @@ interface SubEmitterLink {
   // Birth: the emitter riding each live parent particle, by particle id; `step` marks the
   // last step it was seen, so the emitters of dead particles are dropped
   riders: Map<number, EmitterState & { emits: boolean; step: number }>;
+  // Birth: what the children take from the parent particle they ride, when anything
+  inheritance: { particle: ParentParticle; inherit: SubEmitterInherit } | null;
 }
 
 /**
@@ -127,7 +132,9 @@ export function effectEnd(effect: VfxEffect): number {
  * Sub-emitters (VfxParticleSystem.subEmitters) are dispatched after every step: a birth
  * sub-emitter rides each parent particle and runs the child's emission on the particle's age,
  * a death sub-emitter fires the child's first burst where a parent particle died. The child
- * emits nothing on its own.
+ * emits nothing on its own. A birth sub-emitter's children inherit the parent particle's
+ * rotation, size, color and remaining life as its flags say (ParentParticle); a death
+ * sub-emitter inherits nothing, and no exported one sets a flag.
  *
  * A system with trails (VfxParticleSystem.trails) and a trail material draws a second batch,
  * mode 'trail', of the segments ParticleSystemSimulation wrote with its instances.
@@ -232,12 +239,21 @@ export class ParticleEffectSimulation {
           continue;
         }
         if (sub.type === 'death') system.simulation.recordDeaths = true;
+        const inherit: SubEmitterInherit = {
+          rotation: sub.inherit.includes('rotation'),
+          size: sub.inherit.includes('size'),
+          color: sub.inherit.includes('color'),
+          lifetime: sub.inherit.includes('lifetime'),
+        };
+        const inherits = inherit.rotation || inherit.size || inherit.color || inherit.lifetime;
         this.links.push({
           parent: system.simulation,
           child,
           type: sub.type,
           probability: sub.probability,
           riders: new Map(),
+          inheritance:
+            sub.type === 'birth' && inherits ? { particle: createParentParticle(), inherit } : null,
         });
       }
     }
@@ -259,14 +275,16 @@ export class ParticleEffectSimulation {
       }
       const step = this.steps;
       const dt = parent.lastStepDt;
-      parent.forEachParticle((id, age, previous, current) => {
+      parent.forEachParticle((id, age, previous, current, index) => {
         let rider = link.riders.get(id);
         if (!rider) {
           rider = { rate: 0, distance: 0, emits: child.chance(link.probability), step };
           link.riders.set(id, rider);
         }
         rider.step = step;
-        if (rider.emits) child.emitBirth(rider, age, dt, previous, current);
+        if (!rider.emits) return;
+        if (link.inheritance) parent.readParent(index, link.inheritance.particle);
+        child.emitBirth(rider, age, dt, previous, current, link.inheritance);
       });
       for (const [id, rider] of link.riders) if (rider.step !== step) link.riders.delete(id);
     }

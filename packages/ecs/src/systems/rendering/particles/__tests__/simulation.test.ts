@@ -548,6 +548,51 @@ describe('sub-emitters', () => {
     }
   });
 
+  it('hands a birth sub-emitter its parent particle as the inherit flags say', () => {
+    const c = (value: number) => ({ kind: 'const' as const, value });
+    const fx = effect(
+      system({
+        emission: burst(1),
+        startLifetime: c(1),
+        startSize: { separate: false, x: c(2) },
+        startRotation: { separate: true, x: c(1), y: c(0.5), z: c(2) },
+        startColor: { kind: 'color', color: [1, 0.5, 1, 0.5] },
+        subEmitters: [
+          {
+            system: 1,
+            type: 'birth',
+            inherit: ['rotation', 'size', 'color', 'lifetime'],
+            probability: 1,
+          },
+        ],
+      }),
+      system({
+        emission: burst(1, 0.5),
+        startLifetime: c(1),
+        startSize: { separate: false, x: c(1.5) },
+        startRotation: { separate: false, x: c(0.25) },
+      }),
+    );
+    const sim = run(simulate(fx), 0.6, 60);
+    expect(counts(sim)).toEqual([1, 1]);
+    const child = sim.batches[1].instances;
+    const I = PARTICLE_INSTANCE;
+    // Rotation added, size and color multiplied
+    expect(Array.from(child.subarray(I.rotation, I.rotation + 3))).toEqual([
+      1,
+      0.5,
+      expect.closeTo(2.25, 5),
+    ]);
+    expect(child[I.size]).toBeCloseTo(3, 5);
+    expect(child[I.color + 1]).toBeCloseTo(0.5, 5);
+    expect(child[I.color + 3]).toBeCloseTo(0.5, 5);
+    // Born halfway through its parent's life, it lives half its own lifetime
+    run(sim, 0.95, 60);
+    expect(counts(sim)[1]).toBe(1);
+    run(sim, 1.05, 60);
+    expect(counts(sim)[1]).toBe(0);
+  });
+
   it('simulates the same at any frame rate', () => {
     const fx = effect(
       system({
