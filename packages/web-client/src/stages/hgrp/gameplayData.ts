@@ -1,4 +1,5 @@
 import type { HGRPBattle } from './battleData';
+import { playedHGRPSkill } from './skillTimeline';
 import { type HGRPStageCharacter, hgrpStage } from './characters';
 import {
   HGRP_GAMEPLAY_SETTING_NAMES,
@@ -26,18 +27,33 @@ function fetchJson<T>(url: string): Promise<T> {
   return pending as Promise<T>;
 }
 
-/** The character's battle.json; undefined for a character the export gives no world template. */
+const played = new Map<string, Promise<HGRPBattle>>();
+
+/**
+ * The character's battle.json, its skills' timelines as they play (skillTimeline.ts); undefined
+ * for a character the export gives no world template.
+ */
 export async function hgrpBattleOf(character: HGRPStageCharacter): Promise<HGRPBattle | undefined> {
   const url = character.source.battleUrl;
   if (!url) return undefined;
-  const battle = await fetchJson<HGRPBattle>(url);
-  if (battle.schemaVersion !== 3) {
-    throw new Error(
-      `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 3 ` +
-        '(re-run scripts/hgrp/convert.mjs --battle-only)',
-    );
+  let pending = played.get(url);
+  if (!pending) {
+    pending = fetchJson<HGRPBattle>(url).then((battle) => {
+      if (battle.schemaVersion !== 3) {
+        throw new Error(
+          `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 3 ` +
+            '(re-run scripts/hgrp/convert.mjs --battle-only)',
+        );
+      }
+      const skills = Object.fromEntries(
+        Object.entries(battle.skills).map(([id, skill]) => [id, playedHGRPSkill(skill)]),
+      );
+      return { ...battle, skills };
+    });
+    pending.catch(() => played.delete(url));
+    played.set(url, pending);
   }
-  return battle;
+  return pending;
 }
 
 /** The gameplay settings every character shares (`_global/`). */

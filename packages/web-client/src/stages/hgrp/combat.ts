@@ -25,8 +25,8 @@ export interface HGRPCombat {
   // The combo skill (R)
   comboSkill?: ActionPart[];
   // The ultimate's and the combo skill's states that hold the player off, for the seconds of
-  // each state's clock their exclusive time lasts (the client takes no movement or other
-  // skill before it)
+  // each state's clock until the skill can be interrupted (the client takes no movement or
+  // other skill before it)
   holds: Record<string, number>;
 }
 
@@ -38,6 +38,15 @@ function skillOf(battle: HGRPBattle, id: string): HGRPSkill {
 
 function actionsOf<K extends HGRPSkillAction['kind']>(skill: HGRPSkill, kind: K) {
   return skill.actions.filter((action): action is TimelineAction<K> => action.kind === kind);
+}
+
+// The frame from which the skill can be interrupted (Skill.canInterrupt): its exclusive time
+// passed, or a MarkCanInterrupt reached, whichever comes first
+function interruptFrame(skill: HGRPSkill): number {
+  return Math.min(
+    skill.exclusiveFrame,
+    ...actionsOf(skill, 'canInterrupt').map((action) => action.start),
+  );
 }
 
 // The attack segments: normalAttackList, then the skills the attack command reaches from them
@@ -128,7 +137,7 @@ export function hgrpCombat(
           .filter((mapping) => mapping.cmdType === ATTACK_COMMAND)
           .map((mapping) => ({ ...window(cache), next: segment(mapping.skillId) })),
       ),
-      exclusive: seconds(skill.exclusiveFrame),
+      exclusive: seconds(interruptFrame(skill)),
       allows: actionsOf(skill, 'allowNext').flatMap((allow) => {
         const next = allow.skills.map(segment).filter((index) => index >= 0);
         return next.length > 0 ? [{ ...window(allow), next }] : [];
@@ -137,10 +146,11 @@ export function hgrpCombat(
   };
 
   const holdsOf = (cast: string, id: string): Record<string, number> => {
-    const { exclusiveFrame, frameRate } = skillOf(battle, id);
+    const skill = skillOf(battle, id);
+    const until = interruptFrame(skill);
     const holds: Record<string, number> = {};
     animationsOf(battle, id).forEach((action, k) => {
-      const hold = (exclusiveFrame - action.start) / frameRate;
+      const hold = (until - action.start) / skill.frameRate;
       if (hold > 0) holds[ACTION_STATES.part(cast, k)] = hold;
     });
     return holds;

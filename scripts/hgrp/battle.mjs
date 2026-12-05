@@ -11,11 +11,12 @@
  *
  * A skill keeps the timeline actions the viewer acts on (animation, combo windows, effects,
  * weapon visibility, hits, the entities and projectiles it spawns, the owner it finishes, the
- * targets it finds and keeps by name); every other action type is counted per skill, not
- * carried. An IfElse whose conditions only ask whether the caster is the main character is
- * decided here for the character the player controls: the actions of the branch it takes join
- * the timeline in its window. Any other IfElse is kept as a `branch` — its conditions as data,
- * the actions of either side cooked — for the runtime to decide on the state it has. Actions
+ * targets it finds and keeps by name, the jumps of its timeline, where it marks itself
+ * interruptible); every other action type is counted per skill, not carried. An IfElse whose
+ * conditions only ask whether the caster is the main character is decided here for the
+ * character the player controls: the actions of the branch it takes join the timeline in its
+ * window. Any other IfElse is kept as a `branch` — its conditions as data, the actions of
+ * either side cooked — for the runtime to decide on the state it has. Actions
  * under other branching actions (Switch, ...) are counted (`nestedEffects`), not carried.
  *
  * The templates the spawn and projectile actions name travel with the file (`abilityEntities`,
@@ -131,6 +132,13 @@ function strip(action) {
   return rest;
 }
 
+// An action's own conditions (IfElse, JumpTo), each its type and fields
+function conditionsOf(action) {
+  return (action.conditionAction?.actionData ?? [])
+    .filter((c) => c.isEnable !== false)
+    .map((c) => ({ type: shortType(c.$type), ...strip(c) }));
+}
+
 function cookAction(action, start, end) {
   const type = shortType(action.$type);
   const frames = { start, end };
@@ -189,6 +197,15 @@ function cookAction(action, start, end) {
       return { kind: 'findTarget', ...frames, data: strip(action) };
     case 'ConvertToTargetContext+Data':
       return { kind: 'convertTarget', ...frames, data: strip(action) };
+    case 'MarkCanInterrupt+Data':
+      return { kind: 'canInterrupt', ...frames };
+    case 'JumpToAction+Data':
+      return {
+        kind: 'jump',
+        ...frames,
+        dest: action.destFrame,
+        conditions: conditionsOf(action),
+      };
     case 'AnimatedCameraAction+AnimatedCameraActionData':
       return { kind: 'camera', ...frames, key: action.cameraAnimKey, data: strip(action) };
     default:
@@ -249,9 +266,7 @@ function cookSkill(skill, owner) {
           kind: 'branch',
           start: entry._startFrame,
           end: entry._endFrame,
-          conditions: (action.conditionAction?.actionData ?? [])
-            .filter((c) => c.isEnable !== false)
-            .map((c) => ({ type: shortType(c.$type), ...strip(c) })),
+          conditions: conditionsOf(action),
           then,
           else: otherwise,
         });

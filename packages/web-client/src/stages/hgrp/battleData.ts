@@ -107,6 +107,21 @@ export type HGRPSkillAction =
       data: Record<string, unknown>;
     }
   | {
+      // MarkCanInterrupt: from `start` the skill can be interrupted (by movement, another
+      // skill) even within its exclusive time (Skill.canInterrupt)
+      kind: 'canInterrupt';
+      start: number;
+      end: number;
+    }
+  | {
+      // JumpToAction: the timeline goes on from `dest` when every condition holds (none: always)
+      kind: 'jump';
+      start: number;
+      end: number;
+      dest: number;
+      conditions: ({ type: string } & Record<string, unknown>)[];
+    }
+  | {
       // IfElseAction the cook cannot decide: `then` runs when every condition holds, `else`
       // otherwise, at once at `start`
       kind: 'branch';
@@ -132,6 +147,8 @@ export interface HGRPSkill {
   // Timeline frames per second (SkillData.get_duration: durationFrame / 30)
   frameRate: number;
   durationFrame: number;
+  // The time the skill takes no interruption for, in frames of the time it has played
+  // (Skill.canInterrupt: the duration timer's passed time), not of the timeline's position
   exclusiveFrame: number;
   canMove: boolean;
   canCastInAir: boolean;
