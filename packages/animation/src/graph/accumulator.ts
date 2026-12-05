@@ -6,7 +6,7 @@ import type { AnimationClip } from '../clip/types';
 import type { AnimatedModel } from '../rig';
 import { sampleAnimationSampler } from '../clip/sampler';
 import { writeHumanoidPose } from '../humanoid/binding';
-import { sampleHumanoidClip } from '../humanoid/clip';
+import { sampleHumanoidClip, sampleHumanoidRoot } from '../humanoid/clip';
 import { MUSCLE_COUNT, solveHumanoidPose, type HumanoidRoot } from '../humanoid/humanoid';
 import type { AnimOverlaySample } from './program';
 
@@ -25,8 +25,18 @@ const TRANSLATION = 0;
 const ROTATION = 1;
 const SCALE = 2;
 
+// What additive contributions changed on a node
+const ADDED_ANY = 1;
+const ADDED_TRANSLATION = 2;
+const ADDED_ROTATION = 4;
+const ADDED_SCALE = 8;
+const IDENTITY = quat.create();
+
 const accumulated = quat.create();
 const incoming = quat.create();
+const delta = quat.create();
+const scratchValue = new Float32Array(4);
+const scratchBody: HumanoidRoot = { translation: [0, 0, 0], rotation: quat.create() };
 
 /**
  * Blends any number of weighted clip samples into one pose, in two domains:
@@ -45,7 +55,14 @@ const incoming = quat.create();
  * exactly a slerp for two samples — a crossfade — and a normalized weighted mean for more.
  *
  * A contribution's overlays (props' clips on the state's clock) override what they key within
- * that contribution. Objects are active where their weighted activity is above 0.5, morph
+ * that contribution.
+ *
+ * An additive contribution (`addAdditive`) adds its clip's difference from the clip's
+ * additive reference pose onto the blend, scaled by its weight: muscles and translations add
+ * `w·(v − ref)`, rotations turn by `slerp(I, ref⁻¹·v, w)` after the blend's own, scales
+ * multiply by `lerp(1, v / ref, w)`. The muscles and the body transform add before the
+ * humanoid solve, so a layer adds to the body as Mecanim's additive layers do; node channels
+ * add after the blend is resolved. Objects are active where their weighted activity is above 0.5, morph
  * weights and Animator curves are weighted means (a curve a clip lacks counts as 0, the
  * controller's default); an overlay's own Animator curves are its prop's, not the body's.
  */
@@ -87,6 +104,16 @@ export class PoseAccumulator {
   private readonly curveSum = new Map<number, number>();
   private readonly curveSample = new Map<number, number>();
 
+  // What additive contributions add, per node-channel (ADDED_* flags) and to the body
+  private readonly added: Uint8Array;
+  private readonly addT: Float64Array;
+  private readonly addR: Float32Array;
+  private readonly addS: Float64Array;
+  private humanoidAdded = false;
+  private readonly addMuscles = new Float64Array(MUSCLE_COUNT);
+  private readonly addRootT = new Float64Array(3);
+  private readonly addRootQ = new Float32Array([0, 0, 0, 1]);
+
   constructor(readonly model: AnimatedModel) {
     this.bind = bindPoseOf(model);
     const n = (this.nodeCount = (model.nodes ?? []).length);
@@ -107,6 +134,10 @@ export class PoseAccumulator {
       (instance) => model.meshes[instance.meshIndex].weights,
     );
     this.morphSum = this.morphDefaults.map((d) => d && new Float64Array(d.length));
+    this.added = new Uint8Array(n);
+    this.addT = new Float64Array(n * 3);
+    this.addR = new Float32Array(n * 4);
+    this.addS = new Float64Array(n * 3);
     this.morphSample = this.morphDefaults.map((d) => d && new Float32Array(d.length));
     this.morphsOfNode = new Map();
     model.instances.forEach((instance, i) => {
@@ -129,6 +160,8 @@ export class PoseAccumulator {
     this.activeSum.fill(0);
     for (const sum of this.morphSum) sum?.fill(0);
     this.curveSum.clear();
+    this.added.fill(0);
+    this.humanoidAdded = false;
   }
 
   /**
@@ -169,6 +202,88 @@ export class PoseAccumulator {
     return solvable;
   }
 
+  /**
+   * Adds `clip` at `time` additively with `weight`: its difference from its additive reference
+   * pose. Returns false when the clip has no reference pose, which leaves the pose as it is.
+   * The order of additive contributions only matters to rotations, and only to second order.
+   */
+  addAdditive(clip: AnimationClip, time: number, weight: number): boolean {
+    const reference = clip.additiveReference;
+    if (!reference) return false;
+    if (!(weight > 0)) return true;
+    const binding = this.model.humanoid;
+    if (clip.humanoid && binding) {
+      const humanoid = clip.humanoid;
+      if (!this.humanoidAdded) {
+        this.addMuscles.fill(0);
+        this.addRootT.fill(0);
+        quat.identity(this.addRootQ);
+        this.humanoidAdded = true;
+      }
+      if (reference.muscles) {
+        for (let m = 0; m < MUSCLE_COUNT; m++) {
+          const sampler = humanoid.muscles[m];
+          const ref = reference.muscles[m];
+          if (!sampler || Number.isNaN(ref)) continue;
+          sampleAnimationSampler(sampler, time, 1, false, scratchValue, 0);
+          this.addMuscles[m] += weight * (scratchValue[0] - ref);
+        }
+      }
+      if (reference.body && humanoid.root) {
+        sampleHumanoidRoot(humanoid, time, binding.defaults.root, scratchBody);
+        for (let k = 0; k < 3; k++) {
+          this.addRootT[k] += weight * (scratchBody.translation[k] - reference.body.translation[k]);
+        }
+        quat.invert(delta, reference.body.rotation);
+        quat.multiply(delta, delta, scratchBody.rotation);
+        this.turnBy(this.addRootQ, 0, delta, weight);
+      }
+    }
+    for (const channel of clip.channels) {
+      const ref = reference.nodes.get(channel.node);
+      const sampler = clip.samplers[channel.sampler];
+      if (!ref || !sampler || channel.path === 'weights') continue;
+      const node = channel.node;
+      if (!(this.added[node] & ADDED_ANY)) {
+        this.addT.fill(0, node * 3, node * 3 + 3);
+        this.addS.fill(1, node * 3, node * 3 + 3);
+        this.addR.set(IDENTITY, node * 4);
+        this.added[node] |= ADDED_ANY;
+      }
+      if (channel.path === 'rotation') {
+        sampleAnimationSampler(sampler, time, 4, true, scratchValue, 0);
+        quat.invert(delta, ref.rotation);
+        quat.multiply(delta, delta, scratchValue);
+        this.turnBy(this.addR, node * 4, delta, weight);
+        this.added[node] |= ADDED_ROTATION;
+        continue;
+      }
+      sampleAnimationSampler(sampler, time, 3, false, scratchValue, 0);
+      if (channel.path === 'translation') {
+        for (let k = 0; k < 3; k++) {
+          this.addT[node * 3 + k] += weight * (scratchValue[k] - ref.translation[k]);
+        }
+        this.added[node] |= ADDED_TRANSLATION;
+      } else {
+        for (let k = 0; k < 3; k++) {
+          const ratio = ref.scale[k] !== 0 ? scratchValue[k] / ref.scale[k] : 1;
+          this.addS[node * 3 + k] *= 1 + weight * (ratio - 1);
+        }
+        this.added[node] |= ADDED_SCALE;
+      }
+    }
+    return true;
+  }
+
+  // values[offset..offset+4] ← values · slerp(I, turn, weight)
+  private turnBy(values: Float32Array, offset: number, turn: quat, weight: number): void {
+    quat.slerp(incoming, IDENTITY, turn, weight);
+    quatAt(accumulated, values, offset);
+    quat.multiply(accumulated, accumulated, incoming);
+    quat.normalize(accumulated, accumulated);
+    values.set(accumulated, offset);
+  }
+
   /** Writes the blend into `target`; with nothing added, the bind pose and the defaults. */
   finalize(target: AnimPoseTarget): void {
     const W = this.total;
@@ -206,6 +321,7 @@ export class PoseAccumulator {
       } else {
         rotations.set(defaults.rotations.subarray(r, r + 4), r);
       }
+      if (this.added[node]) this.applyAdded(node, translations, rotations, scales);
     }
     for (let node = 0; node < this.nodeCount; node++) {
       target.active[node] = (this.activeSum[node] + this.defaultObjects) / W > 0.5 ? 1 : 0;
@@ -219,6 +335,28 @@ export class PoseAccumulator {
       }
     });
     for (const [hash, sum] of this.curveSum) target.curves.set(hash, sum / W);
+  }
+
+  private applyAdded(
+    node: number,
+    translations: Float32Array,
+    rotations: Float32Array,
+    scales: Float32Array,
+  ): void {
+    const flags = this.added[node];
+    if (flags & ADDED_TRANSLATION) {
+      for (let k = node * 3; k < node * 3 + 3; k++) translations[k] += this.addT[k];
+    }
+    if (flags & ADDED_SCALE) {
+      for (let k = node * 3; k < node * 3 + 3; k++) scales[k] *= this.addS[k];
+    }
+    if (flags & ADDED_ROTATION) {
+      quatAt(accumulated, rotations, node * 4);
+      quatAt(incoming, this.addR, node * 4);
+      quat.multiply(accumulated, accumulated, incoming);
+      quat.normalize(accumulated, accumulated);
+      rotations.set(accumulated, node * 4);
+    }
   }
 
   private addHumanoid(clip: AnimationClip, time: number, weight: number): void {
@@ -241,6 +379,12 @@ export class PoseAccumulator {
     root.translation[1] = this.rootT[1] / h;
     root.translation[2] = this.rootT[2] / h;
     quat.normalize(root.rotation, this.rootQ);
+    if (this.humanoidAdded) {
+      for (let m = 0; m < MUSCLE_COUNT; m++) this.muscles[m] += this.addMuscles[m];
+      for (let k = 0; k < 3; k++) root.translation[k] += this.addRootT[k];
+      quat.multiply(root.rotation, root.rotation, this.addRootQ);
+      quat.normalize(root.rotation, root.rotation);
+    }
     solveHumanoidPose(
       binding.rig,
       this.muscles,

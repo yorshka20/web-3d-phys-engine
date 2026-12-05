@@ -6,6 +6,7 @@ import type {
   AnimCompare,
   AnimCondition,
   AnimGraphDef,
+  AnimLayerDef,
   AnimNodeDef,
   AnimOverlayDef,
   AnimParamType,
@@ -71,6 +72,24 @@ interface CompiledClip {
   loop: boolean;
   speed: number;
   overlays: readonly AnimOverlayDef[];
+  // The root's phase curve's hash, for a clip of a layer that follows it
+  phase: number | undefined;
+}
+
+interface CompiledLayer {
+  name: string;
+  blending: AnimLayerDef['blending'];
+  root: PlayableNode;
+  weight: number | { curve: number; scale: number; offset: number };
+}
+
+/** A layer's share of the frame (AnimGraphInstance.layers). */
+export interface AnimLayerSample {
+  name: string;
+  blending: AnimLayerDef['blending'];
+  weight: number;
+  // Weights within the layer, before the layer's own
+  contributions: readonly AnimContribution[];
 }
 
 interface CompiledBlend1d {
@@ -138,6 +157,7 @@ export interface AnimProgram {
   readonly params: ReadonlyMap<string, { index: number; type: AnimParamType }>;
   readonly defaults: Float64Array;
   readonly machines: readonly CompiledStateMachine[];
+  readonly layers: readonly CompiledLayer[];
 }
 
 /**
@@ -166,6 +186,8 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
   };
   const machines: CompiledStateMachine[] = [];
 
+  // Whether the node being compiled is in a layer, where a clip may follow the root's phase
+  let inLayer = false;
   const compileNode = (
     node: AnimNodeDef,
     where: string,
@@ -174,12 +196,16 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
   ): CompiledNode => {
     switch (node.kind) {
       case 'clip':
+        if (node.phase !== undefined && !inLayer) {
+          fail(`${where} follows the root's phase outside a layer`);
+        }
         return {
           kind: 'clip',
           clip: node.clip,
           loop: node.loop ?? true,
           speed: node.speed ?? 1,
           overlays: node.overlays ?? [],
+          phase: node.phase === undefined ? undefined : animatorHash(node.phase),
         };
       case 'blend1d': {
         if (node.children.length === 0) fail(`${where} blends no children`);
@@ -283,12 +309,31 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
     };
   };
 
+  const root = compileNode(def.root, 'root', false) as PlayableNode;
+  inLayer = true;
+  const layers = (def.layers ?? []).map((layer): CompiledLayer => {
+    const weight = layer.weight ?? 1;
+    return {
+      name: layer.name,
+      blending: layer.blending,
+      root: compileNode(layer.root, `layer ${layer.name}`, false) as PlayableNode,
+      weight:
+        typeof weight === 'number'
+          ? weight
+          : {
+              curve: animatorHash(weight.curve),
+              scale: weight.scale ?? 1,
+              offset: weight.offset ?? 0,
+            },
+    };
+  });
   return {
     name: def.name,
-    root: compileNode(def.root, 'root', false) as PlayableNode,
+    root,
     params,
     defaults: Float64Array.from(defaults),
     machines,
+    layers,
   };
 }
 
@@ -363,6 +408,10 @@ export class AnimGraphInstance {
   private inertialization: number | undefined;
   private readonly output: AnimContribution[] = [];
   private readonly pool: AnimContribution[] = [];
+  private readonly layerSamples: AnimLayerSample[];
+  private readonly layerPools: AnimContribution[][];
+  // What the root plays, while the layers are collected: the clip their clips follow in phase
+  private phaseSource: { clip: AnimationClip; time: number } | undefined;
   private readonly playback: AnimPlayback = {
     clip: undefined as unknown as AnimationClip,
     time: 0,
@@ -374,6 +423,13 @@ export class AnimGraphInstance {
 
   constructor(readonly program: AnimProgram) {
     this.params = Float64Array.from(program.defaults);
+    this.layerSamples = program.layers.map((layer) => ({
+      name: layer.name,
+      blending: layer.blending,
+      weight: 0,
+      contributions: [],
+    }));
+    this.layerPools = program.layers.map(() => []);
     this.machines = program.machines.map((machine) => ({
       current: machine.entry,
       elapsed: 0,
@@ -526,8 +582,58 @@ export class AnimGraphInstance {
       elapsedFrom: this.clockFrom,
       phaseFrom: this.phaseOf(root, this.phaseFrom, this.clockFrom, clips),
     };
-    this.collect(root, 1, clock, undefined, clips, this.output);
+    this.collect(root, 1, clock, undefined, clips, this.output, this.pool);
     return this.output;
+  }
+
+  /**
+   * The frame's layers, over the contributions `evaluate` returned this frame (a curve weight
+   * reads them): each layer's weight and its clips, weighted within the layer. A layer whose
+   * weight is 0 has no contributions.
+   */
+  layers(clips: AnimClipSource): readonly AnimLayerSample[] {
+    const playing = this.current(clips);
+    this.phaseSource = playing && { clip: playing.clip, time: playing.time };
+    const clock: ClockSpan = {
+      elapsed: this.clock,
+      phase: Number.NaN,
+      elapsedFrom: this.clockFrom,
+      phaseFrom: Number.NaN,
+    };
+    this.program.layers.forEach((layer, i) => {
+      const sample = this.layerSamples[i];
+      const out = sample.contributions as AnimContribution[];
+      out.length = 0;
+      sample.weight = this.layerWeight(layer, clips);
+      if (!(sample.weight > 0)) return;
+      const span = {
+        ...clock,
+        phase: this.phaseOf(layer.root, Number.NaN, this.clock, clips),
+        phaseFrom: this.phaseOf(layer.root, Number.NaN, this.clockFrom, clips),
+      };
+      this.collect(layer.root, 1, span, undefined, clips, out, this.layerPools[i]);
+    });
+    this.phaseSource = undefined;
+    return this.layerSamples;
+  }
+
+  // A layer's weight now; a curve weight from the root's blend as evaluate left it
+  private layerWeight(layer: CompiledLayer, clips: AnimClipSource): number {
+    const weight = layer.weight;
+    if (typeof weight === 'number') return weight;
+    let sum = 0;
+    let total = 0;
+    for (const contribution of this.output) {
+      total += contribution.weight;
+      const value = sampleClipParameter(
+        contribution.clip.parameters,
+        weight.curve,
+        contribution.time,
+      );
+      sum += contribution.weight * (value ?? 0);
+    }
+    const value = total > 0 ? sum / total : 0;
+    return Math.min(Math.max(weight.offset + weight.scale * value, 0), 1);
   }
 
   /** The clip the current state plays; undefined while it is not attached. */
@@ -732,7 +838,7 @@ export class AnimGraphInstance {
     clips: AnimClipSource,
   ): AnimContribution[] {
     const out: AnimContribution[] = [];
-    this.collectMachine(node, machine, 1, clips, out, true);
+    this.collectMachine(node, machine, 1, clips, out, undefined);
     return out;
   }
 
@@ -743,23 +849,29 @@ export class AnimGraphInstance {
     state: string | undefined,
     clips: AnimClipSource,
     out: AnimContribution[],
-    detached = false,
+    pool: AnimContribution[] | undefined,
   ): void {
     if (weight <= 0) return;
     switch (node.kind) {
       case 'clip': {
         const clip = clips(node.clip);
         if (!clip) return;
+        const followed = this.followedPhase(node);
+        if (followed !== undefined) {
+          const time = clipTimeAt(clip, (followed - Math.floor(followed)) * clip.duration, true);
+          this.emit(node, clip, time, time, weight, clock.elapsed, state, clips, out, pool);
+          return;
+        }
         const time = clipTimeAt(clip, clock.elapsed * node.speed, node.loop);
         const previous = clipTimeAt(clip, clock.elapsedFrom * node.speed, node.loop);
-        this.emit(node, clip, time, previous, weight, clock.elapsed, state, clips, out, detached);
+        this.emit(node, clip, time, previous, weight, clock.elapsed, state, clips, out, pool);
         return;
       }
       case 'blend1d': {
         const sync = node.sync;
         if (sync === undefined) {
           forBlend1d(node, this.params, (child, w) =>
-            this.collect(child, weight * w, clock, state, clips, out, detached),
+            this.collect(child, weight * w, clock, state, clips, out, pool),
           );
           return;
         }
@@ -774,14 +886,21 @@ export class AnimGraphInstance {
             ? time
             : clipTimeAtPhase(clip, sync, phaseFrom, clipNode.loop);
           const at = clock.elapsed;
-          this.emit(clipNode, clip, time, previous, weight * w, at, state, clips, out, detached);
+          this.emit(clipNode, clip, time, previous, weight * w, at, state, clips, out, pool);
         });
         return;
       }
       case 'stateMachine':
-        this.collectMachine(node, this.machines[node.index], weight, clips, out, detached);
+        this.collectMachine(node, this.machines[node.index], weight, clips, out, pool);
         return;
     }
+  }
+
+  // The root's phase a layer's clip follows, where the clip the root plays carries the curve
+  private followedPhase(node: CompiledClip): number | undefined {
+    const source = this.phaseSource;
+    if (node.phase === undefined || !source) return undefined;
+    return sampleClipParameter(source.clip.parameters, node.phase, source.time);
   }
 
   private emit(
@@ -794,9 +913,9 @@ export class AnimGraphInstance {
     state: string | undefined,
     clips: AnimClipSource,
     out: AnimContribution[],
-    detached: boolean,
+    pool: AnimContribution[] | undefined,
   ): void {
-    const contribution = this.take(out, detached);
+    const contribution = this.take(out, pool);
     contribution.clip = clip;
     contribution.time = time;
     contribution.previous = previous;
@@ -858,7 +977,7 @@ export class AnimGraphInstance {
     weight: number,
     clips: AnimClipSource,
     out: AnimContribution[],
-    detached: boolean,
+    pool: AnimContribution[] | undefined,
   ): void {
     const source = machine.source;
     const fade =
@@ -866,18 +985,10 @@ export class AnimGraphInstance {
     if (source?.kind === 'live') {
       const from = stateNode(node, source.state, source.selected);
       const clock = this.spanOf(from, source, clips);
-      this.collect(
-        from,
-        weight * (1 - fade),
-        clock,
-        node.names[source.state],
-        clips,
-        out,
-        detached,
-      );
+      this.collect(from, weight * (1 - fade), clock, node.names[source.state], clips, out, pool);
     } else if (source?.kind === 'frozen' && fade < 1) {
       for (const frozen of source.contributions) {
-        const contribution = this.take(out, detached);
+        const contribution = this.take(out, pool);
         Object.assign(contribution, frozen, {
           previous: frozen.time,
           weight: frozen.weight * weight * (1 - fade),
@@ -887,17 +998,18 @@ export class AnimGraphInstance {
     }
     const state = stateNode(node, machine.current, machine.selected);
     const clock = this.spanOf(state, machine, clips);
-    this.collect(state, weight * fade, clock, node.names[machine.current], clips, out, detached);
+    this.collect(state, weight * fade, clock, node.names[machine.current], clips, out, pool);
   }
 
-  // A contribution object appended to `out`: pooled for the frame's output, fresh for a snapshot
-  private take(out: AnimContribution[], detached: boolean): AnimContribution {
+  // A contribution object appended to `out`: from `pool` for a frame's output, fresh for a
+  // snapshot (no pool)
+  private take(out: AnimContribution[], pool: AnimContribution[] | undefined): AnimContribution {
     let contribution: AnimContribution | undefined;
-    if (!detached) {
-      contribution = this.pool[out.length];
+    if (pool) {
+      contribution = pool[out.length];
       if (!contribution) {
         contribution = emptyContribution();
-        this.pool.push(contribution);
+        pool.push(contribution);
       }
     } else {
       contribution = emptyContribution();

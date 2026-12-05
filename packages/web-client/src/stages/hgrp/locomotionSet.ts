@@ -201,3 +201,19 @@ export function hgrpActionClips(names: readonly string[]): {
     ...(skill ? { skill: [{ clip: skill }] } : {}),
   };
 }
+
+// A character's own personality clips (`A_actor_<actor>_<gait>_loop_additive`): the client's
+// LoopBodyAddLayer plays them additively over the body type's locomotion, by gait
+const PERSONALITY_CLIP = /^A_actor_[^_]+_(idle|walk|run|sprint)_loop_additive$/;
+
+/** The personality clips among a character's own clip names, by the gait each adds to. */
+export function hgrpPersonalityClips(
+  names: readonly string[],
+): NonNullable<LocomotionSet['personality']> {
+  const personality: NonNullable<LocomotionSet['personality']> = {};
+  for (const name of names) {
+    const gait = PERSONALITY_CLIP.exec(name)?.[1] as 'idle' | LocomotionGait | undefined;
+    if (gait) personality[gait] = name;
+  }
+  return personality;
+}

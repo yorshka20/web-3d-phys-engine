@@ -1,4 +1,5 @@
 import type { FacialClip } from '../facial/facial';
+import type { AdditiveReference } from './additive';
 import type { ClipEvent } from './events';
 import type { HumanoidClip } from '../humanoid/clip';
 import type { ClipObjects } from './objects';
@@ -36,4 +37,6 @@ export interface AnimationClip {
   objects: ClipObjects;
   // AnimationEvents by time (extras.HGRP_events): SetWetIntensity, WeaponVisible, …
   events: ClipEvent[];
+  // The pose an additive layer plays the clip against (extras.HGRP_additiveReference)
+  additiveReference?: AdditiveReference;
 }

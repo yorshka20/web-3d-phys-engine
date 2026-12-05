@@ -4,6 +4,7 @@ import type { GLTFModel, GLTFSkin } from './GltfModel';
 import type { RigNode } from '@animation/rig';
 import { nodePaths } from '@animation/rig';
 import { readAccessorFloats } from './accessor';
+import { readAdditiveReferenceExtras } from '@animation/clip/additive';
 import { readClipObjectExtras } from '@animation/clip/objects';
 import { readClipEventExtras } from '@animation/clip/events';
 import { readClipParameterExtras } from '@animation/clip/parameters';
@@ -73,6 +74,7 @@ export function convertGLTFAnimations(
       parameters: readClipParameterExtras(animation.getExtras(), samplers),
       objects,
       events: readClipEventExtras(animation.getExtras()),
+      additiveReference: readAdditiveReferenceExtras(animation.getExtras(), nodeAt),
     };
   });
   return { animations: converted, droppedChannels };

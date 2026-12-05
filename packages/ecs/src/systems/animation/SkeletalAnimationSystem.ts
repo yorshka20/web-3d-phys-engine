@@ -41,6 +41,8 @@ import { resolveGLTFModel } from './skeletonModel';
 export class SkeletalAnimationSystem extends System {
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
   private readonly unboundModels = new WeakSet<GLTFModel>();
+  // Clips an additive layer played without a reference pose; warned once
+  private readonly unreferencedClips = new WeakSet<AnimationClip>();
   // The curves of an entity without AnimCurvesComponent: blended like any, read by no one
   private readonly unreadCurves = new Map<number, number>();
   private readonly accumulators = new WeakMap<SkeletonComponent, PoseAccumulator>();
@@ -78,6 +80,11 @@ export class SkeletalAnimationSystem extends System {
         const contributions = graph.evaluate(clips);
         for (const { clip, time, weight, overlays } of contributions) {
           this.warnUnbound(accumulator.add(clip, time, weight, overlays), model, clip);
+        }
+        for (const layer of graph.layers(clips)) {
+          for (const { clip, time, weight } of layer.contributions) {
+            this.warnUnreferenced(accumulator.addAdditive(clip, time, layer.weight * weight), clip);
+          }
         }
         if (motion && animation.playing) rootMotionOf(model, contributions, motion);
         animation.current = graph.current(clips);
@@ -162,6 +169,14 @@ export class SkeletalAnimationSystem extends System {
     this.unboundModels.add(model);
     console.warn(
       `[SkeletalAnimationSystem] humanoid clip ${clip.name} plays on a model without an Avatar binding: only its secondary bones move`,
+    );
+  }
+
+  private warnUnreferenced(added: boolean, clip: AnimationClip): void {
+    if (added || this.unreferencedClips.has(clip)) return;
+    this.unreferencedClips.add(clip);
+    console.warn(
+      `[SkeletalAnimationSystem] ${clip.name} plays in an additive layer but carries no additive reference pose: it adds nothing (reconvert its clips)`,
     );
   }
 

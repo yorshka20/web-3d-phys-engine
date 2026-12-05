@@ -1,4 +1,5 @@
 import { NodeIO } from '@gltf-transform/core';
+import { quat, vec3 } from 'gl-matrix';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -177,6 +178,94 @@ describe('PoseAccumulator', () => {
     expect(target.active[2]).toBe(0);
     // The overlay's own Animator curves are its prop's
     expect([...target.curves]).toEqual([[7, 1]]);
+  });
+
+  it('adds an additive clip as its difference from its reference pose', () => {
+    const model = fixtureModel();
+    const accumulator = new PoseAccumulator(model);
+    const target = targetOf(model);
+    // Reference: the arm turned 90° about z, the hand at (1, 0, 0), scale 1. The clip holds
+    // the arm turned 90° about z then 90° about x, the hand 1 higher and twice as wide in x
+    const zx = [0.5, 0.5, 0.5, 0.5];
+    const added = clip('added', {
+      channels: [
+        { node: 1, path: 'rotation', sampler: 0 },
+        { node: 2, path: 'translation', sampler: 1 },
+        { node: 2, path: 'scale', sampler: 2 },
+      ],
+      samplers: [
+        linear([0, 2], [...zx, ...zx]),
+        linear([0, 2], [1, 1, 0, 1, 1, 0]),
+        linear([0, 2], [2, 1, 1, 2, 1, 1]),
+      ],
+      additiveReference: {
+        nodes: new Map([
+          [
+            1,
+            {
+              translation: vec3.fromValues(0, 1, 0),
+              rotation: quat.fromValues(0, 0, s, s),
+              scale: vec3.fromValues(1, 1, 1),
+            },
+          ],
+          [
+            2,
+            {
+              translation: vec3.fromValues(1, 0, 0),
+              rotation: quat.create(),
+              scale: vec3.fromValues(1, 1, 1),
+            },
+          ],
+        ]),
+      },
+    });
+
+    accumulator.begin();
+    accumulator.add(lift, 2, 1);
+    expect(accumulator.addAdditive(added, 1, 1)).toBe(true);
+    accumulator.finalize(target);
+    // The arm: lift's 90° about x, then the clip's own 90° about x on top: 180° about x
+    expectPoseClose(
+      target.pose,
+      posed(model, (pose) => {
+        pose.rotations.set([1, 0, 0, 0], 4);
+        pose.translations.set([1, 3, 0], 6);
+        pose.scales.set([2, 1, 1], 6);
+      }),
+      5,
+    );
+
+    accumulator.begin();
+    accumulator.add(lift, 2, 1);
+    accumulator.addAdditive(added, 1, 0.5);
+    accumulator.finalize(target);
+    expectPoseClose(
+      target.pose,
+      posed(model, (pose) => {
+        // 135° about x
+        pose.rotations.set([Math.sin((3 * Math.PI) / 8), 0, 0, Math.cos((3 * Math.PI) / 8)], 4);
+        pose.translations.set([1, 2.5, 0], 6);
+        pose.scales.set([1.5, 1, 1], 6);
+      }),
+      5,
+    );
+  });
+
+  it('adds nothing for a clip without a reference pose', () => {
+    const model = fixtureModel();
+    const accumulator = new PoseAccumulator(model);
+    const target = targetOf(model);
+    accumulator.begin();
+    accumulator.add(lift, 2, 1);
+    expect(accumulator.addAdditive(wave, 1, 1)).toBe(false);
+    accumulator.finalize(target);
+    expectPoseClose(
+      target.pose,
+      posed(model, (pose) => {
+        pose.rotations.set([s, 0, 0, s], 4);
+        pose.translations.set([1, 2, 0], 6);
+      }),
+    );
   });
 });
 

@@ -30,6 +30,11 @@ export interface AnimClipNodeDef {
   speed?: number;
   // Overlays override the nodes they key within this clip's contribution
   overlays?: readonly AnimOverlayDef[];
+  // In a layer: plays at the normalized time the graph's root stands at on this phase curve
+  // (an Animator parameter, by name) — the curve's value on the clip the root plays now, its
+  // fraction — rather than on its own clock, which it keeps while that clip lacks the curve.
+  // A layer that adds a cycle's character to the root's cycle stays in step with it this way.
+  phase?: string;
 }
 
 export interface AnimBlend1dNodeDef {
@@ -102,8 +107,31 @@ export interface AnimTransitionDef {
   inertial?: boolean;
 }
 
+/**
+ * A layer's weight: a constant, or read off the root's pose — `offset + scale · v` clamped to
+ * 0..1, `v` the blended value of an Animator curve over what the root plays (0 on a clip that
+ * lacks it, the parameter's default).
+ */
+export type AnimLayerWeight = number | { curve: string; scale?: number; offset?: number };
+
+/**
+ * A pose played over the root's: `additive` adds each of its clips' difference from the clip's
+ * additive reference pose (AnimationClip.additiveReference), its weights scaled by the layer's.
+ * A layer runs on the graph's parameters and clock; its state machines are the graph's like
+ * the root's.
+ */
+export interface AnimLayerDef {
+  name: string;
+  blending: 'additive';
+  root: AnimNodeDef;
+  // Default 1
+  weight?: AnimLayerWeight;
+}
+
 export interface AnimGraphDef {
   name: string;
   params?: Readonly<Record<string, AnimParamDef>>;
   root: AnimNodeDef;
+  // Over the root, in order
+  layers?: readonly AnimLayerDef[];
 }

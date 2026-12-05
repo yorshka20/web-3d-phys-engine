@@ -233,7 +233,7 @@ export function readHumanoidSidecar(json) {
 // as a plain hierarchy). Nothing else differs per node — the FBX node frames are exactly the
 // mirrored Unity frames — so this one conjugation carries a solved pose into the FBX.
 const MIRROR_X = mat4.fromScaling(mat4.create(), [-1, 1, 1]);
-function mirrored(out, world) {
+export function mirrored(out, world) {
   mat4.multiply(out, MIRROR_X, world);
   return mat4.multiply(out, out, MIRROR_X);
 }

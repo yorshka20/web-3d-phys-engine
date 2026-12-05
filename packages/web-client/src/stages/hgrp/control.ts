@@ -27,6 +27,7 @@ import {
 import {
   hgrpActionClips,
   hgrpLocomotionSet,
+  hgrpPersonalityClips,
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
 } from './locomotionSet';
@@ -262,11 +263,15 @@ async function controlOptions(
     ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
     : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
   const { combo = [], skill, ultimate, comboSkill, timing, holds } = combat;
-  const clips = new Set(
-    [...combo.flat(), ...(skill ?? []), ...(ultimate ?? []), ...(comboSkill ?? [])].map(
+  const personality = hgrpPersonalityClips(
+    character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
+  );
+  const clips = new Set([
+    ...[...combo.flat(), ...(skill ?? []), ...(ultimate ?? []), ...(comboSkill ?? [])].map(
       (part) => part.clip,
     ),
-  );
+    ...Object.values(personality),
+  ]);
   progress.add(clips.size);
   await Promise.all(
     [...clips].map(async (name) => {
@@ -280,7 +285,11 @@ async function controlOptions(
   const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
   return {
     name: `locomotion ${bodyType}`,
-    set: { ...locomotion, actions: { ...locomotion.actions, combo, skill, ultimate, comboSkill } },
+    set: {
+      ...locomotion,
+      personality,
+      actions: { ...locomotion.actions, combo, skill, ultimate, comboSkill },
+    },
     combo: timing,
     holds,
     clip: (name) => {

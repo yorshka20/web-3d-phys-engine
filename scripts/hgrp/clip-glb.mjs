@@ -38,7 +38,7 @@ import {
 } from './fbx-anim.mjs';
 import { createClipIO, writeClip } from './clip-io.mjs';
 import { fbxClusterBinds, readFbx } from './fbx-read.mjs';
-import { Humanoid } from './humanoid.mjs';
+import { Humanoid, mirrored } from './humanoid.mjs';
 
 // How far, in metres, key reduction may move any point a joint carries. A bound on a joint's
 // own channel values is not one: the same 0.1° is invisible at a finger and a millimetre at the
@@ -499,7 +499,7 @@ export function bakeClipOntoModel(
   modelDoc,
   clipFbxPath,
   bindPose,
-  { name, animatorName, humanoid, facial, curves, reach, meshTargets, events } = {},
+  { name, animatorName, humanoid, facial, curves, reach, meshTargets, events, reference } = {},
 ) {
   if (!reach) throw new Error("bakeClipOntoModel needs the joints' reach (readJointReach)");
   const bodyRoot = skinBodyRoot(modelDoc);
@@ -633,8 +633,8 @@ export function bakeClipOntoModel(
   const t = vec3.create();
   const r = quat.create();
   const s = vec3.create();
-  for (let frame = 0; frame < frameCount; frame++) {
-    const clipWorlds = evaluator.worldAt(times[frame], restOverrides);
+  // The glb local transform of every output node, from the clip's FBX worlds
+  const composeLocals = (clipWorlds, write) => {
     const worlds = new Map();
     for (const node of order) {
       const parent = modelParents.get(node);
@@ -665,6 +665,11 @@ export function bakeClipOntoModel(
       mat4.getScaling(s, local);
       mat4.getRotation(r, local);
       quat.normalize(r, r);
+      write(node, target, t, r, s);
+    }
+  };
+  for (let frame = 0; frame < frameCount; frame++) {
+    composeLocals(evaluator.worldAt(times[frame], restOverrides), (node, target, t, r, s) => {
       if (frame > 0) {
         // LINEAR interpolation takes the short arc only if consecutive keys share a hemisphere
         const previous = target.rotation.subarray((frame - 1) * 4, frame * 4);
@@ -673,7 +678,7 @@ export function bakeClipOntoModel(
       target.translation.set(t, frame * 3);
       target.rotation.set(r, frame * 4);
       target.scale.set(s, frame * 3);
-    }
+    });
   }
 
   const animation = modelDoc.createAnimation(name ?? fbxTakeName(clipTree));
@@ -751,6 +756,16 @@ export function bakeClipOntoModel(
   );
   keys += objects.keys;
   writeEventExtras(animation, events);
+  if (reference) {
+    writeReferenceExtras(animation, reference, {
+      clipPaths,
+      isDriven,
+      overrides: restOverrides,
+      worldAt: (overrides) => evaluator.worldAt(times[0], overrides),
+      composeLocals,
+      pathOf: (node) => modelPaths.byNode.get(node),
+    });
+  }
 
   return {
     name: animation.getName(),
@@ -768,6 +783,73 @@ export function bakeClipOntoModel(
     clipTop: clipTop.name,
     notes: objects.notes,
   };
+}
+
+/**
+ * Ship a clip's additive reference pose (the export's `animator/refposes/<clip>.json`, Unity
+ * values) as `extras.HGRP_additiveReference`, in the spaces the clip's own samples are in:
+ * `nodes` = [{ node, translation, rotation, scale }], the glb local transform of every node the
+ * clip keys, by node path; `muscles` = name -> value and `root` / `motion` = { translation,
+ * rotation } of a humanoid clip, normalized as its curves are. A layer that plays the clip
+ * additively adds its difference from this pose.
+ *
+ * The Transform values are prefab locals in Unity space; the FBX nodes are the same frames
+ * mirrored in x (humanoid.mjs), so the reference is posed on the clip's FBX hierarchy as local
+ * overrides and composed into glb locals exactly as a frame of the clip is.
+ */
+function writeReferenceExtras(
+  animation,
+  reference,
+  { clipPaths, isDriven, overrides, worldAt, composeLocals, pathOf },
+) {
+  const byPath = new Map();
+  const muscles = {};
+  const body = {};
+  for (const channel of reference.channels ?? []) {
+    if (channel.muscle !== undefined && channel.muscle !== null) {
+      const [curve, component] = channel.muscle.split('.');
+      if (component && /^(Root|Motion)[TQ]$/.test(curve)) {
+        (body[curve] ??= {})[component] = channel.values[0];
+      } else if (!component) {
+        muscles[channel.muscle] = channel.values[0];
+      }
+      continue;
+    }
+    if (!channel.path || !channel.channel) continue;
+    const entry = byPath.get(channel.path) ?? {};
+    entry[channel.channel] = channel.values;
+    byPath.set(channel.path, entry);
+  }
+  const posed = new Map(overrides);
+  for (const [path, { position, rotation, scale }] of byPath) {
+    // Only the nodes the clip drives: the others are held at the bind pose its frames are
+    // composed against
+    const clipNode = clipPaths.get(path);
+    if (!clipNode || !isDriven(clipNode) || !position || !rotation) continue;
+    const unity = mat4.fromRotationTranslationScale(
+      mat4.create(),
+      quat.normalize(quat.create(), rotation),
+      position,
+      scale ?? [1, 1, 1],
+    );
+    posed.set(clipNode.id, mirrored(unity, unity));
+  }
+  const nodes = [];
+  composeLocals(worldAt(posed), (node, target, t, r, s) => {
+    nodes.push({ node: pathOf(node), translation: [...t], rotation: [...r], scale: [...s] });
+  });
+  const extras = { nodes };
+  if (Object.keys(muscles).length > 0) extras.muscles = muscles;
+  const pair = (curve) => {
+    const t = body[`${curve}T`];
+    const q = body[`${curve}Q`];
+    return t && q ? { translation: [t.x, t.y, t.z], rotation: [q.x, q.y, q.z, q.w] } : undefined;
+  };
+  const root = pair('Root');
+  const motion = pair('Motion');
+  if (root) extras.root = root;
+  if (motion) extras.motion = motion;
+  animation.setExtras({ ...animation.getExtras(), HGRP_additiveReference: extras });
 }
 
 // Muscle values are unit-free (a fraction of the axis' limit, ~90° at 1), the root and goal

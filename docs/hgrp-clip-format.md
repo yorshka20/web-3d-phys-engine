@@ -234,3 +234,27 @@ curve's Unity path to the glb mesh node by name (Blender lifts skinned meshes ou
 `Mesh_all/lod0`); a curve that resolves to no node is reported and dropped. A clip that only
 carries such curves (the export's `curves.json` without an FBX) is written on the stripped
 skeleton with no channels.
+
+## 10. Additive reference pose
+
+An additive clip (`A_actor_<name>_*_additive`) is played by a layer as its difference from a
+reference pose that Unity bakes into the clip at import and that matches none of its frames.
+The export writes it per clip (`<actor>/animator/refposes/<clip>.<pathId>.json`, indexed by
+`refposes/index.json`); the converter copies it into the animation's extras:
+
+```jsonc
+"HGRP_additiveReference": {
+  "nodes": [ { "node": "Root/.../Hair_F_01", "translation": [..], "rotation": [x, y, z, w], "scale": [..] } ],
+  "muscles": { "Spine Front-Back": 0.03 },
+  "root":   { "translation": [..], "rotation": [..] },
+  "motion": { "translation": [..], "rotation": [..] }
+}
+```
+
+`nodes` holds a local transform for each node the clip has channels on, in the glb's frame (the
+Unity local mirrored in x, §4); nodes the clip does not drive are absent, because their sampled
+value is the bind pose and has no difference to add. `muscles` are keyed by muscle name, `root`
+and `motion` are the humanoid body and root-motion transforms in the sidecar's space (§6); the
+engine adds the body as `motion⁻¹ · root`, the same relative transform it samples from the clip.
+A clip without this entry cannot be played additively (`PoseAccumulator.addAdditive` returns
+false).

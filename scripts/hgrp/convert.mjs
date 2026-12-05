@@ -750,6 +750,7 @@ function readClipManifest(clipDir) {
   const manifestPath = path.join(clipDir, 'manifest.json');
   if (!fs.existsSync(manifestPath)) return undefined;
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const references = readReferencePoses(path.dirname(clipDir));
   // A row whose `file` is null moves no bone: its curves file is the whole clip (a prop's child
   // switched on and off, blend shapes, Animator parameters)
   const clips = (manifest.clips ?? [])
@@ -761,6 +762,7 @@ function readClipManifest(clipDir) {
       // A generic clip's Animator parameters (WeaponHide, Deco<n>Hide, …) and object curves
       curves: !row.humanoid && row.curvesFile ? path.join(clipDir, row.curvesFile) : undefined,
       events: row.events ?? [],
+      reference: references.get(row.name),
     }));
   // An `ok` row whose files are not there is a broken delivery, not a clip to drop: a humanoid
   // row without its sidecar would otherwise vanish from the conversion without a word
@@ -779,6 +781,19 @@ function readClipManifest(clipDir) {
     skipped,
     missing,
   };
+}
+
+// Clip name -> the file of its additive reference pose (animator/refposes/), for the clips an
+// additive layer of the folder's controllers plays; empty for a folder without
+function readReferencePoses(folder) {
+  const dir = path.join(folder, 'animator', 'refposes');
+  const indexPath = path.join(dir, 'index.json');
+  const files = new Map();
+  if (!fs.existsSync(indexPath)) return files;
+  for (const row of JSON.parse(fs.readFileSync(indexPath, 'utf8')).clips ?? []) {
+    if (row.file) files.set(row.clip, path.join(folder, 'animator', row.file));
+  }
+  return files;
 }
 
 // The Avatar the humanoid clips of a folder are solved against (humanoidAvatarPath): read, and

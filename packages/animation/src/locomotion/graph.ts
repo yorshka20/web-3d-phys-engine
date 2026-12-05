@@ -1,4 +1,10 @@
-import type { AnimCondition, AnimGraphDef, AnimNodeDef, AnimTransitionDef } from '../graph/graph';
+import type {
+  AnimCondition,
+  AnimGraphDef,
+  AnimLayerDef,
+  AnimNodeDef,
+  AnimTransitionDef,
+} from '../graph/graph';
 
 /**
  * A humanoid locomotion graph, built from a clip set (LocomotionSet) by the roles its clips
@@ -61,6 +67,9 @@ export interface LocomotionSet {
     falls: Partial<Record<LocomotionFoot, string>>;
     lands: Partial<Record<JumpKind, Partial<Record<LocomotionFoot, FootedClip>>>>;
   };
+  // The character's own manner of standing and moving, added over the set's (the client's
+  // LoopBodyAddLayer): an additive clip per gait, each with an additive reference pose
+  personality?: Partial<Record<'idle' | LocomotionGait, string>>;
   // What the character does standing its ground: the normal attack's segments, which the
   // caller chains (COMBO_PARAM), the skill, the ultimate skill, the combo skill, and the dodge
   // (forward on the move, back from a stand)
@@ -355,6 +364,7 @@ export function locomotionGraph(
         [COMBO_OPEN_PARAM]: { type: 'bool' },
       },
       root: { kind: 'stateMachine', entry: 'idle', states, transitions },
+      layers: set.personality ? personalityLayers(set.personality) : [],
     },
     jumps,
     turns: turnStates.length > 0,
@@ -362,6 +372,59 @@ export function locomotionGraph(
     combo: actions.combo,
     continues: actions.continues,
   };
+}
+
+// The curve a clip suppresses the personality layer with: its weight is 1 − the curve's
+// blended value (CharacterAnimationBlackboard sets the layer's weight so). The gait cycles do
+// not carry it; starts, landings and pivots ramp it, jumps hold it at 1.
+const PERSONALITY_SUPPRESS_CURVE = 'LoopBodyAddWeight';
+// The personality layer's crossfades, seconds: into a gait, and back to the stand (the
+// controller's LoopBodyAddLayer transitions)
+const PERSONALITY_GAIT_BLEND = 0.3;
+const PERSONALITY_SETTLE_BLEND = 0.6;
+
+/**
+ * The personality layer over a set: a stand clip and a cycle clip per gait, added over what
+ * the set plays. The state follows the asked gait while moving and the stand otherwise; a
+ * gait's clip plays in step with the cycle under it (its normalized time is the root's
+ * PHASE_CURVE), the stand's on its own clock.
+ */
+function personalityLayers(personality: NonNullable<LocomotionSet['personality']>): AnimLayerDef[] {
+  const states: Record<string, AnimNodeDef> = {};
+  const transitions: AnimTransitionDef[] = [];
+  if (personality.idle) {
+    states.idle = { kind: 'clip', clip: personality.idle };
+    transitions.push({
+      from: '*',
+      to: 'idle',
+      when: [{ param: LOCOMOTION_PARAMS.moving, op: '==', value: false }],
+      duration: PERSONALITY_SETTLE_BLEND,
+    });
+  }
+  for (const gait of GAITS) {
+    const clip = personality[gait];
+    if (!clip) continue;
+    states[gait] = { kind: 'clip', clip, phase: PHASE_CURVE };
+    transitions.push({
+      from: '*',
+      to: gait,
+      when: [
+        { param: LOCOMOTION_PARAMS.moving, op: '==', value: true },
+        { param: LOCOMOTION_PARAMS.gait, op: '==', value: GAIT_MARK[gait] },
+      ],
+      duration: PERSONALITY_GAIT_BLEND,
+    });
+  }
+  const names = Object.keys(states);
+  if (names.length === 0) return [];
+  return [
+    {
+      name: 'personality',
+      blending: 'additive',
+      weight: { curve: PERSONALITY_SUPPRESS_CURVE, scale: -1, offset: 1 },
+      root: { kind: 'stateMachine', entry: names[0], states, transitions },
+    },
+  ];
 }
 
 // The skills, each cast on a key of its own

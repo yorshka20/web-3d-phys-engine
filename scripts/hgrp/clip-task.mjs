@@ -54,6 +54,7 @@ export default async function bakeClip({
         reach,
         meshTargets,
         events: clip.events,
+        reference: clip.reference && JSON.parse(fs.readFileSync(clip.reference, 'utf8')),
       })
     : await writeCurvesClipGlb(modelGlbPath, outPath, {
         name: clip.name,
