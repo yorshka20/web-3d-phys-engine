@@ -48,18 +48,23 @@ function interruptFrame(skill: HGRPSkill): number {
   );
 }
 
-// The attack segments: normalAttackList, then the skills the attack command reaches from them
-// that the list leaves out (a branch)
+// The attack segments: normalAttackList, then the skills the character holds that the attack
+// command reaches from them and the list leaves out (a branch)
 function segmentsOf(battle: HGRPBattle): string[] {
   const list = battle.bundle.normalAttackList;
   if (!Array.isArray(list) || list.length === 0) {
     throw new Error('[hgrp] battle.json has no normalAttackList');
   }
   const segments = list.map(String);
+  const held = heldSkills(battle);
   for (let i = 0; i < segments.length; i++) {
     for (const cache of actionsOf(skillOf(battle, segments[i]), 'comboCache')) {
       for (const mapping of cache.mappings) {
-        if (mapping.cmdType === ATTACK_COMMAND && !segments.includes(mapping.skillId)) {
+        if (
+          mapping.cmdType === ATTACK_COMMAND &&
+          held.has(mapping.skillId) &&
+          !segments.includes(mapping.skillId)
+        ) {
           segments.push(mapping.skillId);
         }
       }
@@ -94,6 +99,19 @@ function playedParts(battle: HGRPBattle, id: string) {
     const played = ((until - action.start) / skill.frameRate) * action.playbackSpeed;
     return { clip, action, from: action.startTime, to: action.startTime + played };
   });
+}
+
+// The skills the character holds: its bundle's attacks and active and passive skills.
+// battle.json also carries skills that combo caches and allow windows only name: another
+// character's, left in timelines copied from that character's, whose montages are that
+// character's Animator's (`missingMontages`). The character never casts them.
+function heldSkills(battle: HGRPBattle): Set<string> {
+  return new Set(
+    (['allNormalAttackId', 'allActiveSkillId', 'allPassiveSkillId'] as const).flatMap((field) => {
+      const list = battle.bundle[field];
+      return Array.isArray(list) ? list.map(String) : [];
+    }),
+  );
 }
 
 function bundleSkillOf(
@@ -140,7 +158,8 @@ export function hgrpCombat(
       chains: actionsOf(skill, 'comboCache').flatMap((cache) =>
         cache.mappings
           .filter((mapping) => mapping.cmdType === ATTACK_COMMAND)
-          .map((mapping) => ({ ...window(cache), next: segment(mapping.skillId) })),
+          .map((mapping) => ({ ...window(cache), next: segment(mapping.skillId) }))
+          .filter((chain) => chain.next >= 0),
       ),
       exclusive: seconds(interruptFrame(skill)),
       allows: actionsOf(skill, 'allowNext').flatMap((allow) => {
@@ -201,8 +220,8 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
 
 /**
  * The skill parts each clip of the character's pool plays, for the clip played by hand: every
- * skill's animation actions whose montage is a single clip the pool holds (`clipName` names it,
- * undefined for one it does not), in the order of the skills'
+ * held skill's animation actions whose montage is a single clip the pool holds (`clipName` names
+ * it, undefined for one it does not), in the order of the skills'
  * importance (the attack segments, E, Q, the combo skill, then every other skill), so a clip
  * two skills share casts the first.
  */
@@ -216,7 +235,7 @@ export function hgrpClipCasts(
       (field) => bundleSkillOf(battle, field) ?? [],
     ),
   ];
-  const order = [...new Set([...bundled, ...Object.keys(battle.skills)])];
+  const order = [...new Set([...bundled, ...heldSkills(battle)])];
   const casts: Record<string, ClipSkill[]> = {};
   for (const id of order) {
     const skill = battle.skills[id];

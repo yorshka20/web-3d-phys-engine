@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../../formats/battle';
-import { hgrpCombat } from '../combat';
+import { hgrpClipCasts, hgrpCombat } from '../combat';
 
 const montage = (clip: string, length: number, loop = false): HGRPMontage => ({
   kind: 'clip',
@@ -59,7 +59,13 @@ const skill = (
 
 // Shaped after laevat's attack1 / attack2 and normal skill, and bounda's attack3 branch
 const BATTLE = {
-  bundle: { normalAttackList: ['a1', 'a2'], normalSkillId: 'sk' },
+  bundle: {
+    normalAttackList: ['a1', 'a2'],
+    normalSkillId: 'sk',
+    allNormalAttackId: ['a1', 'a2', 'a2_1'],
+    allActiveSkillId: ['sk'],
+    allPassiveSkillId: [],
+  },
   skills: {
     a1: skill(120, 16, [
       cache(0, 33, 'a2'),
@@ -70,6 +76,7 @@ const BATTLE = {
       animation(0, 105, 'Attack02'),
       cache(0, 24, 'a1'),
       cache(24, 30, 'a2_1'),
+      cache(24, 30, 'other_attack'),
       { kind: 'allowNext', start: 24, end: 30, skills: ['a2_1', 'other'] },
     ]),
     a2_1: skill(150, 52, [
@@ -78,6 +85,7 @@ const BATTLE = {
       // Starts once the skill is over: never plays
       animation(802, 866, 'Attack02'),
     ]),
+    other_attack: skill(60, 30, [animation(0, 60, 'OtherAttack')]),
     sk: skill(282, 117, [
       animation(0, 80, 'Skill01', { blendDuration: 0.1 }),
       animation(80, 215, 'Skill01_end', { blendDuration: 0.067 }),
@@ -141,6 +149,16 @@ describe('hgrpCombat', () => {
     expect(combo[2][1].from).toBeCloseTo(0.25 / 4, 10);
     expect(combo[2][1].to).toBeCloseTo((0.25 + (10 / 30) * 0.5) / 4, 10);
     expect(combo[1][0].to).toBeCloseTo(105 / 30 / 3.5, 10);
+  });
+
+  it('leaves out a skill the character does not hold, whose montage another Animator has', () => {
+    expect(combat().combo).toHaveLength(3);
+    const casts = hgrpClipCasts(BATTLE, (clip) => `${clip.folder}/${clip.clip}`);
+    expect(
+      Object.values(casts)
+        .flat()
+        .map((cast) => cast.skill),
+    ).not.toContain('other_attack');
   });
 
   it('refuses a skill with no animation, or a montage it lacks', () => {
