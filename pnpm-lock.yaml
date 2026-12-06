@@ -86,6 +86,9 @@ importers:
       gl-matrix:
         specifier: 3.4.4
         version: 3.4.4
+      zstddec:
+        specifier: ^0.3.4
+        version: 0.3.4
 
   packages/renderer:
     dependencies:
@@ -2824,6 +2827,9 @@ packages:
   zimmerframe@1.1.4:
     resolution: {integrity: sha512-B58NGBEoc8Y9MWWCQGl/gq9xBCe4IiKM0a2x7GZdQKOW5Exr8S1W24J6OgM1njK8xCRGvAJIL/MxXHf6SkmQKQ==}
 
+  zstddec@0.3.4:
+    resolution: {integrity: sha512-3Y/NMP6MNdp9b0fWhjCUGiybog7RC3EbUSIJLWnfjylOvnbuGykeu4zYUuH4IRLy5xI7NytXTHN3CWQKIN3cSg==}
+
   zustand@5.1.0:
     resolution: {integrity: sha512-ciJZlP48M1PTQbVQq81CGVFxHTLpZNrFjKqwjtCU34AWuXTZT/jrF3p9+fI84Cf1eSCMLapxqBy/SNTfwOBuqA==}
     engines: {node: '>=12.20.0'}
@@ -5418,6 +5424,8 @@ snapshots:
 
   zimmerframe@1.1.4:
     optional: true
+
+  zstddec@0.3.4: {}
 
   zustand@5.1.0(@types/react@19.3.3)(react@19.3.1):
     optionalDependencies:

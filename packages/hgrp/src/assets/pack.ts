@@ -1,16 +1,18 @@
-// A deployment publishes the asset set as packs: flat files of sealed members, each the bytes of
-// one file of the set. A member is
+// A deployment publishes the asset set as packs. A pack is one sealed blob,
 //
-//   codec (1 byte) · iv (16 bytes) · AES-256-CTR ciphertext of the codec's encoding of the file
+//   codec (1 byte) · iv (16 bytes) · AES-256-CTR ciphertext of the codec's encoding of the payload
 //
-// with the counter running over the whole 16-byte block. The manifest is itself one sealed
-// member, served alone. Unsealing gives back the file's bytes exactly as the cook wrote them.
+// with the counter running over the whole 16-byte block, and its payload is its members' bytes
+// concatenated: a member is located by its byte range in the unsealed payload. The pack is
+// compressed as one stream, so files read together share one dictionary (a character's clips
+// repeat each other's skeleton and curves). The manifest is itself one sealed blob of one file.
+// Unsealing gives back the payload exactly as the cook wrote it.
 
 export const HGRP_SEALED_HEADER_BYTES = 17;
 
 export const HGRP_PACK_CODECS = {
   stored: 0,
-  deflateRaw: 1,
+  zstd: 2,
 } as const;
 
 /** The deployment's key (base64 of 32 bytes), as the app is built with it. */
@@ -22,15 +24,22 @@ export function importHGRPPackKey(base64: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', raw, 'AES-CTR', false, ['decrypt']);
 }
 
-async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+// No browser decodes zstd through DecompressionStream; the decoder is wasm, loaded with the
+// first pack that needs it
+let zstd: Promise<{ decode(bytes: Uint8Array): Uint8Array }> | undefined;
+function zstdDecoder() {
+  zstd ??= import('zstddec').then(async ({ ZSTDDecoder }) => {
+    const decoder = new ZSTDDecoder();
+    await decoder.init();
+    return decoder;
+  });
+  return zstd;
 }
 
-/** A sealed member's file bytes. */
-export async function unsealHGRPMember(sealed: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
+/** A sealed blob's payload. */
+export async function unsealHGRP(sealed: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
   if (sealed.byteLength < HGRP_SEALED_HEADER_BYTES) {
-    throw new Error(`[hgrp] a sealed member of ${sealed.byteLength} bytes has no header`);
+    throw new Error(`[hgrp] a sealed blob of ${sealed.byteLength} bytes has no header`);
   }
   const codec = sealed[0];
   const counter = sealed.slice(1, HGRP_SEALED_HEADER_BYTES);
@@ -44,8 +53,9 @@ export async function unsealHGRPMember(sealed: Uint8Array, key: CryptoKey): Prom
   switch (codec) {
     case HGRP_PACK_CODECS.stored:
       return encoded;
-    case HGRP_PACK_CODECS.deflateRaw:
-      return inflateRaw(encoded);
+    case HGRP_PACK_CODECS.zstd:
+      // The frame header carries the payload's size
+      return (await zstdDecoder()).decode(encoded);
     default:
       throw new Error(`[hgrp] unknown pack codec ${codec}`);
   }

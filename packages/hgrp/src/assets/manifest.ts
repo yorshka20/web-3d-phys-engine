@@ -9,8 +9,8 @@ export type { HGRPClipIndex };
 
 /**
  * Where a file of the set is served: its own URL, resolved against the manifest's, or a member
- * of a pack (assets/pack.ts) — the pack's index in `packs`, the member's byte range in it, and
- * the file's content id, the same for every copy of the file in any pack.
+ * of a pack (assets/pack.ts) — the pack's index in `packs`, the member's byte range in the pack's
+ * unsealed payload, and the file's content id, the same for every copy of the file in any pack.
  */
 export type HGRPFileLocation =
   | string

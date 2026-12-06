@@ -15,7 +15,7 @@ import {
   type HGRPFileLocation,
   hgrpAssetKind,
 } from './manifest';
-import { importHGRPPackKey, unsealHGRPMember } from './pack';
+import { importHGRPPackKey, unsealHGRP } from './pack';
 
 export interface HGRPAssetSet {
   readonly manifest: HGRPAssetManifest;
@@ -43,8 +43,8 @@ const VFX_ROOT = '_vfx/';
 
 export interface HGRPAssetSetOptions {
   fetchFn?: typeof fetch;
-  // The deployment's pack key (pack.ts importHGRPPackKey): the manifest and every pack member
-  // are sealed with it. A set without one is served as loose files.
+  // The deployment's pack key (pack.ts importHGRPPackKey): the manifest and every pack are
+  // sealed with it. A set without one is served as loose files.
   key?: string;
 }
 
@@ -62,12 +62,12 @@ export async function openHGRPAssetSet(
   }
   const packKey = await importHGRPPackKey(key);
   const manifest = JSON.parse(
-    new TextDecoder().decode(await unsealHGRPMember(bytes, packKey)),
+    new TextDecoder().decode(await unsealHGRP(bytes, packKey)),
   ) as HGRPAssetManifest;
   return hgrpAssetSet(manifest, manifestUrl, { fetchFn, packKey });
 }
 
-// Packs whose bytes stay in memory after their reads finish, by total size: a unit's files are
+// Packs whose unsealed payloads stay in memory after their reads finish, by total size: a unit's files are
 // read close together, often one after another (a preset, then the model it describes)
 const PACK_RETAIN_BYTES = 128 * 1024 * 1024;
 
@@ -87,8 +87,10 @@ class PackReader {
     return {
       id,
       read: async (report) => {
-        const bytes = await this.pack(pack, report);
-        return unsealHGRPMember(bytes.subarray(offset, offset + length), this.key);
+        const payload = await this.pack(pack, report);
+        // A copy: a reader may transfer what it is given, and the payload holds the pack's other
+        // members
+        return payload.slice(offset, offset + length);
       },
     };
   }
@@ -111,7 +113,7 @@ class PackReader {
     }
     const url = this.urls[pack];
     if (url === undefined) throw new Error(`[hgrp] the manifest lists no pack ${pack}`);
-    fetching = fetchBytes(url, report, this.fetchFn);
+    fetching = fetchBytes(url, report, this.fetchFn).then((sealed) => unsealHGRP(sealed, this.key));
     this.fetches.set(pack, fetching);
     try {
       const bytes = await fetching;
