@@ -3,6 +3,8 @@
 .hgrp-workbench {
   /* The squad bar's room in the bottom-left corner, which the state machine panel leaves it */
   --hgrp-squad-height: 84px;
+  /* The site corner's row in the top-right corner, which the inspector sits under */
+  --hgrp-corner-row: 44px;
   position: fixed;
   inset: 0;
   z-index: 900;
@@ -345,16 +347,23 @@
 
 /* ---- Right floating inspector drawer / corner pill ---- */
 
-.hgrp-inspector-corner {
+.hgrp-site-corner {
   position: fixed;
   top: var(--hgrp-edge);
   right: var(--hgrp-edge);
   z-index: 920;
 }
 
+.hgrp-inspector-corner {
+  position: fixed;
+  top: calc(var(--hgrp-edge) + var(--hgrp-corner-row));
+  right: var(--hgrp-edge);
+  z-index: 920;
+}
+
 .hgrp-inspector {
   position: fixed;
-  top: var(--hgrp-edge);
+  top: calc(var(--hgrp-edge) + var(--hgrp-corner-row));
   right: var(--hgrp-edge);
   bottom: 84px;
   width: 380px;
@@ -416,11 +425,14 @@
     bottom: auto;
     max-height: 45vh;
   }
-  .hgrp-inspector-corner {
+  .hgrp-site-corner {
     top: 62px;
   }
+  .hgrp-inspector-corner {
+    top: calc(62px + var(--hgrp-corner-row));
+  }
   .hgrp-inspector {
-    top: 106px;
+    top: calc(106px + var(--hgrp-corner-row));
     width: 340px;
   }
 }

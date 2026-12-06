@@ -5,6 +5,7 @@ import { EmptyStageHint } from './EmptyStageHint';
 import { InspectorDrawer } from './InspectorDrawer';
 import { LoadToast } from './LoadProgress';
 import { RosterPanel } from './RosterPanel';
+import { SiteCorner } from './SiteCorner';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { SquadBar } from './SquadBar';
 import { StateMachinePanel } from './StateMachinePanel';
@@ -30,7 +31,8 @@ export function WorkbenchApp() {
         <LoadToast />
         <EmptyStageHint />
         <RosterPanel />
-        <InspectorDrawer onOpenShortcuts={() => setShortcutsOpen(true)} />
+        <SiteCorner />
+        <InspectorDrawer />
         {/* Under control the graph plays what the keys ask for: the transport has nothing to
             drive, the state machine is what there is to see */}
         {controlling ? <StateMachinePanel /> : <TransportBar />}

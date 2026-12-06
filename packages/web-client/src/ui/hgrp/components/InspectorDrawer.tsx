@@ -1,5 +1,5 @@
 import { Button, IconButton, Tabs, Tooltip } from '@radix-ui/themes';
-import { HelpCircle, Sliders, X } from 'lucide-react';
+import { Sliders, X } from 'lucide-react';
 import { InspectorTabId, setInspectorOpen, setInspectorTab, useWorkbench } from '../store';
 import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
@@ -7,11 +7,7 @@ import { SceneTab } from './SceneTab';
 import { StageTab } from './StageTab';
 import { useMessages } from '../messages';
 
-interface InspectorDrawerProps {
-  onOpenShortcuts: () => void;
-}
-
-export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
+export function InspectorDrawer() {
   const open = useWorkbench((state) => state.layout.inspectorOpen);
   const activeTab = useWorkbench((state) => state.layout.inspectorTab);
   const t = useMessages().inspector;
@@ -25,18 +21,6 @@ export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
               <span>{t.title}</span>
             </Button>
           </Tooltip>
-          <span className="hgrp-divider-v" />
-          <Tooltip content={t.shortcuts}>
-            <IconButton
-              size="1"
-              variant="ghost"
-              color="gray"
-              onClick={onOpenShortcuts}
-              aria-label={t.shortcutsLabel}
-            >
-              <HelpCircle size={13} />
-            </IconButton>
-          </Tooltip>
         </div>
       </div>
     );
@@ -49,28 +33,15 @@ export function InspectorDrawer({ onOpenShortcuts }: InspectorDrawerProps) {
           <Sliders size={14} />
           <span>{t.title}</span>
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <Tooltip content={t.shortcuts}>
-            <IconButton
-              size="1"
-              variant="ghost"
-              color="gray"
-              onClick={onOpenShortcuts}
-              aria-label={t.shortcutsLabel}
-            >
-              <HelpCircle size={13} />
-            </IconButton>
-          </Tooltip>
-          <IconButton
-            size="1"
-            variant="ghost"
-            color="gray"
-            onClick={() => setInspectorOpen(false)}
-            aria-label={t.close}
-          >
-            <X size={14} />
-          </IconButton>
-        </div>
+        <IconButton
+          size="1"
+          variant="ghost"
+          color="gray"
+          onClick={() => setInspectorOpen(false)}
+          aria-label={t.close}
+        >
+          <X size={14} />
+        </IconButton>
       </div>
 
       <Tabs.Root

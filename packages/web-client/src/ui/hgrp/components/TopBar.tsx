@@ -6,8 +6,6 @@ import {
   ChevronUp,
   Compass,
   EyeOff,
-  Info,
-  Languages,
   Focus,
   Lock,
   LockOpen,
@@ -23,7 +21,6 @@ import {
   collapseAllPanels,
   faceCameraSubject,
   frameCameraSubject,
-  setAboutOpen,
   setCameraLocked,
   hideWorkbenchUI,
   resetCameraView,
@@ -32,8 +29,7 @@ import {
   useWorkbench,
 } from '../store';
 import { CAMERA_VIEW_PRESETS } from '../../camera/views';
-import { LOCALES, type Locale } from '../../i18n/text';
-import { setLocale, useLocale, useText } from '../../i18n/locale';
+import { useText } from '../../i18n/locale';
 import { useMessages } from '../messages';
 
 export function TopBar() {
@@ -183,20 +179,7 @@ export function TopBar() {
 
         <span className="hgrp-divider-v" />
 
-        <LanguageSelect />
-
         <div className="hgrp-topbar-group">
-          <Tooltip content={t.about}>
-            <IconButton
-              size="1"
-              variant="ghost"
-              color="gray"
-              onClick={() => setAboutOpen(true)}
-              aria-label={t.aboutLabel}
-            >
-              <Info size={14} />
-            </IconButton>
-          </Tooltip>
           <Tooltip content={t.collapseAll}>
             <IconButton
               size="1"
@@ -233,31 +216,5 @@ export function TopBar() {
         </div>
       </div>
     </header>
-  );
-}
-
-function LanguageSelect() {
-  const locale = useLocale();
-  const { language } = useMessages().common;
-  return (
-    <div className="hgrp-topbar-group">
-      <Tooltip content={language}>
-        <span className="hgrp-select-prefix">
-          <Languages size={13} />
-        </span>
-      </Tooltip>
-      <Select.Root size="1" value={locale} onValueChange={(value) => setLocale(value as Locale)}>
-        <Select.Trigger variant="ghost" aria-label={language}>
-          {LOCALES.find(({ id }) => id === locale)?.short}
-        </Select.Trigger>
-        <Select.Content position="popper">
-          {LOCALES.map(({ id, label }) => (
-            <Select.Item key={id} value={id}>
-              {label}
-            </Select.Item>
-          ))}
-        </Select.Content>
-      </Select.Root>
-    </div>
   );
 }
