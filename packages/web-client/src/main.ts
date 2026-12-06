@@ -7,6 +7,7 @@ import { createParticlesStage, PARTICLES_CAMERA } from './stages/particles';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
+import { mountHGRPWorkbench } from './ui/hgrp/mount';
 import { mountShortcutHint } from './ui/shortcuts';
 import { createSpawnTab } from './ui/spawnTab';
 // import { createEndfieldStage } from './stages/endfield';
@@ -113,7 +114,7 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
       break;
     case 'endfield':
     case 'hgrp':
-      return createHGRPStage(world);
+      return createHGRPStage(world, mountHGRPWorkbench);
     default:
       break;
   }

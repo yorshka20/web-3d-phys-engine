@@ -4,7 +4,6 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { CameraConfig } from '../../app/boot';
 import { cameraViews } from '../../ui/camera/views';
-import { mountHGRPWorkbench } from '../../ui/hgrp/mount';
 import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
 import { installHGRPFocus } from './focus';
@@ -23,7 +22,9 @@ export const HGRP_CAMERA: CameraConfig = {
   fov: 30,
 };
 
-export async function createHGRPStage(world: World) {
+// `mountUI` mounts the workbench: the entry's to supply, so the published page loads it as a
+// chunk of its own that imports the stage and never the other way round
+export async function createHGRPStage(world: World, mountUI: (world: World) => unknown) {
   // Dark studio backdrop (linear light, pre-tonemap): a bright one washes the picture out and
   // makes the characters' values hard to judge
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
@@ -42,7 +43,7 @@ export async function createHGRPStage(world: World) {
   // A showcase turns around its subject: the camera starts locked on whoever is framed
   cameraViews().setLocked(true);
   // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
-  mountHGRPWorkbench(world);
+  await mountUI(world);
   // The URL's scene request and the window.hgrp API an automated client drives the stage with
   installHGRPAutomation(world);
 

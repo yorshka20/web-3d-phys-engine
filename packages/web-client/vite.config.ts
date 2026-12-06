@@ -1,5 +1,6 @@
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'child_process';
 import fs from 'fs-extra';
 import { resolve } from 'path';
 import { defineConfig } from 'vite';
@@ -10,6 +11,24 @@ const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
 
 const REACT_VENDOR =
   /[\\/]node_modules[\\/](react|react-dom|scheduler|@radix-ui|@floating-ui|cmdk|lucide-react|use-sync-external-store|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|detect-node-es|tslib|classnames|radix-ui)[\\/]/;
+
+// The published page's own code in chunks by how often they change: `core` (the engine
+// packages, the stage and the workbench's store, which change with almost every deployment),
+// `ui` (the workbench's React components and styles) and the entity tab, each lazy-loaded where
+// it is used. Imports run one way only — ui → core, entity tab → core, never core → either —
+// so no chunk names another that names it back: a pair that does takes its file-name hashes
+// from each other and comes out of two builds of the same code under different names.
+const HGRP_UI =
+  /[\\/]web-client[\\/]src[\\/]ui[\\/]hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)/;
+const HGRP_ENTITY_TAB = /[\\/]web-client[\\/]src[\\/]ui[\\/](entityTab\.ts|inspector[\\/])/;
+const HGRP_CORE = /[\\/]packages[\\/](ecs|renderer|animation|hgrp|web-client)[\\/]src[\\/]/;
+const HGRP_ENTRY = /[\\/]web-client[\\/]src[\\/]hgrp\.ts$/;
+function hgrpChunk(id: string): string | undefined {
+  if (HGRP_UI.test(id)) return 'ui';
+  if (HGRP_ENTITY_TAB.test(id)) return 'entity-tab';
+  if (HGRP_CORE.test(id) && !HGRP_ENTRY.test(id)) return 'core';
+  return undefined;
+}
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
@@ -69,7 +88,7 @@ export default defineConfig(({ mode, command }) => {
           // chunk cycle (the reason ecs and renderer stay unsplit).
           manualChunks(id) {
             if (REACT_VENDOR.test(id)) return 'react-vendor';
-            return undefined;
+            return mode === 'hgrp' ? hgrpChunk(id) : undefined;
           },
         },
       },
@@ -106,8 +125,12 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     define: {
-      // When the page was built, shown as the site's last update (About)
-      'import.meta.env.VITE_BUILD_TIME': JSON.stringify(new Date().toISOString()),
+      // When the page was built, shown as the site's last update (About). The commit's date, not
+      // the clock's: a value that differs between two builds of the same code renames every
+      // chunk that reads it
+      'import.meta.env.VITE_BUILD_TIME': JSON.stringify(
+        execSync('git log -1 --format=%cI', { encoding: 'utf8' }).trim(),
+      ),
       'import.meta.env.VITE_REPO_URL': JSON.stringify(
         packageJson.repository?.url?.replace('.git', ''),
       ),

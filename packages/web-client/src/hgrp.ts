@@ -7,7 +7,10 @@ import { createHGRPStage, HGRP_CAMERA } from './stages/hgrp';
 window.addEventListener('load', () => {
   installAssetCache(import.meta.env.VITE_HGRP_MANIFEST);
   void bootApp({
-    stage: createHGRPStage,
+    stage: (world) =>
+      createHGRPStage(world, async (on) =>
+        (await import('./ui/hgrp/mount')).mountHGRPWorkbench(on),
+      ),
     camera: HGRP_CAMERA,
     coordinate: false,
     targetIndicator: false,
