@@ -2,7 +2,7 @@ import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponen
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -21,14 +21,12 @@ export class ParameterVisibilitySystem extends System {
   update(): void {
     for (const entity of this.world.getEntitiesWithComponents([
       ParameterVisibilityComponent,
-      WebGPU3DRenderComponent,
+      MeshRenderComponent,
     ])) {
       const visibility = entity.getComponent<ParameterVisibilityComponent>(
         ParameterVisibilityComponent.componentName,
       );
-      const render = entity.getComponent<WebGPU3DRenderComponent>(
-        WebGPU3DRenderComponent.componentName,
-      );
+      const render = entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
       const gate = !visibility.animatorStatesOnly || playsAnimatorState(entity);
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
       const clip = entity.tryGetComponent(AnimGraphComponent)?.current?.clip;

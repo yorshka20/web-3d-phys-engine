@@ -16,7 +16,7 @@ import { ParticleEffectComponent } from '../../../components/rendering/ParticleE
 import { ParticleRenderComponent } from '../../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../../../components/rendering/SocketComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { ParticleSimulationSystem } from '../../rendering/ParticleSimulationSystem';
@@ -436,14 +436,14 @@ describe('ClipEffectSystem', () => {
     expect(clips.leftovers).toHaveLength(0);
     expect(effects()).toHaveLength(1);
 
-    const hostRender = world.createComponent(WebGPU3DRenderComponent, {
+    const hostRender = world.createComponent(MeshRenderComponent, {
       visible: false,
-    }) as WebGPU3DRenderComponent;
+    }) as MeshRenderComponent;
     host.addComponent(hostRender);
     await frame(0.2);
     const effect = world.getEntityById(clips.spawned[0].entity)!;
     expect(isDrawn(world, effect)).toBe(false);
-    hostRender.setVisible(true);
+    hostRender.visible = true;
     await frame(0.3);
     expect(isDrawn(world, effect)).toBe(true);
   });

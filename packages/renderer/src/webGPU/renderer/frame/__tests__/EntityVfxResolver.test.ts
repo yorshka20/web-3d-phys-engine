@@ -44,7 +44,6 @@ function draw(partial: Partial<RenderData>): RenderData {
     materialKey: cloth.materialKey,
     renderOrder: 0,
     castShadow: true,
-    receiveShadow: true,
     ...partial,
   } as RenderData;
 }

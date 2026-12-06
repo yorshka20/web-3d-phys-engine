@@ -1,4 +1,4 @@
-import { Mesh3DComponent, Transform3DComponent, WebGPU3DRenderComponent } from '@ecs';
+import { Mesh3DComponent, Transform3DComponent, MeshRenderComponent } from '@ecs';
 import { World } from '@ecs/core/ecs/World';
 import { AssetLoader } from '@renderer';
 
@@ -128,7 +128,7 @@ export async function createGLTFStage(world: World) {
 
     // No material: each primitive is drawn from its own glTF document material, which the
     // loader guarantees (GLTF_DEFAULT_MATERIAL fills in for a primitive that references none).
-    entity.addComponent(world.createComponent(WebGPU3DRenderComponent, {}));
+    entity.addComponent(world.createComponent(MeshRenderComponent, {}));
 
     world.addEntity(entity);
   });

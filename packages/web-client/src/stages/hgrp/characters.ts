@@ -1,7 +1,7 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { entityWorldScale, jointWorldPosition, type WorldSphere } from '@ecs/utils/worldBounds';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { World } from '@ecs/core/ecs/World';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { GLTFModel } from '@renderer/assets/GltfModel';
@@ -432,9 +432,8 @@ export async function setHGRPCharacterVisible(
   }
   // The character may have been switched off again while it loaded
   const shown = character.visible;
-  character.entity
-    ?.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-    ?.setVisible(shown);
+  const render = character.entity?.tryGetComponent(MeshRenderComponent);
+  if (render) render.visible = shown;
   if (shown) {
     playHGRPEntrance(character);
   }

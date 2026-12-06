@@ -7,7 +7,7 @@ import {
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { clipTagged } from '@animation/clip/tags';
@@ -31,12 +31,10 @@ export class SkillWeaponSystem extends System {
   update(): void {
     for (const entity of this.world.getEntitiesWithComponents([
       SkillWeaponComponent,
-      WebGPU3DRenderComponent,
+      MeshRenderComponent,
     ])) {
       const weapon = entity.getComponent<SkillWeaponComponent>(SkillWeaponComponent.componentName);
-      const render = entity.getComponent<WebGPU3DRenderComponent>(
-        WebGPU3DRenderComponent.componentName,
-      );
+      const render = entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
       const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
       const host = this.world.getEntityById(weapon.host);
       const cast = host?.tryGetComponent(SkillCastComponent);
@@ -86,7 +84,7 @@ export class SkillWeaponSystem extends System {
       const posed =
         (host?.tryGetComponent(SkeletonComponent)?.initialized ?? false) &&
         (entity.tryGetComponent(SkeletonComponent)?.initialized ?? true);
-      render.setVisible(visible && posed);
+      render.visible = visible && posed;
     }
   }
 }

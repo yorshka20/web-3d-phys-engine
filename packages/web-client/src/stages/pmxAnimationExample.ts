@@ -13,7 +13,7 @@ import {
   SystemPriorities,
   Transform3DComponent,
   Vec3,
-  WebGPU3DRenderComponent,
+  MeshRenderComponent,
 } from '@ecs';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
@@ -97,7 +97,7 @@ function createPMXEntity(world: World, pmxModel: { name: string; position: Vec3;
       rotation: pmxModel.rotation,
     }),
   );
-  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, {}));
+  entity.addComponent(world.createComponent(MeshRenderComponent, {}));
 
   world.addEntity(entity);
   return entity;

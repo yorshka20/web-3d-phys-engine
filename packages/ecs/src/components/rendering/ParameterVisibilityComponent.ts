@@ -2,7 +2,7 @@ import { Component } from '../../core/ecs/Component';
 
 /** One part of the entity's model that an animation parameter shows and hides. */
 export interface ParameterVisibilityBinding {
-  // Mesh instances of the part, as WebGPU3DRenderComponent addresses them
+  // Mesh instances of the part, as MeshRenderComponent addresses them
   instances: readonly number[];
   // The AnimCurvesComponent curve that hides it, by hash; null: shown whatever the clip does
   parameter: number | null;

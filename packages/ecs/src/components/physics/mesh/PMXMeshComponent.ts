@@ -13,10 +13,6 @@ export class PMXMeshComponent extends Component {
   public assetId: string; // Asset ID in the registry
   public assetDescriptor: AssetDescriptor | null = null; // Asset descriptor (lazy loaded)
 
-  public visible: boolean = true;
-  public castShadow: boolean = true;
-  public receiveShadow: boolean = true;
-  public layer: number = 0;
   public textureBasePath: string = ''; // Base path for texture loading
 
   constructor(assetId: string, textureBasePath: string = '') {
@@ -86,10 +82,6 @@ export class PMXMeshComponent extends Component {
   clone(): PMXMeshComponent {
     const cloned = new PMXMeshComponent(this.assetId);
     cloned.assetDescriptor = this.assetDescriptor;
-    cloned.visible = this.visible;
-    cloned.castShadow = this.castShadow;
-    cloned.receiveShadow = this.receiveShadow;
-    cloned.layer = this.layer;
     return cloned;
   }
 }

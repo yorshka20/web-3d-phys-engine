@@ -1,6 +1,6 @@
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { FolderApi, Pane } from 'tweakpane';
-import { transform3DInspector, webGPU3DRenderInspector } from './builtins';
+import { transform3DInspector, meshRenderInspector } from './builtins';
 import { buildInspectorFields, type InspectorField } from './fields';
 
 // What one component type exposes to the entity inspector. A component becomes editable by
@@ -33,7 +33,7 @@ export function registerComponentInspector<C>(inspector: ComponentInspector<C>):
 }
 
 registerComponentInspector(transform3DInspector);
-registerComponentInspector(webGPU3DRenderInspector);
+registerComponentInspector(meshRenderInspector);
 
 export function hasInspectableComponent(entity: Entity): boolean {
   for (const componentName of inspectors.keys()) {

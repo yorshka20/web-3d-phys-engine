@@ -49,29 +49,20 @@ const transform = new Transform3DComponent({
 });
 ```
 
-### 3. WebGPU3DRenderComponent
+### 3. MeshRenderComponent and MaterialComponent
 
-**Location**: `packages/ecs/src/components/rendering/render/WebGPU3DRenderComponent.ts`
+**Location**: `packages/ecs/src/components/rendering/render/`
 
-**Purpose**: Manages 3D rendering properties including materials, textures, and shaders for WebGPU backend.
-
-**Key Features**:
-
-- PBR material support (albedo, metallic, roughness, emissive)
-- Texture mapping support
-- Shadow casting and receiving
-- Custom shader support
-- Render layer management
+**Purpose**: `MeshRenderComponent` puts an entity's mesh in the frame and holds how it is drawn:
+`visible`, the hidden glTF mesh instances, `castShadow`, `renderOrder`. `MaterialComponent` holds
+the material of a procedural shape; a model asset (glTF, PMX) carries its own materials and takes
+none.
 
 **Usage Example**:
 
 ```typescript
-const material = WebGPU3DRenderComponent.createBasicMaterial({ r: 1, g: 0, b: 0, a: 1 });
-const render3D = new WebGPU3DRenderComponent({
-  material,
-  castShadow: true,
-  receiveShadow: true,
-});
+entity.addComponent(world.createComponent(MeshRenderComponent, { castShadow: true }));
+entity.addComponent(world.createComponent(MaterialComponent, { material }));
 ```
 
 ### 4. Camera3DComponent (Enhanced)
@@ -138,7 +129,7 @@ lightEntity.addComponent(world.createComponent(Transform3DComponent, { position:
 
 1. **Mesh3DComponent** provides geometric data
 2. **Transform3DComponent** provides transformation matrices
-3. **WebGPU3DRenderComponent** provides material and rendering properties
+3. **MeshRenderComponent** puts the mesh in the frame; **MaterialComponent** gives a procedural shape its material
 4. **Camera3DComponent** provides view and projection matrices
 5. **LightSource3DComponent** provides lighting information
 
@@ -155,11 +146,8 @@ cubeEntity.addComponent(
     scale: [1, 1, 1],
   }),
 );
-cubeEntity.addComponent(
-  new WebGPU3DRenderComponent({
-    material: WebGPU3DRenderComponent.createBasicMaterial({ r: 1, g: 0, b: 0, a: 1 }),
-  }),
-);
+cubeEntity.addComponent(new MeshRenderComponent());
+cubeEntity.addComponent(new MaterialComponent({ material }));
 
 // Create a 3D scene with camera and lights
 const cameraEntity = world.createEntity();
@@ -189,7 +177,7 @@ All 3D components are designed to work seamlessly with WebGPU:
 
 - **Mesh3DComponent**: Provides vertex and index buffers for WebGPU
 - **Transform3DComponent**: Provides uniform buffer data for transformation matrices
-- **WebGPU3DRenderComponent**: Provides material uniforms and texture bindings
+- **MeshRenderComponent** / **MaterialComponent**: put the mesh in the frame / give a procedural shape its material
 - **Camera3DComponent**: Provides view and projection matrices
 - **LightSource3DComponent**: Extracted into the frame's light list
 

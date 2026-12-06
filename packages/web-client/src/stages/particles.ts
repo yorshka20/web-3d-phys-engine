@@ -1,7 +1,8 @@
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ParticleRenderComponent } from '@ecs/components/rendering/ParticleRenderComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { System } from '@ecs/core/ecs/System';
 import { World } from '@ecs/core/ecs/World';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
@@ -140,8 +141,9 @@ function createOccluders(world: World): void {
         scale: object.scale,
       }),
     );
+    entity.addComponent(world.createComponent(MeshRenderComponent, {}));
     entity.addComponent(
-      world.createComponent(WebGPU3DRenderComponent, {
+      world.createComponent(MaterialComponent, {
         material: {
           albedo: rgba('#808080'),
           metallic: 0,

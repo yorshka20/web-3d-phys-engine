@@ -61,7 +61,8 @@ import { Camera3DComponent } from '../../components/rendering/camera/Camera3DCom
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
 import { SkillCameraComponent } from '../../components/rendering/camera/SkillCameraComponent';
 import { RenderComponent } from '../../components/rendering/render/RenderComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '../../components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { DeathMarkComponent } from '../../components/state/DeathMarkComponent';
 import { SoundEffectComponent } from '../../components/state/SoundEffectComponent';
 import { StateComponent } from '../../components/state/StateComponent';
@@ -112,7 +113,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   LightGroupsComponent,
   Camera3DComponent,
   Mesh3DComponent,
-  WebGPU3DRenderComponent,
+  MeshRenderComponent,
+  MaterialComponent,
   Transform3DComponent,
   CameraControlComponent,
   Input3DComponent,

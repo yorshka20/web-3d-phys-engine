@@ -27,7 +27,7 @@ import {
   SkillEffectsComponent,
 } from '../../components/rendering/SkillEffectsComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -113,9 +113,8 @@ export class SkillSpawnSystem extends System {
     }
     if (spawned.follows) this.follow(host, spawned);
     // A model shows once its skeleton has a pose
-    host
-      .tryGetComponent(WebGPU3DRenderComponent)
-      ?.setVisible(host.tryGetComponent(SkeletonComponent)?.initialized ?? true);
+    const render = host.tryGetComponent(MeshRenderComponent);
+    if (render) render.visible = host.tryGetComponent(SkeletonComponent)?.initialized ?? true;
     if (cast.skill !== undefined) {
       cast.elapsed += deltaTime;
       const duration = spawns.library.durations.get(cast.skill);
@@ -133,7 +132,8 @@ export class SkillSpawnSystem extends System {
     spawned.finished = true;
     cast.end();
     // Its model goes with it; what it spawned plays on until it is gone
-    host.tryGetComponent(WebGPU3DRenderComponent)?.setVisible(false);
+    const render = host.tryGetComponent(MeshRenderComponent);
+    if (render) render.visible = false;
     if (!spawned.flight) return;
     // Its main effects are the ones its cast still holds
     for (const effect of host.tryGetComponent(SkillEffectsComponent)?.spawned ?? []) {
@@ -436,7 +436,7 @@ export class SkillSpawnSystem extends System {
         graph: model.program && new AnimGraphInstance(model.program),
       }),
     );
-    entity.addComponent(this.world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+    entity.addComponent(this.world.createComponent(MeshRenderComponent, { visible: false }));
   }
 
   // A spawned entity on the mount it keeps to: the mount's frame (or its point) after its offset

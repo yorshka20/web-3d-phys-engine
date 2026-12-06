@@ -69,10 +69,8 @@ function blendMesh(key: string, z: number, renderOrder = 0): RenderData {
     normalMatrix: mat4.create(),
     material: { ...material, blendMode: 'straight' },
     materialKey: `mat_${key}`,
-    materialUniforms: {},
     renderOrder,
     castShadow: false,
-    receiveShadow: false,
   };
 }
 

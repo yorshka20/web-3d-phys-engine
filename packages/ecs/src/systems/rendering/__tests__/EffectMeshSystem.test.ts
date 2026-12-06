@@ -5,7 +5,7 @@ import { Mesh3DComponent } from '../../../components/physics/mesh/Mesh3DComponen
 import { EffectMeshComponent } from '../../../components/rendering/EffectMeshComponent';
 import { ParticleEffectComponent } from '../../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../../components/rendering/ParticleRenderComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { EffectMeshSystem } from '../EffectMeshSystem';
@@ -101,11 +101,9 @@ describe('EffectMeshSystem', () => {
     // effect root (1, 2, 3) x holder (0, 0.5, 0) x stick (0.25, 0, 0) scaled 2
     expect([placed[12], placed[13], placed[14]]).toEqual([1.25, 2.5, 3]);
     expect(placed[0]).toBe(2);
-    expect(
-      stick
-        .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-        .isVisible(),
-    ).toBe(true);
+    expect(stick.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible).toBe(
+      true,
+    );
   });
 
   it('follows the effect root and its visibility', async () => {

@@ -3,7 +3,8 @@ import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { World } from '@ecs/core/ecs/World';
 import { Vec3 } from '@ecs/types/types';
 import { AnyMesh3DShapeDescriptor } from '@renderer/geometry/types';
@@ -65,8 +66,9 @@ export function spawnEntity(world: World, config: SpawnConfig) {
       scale: [config.scale, config.scale, config.scale],
     }),
   );
+  entity.addComponent(world.createComponent(MeshRenderComponent, {}));
   entity.addComponent(
-    world.createComponent(WebGPU3DRenderComponent, {
+    world.createComponent(MaterialComponent, {
       material: {
         albedo: rgba(config.color),
         metallic: config.metallic,

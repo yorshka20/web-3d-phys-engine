@@ -4,7 +4,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { World } from '../../core/ecs/World';
 import { createSocketedModel } from '../socketedModel';
 
@@ -37,9 +37,7 @@ describe('createSocketedModel', () => {
       entity.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName).descriptor,
     ).toMatchObject({ type: 'gltf', assetId: 'sword' });
     expect(
-      entity
-        .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-        .isVisible(),
+      entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible,
     ).toBe(false);
     expect(entity.tryGetComponent(SkeletonComponent)).toBeUndefined();
   });

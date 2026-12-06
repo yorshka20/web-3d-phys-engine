@@ -66,7 +66,8 @@ src/
 
 ### Rendering Components
 
-- **WebGPU3DRenderComponent**: WebGPU rendering properties
+- **MeshRenderComponent**: puts a mesh in the frame (visible, castShadow, renderOrder)
+- **MaterialComponent**: the material of a procedural shape
 - **Camera3DComponent**: 3D camera configuration
 - **LightSource3DComponent**: Lighting setup
 - **AnimationComponent**: Animation state and properties
@@ -154,7 +155,7 @@ The ECS framework includes a sophisticated object pooling system:
 
 1. **Mesh3DComponent**: Provides geometric data (vertices, indices)
 2. **Transform3DComponent**: Provides transformation matrices
-3. **WebGPU3DRenderComponent**: Provides material and rendering properties
+3. **MeshRenderComponent** / **MaterialComponent**: put the mesh in the frame / give a procedural shape its material
 4. **Camera3DComponent**: Provides view and projection matrices
 5. **LightSource3DComponent**: Provides lighting information
 
@@ -172,7 +173,8 @@ The ECS framework includes a sophisticated object pooling system:
 import { World, SystemPriorities } from '@web-3d-phys-engine/ecs';
 import {
   Transform3DComponent,
-  WebGPU3DRenderComponent,
+  MaterialComponent,
+  MeshRenderComponent,
   Mesh3DComponent,
 } from '@web-3d-phys-engine/ecs/components';
 import { WebGPURenderSystem } from '@web-3d-phys-engine/ecs/systems';
@@ -194,11 +196,8 @@ cubeEntity.addComponent(
     scale: [1, 1, 1],
   }),
 );
-cubeEntity.addComponent(
-  new WebGPU3DRenderComponent({
-    material: WebGPU3DRenderComponent.createBasicMaterial({ r: 1, g: 0, b: 0, a: 1 }),
-  }),
-);
+cubeEntity.addComponent(new MeshRenderComponent());
+cubeEntity.addComponent(new MaterialComponent({ material }));
 
 // Game loop
 function gameLoop(deltaTime: number) {

@@ -13,7 +13,8 @@ import { ParticleRenderComponent } from '../../components/rendering/ParticleRend
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '../../components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
@@ -291,7 +292,7 @@ export class WebGPURenderSystem extends System {
       entity.hasComponent(PMXMeshComponent.componentName);
     return this.world.getEntitiesByCondition(
       (entity) =>
-        entity.hasComponent(WebGPU3DRenderComponent.componentName) &&
+        entity.hasComponent(MeshRenderComponent.componentName) &&
         entity.hasComponent(Transform3DComponent.componentName) &&
         hasMesh(entity),
     );
@@ -378,10 +379,8 @@ export class WebGPURenderSystem extends System {
         normalMatrix: identity,
         material: primitive.material,
         materialKey: primitive.material.materialKey,
-        materialUniforms: {},
         renderOrder: 0,
         castShadow: true,
-        receiveShadow: true,
       })),
     );
   }
@@ -441,11 +440,9 @@ export class WebGPURenderSystem extends System {
     const transformComponent = entity.getComponent<Transform3DComponent>(
       Transform3DComponent.componentName,
     );
-    const renderComponent = entity.getComponent<WebGPU3DRenderComponent>(
-      WebGPU3DRenderComponent.componentName,
-    );
+    const renderComponent = entity.tryGetComponent(MeshRenderComponent);
 
-    // WebGPU3DRenderComponent.visible gates the whole entity here rather than at any
+    // MeshRenderComponent.visible gates the whole entity here rather than at any
     // per-primitive site: it is the only point every mesh kind passes through, so a hidden
     // entity contributes no RenderData and therefore creates no GPU resources at all.
     // isDrawn adds its visibility parent's switch, up the chain, and an ultimate show culls
@@ -485,7 +482,7 @@ export class WebGPURenderSystem extends System {
     entity: Entity,
     meshComponent: Mesh3DComponent,
     transformComponent: Transform3DComponent,
-    renderComponent: WebGPU3DRenderComponent,
+    renderComponent: MeshRenderComponent,
     preload: boolean,
   ): RenderData[] {
     const assetResolver = meshComponent.resolveAsset();
@@ -556,10 +553,8 @@ export class WebGPURenderSystem extends System {
           normalMatrix,
           material: ghost?.material ?? primitive.material,
           materialKey: ghost?.materialKey ?? primitive.material.materialKey,
-          materialUniforms: renderComponent.getUniforms() || {},
-          renderOrder: renderComponent.getLayer() || 0,
-          castShadow: renderComponent.getCastShadow() ?? true,
-          receiveShadow: renderComponent.getReceiveShadow() ?? true,
+          renderOrder: renderComponent.renderOrder,
+          castShadow: renderComponent.castShadow,
           skinKey,
           boneMatrices,
           morphWeights,
@@ -588,7 +583,7 @@ export class WebGPURenderSystem extends System {
   private extractMeshRenderData(
     entity: Entity,
     transformComponent: Transform3DComponent,
-    renderComponent: WebGPU3DRenderComponent,
+    renderComponent: MeshRenderComponent,
   ): RenderData[] {
     const meshComponent = entity.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName);
     if (!meshComponent) {
@@ -609,7 +604,13 @@ export class WebGPURenderSystem extends System {
     // Calculate normal matrix (inverse transpose of upper 3x3 world matrix)
     const normalMatrix = this.calculateNormalMatrix(worldMatrix);
 
-    const material = renderComponent.getMaterial();
+    const materialComponent = entity.tryGetComponent(MaterialComponent);
+    if (!materialComponent) {
+      throw new Error(
+        `[WebGPURenderSystem] Entity ${entity.id} draws a procedural mesh without a MaterialComponent`,
+      );
+    }
+    const { material } = materialComponent;
 
     return [
       {
@@ -622,10 +623,8 @@ export class WebGPURenderSystem extends System {
         normalMatrix,
         material,
         materialKey: material.bindGroupId || material.uniformBufferId || `mesh_mat_${entity.id}`,
-        materialUniforms: renderComponent.getUniforms() || {},
-        renderOrder: renderComponent.getLayer() || 0,
-        castShadow: renderComponent.getCastShadow() ?? true,
-        receiveShadow: renderComponent.getReceiveShadow() ?? true,
+        renderOrder: renderComponent.renderOrder,
+        castShadow: renderComponent.castShadow,
       },
     ];
   }
@@ -637,7 +636,7 @@ export class WebGPURenderSystem extends System {
     entity: Entity,
     pmxMeshComponent: PMXMeshComponent,
     transformComponent: Transform3DComponent,
-    renderComponent: WebGPU3DRenderComponent,
+    renderComponent: MeshRenderComponent,
   ): RenderData[] {
     const assetDescriptor = pmxMeshComponent.resolveAsset();
 
@@ -700,16 +699,14 @@ export class WebGPURenderSystem extends System {
         uniformKey: `pmx_${entity.id}`,
         worldMatrix: new Float32Array(worldMatrix),
         normalMatrix,
-        // The PMX family is decided by PMXMeshComponent, not by the render component's
-        // material: that one describes the regular family and nothing on this path reads it.
+        // The PMX family is decided by PMXMeshComponent; the GPU material is built from the
+        // asset by PMXMaterialProcessor, not carried by any component.
         // alphaMode stays 'opaque' because per-material transparency is only known once
         // PMXMaterialProcessor has read the asset, which happens after extract.
         material: pmxMaterialRouting(),
         materialKey: `pmx_${pmxMeshComponent.assetId}_mat_${materialIndex}`,
-        materialUniforms: renderComponent.getUniforms() || {},
-        renderOrder: renderComponent.getLayer() || 0,
-        castShadow: pmxMeshComponent.castShadow,
-        receiveShadow: pmxMeshComponent.receiveShadow,
+        renderOrder: renderComponent.renderOrder,
+        castShadow: renderComponent.castShadow,
         computePass: true,
         // Add PMX-specific data
         pmxAssetId: pmxMeshComponent.assetId,

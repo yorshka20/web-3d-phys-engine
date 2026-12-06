@@ -7,7 +7,7 @@ import { LightGroupsComponent } from '../../../components/rendering/LightGroupsC
 import { LightSource3DComponent } from '../../../components/rendering/LightSource3DComponent';
 import { SocketComponent } from '../../../components/rendering/SocketComponent';
 import { VisibilityParentComponent } from '../../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { SocketSystem } from '../../animation/SocketSystem';
@@ -33,7 +33,7 @@ describe('light entities', () => {
         rotation: [0, Math.PI / 2, 0],
       }),
     );
-    host.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: true }));
+    host.addComponent(world.createComponent(MeshRenderComponent, { visible: true }));
     world.addEntity(host);
     return host;
   }
@@ -89,9 +89,7 @@ describe('light entities', () => {
     addLight(host, LightType.POINT);
     await world.updateRender(1 / 60);
     expect(extractLights(world)).toHaveLength(1);
-    host
-      .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-      .setVisible(false);
+    host.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = false;
     expect(extractLights(world)).toHaveLength(0);
   });
 

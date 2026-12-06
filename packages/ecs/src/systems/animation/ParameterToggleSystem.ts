@@ -2,7 +2,7 @@ import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponen
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -25,19 +25,17 @@ export class ParameterToggleSystem extends System {
   update(): void {
     for (const entity of this.world.getEntitiesWithComponents([
       ParameterToggleComponent,
-      WebGPU3DRenderComponent,
+      MeshRenderComponent,
     ])) {
       const toggle = entity.getComponent<ParameterToggleComponent>(
         ParameterToggleComponent.componentName,
       );
-      const render = entity.getComponent<WebGPU3DRenderComponent>(
-        WebGPU3DRenderComponent.componentName,
-      );
+      const render = entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
       const driver = this.world.getEntityById(toggle.driver);
       const skeleton = driver?.tryGetComponent(SkeletonComponent);
       const playing = driver?.tryGetComponent(AnimGraphComponent)?.current;
       if (!skeleton || !playing) {
-        render.setVisible(false);
+        render.visible = false;
         continue;
       }
       const { clip, loop, speed } = playing;
@@ -63,7 +61,7 @@ export class ParameterToggleSystem extends System {
       );
       playTransitions(entity, toggle, restarted, events);
       const wanted = timeline.driven ? toggleDrawn(timeline.state) : undriven;
-      render.setVisible(toggle.enabled && skeleton.initialized && wanted);
+      render.visible = toggle.enabled && skeleton.initialized && wanted;
     }
   }
 }

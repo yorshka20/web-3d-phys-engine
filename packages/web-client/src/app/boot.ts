@@ -4,7 +4,8 @@ import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { type Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { FacialSystem } from '@ecs/systems/animation/FacialSystem';
@@ -318,8 +319,9 @@ function createCoordinate(world: World) {
     }),
   );
   coordinate.addComponent(world.createComponent(Transform3DComponent, { position: [0, 0, 0] }));
+  coordinate.addComponent(world.createComponent(MeshRenderComponent, {}));
   coordinate.addComponent(
-    world.createComponent(WebGPU3DRenderComponent, {
+    world.createComponent(MaterialComponent, {
       material: { ...defaultMaterial, customShaderId: 'coordinate_shader' },
     }),
   );

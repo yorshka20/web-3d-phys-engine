@@ -122,12 +122,10 @@ export interface RenderData {
   // renderables sharing one material (glTF document-level materials, PMX per-index materials)
   // share GPU material resources.
   materialKey: string;
-  materialUniforms: Record<string, Any>; // material specific uniforms
 
   // render control
   renderOrder: number; // render order
   castShadow: boolean;
-  receiveShadow: boolean;
 
   computePass?: boolean;
 

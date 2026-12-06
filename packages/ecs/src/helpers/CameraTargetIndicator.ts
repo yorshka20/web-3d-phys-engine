@@ -1,7 +1,8 @@
 import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '../components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '../components/rendering/render/MeshRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
@@ -54,8 +55,9 @@ export class CameraTargetIndicator {
     );
 
     // Add render component with bright color
+    this.indicatorEntity.addComponent(this.world.createComponent(MeshRenderComponent, {}));
     this.indicatorEntity.addComponent(
-      this.world.createComponent(WebGPU3DRenderComponent, {
+      this.world.createComponent(MaterialComponent, {
         material: {
           materialType: 'normal',
           albedo: rgba('#ff0000'), // Bright red
@@ -103,23 +105,8 @@ export class CameraTargetIndicator {
   setVisible(visible: boolean): void {
     this.isVisible = visible;
 
-    if (this.indicatorEntity) {
-      const renderComponent = this.indicatorEntity.getComponent<WebGPU3DRenderComponent>(
-        WebGPU3DRenderComponent.componentName,
-      );
-
-      if (renderComponent) {
-        // You might need to add a visibility property to WebGPU3DRenderComponent
-        // For now, we'll scale it to 0 to hide it
-        const transform = this.indicatorEntity.getComponent<Transform3DComponent>(
-          Transform3DComponent.componentName,
-        );
-
-        if (transform) {
-          transform.setScale(visible ? [1, 1, 1] : [0, 0, 0]);
-        }
-      }
-    }
+    const renderComponent = this.indicatorEntity?.tryGetComponent(MeshRenderComponent);
+    if (renderComponent) renderComponent.visible = visible;
   }
 
   /**

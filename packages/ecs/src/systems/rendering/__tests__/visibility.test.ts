@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ParticleRenderComponent } from '../../../components/rendering/ParticleRenderComponent';
 import { VisibilityParentComponent } from '../../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { isDrawn } from '../visibility';
@@ -17,7 +17,7 @@ describe('isDrawn', () => {
   function add(visible: boolean, kind: 'mesh' | 'particles', parent?: Entity): Entity {
     const entity = world.createEntity('object');
     if (kind === 'mesh') {
-      entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible }));
+      entity.addComponent(world.createComponent(MeshRenderComponent, { visible }));
     } else {
       const render = world.createComponent(ParticleRenderComponent, {}) as ParticleRenderComponent;
       render.visible = visible;
@@ -36,9 +36,7 @@ describe('isDrawn', () => {
     const mesh = add(true, 'mesh', effect);
     expect(isDrawn(world, mesh)).toBe(true);
 
-    host
-      .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-      .setVisible(false);
+    host.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = false;
     expect(isDrawn(world, effect)).toBe(false);
     expect(isDrawn(world, mesh)).toBe(false);
   });

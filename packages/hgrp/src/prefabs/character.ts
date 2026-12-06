@@ -9,7 +9,7 @@ import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { preloadEntities } from '@ecs/systems/rendering/preload';
@@ -50,7 +50,7 @@ export interface HGRPMount {
   hideCurve: string | null;
   hideHash: number | null;
   // Mesh instances of the mount itself (a mount nested in it owns its own), as
-  // WebGPU3DRenderComponent addresses them
+  // MeshRenderComponent addresses them
   instances: readonly number[];
   // Index of the mount this one is mounted in (lizhiyan's funnels sit in her decos), in
   // HGRPCharacter.mounts; a hidden host hides what it carries
@@ -197,7 +197,7 @@ function createCharacterEntity(
   // No material: an HGRP primitive is drawn from the material joined onto it at load time.
   // Hidden until the load has everything it draws with ready: shown earlier, it would stand in
   // its bind pose while its clips load and then stall the frames that compile its pipelines.
-  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
 
   world.addEntity(entity);
   return entity;

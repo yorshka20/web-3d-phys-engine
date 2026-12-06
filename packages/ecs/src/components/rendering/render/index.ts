@@ -1,3 +1,3 @@
+export * from './MaterialComponent';
+export * from './MeshRenderComponent';
 export * from './RenderComponent';
-export * from './types';
-export * from './WebGPU3DRenderComponent';

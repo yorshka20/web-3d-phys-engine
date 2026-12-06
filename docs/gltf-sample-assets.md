@@ -27,9 +27,8 @@ Target visuals for any model: the Khronos reference viewer,
   while each instance owns its MVP uniform slot (`RenderData.uniformKey`); a mesh referenced
   by several nodes still draws as separate draw calls (no GPU instancing).
 - **Materials**: metal-rough factors + baseColor / metallicRoughness / normal / occlusion /
-  emissive textures, alphaMode, doubleSided, per glTF material. The glTF material always wins:
-  the ecs `WebGPU3DRenderComponent` material scalars are inert for `materialType: 'gltf'`
-  (only `materialType`/`customShaderId` enter the pipeline key).
+  emissive textures, alphaMode, doubleSided, per glTF material. A glTF entity's materials are
+  its primitives' own: it carries no ecs `MaterialComponent` (that one is for procedural shapes).
 - **NOT consumed**: skins, morph targets, animations, cameras, punctual lights, and every
   KHR/EXT extension. The scene hierarchy itself is not retained (flattened away at load) —
   node animation will need it kept.

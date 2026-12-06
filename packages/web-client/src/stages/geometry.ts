@@ -1,4 +1,10 @@
-import { Mesh3DComponent, Transform3DComponent, WebGPU3DRenderComponent, World } from '@ecs';
+import {
+  MaterialComponent,
+  Mesh3DComponent,
+  MeshRenderComponent,
+  Transform3DComponent,
+  World,
+} from '@ecs';
 import { GeometryInstanceDescriptor } from '@renderer';
 import { rgba } from '@ecs/utils/color';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -123,8 +129,9 @@ function createGeometryEntities(world: World) {
         rotationVelocity: geometry.transform.rotationVelocity,
       }),
     );
+    entity.addComponent(world.createComponent(MeshRenderComponent, {}));
     entity.addComponent(
-      world.createComponent(WebGPU3DRenderComponent, {
+      world.createComponent(MaterialComponent, {
         material: geometry.material || defaultMaterial,
       }),
     );

@@ -45,7 +45,7 @@ interface Camera {
 interface RenderableEntity {
   id: number;
   transform: Transform3DComponent;
-  render3D?: WebGPU3DRenderComponent;
+  render3D?: MeshRenderComponent;
   mesh3D?: Mesh3DComponent;
   camera3D?: Camera3DComponent;
   light3D?: LightSource3DComponent;
@@ -126,7 +126,7 @@ class ECSWebGPURenderSystem implements IECSRenderSystem {
   renderEntity(entity: Entity): void {
     // Process entity components and render
     const transform = entity.getComponent(Transform3DComponent);
-    const render = entity.getComponent(WebGPU3DRenderComponent);
+    const render = entity.getComponent(MeshRenderComponent);
     const mesh = entity.getComponent(Mesh3DComponent);
 
     if (transform && render && mesh) {
@@ -222,8 +222,8 @@ renderPass.end();
 ```typescript
 class ECSRenderQueries implements IECSRenderQueries {
   queryRenderableEntities(): Entity[] {
-    // Query entities with Transform3DComponent and WebGPU3DRenderComponent
-    return this.world.queryEntities([Transform3DComponent, WebGPU3DRenderComponent]);
+    // Query entities with Transform3DComponent and MeshRenderComponent
+    return this.world.queryEntities([Transform3DComponent, MeshRenderComponent]);
   }
 
   queryEntitiesInFrustum(camera: Camera3DComponent): Entity[] {
@@ -292,7 +292,7 @@ class RenderBatch {
   private material: Material;
 
   addEntity(entity: Entity): boolean {
-    const render = entity.getComponent(WebGPU3DRenderComponent);
+    const render = entity.getComponent(MeshRenderComponent);
     if (render.material.id === this.material.id) {
       this.entities.push(entity);
       return true;

@@ -92,7 +92,7 @@ the instance record directly and ignores them.
 
 ## Visibility is an entry condition, not a draw-list filter
 
-`WebGPU3DRenderComponent.visible` is read once, in `extractEntityRenderData`, before any mesh
+`MeshRenderComponent.visible` is read once, in `extractEntityRenderData`, before any mesh
 kind is dispatched — the one point every extract path passes through. A hidden entity
 contributes no `RenderData` at all, so none of the caches above is ever asked for its
 geometry, textures or pipeline: because GPU resources are created lazily at first draw,

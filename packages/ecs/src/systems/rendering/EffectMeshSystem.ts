@@ -4,7 +4,7 @@ import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMa
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -67,9 +67,8 @@ export class EffectMeshSystem extends System {
         } else {
           mat4.multiply(parent, root, nodeMatrix);
         }
-        mesh
-          .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-          .setVisible(onStage && active && enabled);
+        mesh.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
+          onStage && active && enabled;
         const animated = pose && mesh.tryGetComponent(AnimatedMaterialComponent);
         if (animated) animated.sampledProperties = pose.materialAt(node.node);
       }
@@ -113,7 +112,7 @@ export class EffectMeshSystem extends System {
         }),
       );
       // Shown once placed, on this frame's update
-      mesh.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+      mesh.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
       mesh.addComponent(
         world.createComponent(VisibilityParentComponent, { parent: effectEntity.id }),
       );

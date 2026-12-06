@@ -107,7 +107,8 @@ await AssetLoader.loadPMXModelFromURL('/models/character.pmx', 'character_model'
 const entity = world.createEntity();
 entity.addComponent(new PMXMeshComponent('character_model'));
 entity.addComponent(new Transform3DComponent({ position: [0, 0, 0] }));
-entity.addComponent(new WebGPU3DRenderComponent({ material: basicMaterial }));
+entity.addComponent(new MeshRenderComponent());
+entity.addComponent(new MaterialComponent({ material: basicMaterial }));
 
 // 3. Rendering happens automatically
 // - WebGPURenderSystem detects PMXMeshComponent

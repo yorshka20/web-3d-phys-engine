@@ -1,5 +1,5 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { ComponentInspector } from './registry';
 
 // `fixed` is editable because it is what makes the position/rotation/scale widgets above it
@@ -39,35 +39,34 @@ export const transform3DInspector: ComponentInspector<Transform3DComponent> = {
   ],
 };
 
-export const webGPU3DRenderInspector: ComponentInspector<WebGPU3DRenderComponent> = {
-  componentName: WebGPU3DRenderComponent.componentName,
+export const meshRenderInspector: ComponentInspector<MeshRenderComponent> = {
+  componentName: MeshRenderComponent.componentName,
   title: 'Render',
   fields: [
     {
       kind: 'boolean',
       key: 'visible',
-      get: (component) => component.isVisible(),
-      set: (component, value) => component.setVisible(value),
+      get: (component) => component.visible,
+      set: (component, value) => {
+        component.visible = value;
+      },
     },
     {
       kind: 'boolean',
       key: 'castShadow',
-      get: (component) => component.getCastShadow(),
-      set: (component, value) => component.updateProperties({ castShadow: value }),
-    },
-    {
-      kind: 'boolean',
-      key: 'receiveShadow',
-      get: (component) => component.getReceiveShadow(),
-      set: (component, value) => component.updateProperties({ receiveShadow: value }),
+      get: (component) => component.castShadow,
+      set: (component, value) => {
+        component.castShadow = value;
+      },
     },
     {
       kind: 'number',
-      key: 'layer',
-      label: 'renderOrder',
+      key: 'renderOrder',
       step: 1,
-      get: (component) => component.getLayer(),
-      set: (component, value) => component.updateProperties({ layer: value }),
+      get: (component) => component.renderOrder,
+      set: (component, value) => {
+        component.renderOrder = value;
+      },
     },
   ],
 };

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AnimCurvesComponent } from '../../../components/rendering/AnimCurvesComponent';
 import { ParameterVisibilityComponent } from '../../../components/rendering/ParameterVisibilityComponent';
 import { VisibilityParentComponent } from '../../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { isDrawn } from '../../rendering/visibility';
@@ -14,16 +14,16 @@ describe('ParameterVisibilitySystem', () => {
   let world: World;
   let host: Entity;
   let curves: AnimCurvesComponent;
-  let render: WebGPU3DRenderComponent;
+  let render: MeshRenderComponent;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
     world = new World();
     world.addSystem(new ParameterVisibilitySystem());
     host = world.createEntity('object');
-    render = world.createComponent(WebGPU3DRenderComponent, {
+    render = world.createComponent(MeshRenderComponent, {
       visible: true,
-    }) as WebGPU3DRenderComponent;
+    }) as MeshRenderComponent;
     host.addComponent(render);
     curves = world.createComponent(AnimCurvesComponent, {}) as AnimCurvesComponent;
     host.addComponent(curves);
@@ -58,7 +58,7 @@ describe('ParameterVisibilitySystem', () => {
 
   it('draws an entity hanging on a part only while the part shows', async () => {
     const weapon = world.createEntity('object');
-    weapon.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: true }));
+    weapon.addComponent(world.createComponent(MeshRenderComponent, { visible: true }));
     weapon.addComponent(
       world.createComponent(VisibilityParentComponent, { parent: host.id, part: 1 }),
     );

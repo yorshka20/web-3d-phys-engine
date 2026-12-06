@@ -8,7 +8,7 @@ import {
 import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../../../components/rendering/SocketComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { SkillWeaponSystem } from '../SkillWeaponSystem';
@@ -62,7 +62,7 @@ function mountGraph(): AnimGraphInstance {
 describe('SkillWeaponSystem', () => {
   let world: World;
   let cast: SkillCastComponent;
-  let render: WebGPU3DRenderComponent;
+  let render: MeshRenderComponent;
   let graph: AnimGraphInstance;
   let socket: SocketComponent;
   let skillWeapon: SkillWeaponComponent;
@@ -80,9 +80,9 @@ describe('SkillWeaponSystem', () => {
     world.addEntity(host);
 
     const weapon = world.createEntity('object');
-    render = world.createComponent(WebGPU3DRenderComponent, {
+    render = world.createComponent(MeshRenderComponent, {
       visible: true,
-    }) as WebGPU3DRenderComponent;
+    }) as MeshRenderComponent;
     weapon.addComponent(render);
     graph = mountGraph();
     weapon.addComponent(world.createComponent(AnimGraphComponent, { graph }));
@@ -134,20 +134,20 @@ describe('SkillWeaponSystem', () => {
 
   it('hides the weapon outside a cast where its idle / fight rule does', async () => {
     await world.updateRender(1 / 60);
-    expect(render.isVisible()).toBe(false);
+    expect(render.visible).toBe(false);
   });
 
   it('shows it and plays its triggers as the cast passes their frames', async () => {
     cast.begin('ultimate');
     await step(0);
-    expect(render.isVisible()).toBe(true);
+    expect(render.visible).toBe(true);
     expect(graph.state).toBe('ride');
     await step(1);
     expect(graph.state).toBe('ride');
     await step(2.5);
     expect(graph.state).toBe('leave');
     await step(4);
-    expect(render.isVisible()).toBe(false);
+    expect(render.visible).toBe(false);
   });
 
   it('sends the interruption write when the cast stops before an animation ends', async () => {
@@ -159,7 +159,7 @@ describe('SkillWeaponSystem', () => {
     await world.updateRender(1 / 60);
     graph.advance(1 / 60, clips);
     expect(graph.state).toBe('idle');
-    expect(render.isVisible()).toBe(false);
+    expect(render.visible).toBe(false);
   });
 
   it('carries it where the cast moves it, until that action ends', async () => {
@@ -187,7 +187,7 @@ describe('SkillWeaponSystem', () => {
   it("carries it on the mount of the host's weapon state", async () => {
     skillWeapon.shown = { idle: true, fight: true };
     await world.updateRender(1 / 60);
-    expect(render.isVisible()).toBe(true);
+    expect(render.visible).toBe(true);
     expect(socket.node).toBe(0);
   });
 
@@ -195,6 +195,6 @@ describe('SkillWeaponSystem', () => {
     skillWeapon.shown = { idle: true, fight: true };
     skillWeapon.mounts = { fight: skillWeapon.mounts.fight };
     await world.updateRender(1 / 60);
-    expect(render.isVisible()).toBe(false);
+    expect(render.visible).toBe(false);
   });
 });

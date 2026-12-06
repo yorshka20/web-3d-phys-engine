@@ -9,7 +9,7 @@ import {
 } from '../../components/rendering/EntityRenderVfxComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -271,9 +271,8 @@ export class EntityRenderVfxSystem extends System {
       // Drawn (with its host, VisibilityParentComponent) once its frozen pose has been composed
       // (the frame after it is made)
       const skeleton = entity.tryGetComponent(SkeletonComponent);
-      entity
-        .getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName)
-        .setVisible(skeleton?.initialized ?? true);
+      entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
+        skeleton?.initialized ?? true;
     }
   }
 
@@ -290,7 +289,7 @@ export class EntityRenderVfxSystem extends System {
     const asset = vfx.effects.get(effect.name)!.capture!;
     const hostTransform = host.tryGetComponent(Transform3DComponent);
     if (!model || !hostTransform) return undefined;
-    const hostRender = host.tryGetComponent(WebGPU3DRenderComponent);
+    const hostRender = host.tryGetComponent(MeshRenderComponent);
     const hostSkeleton = host.tryGetComponent(SkeletonComponent);
     const hostPlaying = host.tryGetComponent(AnimGraphComponent)?.current;
 
@@ -328,10 +327,10 @@ export class EntityRenderVfxSystem extends System {
         );
       }
     }
-    const render = this.world.createComponent(WebGPU3DRenderComponent, {
+    const render = this.world.createComponent(MeshRenderComponent, {
       visible: false,
       castShadow: false,
-    }) as WebGPU3DRenderComponent;
+    }) as MeshRenderComponent;
     model.instances.forEach((_, index) => {
       render.setInstanceVisible(
         index,
@@ -373,7 +372,7 @@ export class EntityRenderVfxSystem extends System {
     helper: number,
     rendererMask: number,
   ): WorldBounds {
-    const render = entity.tryGetComponent(WebGPU3DRenderComponent);
+    const render = entity.tryGetComponent(MeshRenderComponent);
     const skeleton = entity.tryGetComponent(SkeletonComponent);
     const min = vec3.fromValues(Infinity, Infinity, Infinity);
     const max = vec3.fromValues(-Infinity, -Infinity, -Infinity);

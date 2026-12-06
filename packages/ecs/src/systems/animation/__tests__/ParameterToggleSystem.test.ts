@@ -6,7 +6,7 @@ import { AnimGraphComponent } from '../../../components/rendering/AnimGraphCompo
 import { EntityRenderVfxComponent } from '../../../components/rendering/EntityRenderVfxComponent';
 import { ParameterToggleComponent } from '../../../components/rendering/ParameterToggleComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
-import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../../components/rendering/render/MeshRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { ParameterToggleSystem } from '../ParameterToggleSystem';
@@ -76,7 +76,7 @@ describe('ParameterToggleSystem', () => {
     world.addEntity(driver);
 
     prop = world.createEntity('object');
-    prop.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+    prop.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
     const toggle = world.createComponent(ParameterToggleComponent, {
       driver: driver.id,
       parameter: HIDE,
@@ -105,7 +105,7 @@ describe('ParameterToggleSystem', () => {
   };
 
   const visible = () =>
-    prop.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName).isVisible();
+    prop.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible;
 
   it('shows the prop when the parameter falls and plays its appear effect then', async () => {
     play(0, 0.5);

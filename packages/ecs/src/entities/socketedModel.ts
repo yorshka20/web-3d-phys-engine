@@ -4,7 +4,7 @@ import { Transform3DComponent } from '../components/physics/Transform3DComponent
 import { SkeletonComponent } from '../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../components/rendering/SocketComponent';
 import { VisibilityParentComponent } from '../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../components/rendering/render/MeshRenderComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
 
@@ -57,7 +57,7 @@ export function createSocketedModel(world: World, props: SocketedModelProps): En
       part: props.visibilityPart,
     }),
   );
-  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   world.addEntity(entity);
   return entity;
 }

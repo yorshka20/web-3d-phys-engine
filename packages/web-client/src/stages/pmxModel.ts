@@ -1,4 +1,4 @@
-import { PMXMeshComponent, Transform3DComponent, Vec3, WebGPU3DRenderComponent } from '@ecs';
+import { PMXMeshComponent, Transform3DComponent, Vec3, MeshRenderComponent } from '@ecs';
 import { World } from '@ecs/core/ecs/World';
 import { pmxAssetRegistry } from '@renderer/webGPU/core/PMXAssetRegistry';
 import { PMXLoader } from '@renderer/webGPU/core/PMXLoader';
@@ -57,7 +57,7 @@ function createPMXEntity(world: World, pmxModel: PMXModel) {
       rotation: pmxModel.rotation,
     }),
   );
-  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, {}));
+  entity.addComponent(world.createComponent(MeshRenderComponent, {}));
 
   world.addEntity(entity);
   return entity;

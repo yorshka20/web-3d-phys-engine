@@ -1,6 +1,7 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
@@ -25,7 +26,8 @@ export const floorSettings = {
   fadeEnd: 40,
 };
 
-let floorRender: WebGPU3DRenderComponent | undefined;
+let floorRender: MeshRenderComponent | undefined;
+let floorMaterial: MaterialComponent | undefined;
 
 export function createFloor(world: World): Entity {
   const plane = world.createEntity('object');
@@ -39,8 +41,9 @@ export function createFloor(world: World): Entity {
     }),
   );
   plane.addComponent(world.createComponent(Transform3DComponent, { position: [0, -1, 0] }));
+  plane.addComponent(world.createComponent(MeshRenderComponent, {}));
   plane.addComponent(
-    world.createComponent(WebGPU3DRenderComponent, {
+    world.createComponent(MaterialComponent, {
       material: {
         albedo: rgba('#000000'),
         metallic: 0,
@@ -53,7 +56,8 @@ export function createFloor(world: World): Entity {
       },
     }),
   );
-  floorRender = plane.getComponent<WebGPU3DRenderComponent>(WebGPU3DRenderComponent.componentName);
+  floorRender = plane.tryGetComponent(MeshRenderComponent);
+  floorMaterial = plane.tryGetComponent(MaterialComponent);
   world.addEntity(plane);
   applyFloorSettings();
   return plane;
@@ -61,10 +65,10 @@ export function createFloor(world: World): Entity {
 
 /** Push floorSettings onto the floor; call after editing them. */
 export function applyFloorSettings(): void {
-  if (!floorRender) return;
+  if (!floorRender || !floorMaterial) return;
   const { mode, colorA, colorB, cellSize, fadeStart, fadeEnd } = floorSettings;
-  floorRender.setVisible(mode !== 'hidden');
-  floorRender.getMaterial().shaderParams = {
+  floorRender.visible = mode !== 'hidden';
+  floorMaterial.material.shaderParams = {
     cellSize,
     colorA: [...colorA],
     colorB: mode === 'solid' ? [...colorA] : [...colorB],

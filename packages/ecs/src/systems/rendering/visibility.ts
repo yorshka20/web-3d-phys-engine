@@ -4,14 +4,14 @@ import { ParameterVisibilityComponent } from '../../components/rendering/Paramet
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { UltimateShowComponent } from '../../components/rendering/UltimateShowComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import type { Entity } from '../../core/ecs/Entity';
 import type { World } from '../../core/ecs/World';
 
 // An entity's own switch: its mesh render component's, else its particle batches', else on
 function ownVisible(entity: Entity): boolean {
-  const mesh = entity.tryGetComponent(WebGPU3DRenderComponent);
-  if (mesh) return mesh.isVisible();
+  const mesh = entity.tryGetComponent(MeshRenderComponent);
+  if (mesh) return mesh.visible;
   const particles = entity.tryGetComponent(ParticleRenderComponent);
   if (particles) return particles.visible;
   return true;

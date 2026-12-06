@@ -11,7 +11,7 @@ export interface VisibilityParentComponentProps {
 /**
  * Draws an entity only while another one is drawn: an effect with the character that fired it,
  * a weapon's glow with the weapon, an effect's mesh renderers with the effect. The entity's own
- * switch (WebGPU3DRenderComponent / ParticleRenderComponent `visible`) still applies; the
+ * switch (MeshRenderComponent / ParticleRenderComponent `visible`) still applies; the
  * extraction ANDs it with the parent's, up the chain (isDrawn), so nothing copies a parent's
  * visibility into its children frame by frame.
  */
