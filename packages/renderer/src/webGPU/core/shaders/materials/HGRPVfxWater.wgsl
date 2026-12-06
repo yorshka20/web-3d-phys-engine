@@ -78,7 +78,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     main_uv.y = main_uv.y * (1.0 + min(random, 0.5));
     let disturb = hgrp_vfxwater_disturb(uv_a, uv_b, custom1.y);
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + vec2<f32>(random) + disturb)),
+        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + vec2<f32>(random) + disturb)),
         p.main_as_alpha,
     );
     let vcol = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);

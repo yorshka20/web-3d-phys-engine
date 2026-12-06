@@ -24,9 +24,9 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let uv0 = input.texcoord0.xy;
     let uv1 = input.texcoord1.xy;
     let pbr_uv = hgrp_unity_st(mix(uv0, uv1, p.pbr_uv_set), p.normal_st);
-    let base = textureSample(base_color_map, base_sampler, hgrp_unity_st(mix(uv0, uv1, p.base_uv_set), p.base_st));
-    let packed_normal = textureSample(normal_map, base_sampler, pbr_uv);
-    let mro = textureSample(mro_map, base_sampler, pbr_uv);
+    let base = textureSample(base_color_map, base_color_map_sampler, hgrp_unity_st(mix(uv0, uv1, p.base_uv_set), p.base_st));
+    let packed_normal = textureSample(normal_map, normal_map_sampler, pbr_uv);
+    let mro = textureSample(mro_map, mro_map_sampler, pbr_uv);
 
     // The interpolated frame is used as is, not renormalized, as the game's fragment reads it
     let t = input.world_tangent.xyz;

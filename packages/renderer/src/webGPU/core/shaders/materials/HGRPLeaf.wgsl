@@ -30,7 +30,7 @@ fn hgrp_leaf_smooth_gate(ao: f32, start: f32, range: f32) -> f32 {
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_leaf;
     let uv = input.texcoord0.xy;
-    let base = textureSample(base_color_map, base_sampler, uv);
+    let base = textureSample(base_color_map, base_color_map_sampler, uv);
     let packed = hgrp_leaf_normal_map(uv);
     if (p.alpha_test > 0.0 && base.a - p.alpha_clip_threshold < 0.0) {
         discard;

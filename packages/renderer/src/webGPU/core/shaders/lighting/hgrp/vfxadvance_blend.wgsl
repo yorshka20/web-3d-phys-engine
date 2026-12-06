@@ -5,6 +5,6 @@ fn hgrp_vfxadvance_blend(sets: HGRPVfxAdvanceUvSets, color: vec4<f32>, vertex_co
     let p = hgrp_vfxadvance;
     let tint = p.blend_tint * mix(vertex_color, vec4<f32>(1.0), p.blend_disable_vert_color);
     let uv = hgrp_vfxadvance_uv(sets, p.blend_uv_weights, p.blend_uv_speed, p.blend_uv_rotate, p.blend_st, sets.custom1.y);
-    let blend = textureSample(blend_tex, base_sampler, uv);
+    let blend = textureSample(blend_tex, blend_tex_sampler, uv);
     return color.rgb + blend.rgb * clamp((color.a + blend.a) * tint.a, 0.0, 1.0) * tint.rgb;
 }

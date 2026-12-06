@@ -299,6 +299,33 @@ describe('HGRP derived shader modules', () => {
     expect(body).toMatch(/\bbump_map\b/);
   });
 
+  // A slot of an effect variant reads its texture's own sampler state: sampled through any other
+  // sampler, the authored wrap is lost (a clamped mask repeats). Every sampler the composed
+  // stage declares counts against WebGPU's default limit of 16 per stage.
+  it('samples an effect slot through its own sampler, within 16 samplers per stage', () => {
+    for (const variant of VARIANTS) {
+      const source = compose(derive(hgrpPermutationShaderId(allOn(variant))));
+      const samplers = source.match(/:\s*sampler\s*;/g) ?? [];
+      expect(
+        samplers.length,
+        `${variant} declares ${samplers.length} samplers`,
+      ).toBeLessThanOrEqual(16);
+      for (const binding of hgrpAllTextureBindings(variant)) {
+        if (!binding.sampler) continue;
+        const calls = Array.from(
+          source.matchAll(
+            new RegExp(`textureSample\\w*\\(\\s*${binding.wgslName}\\s*,\\s*(\\w+)`, 'g'),
+          ),
+        );
+        for (const [, sampler] of calls) {
+          expect(sampler, `${variant}: ${binding.wgslName} sampled through ${sampler}`).toBe(
+            binding.sampler.wgslName,
+          );
+        }
+      }
+    }
+  });
+
   it('generates a debug view that switches only over the slots the permutation binds', () => {
     const body: HGRPPermutation = {
       variant: 'CharacterNPR_Skin',

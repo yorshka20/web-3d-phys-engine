@@ -222,7 +222,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     hgrp_vfxbase_feed(&roles, t5, p.sample_tex5_roles, p.sample_tex5_roles_blend, p.sample_tex5_assign);
 
     let main_uv = hgrp_vfxbase_uv(sets, p.main_uv_weights, p.main_uv_speed, p.main_uv_rotate, p.main_st, custom1.x);
-    let main_sample = textureSampleBias(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb), trunc(p.main_mip_bias));
+    let main_sample = textureSampleBias(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb), trunc(p.main_mip_bias));
 
     let vertex_color = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
     let tint_color = p.tint_color * vertex_color;

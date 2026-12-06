@@ -45,7 +45,7 @@ function debugViewWgsl(permutation: HGRPPermutation): string {
   const cases = hgrpTextureBindings(permutation).map(
     (tex) =>
       `        case ${hgrpDebugSlotId(tex.slot)}: { // ${tex.slot}\n` +
-      `            texel = textureSample(${tex.wgslName}, base_sampler, uv0);\n` +
+      `            texel = textureSample(${tex.wgslName}, ${tex.sampler?.wgslName ?? 'base_sampler'}, uv0);\n` +
       `            bound = true;\n` +
       `        }`,
   );
@@ -108,7 +108,8 @@ function group2BindingsWgsl(permutation: HGRPPermutation): string {
   const shaderId = hgrpPermutationShaderId(permutation);
   const lines = [
     `// Generated group-2 bindings for ${shaderId}: the uniform block, the two shared samplers and`,
-    "// the slots of the permutation's enabled subsystems. Edit the tables in material/hgrp/, not",
+    "// the slots of the permutation's enabled subsystems (with their own samplers in an effect",
+    '// variant). Edit the tables in material/hgrp/, not',
     '// this text. Groups 0/1/3 come from bindings/hgrp_bindings.wgsl.',
     `@group(2) @binding(0) var<uniform> ${layout.uniformVar}: ${layout.structName};`,
   ];
@@ -126,6 +127,16 @@ function group2BindingsWgsl(permutation: HGRPPermutation): string {
       binding: tex.binding,
       line: `@group(2) @binding(${tex.binding}) var ${tex.wgslName}: texture_2d<f32>; // ${tex.slot}`,
     })),
+    ...textures.flatMap((tex) =>
+      tex.sampler
+        ? [
+            {
+              binding: tex.sampler.binding,
+              line: `@group(2) @binding(${tex.sampler.binding}) var ${tex.sampler.wgslName}: sampler; // ${tex.slot}'s own state`,
+            },
+          ]
+        : [],
+    ),
     ...samplers.map((s) => ({
       binding: s.binding,
       line: `@group(2) @binding(${s.binding}) var ${s.name}: sampler; // ${s.comment}`,

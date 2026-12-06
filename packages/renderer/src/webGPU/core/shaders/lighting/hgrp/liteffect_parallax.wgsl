@@ -54,7 +54,7 @@ fn hgrp_liteffect_parallax(
             hit_height = prev_height;
             break;
         }
-        let height = textureSampleGrad(parallax_noise_map, base_sampler, hgrp_unity_uv(noise_uv + offset), grad_x, grad_y).x;
+        let height = textureSampleGrad(parallax_noise_map, parallax_noise_map_sampler, hgrp_unity_uv(noise_uv + offset), grad_x, grad_y).x;
         if (height > layer) {
             hit_height = height;
             break;
@@ -70,7 +70,7 @@ fn hgrp_liteffect_parallax(
         offset_step * ((prev_height - prev_layer) / ((prev_height - hit_height) + layer - prev_layer));
 
     let lookup_uv = (uv_base + refined) * p.parallax_tiling;
-    let lookup = textureSampleGrad(parallax_map, base_sampler, hgrp_unity_uv(lookup_uv), grad_x * p.parallax_tiling, grad_y * p.parallax_tiling).y;
+    let lookup = textureSampleGrad(parallax_map, parallax_map_sampler, hgrp_unity_uv(lookup_uv), grad_x * p.parallax_tiling, grad_y * p.parallax_tiling).y;
     let c = mix(p.parallax_color_dark.rgb, p.parallax_color.rgb, vec3<f32>(lookup));
     let fresnel = pow(max(clamp(dot(view, shaded_normal), 0.0, 1.0), 0.001), floor(p.parallax_fresnel_strength));
     let dim = 1.0 - p.parallax_min_brightness;

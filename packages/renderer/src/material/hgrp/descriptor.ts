@@ -6,6 +6,7 @@ import {
   hgrpPermutationShaderId,
   hgrpResolvePermutation,
 } from './permutation';
+import type { HGRPSamplerState } from './textures';
 
 // The HGRP (HypergryphRenderPipeline) material family reproduces the CharacterNPR shader
 // variants from ripped Unity material data. Parameter and texture-slot names mirror the HGRP
@@ -55,6 +56,8 @@ export type HGRPShaderVariant =
 export interface HGRPPresetMaterial {
   shader: string; // e.g. 'HGRP/CharacterNPR_Skin'
   textures: Record<string, string>; // HGRP slot name -> texture filename
+  // HGRP slot name -> the slot's texture's own sampler state (Texture2D m_TextureSettings)
+  samplers?: Record<string, HGRPSamplerState>;
   floats: Record<string, number>;
   ints: Record<string, number>;
   colors: Record<string, number[]>; // rgba tuples
@@ -295,6 +298,7 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   materialName: string; // glb material name == preset key (the join key)
   variant: HGRPShaderVariant;
   textures: Record<string, string>; // HGRP slot name -> registered texture assetId
+  samplers: Record<string, HGRPSamplerState>; // HGRP slot name -> its texture's sampler state
   floats: Record<string, number>; // HGRP float params, names verbatim
   colors: Record<string, [number, number, number, number]>;
   alphaMode: AlphaMode;
@@ -411,9 +415,16 @@ export function createHGRPMaterialFromPreset(
 
   // A file that is not published leaves its slot empty, which switches its subsystem off
   const textures: Record<string, string> = {};
+  const samplers: Record<string, HGRPSamplerState> = {};
   for (const [slot, filename] of Object.entries(preset.textures)) {
     const id = textureId(filename);
-    if (id !== undefined) textures[slot] = id;
+    if (id === undefined) continue;
+    textures[slot] = id;
+    const sampler = preset.samplers?.[slot];
+    if (sampler) {
+      const { wrapU, wrapV, filterMode, aniso } = sampler;
+      samplers[slot] = { wrapU, wrapV, filterMode, aniso };
+    }
   }
 
   const colors: Record<string, [number, number, number, number]> = {};
@@ -461,6 +472,7 @@ export function createHGRPMaterialFromPreset(
     materialName,
     variant,
     textures,
+    samplers,
     floats: { ...floats, ...preset.ints },
     colors,
     alphaMode,
@@ -525,6 +537,7 @@ export function createDefaultHGRPMaterial(
           materialName,
           variant: 'CharacterNPR_OverlayShadow',
           textures: { _BaseMap: mask },
+          samplers: {},
           // Gray-as-alpha: the masks carry their gradient in R alone (G = B = A = 1)
           floats: { _UseGrayAsAlpha: 1, _ShadowOverIris: shell.shadowOverIris },
           colors: { _BaseColor: [...shell.baseColor] },
@@ -542,6 +555,7 @@ export function createDefaultHGRPMaterial(
           materialName,
           variant: 'CharacterNPR',
           textures: {},
+          samplers: {},
           // Explicit shadow params so the fill still shades instead of rendering unlit
           floats: { _ShadowColorBrightness: 0.5, _ShadowColorSaturation: 1 },
           colors: { _BaseColor: [0.12, 0.15, 0.25, 0.15] },

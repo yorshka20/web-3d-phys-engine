@@ -42,7 +42,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.main_st,
     );
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
+        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
         p.main_as_alpha,
     );
     let normal = hgrp_vfxditheralpha_normal(input.world_normal, input.world_tangent, uv_a, uv_b, custom1.y);

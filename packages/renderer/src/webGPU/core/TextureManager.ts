@@ -5,8 +5,21 @@ import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 
 import mipmapShader from './shaders/passes/mipmap.wgsl';
 import { compressedTextureFormat, type CompressedTexture } from '../../assets/ktx2/types';
+import type { HGRPSamplerState } from '../../material/hgrp/textures';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
+
+const UNITY_ADDRESS_MODES: Readonly<Record<number, GPUAddressMode>> = {
+  0: 'repeat',
+  1: 'clamp-to-edge',
+  2: 'mirror-repeat',
+};
+
+function unityAddressMode(wrap: number): GPUAddressMode {
+  const mode = UNITY_ADDRESS_MODES[wrap];
+  if (!mode) throw new Error(`TextureManager: Unity TextureWrapMode ${wrap} has no address mode`);
+  return mode;
+}
 
 // WebGPU clamps to the adapter's maximum; 16 is the ceiling every desktop GPU supports.
 const SURFACE_MAX_ANISOTROPY = 16;
@@ -21,6 +34,7 @@ export class TextureManager {
 
   private textures: Map<string, GPUTexture> = new Map();
   private samplers: Map<SamplerId, GPUSampler> = new Map();
+  private unitySamplers: Map<string, GPUSampler> = new Map();
 
   // Mip generation: one pipeline per texture format, sharing a layout and a clamp sampler
   private mipPipelines: Map<GPUTextureFormat, GPURenderPipeline> = new Map();
@@ -71,6 +85,31 @@ export class TextureManager {
 
   getSampler(id: SamplerId): GPUSampler {
     return this.samplers.get(id)!;
+  }
+
+  // A sampler for a texture's Unity import settings, one per distinct state. Unity's bilinear
+  // filter samples the nearest mip, trilinear blends two; anisotropy is the texture's own level
+  // (WebGPU accepts it only with every filter linear, as Unity applies it only when filtering).
+  // Mirror once has no WebGPU address mode; no exported texture uses it on U or V.
+  getUnitySampler(state: HGRPSamplerState): GPUSampler {
+    const key = `${state.wrapU}/${state.wrapV}/${state.filterMode}/${state.aniso}`;
+    let sampler = this.unitySamplers.get(key);
+    if (!sampler) {
+      const filter: GPUFilterMode = state.filterMode === 0 ? 'nearest' : 'linear';
+      const mipmapFilter: GPUMipmapFilterMode = state.filterMode === 2 ? 'linear' : 'nearest';
+      sampler = this.device.createSampler({
+        addressModeU: unityAddressMode(state.wrapU),
+        addressModeV: unityAddressMode(state.wrapV),
+        magFilter: filter,
+        minFilter: filter,
+        mipmapFilter,
+        maxAnisotropy:
+          filter === 'linear' && mipmapFilter === 'linear' ? Math.max(1, state.aniso) : 1,
+        label: `unity_sampler:${key}`,
+      });
+      this.unitySamplers.set(key, sampler);
+    }
+    return sampler;
   }
 
   getTexture(id: string): GPUTexture {

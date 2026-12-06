@@ -67,7 +67,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let k = p.intensity * p.tint_alpha * input.color.a;
     let r = textureSample(
         refract_tex,
-        base_sampler,
+        refract_tex_sampler,
         hgrp_unity_uv(hgrp_vfxrefract_layer_uv(uv, p.refract_uv_speed, custom1.x, p.refract_uv_rotate, p.refract_st)),
     );
     let h = r.x * (1.0 + p.bi_refract) - p.bi_refract;

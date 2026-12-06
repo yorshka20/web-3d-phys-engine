@@ -101,7 +101,7 @@ fn fs_main(input: HGRPVfxAdvanceVaryings, @builtin(front_facing) front_facing: b
     sets.custom1 = input.texcoord1 * p.in_particle;
 
     let main_uv = hgrp_vfxadvance_uv(sets, p.main_uv_weights, p.main_uv_speed, p.main_uv_rotate, p.main_st, sets.custom1.x);
-    let main_sample = textureSample(main_tex, base_sampler, main_uv);
+    let main_sample = textureSample(main_tex, main_tex_sampler, main_uv);
     let vertex_color = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);
     let tint = p.tint_color * vertex_color
         * vec4<f32>(p.tint_intensity, p.tint_intensity, p.tint_intensity, p.tint_alpha);

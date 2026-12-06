@@ -219,8 +219,8 @@ export function hgrpStencilState(role: HGRPStencilRole): Partial<GPUDepthStencil
 }
 
 // Group 2 of one HGRP permutation: the uniform block, the enabled subsystems' texture slots
-// (binding numbers are the variant table's, see material/hgrp/textures.ts) and the two shared
-// samplers. Cached by the permutation's shader id.
+// (binding numbers are the variant table's, see material/hgrp/textures.ts), an effect variant's
+// per-slot samplers and the two shared samplers. Cached by the permutation's shader id.
 export function getOrCreateHGRPMaterialBindGroupLayout(
   bindGroupManager: BindGroupManager,
   permutation: HGRPPermutation,
@@ -242,11 +242,22 @@ export function getOrCreateHGRPMaterialBindGroupLayout(
       visibility: stages,
       buffer: { type: 'uniform' },
     },
-    ...hgrpTextureBindings(permutation).map((tex) => ({
-      binding: tex.binding,
-      visibility: stages,
-      texture: { sampleType: 'float' as GPUTextureSampleType },
-    })),
+    ...hgrpTextureBindings(permutation).flatMap((tex): GPUBindGroupLayoutEntry[] => [
+      {
+        binding: tex.binding,
+        visibility: stages,
+        texture: { sampleType: 'float' },
+      },
+      ...(tex.sampler
+        ? [
+            {
+              binding: tex.sampler.binding,
+              visibility: stages,
+              sampler: { type: 'filtering' as GPUSamplerBindingType },
+            },
+          ]
+        : []),
+    ]),
     {
       binding: HGRP_SAMPLER_BINDINGS.base,
       visibility: stages,

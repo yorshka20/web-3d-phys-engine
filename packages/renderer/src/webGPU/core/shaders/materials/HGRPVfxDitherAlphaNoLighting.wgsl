@@ -39,7 +39,7 @@ fn fs_main(input: HGRPLitEffectVaryings) -> @location(0) vec4<f32> {
         p.main_st,
     );
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
+        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
         p.main_as_alpha,
     );
     let mask = hgrp_vfxditheralpha_mask(uv_a, uv_b, custom1.y, disturb);

@@ -1,6 +1,7 @@
 import { GLTFMaterial } from '../../assets/GltfModel';
 import { RenderData } from '../../frame/types';
 import {
+  HGRP_DEFAULT_SAMPLER_STATE,
   HGRP_MATERIAL_PARAMS_LAYOUT,
   HGRP_SAMPLER_BINDINGS,
   HGRPMaterialDescriptor,
@@ -132,16 +133,26 @@ export class MaterialBinder {
     });
 
     const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
-      const textureEntries: GPUBindGroupEntry[] = await Promise.all(
-        hgrpTextureBindings(material.permutation).map(async ({ binding, slot, srgb, unset }) => {
-          const texture = await this.resolveTexture(
-            material.textures[slot],
-            HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
-            srgb,
-          );
-          return { binding, resource: texture.createView() };
-        }),
-      );
+      const textureEntries: GPUBindGroupEntry[] = (
+        await Promise.all(
+          hgrpTextureBindings(material.permutation).map(
+            async ({ binding, slot, srgb, unset, sampler }): Promise<GPUBindGroupEntry[]> => {
+              const texture = await this.resolveTexture(
+                material.textures[slot],
+                HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
+                srgb,
+              );
+              const view = { binding, resource: texture.createView() };
+              if (!sampler) return [view];
+              const state = material.samplers[slot] ?? HGRP_DEFAULT_SAMPLER_STATE;
+              return [
+                view,
+                { binding: sampler.binding, resource: this.textureManager.getUnitySampler(state) },
+              ];
+            },
+          ),
+        )
+      ).flat();
       return {
         layout,
         entries: [

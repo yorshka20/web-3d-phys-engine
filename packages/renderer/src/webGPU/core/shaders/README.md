@@ -44,6 +44,13 @@ emits its uniform structs, one group-2 binding block per shader permutation and 
 per static subsystem, so the WGSL declarations, the bind group layout and the CPU packer share
 one declaration table.
 
+Samplers of group 2: the character family samples through two shared samplers, `base_sampler`
+(linear repeat) and `ramp_sampler` (linear clamp), standing in for the inline sampler states its
+shaders name. The effect variants (`HGRP_TEXTURE_SAMPLED_VARIANTS` in `material/hgrp/textures.ts`)
+sample each slot through its own `<texture>_sampler`, built from the texture's exported import
+settings (`material.samplers`, `TextureManager.getUnitySampler`) — sample an effect slot through
+anything else and its authored wrap is lost.
+
 Shader modules (a source file + includes + render state) are declared by factories in
 `create.ts` and listed once in `createShaderModules()`; `ShaderManager` registers that list and
 **compiles a module on first use** with the defines it declares. Nothing is compiled at startup.

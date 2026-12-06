@@ -282,6 +282,7 @@ function material(
     materialName: variant,
     variant,
     textures: {},
+    samplers: {},
     floats: {},
     colors: {},
     alphaMode: 'opaque',

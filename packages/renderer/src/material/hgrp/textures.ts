@@ -11,6 +11,8 @@ import { hgrpSlotOwners } from './subsystems';
 //   1             base_sampler (linear/repeat)
 //   2             ramp_sampler (linear/clamp — ramps and LUTs are lookup strips)
 //   3 + i         the variant's i-th slot in HGRP_TEXTURE_SLOTS_BY_VARIANT
+//   35 + i        that slot's own sampler (the effect variants only, see
+//                 HGRP_TEXTURE_SAMPLED_VARIANTS)
 //
 // A permutation binds the subset of its variant's slots whose subsystem is enabled (an ungated
 // slot is always bound); a slot keeps its binding number whether or not its neighbours are
@@ -113,7 +115,7 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _FurDyeMap: { srgb: true },
   // VFXBaseV2's sampled layers. Each holds whatever its role takes — a disturb normal map, a
   // weight or mask ramp, a blend color, a dissolve noise — and the export carries no texture
-  // import settings, so they are read as data, like the roles' own slots on the character
+  // color space, so they are read as data, like the roles' own slots on the character
   // effect (_DisturbTex1, _MaskTex). The Properties default of every one is white, which is also
   // what the game samples for a layer whose role texture the material leaves empty.
   _SampleTex0: { srgb: false, unset: 'white' },
@@ -299,6 +301,53 @@ export const HGRP_SAMPLER_BINDINGS = { base: 1, ramp: 2 } as const;
 
 export const HGRP_TEXTURE_BINDING_START = 3;
 
+// A texture's own sampler state, as Unity's importer stores it (Texture2D m_TextureSettings) and
+// the export writes it per material slot (preset `samplers`): wrapU / wrapV are TextureWrapMode
+// (0 repeat, 1 clamp, 2 mirror, 3 mirror once), filterMode is FilterMode (0 point, 1 bilinear,
+// 2 trilinear), aniso the anisotropic level.
+export interface HGRPSamplerState {
+  wrapU: number;
+  wrapV: number;
+  filterMode: number;
+  aniso: number;
+}
+
+// Unity's import defaults, the state of a texture the export names no settings for.
+export const HGRP_DEFAULT_SAMPLER_STATE: Readonly<HGRPSamplerState> = {
+  wrapU: 0,
+  wrapV: 0,
+  filterMode: 1,
+  aniso: 1,
+};
+
+// Variants whose shader samples every slot through that texture's own sampler state (Unity's
+// `SAMPLER(sampler_<Tex>)`): the effect shaders, where an authored wrap carries the picture — a
+// clamped radial mask stops at its rim, repeated it lights the quad's corners. Each slot then
+// has its own sampler binding beside its texture. The character family keeps the two shared
+// samplers: its decompiled shaders name inline states per role (LinearClamp for the eye's base
+// map, the matcap, the shadow shells; LinearRepeat for the eye's ramp) that do not follow the
+// textures' import settings, and CharacterNPR_VFX's decompiled variants bind inline states
+// (MirrorOnce, PointClamp) that no exported texture carries. A slot's sampler counts against the
+// 16 samplers per stage beside the two shared ones and the frame groups' four, so a variant here
+// must list at most 10 slots (the shader catalog test checks it).
+export const HGRP_TEXTURE_SAMPLED_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set([
+  'VFXBaseV2',
+  'VFXIce',
+  'VFXRefract',
+  'VFXRadialBlur',
+  'VFXDitherAlpha',
+  'VFXDitherAlphaNoLighting',
+  'LitEffect',
+  'VFXAdvance',
+  'VFXCaptureMesh',
+  'VFXWater',
+  'Leaf',
+]);
+
+// A slot's own sampler sits at this offset from its texture binding, past every variant's
+// table, so a slot's two bindings move together.
+export const HGRP_SLOT_SAMPLER_BINDING_OFFSET = 32;
+
 // WGSL identifier of a slot's texture binding: `_ShadowLutTex` -> `shadow_lut_tex`,
 // `_SDFLightmap` -> `sdf_lightmap`, `_DisturbTex1` -> `disturb_tex1`.
 export function hgrpTextureWgslName(slot: string): string {
@@ -315,18 +364,25 @@ export interface HGRPTextureBinding {
   wgslName: string;
   srgb: boolean;
   unset?: HGRPUnsetTexture;
+  // The slot's own sampler, in a variant of HGRP_TEXTURE_SAMPLED_VARIANTS
+  sampler?: { binding: number; wgslName: string };
 }
 
 // Every slot of a variant's table with its binding number (the all-on permutation).
 export function hgrpAllTextureBindings(variant: HGRPShaderVariant): HGRPTextureBinding[] {
   return HGRP_TEXTURE_SLOTS_BY_VARIANT[variant].map((slot, i) => {
     const { srgb, unset } = hgrpVariantSlot(variant, slot);
+    const binding = HGRP_TEXTURE_BINDING_START + i;
+    const wgslName = hgrpTextureWgslName(slot);
     return {
-      binding: HGRP_TEXTURE_BINDING_START + i,
+      binding,
       slot,
-      wgslName: hgrpTextureWgslName(slot),
+      wgslName,
       srgb,
       unset,
+      sampler: HGRP_TEXTURE_SAMPLED_VARIANTS.has(variant)
+        ? { binding: binding + HGRP_SLOT_SAMPLER_BINDING_OFFSET, wgslName: `${wgslName}_sampler` }
+        : undefined,
     };
   });
 }
