@@ -11,17 +11,15 @@ import { AnimationClip } from '@animation/clip/types';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { GLTFModel } from '@renderer/assets/GltfModel';
+import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
+import { hgrpMaterialTunables } from '@renderer/material/hgrp/gui';
 import {
-  hgrpRefreshPermutation,
-  HGRPCharacterFlags,
-  HGRPMaterialDescriptor,
-} from '@renderer/material/hgrp/descriptor';
-import {
-  HGRP_SHADING_SCHEMA_VERSION,
-  HGRP_TUNABLE_COLORS,
-  HGRP_TUNABLE_FLOATS,
-  hgrpMaterialTunables,
-} from '@renderer/material/hgrp/gui';
+  applyHGRPShading,
+  hgrpMaterialsOf,
+  hgrpShadingDiffers,
+  type HGRPShadingState,
+  snapshotHGRPShading,
+} from '@renderer/material/hgrp/shadingState';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
@@ -186,17 +184,6 @@ export interface WorkbenchLayoutState {
   transportOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
-}
-
-export interface HGRPShadingState {
-  schemaVersion: number;
-  materials: Record<
-    string,
-    {
-      floats: Record<string, number>;
-      colors: Record<string, number[]>;
-    }
-  >;
 }
 
 const LAYOUT_STORAGE_KEY = 'hgrp-workbench-layout-v2';
@@ -987,63 +974,8 @@ export function getStageDebugOptions() {
 // ---- Per-character material calibration helpers ----
 
 export function collectHGRPMaterials(assetId: string): HGRPMaterialDescriptor[] {
-  const descriptor = assetRegistry.getAssetDescriptor<'gltf'>(assetId);
-  const model = descriptor?.rawData as GLTFModel | undefined;
-  if (!model) return [];
-  const byKey = new Map<string, HGRPMaterialDescriptor>();
-  for (const mesh of model.meshes) {
-    for (const primitive of mesh.primitives) {
-      const material = primitive.material;
-      if (material && material.materialType === 'hgrp') {
-        byKey.set(material.materialKey, material as HGRPMaterialDescriptor);
-      }
-    }
-  }
-  return Array.from(byKey.values()).sort((a, b) =>
-    a.materialName < b.materialName ? -1 : a.materialName > b.materialName ? 1 : 0,
-  );
-}
-
-export function snapshotMaterialState(materials: HGRPMaterialDescriptor[]): HGRPShadingState {
-  const state: HGRPShadingState = { schemaVersion: HGRP_SHADING_SCHEMA_VERSION, materials: {} };
-  for (const material of materials) {
-    const floats: Record<string, number> = {};
-    const colors: Record<string, number[]> = {};
-    for (const def of HGRP_TUNABLE_FLOATS) {
-      floats[def.key] = material.floats[def.key] ?? def.default;
-    }
-    for (const def of HGRP_TUNABLE_COLORS) {
-      colors[def.key] = [...(material.colors[def.key] ?? def.default)];
-    }
-    state.materials[material.materialName] = { floats, colors };
-  }
-  return state;
-}
-
-export function applyMaterialState(
-  materials: HGRPMaterialDescriptor[],
-  state: HGRPShadingState,
-): void {
-  if (!state || typeof state !== 'object' || typeof state.materials !== 'object') {
-    console.warn('[hgrp-ui] state has no materials object, skipped');
-    return;
-  }
-  const byName = new Map(materials.map((m) => [m.materialName, m]));
-  const floatKeys = new Set(HGRP_TUNABLE_FLOATS.map((def) => def.key));
-  const colorKeys = new Set(HGRP_TUNABLE_COLORS.map((def) => def.key));
-  for (const [materialName, override] of Object.entries(state.materials)) {
-    const material = byName.get(materialName);
-    if (!material) continue;
-    for (const [key, value] of Object.entries(override.floats ?? {})) {
-      if (!floatKeys.has(key) || typeof value !== 'number' || !Number.isFinite(value)) continue;
-      material.floats[key] = value;
-    }
-    hgrpRefreshPermutation(material);
-    for (const [key, value] of Object.entries(override.colors ?? {})) {
-      if (!colorKeys.has(key) || !Array.isArray(value) || value.length !== 4) continue;
-      material.colors[key] = [value[0], value[1], value[2], value[3]];
-    }
-  }
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
+  return model ? hgrpMaterialsOf(model) : [];
 }
 
 function countMaterialEdit(): void {
@@ -1056,12 +988,12 @@ export function ensureCharacterBaseline(
 ): HGRPShadingState {
   const cached = presetBaselines.get(character.assetId);
   if (cached) return cached;
-  const pristine = snapshotMaterialState(materials);
+  const pristine = snapshotHGRPShading(materials);
   presetBaselines.set(character.assetId, pristine);
   try {
     const stored = localStorage.getItem(`hgrp-shading-${character.assetId}`);
     if (stored) {
-      applyMaterialState(materials, JSON.parse(stored) as HGRPShadingState);
+      applyHGRPShading(materials, JSON.parse(stored) as HGRPShadingState);
     }
   } catch (error) {
     console.warn('[hgrp-ui] Ignoring unreadable localStorage state:', error);
@@ -1073,18 +1005,7 @@ export function hasMaterialOverrides(
   pristine: HGRPShadingState,
   materials: HGRPMaterialDescriptor[],
 ): boolean {
-  const current = snapshotMaterialState(materials);
-  for (const [materialName, before] of Object.entries(pristine.materials)) {
-    const after = current.materials[materialName];
-    if (!after) continue;
-    for (const [key, value] of Object.entries(before.floats)) {
-      if (after.floats[key] !== value) return true;
-    }
-    for (const [key, value] of Object.entries(before.colors)) {
-      if (after.colors[key].some((c, i) => c !== value[i])) return true;
-    }
-  }
-  return false;
+  return hgrpShadingDiffers(pristine, snapshotHGRPShading(materials));
 }
 
 export function saveCharacterOverrides(
@@ -1094,7 +1015,7 @@ export function saveCharacterOverrides(
   try {
     localStorage.setItem(
       `hgrp-shading-${character.assetId}`,
-      JSON.stringify(snapshotMaterialState(materials)),
+      JSON.stringify(snapshotHGRPShading(materials)),
     );
   } catch (error) {
     console.warn('[hgrp-ui] Failed to persist overrides:', error);
@@ -1112,7 +1033,7 @@ export function resetCharacterOverrides(
   } catch {
     // ignore storage errors
   }
-  applyMaterialState(materials, pristine);
+  applyHGRPShading(materials, pristine);
   countMaterialEdit();
 }
 
@@ -1120,7 +1041,7 @@ export function exportCharacterOverrides(
   character: HGRPStageCharacter,
   materials: HGRPMaterialDescriptor[],
 ): void {
-  const state = snapshotMaterialState(materials);
+  const state = snapshotHGRPShading(materials);
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -1142,7 +1063,7 @@ export function importCharacterOverrides(
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text()) as HGRPShadingState;
-      applyMaterialState(materials, parsed);
+      applyHGRPShading(materials, parsed);
       onApplied();
       countMaterialEdit();
     } catch (error) {
@@ -1150,20 +1071,6 @@ export function importCharacterOverrides(
     }
   };
   input.click();
-}
-
-export function groupCharacterGatedLayers(
-  materials: HGRPMaterialDescriptor[],
-): [keyof HGRPCharacterFlags, HGRPMaterialDescriptor[]][] {
-  const gated = new Map<keyof HGRPCharacterFlags, HGRPMaterialDescriptor[]>();
-  for (const material of materials) {
-    const flag = material.gate;
-    if (!flag) continue;
-    const group = gated.get(flag) ?? [];
-    group.push(material);
-    gated.set(flag, group);
-  }
-  return Array.from(gated.entries());
 }
 
 export function getActiveCameraComponents():

@@ -21,6 +21,7 @@ import { attachFacialRig } from '@animation/facial/facial';
 import { attachHumanoidRig } from '@animation/humanoid/binding';
 import { nodePaths } from '@animation/rig';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import {
   effectRenderPreload,
@@ -896,14 +897,7 @@ export async function setHGRPMaxPotential(
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
-  for (const mesh of model?.meshes ?? []) {
-    for (const primitive of mesh.primitives) {
-      const material = primitive.material;
-      if (material?.materialType === 'hgrp' && material.gate === 'maxPotential') {
-        material.enabled = on;
-      }
-    }
-  }
+  if (model) setHGRPGateEnabled(model, 'maxPotential', on);
   await setHGRPPotentialEffects(world, character, on);
   emitStageChange();
 }

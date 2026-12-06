@@ -12,7 +12,6 @@ import {
   collectHGRPMaterials,
   ensureCharacterBaseline,
   exportCharacterOverrides,
-  groupCharacterGatedLayers,
   hasMaterialOverrides,
   hgrpMaterialTunables,
   hgrpRefreshPermutation,
@@ -37,6 +36,7 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
+import { hgrpGatedLayers } from '@renderer/material/hgrp/shadingState';
 import { gameText } from '../../i18n/text';
 import { useText } from '../../i18n/locale';
 import { useMessages } from '../messages';
@@ -58,7 +58,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
     () => ensureCharacterBaseline(character, materials),
     [character, materials],
   );
-  const gatedLayers = useMemo(() => groupCharacterGatedLayers(materials), [materials]);
+  const gatedLayers = useMemo(() => hgrpGatedLayers(materials), [materials]);
 
   const normalizedFilter = materialFilter.trim().toLowerCase();
   const visibleMaterials = materials.filter((material) => {
