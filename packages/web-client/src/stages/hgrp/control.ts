@@ -53,8 +53,6 @@ import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 // way it moves come from its battle data and the shared MovementSetting (@hgrp/readers/movement.ts); its
 // attack combo and skill, from its skill data (@hgrp/readers/combat.ts).
 
-// The export's head joint: the camera looks at its standing height
-const HEAD_JOINT = 'Bip001_Head';
 const BODY_TYPE_FOLDER = /^_common\/([^/]+)$/;
 // A squad: the character under control and up to three following it
 export const HGRP_SQUAD_SIZE = 4;
@@ -581,10 +579,10 @@ export function exitHGRPControl(world: World): void {
 
 // Height of the head joint in the character's model space, as it stands now
 function headHeight(character: HGRPStageCharacter, model: GLTFModel): number {
-  const index = model.nodes?.findIndex((node) => node.name === HEAD_JOINT) ?? -1;
+  const index = model.nodes?.findIndex((node) => node.name === character.headJoint) ?? -1;
   const worlds = character.entity?.tryGetComponent(SkeletonComponent)?.worldMatrices;
   if (index < 0 || !worlds) {
-    throw new Error(`[hgrp] ${character.label} has no posed ${HEAD_JOINT}`);
+    throw new Error(`[hgrp] ${character.label} has no posed head joint`);
   }
   return worlds[index * 16 + 13];
 }

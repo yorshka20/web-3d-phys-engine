@@ -161,6 +161,9 @@ export function hgrpVariantForShader(shader: string): HGRPShaderVariant | undefi
 export interface HGRPPreset {
   schemaVersion: number;
   character: string;
+  // The rig's head joint, by node name: the object frame of the materials that shade in the
+  // head's frame (hgrpResolveObjectFrame). Absent for a model without a head.
+  headJoint?: string;
   materials: Record<string, HGRPPresetMaterial>;
 }
 
@@ -168,8 +171,7 @@ export interface HGRPPreset {
 // 10 = OneMinusSrcAlpha. One / One adds (VFXCharacterOutline). The engine's generic 'blend' alphaMode means straight alpha
 // (SrcAlpha/OneMinusSrcAlpha); the effect shaders ask for One/OneMinusSrcAlpha, i.e.
 // premultiplied, which darkens by an extra factor of alpha if rendered as straight. The
-// overlay-shadow shells (Blend Zero SrcColor) multiply; their material JSON is not in
-// the export, so that mode is assigned by the default-fill factory, never derived from a preset.
+// overlay-shadow shells (Blend Zero SrcColor) multiply: their shader's own blend, set by variant.
 export type HGRPBlendMode = TransparentBlendMode;
 
 const UNITY_BLEND_ZERO = 0;
@@ -333,19 +335,16 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   objectFrameJoint?: number;
 }
 
-// The head bone every exported character carries (Biped naming; the face sub-joints hang under
-// it), which is the object frame of the materials that shade through the SDF face shadow.
-export const HGRP_OBJECT_FRAME_JOINT = 'Bip001_Head';
-
 // Give a material the object frame its shading expects: the SDF face shadow wants the head, and so
 // do hair — its strands run along the object-space up and its lobes fade with the object-space view
 // direction (hgrp-shading-model §3) — and the eye, whose ramp reads the light flattened to the
 // object's horizontal plane (§4); hair and eye meshes hang under the head bone. `jointNames` is the
-// skin's joint list in palette order. A skin without the bone leaves the model frame in place — and
-// says so, since a body-frame SDF shows a seam wherever the head turns.
+// skin's joint list in palette order, `headJoint` the preset's. A skin without the head leaves the
+// model frame in place — and says so, since a body-frame SDF shows a seam wherever the head turns.
 export function hgrpResolveObjectFrame(
   material: HGRPMaterialDescriptor,
   jointNames: readonly string[],
+  headJoint: string | undefined,
 ): void {
   const wantsHead =
     material.permutation.enabled.includes('sdf') ||
@@ -354,11 +353,11 @@ export function hgrpResolveObjectFrame(
   if (!wantsHead) {
     return;
   }
-  const joint = jointNames.indexOf(HGRP_OBJECT_FRAME_JOINT);
+  const joint = headJoint === undefined ? -1 : jointNames.indexOf(headJoint);
   if (joint < 0) {
     console.warn(
-      `[hgrp] ${material.materialName}: skin has no ${HGRP_OBJECT_FRAME_JOINT} joint, the SDF ` +
-        'face shadow stays in the model frame',
+      `[hgrp] ${material.materialName}: skin has no head joint (${headJoint ?? 'none in the preset'}), ` +
+        'the SDF face shadow stays in the model frame',
     );
     return;
   }
@@ -487,84 +486,30 @@ export function createHGRPMaterialFromPreset(
   return material;
 }
 
-// The shared shadow shells every character's glb carries under these material names, for a
-// preset that lacks them (an export may lack the common materials; when it
-// carries them, a preset entry always wins): what the OverlayShadow shader would
-// read for them. The masks are the two 32x32 vertical R-gradients that ship in
-// every character's texture folder (param ledger, "新证据"); the stencil gate is the shader's
-// _ShadowOverIris enum — 20 = only over the iris and brow, 4 = only over the rest of the
-// character. _BaseColor is the one value the export does not carry: a muted cool-grey shadow
-// tint, calibrated in the GUI (guess ledger G9) — an sRGB picker value like every stored
-// color, decoded at pack time (linear 0.6 / 0.55 / 0.62).
-interface HGRPCommonShell {
-  mask: string;
-  shadowOverIris: 4 | 20;
-  baseColor: [number, number, number, number];
-}
-
-export const HGRP_COMMON_SHELLS: Readonly<Record<string, HGRPCommonShell>> = {
-  M_eyewhiteshadow_common_01: {
-    mask: 'T_actor_common_eyeshadow_01_M.png',
-    shadowOverIris: 20,
-    baseColor: [0.797, 0.766, 0.809, 1],
-  },
-  M_hairshadow_common_01: {
-    mask: 'T_actor_common_hairshadow_01_M.png',
-    shadowOverIris: 4,
-    baseColor: [0.797, 0.766, 0.809, 1],
-  },
-};
-
-// glb materials with no preset entry. The known shadow shells become OverlayShadow materials —
-// unlit multiply layers reading their gradient mask as density (materials/HGRPOverlayShadow.wgsl)
-// — when the character's texture folder has the mask (`textureId` resolves it); any
-// other unmatched material gets a translucent dark CharacterNPR fill, so the gap shows instead
-// of rendering as an opaque grey slab.
+// A glb material with no preset entry gets a translucent dark CharacterNPR fill, so the gap shows
+// instead of rendering as an opaque grey slab.
 export function createDefaultHGRPMaterial(
   character: string,
   materialName: string,
-  textureId: HGRPTextureResolver,
 ): HGRPMaterialDescriptor {
-  const shell = HGRP_COMMON_SHELLS[materialName];
-  const mask = shell && textureId(shell.mask);
-  const material: HGRPMaterialDescriptor =
-    shell && mask !== undefined
-      ? {
-          materialType: 'hgrp',
-          customShaderId: HGRP_SHADER_ID_BY_VARIANT.CharacterNPR_OverlayShadow,
-          materialKey: hgrpMaterialKey(character, materialName),
-          materialName,
-          variant: 'CharacterNPR_OverlayShadow',
-          textures: { _BaseMap: mask },
-          samplers: {},
-          // Gray-as-alpha: the masks carry their gradient in R alone (G = B = A = 1)
-          floats: { _UseGrayAsAlpha: 1, _ShadowOverIris: shell.shadowOverIris },
-          colors: { _BaseColor: [...shell.baseColor] },
-          alphaMode: 'blend',
-          alphaCutoff: 0.5,
-          cullMode: 'back',
-          blendMode: 'multiply',
-          permutation: { variant: 'CharacterNPR_OverlayShadow', enabled: [] },
-          enabled: true,
-        }
-      : {
-          materialType: 'hgrp',
-          customShaderId: HGRP_SHADER_ID_BY_VARIANT.CharacterNPR,
-          materialKey: hgrpMaterialKey(character, materialName),
-          materialName,
-          variant: 'CharacterNPR',
-          textures: {},
-          samplers: {},
-          // Explicit shadow params so the fill still shades instead of rendering unlit
-          floats: { _ShadowColorBrightness: 0.5, _ShadowColorSaturation: 1 },
-          colors: { _BaseColor: [0.12, 0.15, 0.25, 0.15] },
-          alphaMode: 'blend',
-          alphaCutoff: 0.5,
-          cullMode: 'back',
-          blendMode: 'straight',
-          permutation: { variant: 'CharacterNPR', enabled: [] },
-          enabled: true,
-        };
+  const material: HGRPMaterialDescriptor = {
+    materialType: 'hgrp',
+    customShaderId: HGRP_SHADER_ID_BY_VARIANT.CharacterNPR,
+    materialKey: hgrpMaterialKey(character, materialName),
+    materialName,
+    variant: 'CharacterNPR',
+    textures: {},
+    samplers: {},
+    // Explicit shadow params so the fill still shades instead of rendering unlit
+    floats: { _ShadowColorBrightness: 0.5, _ShadowColorSaturation: 1 },
+    colors: { _BaseColor: [0.12, 0.15, 0.25, 0.15] },
+    alphaMode: 'blend',
+    alphaCutoff: 0.5,
+    cullMode: 'back',
+    blendMode: 'straight',
+    permutation: { variant: 'CharacterNPR', enabled: [] },
+    enabled: true,
+  };
   hgrpRefreshPermutation(material);
   return material;
 }

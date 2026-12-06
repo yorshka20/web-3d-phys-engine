@@ -17,7 +17,6 @@ import {
 } from '../../assets/GltfModel';
 import {
   createDefaultHGRPMaterial,
-  HGRP_COMMON_SHELLS,
   HGRPCharacterFlags,
   createHGRPMaterialFromPreset,
   hgrpResolveObjectFrame,
@@ -274,6 +273,8 @@ export class AssetLoader {
     doc: Document,
     assetId: string,
     materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
+    // The joint the HGRP materials shading in the head's frame take as their object frame
+    headJoint?: string,
   ): Promise<void> {
     try {
       const root = doc.getRoot();
@@ -349,7 +350,7 @@ export class AssetLoader {
           const jointNames = rig.skins[instance.skinIndex].joints.map((node) => nodes[node].name);
           for (const primitive of meshes[instance.meshIndex].primitives) {
             if (primitive.material.materialType === 'hgrp') {
-              hgrpResolveObjectFrame(primitive.material, jointNames);
+              hgrpResolveObjectFrame(primitive.material, jointNames, headJoint);
             }
           }
         }
@@ -419,13 +420,6 @@ export class AssetLoader {
         filenames.add(filename);
       }
     }
-    // The shadow shells' masks: referenced by no preset material (their material JSON did not
-    // survive the export), consumed by the default-fill OverlayShadow materials when present
-    for (const shell of Object.values(HGRP_COMMON_SHELLS)) {
-      if (shell.mask in textureUrls) {
-        filenames.add(shell.mask);
-      }
-    }
 
     await Promise.all(
       Array.from(filenames).map(async (filename) => {
@@ -445,23 +439,28 @@ export class AssetLoader {
     const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
     if (edits) applyGLTFDocumentEdits(doc, edits);
     onProgress({ phase: 'processing', ...tally.progress() });
-    await this.registerGLTFDocument(doc, assetId, async (mat) => {
-      const materialName = mat.getName();
-      const presetMaterial = preset.materials[materialName];
-      if (!presetMaterial) {
-        console.warn(
-          `[AssetLoader] glb material has no HGRP preset entry, default-filling: ${materialName}`,
+    await this.registerGLTFDocument(
+      doc,
+      assetId,
+      async (mat) => {
+        const materialName = mat.getName();
+        const presetMaterial = preset.materials[materialName];
+        if (!presetMaterial) {
+          console.warn(
+            `[AssetLoader] glb material has no HGRP preset entry, default-filling: ${materialName}`,
+          );
+          return createDefaultHGRPMaterial(character, materialName);
+        }
+        return createHGRPMaterialFromPreset(
+          character,
+          materialName,
+          presetMaterial,
+          textureId,
+          flags,
         );
-        return createDefaultHGRPMaterial(character, materialName, textureId);
-      }
-      return createHGRPMaterialFromPreset(
-        character,
-        materialName,
-        presetMaterial,
-        textureId,
-        flags,
-      );
-    });
+      },
+      preset.headJoint,
+    );
   }
 
   /**

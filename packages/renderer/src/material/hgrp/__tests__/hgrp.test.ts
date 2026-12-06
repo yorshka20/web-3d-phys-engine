@@ -867,7 +867,7 @@ describe('permutations', () => {
       expect.stringMatching(/hair: .*hairLines \(_UseLineMap on, no _LineMap\)/),
     );
 
-    const fill = createDefaultHGRPMaterial('c', 'shell', (file) => file);
+    const fill = createDefaultHGRPMaterial('c', 'shell');
     expect(fill.customShaderId).toBe('hgrp_npr_shader');
     expect(fill.permutation.enabled).toEqual([]);
     warn.mockRestore();
@@ -876,17 +876,17 @@ describe('permutations', () => {
   it("gives a preset OverlayShadow shell the shader's own multiply blend and its stencil gate", () => {
     const shell = createHGRPMaterialFromPreset(
       'c',
-      'M_eyewhiteshadow_common_01',
+      'eye_shadow_shell',
       preset(
         'HGRP/CharacterNPR_OverlayShadow',
         { _UseGrayAsAlpha: 1, _ShadowOverIris: 4 },
-        { _BaseMap: 'T_actor_common_eyeshadow_01_M.png' },
+        { _BaseMap: 'eye_shadow_mask.png' },
       ),
       (file) => file,
     );
     expect(shell.variant).toBe('CharacterNPR_OverlayShadow');
     expect(shell.customShaderId).toBe('hgrp_overlay_shadow_shader');
-    expect(shell.textures._BaseMap).toBe('T_actor_common_eyeshadow_01_M.png');
+    expect(shell.textures._BaseMap).toBe('eye_shadow_mask.png');
     expect(shell.alphaMode).toBe('blend');
     expect(shell.blendMode).toBe('multiply');
     expect(hgrpStencilRole(shell)).toBe('gate');
@@ -1062,16 +1062,16 @@ describe('object frame', () => {
       preset('HGRP/CharacterNPR_Skin', {}),
       (file) => file,
     );
-    const joints = ['Bip001_Pelvis', 'Bip001_Neck', 'Bip001_Head', 'head_up_jnt'];
+    const joints = ['pelvis', 'neck', 'head', 'head_up'];
     const hair = createHGRPMaterialFromPreset(
       'c',
       'hair',
       preset('HGRP/CharacterNPR_Hair', {}),
       (file) => file,
     );
-    hgrpResolveObjectFrame(face, joints);
-    hgrpResolveObjectFrame(body, joints);
-    hgrpResolveObjectFrame(hair, joints);
+    hgrpResolveObjectFrame(face, joints, 'head');
+    hgrpResolveObjectFrame(body, joints, 'head');
+    hgrpResolveObjectFrame(hair, joints, 'head');
     expect(face.objectFrameJoint).toBe(2);
     expect(hair.objectFrameJoint).toBe(2);
     expect(body.objectFrameJoint).toBeUndefined();
@@ -1096,7 +1096,7 @@ describe('object frame', () => {
       ),
       (file) => file,
     );
-    hgrpResolveObjectFrame(noHead, ['Bip001_Pelvis']);
+    hgrpResolveObjectFrame(noHead, ['pelvis'], 'head');
     expect(noHead.objectFrameJoint).toBeUndefined();
   });
 });

@@ -252,8 +252,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
 // A slot whose role differs in one variant from the registry's. The registry classifies a slot
 // by what the standard shaders read from it, but a property name means what its shader does
 // with it: the shadow shells' _BaseMap is the density strip their _UseGrayAsAlpha reads from R
-// (T_actor_common_eyeshadow_01_M / hairshadow_01_M, 32x32 vertical gradients), data like every
-// other mask. Decoded as a color, the eye shell's 0.53 mid density becomes 0.25 and the shadow
+// (small vertical gradients), data like every other mask. Decoded as a color, the eye shell's 0.53 mid density becomes 0.25 and the shadow
 // under the upper lid all but disappears.
 const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   Record<HGRPShaderVariant, Readonly<Record<string, Partial<HGRPTextureSlot>>>>

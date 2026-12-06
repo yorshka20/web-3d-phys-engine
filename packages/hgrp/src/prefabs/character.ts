@@ -105,6 +105,8 @@ export interface HGRPCharacter {
   displayEffects: HGRPCharacterDisplayEffects | undefined;
   // The entities the world weapons stand as (worldWeapons.ts), while the skills are attached
   worldWeapons: Entity[];
+  // The rig's head joint by node name (the preset's); known once the model is loaded
+  headJoint: string | undefined;
 }
 
 /** The character's registered model; undefined until it is loaded. */
@@ -327,6 +329,7 @@ export async function loadHGRPCharacterModel(
   const { onProgress } = options;
   onProgress?.({ phase: 'download', loaded: 0, total: 0, files: 0, filesDone: 0 });
   const preset = (await (await fetch(character.source.presetUrl)).json()) as HGRPPreset;
+  character.headJoint = preset.headJoint;
   let downloaded: AssetLoadProgress | undefined;
   await AssetLoader.loadHGRPCharacter({
     url: character.source.modelUrl,

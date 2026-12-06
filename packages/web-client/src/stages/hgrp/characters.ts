@@ -142,6 +142,7 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
         weapon: undefined,
         displayEffects: undefined,
         worldWeapons: [],
+        headJoint: undefined,
       },
     });
   }
@@ -213,9 +214,6 @@ function emitStageChange(): void {
   }
 }
 
-// The export's head joint; the face materials already shade in its frame
-const HEAD_JOINT = 'Bip001_Head';
-
 /**
  * A world-space sphere around the character's head, posed as it is this frame: the head
  * joint's position, with a radius taken as a share of the character's height. Undefined until
@@ -228,7 +226,7 @@ export function hgrpCharacterHeadSphere(character: HGRPStageCharacter): WorldSph
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
-  const node = model?.nodes?.findIndex((candidate) => candidate.name === HEAD_JOINT) ?? -1;
+  const node = model?.nodes?.findIndex((candidate) => candidate.name === character.headJoint) ?? -1;
   const center = entity && jointWorldPosition(entity, node);
   if (!bounds || !scale || !center) return undefined;
   return { center, radius: (bounds.max[1] - bounds.min[1]) * 0.09 * scale };
