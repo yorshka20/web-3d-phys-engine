@@ -1,3 +1,5 @@
+import type { AnimationClip } from '@animation/clip/types';
+import { compileAnimGraph } from '@animation/graph/program';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
@@ -10,6 +12,7 @@ import {
 } from '../../../components/combat/SkillSpawnsComponent';
 import { SpawnedHostComponent } from '../../../components/combat/SpawnedHostComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { ParticleEffectComponent } from '../../../components/rendering/ParticleEffectComponent';
 import {
   type SkillEffectAction,
@@ -105,6 +108,7 @@ describe('SkillSpawnSystem', () => {
           ]),
           loaded: new Map([['glow', { effect: effect(system({ duration: 0.2 })), resources }]]),
           durations: new Map([['field', 0.5]]),
+          models: new Map(),
           ...library,
         },
       }),
@@ -183,6 +187,79 @@ describe('SkillSpawnSystem', () => {
     expect(spawned.finished).toBe(true);
     for (let i = 0; i < 60 && hosts().length > 0; i++) await at(3 * STEP);
     expect(hosts()).toHaveLength(0);
+  });
+
+  it('keeps a following entity on the source’s mount as the source moves', async () => {
+    setUp([
+      {
+        kind: 'entity',
+        start: 0,
+        entity: { id: 'field', lifetime: 1, follows: { mount: ROOT, rotation: true } },
+        skill: 'field',
+        at: root({ offset: [0, 0, 1], offsetIn: { kind: 'mount' } }),
+        facing: { kind: 'forward', of: 'source' },
+        clampToXZ: false,
+        rotationOffset: quat.create(),
+      },
+    ]);
+    cast.begin('ult');
+    await at(0);
+    const [field] = hosts();
+    expect(pointOf(field)).toEqual([7, 0, 0]);
+    const transform = caster.getComponent<Transform3DComponent>(Transform3DComponent.componentName);
+    transform.setPosition([5, 0, 3]);
+    await at(STEP);
+    expect(pointOf(field)).toEqual([7, 0, 3]);
+  });
+
+  it('shows the entity’s model and drives its Animator from the entity’s own skill', async () => {
+    const program = compileAnimGraph({
+      name: 'sheep',
+      params: { go: { type: 'trigger' } },
+      root: {
+        kind: 'stateMachine',
+        entry: 'rest',
+        states: { rest: { kind: 'empty' }, move: { kind: 'clip', clip: 'move', loop: true } },
+        transitions: [{ from: 'rest', to: 'move', when: [{ trigger: 'go' }], duration: 0 }],
+      },
+    });
+    setUp(
+      [
+        {
+          kind: 'entity',
+          start: 0,
+          entity: { id: 'field', lifetime: 1 },
+          skill: 'field',
+          at: root(),
+          facing: { kind: 'forward', of: 'source' },
+          clampToXZ: false,
+          rotationOffset: quat.create(),
+        },
+      ],
+      {
+        spawns: new Map([
+          ['field', [{ kind: 'animator', start: STEP, set: { kind: 'trigger', param: 'go' } }]],
+        ]),
+        models: new Map([['field', { assetId: 'sheep', skinned: false, program, scale: 1 }]]),
+      },
+    );
+    cast.begin('ult');
+    await at(0);
+    const [field] = hosts();
+    const graph = field.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName).graph!;
+    expect(graph.state).toBe('rest');
+    for (let i = 0; i < 3; i++) await at(STEP);
+    const move: AnimationClip = {
+      name: 'move',
+      duration: 1,
+      channels: [],
+      samplers: [],
+      parameters: [],
+      objects: { activation: [], blendShapes: [] },
+      events: [],
+    };
+    graph.advance(STEP, (name) => (name === 'move' ? move : undefined));
+    expect(graph.state).toBe('move');
   });
 
   it('launches a projectile at the skill’s aim and retires it on reaching', async () => {

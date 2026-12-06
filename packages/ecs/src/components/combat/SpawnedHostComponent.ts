@@ -1,5 +1,13 @@
+import type { mat4 } from 'gl-matrix';
 import { Component } from '../../core/ecs/Component';
 import type { ProjectileFlight } from '../../systems/combat/projectileFlight';
+import type { SkillSpawnFollow } from './SkillSpawnsComponent';
+
+/** A spawned entity keeping to its source's mount: where it was born in that mount's frame. */
+export interface SpawnedHostFollow extends SkillSpawnFollow {
+  // The born frame relative to the mount (with `rotation`) or to the mount's point (without)
+  offset: mat4;
+}
 
 export interface SpawnedHostProps {
   // The character at the root of the chain of spawns
@@ -10,6 +18,7 @@ export interface SpawnedHostProps {
   unit: number;
   // How it flies, for a projectile
   flight?: ProjectileFlight;
+  follows?: SpawnedHostFollow;
 }
 
 /**
@@ -24,6 +33,7 @@ export class SpawnedHostComponent extends Component {
   lifetime = Infinity;
   unit = 1;
   flight: ProjectileFlight | undefined = undefined;
+  follows: SpawnedHostFollow | undefined = undefined;
   // Seconds since it was spawned
   age = 0;
   finished = false;
@@ -44,6 +54,7 @@ export class SpawnedHostComponent extends Component {
     this.lifetime = Infinity;
     this.unit = 1;
     this.flight = undefined;
+    this.follows = undefined;
     this.age = 0;
     this.finished = false;
   }
@@ -53,5 +64,6 @@ export class SpawnedHostComponent extends Component {
     this.lifetime = props.lifetime;
     this.unit = props.unit;
     this.flight = props.flight;
+    this.follows = props.follows;
   }
 }

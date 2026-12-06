@@ -1,4 +1,5 @@
 import { mat4, quat, vec3, type ReadonlyMat4 } from 'gl-matrix';
+import { AnimGraphInstance } from '@animation/graph/program';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import {
   type ProjectileTemplate,
@@ -7,13 +8,16 @@ import {
   type SkillSpawnAction,
   type SkillSpawnAnchor,
   type SkillSpawnDirection,
+  type SkillSpawnModel,
   type SkillSpawnPoint,
   SkillSpawnsComponent,
   type SkillTargetFinder,
 } from '../../components/combat/SkillSpawnsComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
@@ -23,6 +27,7 @@ import {
   SkillEffectsComponent,
 } from '../../components/rendering/SkillEffectsComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
+import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
@@ -106,6 +111,11 @@ export class SkillSpawnSystem extends System {
       stepProjectile(spawned.flight, deltaTime);
       this.place(host, spawned.flight);
     }
+    if (spawned.follows) this.follow(host, spawned);
+    // A model shows once its skeleton has a pose
+    host
+      .tryGetComponent(WebGPU3DRenderComponent)
+      ?.setVisible(host.tryGetComponent(SkeletonComponent)?.initialized ?? true);
     if (cast.skill !== undefined) {
       cast.elapsed += deltaTime;
       const duration = spawns.library.durations.get(cast.skill);
@@ -122,6 +132,8 @@ export class SkillSpawnSystem extends System {
   private finish(host: Entity, spawned: SpawnedHostComponent, cast: SkillCastComponent): void {
     spawned.finished = true;
     cast.end();
+    // Its model goes with it; what it spawned plays on until it is gone
+    host.tryGetComponent(WebGPU3DRenderComponent)?.setVisible(false);
     if (!spawned.flight) return;
     // Its main effects are the ones its cast still holds
     for (const effect of host.tryGetComponent(SkillEffectsComponent)?.spawned ?? []) {
@@ -200,6 +212,12 @@ export class SkillSpawnSystem extends System {
         const from = this.resolve(frame, action.from);
         if (!from) return void frame.context.delete(action.key);
         frame.context.set(action.key, [contextTarget(from)]);
+        return;
+      }
+      case 'animator': {
+        const graph = frame.host.tryGetComponent(AnimGraphComponent)?.graph;
+        if (!graph) return this.skip('an Animator write on a host showing no model');
+        graph.apply(action.set);
         return;
       }
       case 'branch': {
@@ -305,11 +323,37 @@ export class SkillSpawnSystem extends System {
     const rotation = quat.create();
     if (vec3.squaredLength(direction) > 0) lookRotation(rotation, direction);
     quat.multiply(rotation, rotation, action.rotationOffset);
-    const entity = this.addHost(frame, spawns, `${action.entity.id}`, rotation, point, {
-      source: frame.source.id,
-      lifetime: action.entity.lifetime,
-      unit: frame.unit,
-    });
+    const placed = new Float32Array(16);
+    mat4.fromRotationTranslationScale(placed, rotation, point, [
+      frame.unit,
+      frame.unit,
+      frame.unit,
+    ]);
+    const { follows } = action.entity;
+    let follow: SpawnedHostComponent['follows'];
+    if (follows) {
+      const mounted = this.mountFrame(frame.source, follows.mount, mat4.create());
+      if (!mounted) return void this.skip('the source it follows has no pose yet');
+      if (!follows.rotation) {
+        mat4.fromTranslation(mounted, mat4.getTranslation(vec3.create(), mounted));
+      }
+      const offset = mat4.invert(mat4.create(), mounted);
+      if (!offset) return void this.skip('the mount it follows is degenerate');
+      follow = { ...follows, offset: mat4.multiply(offset, offset, placed) };
+    }
+    const entity = this.addHost(
+      frame,
+      spawns,
+      action.entity.id,
+      placed,
+      {
+        source: frame.source.id,
+        lifetime: action.entity.lifetime,
+        unit: frame.unit,
+        follows: follow,
+      },
+      spawns.library.models.get(action.entity.id),
+    );
     if (action.skill !== undefined) {
       entity
         .getComponent<SkillCastComponent>(SkillCastComponent.componentName)
@@ -328,7 +372,9 @@ export class SkillSpawnSystem extends System {
     const template: ProjectileTemplate = action.projectile;
     const flight = launchProjectile(template, from, to, frame.unit, () => this.random.next());
     const rotation = lookRotation(quat.create(), flight.heading);
-    const entity = this.addHost(frame, spawns, template.id, rotation, from, {
+    const placed = new Float32Array(16);
+    mat4.fromRotationTranslationScale(placed, rotation, from, [frame.unit, frame.unit, frame.unit]);
+    const entity = this.addHost(frame, spawns, template.id, placed, {
       source: frame.source.id,
       lifetime: Infinity,
       unit: frame.unit,
@@ -341,24 +387,20 @@ export class SkillSpawnSystem extends System {
     frame: SpawnFrame,
     spawns: SkillSpawnsComponent,
     name: string,
-    rotation: quat,
-    point: vec3,
+    placed: Float32Array,
     props: ConstructorParameters<typeof SpawnedHostComponent>[0],
+    model?: SkillSpawnModel,
   ): Entity {
     const { library } = spawns;
     const entity = this.world.createEntity(props.flight ? 'projectile' : 'object');
     entity.setLabel(`${frame.host.getLabel() || frame.host.id}/${name}`);
+    const scale = model?.scale ?? 1;
     const transform = this.world.createComponent(Transform3DComponent, {
       position: [0, 0, 0],
       rotation: [0, 0, 0],
-      scale: [1, 1, 1],
+      scale: [scale, scale, scale],
     }) as Transform3DComponent;
-    transform.parentMatrix = new Float32Array(16);
-    mat4.fromRotationTranslationScale(transform.parentMatrix, rotation, point, [
-      frame.unit,
-      frame.unit,
-      frame.unit,
-    ]);
+    transform.parentMatrix = placed;
     entity.addComponent(transform);
     entity.addComponent(
       this.world.createComponent(VisibilityParentComponent, { parent: frame.source.id }),
@@ -376,8 +418,37 @@ export class SkillSpawnSystem extends System {
     own.target = spawns.target && vec3.clone(spawns.target);
     entity.addComponent(own);
     entity.addComponent(this.world.createComponent(SpawnedHostComponent, props));
+    if (model) this.dress(entity, model);
     this.world.addEntity(entity);
     return entity;
+  }
+
+  // The model a spawned entity shows, animated by its own graph, hidden until it is posed
+  private dress(entity: Entity, model: SkillSpawnModel): void {
+    entity.addComponent(
+      this.world.createComponent(Mesh3DComponent, {
+        descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: model.assetId },
+      }),
+    );
+    if (model.skinned) entity.addComponent(this.world.createComponent(SkeletonComponent, {}));
+    entity.addComponent(
+      this.world.createComponent(AnimGraphComponent, {
+        graph: model.program && new AnimGraphInstance(model.program),
+      }),
+    );
+    entity.addComponent(this.world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+  }
+
+  // A spawned entity on the mount it keeps to: the mount's frame (or its point) after its offset
+  private follow(host: Entity, spawned: SpawnedHostComponent): void {
+    const follows = spawned.follows!;
+    const source = this.world.getEntityById(spawned.source);
+    const parent = host.tryGetComponent(Transform3DComponent)?.parentMatrix;
+    if (!source || !parent || !this.mountFrame(source, follows.mount, this.frame)) return;
+    if (!follows.rotation) {
+      mat4.fromTranslation(this.frame, mat4.getTranslation(vec3.create(), this.frame));
+    }
+    mat4.multiply(parent, this.frame, follows.offset);
   }
 
   // A projectile's root on its flight, facing the way it moves

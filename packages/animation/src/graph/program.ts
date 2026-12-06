@@ -17,6 +17,11 @@ import { clipTimeAtPhase, firstTimeAtPhase } from './sync';
 /** Finds a clip by name; undefined while it is not attached yet. */
 export type AnimClipSource = (name: string) => AnimationClip | undefined;
 
+/** A write to a graph's parameters from outside: a trigger raised, or a value set. */
+export type AnimParamWrite =
+  | { kind: 'trigger'; param: string }
+  | { kind: 'set'; param: string; value: number | boolean };
+
 export interface AnimOverlaySample {
   clip: AnimationClip;
   time: number;
@@ -271,7 +276,10 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
           const at = `${where} ${transition.from}→${transition.to}`;
           const compiled = compileTransition(transition, at, indexOf);
           const from = compiled.from === ANY_STATE ? undefined : machine.states[compiled.from];
-          if (from?.kind === 'empty' && (compiled.exitTime !== undefined || compiled.relative)) {
+          // A relative crossfade of no length measures nothing
+          const measures =
+            compiled.exitTime !== undefined || (compiled.relative && compiled.duration > 0);
+          if (from?.kind === 'empty' && measures) {
             fail(`${at} measures time against a state that plays nothing`);
           }
           return compiled;
@@ -503,6 +511,11 @@ export class AnimGraphInstance {
       throw new RangeError(`AnimGraph ${this.program.name} has no trigger ${name}`);
     }
     this.params[param.index] = 1;
+  }
+
+  apply(write: AnimParamWrite): void {
+    if (write.kind === 'trigger') this.trigger(write.param);
+    else this.set(write.param, write.value);
   }
 
   /** The root state machine's current state; undefined when the root is not a state machine. */

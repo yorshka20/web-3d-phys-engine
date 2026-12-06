@@ -5,14 +5,18 @@ import { mat4 } from 'gl-matrix';
 import {
   type SkillWeaponMount,
   type SkillWeaponMounts,
-  type SkillWeaponParameterWrite,
   SkillWeaponComponent,
   type SkillWeaponTimeline,
 } from '@ecs/components/combat/SkillWeaponComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import type { SkillEffectMount } from '@ecs/components/rendering/SkillEffectsComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
+import {
+  AnimGraphInstance,
+  type AnimParamWrite,
+  type AnimProgram,
+  compileAnimGraph,
+} from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -21,7 +25,7 @@ import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
 import type { HGRPCharacter } from './character';
 import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
-import { animatorGraph, worldWeaponController } from '../readers/animator';
+import { animatorGraph, animatorParamWrite, modelController } from '../readers/animator';
 import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '../formats/world';
 
 // The world model's own weapons (`<actor>/world/`, hgrp-cook convert convertWorldWeapons):
@@ -49,7 +53,7 @@ function weaponTimelines(
   battle: HGRPBattle,
   skillIds: Iterable<string>,
   weaponIndex: number,
-  parameterOf: (write: HGRPAnimatorParameterWrite) => SkillWeaponParameterWrite | undefined,
+  parameterOf: (write: HGRPAnimatorParameterWrite) => AnimParamWrite | undefined,
   // The MountPoint a ModifyWeaponMountPoint moves the weapon to in a weapon state (an enum
   // value); undefined when it leaves that state's alone
   mountOf: (value: number | null) => SkillWeaponMount | undefined,
@@ -135,19 +139,13 @@ export async function loadHGRPWorldWeapons(
   const loaded = await Promise.all(
     file.weapons.map(async (row): Promise<HGRPWorldWeapon | undefined> => {
       const label = `${character.label}/${row.name}`;
-      const byHash = new Map((row.animator?.parameters ?? []).map((p) => [p.hash, p.name]));
-      const parameterOf = (write: HGRPAnimatorParameterWrite) => {
-        const param = byHash.get(write.hash);
-        if (param === undefined) {
-          console.warn(
-            `[hgrp] ${label}: a skill writes Animator parameter ${write.hash}, not in its controller`,
-          );
-          return undefined;
-        }
-        return write.type === 'Trigger'
-          ? ({ kind: 'trigger', param } as const)
-          : ({ kind: 'set', param, value: write.value } as const);
-      };
+      const { animator } = row;
+      const parameterOf = (write: HGRPAnimatorParameterWrite) =>
+        animator
+          ? animatorParamWrite(animator, write, (message) =>
+              console.warn(`[hgrp] ${label}: ${message}`),
+            )
+          : undefined;
       const mountOf = (value: number | null): SkillWeaponMount | undefined => {
         const name = value === null ? 'None' : enums.nameOf('MountPoint', value);
         if (name === 'None') return undefined;
@@ -194,7 +192,7 @@ export async function loadHGRPWorldWeapons(
       let program: AnimProgram | undefined;
       try {
         program = row.animator
-          ? compileAnimGraph(animatorGraph(worldWeaponController(row.name, row.animator)))
+          ? compileAnimGraph(animatorGraph(modelController(row.name, row.animator)))
           : undefined;
         const preset = await readJson<HGRPPreset>(presetFile);
         await AssetLoader.loadHGRPCharacter({

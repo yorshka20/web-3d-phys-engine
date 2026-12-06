@@ -1,5 +1,6 @@
 import type { ReadonlyQuat, ReadonlyVec3, vec3 } from 'gl-matrix';
 import type { Curve } from '@animation/curve';
+import type { AnimParamWrite, AnimProgram } from '@animation/graph/program';
 import { Component } from '../../core/ecs/Component';
 import type {
   LoadedSkillEffect,
@@ -65,11 +66,35 @@ export interface SkillSpawnPoint {
   grounded: boolean;
 }
 
-/** An entity a timeline spawns: it stands where it is born and casts `skill` while it lives. */
+/**
+ * An entity a timeline spawns: it stands where it is born, or keeps to the source's mount it
+ * `follows`, and casts `skill` while it lives.
+ */
 export interface SkillSpawnedEntity {
   id: string;
   // Seconds it lives unless finished first (Infinity: until finished)
   lifetime: number;
+  follows?: SkillSpawnFollow;
+}
+
+/**
+ * A mount of the source a spawned entity keeps to: it stays where it was born relative to the
+ * mount, moving with it, and turning with it when `rotation`.
+ */
+export interface SkillSpawnFollow {
+  mount: SkillEffectMount;
+  rotation: boolean;
+}
+
+/**
+ * The model a spawned entity shows, loaded: a registered glTF asset, whether it is posed from
+ * a skeleton of its own, the graph its Animator plays and its scale.
+ */
+export interface SkillSpawnModel {
+  assetId: string;
+  skinned: boolean;
+  program: AnimProgram | undefined;
+  scale: number;
 }
 
 /**
@@ -158,6 +183,12 @@ export type SkillSpawnAction =
       from: SkillSpawnAnchor;
     }
   | {
+      // A write to the host's own model's animation graph (SetAnimatorParamAction)
+      kind: 'animator';
+      start: number;
+      set: AnimParamWrite;
+    }
+  | {
       // Runs `then` when every condition holds, `else` otherwise, at once and in order
       // (IfElseAction)
       kind: 'branch';
@@ -169,13 +200,14 @@ export type SkillSpawnAction =
 
 /**
  * What every entity a character's skills spawn casts, shared by the whole chain: their spawn
- * actions and effect actions by skill (resolved for hosts with no skeleton), the effects those
- * play, and how long each skill runs.
+ * actions and effect actions by skill (resolved on the host's root), the effects those play, the
+ * models they show by entity id, and how long each skill runs.
  */
 export interface SkillSpawnLibrary {
   spawns: ReadonlyMap<string, readonly SkillSpawnAction[]>;
   effects: ReadonlyMap<string, readonly SkillEffectAction[]>;
   loaded: Map<string, LoadedSkillEffect>;
+  models: Map<string, SkillSpawnModel>;
   // Seconds
   durations: ReadonlyMap<string, number>;
 }
@@ -240,5 +272,6 @@ const EMPTY_LIBRARY: SkillSpawnLibrary = {
   spawns: new Map(),
   effects: new Map(),
   loaded: new Map(),
+  models: new Map(),
   durations: new Map(),
 };

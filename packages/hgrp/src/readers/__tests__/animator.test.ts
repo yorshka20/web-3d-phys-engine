@@ -1,12 +1,13 @@
 import { compileAnimGraph } from '@animation/graph/program';
 import { describe, expect, it } from 'vitest';
 import type { HGRPAnimatorFile } from '../../formats/animator';
-import type { HGRPWorldWeaponAnimator } from '../../formats/world';
+import type { HGRPModelAnimator } from '../../formats/world';
 import {
   animatorGraph,
+  animatorParamWrite,
   characterInfoController,
   hgrpAnimatorStates,
-  worldWeaponController,
+  modelController,
 } from '../animator';
 
 const CHARACTER: HGRPAnimatorFile = {
@@ -29,7 +30,7 @@ const CHARACTER: HGRPAnimatorFile = {
   ],
 };
 
-const WEAPON: HGRPWorldWeaponAnimator = {
+const WEAPON: HGRPModelAnimator = {
   entry: 'Base.Hidden',
   parameters: [
     { name: 'Summon', hash: 1, type: 'Trigger', default: false },
@@ -92,7 +93,7 @@ describe('animatorGraph', () => {
   });
 
   it('reads parameters, conditions and AnyState, and drops a transition to a missing state', () => {
-    const graph = animatorGraph(worldWeaponController('horse', WEAPON));
+    const graph = animatorGraph(modelController('horse', WEAPON));
     expect(graph.params).toEqual({
       Summon: { type: 'trigger' },
       Riding: { type: 'bool', default: false },
@@ -128,5 +129,39 @@ describe('animatorGraph', () => {
         exit: { state: 'Base.Idle', exitTime: 0.9, duration: 0.1, fixedDuration: false, offset: 0 },
       },
     ]);
+  });
+});
+
+describe('animatorParamWrite', () => {
+  const animator: HGRPModelAnimator = {
+    entry: 'Base.Idle',
+    parameters: [
+      { name: 'tCombo', hash: 1, type: 'Trigger', default: false },
+      { name: 'bRide', hash: 2, type: 'Bool', default: false },
+    ],
+    states: [],
+    transitions: [],
+  } as unknown as HGRPModelAnimator;
+  const warnings: string[] = [];
+  const warn = (message: string) => void warnings.push(message);
+
+  it('raises a Trigger parameter a skill writes true, whatever the written type', () => {
+    expect(animatorParamWrite(animator, { hash: 1, type: 'Bool', value: true }, warn)).toEqual({
+      kind: 'trigger',
+      param: 'tCombo',
+    });
+    expect(animatorParamWrite(animator, { hash: 1, type: 'Bool', value: false }, warn)).toBe(
+      undefined,
+    );
+  });
+
+  it('sets any other parameter, and leaves out one the controller lacks', () => {
+    expect(animatorParamWrite(animator, { hash: 2, type: 'Bool', value: true }, warn)).toEqual({
+      kind: 'set',
+      param: 'bRide',
+      value: true,
+    });
+    expect(animatorParamWrite(animator, { hash: 3, type: 'Int', value: 1 }, warn)).toBe(undefined);
+    expect(warnings).toHaveLength(1);
   });
 });

@@ -314,6 +314,23 @@ describe('an empty state', () => {
       }),
     ).toThrow(/a state that plays nothing/);
   });
+
+  it('leaves it at once on a relative crossfade of no length', () => {
+    const graph = new AnimGraphInstance(
+      compileAnimGraph({
+        ...prop,
+        root: {
+          ...prop.root,
+          transitions: [
+            { from: 'rest', to: 'move', when: [{ trigger: 'go' }], duration: 0, relative: true },
+          ],
+        } as AnimGraphDef['root'],
+      }),
+    );
+    graph.trigger('go');
+    graph.advance(0.1, clips);
+    expect(graph.state).toBe('move');
+  });
 });
 
 describe('compileAnimGraph', () => {

@@ -13,8 +13,10 @@ import type {
   AnimParamDef,
   AnimTransitionDef,
 } from '@animation/graph/graph';
+import type { AnimParamWrite } from '@animation/graph/program';
 import type { HGRPAnimatorFile } from '../formats/animator';
-import type { HGRPAnimatorCondition, HGRPWorldWeaponAnimator } from '../formats/world';
+import type { HGRPAnimatorParameterWrite } from '../formats/battle';
+import type { HGRPAnimatorCondition, HGRPModelAnimator } from '../formats/world';
 
 /** An Animator controller's base layer, whichever file it came from. */
 export interface HGRPAnimatorController {
@@ -89,11 +91,8 @@ export function characterInfoController(
   };
 }
 
-/** A world weapon's controller. */
-export function worldWeaponController(
-  name: string,
-  animator: HGRPWorldWeaponAnimator,
-): HGRPAnimatorController {
+/** The controller of a model with an Animator of its own (a world weapon, an entity model). */
+export function modelController(name: string, animator: HGRPModelAnimator): HGRPAnimatorController {
   return {
     name,
     entry: animator.entry,
@@ -188,4 +187,26 @@ export function hgrpAnimatorStates(file: HGRPAnimatorFile): Map<string, Animator
     byClip.set(state.clip, list);
   }
   return byClip;
+}
+
+/**
+ * A skill's write to a model's Animator parameter (named by its hash) as a write to the model's
+ * graph, typed by the parameter as the controller declares it: a Bool write to a Trigger raises
+ * it when true and lowers nothing when false (a trigger is a bool the transition consuming it
+ * clears). Undefined, through `warn`, for a parameter the controller lacks.
+ */
+export function animatorParamWrite(
+  animator: HGRPModelAnimator,
+  write: HGRPAnimatorParameterWrite,
+  warn: (message: string) => void,
+): AnimParamWrite | undefined {
+  const param = animator.parameters.find((candidate) => candidate.hash === write.hash);
+  if (!param) {
+    warn(`a skill writes Animator parameter ${write.hash}, not in its controller`);
+    return undefined;
+  }
+  if (param.type === 'Trigger') {
+    return write.value ? { kind: 'trigger', param: param.name } : undefined;
+  }
+  return { kind: 'set', param: param.name, value: write.value };
 }

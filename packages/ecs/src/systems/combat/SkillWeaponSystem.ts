@@ -1,7 +1,6 @@
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import {
   type SkillWeaponMount,
-  type SkillWeaponParameterWrite,
   SkillWeaponComponent,
   type SkillWeaponTimeline,
 } from '../../components/combat/SkillWeaponComponent';
@@ -71,9 +70,9 @@ export class SkillWeaponSystem extends System {
         const from = weapon.seenElapsed;
         if (graph) {
           for (const animation of timeline.animations) {
-            if (from < animation.start && animation.start <= to) write(graph, animation.set);
+            if (from < animation.start && animation.start <= to) graph.apply(animation.set);
             if (animation.onEnd && from < animation.end && animation.end <= to) {
-              write(graph, animation.onEnd);
+              graph.apply(animation.onEnd);
             }
           }
         }
@@ -96,12 +95,7 @@ export class SkillWeaponSystem extends System {
 function interrupt(timeline: SkillWeaponTimeline, elapsed: number, graph: AnimGraphInstance): void {
   for (const animation of timeline.animations) {
     if (animation.onInterrupt && animation.start <= elapsed && elapsed < animation.end) {
-      write(graph, animation.onInterrupt);
+      graph.apply(animation.onInterrupt);
     }
   }
-}
-
-function write(graph: AnimGraphInstance, change: SkillWeaponParameterWrite): void {
-  if (change.kind === 'trigger') graph.trigger(change.param);
-  else graph.set(change.param, change.value);
 }

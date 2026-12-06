@@ -1,9 +1,5 @@
+import type { AnimParamWrite } from '@animation/graph/program';
 import { Component } from '../../core/ecs/Component';
-
-/** A write to the weapon's own animation graph: a trigger raised, or a parameter set. */
-export type SkillWeaponParameterWrite =
-  | { kind: 'trigger'; param: string }
-  | { kind: 'set'; param: string; value: number | boolean };
 
 /**
  * What a weapon's own animation graph gets during a cast: `set` when the cast reaches `start`,
@@ -13,9 +9,9 @@ export type SkillWeaponParameterWrite =
 export interface SkillWeaponAnimation {
   start: number;
   end: number;
-  set: SkillWeaponParameterWrite;
-  onEnd?: SkillWeaponParameterWrite;
-  onInterrupt?: SkillWeaponParameterWrite;
+  set: AnimParamWrite;
+  onEnd?: AnimParamWrite;
+  onInterrupt?: AnimParamWrite;
 }
 
 /** Where the weapon is carried: a node of the host's model and the socket below it. */

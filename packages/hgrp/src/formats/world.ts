@@ -18,12 +18,17 @@ export interface HGRPAnimatorCondition {
   threshold: number;
 }
 
-export interface HGRPWorldWeaponAnimator {
+/**
+ * The base layer of a model's own Animator (a world weapon's, an entity model's), as the cook
+ * writes it beside the model.
+ */
+export interface HGRPModelAnimator {
   entry: string;
   parameters: { name: string; hash: number; type: string; default: number | boolean }[];
   states: {
     path: string;
-    // Path below `world/` of the baked clip; null for a state without one
+    // Path of the baked clip below the folder holding the model's own (`world/`, `_entities/`);
+    // null for a state without one
     clip: string | null;
     clipName: string | null;
     loop: boolean;
@@ -50,7 +55,7 @@ export interface HGRPWorldWeaponRow {
   // Paths below `world/`
   model: string;
   preset: string;
-  animator: HGRPWorldWeaponAnimator | null;
+  animator: HGRPModelAnimator | null;
 }
 
 export interface HGRPWorldWeaponFile {

@@ -5,6 +5,7 @@ import { HGRPEffects } from './effects';
 import type { HGRPBattle } from './formats/battle';
 import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettings } from './formats/gameplaySettings';
 import { playedHGRPSkill } from './readers/skillTimeline';
+import { type HGRPEntityLibrary, openHGRPEntityLibrary } from './prefabs/entityModels';
 
 /**
  * What every character loaded from one asset set shares: the set, its weapon library, its
@@ -18,12 +19,15 @@ export interface HGRPContent {
   battle(path: string | undefined): Promise<HGRPBattle | undefined>;
   /** The gameplay settings every character shares (`_global/`). */
   gameplaySettings(): Promise<HGRPGameplaySettings>;
+  /** The models skill-spawned entities show (`_entities/`); undefined when the set has none. */
+  entities(): Promise<HGRPEntityLibrary | undefined>;
 }
 
 export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent> {
   const weapons = await readHGRPWeaponLibrary(assets);
   const battles = new Map<string, Promise<HGRPBattle>>();
   let settings: Promise<HGRPGameplaySettings> | undefined;
+  let entities: Promise<HGRPEntityLibrary | undefined> | undefined;
   return {
     assets,
     weapons,
@@ -55,6 +59,11 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
       ).then((entries) => Object.fromEntries(entries) as unknown as HGRPGameplaySettings);
       settings.catch(() => (settings = undefined));
       return settings;
+    },
+    entities() {
+      entities ??= openHGRPEntityLibrary(assets);
+      entities.catch(() => (entities = undefined));
+      return entities;
     },
   };
 }

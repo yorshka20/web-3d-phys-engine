@@ -13,12 +13,13 @@ export interface PreloadEffect {
 
 /**
  * Builds the GPU resources of `entities` and of what they will draw (WebGPURenderSystem.preload)
- * before they show: their models, the effects they play or their clips bring, and `effects` no
- * entity plays yet.
+ * before they show: their models, the effects they play or their clips bring, and `effects` and
+ * the registered glTF assets `models` no entity shows yet.
  */
 export function preloadEntities(
   entities: readonly Entity[],
   effects: readonly PreloadEffect[] = [],
+  models: readonly string[] = [],
 ): Promise<void> {
   const drawn = [
     ...entities.flatMap((entity) => {
@@ -32,7 +33,7 @@ export function preloadEntities(
   ].map(({ effect, resources }) => effectRenderPreload(effect, resources));
   return WebGPURenderSystem.getInstance().preload({
     entities: [...entities],
-    models: drawn.flatMap(({ models }) => models),
+    models: [...models, ...drawn.flatMap((preload) => preload.models)],
     particles: drawn.flatMap(({ particles }) => particles),
   });
 }

@@ -8,6 +8,7 @@ import type {
   SkillSpawnAction,
   SkillSpawnAnchor,
   SkillSpawnDirection,
+  SkillSpawnFollow,
   SkillSpawnLibrary,
   SkillSpawnPoint,
   SkillTargetFinder,
@@ -23,6 +24,8 @@ import type {
   HGRPVector3,
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
+import type { HGRPEntityLibraryFile } from '../formats/entities';
+import { animatorParamWrite } from './animator';
 import {
   type EffectActionCfg,
   EffectActionReader,
@@ -40,8 +43,9 @@ import {
 // (SkillSpawnsComponent), with what those cast in turn — their skills' effects and spawns, a
 // projectile's main and launch effects — in the library the whole chain shares.
 //
-// A spawned entity's model, its mount points and its animation are not in the export: it stands
-// on its root, and an action that mounts anything else on it is left out. Whatever the viewer
+// A spawned entity shows the model the entity library (`_entities/`) gives it, which its skills'
+// Animator writes drive; their effects still stand on its root, and an action that mounts
+// anything else on it is left out. Whatever the viewer
 // cannot stand for (a target it has no entity for, a value from a blackboard, a move it does not
 // simulate, ...) is left out and counted by reason, never guessed.
 
@@ -59,6 +63,8 @@ const BORN_ROTATION = [
 // AbilityEntityRootComponentData.lifeType: AbilityEntityLifeType { Limited, Infinity }
 const LIFE_INFINITY = 1;
 // AbilityEntityTemplateData.moveType: AbilityEntityMoveType
+// The entity a following entity keeps to (followMountPointConfig.baseType), from 1
+const FOLLOW_BASE = [undefined, 'Source', 'MainCharacter', 'AbilityEntityTarget'] as const;
 const ENTITY_MOVE_TYPE = [
   'ControlledBySkill',
   'Surrounding',
@@ -89,6 +95,9 @@ export interface HGRPSkillSpawns {
   bySkill: Map<string, SkillSpawnAction[]>;
   aims: Map<string, ReadonlyVec3>;
   library: SkillSpawnLibrary;
+  // The entity library's model each spawned entity shows, by entity id; whoever loads them
+  // fills `library.models`
+  entityModels: Map<string, string>;
 }
 
 interface BlackboardValue {
@@ -287,8 +296,9 @@ export function resolveHGRPSkillSpawns(
   skills: Iterable<string>,
   mounts: HGRPMounts,
   loaded: Map<string, LoadedSkillEffect>,
+  entities?: HGRPEntityLibraryFile,
 ): { spawns: HGRPSkillSpawns; skips: Skips } {
-  const reader = new SpawnReader(battle, mounts);
+  const reader = new SpawnReader(battle, mounts, entities);
   const bySkill = new Map<string, SkillSpawnAction[]>();
   const aims = new Map<string, ReadonlyVec3>();
   for (const id of skills) {
@@ -299,7 +309,10 @@ export function resolveHGRPSkillSpawns(
     if (skill.dummy?.canDummyCast) aims.set(id, dummyAim(skill.dummy.positionOffset));
   }
   const library = reader.resolveSpawned(loaded);
-  return { spawns: { bySkill, aims, library }, skips: reader.skips };
+  return {
+    spawns: { bySkill, aims, library, entityModels: reader.entityModels },
+    skips: reader.skips,
+  };
 }
 
 // A no-target cast's aim offset, mirrored into the engine's frame
@@ -311,6 +324,10 @@ function dummyAim(offset: HGRPVector3): ReadonlyVec3 {
 
 class SpawnReader {
   readonly skips = new Skips();
+  readonly entityModels = new Map<string, string>();
+  // The model of the entity casting each queued skill, and the skill being read
+  private readonly skillModels = new Map<string, string>();
+  private reading: string | undefined;
   private readonly enums: HGRPEnums;
   private readonly effects: EffectActionReader;
   // Skills spawned hosts cast, waiting to be read, and those read
@@ -325,6 +342,7 @@ class SpawnReader {
   constructor(
     private readonly battle: HGRPBattle,
     private readonly characterMounts: HGRPMounts,
+    private readonly entities: HGRPEntityLibraryFile | undefined,
   ) {
     this.enums = new HGRPEnums(battle);
     this.effects = new EffectActionReader(battle, ROOT_MOUNTS, SELF_SOURCES.spawned, this.skips);
@@ -333,6 +351,7 @@ class SpawnReader {
   readSkill(id: string, host: Host): SkillSpawnAction[] {
     const skill = this.battle.skills[id];
     if (!skill) return [];
+    this.reading = id;
     this.blackboard = Array.isArray(skill.blackboard)
       ? (skill.blackboard as BlackboardEntry[])
       : [];
@@ -370,7 +389,7 @@ class SpawnReader {
     for (const [skill, actions] of this.projectileEffects) effects.set(skill, actions);
     for (const [skill, actions] of this.pointEffects) effects.set(skill, actions);
     for (const [skill, duration] of this.pointDurations) durations.set(skill, duration);
-    return { spawns, effects, loaded, durations };
+    return { spawns, effects, loaded, durations, models: new Map() };
   }
 
   private queue(skill: string): void {
@@ -424,6 +443,13 @@ class SpawnReader {
         return this.branch(action, frameRate, host, start);
       case 'effect':
         return this.pointEffect(action, frameRate, start);
+      case 'animatorParam': {
+        const model = this.reading && this.skillModels.get(this.reading);
+        const animator = model ? this.entities?.models[model]?.animator : undefined;
+        if (!animator) return this.skips.add('an Animator write on a host showing no model');
+        const set = animatorParamWrite(animator, action.set, (message) => this.skips.add(message));
+        return set && { kind: 'animator', start, set };
+      }
       default:
         return undefined;
     }
@@ -800,18 +826,33 @@ class SpawnReader {
     // TODO(hgrp): laevat E's fireball (abilityentity_chr_0016_laevat_normal_skill,
     // ControlledBySkill with canMove) does not match the reference renders yet, cause not
     // diagnosed: how a ControlledBySkill entity that canMove moves is not known from the data.
-    const moveType = ENTITY_MOVE_TYPE[(template.data as { moveType: number }).moveType];
-    if (moveType !== 'ControlledBySkill')
+    const { moveType: moveIndex, followMountPointConfig: followConfig } = template.data as {
+      moveType: number;
+      followMountPointConfig: { baseType: number; mountPoint: number; followSelfRotation: number };
+    };
+    const moveType = ENTITY_MOVE_TYPE[moveIndex];
+    let follows: SkillSpawnFollow | undefined;
+    if (moveType === 'FollowMountPoint') {
+      const follow = this.follows(followConfig);
+      if (typeof follow === 'string') this.skips.add(`entity follows ${follow} (spawned standing)`);
+      else follows = follow;
+    } else if (moveType !== 'ControlledBySkill') {
       this.skips.add(`entity moves ${moveType} (spawned standing)`);
-    if ((template.data as { hasModel: number | boolean }).hasModel) {
-      this.skips.add('entity model not in the export (spawned without it)');
     }
     const skill = action.skill || undefined;
+    if ((template.data as { hasModel: number | boolean }).hasModel) {
+      const shown = this.entities?.entities[action.entity];
+      if (!shown) this.skips.add('entity model not in the asset set (spawned without it)');
+      else {
+        this.entityModels.set(action.entity, shown.model);
+        if (skill) this.skillModels.set(skill, shown.model);
+      }
+    }
     if (skill) this.queue(skill);
     return {
       kind: 'entity',
       start,
-      entity: { id: action.entity, lifetime },
+      entity: { id: action.entity, lifetime, ...(follows ? { follows } : {}) },
       skill,
       at,
       facing,
@@ -822,6 +863,20 @@ class SpawnReader {
         ? mirrorRotation(quat.fromValues(x, y, z, w))
         : quat.create(),
     };
+  }
+
+  // The source's mount a FollowMountPoint entity keeps to, or why it keeps to none the viewer has
+  private follows(config: {
+    baseType: number;
+    mountPoint: number;
+    followSelfRotation: number;
+  }): SkillSpawnFollow | string {
+    const base = FOLLOW_BASE[config.baseType];
+    // The viewer's main character is the source at the root of the chain
+    if (base !== 'Source' && base !== 'MainCharacter') return base ?? `base ${config.baseType}`;
+    const mount = this.characterMounts.mount(this.enums.nameOf('MountPoint', config.mountPoint));
+    if (typeof mount === 'string') return mount;
+    return { mount, rotation: Boolean(config.followSelfRotation) };
   }
 
   // Where SpawnAbilityEntity.bornAt puts it: a target entity's mount plus the offset turned by

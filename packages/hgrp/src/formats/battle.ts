@@ -71,6 +71,15 @@ export type HGRPSkillAction =
       onInterrupt: HGRPAnimatorParameterWrite | null;
     }
   | {
+      // SetAnimatorParamAction: a write to the caster's own Animator at `start`, and `onEnd`
+      // at `end`
+      kind: 'animatorParam';
+      start: number;
+      end: number;
+      set: HGRPAnimatorParameterWrite;
+      onEnd: HGRPAnimatorParameterWrite | null;
+    }
+  | {
       // ModifyWeaponMountPoint: from `start` to `end` the weapon `weapon` mounts on these
       // MountPoints (enum values) in the idle / fight state; null leaves that state's own
       kind: 'weaponMount';

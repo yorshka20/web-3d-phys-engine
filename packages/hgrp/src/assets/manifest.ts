@@ -66,6 +66,11 @@ export const HGRP_ASSET_KINDS = {
   // (hgrp-cook vfx-weapons); the effects themselves are the library's
   weaponEffects: /^_weapons\/[^/]+\/effects\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.(?:png|ktx2)$/,
+  // The models skill-spawned entities show (hgrp-cook convert convertEntityLibrary,
+  // formats/entities.ts): the index, per model its glb, preset and clips, the textures shared
+  entityIndex: /^_entities\/index\.json$/,
+  entityModel: /^_entities\/(?!textures\/)[^/]+\/(?:[^/]+\.glb|preset\.json|clips\/[^/]+\.glb)$/,
+  entityTexture: /^_entities\/textures\/[^/]+\.(?:png|ktx2)$/,
   // The effect library (hgrp-cook vfx): the effects with their materials, published in
   // packs by the folders naming them (hgrp-cook vfx-packs), and the meshes and textures
   // they share; a character's triggers name its effects
