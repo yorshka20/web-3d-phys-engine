@@ -721,6 +721,21 @@
   color: var(--hgrp-text-muted);
 }
 
+.hgrp-time-scale-keys {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 3px;
+  cursor: help;
+}
+
+.hgrp-kbd-small {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
 .hgrp-time-scale-value {
   margin-left: 6px;
   color: var(--hgrp-text);

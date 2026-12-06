@@ -91,7 +91,10 @@ export function StateMachinePanel() {
           <span className="hgrp-time-scale-label">
             {t.timeScale}
             <span className="hgrp-time-scale-value hgrp-mono">{timeScale}×</span>
-            <span className="hgrp-time-key">[ ]</span>
+            <span className="hgrp-time-scale-keys" title={t.timeScaleKeys}>
+              <kbd className="hgrp-kbd hgrp-kbd-small">[</kbd>
+              <kbd className="hgrp-kbd hgrp-kbd-small">]</kbd>
+            </span>
           </span>
           <Slider
             size="1"
