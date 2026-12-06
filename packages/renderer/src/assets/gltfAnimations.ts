@@ -12,7 +12,7 @@ import { readFacialClipExtras } from '@animation/facial/facial';
 import { readHumanoidClipExtras } from '@animation/humanoid/clip';
 
 // glTF animation channels address nodes by index inside their own document, so a clip that
-// ships in its own file — scripts/hgrp/anim-convert.mjs writes one glb per clip holding the
+// ships in its own file — hgrp-cook anim-convert writes one glb per clip holding the
 // character's node hierarchy, no meshes, and one animation — is joined onto a model by node
 // PATH: the node names from the scene root down, the root itself excluded so a clip exported
 // under another prefab name still matches. It is the key the baker matched the Unity curves on.

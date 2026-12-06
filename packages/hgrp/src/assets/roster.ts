@@ -1,4 +1,4 @@
-// The roster's names and portraits (scripts/hgrp/roster.mjs): what the data calls each character
+// The roster's names and portraits (hgrp-cook roster): what the data calls each character
 // and its horizontal head card, keyed by character folder. A folder the data does not name (no
 // CharacterTable entry) keeps its folder name and draws no portrait.
 import type { HGRPAssetSet } from './assetSet';
@@ -46,7 +46,7 @@ export async function loadHGRPRoster(
   const data = await assets.json<HGRPRosterData>(
     HGRP_ROSTER_PATH,
     HGRP_ROSTER_SCHEMA_VERSION,
-    'scripts/hgrp/roster.mjs',
+    'hgrp-cook roster',
   );
   for (const [folder, entry] of Object.entries(data.characters)) {
     const cardUrl = entry.portrait && assets.url(`_global/${entry.portrait.file}`);

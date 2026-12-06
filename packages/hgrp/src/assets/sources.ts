@@ -15,7 +15,7 @@ export interface HGRPClipSource {
   name: string;
   url: string;
   own: boolean;
-  // From the folder's clips/index.json (scripts/hgrp/convert.mjs): seconds, and whether the
+  // From the folder's clips/index.json (hgrp-cook convert): seconds, and whether the
   // clip keys the body's root joint. An overlay that only moves cloth or hair is still in the
   // pool, but never the clip a character starts with.
   duration?: number;
@@ -31,7 +31,7 @@ export interface HGRPCharacterSource {
   textureUrls: Record<string, string>;
   clips: readonly HGRPClipSource[];
   // The character's Unity Avatar and the converter's binding of it to the glb, for the
-  // characters that have humanoid clips (scripts/hgrp/convert.mjs)
+  // characters that have humanoid clips (hgrp-cook convert)
   avatarUrl?: string;
   avatarBindingUrl?: string;
   // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
@@ -41,9 +41,9 @@ export interface HGRPCharacterSource {
   lightingUrl?: string;
   // The converter's binding of the rig's follower anchors to the glb
   lightingBindingUrl?: string;
-  // Where the weapons and props the character mounts sit in its glb (scripts/hgrp/attachments.mjs)
+  // Where the weapons and props the character mounts sit in its glb (hgrp-cook attachments)
   attachmentsUrl?: string;
-  // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
+  // The effects its clips fire, placed on the glb's nodes (hgrp-cook vfx)
   vfxPath?: string;
   // Its Animator states and what its props play in each (prefabs/animator.ts)
   animatorUrl?: string;
@@ -120,7 +120,7 @@ export function readHGRPCharacterSources(
   const textureUrlsByFolder = byFolder(assets.filesOf('texture'), (path) => path.split('/').pop()!);
 
   // Clips live beside the model they were baked against, one glTF file per clip
-  // (scripts/hgrp/convert.mjs, from the export's clip FBX files), and are joined onto a model
+  // (hgrp-cook convert, from the export's clip FBX files), and are joined onto a model
   // by node path when first selected — the model glb is never rewritten for a clip. Every clip
   // in the set is one pool: a character lists its own first, then the shared body-type sets,
   // then everyone else's.

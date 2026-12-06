@@ -28,7 +28,7 @@ import { characterMounts, EffectActionReader, SELF_SOURCES } from '../readers/ef
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSpawns';
 import { attachHGRPWorldWeapons, type HGRPWorldWeapon, loadHGRPWorldWeapons } from './worldWeapons';
 
-// The effects of a character's skills (`<actor>/battle.json`, scripts/hgrp/battle.mjs):
+// The effects of a character's skills (`<actor>/battle.json`, hgrp-cook battle):
 // the EffectActions on the timelines of the skills its actions cast become its
 // SkillEffectsComponent, which SkillEffectSystem plays as the cast the SkillCastComponent reports
 // runs. The control mode's graph is the action layer: its action states cast the battle data's

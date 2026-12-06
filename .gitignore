@@ -111,8 +111,6 @@ ROADMAP.md
 # Dev TLS certificate (tailscale cert)
 .certs/
 
-# Rust tools
-tools/*/target/
 
 # Machine-local Claude Code settings
 .claude/settings.local.json

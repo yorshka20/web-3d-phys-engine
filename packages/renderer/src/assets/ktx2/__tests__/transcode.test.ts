@@ -6,7 +6,7 @@ import { instantiateBasis, transcodeKTX2File, type BasisModule } from '../basis'
 import { isKTX2 } from '../file';
 
 // The fixture is the cook's output for a 16x16 gradient PNG (r = 16x, g = 16y, b = 128, opaque),
-// encoded linear: `{"op":"texture","src":<png>,"out":<ktx2>,"srgb":false}` to tools/hgrp-cook.
+// encoded linear: `{"op":"texture","src":<png>,"out":<ktx2>,"srgb":false}` to hgrp-cook.
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)));
 const bytes = () => new Uint8Array(read('./fixtures/gradient.ktx2')).buffer as ArrayBuffer;
 

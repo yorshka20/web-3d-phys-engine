@@ -107,7 +107,7 @@ const CHARACTER_GAP = 0.5;
 const LEADING_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
 
 // Every character in the asset manifest is a roster entry, so a newly converted character
-// (scripts/hgrp/convert.mjs) appears in the Stage tab without a code change. Only URLs are
+// (hgrp-cook convert) appears in the Stage tab without a code change. Only URLs are
 // listed — the preset JSON is fetched at load time, so an unswitched character costs nothing
 // but its row in the list.
 async function openStageAssets(): Promise<HGRPAssetSet> {

@@ -1,5 +1,5 @@
 /**
- * A clip's AnimationEvents (`extras.HGRP_events`, scripts/hgrp/clip-glb.mjs): what the authored
+ * A clip's AnimationEvents (`extras.HGRP_events`, hgrp-cook clip-glb): what the authored
  * gameplay scripts are told when the playhead passes a time — `SetWetIntensity` wets the character,
  * `WeaponVisible` shows a weapon, `PostAudioEvent` plays a sound. Events are dispatched by
  * `functionName`, and each handler reads the one parameter it is written for.

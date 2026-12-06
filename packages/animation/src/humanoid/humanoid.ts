@@ -13,7 +13,7 @@ import { mat3, mat4, quat, vec3 } from 'gl-matrix';
  *
  * Everything here is in Unity's own space (left-handed, +y up, the export's Avatar values
  * verbatim). The formulas are a reconstruction, pinned against the export's data
- * (docs/hgrp-humanoid-animation.md §1): the T-pose clip's muscles equal the bind pose inverted
+ * (hgrp-cook docs/hgrp-humanoid-animation.md §1): the T-pose clip's muscles equal the bind pose inverted
  * through them, and the solved hands and feet land on the clips' own IK goals to 0.1 mm after
  * a rigid fit, millimetres in absolute terms (the body-position rule, §6 there).
  */
@@ -223,7 +223,7 @@ interface AvatarJson {
 
 /**
  * Read the export's `avatar.json` (the Unity Avatar's `m_Human`, values verbatim; see
- * docs/hgrp-humanoid-animation.md §3.1). Throws on anything the solver cannot use.
+ * hgrp-cook docs/hgrp-humanoid-animation.md §3.1). Throws on anything the solver cannot use.
  */
 export function parseAvatar(json: unknown): HumanoidRig {
   const a = json as AvatarJson;
@@ -477,7 +477,7 @@ function axesRotation(out: quat, rig: HumanoidRig, worlds: Float64Array, index: 
  * The mass centre of a pose: each human bone's mass at the midpoint of its axis (its length
  * along the muscle frame's x). Measured against the export's clips this reproduces the stored
  * body position to a few millimetres once expressed as a displacement from the T-pose
- * (bodyTransform); the exact rule Unity uses is not pinned (docs/hgrp-humanoid-animation.md §6).
+ * (bodyTransform); the exact rule Unity uses is not pinned (hgrp-cook docs/hgrp-humanoid-animation.md §6).
  */
 export function massCentre(out: vec3, rig: HumanoidRig, worlds: Float64Array): vec3 {
   vec3.zero(out);

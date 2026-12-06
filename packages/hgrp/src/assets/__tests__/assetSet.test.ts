@@ -61,10 +61,10 @@ describe('hgrpAssetSet', () => {
       .mockResolvedValueOnce(respond({ schemaVersion: 1 }))
       .mockResolvedValueOnce(respond({ schemaVersion: 2 }));
     const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, fetchFn as unknown as typeof fetch);
-    await expect(set.json('_global/roster.json', 2, 'scripts/hgrp/roster.mjs')).rejects.toThrow(
-      /expected 2 \(re-run scripts\/hgrp\/roster\.mjs\)/,
+    await expect(set.json('_global/roster.json', 2, 'hgrp-cook roster')).rejects.toThrow(
+      /expected 2 \(re-run hgrp-cook roster\)/,
     );
-    await expect(set.json('_global/roster.json', 2, 'scripts/hgrp/roster.mjs')).resolves.toEqual({
+    await expect(set.json('_global/roster.json', 2, 'hgrp-cook roster')).resolves.toEqual({
       schemaVersion: 2,
     });
     await expect(set.json('pelica/avatar.json', 1, 'convert.mjs')).rejects.toThrow(

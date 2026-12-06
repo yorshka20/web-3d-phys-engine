@@ -1,4 +1,4 @@
-// attachments.json, as scripts/hgrp/convert.mjs writes it
+// attachments.json, as hgrp-cook convert writes it
 export interface HGRPAttachmentLayout {
   mounts: {
     name: string;

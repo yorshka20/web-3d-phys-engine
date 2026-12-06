@@ -2,7 +2,7 @@ import type { AnimationSampler } from './types';
 import { sampleAnimationSampler } from './sampler';
 
 /**
- * A clip's object curves (scripts/hgrp/clip-glb.mjs writeObjectExtras): what a Unity clip drives
+ * A clip's object curves (hgrp-cook clip-glb writeObjectExtras): what a Unity clip drives
  * besides transforms. `activation` switches a mesh node's object on and off
  * (GameObject.m_IsActive: active while the value is above 0.5; pelica's notebook is put away
  * in the Relax states this way), `blendShapes` sets one morph target weight of a mesh node

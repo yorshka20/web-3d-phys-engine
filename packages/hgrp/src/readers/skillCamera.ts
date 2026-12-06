@@ -1,6 +1,6 @@
 // The cameras a controlled character's skills take over the view with (AnimatedCameraAction):
 // the camera actions on the timelines of the skills its actions cast, with the tracks
-// `HGRPBattle.cameras` names (scripts/hgrp/skill-cameras.mjs), become its SkillCameraComponent,
+// `HGRPBattle.cameras` names (hgrp-cook skill-cameras), become its SkillCameraComponent,
 // which SkillCameraSystem plays while the follow camera follows it. A key the export names no
 // clip for, or an inherit type the viewer cannot stand for, is left out and counted.
 import type {
@@ -50,7 +50,7 @@ async function loadTrack(assets: HGRPAssetSet, path: string): Promise<SkillCamer
   const file = await assets.json<HGRPCameraTrack>(
     path,
     HGRP_CAMERA_TRACK_SCHEMA_VERSION,
-    'scripts/hgrp/skill-cameras.mjs',
+    'hgrp-cook skill-cameras',
   );
   return {
     sampleRate: file.sampleRate,

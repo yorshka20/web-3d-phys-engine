@@ -12,7 +12,7 @@
     "documents",
     "node_modules",
     "dist",
-    "packages/gltf-samples", "packages/renderer/src/assets/ktx2/basis", "tools/*/vendor", "tools/*/target",
+    "packages/gltf-samples", "packages/renderer/src/assets/ktx2/basis",
     ".claude-workbook",
     ".claude-learnings",
     "**/*.md"

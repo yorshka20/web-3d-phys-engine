@@ -1,9 +1,9 @@
 // The engine's particle-effect format (`<hgrp root>/_vfx/<effect>.vfx.json`), cooked offline
-// from the Unity effect prefabs by scripts/hgrp/vfx.mjs. Nothing Unity-shaped survives the
+// from the Unity effect prefabs by hgrp-cook vfx. Nothing Unity-shaped survives the
 // cook: transforms are in the engine's right-handed frame, curves and gradients are sampled,
 // references are indices or file names.
 //
-// Frame conversion (the one scripts/hgrp/attachments.mjs applies to Unity transforms): a
+// Frame conversion (the one hgrp-cook attachments applies to Unity transforms): a
 // position or direction (x, y, z) becomes (-x, y, z); a quaternion (x, y, z, w) becomes
 // (x, -y, -z, w); a rotation angle about x is kept and about y or z is negated.
 // Units: metres, radians, seconds.

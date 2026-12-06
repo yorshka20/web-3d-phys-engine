@@ -42,7 +42,7 @@ export async function spawnHGRPWeaponEffects(
   const file = await content.assets.json<HGRPWeaponEffectsFile>(
     weapon.effectsPath,
     1,
-    'scripts/hgrp/convert.mjs',
+    'hgrp-cook convert',
   );
   const placements = refined ? file.refined : file.base;
   const loaded = await Promise.all(

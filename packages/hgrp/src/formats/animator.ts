@@ -1,4 +1,4 @@
-// The character's Animator controller as scripts/hgrp/convert.mjs writes it (`animator.json`):
+// The character's Animator controller as hgrp-cook convert writes it (`animator.json`):
 // every state that plays a clip, and what each mounted prop's own Animator plays in the state
 // of the same path. The client plays one state hash on the character's Animator and on every
 // prop's; a prop clip is its own animation on the prop's own clock, attached to the character

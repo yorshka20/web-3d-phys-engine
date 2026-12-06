@@ -4,7 +4,7 @@ import { curveFromKeys, type UnityCurveKeys } from './curve';
 
 export const HGRP_WEATHER_PATH = '_global/weather.json';
 
-// `_global/weather.json` (scripts/hgrp/weather.mjs): the data's WaterInteractSettings and rain
+// `_global/weather.json` (hgrp-cook weather): the data's WaterInteractSettings and rain
 // presetting, with the texture paths under the hgrp root
 export interface HGRPWeatherData {
   characterRainTextureTiling: number;

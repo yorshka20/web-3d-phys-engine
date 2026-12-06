@@ -1,5 +1,5 @@
 // lighting.json, the character's Character Info light prefab as the asset set has it, copied
-// through by the converter (scripts/hgrp/convert.mjs writeLighting)
+// through by the converter (hgrp-cook convert writeLighting)
 export interface HGRPRigLight {
   // Unity Light.type: 0 spot, 2 point (the rig has no others)
   type: number;
@@ -52,7 +52,7 @@ export interface HGRPLightRigFile {
 }
 
 // The converter's lighting.binding.json: per follower anchor, the fixed rotation from the node's
-// FBX frame to its glb frame (scripts/hgrp/convert.mjs writeLighting)
+// FBX frame to its glb frame (hgrp-cook convert writeLighting)
 export interface HGRPLightRigBinding {
   anchors: Record<string, { path: string; frame: { rotation: [number, number, number, number] } }>;
 }

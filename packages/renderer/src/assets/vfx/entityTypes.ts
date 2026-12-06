@@ -1,7 +1,7 @@
 // The engine's entity render VFX format (`<hgrp root>/_vfx/entity/<name>.entity.json`): effects
 // that change how an entity's own renderers draw rather than spawning anything — a dissolve
 // keyword with its parameters on the entity's materials, or an extra material drawn over its
-// meshes. Cooked offline from the asset set's EntityVFX assets by scripts/hgrp/vfx-entity.mjs.
+// meshes. Cooked offline from the asset set's EntityVFX assets by hgrp-cook vfx-entity.
 //
 // The format keeps the source data fields, not property writes: which shader property a
 // field drives, and when, is the controller's logic and lives in one place (ecs

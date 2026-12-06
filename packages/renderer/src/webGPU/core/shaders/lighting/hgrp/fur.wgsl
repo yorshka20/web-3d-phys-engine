@@ -2,7 +2,7 @@
 // hgrp-shading-model.md §6.2; a shell-based fur model). The
 // shells are baked into the mesh — copies of the base surface a few hundredths of a millimetre
 // apart — and each vertex carries its layer fraction, 0 at the root and 1 at the tip, in uv1.x
-// (scripts/hgrp/convert.mjs rebuilds it from the shell spacing; the exported FBX dropped the second
+// (hgrp-cook convert rebuilds it from the shell spacing; the exported FBX dropped the second
 // UV set). Two hooks. The vertex stage pushes a shell out along its normal, bent toward gravity
 // by _FurGravityStrength, by _FurLengthIntensity x layer x 1 cm x the direction map's alpha —
 // a length in the asset's metres, so it takes the draw's world scale like every other HGRP

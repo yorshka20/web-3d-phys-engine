@@ -1,6 +1,6 @@
 // The two shapes the cook writes a UnityEngine.AnimationCurve in, both read into the engine's
 // one curve model (hermiteCurve): the export's serialized object, copied verbatim into the
-// gameplay settings, and the key tuples scripts/hgrp/weather.mjs writes.
+// gameplay settings, and the key tuples hgrp-cook weather writes.
 import { type Curve, hermiteCurve } from '@animation/curve';
 
 // A serialized AnimationCurve. Slopes are numbers, or "Infinity" / "-Infinity" where the export

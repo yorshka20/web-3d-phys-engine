@@ -148,12 +148,10 @@ Five source packages plus an asset submodule:
   orchestration, modes, the light page, URL automation, looks.
 - `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
-- `tools/hgrp-cook` — Rust crate, the HGRP converter's clip bake and KTX2 texture encoder
-  (`scripts/hgrp/clip-cook.mjs` builds it with `cargo build --release` on first use, so cooking
-  assets needs a Rust toolchain and a C++17 compiler; basis_universal is vendored under
-  `vendor/`). Math, FBX parsing, meshopt and JSON are crates (glam, fbxcel, meshopt,
-  serde_json) — the crate hand-writes only the bake itself. Check a change with
-  `scripts/hgrp/cook-compare.mjs` (`--clips-within-tolerance` for one that only moves rounding).
+- The asset converter (export → the formats `packages/hgrp` reads, clip bake, KTX2 encoding)
+  lives in the private repository `hgrp-cook`, beside this checkout; it writes into the
+  gitignored `packages/web-client/assets/hgrp/`. Its format docs (clip files, humanoid clips)
+  live there too.
 
 **Nothing is ever built as a package.** All cross-package imports go through the `@ecs/*` /
 `@renderer/*` / `@animation/*` / `@hgrp/*` aliases straight to source; the workspace packages are one compilation unit split

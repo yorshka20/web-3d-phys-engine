@@ -21,7 +21,7 @@ import {
  * translations of the human bones, all of a node no muscle drives, such as the pelvis).
  *
  * Between the two spaces sit two fixed changes per joint that the converter measures and ships
- * in `avatar.binding.json` (scripts/hgrp): the export's mirror in x (Unity → FBX), and the
+ * in `avatar.binding.json` (hgrp-cook): the export's mirror in x (Unity → FBX), and the
  * bone re-orientation between the FBX's joint frames and the glb's (`frames`, the same offset
  * the generic clip bake applies). A joint's glb-local transform is therefore
  * `frame(parent)⁻¹ · mirror(unityLocal) · frame(joint)`.

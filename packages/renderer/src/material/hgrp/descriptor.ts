@@ -52,7 +52,7 @@ export type HGRPShaderVariant =
 
 // The shader id vocabulary (base id per variant, permutation suffix) lives in permutation.ts.
 
-// Shape of preset.json produced by scripts/hgrp/material-preset.mjs (schemaVersion 1).
+// Shape of preset.json produced by hgrp-cook material-preset (schemaVersion 1).
 export interface HGRPPresetMaterial {
   shader: string; // e.g. 'HGRP/CharacterNPR_Skin'
   textures: Record<string, string>; // HGRP slot name -> texture filename

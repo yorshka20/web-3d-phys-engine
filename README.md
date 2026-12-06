@@ -20,7 +20,7 @@ stylized character viewer built on top of them.
 - **A character viewer** (`packages/hgrp` + the web client's viewer stage): it reads a published
   character asset set (models, materials, clips, effects, gameplay data) through a manifest and
   assembles entities from it, with a React workbench for browsing characters, clips, lighting and
-  materials. The asset set itself is not part of this repository.
+  materials. The asset set and the converter that produces it are not part of this repository.
 
 ## Layout
 
@@ -32,9 +32,7 @@ packages/
   hgrp/         the character asset set: manifest, cooked formats, readers, prefabs
   web-client/   Vite app: entry points, demo stages, the viewer stage and its React UI
   gltf-samples/ git submodule of the Khronos glTF sample models (optional)
-scripts/hgrp/   the converter that cooks an exported asset set into the engine's formats
-tools/hgrp-cook Rust crate used by the converter (clip bake, KTX2 encoding)
-docs/           design records: toolchain, frame contract, clip format, humanoid animation
+docs/           design records: toolchain, frame contract, glTF sample coverage
 ```
 
 Dependencies flow one way: `web-client → hgrp → ecs → renderer → animation`. Nothing is built

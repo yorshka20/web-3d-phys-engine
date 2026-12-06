@@ -1,7 +1,7 @@
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 
-// _weapons/index.json, as scripts/hgrp/convert.mjs writes it: every equippable weapon of the data's
+// _weapons/index.json, as hgrp-cook convert writes it: every equippable weapon of the data's
 // WeaponBasicTable
 export interface HGRPWeaponIndex {
   weapons: Record<
@@ -24,7 +24,7 @@ export interface HGRPWeaponRefined extends GLTFDocumentEdits {
   preset: Pick<HGRPPreset, 'materials'>;
 }
 
-// _weapons/<model>/effects.json, as scripts/hgrp/vfx-weapons.mjs writes it
+// _weapons/<model>/effects.json, as hgrp-cook vfx-weapons writes it
 export interface HGRPWeaponEffectPlacement {
   // The library effect
   effect: string;

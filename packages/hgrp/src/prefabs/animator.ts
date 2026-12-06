@@ -34,7 +34,7 @@ export async function attachHGRPAnimator(world: World, character: HGRPCharacter)
   if (file.schemaVersion !== HGRP_ANIMATOR_SCHEMA_VERSION) {
     console.warn(
       `[hgrp] ${character.label}: animator.json schema ${file.schemaVersion}, expected 1 ` +
-        `(re-run scripts/hgrp/convert.mjs); props play no clips`,
+        `(re-run hgrp-cook convert); props play no clips`,
     );
     return;
   }

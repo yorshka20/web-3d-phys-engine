@@ -35,7 +35,7 @@ export async function openHGRPContent(
       let battle = battles.get(path);
       if (!battle) {
         battle = assets
-          .json<HGRPBattle>(path, 3, 'scripts/hgrp/convert.mjs --battle-only')
+          .json<HGRPBattle>(path, 3, 'hgrp-cook convert --battle-only')
           .then((file) => ({
             ...file,
             skills: Object.fromEntries(

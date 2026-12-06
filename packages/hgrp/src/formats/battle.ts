@@ -1,4 +1,4 @@
-// `<character>/battle.json` (scripts/hgrp/battle.mjs): the world side of a character, cooked from
+// `<character>/battle.json` (hgrp-cook battle): the world side of a character, cooked from
 // the export's `battle/` folder. Raw data stays in the export's own field names (`data`, `bundle`,
 // `movement.data`); the viewer interprets it where it is consumed.
 
@@ -225,7 +225,7 @@ export interface HGRPMontage {
   layerIndex: number;
 }
 
-// A MountPoint placed on the converted glb (scripts/hgrp/vfx-mounts.mjs `place`)
+// A MountPoint placed on the converted glb (hgrp-cook vfx-mounts `place`)
 export interface HGRPMountSocket {
   // The glb node, by its path of names below the scene ('' = the scene's first root)
   node: string;

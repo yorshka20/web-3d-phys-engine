@@ -22,7 +22,7 @@ import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
 import { animatorGraph, worldWeaponController } from '../readers/animator';
 import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '../formats/world';
 
-// The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
+// The world model's own weapons (`<actor>/world/`, hgrp-cook convert convertWorldWeapons):
 // models a character carries apart from the equipped weapon —
 // minghe's horse, which his skills call in and ride. A skill shows and hides one by its index
 // (CharWeaponVisibleAction) and drives its own Animator (CharWeaponAnimationAction); each becomes
@@ -125,7 +125,7 @@ export async function loadHGRPWorldWeapons(
   if (file.schemaVersion !== HGRP_WORLD_WEAPONS_SCHEMA_VERSION) {
     console.warn(
       `[hgrp] ${character.label}: world/index.json schema ${file.schemaVersion}, expected 1 ` +
-        `(re-run scripts/hgrp/convert.mjs); no world weapons`,
+        `(re-run hgrp-cook convert); no world weapons`,
     );
     return [];
   }

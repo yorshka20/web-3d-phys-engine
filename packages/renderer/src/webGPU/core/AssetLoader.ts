@@ -464,7 +464,7 @@ export class AssetLoader {
 
   /**
    * Attach clip files to a rigged model, in the order given: each URL is a glTF document
-   * carrying a character's node hierarchy and its animations (scripts/hgrp/anim-convert.mjs
+   * carrying a character's node hierarchy and its animations (hgrp-cook anim-convert
    * writes one per clip), joined onto the model by node path — the model glb itself never has
    * to be rewritten for a clip. The attached clips take the entry's name, which is how a
    * clip baked against another character is told apart in the list; a clip that is not the

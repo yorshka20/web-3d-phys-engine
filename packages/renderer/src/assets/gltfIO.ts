@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'meshoptimizer';
 /**
  * Register what this engine reads glTF with on an IO (WebIO in the app, NodeIO in tests):
  * every extension gltf-transform knows, and the meshopt decoder — the HGRP clips ship
- * EXT_meshopt_compression (scripts/hgrp/clip-io.mjs), decoded here once at load into the
+ * EXT_meshopt_compression (hgrp-cook clip-io), decoded here once at load into the
  * arrays the samplers read every frame.
  */
 export async function withGLTFCodecs<T extends PlatformIO>(io: T): Promise<T> {

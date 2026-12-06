@@ -1,4 +1,4 @@
-// The world model's own weapons (`<actor>/world/index.json`, scripts/hgrp/convert.mjs
+// The world model's own weapons (`<actor>/world/index.json`, hgrp-cook convert
 // convertWorldWeapons): models the character carries apart from the equipped weapon, each with its
 // Animator's base layer.
 export const HGRP_WORLD_WEAPONS_SCHEMA_VERSION = 1;

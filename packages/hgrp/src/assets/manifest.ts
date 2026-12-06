@@ -3,7 +3,7 @@
 // Producers: the dev server plugin (web-client/hgrpAssets.ts) and the deploy tooling. This
 // module is imported by both the browser and Node, so it must stay free of DOM and Vite APIs.
 
-// What the engine knows about a clip before fetching it (scripts/hgrp/convert.mjs writes one
+// What the engine knows about a clip before fetching it (hgrp-cook convert writes one
 // index per clip folder)
 export interface HGRPClipIndex {
   // `humanoid`: the body rides as muscle curves, solved against the playing character's Avatar
@@ -33,7 +33,7 @@ const inCharacter = (rest: string) => new RegExp(`^${CHARACTER}/${rest}$`);
 export const HGRP_ASSET_KINDS = {
   model: inCharacter(String.raw`[^/]+\.glb`),
   preset: inCharacter(String.raw`preset\.json`),
-  // A texture as PNG, or as KTX2 where the cook compressed it (scripts/hgrp/texture-compress.mjs)
+  // A texture as PNG, or as KTX2 where the cook compressed it (hgrp-cook texture-compress)
   texture: inCharacter(String.raw`textures/[^/]+\.(?:png|ktx2)`),
   avatar: inCharacter(String.raw`avatar\.json`),
   avatarBinding: inCharacter(String.raw`avatar\.binding\.json`),
@@ -41,10 +41,10 @@ export const HGRP_ASSET_KINDS = {
   lighting: inCharacter(String.raw`lighting\.json`),
   lightingBinding: inCharacter(String.raw`lighting\.binding\.json`),
   attachments: inCharacter(String.raw`attachments\.json`),
-  // The character's Animator states (scripts/hgrp/convert.mjs) and its props' own clips
+  // The character's Animator states (hgrp-cook convert) and its props' own clips
   animator: inCharacter(String.raw`animator\.json`),
   propClip: inCharacter(String.raw`clips/props/[^/]+/[^/]+\.glb`),
-  // The world model's own weapons (scripts/hgrp/convert.mjs convertWorldWeapons, worldWeapons.ts):
+  // The world model's own weapons (hgrp-cook convert convertWorldWeapons, worldWeapons.ts):
   // their index, and per weapon its model, preset and clips
   worldWeapon: inCharacter(
     String.raw`world/(?:index\.json|[^/]+/(?:[^/]+\.glb|preset\.json|clips/[^/]+\.glb))`,
@@ -53,37 +53,37 @@ export const HGRP_ASSET_KINDS = {
   weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,
   weaponPreset: /^_weapons\/[^/]+\/preset\.json$/,
-  // A weapon's max-refinement variant: edits of its model (scripts/hgrp/convert.mjs)
+  // A weapon's max-refinement variant: edits of its model (hgrp-cook convert)
   weaponRefined: /^_weapons\/[^/]+\/refined\.json$/,
   // The effects a weapon model carries, base and refined, placed on its nodes
-  // (scripts/hgrp/vfx-weapons.mjs); the effects themselves are the library's
+  // (hgrp-cook vfx-weapons); the effects themselves are the library's
   weaponEffects: /^_weapons\/[^/]+\/effects\.json$/,
   weaponTexture: /^_weapons\/textures\/[^/]+\.(?:png|ktx2)$/,
-  // The effect library (scripts/hgrp/vfx.mjs): the effects with their materials, published in
-  // packs by the folders naming them (scripts/hgrp/vfx-packs.mjs), and the meshes and textures
+  // The effect library (hgrp-cook vfx): the effects with their materials, published in
+  // packs by the folders naming them (hgrp-cook vfx-packs), and the meshes and textures
   // they share; a character's triggers name its effects
   vfxPackIndex: /^_vfx\/packs\/index\.json$/,
   vfxPack: /^_vfx\/packs\/(?!index\.json$)[^/]+\.json$/,
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
   vfxTexture: /^_vfx\/textures\/[^/]+\.(?:png|ktx2)$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),
-  // The world side of a character (scripts/hgrp/battle.mjs, formats/battle.ts): skills and their
+  // The world side of a character (hgrp-cook battle, formats/battle.ts): skills and their
   // timelines, montages, mount points, body type, movement data
   battle: inCharacter(String.raw`battle\.json`),
-  // The camera clips its skills take over the view with (scripts/hgrp/skill-cameras.mjs,
+  // The camera clips its skills take over the view with (hgrp-cook skill-cameras,
   // readers/skillCamera.ts), named by `HGRPBattle.cameras`
   skillCamera: inCharacter(String.raw`cameras/[^/]+\.json`),
   // The gameplay settings every character shares: MovementSettings, the squad's formation and
   // follow / AI settings (verbatim from the export)
   gameplaySettings: /^_global\/(?:movement|formation|aiFollow|aiGlobal)\.json$/,
-  // The character weather data (scripts/hgrp/weather.mjs, weatherData.ts): the wetness curves,
+  // The character weather data (hgrp-cook weather, weatherData.ts): the wetness curves,
   // the rain textures' tiling and the textures themselves
   weather: /^_global\/weather\.json$/,
   weatherTexture: /^_global\/weather\/[^/]+\.png$/,
-  // The roster's names and head-card portraits (scripts/hgrp/roster.mjs, roster.ts)
+  // The roster's names and head-card portraits (hgrp-cook roster, roster.ts)
   roster: /^_global\/roster\.json$/,
   rosterPortrait: /^_global\/roster\/[^/]+\.png$/,
-  // Entity render VFX (scripts/hgrp/vfx-entity.mjs): one effect per file, an additive one's
+  // Entity render VFX (hgrp-cook vfx-entity): one effect per file, an additive one's
   // material beside it; their textures are the library's
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,
   vfxEntityPreset: /^_vfx\/entity\/[^/]+\.preset\.json$/,

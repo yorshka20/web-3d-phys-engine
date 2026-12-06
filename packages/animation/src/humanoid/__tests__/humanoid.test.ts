@@ -99,7 +99,7 @@ describe('muscle space', () => {
   });
 });
 
-// The converted yvonne Avatar, when the machine-local assets are present (scripts/hgrp/convert.mjs
+// The converted yvonne Avatar, when the machine-local assets are present (hgrp-cook convert
 // with --humanoid-src copies it beside the model).
 const avatarPath = resolve(__dirname, '../../../../web-client/assets/hgrp/yvonne/avatar.json');
 describe.skipIf(!existsSync(avatarPath))('yvonne avatar', () => {

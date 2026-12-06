@@ -3,7 +3,7 @@ import type { Document, Node } from '@gltf-transform/core';
 /**
  * Edits applied to a glTF document before it is registered: a variant of a model that ships
  * as the differences to it rather than as a second file (an HGRP weapon's max refinement,
- * scripts/hgrp/convert.mjs writeRefinedVariant). Nodes are addressed by name.
+ * hgrp-cook convert writeRefinedVariant). Nodes are addressed by name.
  */
 export interface GLTFDocumentEdits {
   // Per node: material name -> the material that replaces it on that node's primitives. The

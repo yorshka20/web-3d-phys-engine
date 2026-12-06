@@ -3,7 +3,7 @@ import { MUSCLES, MUSCLE_COUNT, type HumanoidRoot } from '../humanoid/humanoid';
 
 /**
  * The pose a clip is played against when a layer adds it (Unity's additive reference pose,
- * baked into the clip at import; scripts/hgrp/clip-glb.mjs writeReferenceExtras): an additive
+ * baked into the clip at import; hgrp-cook clip-glb writeReferenceExtras): an additive
  * layer adds the clip's difference from it. Values are in the spaces the clip's own samples
  * are in — node channels in the model's local frames, the humanoid body as the clip's muscle
  * and root curves.

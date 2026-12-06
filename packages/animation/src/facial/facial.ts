@@ -14,7 +14,7 @@ import { sampleAnimationSampler } from '../clip/sampler';
 
 export type FacialRegion = 'eyeR' | 'eyeL' | 'browR' | 'browL' | 'mouth' | 'other' | 'shader';
 
-// facial.json, written by the converter beside the model (scripts/hgrp/facial.mjs)
+// facial.json, written by the converter beside the model (hgrp-cook facial)
 interface FacialJson {
   rig: string;
   disableBlink: boolean;
@@ -366,7 +366,7 @@ let accum = new Float32Array(0);
  * The rig's pose (rest plus the ctrls' offsets) is a local transform in the FBX's terms — at rest,
  * the prefab's own pose, which the body clips key on the bones the rig leaves alone too — and is
  * written into the glb's as parentFrame⁻¹ · pose · frame, the change every clip channel went
- * through (scripts/hgrp/clip-glb.mjs bindFrame). The glb rest is no stand-in for it: it is the
+ * through (hgrp-cook clip-glb bindFrame). The glb rest is no stand-in for it: it is the
  * meshes' bind, which dapan's head bones hold 20° and 4 cm off the prefab pose that his glasses'
  * joint keeps, and Blender re-frames some nodes (zhuangfy's eyes sit 2 cm off their FBX frame).
  * The scale goes through the frame's rotation exactly when that rotation permutes axes, the only

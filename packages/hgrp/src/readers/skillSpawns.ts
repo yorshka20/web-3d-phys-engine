@@ -572,7 +572,7 @@ class SpawnReader {
         return compareValues(a, compare, b);
       }
       case 'CheckMainCharacterCondition+Data': {
-        // As the cook decides it (MAIN_CHARACTER_SOURCES in scripts/hgrp/battle.mjs)
+        // As the cook decides it (MAIN_CHARACTER_SOURCES in hgrp-cook battle)
         const source = (condition.checkTarget as TargetSettings).targetSource;
         const name = this.enums.nameOf('TargetSource', source);
         if (name === 'Source' || name === 'MainCharacter') return true;

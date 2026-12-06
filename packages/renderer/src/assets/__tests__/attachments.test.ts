@@ -16,7 +16,7 @@ import {
   type HumanoidModelBinding,
 } from '@animation/humanoid/binding';
 
-// The mounts scripts/hgrp/convert.mjs writes (attachments.mjs), checked on the machine-local
+// The mounts hgrp-cook convert writes (attachments.mjs), checked on the machine-local
 // assets when present: a prop grafted into the character glb and animated by the clip its own
 // Animator plays in the state the character plays (animator.json), on the same clock as the
 // character clip, and a weapon of the library placed on its

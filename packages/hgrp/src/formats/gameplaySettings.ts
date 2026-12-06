@@ -1,6 +1,6 @@
 import type { UnityAnimationCurve } from './curve';
 
-// `_global/{movement,formation,aiFollow,aiGlobal}.json` (scripts/hgrp/battle.mjs): the data's
+// `_global/{movement,formation,aiFollow,aiGlobal}.json` (hgrp-cook battle): the data's
 // gameplay ScriptableObjects, copied verbatim from the export. The types name the fields the viewer
 // reads, in the export's own names; the rest of each asset is there but untyped.
 

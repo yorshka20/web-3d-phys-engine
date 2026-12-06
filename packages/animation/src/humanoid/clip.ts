@@ -10,7 +10,7 @@ import {
 } from './humanoid';
 
 /**
- * A humanoid clip as it ships in a clip glb (docs/hgrp-humanoid-animation.md §4): the body is
+ * A humanoid clip as it ships in a clip glb (hgrp-cook docs/hgrp-humanoid-animation.md §4): the body is
  * not baked into node channels but carried as muscle, root and goal curves — ordinary
  * animation samplers no channel targets, referenced by index from the animation's
  * `extras.HGRP_humanoid`. A viewer that ignores the extras still plays the secondary bones'

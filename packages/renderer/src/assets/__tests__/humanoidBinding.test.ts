@@ -18,7 +18,7 @@ import {
 import { sampleHumanoidClip } from '@animation/humanoid/clip';
 import { clipGoalToRootSpace, HUMAN_BONES, type HumanoidGoal } from '@animation/humanoid/humanoid';
 
-// A converted character folder, when the machine-local assets are present (scripts/hgrp/
+// A converted character folder, when the machine-local assets are present (hgrp-cook
 // convert.mjs with --humanoid-src writes the model, avatar.json, avatar.binding.json and the
 // clips): yvonne by default, or the folder HGRP_HUMANOID_ASSETS names with a clip whose goals
 // sit on its own rig to a few millimetres (`interact_camera_01` does on every character).

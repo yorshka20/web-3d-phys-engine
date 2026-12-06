@@ -1,4 +1,4 @@
-// The KTX2 container as the HGRP cook publishes it (scripts/hgrp/texture-compress.mjs), told
+// The KTX2 container as the HGRP cook publishes it (hgrp-cook texture-compress), told
 // from a PNG by its file identifier.
 
 // KTX 2.0 §3.1 file identifier: «KTX 20»\r\n\x1A\n

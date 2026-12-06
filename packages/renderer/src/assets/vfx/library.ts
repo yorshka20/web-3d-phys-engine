@@ -16,9 +16,9 @@ import { WebGPUMaterialDescriptor } from '../../material/types';
 import { AssetLoader } from '../../webGPU/core/AssetLoader';
 import { assetRegistry } from '../../webGPU/core/AssetRegistry';
 
-// The cooked effect library (`<hgrp root>/_vfx/`, scripts/hgrp/vfx.mjs) as the particle
+// The cooked effect library (`<hgrp root>/_vfx/`, hgrp-cook vfx) as the particle
 // simulation consumes it. Effects and their presets come in packs (`packs/`,
-// scripts/hgrp/vfx-packs.mjs): the pack index names each effect's pack, and a pack is fetched
+// hgrp-cook vfx-packs): the pack index names each effect's pack, and a pack is fetched
 // once, with every effect in it, the first time one of them is asked for. Then each effect is an effect with everything its renderers draw with resolved — its
 // materials built from its preset, their textures and its meshes registered. A material whose
 // shader has an HGRP particle path becomes the HGRP material the character stages build from
@@ -112,7 +112,7 @@ function packIndex(library: VfxLibrary): Promise<VfxPackIndex> {
       if (read.schemaVersion !== VFX_PACK_SCHEMA_VERSION) {
         throw new Error(
           `[vfx] packs/index.json schema ${read.schemaVersion}, expected ` +
-            `${VFX_PACK_SCHEMA_VERSION} (re-run scripts/hgrp/convert.mjs --vfx-only)`,
+            `${VFX_PACK_SCHEMA_VERSION} (re-run hgrp-cook convert --vfx-only)`,
         );
       }
       return read;
@@ -158,7 +158,7 @@ export function loadVfxEffect(library: VfxLibrary, name: string): Promise<Loaded
 }
 
 /**
- * The entity render VFX `name` (scripts/hgrp/vfx-entity.mjs), ready to register on an
+ * The entity render VFX `name` (hgrp-cook vfx-entity), ready to register on an
  * EntityRenderVfxComponent: an additive effect's overlay material built from its preset on the
  * character material path (a shader the HGRP family does not implement is reported and the
  * effect draws no overlay), a dissolve effect's texture resolved to its URL. Loaded on first

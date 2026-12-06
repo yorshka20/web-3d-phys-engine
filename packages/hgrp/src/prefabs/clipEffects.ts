@@ -18,7 +18,7 @@ import { hgrpPlayingNow } from './animator';
 import type { HGRPContent } from '../content';
 import type { HGRPCharacter } from './character';
 
-// The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
+// The effects a character's clips bring (`<actor>/vfx.json`, hgrp-cook vfx): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
 // whenever a clip starts, and the effects a clip names are loaded when the clip is attached
 // (loadHGRPCharacter, ensureHGRPClip) — every clip is attached before it can play, so its
@@ -39,7 +39,7 @@ function triggersOf(
   const { vfxPath } = character.source;
   if (!vfxPath) return Promise.resolve(undefined);
   return content.assets
-    .json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
+    .json<HGRPVfxTriggers>(vfxPath, 2, 'hgrp-cook vfx --triggers-only')
     .catch((error: unknown) => {
       console.warn(`[hgrp] ${character.label}: no effects`, error);
       return undefined;
