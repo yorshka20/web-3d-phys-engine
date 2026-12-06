@@ -21,6 +21,7 @@ import { LocomotionAnimSystem } from '@ecs/systems/movement/LocomotionAnimSystem
 import { AttackComboSystem } from '@ecs/systems/combat/AttackComboSystem';
 import { StateSkillSystem } from '@ecs/systems/combat/StateSkillSystem';
 import { SkillSpawnSystem } from '@ecs/systems/combat/SkillSpawnSystem';
+import { SkillWeaponSystem } from '@ecs/systems/combat/SkillWeaponSystem';
 import { PlayerControlSystem } from '@ecs/systems/movement/PlayerControlSystem';
 import { SquadFollowSystem } from '@ecs/systems/movement/SquadFollowSystem';
 import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
@@ -100,6 +101,7 @@ export async function bootApp({
   world.addSystem(new SkeletonPoseSystem());
   world.addSystem(new StateSkillSystem());
   world.addSystem(new SkillSpawnSystem());
+  world.addSystem(new SkillWeaponSystem());
   world.addSystem(new ClipEffectSystem());
   world.addSystem(new SkillEffectSystem());
   world.addSystem(new ParameterVisibilitySystem());

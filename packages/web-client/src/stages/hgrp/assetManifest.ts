@@ -44,6 +44,11 @@ export const HGRP_ASSET_KINDS = {
   // The character's Animator states (scripts/hgrp/convert.mjs) and its props' own clips
   animator: inCharacter(String.raw`animator\.json`),
   propClip: inCharacter(String.raw`clips/props/[^/]+/[^/]+\.glb`),
+  // The world model's own weapons (scripts/hgrp/convert.mjs convertWorldWeapons, worldWeapons.ts):
+  // their index, and per weapon its model, preset and clips
+  worldWeapon: inCharacter(
+    String.raw`world/(?:index\.json|[^/]+/(?:[^/]+\.glb|preset\.json|clips/[^/]+\.glb))`,
+  ),
   clip: new RegExp(String.raw`^(?:_common/[^/]+|${CHARACTER})/clips/[^/]+\.glb$`),
   weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,

@@ -142,6 +142,8 @@ interface HGRPCharacterSource {
   propClipUrls: Record<string, string>;
   // Its skill camera tracks, by path in the folder (`cameras/<clip>.json`, as battle.json names them)
   skillCameraUrls: Record<string, string>;
+  // Its world weapons (worldWeapons.ts), by path in the folder (`world/index.json`, ...)
+  worldUrls: Record<string, string>;
 }
 
 // attachments.json, as scripts/hgrp/convert.mjs writes it
@@ -389,6 +391,7 @@ function readRoster({
     return byFolder;
   };
   const skillCameraUrlsByFolder = inFolder('skillCamera');
+  const worldUrlsByFolder = inFolder('worldWeapon');
 
   const propClipUrlsByFolder = new Map<string, Record<string, string>>();
   for (const [path, url] of filesOf('propClip')) {
@@ -474,6 +477,7 @@ function readRoster({
           battleUrl: fileIn('battle', folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
           skillCameraUrls: skillCameraUrlsByFolder.get(folder) ?? {},
+          worldUrls: worldUrlsByFolder.get(folder) ?? {},
         },
         entity: undefined,
         visible: false,

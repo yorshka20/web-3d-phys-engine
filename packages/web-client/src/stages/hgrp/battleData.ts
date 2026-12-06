@@ -2,6 +2,13 @@
 // the export's `battle/` folder. Raw game data stays in the client's own field names (`data`,
 // `bundle`, `movement.data`); the viewer interprets it where it is consumed.
 
+// An Animator parameter write: the parameter by Animator.StringToHash (unsigned), its value
+export interface HGRPAnimatorParameterWrite {
+  hash: number;
+  type: 'Float' | 'Int' | 'Bool' | 'Trigger';
+  value: number | boolean;
+}
+
 // One timeline action of a skill, on the skill's frame clock (`HGRPSkill.frameRate`). Frames
 // are [start, end): an action is active while start <= frame < end.
 export type HGRPSkillAction =
@@ -45,10 +52,23 @@ export type HGRPSkillAction =
       data: Record<string, unknown>;
     }
   | {
+      // CharWeaponVisibleAction: from `start` the weapon `data.weaponIndex` (or every weapon,
+      // `data.includeAllWeapons`) shows or hides, `data.visible`
       kind: 'weaponVisible';
       start: number;
       end: number;
       data: Record<string, unknown>;
+    }
+  | {
+      // CharWeaponAnimationAction: at `start` the weapon `weapon`'s own Animator gets `set`; at
+      // `end` it gets `onEnd`, and `onInterrupt` when the cast stops before `end`
+      kind: 'weaponAnimation';
+      start: number;
+      end: number;
+      weapon: number;
+      set: HGRPAnimatorParameterWrite;
+      onEnd: HGRPAnimatorParameterWrite | null;
+      onInterrupt: HGRPAnimatorParameterWrite | null;
     }
   | {
       // DamageAction: the hit frames

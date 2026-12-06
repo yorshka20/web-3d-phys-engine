@@ -6,8 +6,8 @@
  * own state of that path.
  *
  * Returns one row per Animator: `{ host, mount, effect, gameObject, controller, defaultState,
- * clips, parameters, states }`, where `host` is the index's kind (`model`, `deco`,
- * `staticWeapon`, `weapon`, `effect`), `mount` the attachment row it runs on (null for the
+ * clips, parameters, states, anyState }`, where `host` is the index's kind (`model`, `deco`,
+ * `staticWeapon`, `weapon`, `worldWeapon`, `effect`), `mount` the attachment row it runs on (null for the
  * model), `effect` the effect prefab (an effect's own Animator), `gameObject` the name of the
  * object the Animator sits on (its clips' bindings are relative to it), `controller` the
  * controller's file name without extension, `defaultState` the full path of the state its first
@@ -17,7 +17,8 @@
  * layer as `{ layer, fullPath, clip, loop, speed, effects, transitions }`: `clip` the clip the
  * state's motion plays on this Animator (an override controller's swap applied; null for a state
  * without a motion), `effects` the AnimatorBehaviourPlayEffect items the state spawns on entry,
- * verbatim, `transitions` the state's own transitions in the order Unity tries them (readTransition).
+ * verbatim, `transitions` the state's own transitions in the order Unity tries them
+ * (readTransition); `anyState` every layer's AnyState transitions as `{ layer, ...transition }`.
  * A host without an Animator (`controller: null`) is left out. Returns [] when the folder has no
  * `animator/`.
  */
@@ -58,6 +59,7 @@ export function readAnimators(hostDir) {
       defaultState: controller.defaultState,
       clips: animator.clips ?? null,
       parameters: controller.parameters,
+      anyState: controller.anyState,
       states: controller.states.map((state) => ({
         ...state,
         clip: state.clip === null ? null : (swap.get(state.clip) ?? state.clip),
@@ -82,6 +84,7 @@ function effectAnimationRow(animator) {
     defaultState: 'start',
     clips: animator.clips ?? null,
     parameters: [],
+    anyState: [],
     states: [
       {
         layer: 0,
@@ -101,14 +104,15 @@ function effectAnimationRow(animator) {
 }
 
 /**
- * One controller file: `{ name, parameters, states, defaultState }` (see readAnimators; no
- * override applied).
+ * One controller file: `{ name, parameters, states, anyState, defaultState }` (see readAnimators;
+ * no override applied).
  */
 export function readController(file) {
   const controller = JSON.parse(fs.readFileSync(file, 'utf8'));
   const behaviours = controller.m_StateMachineBehaviours ?? [];
   const byState = controller.behavioursByState ?? {};
   const states = [];
+  const anyState = [];
   let defaultState = null;
   (controller.m_Controller?.m_StateMachineArray ?? []).forEach((machine, layer) => {
     if (layer === 0) {
@@ -116,6 +120,9 @@ export function readController(file) {
       defaultState = unwrap(layerStates[index])?.m_FullPathIDName ?? null;
     }
     const selectors = (unwrap(machine).m_SelectorStateConstantArray ?? []).map(unwrap);
+    for (const transition of unwrap(machine).m_AnyStateTransitionConstantArray ?? []) {
+      anyState.push({ layer, ...readTransition(unwrap(transition), selectors) });
+    }
     for (const wrapped of unwrap(machine).m_StateConstantArray ?? []) {
       const state = unwrap(wrapped);
       const fullPath = state.m_FullPathIDName;
@@ -140,7 +147,7 @@ export function readController(file) {
     type,
     default: value,
   }));
-  return { name: path.basename(file, '.json'), parameters, states, defaultState };
+  return { name: path.basename(file, '.json'), parameters, states, anyState, defaultState };
 }
 
 // A transition's destination is a state, or a selector node (a sub-machine's entry or exit),

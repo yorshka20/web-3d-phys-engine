@@ -20,6 +20,12 @@ import { type HGRPSkillCameras, loadHGRPSkillCameras } from './skillCamera';
 import { characterMounts, EffectActionReader, SELF_SOURCES } from './skillEffectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from './skillSpawns';
 import { loadHGRPEffect } from './vfx';
+import {
+  attachHGRPWorldWeapons,
+  type HGRPWorldWeapon,
+  loadHGRPWorldWeapons,
+  removeHGRPWorldWeapons,
+} from './worldWeapons';
 
 // The effects of a controlled character's skills (`<actor>/battle.json`, scripts/hgrp/battle.mjs):
 // the EffectActions on the timelines of the skills its actions cast become its
@@ -44,6 +50,8 @@ export interface HGRPSkillVfx {
   effects: Map<string, LoadedSkillEffect>;
   // The views the skills take over (skillCamera.ts)
   cameras: HGRPSkillCameras;
+  // The world model's own weapons the skills show and animate (worldWeapons.ts)
+  worldWeapons: HGRPWorldWeapon[];
 }
 
 /**
@@ -114,6 +122,7 @@ export async function loadHGRPSkillVfx(
   );
   progress?.add(names.size);
   const cameras = loadHGRPSkillCameras(character, battle, skillIds, mounts.root);
+  const worldWeapons = loadHGRPWorldWeapons(character, battle, mounts, skillIds);
   await Promise.all(
     [...names].map((name) =>
       loadHGRPEffect(name)
@@ -135,7 +144,14 @@ export async function loadHGRPSkillVfx(
       );
     }
   }
-  return { byState, bySkill, spawns, effects, cameras: await cameras };
+  return {
+    byState,
+    bySkill,
+    spawns,
+    effects,
+    cameras: await cameras,
+    worldWeapons: await worldWeapons,
+  };
 }
 
 /**
@@ -197,10 +213,12 @@ export function attachHGRPSkillVfx(
     entity.addComponent(world.createComponent(SkillCameraComponent, cameraProps));
   }
   entity.addComponent(world.createComponent(StateSkillsComponent, { byState: skills.byState }));
+  attachHGRPWorldWeapons(world, character, skills.worldWeapons);
 }
 
 /** Stops casting from `character`'s graph: a cast going on ends there. */
 export function detachHGRPSkillVfx(character: HGRPStageCharacter): void {
+  removeHGRPWorldWeapons(character);
   const entity = character.entity;
   if (!entity?.tryGetComponent(StateSkillsComponent)) return;
   entity.removeComponent(StateSkillsComponent.componentName);

@@ -120,6 +120,19 @@ function cookMontage(montage, locate) {
   };
 }
 
+// AnimatorControllerParameterType
+const PARAMETER_TYPES = { 1: 'Float', 3: 'Int', 4: 'Bool', 9: 'Trigger' };
+
+// A weapon Animator parameter write (CharWeaponAnimationAction's AnimatorParamAction): the
+// parameter by Animator.StringToHash, unsigned as the controller files list it, and its value
+function animatorParameterOf(param) {
+  const type = PARAMETER_TYPES[param.paramType];
+  if (!type) throw new Error(`CharWeaponAnimationAction: parameter type ${param.paramType}`);
+  const value =
+    type === 'Float' ? param.floatValue : type === 'Int' ? param.intValue : param.boolValue;
+  return { hash: param.animatorParam >>> 0, type, value };
+}
+
 function strip(action) {
   const {
     $type: _t,
@@ -174,6 +187,17 @@ function cookAction(action, start, end) {
       };
     case 'CharWeaponVisibleAction+CharWeaponVisibleActionData':
       return { kind: 'weaponVisible', ...frames, data: strip(action) };
+    case 'CharWeaponAnimationAction+CharWeaponAnimationActionData':
+      return {
+        kind: 'weaponAnimation',
+        ...frames,
+        weapon: action.weaponId,
+        set: animatorParameterOf(action.paramAction),
+        onEnd: action.actionOnEnd ? animatorParameterOf(action.endAction) : null,
+        onInterrupt: action.actionOnInterrupt
+          ? animatorParameterOf(action.interruptionAction)
+          : null,
+      };
     case 'DamageAction+DamageActionData':
       return { kind: 'damage', ...frames };
     case 'SpawnAbilityEntity+Data':

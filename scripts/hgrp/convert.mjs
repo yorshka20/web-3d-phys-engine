@@ -1183,8 +1183,20 @@ function vfxPresets() {
   return { presets, keep };
 }
 
+// The character's preset and its world weapons' (convertWorldWeapons), which sample its textures
 function actorPresets(outDir) {
-  return [{ file: path.join(outDir, 'preset.json'), materials: (json) => json.materials }];
+  const worldDir = path.join(outDir, WORLD_FOLDER);
+  const world = fs.existsSync(worldDir)
+    ? fs
+        .readdirSync(worldDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(worldDir, entry.name, 'preset.json'))
+        .filter((file) => fs.existsSync(file))
+    : [];
+  return [path.join(outDir, 'preset.json'), ...world].map((file) => ({
+    file,
+    materials: (json) => json.materials,
+  }));
 }
 
 // Every preset sampling the weapon library's shared textures: each model's and its refined
@@ -1645,6 +1657,176 @@ function writeAttachmentLayout(outDir, layout, weaponBlock) {
   );
 }
 
+// The world model's own weapons (the export's `worldWeapon` attachment rows): minghe's horse,
+// typhoea's bow. Each lives in `<actor>/world/<name>/`, a model of its own the engine carries on
+// the character (world/index.json says where and when).
+const WORLD_FOLDER = 'world';
+
+// Animator condition modes (UnityEditor.Animations.AnimatorConditionMode), as the export names them
+const CONDITION_MODES = new Set(['If', 'IfNot', 'Greater', 'Less', 'Equals', 'NotEqual']);
+
+/**
+ * The world weapons of a character (README "World weapons"): each prefab through the prefab step
+ * into `world/<name>/<name>.glb` (origin at its Unity root, behind the row's `localTransform`), its
+ * materials verbatim as `world/<name>/preset.json` (their textures are the character's, copied
+ * with its folder), the clips its own Animator's base layer plays baked on the prefab into
+ * `world/<name>/clips/<clip>.glb`, and `world/index.json`: per weapon, the skills' weapon index,
+ * the MountPoints it sits on in the WeaponComponent's Idle and Fight states, whether it shows in
+ * each, and its Animator (parameters, the base layer's states and transitions, AnyState's
+ * first), which the skills drive through CharWeaponAnimationAction. A mount on another weapon
+ * (`mountToWeapon`) has no counterpart yet and is written as null. Returns whether every weapon
+ * converted.
+ */
+async function convertWorldWeapons(log, actor, actorDir, outDir, workDir) {
+  const worldDir = path.join(outDir, WORLD_FOLDER);
+  fs.rmSync(worldDir, { recursive: true, force: true });
+  const attachments = readAttachmentManifest(actorDir);
+  const rows = (attachments?.worldMounts ?? []).filter(
+    (row) => row.kind === 'worldWeapon' && row.file,
+  );
+  if (rows.length === 0) return true;
+  const animators = readAnimators(actorDir);
+  const scratch = path.join(workDir, WORLD_FOLDER);
+  resetDir(scratch);
+  let ok = true;
+  const weapons = [];
+  for (const row of rows) {
+    try {
+      const dir = path.join(worldDir, row.name);
+      const clipsDir = path.join(dir, 'clips');
+      fs.mkdirSync(clipsDir, { recursive: true });
+      const prepared = await preparePrefab(
+        log,
+        path.join(attachments.dir, row.file),
+        path.join(scratch, `${row.name}.glb`),
+      );
+      const glbPath = path.join(dir, `${row.name}.glb`);
+      await writeWeaponModel(prepared, row.localTransform, glbPath);
+      const set = readJson(path.join(attachments.dir, row.preset));
+      fs.writeFileSync(
+        path.join(dir, 'preset.json'),
+        JSON.stringify(
+          { schemaVersion: set.schemaVersion, character: row.name, materials: set.materials },
+          null,
+          2,
+        ),
+      );
+
+      const animator = animators.find(
+        (candidate) => candidate.host === 'worldWeapon' && candidate.mount === row.name,
+      );
+      const states = (animator?.states ?? []).filter((state) => state.layer === 0);
+      const wanted = new Set(states.map((state) => state.clip).filter(Boolean));
+      const { clips: delivered } = readAttachmentClips(attachments, row);
+      const clips = delivered.filter((clip) => wanted.has(clip.name));
+      const lacking = [...wanted].filter((name) => !delivered.some((clip) => clip.name === name));
+      if (lacking.length > 0) {
+        log.warn(
+          `[world] ${actor}/${row.name}: states name clips not delivered: ${lacking.join(', ')}`,
+        );
+      }
+      const baker = await clipBaker();
+      const context = await baker.context({
+        modelGlbPath: prepared.glbPath,
+        bindPose: prepared.bindPose,
+        reach: await readJointReach(prepared.glbPath),
+        meshTargets: await readMeshTargets(prepared.glbPath, prepared.fbx),
+      });
+      const results = await Promise.allSettled(
+        clips.map((clip) =>
+          baker.bake(context, { clip, outClipsDir: clipsDir, label: `${actor}/${row.name}` }),
+        ),
+      );
+      baker.release(context);
+      const baked = new Set();
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          ok = false;
+          log.error(
+            `[world] ${actor}/${row.name}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
+          );
+          continue;
+        }
+        for (const { level, text } of result.value.lines) log[level](text);
+        if (result.value.row) baked.add(clips[i].name);
+      }
+      await compressModel(glbPath);
+
+      const world = row.world;
+      const mountOf = (target) =>
+        target.mountToWeapon
+          ? null
+          : { mountPoint: target.mountPointName, node: target.path ?? null };
+      const transitionOf = (from, transition) => {
+        for (const condition of transition.conditions) {
+          if (!CONDITION_MODES.has(condition.mode)) {
+            throw new Error(`${row.name}: Animator condition mode ${condition.mode}`);
+          }
+        }
+        return {
+          from,
+          to: transition.destination,
+          conditions: transition.conditions,
+          ...(transition.hasExitTime ? { exitTime: transition.exitTime } : {}),
+          duration: transition.duration,
+          fixedDuration: transition.fixedDuration,
+          offset: transition.offset,
+        };
+      };
+      const transitions = animator
+        ? [
+            ...animator.anyState
+              .filter((transition) => transition.layer === 0 && transition.destination)
+              .map((transition) => transitionOf('*', transition)),
+            ...states.flatMap((state) =>
+              state.transitions
+                .filter((transition) => transition.destination)
+                .map((transition) => transitionOf(state.fullPath, transition)),
+            ),
+          ]
+        : [];
+      weapons.push({
+        name: row.name,
+        weaponIndex: world.weaponIndex,
+        show: { idle: world.showWhenIdle, fight: world.showWhenFight },
+        mount: { idle: mountOf(world.idle), fight: mountOf(world.fight) },
+        model: `${row.name}/${row.name}.glb`,
+        preset: `${row.name}/preset.json`,
+        animator: animator
+          ? {
+              entry: animator.defaultState,
+              parameters: animator.parameters,
+              states: states.map((state) => ({
+                path: state.fullPath,
+                clip:
+                  state.clip !== null && baked.has(state.clip)
+                    ? `${row.name}/clips/${state.clip}.glb`
+                    : null,
+                clipName: state.clip,
+                loop: state.loop,
+                speed: state.speed,
+              })),
+              transitions,
+            }
+          : null,
+      });
+      log.log(
+        `[world] ${actor}/${row.name}: weapon ${world.weaponIndex}, ${states.length} states, ` +
+          `${baked.size} clips`,
+      );
+    } catch (error) {
+      ok = false;
+      log.error(`[world] ${actor}/${row.name}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.writeFileSync(
+    path.join(worldDir, 'index.json'),
+    JSON.stringify({ schemaVersion: 1, weapons }, null, 2),
+  );
+  return ok;
+}
+
 const WEAPONS_FOLDER = '_weapons';
 const VFX_FOLDER = '_vfx';
 
@@ -1890,13 +2072,15 @@ async function convertActor(actor, log) {
         )
       : undefined;
     if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
+    // Before the textures are compressed: their presets sample the character's folder
+    const worldOk = await convertWorldWeapons(log, actor, actorDir, outDir, workDir);
 
     await writePreset(log, materials, texDir, glbPath, outDir, attachments);
     await compressFolder(log, texDir, actorPresets(outDir));
 
     await writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir);
 
-    let ok = true;
+    let ok = worldOk;
     const problems = await verifyGlb(glbPath, log);
     if (problems.length > 0) {
       log.error(`[verify] FAILED:\n  ${problems.join('\n  ')}`);

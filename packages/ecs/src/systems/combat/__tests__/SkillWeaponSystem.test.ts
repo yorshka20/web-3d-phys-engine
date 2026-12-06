@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
+import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
+import {
+  SkillWeaponComponent,
+  type SkillWeaponTimeline,
+} from '../../../components/combat/SkillWeaponComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
+import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
+import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
+import { Entity } from '../../../core/ecs/Entity';
+import { World } from '../../../core/ecs/World';
+import { SkillWeaponSystem } from '../SkillWeaponSystem';
+
+import type { AnimationClip } from '@animation/clip/types';
+
+function clipOf(name: string): AnimationClip {
+  return {
+    name,
+    duration: 5,
+    channels: [],
+    samplers: [],
+    parameters: [],
+    objects: { activation: [], blendShapes: [] },
+    events: [],
+  };
+}
+
+// The graph enters a state only once its clip is attached
+const library = new Map(['idle', 'ride', 'leave'].map((name) => [name, clipOf(name)]));
+const clips = (name: string) => library.get(name);
+
+// A mount's Animator: a trigger per state, from any state
+function mountGraph(): AnimGraphInstance {
+  return new AnimGraphInstance(
+    compileAnimGraph({
+      name: 'mount',
+      params: {
+        tIdle: { type: 'trigger' },
+        tRide: { type: 'trigger' },
+        tLeave: { type: 'trigger' },
+      },
+      root: {
+        kind: 'stateMachine',
+        entry: 'idle',
+        states: {
+          idle: { kind: 'clip', clip: 'idle' },
+          ride: { kind: 'clip', clip: 'ride' },
+          leave: { kind: 'clip', clip: 'leave' },
+        },
+        transitions: [
+          { from: '*', to: 'idle', when: [{ trigger: 'tIdle' }], duration: 0 },
+          { from: '*', to: 'ride', when: [{ trigger: 'tRide' }], duration: 0 },
+          { from: '*', to: 'leave', when: [{ trigger: 'tLeave' }], duration: 0 },
+        ],
+      },
+    }),
+  );
+}
+
+describe('SkillWeaponSystem', () => {
+  let world: World;
+  let cast: SkillCastComponent;
+  let render: WebGPU3DRenderComponent;
+  let graph: AnimGraphInstance;
+
+  beforeEach(() => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    world.addSystem(new SkillWeaponSystem());
+    const host: Entity = world.createEntity('object');
+    cast = world.createComponent(SkillCastComponent, {}) as SkillCastComponent;
+    host.addComponent(cast);
+    const skeleton = world.createComponent(SkeletonComponent, {}) as SkeletonComponent;
+    skeleton.worldMatrices = new Float32Array(16);
+    host.addComponent(skeleton);
+    world.addEntity(host);
+
+    const weapon = world.createEntity('object');
+    render = world.createComponent(WebGPU3DRenderComponent, {
+      visible: true,
+    }) as WebGPU3DRenderComponent;
+    weapon.addComponent(render);
+    graph = mountGraph();
+    weapon.addComponent(world.createComponent(AnimGraphComponent, { graph }));
+    weapon.addComponent(
+      world.createComponent(SkillWeaponComponent, {
+        host: host.id,
+        bySkill: new Map<string, SkillWeaponTimeline>([
+          [
+            'ultimate',
+            {
+              visibility: [
+                { start: 0, visible: true },
+                { start: 4, visible: false },
+              ],
+              animations: [
+                { start: 0, end: 2, set: { kind: 'trigger', param: 'tRide' } },
+                {
+                  start: 2,
+                  end: 10,
+                  set: { kind: 'trigger', param: 'tLeave' },
+                  onInterrupt: { kind: 'trigger', param: 'tIdle' },
+                },
+              ],
+            },
+          ],
+        ]),
+        shown: { idle: false, fight: false },
+        fightClip: /_battle_/,
+      }),
+    );
+    world.addEntity(weapon);
+  });
+
+  const step = async (elapsed: number) => {
+    cast.elapsed = elapsed;
+    await world.updateRender(1 / 60);
+    graph.advance(1 / 60, clips);
+  };
+
+  it('hides the weapon outside a cast where its idle / fight rule does', async () => {
+    await world.updateRender(1 / 60);
+    expect(render.isVisible()).toBe(false);
+  });
+
+  it('shows it and plays its triggers as the cast passes their frames', async () => {
+    cast.begin('ultimate');
+    await step(0);
+    expect(render.isVisible()).toBe(true);
+    expect(graph.state).toBe('ride');
+    await step(1);
+    expect(graph.state).toBe('ride');
+    await step(2.5);
+    expect(graph.state).toBe('leave');
+    await step(4);
+    expect(render.isVisible()).toBe(false);
+  });
+
+  it('sends the interruption write when the cast stops before an animation ends', async () => {
+    cast.begin('ultimate');
+    await step(0);
+    await step(3);
+    expect(graph.state).toBe('leave');
+    cast.end();
+    await world.updateRender(1 / 60);
+    graph.advance(1 / 60, clips);
+    expect(graph.state).toBe('idle');
+    expect(render.isVisible()).toBe(false);
+  });
+});
