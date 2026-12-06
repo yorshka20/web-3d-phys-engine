@@ -333,6 +333,28 @@ describe('hgrpCombatPlan', () => {
     });
   });
 
+  // Shaped after laevat's ultimate: the endless buff of its mode is created by none of her
+  // timelines, so the ultimate opens it for the table's length
+  it('opens the table’s mode from the ultimate when no timeline creates its endless buff', () => {
+    const ring = {
+      ...ULT_BATTLE,
+      modes: [
+        {
+          modeId: 'm',
+          modeLayer: 0,
+          overrideNormalAttackList: true,
+          normalAttackList: ['a1'],
+          overrideCmdMapping: false,
+          cmdMapping: { _keyData: [], _valueData: [] },
+        },
+      ],
+      modeBuffs: { ring: { modes: ['m'], lifeType: 1, duration: fixed(15) } },
+    } as unknown as HGRPBattle;
+    expect(hgrpCombatPlan(ring, { mode: { id: 'm', seconds: 30 } }).modes.opens).toEqual([
+      { skill: 'ult', mode: 'm', seconds: 30 },
+    ]);
+  });
+
   // Shaped after typhoea's floating: the skill key and the ultimate (when it is off) create a
   // buff of no end that switches the mode, an attack of the mode finishes it
   it('opens a mode where a timeline creates its endless buff, and closes it where one finishes it', () => {

@@ -324,28 +324,12 @@ export function hgrpCombatPlan(
   }
   const ultimate = bundleSkillOf(battle, 'ultimate');
 
-  // The modes the ultimate opens, where their length is known
   const modes: CombatModeDef[] = [];
   const opens: CombatModeProps['opens'][number][] = [];
   const attackLists: string[][] = [list.map(String)];
-  // A mode an endless buff switches is opened and closed where the timelines create and finish
-  // the buff; the table's length for it is a cap
-  const endless = Object.values(battle.modeBuffs).some(
-    (buff) => buff.lifeType === HGRP_BUFF_INFINITY && buff.modes.includes(state?.mode?.id ?? ''),
-  );
-  if (state?.mode && !endless) {
-    const mode = battle.modes.find((m) => m.modeId === state.mode!.id);
-    if (!mode) notes.push(`no mode ${state.mode.id}`);
-    else if (state.mode.seconds === undefined || !ultimate) {
-      notes.push(`mode ${mode.modeId} has no known length: not opened`);
-    } else {
-      const def = modeOf(mode);
-      modes.push(def);
-      opens.push({ skill: ultimate, mode: def.id, seconds: state.mode.seconds });
-      attackLists.push(modeAttackList(def, mode));
-    }
-  }
 
+  // A mode an endless buff switches is opened and closed where the character's timelines create
+  // and finish the buff; the table's length for it is a cap
   const held = heldSkills(battle);
   const closes: CombatModeClosing[] = [];
   for (const [buff, { modes: ids, lifeType }] of Object.entries(battle.modeBuffs)) {
@@ -367,6 +351,21 @@ export function hgrpCombatPlan(
         })),
       );
       closes.push(...events.finishes.map((at) => ({ ...at, mode: id })));
+      attackLists.push(modeAttackList(def, mode));
+    }
+  }
+
+  // The mode the ultimate opens by the table, for its length, where no timeline of the
+  // character opens it (its buff is created elsewhere: a spawned entity, a passive)
+  if (state?.mode && !modes.some((def) => def.id === state.mode!.id)) {
+    const mode = battle.modes.find((m) => m.modeId === state.mode!.id);
+    if (!mode) notes.push(`no mode ${state.mode.id}`);
+    else if (state.mode.seconds === undefined || !ultimate) {
+      notes.push(`mode ${mode.modeId} has no known length: not opened`);
+    } else {
+      const def = modeOf(mode);
+      modes.push(def);
+      opens.push({ skill: ultimate, mode: def.id, seconds: state.mode.seconds });
       attackLists.push(modeAttackList(def, mode));
     }
   }
