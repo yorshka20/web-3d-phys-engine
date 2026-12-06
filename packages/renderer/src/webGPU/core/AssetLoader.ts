@@ -53,6 +53,25 @@ export interface AssetLoadProgress extends DownloadProgress {
   phase: 'download' | 'processing';
 }
 
+export interface HGRPCharacterLoad {
+  url: string;
+  assetId: string;
+  preset: HGRPPreset;
+  textureUrls: Record<string, string>; // texture filename -> served URL
+  flags?: HGRPCharacterFlags;
+  // A variant of the model, applied to its document before it is registered
+  edits?: GLTFDocumentEdits;
+  priority?: 'low' | 'normal' | 'high';
+  onProgress?: (progress: AssetLoadProgress) => void;
+}
+
+export interface ClipSource {
+  name: string;
+  url: string;
+  // The model's own clip: its channels on missing nodes are worth a warning
+  own?: boolean;
+}
+
 export class AssetLoader {
   /**
    * Initialize the asset loader
@@ -362,18 +381,25 @@ export class AssetLoader {
    * from, so a file shared with an asset loaded before is not loaded again), then
    * load the glb with materials joined from the preset by material name. The preset is the
    * material authority; glb materials without a preset entry are default-filled.
+   *
+   * An asset id already registered, or being loaded, is not loaded again: the id names the
+   * asset, so a variant (other edits, other flags) needs an id of its own. `onProgress` hears
+   * only the call that loads.
    */
-  static async loadHGRPCharacter(config: {
-    url: string;
-    assetId: string;
-    preset: HGRPPreset;
-    textureUrls: Record<string, string>; // texture filename -> served URL
-    flags?: HGRPCharacterFlags;
-    // A variant of the model, applied to its document before it is registered
-    edits?: GLTFDocumentEdits;
-    priority?: 'low' | 'normal' | 'high';
-    onProgress?: (progress: AssetLoadProgress) => void;
-  }): Promise<void> {
+  static loadHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
+    const { assetId } = config;
+    if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
+    let load = this.modelLoads.get(assetId);
+    if (!load) {
+      load = this.fetchHGRPCharacter(config).finally(() => this.modelLoads.delete(assetId));
+      this.modelLoads.set(assetId, load);
+    }
+    return load;
+  }
+
+  private static readonly modelLoads = new Map<string, Promise<void>>();
+
+  private static async fetchHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
     const { url, assetId, preset, textureUrls, flags = {}, edits, priority = 'normal' } = config;
     const onProgress = config.onProgress ?? (() => {});
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
@@ -444,34 +470,58 @@ export class AssetLoader {
    * clip baked against another character is told apart in the list; a clip that is not the
    * model's own is expected to name bones it lacks, so only an own clip's dropped channels
    * are worth a warning.
+   *
+   * A clip name already attached to the model, or being attached, is not loaded again: every
+   * caller asking for it waits on the one load.
    */
-  static async loadGLTFClips(
-    assetId: string,
-    clips: readonly { name: string; url: string; own?: boolean }[],
-  ): Promise<void> {
+  static async loadGLTFClips(assetId: string, clips: readonly ClipSource[]): Promise<void> {
     const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
       | GLTFModel
       | undefined;
     if (!model) {
       throw new Error(`[AssetLoader] ${assetId} is not a loaded glTF model`);
     }
-    const io = await this.createGLTFIO();
     for (const entry of clips) {
-      // Through fetchBytes like the model, so a published (compressed) clip decodes the same way
-      const doc = await io.readBinary(await fetchBytes(entry.url));
-      const { attached, droppedChannels } = attachGLTFClips(model, doc);
-      attached.forEach((clip, i) => {
-        clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
-      });
-      if (attached.length === 0) {
-        console.warn(`[AssetLoader] ${assetId}: clip file ${entry.name} carries no animation`);
-      }
-      if (droppedChannels > 0) {
-        const report = entry.own === false ? console.log : console.warn;
-        report(
-          `[AssetLoader] ${assetId}: clip ${entry.name} drives ${droppedChannels} channels on nodes the model lacks`,
-        );
-      }
+      await this.loadGLTFClip(assetId, model, entry);
+    }
+  }
+
+  private static readonly clipLoads = new Map<string, Promise<void>>();
+
+  private static loadGLTFClip(assetId: string, model: GLTFModel, entry: ClipSource): Promise<void> {
+    const attached = (model.animations ?? []).some(
+      (clip) => clip.name === entry.name || clip.name === `${entry.name}#0`,
+    );
+    if (attached) return Promise.resolve();
+    const key = `${assetId}\n${entry.name}`;
+    let load = this.clipLoads.get(key);
+    if (!load) {
+      load = this.attachGLTFClip(assetId, model, entry).finally(() => this.clipLoads.delete(key));
+      this.clipLoads.set(key, load);
+    }
+    return load;
+  }
+
+  private static async attachGLTFClip(
+    assetId: string,
+    model: GLTFModel,
+    entry: ClipSource,
+  ): Promise<void> {
+    const io = await this.createGLTFIO();
+    // Through fetchBytes like the model, so a published (compressed) clip decodes the same way
+    const doc = await io.readBinary(await fetchBytes(entry.url));
+    const { attached, droppedChannels } = attachGLTFClips(model, doc);
+    attached.forEach((clip, i) => {
+      clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
+    });
+    if (attached.length === 0) {
+      console.warn(`[AssetLoader] ${assetId}: clip file ${entry.name} carries no animation`);
+    }
+    if (droppedChannels > 0) {
+      const report = entry.own === false ? console.log : console.warn;
+      report(
+        `[AssetLoader] ${assetId}: clip ${entry.name} drives ${droppedChannels} channels on nodes the model lacks`,
+      );
     }
   }
 

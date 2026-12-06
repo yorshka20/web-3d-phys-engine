@@ -293,8 +293,6 @@ export function pickHGRPPlayingClip(
   });
 }
 
-const propLoads = new Map<string, Promise<void>>();
-
 /**
  * Attaches the prop clips every state of `clipName` plays, so a state choice swaps them in at
  * once; a clip no state plays brings none.
@@ -302,26 +300,18 @@ const propLoads = new Map<string, Promise<void>>();
 export function loadHGRPPropClips(character: HGRPStageCharacter, clipName: string): Promise<void> {
   const animator = animatorOf(character);
   if (!animator) return Promise.resolve();
-  const key = `${character.assetId}\n${clipName}`;
-  let load = propLoads.get(key);
-  if (!load) {
-    const names = new Set(
-      animator.statesOf(clipName).flatMap((state) => state.layers.map((layer) => layer.clip)),
-    );
-    const clips = [...names].flatMap((name) => {
-      const url = character.source.propClipUrls[name];
-      if (!url) {
-        console.warn(`[hgrp] ${character.label}: prop clip ${name} is not in the asset set`);
-        return [];
-      }
-      return [{ name, url }];
-    });
-    load =
-      clips.length > 0 ? AssetLoader.loadGLTFClips(character.assetId, clips) : Promise.resolve();
-    load.catch(() => propLoads.delete(key));
-    propLoads.set(key, load);
-  }
-  return load;
+  const names = new Set(
+    animator.statesOf(clipName).flatMap((state) => state.layers.map((layer) => layer.clip)),
+  );
+  const clips = [...names].flatMap((name) => {
+    const url = character.source.propClipUrls[name];
+    if (!url) {
+      console.warn(`[hgrp] ${character.label}: prop clip ${name} is not in the asset set`);
+      return [];
+    }
+    return [{ name, url }];
+  });
+  return clips.length > 0 ? AssetLoader.loadGLTFClips(character.assetId, clips) : Promise.resolve();
 }
 
 /** Whether `clipName` plays as a state of the character's own Animator (Character Info). */

@@ -910,33 +910,24 @@ export async function setHGRPMaxPotential(
 
 // A weapon's model is loaded once per variant and shared by every character that mounts it.
 // The refined variant is the same glb with its edits applied, registered as an asset of its own.
-const weaponLoads = new Map<string, Promise<void>>();
-
-function loadHGRPWeapon(weapon: HGRPWeaponSource, refined: boolean): Promise<void> {
+async function loadHGRPWeapon(weapon: HGRPWeaponSource, refined: boolean): Promise<void> {
   const assetId = hgrpWeaponAssetId(weapon, refined);
-  let load = weaponLoads.get(assetId);
-  if (!load) {
-    load = (async () => {
-      const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
-      const variant =
-        refined && weapon.refinedUrl
-          ? ((await (await fetch(weapon.refinedUrl)).json()) as HGRPWeaponRefined)
-          : undefined;
-      await AssetLoader.loadHGRPCharacter({
-        url: weapon.modelUrl,
-        assetId,
-        preset: variant
-          ? { ...preset, materials: { ...preset.materials, ...variant.preset.materials } }
-          : preset,
-        textureUrls: weapon.textureUrls,
-        flags: characterFlags(),
-        edits: variant,
-      });
-    })();
-    load.catch(() => weaponLoads.delete(assetId));
-    weaponLoads.set(assetId, load);
-  }
-  return load;
+  if (assetRegistry.getAssetDescriptor(assetId)) return;
+  const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
+  const variant =
+    refined && weapon.refinedUrl
+      ? ((await (await fetch(weapon.refinedUrl)).json()) as HGRPWeaponRefined)
+      : undefined;
+  await AssetLoader.loadHGRPCharacter({
+    url: weapon.modelUrl,
+    assetId,
+    preset: variant
+      ? { ...preset, materials: { ...preset.materials, ...variant.preset.materials } }
+      : preset,
+    textureUrls: weapon.textureUrls,
+    flags: characterFlags(),
+    edits: variant,
+  });
 }
 
 /**
@@ -1256,52 +1247,29 @@ async function preloadHGRPCharacter(world: World, character: HGRPStageCharacter)
   });
 }
 
-// Attaching a clip is a fetch plus a join, so a clip is attached once per character however
-// often the panel asks for it, and two asks in flight share the same load.
-const attaching = new Map<string, Promise<number>>();
-
 /**
  * Index of `clipName` (an HGRPClipSource name) in the character's attached animations,
  * fetching and joining the clip file first when it is not attached yet.
  */
-export function ensureHGRPClip(character: HGRPStageCharacter, clipName: string): Promise<number> {
+export async function ensureHGRPClip(
+  character: HGRPStageCharacter,
+  clipName: string,
+): Promise<number> {
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
-  if (!model) {
-    return Promise.reject(new Error(`[hgrp] ${character.assetId} is not loaded`));
-  }
+  if (!model) throw new Error(`[hgrp] ${character.assetId} is not loaded`);
+  const source = character.source.clips.find((clip) => clip.name === clipName);
+  if (!source) throw new Error(`[hgrp] ${clipName} is not in the clip pool`);
   // A clip's effects and its props' clips load with it, so they are there from its first frame
-  const effects = Promise.all([
+  await Promise.all([
+    AssetLoader.loadGLTFClips(character.assetId, [source]),
     prepareHGRPClipVfx(character, clipName),
     loadHGRPPropClips(character, clipName),
   ]);
-  const attached = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
-  if (attached >= 0) {
-    return effects.then(() => attached);
-  }
-  const key = `${character.assetId}\n${clipName}`;
-  const inFlight = attaching.get(key);
-  if (inFlight) {
-    return inFlight;
-  }
-  const source = character.source.clips.find((clip) => clip.name === clipName);
-  if (!source) {
-    return Promise.reject(new Error(`[hgrp] ${clipName} is not in the clip pool`));
-  }
-  const load = Promise.all([AssetLoader.loadGLTFClips(character.assetId, [source]), effects])
-    .then(() => {
-      const index = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
-      if (index < 0) {
-        throw new Error(`[hgrp] clip ${clipName} attached no animation`);
-      }
-      return index;
-    })
-    .finally(() => {
-      attaching.delete(key);
-    });
-  attaching.set(key, load);
-  return load;
+  const index = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
+  if (index < 0) throw new Error(`[hgrp] clip ${clipName} attached no animation`);
+  return index;
 }
 
 export async function setHGRPCharacterVisible(
