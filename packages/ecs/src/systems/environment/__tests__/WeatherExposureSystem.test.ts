@@ -1,3 +1,4 @@
+import { hermiteCurve } from '@animation/curve';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { smoothDamp, SmoothedFloat } from '../../../components/environment/smoothedFloat';
 import { WeatherComponent } from '../../../components/environment/WeatherComponent';
@@ -7,40 +8,39 @@ import { AnimEventsComponent } from '../../../components/rendering/AnimEventsCom
 import { World } from '../../../core/ecs/World';
 import { WeatherExposureSystem } from '../WeatherExposureSystem';
 
+// Unity curve keys as (time, value, in slope, out slope)
+function curve(keys: [number, number, number, number][]) {
+  return hermiteCurve(
+    keys.map(([time, value, inSlope, outSlope]) => ({ time, value, inSlope, outSlope })),
+  );
+}
+
 // The export's WaterInteractSettings (_global/rain/waterInteract.json, 1.7.2)
 const SETTINGS: WetnessSettings = {
-  maxWetness: {
-    keys: [
-      [0.5, 0.7, 0.0044047018, 0.0044047018],
-      [100, 0.85, 0.0001752008, 0.0001752008],
-    ],
-  },
-  drenchSmoothTime: {
-    keys: [
-      [0, 20, -0.16, -0.16],
-      [100, 4, -0.16, -0.16],
-    ],
-  },
+  maxWetness: curve([
+    [0.5, 0.7, 0.0044047018, 0.0044047018],
+    [100, 0.85, 0.0001752008, 0.0001752008],
+  ]),
+  drenchSmoothTime: curve([
+    [0, 20, -0.16, -0.16],
+    [100, 4, -0.16, -0.16],
+  ]),
   dryAfterSeconds: 4,
   drySmoothTime: 5,
 };
 
 // The export's snow curves (WaterInteractSettings snowIntensityTo*, meltSnow*)
 const SNOW_SETTINGS: WetnessSettings = {
-  maxWetness: {
-    keys: [
-      [0, 0, 0, 0],
-      [12, 0, 0, 0.0025880772],
-      [40, 0.6, 0.00781624, 0.0139831565],
-      [100, 1, 0.0037014587, 0.0037014587],
-    ],
-  },
-  drenchSmoothTime: {
-    keys: [
-      [0, 6, 0, -0.030157166],
-      [100, 2.9842834, -0.030157166, -2],
-    ],
-  },
+  maxWetness: curve([
+    [0, 0, 0, 0],
+    [12, 0, 0, 0.0025880772],
+    [40, 0.6, 0.00781624, 0.0139831565],
+    [100, 1, 0.0037014587, 0.0037014587],
+  ]),
+  drenchSmoothTime: curve([
+    [0, 6, 0, -0.030157166],
+    [100, 2.9842834, -0.030157166, -2],
+  ]),
   dryAfterSeconds: 6,
   drySmoothTime: 10,
 };

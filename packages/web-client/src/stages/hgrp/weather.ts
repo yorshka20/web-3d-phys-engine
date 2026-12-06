@@ -1,29 +1,17 @@
 import { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
-import type { WetnessSettings } from '@ecs/components/environment/wetness';
 import { World } from '@ecs/core/ecs/World';
-import type { UnityCurve } from '@animation/unityCurve';
 import {
   CHARACTER_RAIN_TEXTURE_LAYERS,
   type CharacterRainTextures,
   sceneWeather,
 } from '@renderer/webGPU/renderer/sceneWeather';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
-
-// `_global/weather.json` (scripts/hgrp/weather.mjs): the client's WaterInteractSettings and
-// rain presetting, with the texture paths under the hgrp root
-export interface HGRPWeatherData {
-  characterRainTextureTiling: number;
-  rain: WetnessSettings;
-  snow: {
-    maxAmount: UnityCurve;
-    accumulateSmoothTime: UnityCurve;
-    meltAfterSeconds: number;
-    meltSmoothTime: number;
-  };
-  textures: Record<keyof CharacterRainTextures | 'snow', string>;
-}
-
-const WEATHER_PATH = '_global/weather.json';
+import {
+  HGRP_WEATHER_PATH as WEATHER_PATH,
+  type HGRPWeatherData,
+  hgrpRainWetness,
+  hgrpSnowWetness,
+} from '@hgrp/formats/weather';
 
 // The asset set the weather data and its textures are read from
 let source: HGRPAssetSet | undefined;
@@ -81,13 +69,8 @@ async function loadWeather(weather: WeatherComponent): Promise<void> {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     const data = (await response.json()) as HGRPWeatherData;
-    weather.settings = data.rain;
-    weather.snowSettings = {
-      maxWetness: data.snow.maxAmount,
-      drenchSmoothTime: data.snow.accumulateSmoothTime,
-      dryAfterSeconds: data.snow.meltAfterSeconds,
-      drySmoothTime: data.snow.meltSmoothTime,
-    };
+    weather.settings = hgrpRainWetness(data);
+    weather.snowSettings = hgrpSnowWetness(data);
     sceneWeather.textureTiling = data.characterRainTextureTiling;
     const texture = (key: keyof HGRPWeatherData['textures']) => {
       const textureUrl = assets.url(data.textures[key]);

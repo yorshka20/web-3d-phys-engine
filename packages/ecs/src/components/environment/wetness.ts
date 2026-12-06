@@ -1,4 +1,4 @@
-import { evaluateUnityCurve, type UnityCurve } from '@animation/unityCurve';
+import type { Curve } from '@animation/curve';
 import { SmoothedFloat } from './smoothedFloat';
 
 /**
@@ -8,9 +8,9 @@ import { SmoothedFloat } from './smoothedFloat';
  */
 export interface WetnessSettings {
   // Intensity -> the wetness the channel settles at
-  maxWetness: UnityCurve;
+  maxWetness: Curve;
   // Intensity -> SmoothDamp time toward it, seconds
-  drenchSmoothTime: UnityCurve;
+  drenchSmoothTime: Curve;
   // Seconds after the exposure ends before drying starts, and the drying SmoothDamp time
   dryAfterSeconds: number;
   drySmoothTime: number;
@@ -41,8 +41,8 @@ export class WetnessChannel {
   expose(exposed: boolean, intensity: number, settings: WetnessSettings): void {
     if (exposed) {
       this.dryTimer = null;
-      this.smoothed.smoothTime = evaluateUnityCurve(settings.drenchSmoothTime, intensity);
-      this.smoothed.setTarget(evaluateUnityCurve(settings.maxWetness, intensity), false, true);
+      this.smoothed.smoothTime = settings.drenchSmoothTime(intensity);
+      this.smoothed.setTarget(settings.maxWetness(intensity), false, true);
     } else if (this.dryTimer === null) {
       this.dryTimer = settings.dryAfterSeconds;
     }

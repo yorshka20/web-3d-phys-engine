@@ -22,7 +22,7 @@ import type {
   HGRPTimelineAction,
   HGRPVector3,
 } from '../formats/battle';
-import { type UnityAnimationCurve, unityCurve } from '../formats/gameplaySettings';
+import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import {
   type EffectActionCfg,
   EffectActionReader,

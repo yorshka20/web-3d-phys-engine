@@ -1,45 +1,8 @@
-import { type Curve, hermiteCurve } from '@animation/curve';
+import type { UnityAnimationCurve } from './curve';
 
 // `_global/{movement,formation,aiFollow,aiGlobal}.json` (scripts/hgrp/battle.mjs): the client's
 // gameplay ScriptableObjects, copied verbatim from the export. The types name the fields the
 // viewer reads, in the client's own names; the rest of each asset is there but untyped.
-
-// A serialized UnityEngine.AnimationCurve. Slopes are numbers, or "Infinity" / "-Infinity"
-// where the export wrote a non-finite float as a string.
-export interface UnityAnimationCurve {
-  m_Curve: {
-    time: number;
-    value: number;
-    inSlope: number | string;
-    outSlope: number | string;
-    weightedMode: number;
-  }[];
-  m_PreInfinity: number;
-  m_PostInfinity: number;
-}
-
-// The serialized wrap modes are Unity's internal ones (0 ping-pong, 1 repeat, 2 clamp)
-const CLAMP = 2;
-
-/** The curve a serialized AnimationCurve evaluates; only the kinds hermiteCurve models are accepted. */
-export function unityCurve(raw: UnityAnimationCurve, name: string): Curve {
-  if (raw.m_Curve.some((key) => key.weightedMode !== 0)) {
-    throw new Error(`[hgrp] ${name}: weighted curve keys are not supported`);
-  }
-  for (const wrap of [raw.m_PreInfinity, raw.m_PostInfinity]) {
-    if (wrap !== CLAMP) {
-      throw new Error(`[hgrp] ${name}: curve wrap mode ${wrap} is not supported`);
-    }
-  }
-  return hermiteCurve(
-    raw.m_Curve.map((key) => ({
-      time: key.time,
-      value: key.value,
-      inSlope: Number(key.inSlope),
-      outSlope: Number(key.outSlope),
-    })),
-  );
-}
 
 // Beyond.Gameplay.MovementSetting: the fields of the ground and air movement the viewer plays.
 // Speeds m/s, accelerations m/s², times s, angles degrees.

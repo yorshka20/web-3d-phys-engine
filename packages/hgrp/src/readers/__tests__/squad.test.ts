@@ -1,11 +1,8 @@
 import { slotPosition } from '@ecs/systems/movement/squad';
 import { describe, expect, it } from 'vitest';
 import type { HGRPBattle } from '../../formats/battle';
-import type {
-  HGRPAIFollowSetting,
-  HGRPFormationSetting,
-  UnityAnimationCurve,
-} from '../../formats/gameplaySettings';
+import type { UnityAnimationCurve } from '../../formats/curve';
+import type { HGRPAIFollowSetting, HGRPFormationSetting } from '../../formats/gameplaySettings';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from '../squad';
 
 // _global/formation.json's fields the squad reads

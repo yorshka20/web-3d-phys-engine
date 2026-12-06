@@ -8,8 +8,8 @@ import {
   type HGRPAIFollowSetting,
   type HGRPFollowSpeedRange,
   type HGRPGameplaySettings,
-  unityCurve,
 } from '../formats/gameplaySettings';
+import { unityCurve } from '../formats/curve';
 
 // The squad's formation and follow tuning, in metres and seconds, from the client's
 // FormationSetting, AIFollowSetting and AIGlobalSetting (the export's _global/formation.json,
