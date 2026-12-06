@@ -1,5 +1,6 @@
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import type { AnimParamType } from '@animation/graph/graph';
+import type { HGRPClipSource } from '@hgrp/assets/sources';
 import { hgrpControlled, onHGRPControlChange } from '../../stages/hgrp/control';
 
 /** The controlled character's locomotion state machine as it plays this frame. */
@@ -10,10 +11,21 @@ export interface ControlStateView {
   elapsed: number;
   // The crossfade into the current state (see AnimMachineView.fading)
   fading: { from: string | undefined; progress: number } | undefined;
-  // The clip the current state plays (its heaviest), by its name within the body type's set
+  // The clip the current state plays (its heaviest), by its label in the clip index
   clip: string | undefined;
   clipTime: number;
   params: readonly { name: string; type: AnimParamType; value: number }[];
+}
+
+// A pool's labels by clip name, built once per pool: the view is read every frame
+const labelsByPool = new WeakMap<readonly HGRPClipSource[], Map<string, string>>();
+function clipLabels(pool: readonly HGRPClipSource[]): Map<string, string> {
+  let labels = labelsByPool.get(pool);
+  if (!labels) {
+    labels = new Map(pool.map((clip) => [clip.name, clip.browse.label]));
+    labelsByPool.set(pool, labels);
+  }
+  return labels;
 }
 
 const listeners = new Set<() => void>();
@@ -26,14 +38,13 @@ function read(): ControlStateView | undefined {
   const machine = anim?.graph?.machine;
   if (!controlled || !anim?.graph || !machine) return undefined;
   const graph = anim.graph;
-  const prefix = `A_actor_${controlled.bodyType}_`;
   const clipName = anim.current?.clip.name;
   return {
     states: machine.states,
     current: machine.current,
     elapsed: machine.elapsed,
     fading: machine.fading,
-    clip: clipName && clipName.slice(clipName.lastIndexOf(prefix) + prefix.length),
+    clip: clipName && clipLabels(controlled.character.source.clips).get(clipName),
     clipTime: anim.current?.time ?? 0,
     params: [...graph.program.params].map(([name, { type }]) => ({
       name,

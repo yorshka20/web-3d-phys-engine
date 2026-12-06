@@ -39,4 +39,7 @@ export interface AnimationClip {
   events: ClipEvent[];
   // The pose an additive layer plays the clip against (extras.HGRP_additiveReference)
   additiveReference?: AdditiveReference;
+  // The families the clip belongs to, in its asset set's vocabulary: what systems switch on
+  // (clipTagged), so none of them reads meaning off a clip's name
+  tags?: ReadonlySet<string>;
 }

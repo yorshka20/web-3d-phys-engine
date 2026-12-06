@@ -8,8 +8,8 @@ export interface ParameterVisibilityBinding {
   parameter: number | null;
   // Index of the binding this part is carried by: a hidden carrier hides what it carries
   host?: number;
-  // Clips (by name) in which the part shows whatever its parameter says
-  shownIn?: RegExp;
+  // Clip tags in which the part shows whatever its parameter says
+  shownIn?: readonly string[];
 }
 
 export interface ParameterVisibilityComponentProps {

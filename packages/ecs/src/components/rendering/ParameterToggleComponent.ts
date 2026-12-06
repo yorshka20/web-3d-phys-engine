@@ -8,10 +8,10 @@ export interface ParameterToggleComponentProps {
   parameter: number;
   // It is wanted shown while the parameter is at most this
   shownAtMost: number;
-  // Clips (by name) whose parameter it does not follow: there it rests as if undriven
-  ignoredIn?: RegExp;
-  // Clips (by name) in which it shows while the parameter does not drive it; elsewhere it hides
-  shownUndrivenIn?: RegExp;
+  // Clip tags whose clips' parameter it does not follow: there it rests as if undriven
+  ignoredIn?: readonly string[];
+  // Clip tags in which it shows while the parameter does not drive it; elsewhere it hides
+  shownUndrivenIn?: readonly string[];
   enabled?: boolean;
 }
 
@@ -28,8 +28,8 @@ export class ParameterToggleComponent extends Component {
   driver = '';
   parameter = 0;
   shownAtMost = 0;
-  ignoredIn: RegExp | undefined = undefined;
-  shownUndrivenIn: RegExp | undefined = undefined;
+  ignoredIn: readonly string[] = [];
+  shownUndrivenIn: readonly string[] = [];
   // The owner's switch: off keeps the entity hidden whatever the clip wants
   enabled = true;
   // The transition effects, and how long the disappear one keeps the entity drawn
@@ -53,8 +53,8 @@ export class ParameterToggleComponent extends Component {
     this.driver = '';
     this.parameter = 0;
     this.shownAtMost = 0;
-    this.ignoredIn = undefined;
-    this.shownUndrivenIn = undefined;
+    this.ignoredIn = [];
+    this.shownUndrivenIn = [];
     this.enabled = true;
     this.appear = [];
     this.disappear = [];
@@ -66,8 +66,8 @@ export class ParameterToggleComponent extends Component {
     this.driver = props.driver;
     this.parameter = props.parameter;
     this.shownAtMost = props.shownAtMost;
-    this.ignoredIn = props.ignoredIn;
-    this.shownUndrivenIn = props.shownUndrivenIn;
+    this.ignoredIn = props.ignoredIn ?? [];
+    this.shownUndrivenIn = props.shownUndrivenIn ?? [];
     this.enabled = props.enabled ?? true;
   }
 }

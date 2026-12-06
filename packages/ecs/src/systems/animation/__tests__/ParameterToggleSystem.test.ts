@@ -34,7 +34,14 @@ const model = {
       samplers: [hide],
       parameters: [{ hash: HIDE, sampler: hide }],
     },
-    { name: 'A_actor_x_battle_idle', duration: 2, channels: [], samplers: [], parameters: [] },
+    {
+      name: 'battle_idle',
+      duration: 2,
+      channels: [],
+      samplers: [],
+      parameters: [],
+      tags: new Set(['battle']),
+    },
   ],
 } as unknown as GLTFModel;
 
@@ -74,7 +81,7 @@ describe('ParameterToggleSystem', () => {
       driver: driver.id,
       parameter: HIDE,
       shownAtMost: 0.01,
-      shownUndrivenIn: /_battle_/,
+      shownUndrivenIn: ['battle'],
     }) as ParameterToggleComponent;
     toggle.appear = ['appear_fx'];
     toggle.disappear = ['disappear_fx'];

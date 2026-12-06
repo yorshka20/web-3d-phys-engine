@@ -120,7 +120,7 @@ describe('SkillWeaponSystem', () => {
         ],
       ]),
       shown: { idle: false, fight: false },
-      fightClip: /_battle_/,
+      fightTags: ['battle'],
     }) as SkillWeaponComponent;
     weapon.addComponent(skillWeapon);
     world.addEntity(weapon);

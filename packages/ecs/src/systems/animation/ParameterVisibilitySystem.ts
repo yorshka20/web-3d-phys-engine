@@ -6,6 +6,7 @@ import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGP
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import { clipTagged } from '@animation/clip/tags';
 
 /**
  * Shows and hides the parts bound by each ParameterVisibilityComponent from this frame's
@@ -30,12 +31,12 @@ export class ParameterVisibilitySystem extends System {
       );
       const gate = !visibility.animatorStatesOnly || playsAnimatorState(entity);
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
-      const clip = entity.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
+      const clip = entity.tryGetComponent(AnimGraphComponent)?.current?.clip;
       const own = visibility.bindings.map(
         ({ parameter, shownIn }) =>
           gate &&
           (parameter === null ||
-            (shownIn?.test(clip) ?? false) ||
+            (shownIn !== undefined && clipTagged(clip, shownIn)) ||
             (curves?.get(parameter) ?? visibility.defaultValue) < visibility.hiddenFrom),
       );
       visibility.shown = visibility.bindings.map((_, index) => {

@@ -50,8 +50,8 @@ export interface SkillWeaponProps {
   bySkill: ReadonlyMap<string, SkillWeaponTimeline>;
   // Whether the weapon shows when no cast says otherwise, in the host's idle and fight states
   shown: { idle: boolean; fight: boolean };
-  // The host is in its fight state while the clip it plays is named like this
-  fightClip: RegExp;
+  // The host is in its fight state while the clip it plays carries any of these tags
+  fightTags: readonly string[];
 }
 
 /**
@@ -67,7 +67,7 @@ export class SkillWeaponComponent extends Component {
   mounts: SkillWeaponMounts = {};
   bySkill: ReadonlyMap<string, SkillWeaponTimeline> = new Map();
   shown = { idle: false, fight: false };
-  fightClip: RegExp = /$^/;
+  fightTags: readonly string[] = [];
   // The host's cast as last seen: its count, its skill and how far it had played
   seenCast = 0;
   seenSkill: string | undefined = undefined;
@@ -85,7 +85,7 @@ export class SkillWeaponComponent extends Component {
     this.mounts = props.mounts;
     this.bySkill = props.bySkill;
     this.shown = { ...props.shown };
-    this.fightClip = props.fightClip;
+    this.fightTags = props.fightTags;
   }
 
   recreate(props: SkillWeaponProps): void {
@@ -99,7 +99,7 @@ export class SkillWeaponComponent extends Component {
     this.mounts = {};
     this.bySkill = new Map();
     this.shown = { idle: false, fight: false };
-    this.fightClip = /$^/;
+    this.fightTags = [];
     this.seenCast = 0;
     this.seenSkill = undefined;
     this.seenElapsed = Number.NEGATIVE_INFINITY;

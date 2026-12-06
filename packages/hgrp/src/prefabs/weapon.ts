@@ -7,13 +7,14 @@ import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { type HGRPWeaponSource, hgrpWeaponAssetId } from '../assets/sources';
 import type { HGRPContent } from '../content';
+import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPWeaponRefined } from '../formats/weapons';
-import { type HGRPCharacter, HGRP_TEAM_CLIP } from './character';
+import { type HGRPCharacter, HGRP_TEAM_CLIPS } from './character';
 import { attachHGRPWeaponVfx, playHGRPWeaponChangeEffects } from './displayEffects';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 
-// The data's combat clips (`A_actor_<actor>_battle_*`), or the team screen's
-const BATTLE_OR_TEAM_CLIP = /_battle_|_uiteam_/;
+// The fight state's clips, or the team screen's
+const BATTLE_OR_TEAM_CLIPS: readonly HGRPClipTag[] = ['battle', 'team'];
 
 /** The weapons a character's slot accepts, rarest first. */
 export function hgrpWeaponsFor(content: HGRPContent, character: HGRPCharacter): HGRPWeaponSource[] {
@@ -107,8 +108,8 @@ export async function equipHGRPWeapon(
         driver: host.id,
         parameter: slot.hideHash,
         shownAtMost: 0.01,
-        ignoredIn: HGRP_TEAM_CLIP,
-        shownUndrivenIn: BATTLE_OR_TEAM_CLIP,
+        ignoredIn: HGRP_TEAM_CLIPS,
+        shownUndrivenIn: BATTLE_OR_TEAM_CLIPS,
         enabled: character.weaponVisible,
       }),
     );

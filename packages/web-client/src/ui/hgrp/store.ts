@@ -59,6 +59,7 @@ import {
 } from '../../stages/hgrp/characters';
 import { ensureHGRPClip, hasHGRPAvatar, type HGRPLoadProgress } from '@hgrp/prefabs/character';
 import { setHGRPWeaponVisible } from '@hgrp/prefabs/weapon';
+import type { HGRPClipBrowse } from '@hgrp/formats/clips';
 import type { HGRPClipSource } from '@hgrp/assets/sources';
 import {
   focusedHGRPCharacter,
@@ -137,6 +138,7 @@ export interface WorkbenchClip {
   humanoid: boolean;
   // A humanoid clip on a character without an Avatar: only the secondary bones move
   bodyStill: boolean;
+  browse: HGRPClipBrowse;
 }
 
 // Time is not part of it: the playhead moves every frame and has its own subscription
@@ -441,6 +443,7 @@ function readStage(): StageProjection {
           drivesBody: clip.drivesBody,
           humanoid: clip.humanoid,
           bodyStill: clip.humanoid && !hasHGRPAvatar(subject),
+          browse: clip.browse,
         }))
       : [],
     playback: readPlayback(),

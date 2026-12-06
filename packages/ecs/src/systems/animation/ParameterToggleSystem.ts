@@ -8,6 +8,7 @@ import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { sampleClipParameter } from '@animation/clip/parameters';
 import { clipTimeAt } from '@animation/clip/pose';
+import { clipTagged } from '@animation/clip/tags';
 import { toggleDrawn, type ToggleEvent } from './parameterToggle';
 
 /**
@@ -40,9 +41,8 @@ export class ParameterToggleSystem extends System {
         continue;
       }
       const { clip, loop, speed } = playing;
-      const name = clip.name ?? '';
-      const ignored = toggle.ignoredIn?.test(name) ?? false;
-      const undriven = toggle.shownUndrivenIn?.test(name) ?? false;
+      const ignored = clipTagged(clip, toggle.ignoredIn);
+      const undriven = clipTagged(clip, toggle.shownUndrivenIn);
       const { timeline } = toggle;
       const { restarted, events } = timeline.update(
         {

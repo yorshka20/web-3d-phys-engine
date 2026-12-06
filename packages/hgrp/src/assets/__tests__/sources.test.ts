@@ -3,6 +3,7 @@ import { hgrpAssetSet } from '../assetSet';
 import type { HGRPAssetManifest } from '../manifest';
 import { hgrpWeaponAssetId, readHGRPCharacterSources, readHGRPWeaponLibrary } from '../sources';
 
+const browse = { category: 'info', group: 'overview', label: 'ui_idle' } as const;
 const MANIFEST: HGRPAssetManifest = {
   files: {
     'pelica/pelica.glb': 'pelica/pelica.glb',
@@ -16,6 +17,7 @@ const MANIFEST: HGRPAssetManifest = {
     'laevat/preset.json': 'laevat/preset.json',
     'laevat/battle.json': 'laevat/battle.json',
     'laevat/clips/ui_idle.glb': 'laevat/clips/ui_idle.glb',
+    'laevat/clips/unindexed.glb': 'laevat/clips/unindexed.glb',
     '_common/female/clips/run.glb': '_common/female/clips/run.glb',
     'nopreset/nopreset.glb': 'nopreset/nopreset.glb',
     '_weapons/index.json': '_weapons/index.json',
@@ -25,7 +27,20 @@ const MANIFEST: HGRPAssetManifest = {
     '_weapons/textures/blade.png': '_weapons/textures/blade.png',
   },
   clipIndexes: {
-    pelica: { clips: [{ name: 'ui_idle', duration: 2, drivesBody: true, humanoid: true }] },
+    pelica: { clips: [{ name: 'ui_idle', duration: 2, drivesBody: true, humanoid: true, browse }] },
+    laevat: { clips: [{ name: 'ui_idle', duration: 3, drivesBody: true, browse }] },
+    '_common/female': {
+      clips: [
+        {
+          name: 'run',
+          duration: 1,
+          drivesBody: false,
+          use: { kind: 'locomotion', slot: 'cycle.run' },
+          tags: ['battle'],
+          browse: { category: 'movement', group: 'run', label: 'run' },
+        },
+      ],
+    },
   },
 };
 const BASE = 'https://cdn.example/hgrp/';
@@ -33,7 +48,10 @@ const assets = () => hgrpAssetSet(MANIFEST, `${BASE}manifest.json`);
 
 describe('readHGRPCharacterSources', () => {
   it('reads every folder with a preset, its own clips first, then the shared sets', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const sources = readHGRPCharacterSources(assets());
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('laevat/clips/unindexed.glb'));
+    warn.mockRestore();
     expect(sources.map(({ folder }) => folder)).toEqual(['pelica', 'laevat']);
     const pelica = sources[0].source;
     expect(pelica.clips.map((clip) => [clip.name, clip.own])).toEqual([
@@ -42,7 +60,14 @@ describe('readHGRPCharacterSources', () => {
       ['laevat/ui_idle', false],
     ]);
     expect(pelica.clips[0]).toMatchObject({ duration: 2, humanoid: true });
-    expect(pelica.clips[1]).toMatchObject({ drivesBody: true, humanoid: false });
+    expect(pelica.clips[1]).toMatchObject({
+      folder: '_common/female',
+      drivesBody: false,
+      humanoid: false,
+      use: { kind: 'locomotion', slot: 'cycle.run' },
+      tags: ['battle'],
+    });
+    expect(pelica.clips[2]).toMatchObject({ folder: 'laevat', tags: [], browse });
     expect(pelica.textureUrls).toEqual({ 'body.ktx2': `${BASE}pelica/textures/body.ktx2` });
     expect(pelica.propClipUrls).toEqual({
       'props/deco0/spin': `${BASE}pelica/clips/props/deco0/spin.glb`,

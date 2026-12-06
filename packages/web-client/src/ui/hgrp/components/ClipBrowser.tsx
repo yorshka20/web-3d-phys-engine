@@ -2,13 +2,7 @@ import { Select } from '@radix-ui/themes';
 import { Command } from 'cmdk';
 import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import {
-  categorizeClip,
-  CLIP_CATEGORIES,
-  ClipCategory,
-  ClipCategoryId,
-  isWorldTwinOfCharacterInfoClip,
-} from '../clipCategories';
+import { CLIP_CATEGORIES, ClipCategory, ClipCategoryId, clipCategory } from '../clipCategories';
 import { WorkbenchClip } from '../store';
 import type { Text } from '../../i18n/text';
 import { useLocale } from '../../i18n/locale';
@@ -36,11 +30,6 @@ interface ClipBrowserProps {
   onSelect: (name: string) => void;
 }
 
-// The clip's own file name: a pool entry from another folder is named `<folder>/<clip>`
-function fileName(clip: WorkbenchClip): string {
-  return clip.name.slice(clip.name.lastIndexOf('/') + 1);
-}
-
 function categoryLabel(id: ClipCategoryId): Text {
   return CLIP_CATEGORIES.find((category) => category.id === id)!.label;
 }
@@ -55,30 +44,23 @@ const CATEGORY_ORDER = new Map(CLIP_CATEGORIES.map((category, index) => [categor
 export function ClipBrowser({ clips, subjectName, currentClip, onSelect }: ClipBrowserProps) {
   const t = useMessages().clips;
   const locale = useLocale();
-  const entries = useMemo<ClipEntry[]>(() => {
-    const namesByFolder = new Map<string, Set<string>>();
-    for (const clip of clips) {
-      const names = namesByFolder.get(clip.folder) ?? new Set<string>();
-      names.add(fileName(clip));
-      namesByFolder.set(clip.folder, names);
-    }
-    return clips
-      .filter(
-        (clip) => !isWorldTwinOfCharacterInfoClip(fileName(clip), namesByFolder.get(clip.folder)!),
-      )
-      .map((clip) => ({ clip, category: categorizeClip(fileName(clip)) }))
-      .filter(({ category }) => category.category !== 'unlisted')
-      .map(({ clip, category }) => {
-        const label = categoryLabel(category.category);
-        return {
-          clip,
-          category,
-          key: [category.tail, category.group.en, category.group.zh, label.en, label.zh]
-            .join(' ')
-            .toLowerCase(),
-        };
-      });
-  }, [clips]);
+  const entries = useMemo<ClipEntry[]>(
+    () =>
+      clips
+        .filter((clip) => !clip.browse.twin && clip.browse.category !== 'unlisted')
+        .map((clip) => {
+          const category = clipCategory(clip.browse);
+          const label = categoryLabel(category.category);
+          return {
+            clip,
+            category,
+            key: [category.label, category.group.en, category.group.zh, label.en, label.zh]
+              .join(' ')
+              .toLowerCase(),
+          };
+        }),
+    [clips],
+  );
 
   const sources = useMemo(() => {
     const folders = [...new Set(clips.filter((clip) => !clip.own).map((clip) => clip.folder))];
@@ -238,7 +220,7 @@ export function ClipBrowser({ clips, subjectName, currentClip, onSelect }: ClipB
                     {source === ALL && !clip.own && (
                       <span className="hgrp-clip-browser-folder">{clip.folder}</span>
                     )}
-                    {kind.tail}
+                    {kind.label}
                   </span>
                   <span className="hgrp-cmdk-meta">
                     {!clip.drivesBody && <span className="hgrp-cmdk-badge">{t.overlay}</span>}

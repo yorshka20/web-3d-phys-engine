@@ -2,7 +2,8 @@
 // paths: read once from the manifest, so a character costs nothing until it is loaded.
 import type { HGRPWeaponIndex } from '../formats/weapons';
 import type { HGRPAssetSet } from './assetSet';
-import { hgrpClipFolderOf, type HGRPClipIndex } from './manifest';
+import type { HGRPClipBrowse, HGRPClipIndexRow, HGRPClipTag, HGRPClipUse } from '../formats/clips';
+import { hgrpClipFolderOf } from './manifest';
 
 // One clip file of the pool (assets/hgrp/<folder>/clips/<clip>.glb) as one character sees it:
 // `own` for the clips in its own folder, listed first under their bare name; the body-type
@@ -15,14 +16,19 @@ export interface HGRPClipSource {
   name: string;
   url: string;
   own: boolean;
-  // From the folder's clips/index.json (hgrp-cook convert): seconds, and whether the
-  // clip keys the body's root joint. An overlay that only moves cloth or hair is still in the
-  // pool, but never the clip a character starts with.
-  duration?: number;
+  // The clip folder it comes from (`pelica`, `_common/boy`)
+  folder: string;
+  // From the folder's clips/index.json (formats/clips.ts): seconds, and whether the clip keys
+  // the body's root joint. An overlay that only moves cloth or hair is still in the pool, but
+  // never the clip a character starts with.
+  duration: number;
   drivesBody: boolean;
   // The body is solved from muscle curves against the playing character's Avatar; on a
   // character without one only the secondary bones move
   humanoid: boolean;
+  use?: HGRPClipUse;
+  tags: readonly HGRPClipTag[];
+  browse: HGRPClipBrowse;
 }
 
 export interface HGRPCharacterSource {
@@ -124,26 +130,35 @@ export function readHGRPCharacterSources(
   // by node path when first selected — the model glb is never rewritten for a clip. Every clip
   // in the set is one pool: a character lists its own first, then the shared body-type sets,
   // then everyone else's.
-  const clipInfo = new Map<string, HGRPClipIndex['clips'][number]>();
+  const clipInfo = new Map<string, HGRPClipIndexRow>();
   for (const [folder, index] of Object.entries(assets.manifest.clipIndexes)) {
     for (const clip of index.clips) clipInfo.set(`${folder}/${clip.name}`, clip);
   }
   const clipPool = [...assets.filesOf('clip')]
-    .map(([path, url]) => {
+    .flatMap(([path, url]) => {
       const folder = hgrpClipFolderOf(path);
       const clip = path
         .split('/')
         .pop()!
         .replace(/\.glb$/, '');
       const info = clipInfo.get(`${folder}/${clip}`);
-      return {
-        folder,
-        clip,
-        url,
-        duration: info?.duration,
-        drivesBody: info?.drivesBody ?? true,
-        humanoid: info?.humanoid ?? false,
-      };
+      if (!info) {
+        console.warn(`[hgrp] ${path} is not in its folder's clip index, skipped`);
+        return [];
+      }
+      return [
+        {
+          folder,
+          clip,
+          url,
+          duration: info.duration,
+          drivesBody: info.drivesBody,
+          humanoid: info.humanoid ?? false,
+          use: info.use,
+          tags: info.tags ?? [],
+          browse: info.browse,
+        },
+      ];
     })
     .sort((a, b) => a.folder.localeCompare(b.folder) || a.clip.localeCompare(b.clip));
   const shared = (entry: { folder: string }) => (entry.folder.startsWith('_') ? 0 : 1);

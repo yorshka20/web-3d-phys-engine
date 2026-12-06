@@ -11,6 +11,7 @@ import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
+import { clipTagged } from '@animation/clip/tags';
 import type { AnimGraphInstance } from '@animation/graph/program';
 
 /**
@@ -50,8 +51,8 @@ export class SkillWeaponSystem extends System {
       }
       const timeline = weapon.seenSkill ? weapon.bySkill.get(weapon.seenSkill) : undefined;
       const to = cast?.elapsed ?? 0;
-      const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
-      const state = weapon.fightClip.test(clip) ? 'fight' : 'idle';
+      const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip;
+      const state = clipTagged(clip, weapon.fightTags) ? 'fight' : 'idle';
       let visible: boolean | undefined;
       let mount: SkillWeaponMount | undefined = weapon.mounts[state];
       if (timeline && cast) {

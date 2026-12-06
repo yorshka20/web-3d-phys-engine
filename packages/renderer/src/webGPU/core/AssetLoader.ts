@@ -70,6 +70,8 @@ export interface ClipSource {
   url: string;
   // The model's own clip: its channels on missing nodes are worth a warning
   own?: boolean;
+  // Carried onto the attached clip (AnimationClip.tags)
+  tags?: readonly string[];
 }
 
 export class AssetLoader {
@@ -513,6 +515,7 @@ export class AssetLoader {
     const { attached, droppedChannels } = attachGLTFClips(model, doc);
     attached.forEach((clip, i) => {
       clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
+      if (entry.tags?.length) clip.tags = new Set(entry.tags);
     });
     if (attached.length === 0) {
       console.warn(`[AssetLoader] ${assetId}: clip file ${entry.name} carries no animation`);

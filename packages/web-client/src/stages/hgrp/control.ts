@@ -29,9 +29,10 @@ import {
   hgrpActionClips,
   hgrpLocomotionSet,
   hgrpPersonalityClips,
-  LOCOMOTION_CLIPS,
+  LOCOMOTION_SLOTS,
   LOCOMOTION_STAND,
 } from '@hgrp/readers/locomotion';
+import type { HGRPLocomotionSlot } from '@hgrp/formats/clips';
 import type { HGRPMontageClip } from '@hgrp/formats/battle';
 import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
 import { hgrpMovementTuning } from '@hgrp/readers/movement';
@@ -54,7 +55,7 @@ import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
-const BODY_TYPE_FOLDER = /^_common\/([^/]+)\//;
+const BODY_TYPE_FOLDER = /^_common\/([^/]+)$/;
 // A squad: the character under control and up to three following it
 export const HGRP_SQUAD_SIZE = 4;
 
@@ -192,8 +193,10 @@ export function hgrpNeedsBodyType(character: HGRPStageCharacter): boolean {
 export function hgrpBodyTypes(character: HGRPStageCharacter): string[] {
   const types = new Set<string>();
   for (const clip of character.source.clips) {
-    const bodyType = BODY_TYPE_FOLDER.exec(clip.name)?.[1];
-    if (bodyType && commonClipName(bodyType, LOCOMOTION_STAND) === clip.name) types.add(bodyType);
+    const bodyType = BODY_TYPE_FOLDER.exec(clip.folder)?.[1];
+    if (bodyType && clip.use?.kind === 'locomotion' && clip.use.slot === LOCOMOTION_STAND) {
+      types.add(bodyType);
+    }
   }
   return [...types].sort();
 }
@@ -203,8 +206,18 @@ export function canControlHGRPCharacter(character: HGRPStageCharacter): boolean 
   return Boolean(character.entity) && hasHGRPAvatar(character);
 }
 
-function commonClipName(bodyType: string, suffix: string): string {
-  return `_common/${bodyType}/A_actor_${bodyType}_${suffix}`;
+// The pool names of the clips filling `bodyType`'s locomotion slots
+function locomotionClips(
+  character: HGRPStageCharacter,
+  bodyType: string,
+): Map<HGRPLocomotionSlot, string> {
+  const slots = new Map<HGRPLocomotionSlot, string>();
+  for (const clip of character.source.clips) {
+    if (clip.folder === `_common/${bodyType}` && clip.use?.kind === 'locomotion') {
+      slots.set(clip.use.slot, clip.name);
+    }
+  }
+  return slots;
 }
 
 function poolClipName(character: HGRPStageCharacter, clip: HGRPMontageClip): string {
@@ -245,26 +258,25 @@ async function controlOptions(
   if (!character.entity || !model || !rig) {
     throw new Error(`[hgrp] ${character.label} has no Avatar to move its body with`);
   }
-  const pool = new Set(character.source.clips.map((clip) => clip.name));
-  const named = (suffix: string) => commonClipName(bodyType, suffix);
-  const wanted = LOCOMOTION_CLIPS.filter((suffix) => pool.has(named(suffix)));
-  const loaded = new Map<string, AnimationClip>();
+  const slots = locomotionClips(character, bodyType);
+  const named = (slot: HGRPLocomotionSlot) => slots.get(slot)!;
+  const wanted = LOCOMOTION_SLOTS.filter((slot) => slots.has(slot));
+  const loaded = new Map<HGRPLocomotionSlot, AnimationClip>();
   progress.add(wanted.length);
   await Promise.all(
-    wanted.map(async (suffix) => {
-      const index = await ensureHGRPClip(hgrpContent(), character, named(suffix));
+    wanted.map(async (slot) => {
+      const index = await ensureHGRPClip(hgrpContent(), character, named(slot));
       progress.done();
-      loaded.set(suffix, model.animations![index]);
+      loaded.set(slot, model.animations![index]);
     }),
   );
-  const byName = new Map([...loaded].map(([suffix, clip]) => [named(suffix), clip]));
+  const byName = new Map([...loaded].map(([slot, clip]) => [named(slot), clip]));
+  const own = character.source.clips.filter((clip) => clip.own);
   const combat: Partial<HGRPCombat> = battle
     ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
-    : hgrpActionClips(character.source.clips.filter((clip) => clip.own).map((clip) => clip.name));
+    : hgrpActionClips(own);
   const { combo = [], skill, ultimate, comboSkill, timing, holds } = combat;
-  const personality = hgrpPersonalityClips(
-    character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
-  );
+  const personality = hgrpPersonalityClips(own);
   const clips = new Set([
     ...[...combo.flat(), ...(skill ?? []), ...(ultimate ?? []), ...(comboSkill ?? [])].map(
       (part) => part.clip,
@@ -281,7 +293,7 @@ async function controlOptions(
       byName.set(name, model.animations![index]);
     }),
   );
-  const locomotion = hgrpLocomotionSet(bodyType, (suffix) => loaded.get(suffix), named);
+  const locomotion = hgrpLocomotionSet(bodyType, (slot) => loaded.get(slot), named);
   return {
     name: `locomotion ${bodyType}`,
     set: {

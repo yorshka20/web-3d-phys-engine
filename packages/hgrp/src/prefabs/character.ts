@@ -23,6 +23,7 @@ import { AssetLoader, type AssetLoadProgress } from '@renderer/webGPU/core/Asset
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPCharacterSource } from '../assets/sources';
 import type { HGRPContent } from '../content';
+import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAttachmentLayout } from '../formats/attachments';
 import type { HGRPMontageClip } from '../formats/battle';
 import { attachHGRPAnimator, loadHGRPPropClips } from './animator';
@@ -35,8 +36,8 @@ import {
 } from './displayEffects';
 import { loadHGRPLightRig } from './lightRig';
 
-/** The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`). */
-export const HGRP_TEAM_CLIP = /_uiteam_/;
+/** The formation / team screen's clips. */
+export const HGRP_TEAM_CLIPS: readonly HGRPClipTag[] = ['team'];
 
 // One prop the character always carries (its display data's decoItemData / staticWeaponData),
 // grafted into the character's glb by the converter
@@ -181,7 +182,7 @@ function createCharacterEntity(
         // The team screen holds the weapons whatever their hide curves say, the static one as
         // the equipped one (weapon.ts): aglina's uiteam clips keep StaticWeaponHide at 1 while
         // both hands grip her staff, and the reference footage shows it held there
-        shownIn: mount.kind === 'staticWeapon' ? HGRP_TEAM_CLIP : undefined,
+        shownIn: mount.kind === 'staticWeapon' ? HGRP_TEAM_CLIPS : undefined,
       })),
       hiddenFrom: 0.1,
       animatorStatesOnly: true,

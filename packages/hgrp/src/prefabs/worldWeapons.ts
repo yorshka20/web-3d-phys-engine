@@ -16,6 +16,7 @@ import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
 import type { HGRPCharacter } from './character';
 import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
@@ -39,8 +40,8 @@ export interface HGRPWorldWeapon {
   shown: { idle: boolean; fight: boolean };
 }
 
-// The character's battle clips (`A_actor_<actor>_battle_*`) are its fight state's
-const FIGHT_CLIP = /_battle_/;
+// The character's battle clips are its fight state's
+const FIGHT_CLIPS: readonly HGRPClipTag[] = ['battle'];
 
 /** What the skills' timelines do to weapon `weaponIndex`, by skill, in seconds. */
 function weaponTimelines(
@@ -264,7 +265,7 @@ export function attachHGRPWorldWeapons(
         mounts: weapon.mounts,
         bySkill: weapon.bySkill,
         shown: weapon.shown,
-        fightClip: FIGHT_CLIP,
+        fightTags: FIGHT_CLIPS,
       }),
     );
     return entity;

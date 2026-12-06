@@ -3,12 +3,9 @@
 // Producers: the dev server plugin (web-client/hgrpAssets.ts) and the deploy tooling. This
 // module is imported by both the browser and Node, so it must stay free of DOM and Vite APIs.
 
-// What the engine knows about a clip before fetching it (hgrp-cook convert writes one
-// index per clip folder)
-export interface HGRPClipIndex {
-  // `humanoid`: the body rides as muscle curves, solved against the playing character's Avatar
-  clips: { name: string; duration: number; drivesBody: boolean; humanoid?: boolean }[];
-}
+import type { HGRPClipIndex } from '../formats/clips';
+
+export type { HGRPClipIndex };
 
 export interface HGRPAssetManifest {
   // Asset path under the hgrp root (`laevat/textures/T_x.png`) -> URL, resolved against the
