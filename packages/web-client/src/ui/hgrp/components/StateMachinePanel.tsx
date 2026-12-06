@@ -28,13 +28,25 @@ const SKILL_ID = /^chr_\d+_[^_]+_/;
 
 interface Group {
   id: GroupId;
-  states: { name: string; label: string }[];
+  // One chip per state, a skill's parts (and their jump copies) folded into its first state
+  states: { name: string; label: string; parts: string[] }[];
 }
+
+// A skill's later parts are `<skill>_<n>`, a part a jump enters `<skill>_<n>@jump`
+// (ACTION_STATES.part)
+const PART = /^(.+)_(\d+)(@jump)?$/;
 
 function groupStates(states: readonly string[]): Group[] {
   const groups: Group[] = GROUPS.map(({ id }) => ({ id, states: [] }));
   const other: Group = { id: 'other', states: [] };
+  const known = new Set(states);
+  const partsOf = new Map<string, string[]>();
   for (const name of states) {
+    const base = PART.exec(name)?.[1];
+    const owner = base !== undefined && known.has(base) ? base : name;
+    partsOf.set(owner, [...(partsOf.get(owner) ?? []), name]);
+  }
+  for (const [name, parts] of partsOf) {
     const index = GROUPS.findIndex(({ prefixes }) => prefixes.some((p) => name.startsWith(p)));
     const group = index < 0 ? other : groups[index];
     // Within its group a state goes by the rest of its name
@@ -45,7 +57,7 @@ function groupStates(states: readonly string[]): Group[] {
         : prefix.endsWith('_')
           ? name.slice(prefix.length).replaceAll('_', ' ')
           : name;
-    group.states.push({ name, label: rest || name });
+    group.states.push({ name, label: rest || name, parts });
   }
   return [...groups, other].filter((group) => group.states.length > 0);
 }
@@ -144,19 +156,27 @@ function StateMachineView() {
         <div key={group.id} className="hgrp-statemachine-group">
           <span className="hgrp-statemachine-group-title">{t.groups[group.id]}</span>
           <div className="hgrp-statemachine-chips">
-            {group.states.map(({ name, label }) => {
-              const current = name === view.current;
-              const fadingOut = !current && fading?.from === name;
+            {group.states.map(({ name, label, parts }) => {
+              const current = parts.includes(view.current);
+              const fadingOut =
+                !current && fading?.from !== undefined && parts.includes(fading.from);
+              const part = current && parts.length > 1 ? parts.indexOf(view.current) : -1;
               return (
                 <span
                   key={name}
                   className="hgrp-statemachine-chip hgrp-mono"
                   data-current={current || undefined}
                   data-fading={fadingOut || undefined}
-                  title={name}
+                  title={parts.join('\n')}
                   style={fadingOut ? { opacity: 1 - 0.6 * fading.progress } : undefined}
                 >
                   {label}
+                  {part > 0 && (
+                    <span className="hgrp-statemachine-muted">
+                      {' '}
+                      {view.current.slice(name.length + 1)}
+                    </span>
+                  )}
                 </span>
               );
             })}
