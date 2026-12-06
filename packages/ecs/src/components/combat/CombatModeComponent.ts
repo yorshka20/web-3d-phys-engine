@@ -14,21 +14,32 @@ export interface CombatModeDef {
   keys?: Partial<Record<SkillKey, string>>;
 }
 
-// Casting `skill` opens `mode` for `seconds`
+// A cast of `skill` opens `mode` when its timeline reaches `at` seconds (its start without),
+// for `seconds` — until a closing closes it without
 export interface CombatModeOpening {
   skill: string;
   mode: string;
-  seconds: number;
+  at?: number;
+  seconds?: number;
+}
+
+// A cast of `skill` closes `mode` when its timeline reaches `at` seconds
+export interface CombatModeClosing {
+  skill: string;
+  mode: string;
+  at: number;
 }
 
 export interface CombatModeProps {
   modes: readonly CombatModeDef[];
   opens: readonly CombatModeOpening[];
+  closes?: readonly CombatModeClosing[];
 }
 
 /**
- * The combat modes of a character and those on now (CombatModeSystem opens them on the casts
- * that open them and closes them when their time is up): a time range whose behaviour
+ * The combat modes of a character and those on now (CombatModeSystem opens and closes them as
+ * the casts' timelines reach their openings and closings, and closes them when their time is
+ * up): a time range whose behaviour
  * branches, everything reverting when it ends.
  */
 export class CombatModeComponent extends Component {
@@ -36,8 +47,12 @@ export class CombatModeComponent extends Component {
 
   modes: ReadonlyMap<string, CombatModeDef> = new Map();
   opens: readonly CombatModeOpening[] = [];
-  // The modes on, oldest first, with their seconds left
+  closes: readonly CombatModeClosing[] = [];
+  // The modes on, oldest first, with their seconds left (Infinity until closed)
   active: { mode: CombatModeDef; remaining: number }[] = [];
+  // The cast whose openings and closings `reached` counts, and those its timeline has passed
+  seenCast = 0;
+  reached = new Set<CombatModeOpening | CombatModeClosing>();
 
   constructor(props: CombatModeProps) {
     super(CombatModeComponent.componentName);
@@ -45,11 +60,16 @@ export class CombatModeComponent extends Component {
   }
 
   /** Opens `mode` for `seconds`, in place of the mode on its layer. */
-  open(mode: string, seconds: number): void {
+  open(mode: string, seconds = Infinity): void {
     const def = this.modes.get(mode);
     if (!def) throw new Error(`[combat] no mode ${mode}`);
     this.active = this.active.filter((on) => on.mode.layer !== def.layer);
     this.active.push({ mode: def, remaining: seconds });
+  }
+
+  /** Closes `mode` if it is on. */
+  close(mode: string): void {
+    this.active = this.active.filter((on) => on.mode.id !== mode);
   }
 
   /** The skill a fresh attack plays, by the newest mode that says. */
@@ -75,11 +95,15 @@ export class CombatModeComponent extends Component {
     super.reset();
     this.modes = new Map();
     this.opens = [];
+    this.closes = [];
     this.active = [];
+    this.seenCast = 0;
+    this.reached = new Set();
   }
 
   private assign(props: CombatModeProps): void {
     this.modes = new Map(props.modes.map((mode) => [mode.id, mode]));
     this.opens = props.opens;
+    this.closes = props.closes ?? [];
   }
 }

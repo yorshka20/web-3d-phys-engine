@@ -112,6 +112,25 @@ describe('CombatModeSystem', () => {
     expect((await frame(10)).ultimate).toBe(0);
   });
 
+  it('opens an endless mode where a timeline reaches it, and closes it where another does', async () => {
+    const modes = new CombatModeComponent({
+      modes: [{ id: 'm', layer: '0', keys: { skill: 'sk_mode' } }],
+      opens: [{ skill: 'sk', at: 0.5, mode: 'm' }],
+      closes: [{ skill: 'ult2', at: 0.2, mode: 'm' }],
+    });
+    const [character] = world.getEntitiesWithComponents([CombatModeComponent]);
+    character.removeComponent(CombatModeComponent.componentName);
+    character.addComponent(modes);
+    cast.begin('sk');
+    expect((await frame(0.3)).skill).toBe(0);
+    expect((await frame(0.3)).skill).toBe(1);
+    cast.end();
+    expect((await frame(100)).skill).toBe(1);
+    cast.begin('ult2');
+    expect((await frame(0.1)).skill).toBe(1);
+    expect((await frame(0.2)).skill).toBe(0);
+  });
+
   it('asks no jump for a signal outside the window that listens for it', async () => {
     cast.begin('ult');
     await frame();

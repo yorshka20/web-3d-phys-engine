@@ -201,6 +201,20 @@ export type HGRPSkillAction =
       }[];
     }
   | {
+      // CreateBuffAction: the buffs created on the caster
+      kind: 'createBuff';
+      start: number;
+      end: number;
+      buffs: string[];
+    }
+  | {
+      // FinishBuffAction: the caster's buffs finished
+      kind: 'finishBuff';
+      start: number;
+      end: number;
+      buffs: string[];
+    }
+  | {
       // IfElseAction the cook cannot decide: `then` runs when every condition holds, `else`
       // otherwise, at once at `start`
       kind: 'branch';
@@ -311,7 +325,10 @@ export interface HGRPPlungingAttack {
 }
 
 // The battle.json schema this reader reads; the cook writes the same number
-export const HGRP_BATTLE_SCHEMA = 4;
+export const HGRP_BATTLE_SCHEMA = 5;
+
+export const HGRP_BUFF_LIMITED = 0;
+export const HGRP_BUFF_INFINITY = 1;
 
 export interface HGRPBattle {
   schemaVersion: typeof HGRP_BATTLE_SCHEMA;
@@ -353,6 +370,9 @@ export interface HGRPBattle {
   entityBlackboard: HGRPBlackboardEntry[];
   // The plunging attack's settings (the bundle names its skills); null for a template without
   plungingAttack: HGRPPlungingAttack | null;
+  // The buffs that switch modes while they last, by id: the modes, the buff's lifetime
+  // (Buff.LifeType: HGRP_BUFF_LIMITED or HGRP_BUFF_INFINITY) and its template's duration
+  modeBuffs: Record<string, { modes: string[]; lifeType: number; duration: HGRPBlackboardValue }>;
   skills: Record<string, HGRPSkill>;
   // The montages the skills' animation actions play
   montages: Record<string, HGRPMontage>;

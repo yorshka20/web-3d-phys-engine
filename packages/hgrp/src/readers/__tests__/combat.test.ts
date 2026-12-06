@@ -68,6 +68,7 @@ const BATTLE = {
     allPassiveSkillId: [],
   },
   modes: [],
+  modeBuffs: {},
   skills: {
     a1: skill(120, 16, [
       cache(0, 33, 'a2'),
@@ -194,6 +195,7 @@ const ULT_BATTLE = {
     comboSkillId: 'cs',
   },
   modes: [],
+  modeBuffs: {},
   entityBlackboard: [],
   skills: {
     a1: skill(30, 10, [animation(0, 30, 'Attack01')]),
@@ -321,13 +323,77 @@ describe('hgrpCombatPlan', () => {
       ],
     } as unknown as HGRPBattle;
     const closed = hgrpCombatPlan(withMode, { mode: { id: 'm' } });
-    expect(closed.modes).toEqual({ modes: [], opens: [] });
+    expect(closed.modes).toEqual({ modes: [], opens: [], closes: [] });
     expect(closed.notes).toContain('mode m has no known length: not opened');
     const open = hgrpCombatPlan(withMode, { mode: { id: 'm', seconds: 10 } });
     expect(open.modes).toEqual({
       modes: [{ id: 'm', layer: 0, attack: 'a1' }],
       opens: [{ skill: 'ult', mode: 'm', seconds: 10 }],
+      closes: [],
     });
+  });
+
+  // Shaped after typhoea's floating: the skill key and the ultimate (when it is off) create a
+  // buff of no end that switches the mode, an attack of the mode finishes it
+  it('opens a mode where a timeline creates its endless buff, and closes it where one finishes it', () => {
+    const floating = {
+      ...ULT_BATTLE,
+      bundle: { ...ULT_BATTLE.bundle, allNormalAttackId: ['fa'], allActiveSkillId: ['sk', 'ult'] },
+      modes: [
+        {
+          modeId: 'float',
+          modeLayer: 'float',
+          overrideNormalAttackList: true,
+          normalAttackList: ['fa'],
+          overrideCmdMapping: false,
+          cmdMapping: { _keyData: [], _valueData: [] },
+        },
+      ],
+      modeBuffs: { b: { modes: ['float'], lifeType: 1, duration: fixed(10) } },
+      skills: {
+        ...ULT_BATTLE.skills,
+        sk: skill(60, 30, [
+          animation(0, 60, 'Skill01'),
+          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'] },
+        ]),
+        ult: skill(60, 30, [
+          animation(0, 60, 'Skill01'),
+          {
+            kind: 'branch',
+            start: 0,
+            end: 60,
+            conditions: [
+              {
+                type: 'CheckBuffStackNumAdvanced+Data',
+                buffSettings: { buffIdList: ['b'] },
+                compareType: 4,
+                value: fixed(0),
+              },
+            ],
+            then: [{ kind: 'createBuff', start: 0, end: 60, buffs: ['b'] }],
+            else: [],
+          },
+        ]),
+        fa: skill(60, 30, [
+          animation(0, 60, 'Attack01'),
+          { kind: 'finishBuff', start: 15, end: 18, buffs: ['b'] },
+        ]),
+      },
+    } as unknown as HGRPBattle;
+    const { modes, combo } = hgrpCombatPlan(floating, {});
+    expect(modes.modes).toEqual([{ id: 'float', layer: 'float', attack: 'fa' }]);
+    expect(modes.opens).toEqual(
+      expect.arrayContaining([
+        { skill: 'sk', at: 0, mode: 'float' },
+        { skill: 'ult', at: 0, mode: 'float' },
+      ]),
+    );
+    expect(modes.closes).toEqual([{ skill: 'fa', at: 0.5, mode: 'float' }]);
+    expect(combo).toContain('fa');
+    // The table's length caps each opening
+    const capped = hgrpCombatPlan(floating, { mode: { id: 'float', seconds: 30 } }).modes;
+    expect(capped.opens.every((opening) => opening.seconds === 30)).toBe(true);
+    expect(capped.opens).toHaveLength(2);
   });
 });
 

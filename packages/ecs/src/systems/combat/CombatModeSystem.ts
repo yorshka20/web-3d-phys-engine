@@ -1,6 +1,10 @@
 import { JUMP_PARAM, KEY_CAST_PARAMS, SKILL_KEYS } from '@animation/locomotion/graph';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
-import { CombatModeComponent } from '../../components/combat/CombatModeComponent';
+import {
+  type CombatModeClosing,
+  CombatModeComponent,
+  type CombatModeOpening,
+} from '../../components/combat/CombatModeComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
@@ -10,8 +14,8 @@ import { System } from '../../core/ecs/System';
 
 /**
  * Keeps what a character's keys cast, before its graph takes this frame's asks: the casts it
- * reported open their combat modes (CombatModeComponent) and make their key changes as their
- * timelines reach them (SkillSlotsComponent); modes and changes run out on their time. Each key
+ * reported open and close their combat modes (CombatModeComponent) and make their key changes as
+ * their timelines reach them (SkillSlotsComponent); modes and changes run out on their time. Each key
  * then casts its skill under the changes and the modes on — the graph is told which by the
  * key's KEY_CAST_PARAMS parameter, the combo which segment a fresh attack plays. A key whose
  * skill has nothing to play is a signal: asked within a window of the cast under way that
@@ -38,11 +42,22 @@ export class CombatModeSystem extends System {
       if (slots.seenCast !== castNo) {
         slots.seenCast = castNo;
         slots.made = new Set();
-        if (skill !== undefined && modes) {
-          for (const opening of modes.opens) {
-            if (opening.skill === skill) modes.open(opening.mode, opening.seconds);
-          }
+      }
+      if (skill !== undefined && modes) {
+        if (modes.seenCast !== castNo) {
+          modes.seenCast = castNo;
+          modes.reached = new Set();
         }
+        const due = (event: CombatModeOpening | CombatModeClosing) => {
+          const at = event.at ?? 0;
+          if (event.skill !== skill || modes.reached.has(event) || at > cast!.elapsed) return false;
+          modes.reached.add(event);
+          return !cast!.skipped(at);
+        };
+        for (const opening of modes.opens) {
+          if (due(opening)) modes.open(opening.mode, opening.seconds);
+        }
+        for (const closing of modes.closes) if (due(closing)) modes.close(closing.mode);
       }
       if (skill !== undefined) {
         (slots.changes.get(skill) ?? []).forEach((change, i) => {

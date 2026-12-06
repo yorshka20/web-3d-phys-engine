@@ -8,7 +8,8 @@ import type { SkillKey } from '@animation/locomotion/graph';
 
 export interface HGRPUltimateState {
   // The mode (the character's `modes`) the ultimate opens and its seconds; a mode without a
-  // known length stays closed
+  // known length stays closed. For a mode the data opens and closes itself (a buff of no end
+  // switches it), the seconds cap each opening
   mode?: { id: string; seconds?: number };
   // Keys the ultimate maps to another skill, for the seconds the ultimate's blackboard entry
   // `seconds` holds
@@ -24,11 +25,12 @@ export const HGRP_ULTIMATE_STATES: Readonly<Record<string, HGRPUltimateState>> =
   // The ultimate's own blackboard `duration`, which the buff opening the mode takes
   chr_0017_yvonne: { mode: { id: 'ult', seconds: 12 } },
   chr_0027_tangtang: { mode: { id: 'ult', seconds: 15 } },
+  // The user's cap (2026-12-07): the mode's buff has no end of its own; the finishing skills
+  // still end it earlier
+  chr_0034_typhoea: { mode: { id: 'floating', seconds: 30 } },
   // Provisional: the data's 10 s is extended by every attack in the mode, by an amount it does
   // not hold
   chr_0030_zhuangfy: { mode: { id: 'UltMode', seconds: 30 } },
-  // No length: the buff opening the mode lasts until its finishing skills end it
-  chr_0034_typhoea: { mode: { id: 'floating' } },
   // While the field the ultimate raises lives, the ultimate key casts the finisher, which maps
   // the key back
   chr_0032_lizhiyan: {

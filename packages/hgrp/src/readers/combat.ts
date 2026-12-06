@@ -1,5 +1,9 @@
 import type { AttackComboTiming } from '@ecs/components/combat/AttackComboComponent';
-import type { CombatModeDef, CombatModeProps } from '@ecs/components/combat/CombatModeComponent';
+import type {
+  CombatModeClosing,
+  CombatModeDef,
+  CombatModeProps,
+} from '@ecs/components/combat/CombatModeComponent';
 import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
@@ -14,14 +18,15 @@ import {
   SKILL_KEYS,
   type SkillKey,
 } from '@animation/locomotion/graph';
-import type {
-  HGRPBattle,
-  HGRPBlackboardEntry,
-  HGRPBlackboardValue,
-  HGRPMode,
-  HGRPMontageClip,
-  HGRPSkill,
-  HGRPSkillAction,
+import {
+  HGRP_BUFF_INFINITY,
+  type HGRPBattle,
+  type HGRPBlackboardEntry,
+  type HGRPBlackboardValue,
+  type HGRPMode,
+  type HGRPMontageClip,
+  type HGRPSkill,
+  type HGRPSkillAction,
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import { HGRP_ULTIMATE_STATES, type HGRPUltimateState } from './ultimateStates';
@@ -229,7 +234,12 @@ export function hgrpCombatPlan(
   const modes: CombatModeDef[] = [];
   const opens: CombatModeProps['opens'][number][] = [];
   const attackLists: string[][] = [list.map(String)];
-  if (state?.mode) {
+  // A mode an endless buff switches is opened and closed where the timelines create and finish
+  // the buff; the table's length for it is a cap
+  const endless = Object.values(battle.modeBuffs).some(
+    (buff) => buff.lifeType === HGRP_BUFF_INFINITY && buff.modes.includes(state?.mode?.id ?? ''),
+  );
+  if (state?.mode && !endless) {
     const mode = battle.modes.find((m) => m.modeId === state.mode!.id);
     if (!mode) notes.push(`no mode ${state.mode.id}`);
     else if (state.mode.seconds === undefined || !ultimate) {
@@ -238,6 +248,34 @@ export function hgrpCombatPlan(
       const def = modeOf(mode);
       modes.push(def);
       opens.push({ skill: ultimate, mode: def.id, seconds: state.mode.seconds });
+      attackLists.push([
+        ...(def.attack ? [def.attack] : []),
+        ...(mode.overrideNormalAttackList ? mode.normalAttackList : []),
+      ]);
+    }
+  }
+
+  const held = heldSkills(battle);
+  const closes: CombatModeClosing[] = [];
+  for (const [buff, { modes: ids, lifeType }] of Object.entries(battle.modeBuffs)) {
+    // A buff of its own length is the table's to time (its length is the creating cast's)
+    if (lifeType !== HGRP_BUFF_INFINITY) continue;
+    for (const id of ids) {
+      const mode = battle.modes.find((m) => m.modeId === id);
+      if (!mode || modes.some((def) => def.id === id)) continue;
+      const events = buffEvents(battle, held, buff);
+      if (events.creates.length === 0) continue;
+      const def = modeOf(mode);
+      modes.push(def);
+      const cap = state?.mode?.id === id ? state.mode.seconds : undefined;
+      opens.push(
+        ...events.creates.map((at) => ({
+          ...at,
+          mode: id,
+          ...(cap === undefined ? {} : { seconds: cap }),
+        })),
+      );
+      closes.push(...events.finishes.map((at) => ({ ...at, mode: id })));
       attackLists.push([
         ...(def.attack ? [def.attack] : []),
         ...(mode.overrideNormalAttackList ? mode.normalAttackList : []),
@@ -306,7 +344,6 @@ export function hgrpCombatPlan(
 
   // The attack segments: the lists, then the branches their combo caches take to skills the
   // character holds
-  const held = heldSkills(battle);
   const combo: string[] = [];
   for (const id of attackLists.flat()) {
     if (combo.includes(id)) continue;
@@ -384,12 +421,61 @@ export function hgrpCombatPlan(
     skills,
     ...(plunge ? { plunge } : {}),
     slots: { base, changes, signals },
-    modes: { modes, opens },
+    modes: { modes, opens, closes },
     jumps,
     moves,
     allows,
     notes,
   };
+}
+
+// Where the timelines of the skills the character holds create `buff` and finish it, seconds of
+// each. A create under a branch that only asks whether the caster is without the buff counts:
+// with the buff on, the mode it switches is on all the same. Any other branch the cook could
+// not decide is left out.
+function buffEvents(battle: HGRPBattle, held: ReadonlySet<string>, buff: string) {
+  const creates: { skill: string; at: number }[] = [];
+  const finishes: { skill: string; at: number }[] = [];
+  for (const id of held) {
+    const skill = battle.skills[id];
+    if (!skill) continue;
+    const at = (frame: number) => ({ skill: id, at: frame / skill.frameRate });
+    for (const action of skill.actions) {
+      if (action.kind === 'createBuff' && action.buffs.includes(buff))
+        creates.push(at(action.start));
+      if (action.kind === 'finishBuff' && action.buffs.includes(buff))
+        finishes.push(at(action.start));
+      if (action.kind === 'branch' && asksWithout(action.conditions, buff)) {
+        for (const inner of action.then) {
+          if (inner.kind === 'createBuff' && inner.buffs.includes(buff))
+            creates.push(at(inner.start));
+        }
+      }
+    }
+  }
+  return { creates, finishes };
+}
+
+// CompareType.Equals
+const COMPARE_EQUALS = 4;
+
+// Whether `conditions` ask only that the caster holds no stack of `buff`
+function asksWithout(
+  conditions: readonly ({ type: string } & Record<string, unknown>)[],
+  buff: string,
+) {
+  if (conditions.length !== 1) return false;
+  const [condition] = conditions;
+  const settings = condition.buffSettings as { buffIdList?: string[] } | undefined;
+  const value = condition.value as HGRPBlackboardValue | undefined;
+  return (
+    condition.type.startsWith('CheckBuffStackNum') &&
+    settings?.buffIdList?.length === 1 &&
+    settings.buffIdList[0] === buff &&
+    condition.compareType === COMPARE_EQUALS &&
+    value?.useBlackboardKey === false &&
+    value.value === 0
+  );
 }
 
 // The plunge: the bundle's plunging attack start and end skills, both animated. Its clips carry
