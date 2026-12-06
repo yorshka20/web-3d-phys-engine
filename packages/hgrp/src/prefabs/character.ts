@@ -38,8 +38,8 @@ import { loadHGRPLightRig } from './lightRig';
 /** The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`). */
 export const HGRP_TEAM_CLIP = /_uiteam_/;
 
-// One prop the character always carries (the client's CharacterDisplayConfig decoItemData /
-// staticWeaponData), grafted into the character's glb by the converter
+// One prop the character always carries (its display data's decoItemData / staticWeaponData),
+// grafted into the character's glb by the converter
 export interface HGRPMount {
   name: string;
   kind: HGRPAttachmentLayout['mounts'][number]['kind'];
@@ -91,11 +91,10 @@ export interface HGRPCharacter {
   // Undefined until the character is loaded (assets fetched, entity created)
   entity: Entity | undefined;
   // Whether the weapon mounts are drawn, as far as the user is concerned: a clip's WeaponHide
-  // parameter hides them on top of this (ParameterToggleComponent), the way the game does per
-  // clip; the photo mode's own rule has no counterpart here.
+  // parameter hides them on top of this (ParameterToggleComponent), per clip; the photo mode's own rule has no counterpart here.
   weaponVisible: boolean;
   // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
-  // (CharUIModelMono.LoadPotentialEffects) are on
+  // are on
   maxPotential: boolean;
   // The props mounted on the character; known once the model is loaded
   mounts: readonly HGRPMount[];
@@ -169,11 +168,10 @@ function createCharacterEntity(
   entity.addComponent(world.createComponent(AnimEventsComponent, {}));
   // The weather reaches it: rain, and the soak its clips' events call for
   entity.addComponent(world.createComponent(WeatherExposureComponent, {}));
-  // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
-  // per the export's README): it shows while its Animator parameter is below 0.1, where a clip
-  // that does not drive it leaves it at the controller's default, 0. The client loads the decos
-  // and the static weapon only in Character Info, so they show only while the clip plays as a
-  // state of the character's own Animator. A hidden mount hides what it carries.
+  // A mounted item shows while its Animator parameter is below 0.1, where a clip that does not
+  // drive it leaves it at the controller's default, 0. The decos and the static weapon belong to
+  // the Character Info presentation, so they show only while the clip plays as a state of the
+  // character's own Animator. A hidden mount hides what it carries.
   entity.addComponent(
     world.createComponent(ParameterVisibilityComponent, {
       bindings: character.mounts.map((mount) => ({
@@ -182,7 +180,7 @@ function createCharacterEntity(
         host: mount.host,
         // The team screen holds the weapons whatever their hide curves say, the static one as
         // the equipped one (weapon.ts): aglina's uiteam clips keep StaticWeaponHide at 1 while
-        // both hands grip her staff, and the user saw it held there in the game
+        // both hands grip her staff, and the reference footage shows it held there
         shownIn: mount.kind === 'staticWeapon' ? HGRP_TEAM_CLIP : undefined,
       })),
       hiddenFrom: 0.1,
@@ -308,7 +306,7 @@ export interface HGRPLoadedCharacter {
   // The model's bind-pose bounds, its mounted weapons and props left out
   bounds: ModelBounds;
   // The model-space point that stands on the ground: the bounds' centre x/z at their lowest y
-  // (the feet), whatever offset the rip's bind pose sits at
+  // (the feet), whatever offset the exported bind pose sits at
   anchor: readonly [number, number, number];
   // Lights its rig added
   lights: number;
@@ -369,7 +367,7 @@ export async function loadHGRPCharacterModel(
     : undefined;
   character.mounts = resolveMounts(model, layout);
   character.weapon = resolveWeaponSlot(model, layout, character.mounts, options.refined);
-  // Placement is derived, never authored per character: the rip's bind pose sits wherever
+  // Placement is derived, never authored per character: the exported bind pose sits wherever
   // the source scene put it (Pelica's is offset, bounds centre x/z ≈ [-2.07, 4.97], feet at
   // y=0.69; Laevatian's is origin-centred, feet at y=0). Mounted weapons and props are left
   // out: their geometry is in their own node's frame, and a prop parked at the feet must not

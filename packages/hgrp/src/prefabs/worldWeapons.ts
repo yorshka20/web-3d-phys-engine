@@ -23,7 +23,7 @@ import { animatorGraph, worldWeaponController } from '../readers/animator';
 import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '../formats/world';
 
 // The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
-// models the client's WeaponComponent carries on the character apart from the equipped weapon —
+// models a character carries apart from the equipped weapon —
 // minghe's horse, which his skills call in and ride. A skill shows and hides one by its index
 // (CharWeaponVisibleAction) and drives its own Animator (CharWeaponAnimationAction); each becomes
 // an entity carried on the character's MountPoint, playing its Animator's base layer as a graph,
@@ -158,8 +158,8 @@ export async function loadHGRPWorldWeapons(
       };
       const bySkill = weaponTimelines(battle, skillIds, row.weaponIndex, parameterOf, mountOf);
       if (bySkill.size === 0 && !row.show.idle && !row.show.fight) return undefined;
-      // Each weapon state carries it on its own node, as the client's WeaponComponent reparents
-      // it on entering the state: aglina's staff is in her hand only while she fights
+      // Each weapon state carries it on its own node, reparented on entering the
+      // state: aglina's staff is in her hand only while she fights
       const stateMount = (state: 'idle' | 'fight'): SkillWeaponMount | undefined => {
         const target = row.mount[state];
         if (!target) {

@@ -61,7 +61,7 @@ export class SkillWeaponSystem extends System {
         }
       }
       visible ??= weapon.shown[state];
-      // A state the weapon has no node in keeps it off the host, as the client's does
+      // A state the weapon has no node in keeps it off the host
       if (!mount) visible = false;
       // Restart before this frame's writes, so a trigger on the frame that shows it survives
       if (visible && !weapon.wasShown) graph?.restart();

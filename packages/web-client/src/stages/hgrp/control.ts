@@ -49,13 +49,13 @@ import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 // a direction key from a stand turns on the spot toward it. Up to three other characters on
 // the stage make up its squad and follow it, each with its own locomotion set; the player can
 // hand control to any of them, and the one let go follows in turn. A character's body type and the
-// way it moves come from its battle data and the game's MovementSetting (@hgrp/readers/movement.ts); its
+// way it moves come from its battle data and the shared MovementSetting (@hgrp/readers/movement.ts); its
 // attack combo and skill, from its skill data (@hgrp/readers/combat.ts).
 
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';
 const BODY_TYPE_FOLDER = /^_common\/([^/]+)\//;
-// The game's squad: the character under control and up to three following it
+// A squad: the character under control and up to three following it
 export const HGRP_SQUAD_SIZE = 4;
 
 interface SquadMember {

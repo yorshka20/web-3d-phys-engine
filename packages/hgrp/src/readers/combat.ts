@@ -3,9 +3,8 @@ import type { ClipSkill, StateSkill } from '@ecs/components/combat/StateSkillsCo
 import { ACTION_STATES, type ActionPart } from '@animation/locomotion/graph';
 import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from '../formats/battle';
 
-// A character's normal attack and skills (E, Q, the combo skill) as its skill data gives them (battle.json; decompiled
-// AbilitySystem: SkillComponent, ComboCacheAction, AllowNextSkillAction, PlayAnimation;
-// workbook 2026-12-05-movement-real-data).
+// A character's normal attack and skills (E, Q, the combo skill) as its skill data gives them
+// (battle.json: its ComboCacheAction, AllowNextSkillAction and PlayAnimation timeline actions).
 
 // BattleCommandType.Attack: the command a ComboCacheAction remaps to the next segment
 const ATTACK_COMMAND = 0;
@@ -25,8 +24,8 @@ export interface HGRPCombat {
   // The combo skill (R)
   comboSkill?: ActionPart[];
   // The ultimate's and the combo skill's states that hold the player off, for the seconds of
-  // each state's clock until the skill can be interrupted (the client takes no movement or
-  // other skill before it)
+  // each state's clock until the skill can be interrupted (no movement or other skill is
+  // taken before it)
   holds: Record<string, number>;
 }
 

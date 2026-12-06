@@ -36,8 +36,8 @@ import { attachHGRPWorldWeapons, type HGRPWorldWeapon, loadHGRPWorldWeapons } fr
 // place, the skill state the normal skill, a dodge or a dash the dodge skill. Out of control
 // mode a clip played by hand casts the skill whose animation it is, on the clip's clock.
 //
-// An action is read through the client's EffectManager.CreateEffectByCfg for the cases the
-// viewer can stand for; an action it cannot (a target other than the caster, a mount on a world
+// An action is resolved here for the cases the viewer can stand for (where its effect spawns,
+// how it follows its mount, how long it lives); an action it cannot (a target other than the caster, a mount on a world
 // weapon or the camera, a value from a blackboard, ...) is left out and counted, never guessed.
 // Actions nested in branch actions are in the cooked timeline only where the branch is decided
 // by which character casts (CheckMainCharacterCondition). What the skills spawn — ability
