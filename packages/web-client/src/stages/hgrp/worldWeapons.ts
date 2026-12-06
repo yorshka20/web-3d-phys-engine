@@ -1,6 +1,6 @@
+import { createSocketedModel } from '@ecs/entities/socketedModel';
+import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { mat4 } from 'gl-matrix';
-import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
-import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import {
   type SkillWeaponParameterWrite,
   SkillWeaponComponent,
@@ -8,12 +8,7 @@ import {
 } from '@ecs/components/combat/SkillWeaponComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import type { SkillEffectMount } from '@ecs/components/rendering/SkillEffectsComponent';
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
-import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
-import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
-import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -237,34 +232,19 @@ export function attachHGRPWorldWeapons(
   if (!host) return;
   removeHGRPWorldWeapons(world, character);
   const entities = weapons.map((weapon) => {
-    const entity = world.createEntity('object');
-    entity.setLabel(`${character.label}/${weapon.name}`);
-    entity.addComponent(
-      world.createComponent(Mesh3DComponent, {
-        descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: weapon.assetId },
-      }),
-    );
-    entity.addComponent(
-      world.createComponent(Transform3DComponent, {
-        position: [0, 0, 0],
-        rotation: [0, 0, 0],
-        scale: [1, 1, 1],
-      }),
-    );
-    entity.addComponent(
-      world.createComponent(SocketComponent, {
-        host: host.id,
-        node: weapon.mount.node,
-        local: weapon.mount.local,
-      }),
-    );
-    entity.addComponent(world.createComponent(SkeletonComponent, {}));
+    const entity = createSocketedModel(world, {
+      label: `${character.label}/${weapon.name}`,
+      assetId: weapon.assetId,
+      host: host.id,
+      node: weapon.mount.node,
+      local: weapon.mount.local,
+      skinned: true,
+    });
     entity.addComponent(
       world.createComponent(AnimGraphComponent, {
         graph: weapon.program && new AnimGraphInstance(weapon.program),
       }),
     );
-    entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
     entity.addComponent(
       world.createComponent(SkillWeaponComponent, {
         host: host.id,
@@ -274,17 +254,13 @@ export function attachHGRPWorldWeapons(
         fightClip: FIGHT_CLIP,
       }),
     );
-    entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
-    world.addEntity(entity);
     return entity;
   });
   character.worldWeapons = entities;
   if (entities.length > 0) {
-    WebGPURenderSystem.getInstance()
-      .preload({ entities, models: [], particles: [] })
-      .catch((error: unknown) => {
-        console.error(`[hgrp] ${character.label}: world weapons failed to preload`, error);
-      });
+    preloadEntities(entities).catch((error: unknown) => {
+      console.error(`[hgrp] ${character.label}: world weapons failed to preload`, error);
+    });
   }
 }
 

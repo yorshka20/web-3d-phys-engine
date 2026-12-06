@@ -1,3 +1,4 @@
+import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import { type StateSkill, StateSkillsComponent } from '@ecs/components/combat/StateSkillsComponent';
 import { SkillSpawnsComponent } from '@ecs/components/combat/SkillSpawnsComponent';
@@ -12,7 +13,6 @@ import {
   type UltimateShowWindow,
 } from '@ecs/components/rendering/UltimateShowComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -180,14 +180,7 @@ export async function loadHGRPSkillVfx(
  * compile its pipelines.
  */
 export function preloadHGRPSkillVfx(skills: HGRPSkillVfx): Promise<void> {
-  const drawn = [...skills.effects.values()].map(({ effect, resources }) =>
-    effectRenderPreload(effect, resources),
-  );
-  return WebGPURenderSystem.getInstance().preload({
-    entities: [],
-    models: drawn.flatMap(({ models }) => models),
-    particles: drawn.flatMap(({ particles }) => particles),
-  });
+  return preloadEntities([], [...skills.effects.values()]);
 }
 
 /**

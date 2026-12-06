@@ -1,3 +1,5 @@
+import { createSocketedModel } from '@ecs/entities/socketedModel';
+import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
@@ -6,7 +8,6 @@ import { AnimEventsComponent } from '@ecs/components/rendering/AnimEventsCompone
 import { WeatherExposureComponent } from '@ecs/components/environment/WeatherExposureComponent';
 import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
-import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
@@ -26,13 +27,7 @@ import { nodePaths } from '@animation/rig';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
-import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
-import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
-import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
-import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
-import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
-import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
@@ -841,35 +836,17 @@ export async function setHGRPWeapon(
   removeHGRPWeaponEffects(world, slot);
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket) => {
-    const entity = world.createEntity('object');
-    entity.setLabel(`${character.label}/${weapon.id}`);
-    entity.addComponent(
-      world.createComponent(Mesh3DComponent, {
-        descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
-      }),
-    );
-    entity.addComponent(
-      world.createComponent(Transform3DComponent, {
-        position: [0, 0, 0],
-        rotation: [0, 0, 0],
-        scale: [1, 1, 1],
-      }),
-    );
-    entity.addComponent(
-      world.createComponent(SocketComponent, {
-        host: host.id,
-        node: socket.node,
-        local: socket.local,
-      }),
-    );
-    // A skinned weapon (the funnels) is posed from its own skeleton, in its bind pose
-    if (model?.nodes) {
-      entity.addComponent(world.createComponent(SkeletonComponent, {}));
-    }
-    // Drawn with the character, and with the prop whose prefab holds its socket
-    entity.addComponent(
-      world.createComponent(VisibilityParentComponent, { parent: host.id, part: socket.host }),
-    );
+    // Drawn with the character, and with the prop whose prefab holds its socket; a skinned
+    // weapon (the funnels) is posed from its own skeleton, in its bind pose
+    const entity = createSocketedModel(world, {
+      label: `${character.label}/${weapon.id}`,
+      assetId,
+      host: host.id,
+      node: socket.node,
+      local: socket.local,
+      visibilityPart: socket.host,
+      skinned: model?.nodes !== undefined,
+    });
     // The weapon follows the client's state machine over the clip's WeaponHide
     // (parameterToggle.ts): shown once the parameter falls to 0.01, and still drawn for the
     // display config's disappear duration after it rises, while its disappear effect plays
@@ -893,8 +870,6 @@ export async function setHGRPWeapon(
       }),
     );
     // Shown by ParameterToggleSystem once the host has a pose to place it on
-    entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
-    world.addEntity(entity);
     return entity;
   });
   slot.id = weapon.id;
@@ -1121,21 +1096,14 @@ async function preloadHGRPCharacter(world: World, character: HGRPStageCharacter)
   const entity = character.entity;
   if (!entity) return;
   const slot = character.weapon;
-  const effects: { effect: VfxEffect; resources: ParticleEffectResources }[] = [
-    ...(entity.tryGetComponent(ClipEffectsComponent)?.effects.values() ?? []),
-    ...(slot?.effects ?? []).flat().flatMap((id) => {
-      const effectEntity = world.getEntityById(id);
-      const fx = effectEntity?.tryGetComponent(ParticleEffectComponent);
-      return fx ? [fx] : [];
-    }),
-    ...(await hgrpDisplayEffects(character)),
-  ];
-  const drawn = effects.map(({ effect, resources }) => effectRenderPreload(effect, resources));
-  await WebGPURenderSystem.getInstance().preload({
-    entities: [entity, ...(slot?.entities ?? [])],
-    models: drawn.flatMap(({ models }) => models),
-    particles: drawn.flatMap(({ particles }) => particles),
+  const weaponEffects = (slot?.effects ?? []).flat().flatMap((id) => {
+    const effectEntity = world.getEntityById(id);
+    return effectEntity ? [effectEntity] : [];
   });
+  await preloadEntities(
+    [entity, ...(slot?.entities ?? []), ...weaponEffects],
+    await hgrpDisplayEffects(character),
+  );
 }
 
 /**
