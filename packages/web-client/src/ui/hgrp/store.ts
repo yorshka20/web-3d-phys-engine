@@ -475,7 +475,12 @@ export function connectHGRPWorkbench(world: World): () => void {
   const unsubs = [
     onHGRPStageChange(refreshStage),
     onHGRPFocusChange(refreshStage),
-    onHGRPControlChange(refreshStage),
+    onHGRPControlChange(() => {
+      const entered = !workbench.getState().control.controlled;
+      refreshStage();
+      // Control mode plays in the whole view: entering it, by any path, puts the inspector away
+      if (entered && workbench.getState().control.controlled) setInspectorOpen(false);
+    }),
     onLookPresetsChange(refreshLooks),
     onUIHiddenChange(() => patch({ hidden: isUIHidden() })),
     cameraViews().onChange(() => patch({ cameraLocked: cameraViews().isLocked() })),
