@@ -1,11 +1,11 @@
-import type { HGRPBattle } from './battleData';
-import { playedHGRPSkill } from './skillTimeline';
+import type { HGRPBattle } from '@hgrp/formats/battle';
+import { playedHGRPSkill } from '@hgrp/readers/skillTimeline';
 import { type HGRPStageCharacter, hgrpStage } from './characters';
 import {
   HGRP_GAMEPLAY_SETTING_NAMES,
   type HGRPGameplaySettingName,
   type HGRPGameplaySettings,
-} from './gameplaySettings';
+} from '@hgrp/formats/gameplaySettings';
 
 // The world-side data the stage plays characters with: each character's battle.json and the
 // gameplay settings they share. Fetched on first use and kept by URL, which is content-hashed
@@ -30,7 +30,7 @@ function fetchJson<T>(url: string): Promise<T> {
 const played = new Map<string, Promise<HGRPBattle>>();
 
 /**
- * The character's battle.json, its skills' timelines as they play (skillTimeline.ts); undefined
+ * The character's battle.json, its skills' timelines as they play (@hgrp/readers/skillTimeline.ts); undefined
  * for a character the export gives no world template.
  */
 export async function hgrpBattleOf(character: HGRPStageCharacter): Promise<HGRPBattle | undefined> {

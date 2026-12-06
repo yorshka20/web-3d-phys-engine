@@ -50,7 +50,10 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
-import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettingName } from './gameplaySettings';
+import {
+  HGRP_GAMEPLAY_SETTING_NAMES,
+  type HGRPGameplaySettingName,
+} from '@hgrp/formats/gameplaySettings';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
@@ -135,12 +138,10 @@ interface HGRPCharacterSource {
   // Its Animator states and what its props play in each (animatorStates.ts)
   animatorUrl?: string;
   // Its world side: skills and their timelines, where their effects mount, body type, movement
-  // data (battleData.ts); the characters the export gives a world template
+  // data (@hgrp/formats/battle.ts); the characters the export gives a world template
   battleUrl?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClipUrls: Record<string, string>;
-  // Its skill camera tracks, by path in the folder (`cameras/<clip>.json`, as battle.json names them)
-  skillCameraUrls: Record<string, string>;
   // Its world weapons (worldWeapons.ts), by path in the folder (`world/index.json`, ...)
   worldUrls: Record<string, string>;
 }
@@ -321,9 +322,16 @@ export const hgrpStage = {
   characters: [] as HGRPStageCharacter[],
   // The weapon library, by id
   weapons: [] as HGRPWeaponSource[],
-  // The gameplay settings every character shares (gameplaySettings.ts), by name
+  // The gameplay settings every character shares (@hgrp/formats/gameplaySettings.ts), by name
   gameplaySettingUrls: {} as Partial<Record<HGRPGameplaySettingName, string>>,
+  // The published asset set the roster was read from
+  assets: undefined as HGRPAssetSet | undefined,
 };
+
+export function hgrpAssets(): HGRPAssetSet {
+  if (!hgrpStage.assets) throw new Error('[hgrp] the asset set is not open yet');
+  return hgrpStage.assets;
+}
 
 // Clear space between two models' bind-pose bounding boxes, in layout metres.
 const CHARACTER_GAP = 0.5;
@@ -351,7 +359,7 @@ function folderOf(path: string): string {
 function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
   const fileIn = (folder: string, name: string) => assets.url(`${folder}/${name}`);
 
-  const inFolder = (kind: 'skillCamera' | 'worldWeapon') => {
+  const inFolder = (kind: 'worldWeapon') => {
     const byFolder = new Map<string, Record<string, string>>();
     for (const [path, url] of assets.filesOf(kind)) {
       const folder = folderOf(path);
@@ -361,7 +369,6 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
     }
     return byFolder;
   };
-  const skillCameraUrlsByFolder = inFolder('skillCamera');
   const worldUrlsByFolder = inFolder('worldWeapon');
 
   const propClipUrlsByFolder = new Map<string, Record<string, string>>();
@@ -447,7 +454,6 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
           animatorUrl: fileIn(folder, 'animator.json'),
           battleUrl: fileIn(folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
-          skillCameraUrls: skillCameraUrlsByFolder.get(folder) ?? {},
           worldUrls: worldUrlsByFolder.get(folder) ?? {},
         },
         entity: undefined,
@@ -520,6 +526,7 @@ export function setHGRPStageScale(scale: number): void {
 export async function resetHGRPStage(): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
   const assets = await openStageAssets();
+  hgrpStage.assets = assets;
   hgrpStage.characters = readRoster(assets);
   const identities = await loadHGRPRoster(assets);
   for (const character of hgrpStage.characters) {

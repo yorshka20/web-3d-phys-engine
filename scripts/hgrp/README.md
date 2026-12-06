@@ -194,7 +194,7 @@ tool tolerates exactly that and reports anything else.
    `attachments.json` records, per grafted mount, its node path, its kind and its hide
    parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under; a
    deco's is `Deco<n>Hide`, n its 1-based index among the decos that loaded, checked), plus the
-   weapon slot — what `stages/hgrp/attachments.ts` shows and hides by.
+   weapon slot — what `stages/hgrp/characters.ts` (`resolveMounts`) shows and hides by.
    Then the **Animator state machines** (`animator-controller.mjs#readAnimators`:
    `<actor>/animator/<controller>.json`, one per Animator — the character's and each prop's).
    The client plays one state hash on the character's Animator and on every prop's, and each
@@ -554,7 +554,7 @@ Facts the cook depends on:
 ## World side: skills, montages, movement (`battle.mjs`)
 
 For the characters the export gives a world template (`<actor>/battle/`), `battle.mjs` writes
-`<actor>/battle.json` (type: `packages/web-client/src/stages/hgrp/battleData.ts`): the entity
+`<actor>/battle.json` (type: `packages/hgrp/src/formats/battle.ts`): the entity
 template id (the key of per-character settings such as AIFollowSetting), the body type and its `_common` clip set, the per-character movement data, the MountPoint -> node table, the
 skill bundle verbatim, and every skill with the timeline actions the viewer acts on (animation
 montages, combo cache / allow-next windows, effects, weapon visibility, hits) on the skill's own

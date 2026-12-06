@@ -2,7 +2,7 @@
  * The cameras a character's skills take over the view with (AnimatedCameraAction): the clips its
  * template's `skillCameraConfig` names, by key, cooked into tracks the engine samples
  *
- *   <actor>/cameras/<clip>.json   HGRPCameraTrack (packages/web-client/src/stages/hgrp/skillCamera.ts)
+ *   <actor>/cameras/<clip>.json   HGRPCameraTrack (packages/hgrp/src/readers/skillCamera.ts)
  *
  * The client samples such a clip onto the skill camera prefab's root (AnimatedCameraController
  * .LateTick: AnimationClip.SampleAnimation at the action's play time), the root parented under

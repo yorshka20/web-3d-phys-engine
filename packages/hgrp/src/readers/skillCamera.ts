@@ -9,8 +9,8 @@ import type {
   SkillCameraTrack,
   SkillCameraYawInherit,
 } from '@ecs/components/rendering/camera/SkillCameraComponent';
-import type { HGRPBattle, HGRPSkillAction } from './battleData';
-import type { HGRPStageCharacter } from './characters';
+import type { HGRPBattle, HGRPSkillAction } from '../formats/battle';
+import type { HGRPAssetSet } from '../assets/assetSet';
 
 export const HGRP_CAMERA_TRACK_SCHEMA_VERSION = 1;
 
@@ -46,13 +46,12 @@ function yawInherit(data: Record<string, unknown>): SkillCameraYawInherit | unde
   }
 }
 
-async function loadTrack(url: string): Promise<SkillCameraTrack> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`[hgrp] ${url}: HTTP ${response.status}`);
-  const file = (await response.json()) as HGRPCameraTrack;
-  if (file.schemaVersion !== HGRP_CAMERA_TRACK_SCHEMA_VERSION) {
-    throw new Error(`[hgrp] ${file.clip}: camera track schema ${file.schemaVersion}, expected 1`);
-  }
+async function loadTrack(assets: HGRPAssetSet, path: string): Promise<SkillCameraTrack> {
+  const file = await assets.json<HGRPCameraTrack>(
+    path,
+    HGRP_CAMERA_TRACK_SCHEMA_VERSION,
+    'scripts/hgrp/skill-cameras.mjs',
+  );
   return {
     sampleRate: file.sampleRate,
     frameCount: file.frameCount,
@@ -68,7 +67,8 @@ async function loadTrack(url: string): Promise<SkillCameraTrack> {
  * to load is logged and its actions left out.
  */
 export async function loadHGRPSkillCameras(
-  character: HGRPStageCharacter,
+  assets: HGRPAssetSet,
+  folder: string,
   battle: HGRPBattle,
   skillIds: Iterable<string>,
   mount: SkillCameraMount,
@@ -79,10 +79,10 @@ export async function loadHGRPSkillCameras(
   const trackOf = (path: string) => {
     let pending = tracks.get(path);
     if (!pending) {
-      const url = character.source.skillCameraUrls[path];
-      pending = url
-        ? loadTrack(url).catch((error: unknown) => {
-            console.error(`[hgrp] ${character.label}: skill camera ${path} failed to load`, error);
+      const file = `${folder}/${path}`;
+      pending = assets.url(file)
+        ? loadTrack(assets, file).catch((error: unknown) => {
+            console.error(`[hgrp] ${folder}: skill camera ${path} failed to load`, error);
             return undefined;
           })
         : Promise.resolve(undefined);
@@ -124,7 +124,7 @@ export async function loadHGRPSkillCameras(
     }),
   );
   if (skips.size > 0) {
-    console.log(`[hgrp] ${character.label}: skill cameras left out —`, Object.fromEntries(skips));
+    console.log(`[hgrp] ${folder}: skill cameras left out —`, Object.fromEntries(skips));
   }
   return { bySkill, mount };
 }

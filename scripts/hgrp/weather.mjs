@@ -2,7 +2,7 @@
  * The character weather data (task 15): what wets a character and what its wet shading samples.
  * Cooked from the export's `_global/rain/` and `_global/renderpipeline.json` into
  *
- *   _global/weather.json             HGRPWeatherData (packages/web-client/src/stages/hgrp/weatherData.ts)
+ *   _global/weather.json             HGRPWeatherData (packages/web-client/src/stages/hgrp/weather.ts)
  *   _global/weather/<texture>.png    the character rain / snow textures, as the export wrote them
  *
  * weather.json carries the WaterInteractSettings the client's wetness controllers read

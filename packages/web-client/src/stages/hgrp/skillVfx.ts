@@ -16,13 +16,13 @@ import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEf
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPBattle } from './battleData';
-import type { HGRPStageCharacter } from './characters';
-import { hgrpCombatCasts } from './combat';
+import type { HGRPBattle } from '@hgrp/formats/battle';
+import { type HGRPStageCharacter, hgrpAssets } from './characters';
+import { hgrpCombatCasts } from '@hgrp/readers/combat';
 import { hgrpBattleOf } from './gameplayData';
-import { type HGRPSkillCameras, loadHGRPSkillCameras } from './skillCamera';
-import { characterMounts, EffectActionReader, SELF_SOURCES } from './skillEffectActions';
-import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from './skillSpawns';
+import { type HGRPSkillCameras, loadHGRPSkillCameras } from '@hgrp/readers/skillCamera';
+import { characterMounts, EffectActionReader, SELF_SOURCES } from '@hgrp/readers/effectActions';
+import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '@hgrp/readers/skillSpawns';
 import { loadHGRPEffect } from './vfx';
 import {
   attachHGRPWorldWeapons,
@@ -43,7 +43,7 @@ import {
 // weapon or the camera, a value from a blackboard, ...) is left out and counted, never guessed.
 // Actions nested in branch actions are in the cooked timeline only where the branch is decided
 // by which character casts (CheckMainCharacterCondition). What the skills spawn — ability
-// entities, projectiles — is read by skillSpawns.ts and shares the loaded effects.
+// entities, projectiles — is read by @hgrp/readers/skillSpawns.ts and shares the loaded effects.
 
 /** A character's skill effects, resolved on its model and loaded. */
 export interface HGRPSkillVfx {
@@ -52,7 +52,7 @@ export interface HGRPSkillVfx {
   spawns: HGRPSkillSpawns;
   // Every effect the skills and what they spawn play, by name
   effects: Map<string, LoadedSkillEffect>;
-  // The views the skills take over (skillCamera.ts)
+  // The views the skills take over (@hgrp/readers/skillCamera.ts)
   cameras: HGRPSkillCameras;
   // The world model's own weapons the skills show and animate (worldWeapons.ts)
   worldWeapons: HGRPWorldWeapon[];
@@ -134,7 +134,13 @@ export async function loadHGRPSkillVfx(
     ),
   );
   progress?.add(names.size);
-  const cameras = loadHGRPSkillCameras(character, battle, skillIds, mounts.root);
+  const cameras = loadHGRPSkillCameras(
+    hgrpAssets(),
+    character.label,
+    battle,
+    skillIds,
+    mounts.root,
+  );
   const worldWeapons = loadHGRPWorldWeapons(character, battle, mounts, skillIds);
   await Promise.all(
     [...names].map((name) =>

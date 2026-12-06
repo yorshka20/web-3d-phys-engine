@@ -81,7 +81,11 @@ importers:
         specifier: 4.0.3
         version: 4.0.3
 
-  packages/hgrp: {}
+  packages/hgrp:
+    dependencies:
+      gl-matrix:
+        specifier: 3.4.4
+        version: 3.4.4
 
   packages/renderer:
     dependencies:

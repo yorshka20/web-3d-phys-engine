@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../battleData';
+import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../../formats/battle';
 import { hgrpCombat } from '../combat';
 
 const montage = (clip: string, length: number, loop = false): HGRPMontage => ({

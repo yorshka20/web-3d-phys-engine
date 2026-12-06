@@ -1,10 +1,10 @@
 import type { MovementTuning } from '@ecs/components/movement/CharacterMovementComponent';
-import type { HGRPBattle } from './battleData';
+import type { HGRPBattle } from '../formats/battle';
 import {
   type HGRPMovementSetting,
   type HGRPMovementSettings,
   unityCurve,
-} from './gameplaySettings';
+} from '../formats/gameplaySettings';
 
 // How a character moves in control mode, resolved from the client's data the way the client
 // resolves it (decompiled MovementComponent / MovePipeline* / RotatorComponent; workbook

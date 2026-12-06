@@ -16,6 +16,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import { LightType } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
+import { srgbToLinear, unityRotation } from '@hgrp/frames';
 
 import { HGRPStageCharacter, hgrpStage } from './characters';
 
@@ -160,27 +161,6 @@ export function setHGRPLightPage(
   }
 }
 
-// Unity serializes a light's color as authored (gamma); HDRP-derived pipelines multiply the
-// LINEAR color by the intensity into the light buffer, so decode here. The rig's colors are
-// near-white tints, except the warm point lights where the difference is visible.
-function srgbToLinear(c: number): number {
-  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
-
-// Unity's Quaternion.Euler: Z, then X, then Y, all about the parent axes
-function unityEuler(out: quat, x: number, y: number, z: number): quat {
-  const qx = quat.setAxisAngle(quat.create(), [1, 0, 0], (x * Math.PI) / 180);
-  const qy = quat.setAxisAngle(quat.create(), [0, 1, 0], (y * Math.PI) / 180);
-  const qz = quat.setAxisAngle(quat.create(), [0, 0, 1], (z * Math.PI) / 180);
-  quat.multiply(out, qy, qx);
-  return quat.multiply(out, out, qz);
-}
-
-// A Unity rotation in the x-mirrored space: M R M with M = diag(-1, 1, 1)
-function mirrorRotation(q: quat): quat {
-  return quat.set(q, q[0], -q[1], -q[2], q[3]);
-}
-
 function parseAnchors(
   file: HGRPLightRigFile,
   binding: HGRPLightRigBinding | undefined,
@@ -256,7 +236,7 @@ function parseLight(
   // FollowWithParent: the node's rotation taken back to its FBX frame, the frame the offset and
   // the local rotation are expressed in
   const { x, y, z } = localRotationEuler;
-  const localRotation = mirrorRotation(unityEuler(quat.create(), x, y, z));
+  const localRotation = unityRotation({ x, y, z });
   return {
     light,
     position: [0, 0, 0],

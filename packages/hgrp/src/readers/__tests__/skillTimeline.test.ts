@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HGRPSkill, HGRPTimelineAction } from '../battleData';
+import type { HGRPSkill, HGRPTimelineAction } from '../../formats/battle';
 import { playedHGRPSkill } from '../skillTimeline';
 
 const animation = (start: number, end: number, montage: string): HGRPTimelineAction => ({

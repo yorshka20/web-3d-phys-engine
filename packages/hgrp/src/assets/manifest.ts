@@ -67,11 +67,11 @@ export const HGRP_ASSET_KINDS = {
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
   vfxTexture: /^_vfx\/textures\/[^/]+\.(?:png|ktx2)$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),
-  // The world side of a character (scripts/hgrp/battle.mjs, battleData.ts): skills and their
+  // The world side of a character (scripts/hgrp/battle.mjs, formats/battle.ts): skills and their
   // timelines, montages, mount points, body type, movement data
   battle: inCharacter(String.raw`battle\.json`),
   // The camera clips its skills take over the view with (scripts/hgrp/skill-cameras.mjs,
-  // skillCamera.ts), named by `HGRPBattle.cameras`
+  // readers/skillCamera.ts), named by `HGRPBattle.cameras`
   skillCamera: inCharacter(String.raw`cameras/[^/]+\.json`),
   // The gameplay settings every character shares: MovementSettings, the squad's formation and
   // follow / AI settings (verbatim from the export)

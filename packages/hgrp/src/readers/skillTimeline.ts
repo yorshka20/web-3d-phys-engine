@@ -8,7 +8,7 @@
 // A jump with conditions, or inside a branch, depends on state the viewer does not have (the
 // target's distance, buffs, HP); it is not taken, which plays the variant the timeline reaches
 // when none of them is (the first section).
-import type { HGRPSkill, HGRPTimelineAction } from './battleData';
+import type { HGRPSkill, HGRPTimelineAction } from '../formats/battle';
 
 // A run of frames the timeline plays, [from, to), starting at `at` frames into the cast
 interface Section {

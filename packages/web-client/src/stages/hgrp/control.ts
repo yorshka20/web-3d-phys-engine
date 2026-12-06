@@ -32,18 +32,18 @@ import {
   hgrpPersonalityClips,
   LOCOMOTION_CLIPS,
   LOCOMOTION_STAND,
-} from './locomotionSet';
-import type { HGRPMontageClip } from './battleData';
-import { type HGRPCombat, hgrpCombat } from './combat';
+} from '@hgrp/readers/locomotion';
+import type { HGRPMontageClip } from '@hgrp/formats/battle';
+import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
 import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
-import { hgrpMovementTuning } from './movement';
+import { hgrpMovementTuning } from '@hgrp/readers/movement';
 import {
   attachHGRPSkillVfx,
   detachHGRPSkillVfx,
   loadHGRPSkillVfx,
   preloadHGRPSkillVfx,
 } from './skillVfx';
-import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
+import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
 // with a third-person camera on it (design pose-graph §7). The locomotion is a body type's
@@ -54,8 +54,8 @@ import { hgrpFollowSpeeds, hgrpSquadSetting } from './squad';
 // a direction key from a stand turns on the spot toward it. Up to three other characters on
 // the stage make up its squad and follow it, each with its own locomotion set; the player can
 // hand control to any of them, and the one let go follows in turn. A character's body type and the
-// way it moves come from its battle data and the game's MovementSetting (movement.ts); its
-// attack combo and skill, from its skill data (combat.ts).
+// way it moves come from its battle data and the game's MovementSetting (@hgrp/readers/movement.ts); its
+// attack combo and skill, from its skill data (@hgrp/readers/combat.ts).
 
 // The export's head joint: the camera looks at its standing height
 const HEAD_JOINT = 'Bip001_Head';

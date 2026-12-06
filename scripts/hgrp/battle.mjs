@@ -3,7 +3,7 @@
  * which clips they play, where effects mount, and the gameplay settings movement and the squad
  * read. Cooked from the export's `<actor>/battle/` and `_global/` gameplay files into
  *
- *   <actor>/battle.json      HGRPBattle (packages/web-client/src/stages/hgrp/battleData.ts)
+ *   <actor>/battle.json      HGRPBattle (packages/hgrp/src/formats/battle.ts)
  *   _global/movement.json    the MovementSettings, verbatim
  *   _global/formation.json   the FormationSetting, verbatim
  *   _global/aiFollow.json    the AIFollowSetting, verbatim

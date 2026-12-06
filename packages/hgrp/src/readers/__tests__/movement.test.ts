@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { HGRPBattle } from '../battleData';
-import type { HGRPMovementSetting, HGRPMovementSettings } from '../gameplaySettings';
+import type { HGRPBattle } from '../../formats/battle';
+import type { HGRPMovementSetting, HGRPMovementSettings } from '../../formats/gameplaySettings';
 import { hgrpMovementTuning } from '../movement';
 
 // The fields of MovementSetting_Default the resolution reads (the export, _global/movement.json)

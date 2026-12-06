@@ -1,4 +1,5 @@
 import { quat, vec3, type ReadonlyVec3 } from 'gl-matrix';
+import { mirrorRotation, unityVector } from '../frames';
 import type {
   BezierMidPoint,
   ProjectileMotion,
@@ -15,8 +16,13 @@ import type {
   LoadedSkillEffect,
   SkillEffectAction,
 } from '@ecs/components/rendering/SkillEffectsComponent';
-import type { HGRPBattle, HGRPSkillAction, HGRPTimelineAction, HGRPVector3 } from './battleData';
-import { type UnityAnimationCurve, unityCurve } from './gameplaySettings';
+import type {
+  HGRPBattle,
+  HGRPSkillAction,
+  HGRPTimelineAction,
+  HGRPVector3,
+} from '../formats/battle';
+import { type UnityAnimationCurve, unityCurve } from '../formats/gameplaySettings';
 import {
   type EffectActionCfg,
   EffectActionReader,
@@ -26,7 +32,7 @@ import {
   ROOT_MOUNTS,
   SELF_SOURCES,
   Skips,
-} from './skillEffectActions';
+} from './effectActions';
 
 // What a controlled character's skills bring into the world besides their effects
 // (`<actor>/battle.json`): the ability entities their SpawnAbilityEntity actions bear and the
@@ -697,8 +703,8 @@ class SpawnReader {
         const { x, y, z, w } = finder.rotationOffset;
         return {
           kind: 'point',
-          offset: mirror(finder.positionOffset),
-          rotation: quat.fromValues(x, -y, -z, w),
+          offset: unityVector(finder.positionOffset),
+          rotation: mirrorRotation(quat.fromValues(x, y, z, w)),
         };
       }
       case 'CharacterTeamFinder':
@@ -813,7 +819,9 @@ class SpawnReader {
       clampToXZ:
         data.clampToXZPlane ||
         (data.useAdvancedDirectionSetting && data.advancedDirectionSetting.clampToXZ),
-      rotationOffset: data.applyBornRotationOffset ? quat.fromValues(x, -y, -z, w) : quat.create(),
+      rotationOffset: data.applyBornRotationOffset
+        ? mirrorRotation(quat.fromValues(x, y, z, w))
+        : quat.create(),
     };
   }
 
@@ -821,7 +829,7 @@ class SpawnReader {
   // the mount, a target point plus the offset, or a fixed point found around a center
   private bornAt(data: SpawnData, host: Host): SkillSpawnPoint | string {
     const { bornAt } = data;
-    const offset = mirror(data.bornPosOffset);
+    const offset = unityVector(data.bornPosOffset);
     const source = this.enums.nameOf('TargetSource', bornAt.targetSource);
     if (source === 'InstantSearch') {
       const finder = bornAt.selectorData?.finderData;
@@ -937,7 +945,7 @@ class SpawnReader {
     return {
       anchor,
       mount,
-      offset: mirror(offset),
+      offset: unityVector(offset),
       offsetIn: { kind: 'look', along },
       grounded: false,
     };
@@ -1179,11 +1187,6 @@ function bezierMid(point: BezierPointData): BezierMidPoint {
     radius: [point.yzRadiusRange.x.value, point.yzRadiusRange.y.value],
     scaledRadius: Boolean(point.scaledYzRadius),
   };
-}
-
-// A Unity vector in the engine's frame (the mirror through x)
-function mirror({ x, y, z }: HGRPVector3): vec3 {
-  return vec3.fromValues(-x, y, z);
 }
 
 function isNonZero({ x, y, z }: HGRPVector3): boolean {

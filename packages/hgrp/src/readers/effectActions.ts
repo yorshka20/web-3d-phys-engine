@@ -1,4 +1,5 @@
-import { mat4, quat } from 'gl-matrix';
+import { mat4 } from 'gl-matrix';
+import { unityRotation } from '../frames';
 import type {
   SkillEffectAction,
   SkillEffectMount,
@@ -6,7 +7,7 @@ import type {
 } from '@ecs/components/rendering/SkillEffectsComponent';
 import { nodePaths } from '@animation/rig';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPBattle, HGRPMountSocket, HGRPSkillAction } from './battleData';
+import type { HGRPBattle, HGRPMountSocket, HGRPSkillAction } from '../formats/battle';
 
 // Effect actions (EffectAction, and the EffectActionCfg lists of a projectile) read into
 // SkillEffectSystem's terms, on the host that plays them: a character, its MountPoints on its
@@ -268,7 +269,7 @@ export class EffectActionReader {
       rotationMount,
       direction: direction ?? 'none',
       directionReversed: cfg.revertDir,
-      selfRotation: unityEuler(cfg.selfRotation),
+      selfRotation: unityRotation(cfg.selfRotation),
       scale: [cfg.scale.x, cfg.scale.y, cfg.scale.z],
     };
   }
@@ -281,14 +282,4 @@ export class EffectActionReader {
   private mount(value: number): SkillEffectMount | string {
     return this.mounts.mount(this.nameOf('MountPoint', value));
   }
-}
-
-// Unity's Quaternion.Euler (z, then x, then y, degrees), mirrored into the engine's frame
-export function unityEuler({ x, y, z }: { x: number; y: number; z: number }): quat {
-  const rad = Math.PI / 180;
-  const qx = quat.setAxisAngle(quat.create(), [1, 0, 0], x * rad);
-  const qy = quat.setAxisAngle(quat.create(), [0, 1, 0], y * rad);
-  const qz = quat.setAxisAngle(quat.create(), [0, 0, 1], z * rad);
-  const q = quat.multiply(quat.create(), qy, quat.multiply(quat.create(), qx, qz));
-  return quat.set(q, q[0], -q[1], -q[2], q[3]);
 }

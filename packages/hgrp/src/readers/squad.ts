@@ -3,13 +3,13 @@ import type {
   FollowSpeeds,
   SquadSetting,
 } from '@ecs/components/movement/SquadComponent';
-import type { HGRPBattle } from './battleData';
+import type { HGRPBattle } from '../formats/battle';
 import {
   type HGRPAIFollowSetting,
   type HGRPFollowSpeedRange,
   type HGRPGameplaySettings,
   unityCurve,
-} from './gameplaySettings';
+} from '../formats/gameplaySettings';
 
 // The squad's formation and follow tuning, in metres and seconds, from the client's
 // FormationSetting, AIFollowSetting and AIGlobalSetting (the export's _global/formation.json,

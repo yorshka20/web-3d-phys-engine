@@ -1,7 +1,7 @@
 import type { AttackComboSegment } from '@ecs/components/combat/AttackComboComponent';
 import type { StateSkill } from '@ecs/components/combat/StateSkillsComponent';
 import { ACTION_STATES, type ActionPart } from '@animation/locomotion/graph';
-import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from './battleData';
+import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from '../formats/battle';
 
 // A character's normal attack and skills (E, Q, the combo skill) as its skill data gives them (battle.json; decompiled
 // AbilitySystem: SkillComponent, ComboCacheAction, AllowNextSkillAction, PlayAnimation;

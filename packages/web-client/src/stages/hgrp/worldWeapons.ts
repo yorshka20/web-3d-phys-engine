@@ -26,9 +26,9 @@ import type {
 import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
-import type { HGRPAnimatorParameterWrite, HGRPBattle } from './battleData';
+import type { HGRPAnimatorParameterWrite, HGRPBattle } from '@hgrp/formats/battle';
 import type { HGRPStageCharacter } from './characters';
-import { HGRPEnums, type HGRPMounts } from './skillEffectActions';
+import { HGRPEnums, type HGRPMounts } from '@hgrp/readers/effectActions';
 
 // The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
 // models the client's WeaponComponent carries on the character apart from the equipped weapon —
