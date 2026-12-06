@@ -529,7 +529,7 @@ export class OrbitCameraControlSystem extends System {
   }
 
   private handleKeyDown = (event: KeyboardEvent): void => {
-    if (isTypingTarget(event.target)) return;
+    if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
     switch (event.key) {
       case 't':
       case 'T':

@@ -2,6 +2,7 @@ import { Input3DComponent, type Input3DPress } from '../../components/interactio
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
+import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
@@ -25,6 +26,10 @@ const KEY_MAP_3D = {
   KeyQ: 'ultimate',
   KeyR: 'comboSkill',
 } as const;
+
+// Keys that mean something only to a character under the player's control. Without one they
+// stay the browser's: an R in a viewer is nobody's key
+const CHARACTER_ACTIONS: ReadonlySet<string> = new Set(['walk', 'skill', 'ultimate', 'comboSkill']);
 
 // A left press released within this many pixels of where it went down is a click; further, it
 // was a drag of the camera
@@ -128,7 +133,7 @@ export class Input3DSystem extends System {
 
   private handleKeyDown = (event: KeyboardEvent) => {
     if (isTypingTarget(event.target)) return;
-    const action = KEY_MAP_3D[event.code as keyof KeyMap3D];
+    const action = this.claim(event);
     if (action) {
       this.keyState[action] = true;
       this.updateKeyboardState();
@@ -142,6 +147,22 @@ export class Input3DSystem extends System {
       document.exitPointerLock();
     }
   };
+
+  // The action a key press is for, or undefined when the press is not this system's. A chord
+  // with Cmd / Ctrl belongs to the browser or the OS (Cmd+R, Cmd+W, Ctrl+C), never to the scene;
+  // on macOS the key's keyup does not even arrive while Cmd is down, so a claimed key would
+  // stay held. Ctrl alone is still the walk key.
+  private claim(event: KeyboardEvent): Action3D | undefined {
+    const action = KEY_MAP_3D[event.code as keyof KeyMap3D];
+    if (!action) return undefined;
+    if ((event.metaKey || event.ctrlKey) && action !== 'walk') return undefined;
+    if (CHARACTER_ACTIONS.has(action) && !this.controlsCharacter()) return undefined;
+    return action;
+  }
+
+  private controlsCharacter(): boolean {
+    return this.world.getEntitiesWithComponents([PlayerControlComponent]).length > 0;
+  }
 
   private handleKeyUp = (event: KeyboardEvent) => {
     const action = KEY_MAP_3D[event.code as keyof KeyMap3D];
