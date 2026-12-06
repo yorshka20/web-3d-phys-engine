@@ -412,6 +412,12 @@ Current state that is easy to misread as bugs or dead code — check here before
 - **Drive-by fixes are welcome** (user convention, 2026-09-02): a lint/format autofix or a
   small obvious bug found in a file you were not sent to change may ride along in the same
   commit — say what you swept up. Do not revert such fixes to keep a diff "scoped".
+- **Asset optimization is lossless only** (user rule, 2026-12-06: “我们只接受无损压缩和优化”),
+  with two exceptions the user approved after a side-by-side look: GPU block compression of the
+  color and normal maps (KTX2 UASTC, `texture-compress.mjs`) and the quantization of the model
+  glbs' vertex attributes other than POSITION (`model-io.mjs`). Any other lossy step (RDO,
+  position quantization, mesh simplification) is proposed with a comparison copy first, never
+  shipped on its own.
 - **Pooling discipline**: pooled classes implement `reset()`/`recreate()` and are registered in
   `pool/constants.ts` lists.
 - **Derive, don't hardcode**: don't add a second copy of a list the module can supply

@@ -336,6 +336,29 @@ KTX2 files, and compress whatever PNG the slot list newly covers. Taking a file 
 needs its PNG back, which only a full run of the folder copies again (the run says so). Measured
 sizes and the slot-by-slot memory share: kb design `cpu-offload-assessment` §4.1.1.
 
+## Model encoding (`model-io.mjs`) — quantized, meshopt-coded glbs
+
+A character's `<folder>.glb` and a library weapon's glb are published with
+`KHR_mesh_quantization` and `EXT_meshopt_compression` (`compressModel`, the last step of an
+actor's conversion, of `--preset-only`, and of each weapon). Normals and tangents are rounded to
+10 bits, texture coordinates to 12, the smooth-normal color and skin weights to 8 — the
+precision of gltf-transform's `meshopt()` at its default level — then coded with meshoptimizer's
+vertex and index codecs; a texture coordinate set outside [0, 1] stays float. This is the one
+lossy step the cook takes on geometry, accepted after a side-by-side comparison showed no
+visible difference. The characters' glbs went from 337 MB to 131 MB, the weapons' from 41 MB
+to 16 MB.
+
+`POSITION` stays float32: quantizing it moves each mesh into a normalized volume whose
+transform the format puts on the mesh's node, or for a skinned mesh into its inverse bind
+matrices, so vertex positions would leave the model's space that every reader of a model's
+geometry works in (stage placement, the shadow volume, joint reach), and a rigid mesh's node
+would carry the volume's scale, which the HGRP shaders read as the stage scale. It costs about
+8% of the quantized size after gzip.
+
+Every script that reads or writes a model goes through `createModelIO`, so the partial modes
+work on a published model; the engine decodes it at load and expands every attribute to floats,
+so the encoding saves download size only.
+
 ## Animation clips (`tools/hgrp-cook`) — external clip files
 
 The clip file contract for anyone producing clips (format, node-path rule, coordinate frames,

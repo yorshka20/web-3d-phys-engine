@@ -93,7 +93,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { NodeIO } from '@gltf-transform/core';
+import { compressModel, createModelIO } from './model-io.mjs';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import {
@@ -378,7 +378,7 @@ async function alignBindFrames(glbPath, fbxPath) {
   const meshBinds = fbxMeshClusterBinds(tree);
   const pose = fbxRestPose(tree);
 
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const root = doc.getRoot();
   const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
@@ -601,7 +601,7 @@ async function alignBindFrames(glbPath, fbxPath) {
 }
 
 async function slotUvSets(glbPath) {
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const report = [];
   let changed = false;
@@ -636,7 +636,7 @@ async function slotUvSets(glbPath) {
 }
 
 async function readMaterialNames(glbPath) {
-  const doc = await new NodeIO().read(glbPath);
+  const doc = await createModelIO().read(glbPath);
   return doc
     .getRoot()
     .listMaterials()
@@ -749,7 +749,7 @@ async function rebuildFurLayers(glbPath, preset) {
       .map(([name]) => name),
   );
   if (furMaterials.size === 0) return [];
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const buffer = doc.getRoot().listBuffers()[0];
   const report = [];
@@ -847,7 +847,7 @@ async function readAvatarFor(folder, modelGlbPath) {
   const avatarPath = humanoidAvatarPath(folder);
   if (!avatarPath || !fs.existsSync(avatarPath)) return undefined;
   const rig = Humanoid.parseAvatar(JSON.parse(fs.readFileSync(avatarPath, 'utf8')));
-  const doc = await new NodeIO().read(modelGlbPath);
+  const doc = await createModelIO().read(modelGlbPath);
   const root = doc.getRoot();
   const top = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren()[0];
   const paths = glbPathsBelow(top);
@@ -1015,7 +1015,7 @@ async function convertCommonClips(src, out) {
 }
 
 async function verifyGlb(glbPath, log) {
-  const doc = await new NodeIO().read(glbPath);
+  const doc = await createModelIO().read(glbPath);
   const root = doc.getRoot();
   const skins = root.listSkins();
   const meshes = root.listMeshes();
@@ -1292,7 +1292,7 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
   let face;
   let nodeNames;
   if (fs.existsSync(rigFile)) {
-    const doc = await new NodeIO().read(glbPath);
+    const doc = await createModelIO().read(glbPath);
     nodeNames = new Set(
       doc
         .getRoot()
@@ -1676,7 +1676,7 @@ const DROPPED_LOD = /_lod[1-9]$/;
 async function writeRefinedVariant(srcDir, refined, glbPath, outPath) {
   const edits = JSON.parse(fs.readFileSync(path.join(srcDir, refined.file), 'utf8'));
   const set = JSON.parse(fs.readFileSync(path.join(srcDir, refined.preset), 'utf8'));
-  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(glbPath);
+  const doc = await createModelIO(ALL_EXTENSIONS).read(glbPath);
   const byName = new Map();
   for (const node of doc.getRoot().listNodes()) {
     const name = node.getName();
@@ -1779,6 +1779,7 @@ async function convertWeaponLibrary(log) {
           log.warn(`[weapons] ${model} refined: not applied: ${refined.skipped.join(', ')}`);
         }
       }
+      await compressModel(path.join(dir, `${model}.glb`));
     } catch (error) {
       ok = false;
       log.error(`[weapons] ${model}: ${error instanceof Error ? error.message : error}`);
@@ -1829,6 +1830,8 @@ async function convertActor(actor, log) {
     if (presetOnly) {
       await writePreset(log, materials, texDir, glbPath, outDir, readAttachmentManifest(actorDir));
       await compressFolder(log, texDir, actorPresets(outDir));
+      // The preset can add the fur layers to the model
+      await compressModel(glbPath);
       return true;
     }
     if (clipsOnly) {
@@ -1905,6 +1908,8 @@ async function convertActor(actor, log) {
     ok = (await convertActorClips(log, actor, actorDir, glbPath, fbx, outDir)) && ok;
     ok = (await convertAnimator(log, actor, actorDir, attachments, layout, outDir, workDir)) && ok;
     fs.rmSync(workDir, { recursive: true, force: true });
+    // Last: every step above reads the model's geometry as floats
+    await compressModel(glbPath);
     return ok;
   } catch (error) {
     log.error(`[convert] ${actor}: ${error instanceof Error ? error.message : error}`);

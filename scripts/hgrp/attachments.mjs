@@ -15,7 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { NodeIO } from '@gltf-transform/core';
+import { createModelIO } from './model-io.mjs';
 import { mergeDocuments, prune, unpartition } from '@gltf-transform/functions';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { glbPathsBelow } from './clip-glb.mjs';
@@ -224,7 +224,7 @@ function uniquePathOf(top, name, label) {
  * has its origin at the prefab root) — plus what the runtime needs to show and hide it.
  */
 export async function graftAttachments(glbPath, bindPose, attachments, prepared, log) {
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const mainScene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   const top = sceneTop(doc, glbPath);
@@ -346,7 +346,7 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
  * its bind keeps its transform untouched. Returns the names of the nodes moved.
  */
 export async function poseAtPrefabDefaults(glbPath, bindPose) {
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const top = sceneTop(doc, glbPath);
   const { byNode } = glbPathsBelow(top);
@@ -384,7 +384,7 @@ export async function poseAtPrefabDefaults(glbPath, bindPose) {
  * socket transform (graftAttachments' weapon rows) places.
  */
 export async function writeWeaponModel(attachment, localTransform, outPath) {
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(attachment.glbPath);
   const top = sceneTop(doc, attachment.glbPath);
   const frame = mat4.multiply(
@@ -489,7 +489,7 @@ export async function writePropClip(propClipPath, mountPath, modelGlbPath, outPa
  * nodes (mergeAttachmentClip adds them); the rest stay byte-identical to a mount-free bake.
  */
 export async function writeSkeletonModel(glbPath, mountPaths, outPath) {
-  const io = new NodeIO();
+  const io = createModelIO();
   const doc = await io.read(glbPath);
   const { byPath } = namePathsBelow(sceneTop(doc, glbPath));
   for (const mountPath of mountPaths) {

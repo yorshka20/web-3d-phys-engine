@@ -23,7 +23,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { NodeIO } from '@gltf-transform/core';
+import { createModelIO } from './model-io.mjs';
 import { mat4 } from 'gl-matrix';
 import {
   findActorFbx,
@@ -145,7 +145,7 @@ function readPrefab(fbxPath) {
 export async function readVfxMounts({ actorDir, actor, glbPath, layoutPath }) {
   const { fbx } = findActorFbx(actorDir, actor);
   const bindPose = await readBindPose(fbx, glbPath);
-  const doc = await new NodeIO().read(glbPath);
+  const doc = await createModelIO().read(glbPath);
   const top = sceneTop(doc, glbPath);
   const nodes = nodesBelow(top, '');
   const warnings = [];

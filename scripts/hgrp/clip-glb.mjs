@@ -6,7 +6,8 @@
  * (stripToSkeleton). The bake itself is described in the crate (src/bake.rs).
  */
 
-import { NodeIO, PropertyType } from '@gltf-transform/core';
+import { PropertyType } from '@gltf-transform/core';
+import { createModelIO } from './model-io.mjs';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import {
   fbxHierarchy,
@@ -48,6 +49,9 @@ export function stripToSkeleton(doc) {
       .some((parent) => parent.propertyType !== PropertyType.ROOT);
     if (!referenced) accessor.dispose();
   }
+  // The model's extensions encode the geometry that is gone (KHR_mesh_quantization,
+  // EXT_meshopt_compression on a published model)
+  for (const extension of root.listExtensionsUsed()) extension.dispose();
 }
 
 // The joint the body hangs from: of the skinned joints, the one with the most skinned joints
@@ -147,7 +151,7 @@ export async function readGeometryRadius(glbPath) {
 
 // Per node of the glb's one scene root, the root included: readJointReach's distance
 async function measureReach(glbPath, mounted) {
-  const doc = await new NodeIO().read(glbPath);
+  const doc = await createModelIO().read(glbPath);
   const root = doc.getRoot();
   const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
   if (tops.length !== 1)
@@ -253,7 +257,7 @@ export async function readBindPose(modelFbxPath, modelGlbPath) {
   const fbxPaths = fbxPathsBelow(hierarchy.roots[0]);
   const pathOfId = new Map([...fbxPaths].map(([path, node]) => [node.id, path]));
 
-  const modelDoc = await new NodeIO().read(modelGlbPath);
+  const modelDoc = await createModelIO().read(modelGlbPath);
   const modelRoot = modelDoc.getRoot();
   const tops = (modelRoot.getDefaultScene() ?? modelRoot.listScenes()[0])?.listChildren() ?? [];
   if (tops.length !== 1) {
@@ -386,7 +390,7 @@ export function describeAmbiguousBinds(bindPose) {
  * which is unique among a prefab's objects.
  */
 export async function readMeshTargets(glbPath, fbxPath) {
-  const doc = await new NodeIO().read(glbPath);
+  const doc = await createModelIO().read(glbPath);
   const root = doc.getRoot();
   const tops = (root.getDefaultScene() ?? root.listScenes()[0])?.listChildren() ?? [];
   if (tops.length !== 1) throw new Error(`${glbPath}: expected one scene root`);

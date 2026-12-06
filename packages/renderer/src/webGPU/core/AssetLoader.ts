@@ -589,17 +589,18 @@ export class AssetLoader {
     const indices = primitive.getIndices();
 
     // Get arrays
-    const posArr = new Float32Array(position.getArray() as ArrayLike<number>);
-    const normalArr = normal ? new Float32Array(normal.getArray() as ArrayLike<number>) : null;
-    const uv0Arr = uv0 ? new Float32Array(uv0.getArray() as ArrayLike<number>) : null;
-    const uv1Arr = uv1 ? new Float32Array(uv1.getArray() as ArrayLike<number>) : null;
-    // COLOR_0 is commonly stored as normalized u8/u16 (Blender's exporter does); getArray()
-    // would hand back the raw integers, so read through getElement, which applies the
-    // normalization. The HGRP converter bakes the outline's smooth normal into this slot.
+    // Float attributes may be stored as normalized integers (COLOR_0 in u8/u16 from Blender's
+    // exporter, KHR_mesh_quantization's normals, UVs and weights); getArray() would hand back
+    // the raw integers, so every one is read through readAccessorFloats. The HGRP converter
+    // bakes the outline's smooth normal into COLOR_0.
+    const posArr = readAccessorFloats(position);
+    const normalArr = normal ? readAccessorFloats(normal) : null;
+    const uv0Arr = uv0 ? readAccessorFloats(uv0) : null;
+    const uv1Arr = uv1 ? readAccessorFloats(uv1) : null;
     const colorArr = color ? readAccessorFloats(color) : null;
     const jointsArr = joints ? new Uint32Array(joints.getArray() as ArrayLike<number>) : null;
-    const weightsArr = weights ? new Float32Array(weights.getArray() as ArrayLike<number>) : null;
-    const tangentArr = tangent ? new Float32Array(tangent.getArray() as ArrayLike<number>) : null;
+    const weightsArr = weights ? readAccessorFloats(weights) : null;
+    const tangentArr = tangent ? readAccessorFloats(tangent) : null;
     const vertexCount = posArr.length / 3;
 
     // A primitive without indices is valid glTF (vertices are consumed sequentially, spec

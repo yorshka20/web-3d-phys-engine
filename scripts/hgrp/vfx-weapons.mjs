@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
+import { createModelIO } from './model-io.mjs';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { mat4 } from 'gl-matrix';
 import { completePreset } from './material-preset.mjs';
@@ -75,7 +76,7 @@ function effectName(model, nodePath, refined) {
 // E the engine-frame prefab transform), so a node's frame is its glb world matrix with the
 // root's undone; mesh renderers come out the same either way, which is why the model draws right.
 async function modelFrames(glbPath) {
-  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(glbPath);
+  const doc = await createModelIO(ALL_EXTENSIONS).read(glbPath);
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   const [root] = scene.listChildren();
   const unroot = mat4.invert([], root.getWorldMatrix());
