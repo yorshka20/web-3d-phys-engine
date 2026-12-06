@@ -19,10 +19,15 @@ export interface HGRPUltimateState {
 }
 
 export const HGRP_ULTIMATE_STATES: Readonly<Record<string, HGRPUltimateState>> = {
-  chr_0016_laevat: { mode: { id: 'ult' } },
-  chr_0017_yvonne: { mode: { id: 'ult' } },
-  chr_0027_tangtang: { mode: { id: 'ult' } },
-  chr_0030_zhuangfy: { mode: { id: 'UltMode' } },
+  // Provisional: the buff that opens the mode has no limited lifetime in the data
+  chr_0016_laevat: { mode: { id: 'ult', seconds: 30 } },
+  // The ultimate's own blackboard `duration`, which the buff opening the mode takes
+  chr_0017_yvonne: { mode: { id: 'ult', seconds: 12 } },
+  chr_0027_tangtang: { mode: { id: 'ult', seconds: 15 } },
+  // Provisional: the data's 10 s is extended by every attack in the mode, by an amount it does
+  // not hold
+  chr_0030_zhuangfy: { mode: { id: 'UltMode', seconds: 30 } },
+  // No length: the buff opening the mode lasts until its finishing skills end it
   chr_0034_typhoea: { mode: { id: 'floating' } },
   // While the field the ultimate raises lives, the ultimate key casts the finisher, which maps
   // the key back
