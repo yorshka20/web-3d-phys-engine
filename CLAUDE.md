@@ -134,9 +134,10 @@ Four source packages plus an asset submodule:
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 - `tools/hgrp-cook` — Rust crate, the HGRP converter's clip bake and KTX2 texture encoder
   (`scripts/hgrp/clip-cook.mjs` builds it with `cargo build --release` on first use, so cooking
-  assets needs a Rust toolchain and a C++17 compiler; meshoptimizer and basis_universal are
-  vendored under `vendor/`). The clip bake is a byte-exact port of the former JS bake; check a
-  change with `scripts/hgrp/cook-compare.mjs`.
+  assets needs a Rust toolchain and a C++17 compiler; basis_universal is vendored under
+  `vendor/`). Math, FBX parsing, meshopt and JSON are crates (glam, fbxcel, meshopt,
+  serde_json) — the crate hand-writes only the bake itself. Check a change with
+  `scripts/hgrp/cook-compare.mjs` (`--clips-within-tolerance` for one that only moves rounding).
 
 **Nothing is ever built as a package.** All cross-package imports go through the `@ecs/*` /
 `@renderer/*` / `@animation/*` aliases straight to source; the workspace packages are one compilation unit split

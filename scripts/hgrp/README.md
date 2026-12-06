@@ -354,11 +354,13 @@ The bake itself is a native tool, `tools/hgrp-cook` (Rust; `convert.mjs` builds 
 `cargo build --release` on first use, so a Rust toolchain is required). `clip-cook.mjs` starts
 one process per run and sends it, once per character, what is read from the converted model in
 Node (the skeleton document, bind pose, joints' reach, mesh targets), then one request per clip;
-the tool reads the clip's files, bakes on a thread pool and writes the glb itself. It is a
-byte-exact port of the former JS bake — gl-matrix's float32 storage and operand order,
-gltf-transform 4.2.1's writer layout with EXT_meshopt_compression (the vendored meshoptimizer
-0.22 vertex codec; the filters ported), JSON.stringify's number and key order — so a change to
-the bake is a change to the crate, checked with `cook-compare.mjs` like any other.
+the tool reads the clip's files, bakes on a thread pool and writes the glb itself. The crate
+hand-writes only the bake: the FBX is parsed by `fbxcel`, transforms are `glam` (composed in
+f64, rounded to f32 when a key is written), EXT_meshopt_compression is the `meshopt` crate
+(meshoptimizer's filters and its vertex codec, held to format version 0, the only one the
+extension allows), JSON is `serde_json`. A change to the bake is checked with `cook-compare.mjs`
+like any other; one meant to move values only by rounding (a library update) passes
+`--clips-within-tolerance`, which compares the clips by what they play instead of byte by byte.
 
 How a clip FBX is read (`tools/hgrp-cook/src/fbx.rs`; no Blender involved):
 

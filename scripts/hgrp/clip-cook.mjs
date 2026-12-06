@@ -69,11 +69,11 @@ async function modelPayload(modelGlbPath) {
     ]),
     bodyRoot: bodyRoot ? index.get(bodyRoot) : null,
     template: {
-      asset: JSON.stringify(json.asset),
-      bufferProps: JSON.stringify(bufferDef).slice(1, -1),
-      nodes: JSON.stringify(json.nodes ?? []),
-      scenes: json.scenes ? JSON.stringify(json.scenes) : undefined,
-      scene: json.scene !== undefined ? JSON.stringify(json.scene) : undefined,
+      asset: json.asset,
+      buffer: bufferDef,
+      nodes: json.nodes ?? [],
+      scenes: json.scenes,
+      scene: json.scene,
     },
   };
 }
