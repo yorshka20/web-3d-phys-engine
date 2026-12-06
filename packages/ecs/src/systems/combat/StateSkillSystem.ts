@@ -11,6 +11,7 @@ interface Playing {
   cast: string;
   skill: string;
   elapsed: number;
+  jumped: boolean;
 }
 
 /**
@@ -19,7 +20,8 @@ interface Playing {
  * skill begins a cast on the state's clock, a part of the same cast handing over to the next
  * goes on with it, leaving them ends the cast. A clip played by hand casts on the clip's
  * clock. A cast's clock never runs back: one that does (a looped clip wrapping, a seek back)
- * casts the skill again.
+ * casts the skill again. A state a jump enters goes on with the cast from where it starts,
+ * passing over the timeline between (SkillCastComponent.jump).
  */
 export class StateSkillSystem extends System {
   constructor() {
@@ -40,7 +42,8 @@ export class StateSkillSystem extends System {
         const goesOn = now && states.playedCast === now.cast && cast.skill === now.skill;
         states.played = now?.played;
         states.playedCast = now?.cast;
-        if (goesOn) cast.elapsed = now.elapsed;
+        if (goesOn && now.jumped) cast.jump(now.elapsed);
+        else if (goesOn) cast.elapsed = now.elapsed;
         else if (now) cast.begin(now.skill, now.elapsed);
         else if (cast.skill !== undefined) cast.end();
       } else if (now && cast.skill !== undefined) {
@@ -61,6 +64,7 @@ function statePlaying(states: StateSkillsComponent, anim: AnimGraphComponent): P
     cast: entry.cast,
     skill: entry.skill,
     elapsed: entry.offset + machine!.elapsed,
+    jumped: entry.jumped ?? false,
   };
 }
 
@@ -77,5 +81,6 @@ function clipPlaying(states: StateSkillsComponent, anim: AnimGraphComponent): Pl
     cast: clip,
     skill: part.skill,
     elapsed: part.offset + (time - part.from) / part.speed,
+    jumped: false,
   };
 }

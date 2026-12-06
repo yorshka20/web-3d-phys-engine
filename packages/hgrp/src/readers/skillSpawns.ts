@@ -593,8 +593,14 @@ class SpawnReader {
         const a = this.valueOf(data.valueA);
         const b = this.valueOf(data.valueB);
         const compare = COMPARE[this.enums.nameOf('CompareType', data.compare)];
-        if (a === undefined || b === undefined) return 'a value set at run time';
         if (!compare) return `compare ${data.compare}`;
+        // A value of the character's blackboard, which a spawned entity is handed on its birth
+        // (assignEntityBlackboard): the runtime reads it on the character
+        const key = data.valueA.useBlackboardKey ? data.valueA.blackboardKey : undefined;
+        if (key && this.battle.entityBlackboard.some((e) => e.key === key) && b !== undefined) {
+          return { blackboard: key, compare, than: b };
+        }
+        if (a === undefined || b === undefined) return 'a value set at run time';
         return compareValues(a, compare, b);
       }
       case 'CheckMainCharacterCondition+Data': {
@@ -611,7 +617,7 @@ class SpawnReader {
   }
 
   // What a CheckEntityNum counts
-  private counted(target: TargetSettings): SkillCondition['of'] | string {
+  private counted(target: TargetSettings): Extract<SkillCondition, { of: unknown }>['of'] | string {
     const source = this.enums.nameOf('TargetSource', target.targetSource);
     if (source === 'InstantSearch') {
       const finder = this.finder(target.selectorData);

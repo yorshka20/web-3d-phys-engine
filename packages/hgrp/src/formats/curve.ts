@@ -28,8 +28,9 @@ export interface UnityCurveKeys {
   ])[];
 }
 
-// The serialized wrap modes are Unity's internal ones (0 ping-pong, 1 repeat, 2 clamp)
-const CLAMP = 2;
+// The serialized wrap modes are Unity's internal ones (0 ping-pong, 1 repeat, 2 clamp, 8 clamp
+// forever — the same holding of the end keys, as a curve evaluates it)
+const CLAMPS = [2, 8];
 
 /** The curve a serialized AnimationCurve evaluates; only the kinds hermiteCurve models are accepted. */
 export function unityCurve(raw: UnityAnimationCurve, name: string): Curve {
@@ -37,7 +38,7 @@ export function unityCurve(raw: UnityAnimationCurve, name: string): Curve {
     throw new Error(`[hgrp] ${name}: weighted curve keys are not supported`);
   }
   for (const wrap of [raw.m_PreInfinity, raw.m_PostInfinity]) {
-    if (wrap !== CLAMP) {
+    if (!CLAMPS.includes(wrap)) {
       throw new Error(`[hgrp] ${name}: curve wrap mode ${wrap} is not supported`);
     }
   }

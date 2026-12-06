@@ -8,6 +8,8 @@ export interface StateSkill {
   cast: string;
   // Seconds of the skill's timeline at which the state begins
   offset: number;
+  // Entered from another state of the cast, the timeline jumps there (SkillCastComponent.jump)
+  jumped?: boolean;
 }
 
 // A stretch of a clip that plays part of a skill's cast, when the clip is played by hand

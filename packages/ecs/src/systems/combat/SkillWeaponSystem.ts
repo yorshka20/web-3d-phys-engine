@@ -68,8 +68,11 @@ export class SkillWeaponSystem extends System {
         const from = weapon.seenElapsed;
         if (graph) {
           for (const animation of timeline.animations) {
-            if (from < animation.start && animation.start <= to) graph.apply(animation.set);
-            if (animation.onEnd && from < animation.end && animation.end <= to) {
+            const skipped = cast.skipped(animation.start);
+            if (from < animation.start && animation.start <= to && !skipped) {
+              graph.apply(animation.set);
+            }
+            if (animation.onEnd && !skipped && from < animation.end && animation.end <= to) {
               graph.apply(animation.onEnd);
             }
           }

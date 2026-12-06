@@ -12,8 +12,20 @@ import {
 } from '@animation/locomotion/graph';
 import {
   AttackComboComponent,
-  type AttackComboSegment,
+  type AttackComboTiming,
 } from '../components/combat/AttackComboComponent';
+import {
+  CombatModeComponent,
+  type CombatModeProps,
+} from '../components/combat/CombatModeComponent';
+import {
+  SkillMovesComponent,
+  type SkillMoveWindow,
+} from '../components/combat/SkillMovesComponent';
+import {
+  SkillSlotsComponent,
+  type SkillSlotsProps,
+} from '../components/combat/SkillSlotsComponent';
 import {
   CharacterMovementComponent,
   type MovementTuning,
@@ -46,9 +58,17 @@ export interface ControlledCharacterOptions {
   movement: MovementTuning;
   // The timing of each of the set's attack segments, in combo order. Without it a segment
   // chains to the following one for as long as it plays, and an attack cuts it short at once.
-  combo?: readonly Omit<AttackComboSegment, 'states'>[];
+  combo?: readonly AttackComboTiming[];
   // Graph states that hold the player off for their first seconds (LocomotionAnimComponent.holds)
   holds?: Readonly<Record<string, number>>;
+  // What its keys cast and how its casts change that (SkillSlotsComponent; the skills each key
+  // may cast are the set's), the combat modes its casts open (CombatModeComponent), and the
+  // windows of its skills it moves in (SkillMovesComponent)
+  combat?: {
+    slots: Omit<SkillSlotsProps, 'keys'>;
+    modes?: CombatModeProps;
+    moves?: ReadonlyMap<string, readonly SkillMoveWindow[]>;
+  };
   // A squad member: how it moves following the squad's leader (at the same gait speeds) and
   // how fast it keeps up by its distance. With `leader` it starts following that leader
   // (SquadFollowSystem drives it); without, the player's keys drive it (PlayerControlSystem).
@@ -67,6 +87,9 @@ const CONTROL_COMPONENTS = [
   LocomotionAnimComponent,
   RootMotionComponent,
   AttackComboComponent,
+  SkillSlotsComponent,
+  CombatModeComponent,
+  SkillMovesComponent,
   SquadFollowerComponent,
   SquadComponent,
   SquadMemberComponent,
@@ -91,11 +114,13 @@ export function takeCharacterControl(
     movement.gaitSpeeds,
   );
   const program = compileAnimGraph(graph);
-  const timing = options.combo ?? untimedCombo(set.actions?.combo ?? [], options.clip);
+  const comboSkills = set.actions?.combo ?? [];
+  const timing =
+    options.combo ?? untimedCombo(comboSkills, set.actions?.skills ?? {}, options.clip);
   if (timing.length !== combo.length) {
     throw new Error(`${options.name}: ${timing.length} combo timings for ${combo.length} segments`);
   }
-  const segments = combo.map((states, i) => ({ ...timing[i], states }));
+  const segments = combo.map((states, i) => ({ ...timing[i], skill: comboSkills[i], states }));
   // A set without jumps cannot leave the ground
   const grounded = (tuning: MovementTuning) => (jumps ? tuning : { ...tuning, jumpHeight: 0 });
   const roles: SquadRoles | undefined = squad && {
@@ -154,16 +179,30 @@ export function takeCharacterControl(
       }),
     );
   }
+  const { combat } = options;
+  if (combat) {
+    entity.addComponent(
+      world.createComponent(SkillSlotsComponent, {
+        ...combat.slots,
+        keys: set.actions?.keys ?? {},
+      }),
+    );
+    if (combat.modes) entity.addComponent(world.createComponent(CombatModeComponent, combat.modes));
+    if (combat.moves) {
+      entity.addComponent(world.createComponent(SkillMovesComponent, { bySkill: combat.moves }));
+    }
+  }
   return previous;
 }
 
 // Each segment chains to the following one while it plays, and lets any attack in at once
 function untimedCombo(
-  combo: readonly (readonly ActionPart[])[],
+  combo: readonly string[],
+  skills: Readonly<Record<string, readonly ActionPart[]>>,
   clip: (name: string) => AnimationClip,
-): Omit<AttackComboSegment, 'states'>[] {
-  return combo.map((parts, i) => {
-    const seconds = parts.reduce(
+): AttackComboTiming[] {
+  return combo.map((skill, i) => {
+    const seconds = (skills[skill] ?? []).reduce(
       (sum, part) =>
         sum + (((part.to ?? 1) - (part.from ?? 0)) * clip(part.clip).duration) / (part.speed ?? 1),
       0,

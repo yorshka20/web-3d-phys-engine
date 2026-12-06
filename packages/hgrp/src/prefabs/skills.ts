@@ -1,4 +1,5 @@
 import { preloadEntities } from '@ecs/systems/rendering/preload';
+import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import {
   type ClipSkill,
@@ -59,6 +60,8 @@ export interface HGRPSkillVfx {
   worldWeapons: HGRPWorldWeapon[];
   // Where on each skill's timeline only the caster is seen (UltimateShowAction), in seconds
   ultimateShows: Map<string, UltimateShowWindow[]>;
+  // The character's blackboard as its template starts it (battle.json entityBlackboard)
+  blackboard: Record<string, number>;
 }
 
 /**
@@ -195,6 +198,7 @@ export async function loadHGRPSkillVfx(
     cameras: await cameras,
     worldWeapons: await worldWeapons,
     ultimateShows,
+    blackboard: Object.fromEntries(battle.entityBlackboard.map((e) => [e.key, e.valueDouble])),
   };
 }
 
@@ -266,6 +270,17 @@ export function attachHGRPSkillVfx(
         byState: skills.byState,
         byClip: skills.byClip,
       }),
+    );
+  }
+  // Values the user set on a character keep across a reload of its skills
+  const board = entity.tryGetComponent(EntityBlackboardComponent);
+  if (board) {
+    for (const [key, value] of Object.entries(skills.blackboard)) {
+      if (!board.values.has(key)) board.values.set(key, value);
+    }
+  } else {
+    entity.addComponent(
+      world.createComponent(EntityBlackboardComponent, { values: skills.blackboard }),
     );
   }
   attachHGRPWorldWeapons(world, character, skills.worldWeapons);

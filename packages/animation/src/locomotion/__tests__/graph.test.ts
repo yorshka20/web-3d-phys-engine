@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { compileAnimGraph } from '../../graph/program';
-import { locomotionGraph, type LocomotionSet } from '../graph';
+import {
+  ACTION_STATES,
+  JUMP_PARAM,
+  KEY_CAST_PARAMS,
+  locomotionGraph,
+  type LocomotionSet,
+} from '../graph';
 
 const SPEEDS = { walk: 1.5, run: 4, sprint: 6 };
 
@@ -88,17 +94,28 @@ describe('locomotionGraph', () => {
   const withActions = {
     ...full,
     actions: {
-      combo: [[{ clip: 'hit_1' }], [{ clip: 'hit_2' }]],
-      skill: [
-        { clip: 'skill_clip', to: 0.5 },
-        { clip: 'skill_end', speed: 0.5, blend: 0.1 },
-        { clip: 'skill_clip', from: 0.4, to: 0.9 },
-      ],
-      ultimate: [{ clip: 'ult' }],
-      comboSkill: [
-        { clip: 'combo_skill', to: 0.2 },
-        { clip: 'combo_skill', from: 0.2 },
-      ],
+      skills: {
+        attack_1: [{ clip: 'hit_1' }],
+        attack_2: [{ clip: 'hit_2' }],
+        skill: [
+          { clip: 'skill_clip', to: 0.5 },
+          { clip: 'skill_end', speed: 0.5, blend: 0.1 },
+          { clip: 'skill_clip', from: 0.4, to: 0.9 },
+        ],
+        ultimate: [{ clip: 'ult' }],
+        ultimate_2nd: [{ clip: 'ult_2nd' }],
+        combo_skill: [
+          { clip: 'combo_skill', to: 0.2 },
+          { clip: 'combo_skill', from: 0.2 },
+        ],
+      },
+      combo: ['attack_1', 'attack_2'],
+      keys: {
+        skill: ['skill'],
+        ultimate: ['ultimate', 'ultimate_2nd'],
+        comboSkill: ['combo_skill'],
+      },
+      jumps: [{ skill: 'skill', from: [0, 1], to: 2, at: 0.6 }],
       dodge: { forward: 'df', back: 'db' },
       dash: { l: { clip: 'dash_l', foot: -1 }, r: { clip: 'dash_r', foot: 1 } },
     },
@@ -219,6 +236,33 @@ describe('locomotionGraph', () => {
       expect(out.length).toBeGreaterThan(0);
       for (const t of out) expect(t.when).toContainEqual(released);
     }
+  });
+
+  it('enters the skill a key casts by its cast parameter, never the same skill from itself', () => {
+    const { from, into } = actionGraph();
+    const first = from('idle').find((t) => t.to === 'ultimate');
+    const second = from('idle').find((t) => t.to === 'ultimate_2nd');
+    expect(first?.when).toContainEqual({ param: KEY_CAST_PARAMS.ultimate, op: '==', value: 0 });
+    expect(second?.when).toContainEqual({ param: KEY_CAST_PARAMS.ultimate, op: '==', value: 1 });
+    // The finisher cuts the ultimate short, but neither re-enters itself
+    expect(into('ultimate_2nd')).toContain('ultimate');
+    expect(into('ultimate')).toContain('ultimate_2nd');
+    expect(into('ultimate')).not.toContain('ultimate');
+  });
+
+  it('jumps along a skill’s parts on a signal, into a copy of the part played on from there', () => {
+    const { from, states, continues } = actionGraph();
+    const jumped = ACTION_STATES.jumped('skill', 2);
+    for (const part of ['skill', 'skill_2']) {
+      expect(from(part).find((t) => t.to === jumped)).toMatchObject({
+        when: [{ param: JUMP_PARAM, op: '==', value: 1 }],
+        offset: 0.6,
+      });
+    }
+    expect(from('skill_3').some((t) => t.to === jumped)).toBe(false);
+    expect(states[jumped]).toEqual(states.skill_3);
+    expect(continues[jumped]).toBe('skill');
+    expect(from(jumped).find((t) => t.to === 'idle')?.exitTime).toBe(0.9);
   });
 
   it('refuses a gait with no start, or a walk with no stop', () => {

@@ -45,11 +45,22 @@ export type SkillTargetFinder =
  * Whether a branch takes its `then` actions: how many entities `of` names, compared with `than`.
  * `of` is an anchor (one entity, or a context's entities; a point counts none) or a find.
  */
-export interface SkillCondition {
-  of: { kind: 'anchor'; anchor: SkillSpawnAnchor } | { kind: 'find'; finder: SkillTargetFinder };
+export type SkillCondition = {
   compare: 'lt' | 'le' | 'gt' | 'ge' | 'eq';
   than: number;
-}
+} & (
+  | {
+      // The entities named, counted
+      of:
+        | { kind: 'anchor'; anchor: SkillSpawnAnchor }
+        | { kind: 'find'; finder: SkillTargetFinder };
+    }
+  | {
+      // A value of the blackboard of the character the chain began with
+      // (EntityBlackboardComponent; 0 for one it does not hold)
+      blackboard: string;
+    }
+);
 
 /**
  * A point of a spawn: the anchor's point — a mount on its pose, or the target point — moved by

@@ -1,3 +1,7 @@
+import type { SkillKey } from '@animation/locomotion/graph';
+import { CombatModeComponent } from '../../components/combat/CombatModeComponent';
+import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { Input3DComponent, type Input3DPress } from '../../components/interaction/Input3DComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
@@ -10,6 +14,7 @@ import { Camera3DComponent } from '../../components/rendering/camera/Camera3DCom
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import { skillMoveOf } from '../combat/skillMove';
 import { TapOrHold } from './tapOrHold';
 
 // From a stand, a direction key let go within this many seconds turns on the spot toward it
@@ -26,7 +31,10 @@ const STANDING_SHARE = 0.1;
  * for the combo skill. A press of Shift dodges (on the move a dash); held, the move goes on as
  * a sprint. From a stand, a tap of the direction keys turns the character on the spot toward
  * the tapped direction (MoveIntentComponent.face) and a hold moves it. While its graph holds
- * the player off (the start of an ultimate or a combo skill), the character is asked nothing.
+ * the player off (the start of an ultimate or a combo skill), the character is asked nothing
+ * but, within a skill's move window (skillMoveOf), the way to move, and the keys whose skills
+ * the cast allows then; a direction pressed in such a window moves the character without
+ * cutting the skill short.
  * The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
@@ -101,14 +109,16 @@ export class PlayerControlSystem extends System {
     const { move, tap } = this.tapOrHold.update([x, z], standing, deltaTime);
     for (const entity of controlled) {
       const intent = entity.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);
+      const skillMove = skillMoveOf(entity) !== undefined;
       if (heldOff(entity)) {
-        intent.direction[0] = 0;
-        intent.direction[1] = 0;
+        const lets = keysLetIn(entity);
+        intent.direction[0] = skillMove ? move[0] : 0;
+        intent.direction[1] = skillMove ? move[1] : 0;
         intent.jump = false;
         intent.attack = false;
-        intent.skill = false;
-        intent.ultimate = false;
-        intent.comboSkill = false;
+        intent.skill = skill && lets('skill');
+        intent.ultimate = ultimate && lets('ultimate');
+        intent.comboSkill = comboSkill && lets('comboSkill');
         intent.dodge = false;
         intent.steer = false;
         continue;
@@ -122,7 +132,7 @@ export class PlayerControlSystem extends System {
       intent.ultimate = ultimate;
       intent.comboSkill = comboSkill;
       intent.dodge = dodge;
-      intent.steer = steer;
+      intent.steer = steer && !skillMove;
       // A tap sets the way to face; moving off drops it, the move's own direction leads
       if (tap) {
         intent.face[0] = tap[0];
@@ -133,6 +143,17 @@ export class PlayerControlSystem extends System {
       }
     }
   }
+}
+
+// Whether the cast holding the player off lets a key in: the skill the key casts now is one
+// the cast allows at this point of its timeline (SkillSlotsComponent.allows)
+function keysLetIn(entity: Entity): (key: SkillKey) => boolean {
+  const slots = entity.tryGetComponent(SkillSlotsComponent);
+  const cast = entity.tryGetComponent(SkillCastComponent);
+  const skill = cast?.skill;
+  if (!slots || skill === undefined) return () => false;
+  const mode = entity.tryGetComponent(CombatModeComponent)?.keys;
+  return (key) => slots.lets(skill, cast!.elapsed, key, mode);
 }
 
 // The character's graph plays the first seconds of a state that holds the player off

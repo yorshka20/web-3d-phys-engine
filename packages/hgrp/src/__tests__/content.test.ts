@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hgrpAssetSet } from '../assets/assetSet';
 import type { HGRPAssetManifest } from '../assets/manifest';
 import { openHGRPContent } from '../content';
+import { HGRP_BATTLE_SCHEMA } from '../formats/battle';
 
 const MANIFEST: HGRPAssetManifest = {
   files: {
@@ -21,7 +22,7 @@ function respond(body: unknown): Response {
 function content() {
   const fetchFn = vi.fn(async (url: string) =>
     url.endsWith('battle.json')
-      ? respond({ schemaVersion: 3, skills: { s1: { actions: [] } } })
+      ? respond({ schemaVersion: HGRP_BATTLE_SCHEMA, skills: { s1: { actions: [] } } })
       : respond({ name: url.split('/').pop() }),
   );
   const assets = hgrpAssetSet(MANIFEST, 'https://cdn.example/hgrp/manifest.json', {

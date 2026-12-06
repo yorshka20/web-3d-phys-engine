@@ -11,6 +11,8 @@ export interface AttackComboWindow {
  * timeline gives it (ComboCacheAction, AllowNextSkillAction, the exclusive frame).
  */
 export interface AttackComboSegment {
+  // The skill it casts
+  skill: string;
   // Its parts' states in order; entering the first begins the segment
   states: readonly string[];
   // Within each window an attack goes on to that segment (an index into the combo); outside
@@ -22,12 +24,17 @@ export interface AttackComboSegment {
   allows: readonly (AttackComboWindow & { next: readonly number[] })[];
 }
 
+// A segment's timing, as a skill's timeline gives it
+export type AttackComboTiming = Omit<AttackComboSegment, 'states' | 'skill'>;
+
 export interface AttackComboProps {
   // The graph's float parameter naming the segment an attack asked now plays, from 0, and its
   // bool parameter for whether that attack may cut the segment under way short
   param: string;
   openParam: string;
   segments: readonly AttackComboSegment[];
+  // The segment an attack starts the combo with; default 0
+  start?: number;
 }
 
 /**
@@ -41,6 +48,8 @@ export class AttackComboComponent extends Component {
   param = '';
   openParam = '';
   segments: readonly AttackComboSegment[] = [];
+  // The segment an attack starts the combo with (a combat mode may change it)
+  start = 0;
   // The segment last begun, -1 for none, and the seconds since it began
   segment = -1;
   elapsed = 0;
@@ -55,7 +64,7 @@ export class AttackComboComponent extends Component {
   /** The segment an attack asked now plays. */
   get next(): number {
     const segment = this.segments[this.segment];
-    return segment?.chains.find((window) => this.within(window))?.next ?? 0;
+    return segment?.chains.find((window) => this.within(window))?.next ?? this.start;
   }
 
   /** Whether an attack asked now may cut the segment begun last short. */
@@ -82,6 +91,7 @@ export class AttackComboComponent extends Component {
     this.param = '';
     this.openParam = '';
     this.segments = [];
+    this.start = 0;
     this.breakChain();
     this.graphState = undefined;
   }
@@ -90,6 +100,7 @@ export class AttackComboComponent extends Component {
     this.param = props.param;
     this.openParam = props.openParam;
     this.segments = [...props.segments];
+    this.start = props.start ?? 0;
   }
 
   private within(window: AttackComboWindow): boolean {

@@ -1,5 +1,6 @@
 import { mat4, quat, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import { AnimGraphInstance } from '@animation/graph/program';
+import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import {
   type ProjectileTemplate,
@@ -179,6 +180,8 @@ export class SkillSpawnSystem extends System {
     actions.forEach((action, index) => {
       if (spawns.started.has(index) || action.start > cast.elapsed) return;
       spawns.started.add(index);
+      // A jump passed over it: it never runs
+      if (cast.skipped(action.start)) return;
       this.run(frame, spawns, action, cast.elapsed - action.start);
     });
   }
@@ -271,6 +274,12 @@ export class SkillSpawnSystem extends System {
 
   // CheckEntityNum: the entities named, compared
   private holds(frame: SpawnFrame, condition: SkillCondition): boolean {
+    if ('blackboard' in condition) {
+      const value =
+        frame.source.tryGetComponent(EntityBlackboardComponent)?.values.get(condition.blackboard) ??
+        0;
+      return compare(value, condition.compare, condition.than);
+    }
     const { of } = condition;
     let targets: SkillContextTarget[];
     if (of.kind === 'find') {
@@ -284,18 +293,7 @@ export class SkillSpawnSystem extends System {
     const count = targets.filter(
       (target) => 'entity' in target && this.world.getEntityById(target.entity),
     ).length;
-    switch (condition.compare) {
-      case 'lt':
-        return count < condition.than;
-      case 'le':
-        return count <= condition.than;
-      case 'gt':
-        return count > condition.than;
-      case 'ge':
-        return count >= condition.than;
-      case 'eq':
-        return count === condition.than;
-    }
+    return compare(count, condition.compare, condition.than);
   }
 
   // The entity or point an anchor stands for; undefined when it names nothing there is
@@ -587,4 +585,19 @@ function contextTarget(anchored: Anchored): SkillContextTarget {
   return 'point' in anchored
     ? { point: vec3.clone(anchored.point) }
     : { entity: anchored.entity.id };
+}
+
+function compare(value: number, op: SkillCondition['compare'], than: number): boolean {
+  switch (op) {
+    case 'lt':
+      return value < than;
+    case 'le':
+      return value <= than;
+    case 'gt':
+      return value > than;
+    case 'ge':
+      return value >= than;
+    case 'eq':
+      return value === than;
+  }
 }

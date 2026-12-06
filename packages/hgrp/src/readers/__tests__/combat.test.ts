@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../../formats/battle';
-import { hgrpClipCasts, hgrpCombat } from '../combat';
+import { hgrpClipCasts, hgrpCombat, hgrpCombatCasts, hgrpCombatPlan } from '../combat';
 
 const montage = (clip: string, length: number, loop = false): HGRPMontage => ({
   kind: 'clip',
@@ -57,7 +57,8 @@ const skill = (
   nestedEffects: 0,
 });
 
-// Shaped after laevat's attack1 / attack2 and normal skill, and bounda's attack3 branch
+// Shaped after laevat's attack1 / attack2 and normal skill, bounda's attack3 branch, and
+// sweetpie's combo cache to another character's normal skill
 const BATTLE = {
   bundle: {
     normalAttackList: ['a1', 'a2'],
@@ -66,6 +67,7 @@ const BATTLE = {
     allActiveSkillId: ['sk'],
     allPassiveSkillId: [],
   },
+  modes: [],
   skills: {
     a1: skill(120, 16, [
       cache(0, 33, 'a2'),
@@ -104,8 +106,9 @@ const combat = () => hgrpCombat(BATTLE, (clip) => `${clip.folder}/${clip.clip}`)
 
 describe('hgrpCombat', () => {
   it('chains the attack list, then the skills its combo caches branch off to', () => {
-    const { combo, timing } = combat();
-    expect(combo.map((parts) => parts.map((part) => part.clip))).toEqual([
+    const { combo, parts, timing } = combat();
+    expect(combo).toEqual(['a1', 'a2', 'a2_1']);
+    expect(combo.map((id) => parts[id].map((part) => part.clip))).toEqual([
       ['laevat/attack_01'],
       ['laevat/attack_02'],
       ['laevat/attack_01', 'laevat/attack_01'],
@@ -125,8 +128,9 @@ describe('hgrpCombat', () => {
   });
 
   it('plays a skill’s animation actions in turn, each handing over where the next starts, looping as its clip does', () => {
-    const { skill, combo } = combat();
-    expect(skill).toEqual([
+    const { parts, keys } = combat();
+    expect(keys).toEqual({ skill: ['sk'] });
+    expect(parts.sk).toEqual([
       { clip: 'laevat/normal_skill01', from: 0, to: 80 / 30 / 3.5, speed: 1, loop: false },
       {
         clip: 'laevat/normal_skill02',
@@ -146,13 +150,13 @@ describe('hgrpCombat', () => {
       },
     ]);
     // A slowed part plays its frames at its speed; the last plays to the skill's end at most
-    expect(combo[2][1].from).toBeCloseTo(0.25 / 4, 10);
-    expect(combo[2][1].to).toBeCloseTo((0.25 + (10 / 30) * 0.5) / 4, 10);
-    expect(combo[1][0].to).toBeCloseTo(105 / 30 / 3.5, 10);
+    expect(parts.a2_1[1].from).toBeCloseTo(0.25 / 4, 10);
+    expect(parts.a2_1[1].to).toBeCloseTo((0.25 + (10 / 30) * 0.5) / 4, 10);
+    expect(parts.a2[0].to).toBeCloseTo(105 / 30 / 3.5, 10);
   });
 
   it('leaves out a skill the character does not hold, whose montage another Animator has', () => {
-    expect(combat().combo).toHaveLength(3);
+    expect(combat().combo).not.toContain('other_attack');
     const casts = hgrpClipCasts(BATTLE, (clip) => `${clip.folder}/${clip.clip}`);
     expect(
       Object.values(casts)
@@ -161,12 +165,168 @@ describe('hgrpCombat', () => {
     ).not.toContain('other_attack');
   });
 
-  it('refuses a skill with no animation, or a montage it lacks', () => {
+  it('refuses a montage a skill lacks', () => {
     const broken = {
       ...BATTLE,
       bundle: { normalAttackList: ['a1'] },
       montages: {},
     } as unknown as HGRPBattle;
     expect(() => hgrpCombat(broken, (clip) => clip.clip)).toThrow(/no montage Attack01/);
+  });
+});
+
+const blackboard = (key: string, value: number) => ({
+  key,
+  valueDouble: value,
+  valueStr: '',
+  isDynamic: false,
+});
+const fixed = (value: number) => ({ useBlackboardKey: false, value, blackboardKey: '' });
+
+// Shaped after liino's ultimate (a loop the player moves in, ended early by the skill key's end
+// skill) and lizhiyan's (a finisher on the ultimate key while its field lives)
+const ULT_BATTLE = {
+  templateId: 'chr_test',
+  bundle: {
+    normalAttackList: ['a1'],
+    normalSkillId: 'sk',
+    ultimateSkillId: 'ult',
+    comboSkillId: 'cs',
+  },
+  modes: [],
+  entityBlackboard: [],
+  skills: {
+    a1: skill(30, 10, [animation(0, 30, 'Attack01')]),
+    sk: skill(60, 30, [animation(0, 60, 'Skill01')]),
+    cs: skill(60, 30, [animation(0, 60, 'Skill01')]),
+    sk_end: skill(1, 0, []),
+    ult: {
+      ...skill(300, 290, [
+        animation(0, 60, 'Skill01'),
+        animation(60, 240, 'Skill01_end'),
+        animation(240, 300, 'Skill01', { startTime: 1 }),
+        {
+          kind: 'changeSkill',
+          start: 30,
+          end: 240,
+          slot: 'NormalSkill',
+          skill: 'sk_end',
+          lifeTime: 'finishByAction',
+          duration: fixed(0),
+          revertTo: null,
+        },
+        {
+          kind: 'receiveMoveInput',
+          start: 60,
+          end: 240,
+          data: {
+            duration: fixed(15),
+            speedType: 0,
+            speed: fixed(3),
+            speedScale: fixed(1),
+            faceToMoveDir: true,
+            overrideRotateSpeed: true,
+            rotateSpeed: fixed(180),
+          },
+        },
+        {
+          kind: 'listen',
+          start: 30,
+          end: 240,
+          listeners: [
+            {
+              event: 9,
+              conditions: [
+                { type: 'CheckBuffStackNumAdvanced+Data', buffSettings: { buffIdList: ['ends'] } },
+              ],
+              actions: [{ kind: 'jump', start: 0, end: 0, dest: 255, conditions: [] }],
+            },
+          ],
+        },
+        { kind: 'allowNext', start: 30, end: 240, skills: ['sk_end'] },
+      ]),
+      blackboard: [blackboard('duration_aura', 60)],
+    },
+    ult2: skill(90, 80, [
+      animation(0, 90, 'Attack02'),
+      {
+        kind: 'changeSkill',
+        start: 10,
+        end: 90,
+        slot: 'UltimateSkill',
+        skill: 'ult',
+        lifeTime: 'infinite',
+        duration: fixed(0),
+        revertTo: null,
+      },
+    ]),
+  },
+  montages: BATTLE.montages,
+} as unknown as HGRPBattle;
+
+describe('hgrpCombatPlan', () => {
+  const plan = hgrpCombatPlan(ULT_BATTLE, {
+    keys: [{ key: 'ultimate', skill: 'ult2', seconds: { blackboard: 'duration_aura' } }],
+    signals: { sk_end: ['ends'] },
+  });
+
+  it('reaches the skills the ultimate and the timelines put on the keys, but not a signal', () => {
+    expect(plan.keys).toEqual({ skill: ['sk'], ultimate: ['ult', 'ult2'], comboSkill: ['cs'] });
+    expect(plan.skills).toEqual(['a1', 'sk', 'ult', 'ult2', 'cs']);
+    expect(plan.slots.base).toEqual({ skill: 'sk', ultimate: 'ult', comboSkill: 'cs' });
+  });
+
+  it('reads the key changes: for the ultimate blackboard’s seconds, the action, or for good', () => {
+    expect(plan.slots.changes?.get('ult')).toEqual([
+      { at: 0, key: 'ultimate', skill: 'ult2', lifetime: { kind: 'seconds', seconds: 60 } },
+      { at: 1, key: 'skill', skill: 'sk_end', lifetime: { kind: 'window', until: 8 } },
+    ]);
+    expect(plan.slots.changes?.get('ult2')).toEqual([
+      { at: 1 / 3, key: 'ultimate', skill: 'ult', lifetime: { kind: 'permanent' } },
+    ]);
+  });
+
+  it('jumps a cast forward on the signal its listener hears, from the parts it listens in', () => {
+    expect(plan.jumps).toEqual([{ skill: 'ult', from: [0, 1], to: 2, at: (1 + 0.5) / 3.5 }]);
+    expect(plan.slots.signals?.get('ult')).toEqual([{ on: 'sk_end', start: 1, end: 8, jump: 1 }]);
+  });
+
+  it('moves the caster within its move windows, and lets in what the cast allows', () => {
+    const [window] = plan.moves.get('ult')!;
+    expect(window).toMatchObject({ start: 2, end: 8, duration: 15, faceMove: true });
+    expect(window.speed(0.5)).toBe(3);
+    expect(window.turnSpeed).toBeCloseTo(Math.PI, 10);
+    expect(plan.allows.get('ult')).toEqual([{ start: 1, end: 8, skills: ['sk_end'] }]);
+  });
+
+  it('casts the jumped part where the jump lands on the skill’s timeline', () => {
+    const casts = hgrpCombatCasts(ULT_BATTLE);
+    // Without the table entry, no jump: the template is not one the table knows
+    expect(casts['ult_3@jump']).toBeUndefined();
+    expect(casts.ult_3).toEqual({ skill: 'ult', cast: 'ult', offset: 8 });
+  });
+
+  it('opens no mode whose length is unknown', () => {
+    const withMode = {
+      ...ULT_BATTLE,
+      modes: [
+        {
+          modeId: 'm',
+          modeLayer: 0,
+          overrideNormalAttackList: true,
+          normalAttackList: ['a1'],
+          overrideCmdMapping: false,
+          cmdMapping: { _keyData: [], _valueData: [] },
+        },
+      ],
+    } as unknown as HGRPBattle;
+    const closed = hgrpCombatPlan(withMode, { mode: { id: 'm' } });
+    expect(closed.modes).toEqual({ modes: [], opens: [] });
+    expect(closed.notes).toContain('mode m has no known length: not opened');
+    const open = hgrpCombatPlan(withMode, { mode: { id: 'm', seconds: 10 } });
+    expect(open.modes).toEqual({
+      modes: [{ id: 'm', layer: 0, attack: 'a1' }],
+      opens: [{ skill: 'ult', mode: 'm', seconds: 10 }],
+    });
   });
 });

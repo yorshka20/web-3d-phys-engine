@@ -168,6 +168,39 @@ export type HGRPSkillAction =
       conditions: ({ type: string } & Record<string, unknown>)[];
     }
   | {
+      // ChangeSkillAction: from `start` the slot casts `skill` — for `duration` seconds
+      // ('specificTime'), for good ('infinite'), or until the action's window ends
+      // ('finishByAction'); then it casts `revertTo` again (null: what it cast before)
+      kind: 'changeSkill';
+      start: number;
+      end: number;
+      slot: 'NormalSkill' | 'ComboSkill' | 'UltimateSkill';
+      skill: string;
+      lifeTime: 'specificTime' | 'infinite' | 'finishByAction';
+      duration: HGRPBlackboardValue;
+      revertTo: string | null;
+    }
+  | {
+      // ReceiveMoveInputAction: from `start` to `end` the caster moves the way the player asks
+      // (`data`: speedType, speed, speedCurve, faceToMoveDir, rotateSpeed, ... verbatim)
+      kind: 'receiveMoveInput';
+      start: number;
+      end: number;
+      data: Record<string, unknown>;
+    }
+  | {
+      // EventListenerAction: from `start` to `end`, each listener's actions run when the caster
+      // hears its ability event (AbilitySystem.Event value) and its conditions hold
+      kind: 'listen';
+      start: number;
+      end: number;
+      listeners: {
+        event: number;
+        conditions: ({ type: string } & Record<string, unknown>)[];
+        actions: HGRPTimelineAction[];
+      }[];
+    }
+  | {
       // IfElseAction the cook cannot decide: `then` runs when every condition holds, `else`
       // otherwise, at once at `start`
       kind: 'branch';
@@ -181,6 +214,34 @@ export type HGRPSkillAction =
 // An action taken from the succeed (or fail) actions of an IfElse that only asks whether the
 // caster is the main character: decided for the character the player controls
 export type HGRPTimelineAction = HGRPSkillAction & { mainCharacterBranch?: true };
+
+// A number an action holds, or the key of the skill's blackboard entry holding it
+export interface HGRPBlackboardValue {
+  useBlackboardKey: boolean;
+  value: number;
+  blackboardKey: string;
+}
+
+// A blackboard entry (a skill's, or the entity's defaults)
+export interface HGRPBlackboardEntry {
+  key: string;
+  valueDouble: number;
+  valueStr: string;
+  isDynamic: boolean | number;
+}
+
+// A mode of the character (AbilitySystemData.modeConfig.modes) verbatim: modeId, modeLayer,
+// overrideNormalAttackList / normalAttackList, overrideCmdMapping / cmdMapping
+// (BattleCommandType -> skill id), overrideModelKey / modelKey, applyAnimBool / animBoolName, ...
+export interface HGRPMode {
+  modeId: string;
+  modeLayer: string;
+  overrideNormalAttackList: boolean | number;
+  normalAttackList: string[];
+  overrideCmdMapping: boolean | number;
+  cmdMapping: { _keyData: number[]; _valueData: string[] };
+  [field: string]: unknown;
+}
 
 // A Unity Vector3 as the export writes it
 export interface HGRPVector3 {
@@ -242,8 +303,11 @@ export interface HGRPMountSocket {
   socket: number[];
 }
 
+// The battle.json schema this reader reads; the cook writes the same number
+export const HGRP_BATTLE_SCHEMA = 4;
+
 export interface HGRPBattle {
-  schemaVersion: 3;
+  schemaVersion: typeof HGRP_BATTLE_SCHEMA;
   // The entity template's id (`chr_0038_purrche`): the key of per-character gameplay settings
   // (AIFollowSetting.followSetting)
   templateId: string;
@@ -277,6 +341,9 @@ export interface HGRPBattle {
   // AbilitySystemData.skillDataBundle verbatim: normalAttackList, normalSkillId, dodgeSkillId,
   // ultimateSkillId, comboSkillId, defaultCmdMapping, ...
   bundle: Record<string, unknown>;
+  modes: HGRPMode[];
+  // The entity blackboard's defaults (AbilitySystemData.entityBlackboard)
+  entityBlackboard: HGRPBlackboardEntry[];
   skills: Record<string, HGRPSkill>;
   // The montages the skills' animation actions play
   montages: Record<string, HGRPMontage>;

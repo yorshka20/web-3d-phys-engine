@@ -2,7 +2,7 @@ import { readJson } from '@renderer/assets/download';
 import type { HGRPAssetSet } from './assets/assetSet';
 import { type HGRPWeaponSource, readHGRPWeaponLibrary } from './assets/sources';
 import { HGRPEffects } from './effects';
-import type { HGRPBattle } from './formats/battle';
+import { HGRP_BATTLE_SCHEMA, type HGRPBattle } from './formats/battle';
 import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettings } from './formats/gameplaySettings';
 import { playedHGRPSkill } from './readers/skillTimeline';
 import { type HGRPEntityLibrary, openHGRPEntityLibrary } from './prefabs/entityModels';
@@ -37,7 +37,7 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
       let battle = battles.get(path);
       if (!battle) {
         battle = assets
-          .json<HGRPBattle>(path, 3, 'hgrp-cook convert --battle-only')
+          .json<HGRPBattle>(path, HGRP_BATTLE_SCHEMA, 'hgrp-cook convert --battle-only')
           .then((file) => ({
             ...file,
             skills: Object.fromEntries(

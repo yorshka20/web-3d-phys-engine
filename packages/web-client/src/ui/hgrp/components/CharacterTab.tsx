@@ -6,6 +6,7 @@ import {
   hgrpContent,
   HGRPStageCharacter,
 } from '../../../stages/hgrp/characters';
+import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
 import { hgrpHasPotentialEffects } from '@hgrp/prefabs/displayEffects';
 import { hgrpWeaponsFor } from '@hgrp/prefabs/weapon';
 import {
@@ -41,6 +42,10 @@ import { hgrpGatedLayers } from '@renderer/material/hgrp/shadingState';
 import { gameText } from '../../i18n/text';
 import { useText } from '../../i18n/locale';
 import { useMessages } from '../messages';
+
+// The character blackboard values the user switches, where a character holds them: values its
+// skills branch on that come from stats the asset set does not carry
+const BLACKBOARD_SWITCHES = { EntityBB_wisd_greater_will: 'wisdGreaterWill' } as const;
 
 interface CharacterInspectorProps {
   character: HGRPStageCharacter;
@@ -165,6 +170,22 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             />
           )}
+          {Object.entries(BLACKBOARD_SWITCHES).map(([key, label]) => {
+            const board = character.entity?.tryGetComponent(EntityBlackboardComponent);
+            const value = board?.values.get(key);
+            if (!board || value === undefined) return null;
+            return (
+              <SwitchField
+                key={key}
+                label={t[label]}
+                checked={value >= 0.5}
+                onCheckedChange={(next) => {
+                  board.values.set(key, next ? 1 : 0);
+                  bump();
+                }}
+              />
+            );
+          })}
           {character.weapon &&
             hgrpContent().weapons.find((weapon) => weapon.id === character.weapon?.id)?.refined && (
               <SwitchField

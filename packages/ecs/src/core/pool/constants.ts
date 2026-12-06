@@ -8,7 +8,11 @@ import { PickupComponent } from '../../components/interaction/PickupComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
+import { CombatModeComponent } from '../../components/combat/CombatModeComponent';
+import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { SkillMovesComponent } from '../../components/combat/SkillMovesComponent';
+import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { SkillSpawnsComponent } from '../../components/combat/SkillSpawnsComponent';
 import { SkillWeaponComponent } from '../../components/combat/SkillWeaponComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
@@ -147,7 +151,11 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CharacterMovementComponent,
   LocomotionAnimComponent,
   AttackComboComponent,
+  CombatModeComponent,
+  EntityBlackboardComponent,
   SkillCastComponent,
+  SkillMovesComponent,
+  SkillSlotsComponent,
   SkillSpawnsComponent,
   SkillWeaponComponent,
   SpawnedHostComponent,

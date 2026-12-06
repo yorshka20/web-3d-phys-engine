@@ -5,6 +5,7 @@ import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesCompon
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
+import { skillMoveOf } from '../combat/skillMove';
 import { wrapAngle } from './angles';
 import {
   airTurn,
@@ -37,6 +38,11 @@ const SETTLED_STEP = (0.01 * Math.PI) / 180;
  * the asked direction on its own; the character travels along its velocity, so a sharp turn swings
  * wide rather than pivoting on the spot. A jump leaves with its takeoff velocity, is steered in the
  * air and falls under the tuning's gravities, whatever the clips play.
+ *
+ * Within a skill's move window (skillMoveOf) the player's direction carries the character at
+ * the window's speed instead of the gait's, mixed with the clips' travel by their weight as on
+ * any other frame, turning it toward the way it moves at the window's rate when the window
+ * faces the move.
  *
  * A render system, right after the animation: the motion the clips played this frame moves
  * the character on the frame it is drawn in, and a camera following it sees it move every
@@ -85,6 +91,7 @@ export class CharacterMovementSystem extends System {
       intent.jump = false;
       const flying = flight !== undefined;
 
+      const skillMove = flying ? undefined : skillMoveOf(entity);
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
       const weight = flying ? 0 : Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
       const rotationWeight = curves?.get(ROOT_MOTION_ROTATION_WEIGHT) ?? 0;
@@ -109,6 +116,21 @@ export class CharacterMovementSystem extends System {
       if (flying) {
         airVelocity(v, [asked[0] * share, asked[1] * share], intent.gait, tuning, flight);
         movement.yaw = airTurn(yaw, asked, movement, tuning, flight);
+      } else if (skillMove) {
+        const speed = skillMove.window.speed(skillMove.share);
+        v[0] = asked[0] * share * speed;
+        v[1] = asked[1] * share * speed;
+        const { faceMove, turnSpeed } = skillMove.window;
+        if (!faceMove || share <= 0) {
+          movement.yawRate = 0;
+        } else if (turnSpeed === undefined) {
+          movement.yaw = this.turnToward(movement, Math.atan2(dx, dz), intent.gait, deltaTime);
+        } else {
+          movement.yawRate = 0;
+          const turn = wrapAngle(Math.atan2(dx, dz) - yaw);
+          const step = turnSpeed * deltaTime;
+          movement.yaw = wrapAngle(yaw + Math.max(-step, Math.min(step, turn)));
+        }
       } else {
         const turning = rotationWeight > 0 || (weight > 0 && rootTurn !== 0);
         if (turning) {

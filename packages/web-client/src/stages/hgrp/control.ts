@@ -270,15 +270,18 @@ async function controlOptions(
   );
   const byName = new Map([...loaded].map(([slot, clip]) => [named(slot), clip]));
   const own = character.source.clips.filter((clip) => clip.own);
-  const combat: Partial<HGRPCombat> = battle
+  const combat: HGRPCombat | undefined = battle
     ? hgrpCombat(battle, (clip) => poolClipName(character, clip))
-    : hgrpActionClips(own);
-  const { combo = [], skill, ultimate, comboSkill, timing, holds } = combat;
+    : undefined;
+  if (combat && combat.notes.length > 0) {
+    console.info(`[hgrp] ${character.label} control:`, combat.notes);
+  }
+  const actions = combat ? { ...combat, skills: combat.parts } : hgrpActionClips(own);
   const personality = hgrpPersonalityClips(own);
   const clips = new Set([
-    ...[...combo.flat(), ...(skill ?? []), ...(ultimate ?? []), ...(comboSkill ?? [])].map(
-      (part) => part.clip,
-    ),
+    ...Object.values(actions.skills)
+      .flat()
+      .map((part) => part.clip),
     ...Object.values(personality),
   ]);
   progress.add(clips.size);
@@ -297,10 +300,21 @@ async function controlOptions(
     set: {
       ...locomotion,
       personality,
-      actions: { ...locomotion.actions, combo, skill, ultimate, comboSkill },
+      actions: {
+        ...locomotion.actions,
+        skills: actions.skills,
+        combo: actions.combo,
+        keys: actions.keys,
+        jumps: combat?.jumps,
+      },
     },
-    combo: timing,
-    holds,
+    combo: combat?.timing,
+    holds: combat?.holds,
+    combat: combat && {
+      slots: { ...combat.slots, allows: combat.allows },
+      modes: combat.modes,
+      moves: combat.moves,
+    },
     clip: (name) => {
       const clip = byName.get(name);
       if (!clip) throw new Error(`[hgrp] ${character.label}: ${name} did not load`);

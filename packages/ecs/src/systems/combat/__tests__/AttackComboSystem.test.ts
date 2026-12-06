@@ -14,18 +14,21 @@ import type { AnimGraphInstance } from '@animation/graph/program';
 // next let in early within an allow window, anything let in after the exclusive time
 const SEGMENTS: AttackComboSegment[] = [
   {
+    skill: 'attack_1',
     states: ['attack_1'],
     chains: [{ start: 0, end: 1, next: 1 }],
     exclusive: 0.8,
     allows: [{ start: 0.4, end: 1, next: [1] }],
   },
   {
+    skill: 'attack_2',
     states: ['attack_2', 'attack_2_2'],
     chains: [{ start: 0.2, end: 1, next: 2 }],
     exclusive: 0.8,
     allows: [{ start: 0.5, end: 1, next: [2] }],
   },
   {
+    skill: 'attack_3',
     states: ['attack_3'],
     chains: [{ start: 0, end: 2, next: 0 }],
     exclusive: 1.5,

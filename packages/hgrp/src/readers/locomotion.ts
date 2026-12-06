@@ -140,6 +140,7 @@ export function hgrpLocomotionSet(
       lands: jumpClips(JUMP_LANDS, 'land'),
     },
     actions: {
+      skills: {},
       combo: [],
       dodge: { forward: ifHas(DODGES.forward), back: ifHas(DODGES.back) },
       dash: byFoot((foot) => footedClip(`dash.${foot}`)),
@@ -158,10 +159,9 @@ interface DescribedClip {
  * skill data (combat.ts reads them from it): each a whole clip, the attack's segments in combo
  * order, a skill animated in parts standing by its first.
  */
-export function hgrpActionClips(clips: readonly DescribedClip[]): {
-  combo: ActionPart[][];
-  skill?: ActionPart[];
-} {
+export function hgrpActionClips(
+  clips: readonly DescribedClip[],
+): Pick<NonNullable<LocomotionSet['actions']>, 'skills' | 'combo' | 'keys'> {
   const ordered = (kind: 'attack' | 'skill') =>
     clips
       .flatMap((clip) =>
@@ -169,10 +169,14 @@ export function hgrpActionClips(clips: readonly DescribedClip[]): {
       )
       .sort((a, b) => a.order - b.order)
       .map((entry) => entry.name);
+  // A clip stands for the skill that plays it alone, named after it
+  const combo = ordered('attack');
   const skill = ordered('skill')[0];
+  const played = skill ? [...combo, skill] : combo;
   return {
-    combo: ordered('attack').map((clip) => [{ clip }]),
-    ...(skill ? { skill: [{ clip: skill }] } : {}),
+    skills: Object.fromEntries(played.map((clip): [string, ActionPart[]] => [clip, [{ clip }]])),
+    combo,
+    ...(skill ? { keys: { skill: [skill] } } : {}),
   };
 }
 

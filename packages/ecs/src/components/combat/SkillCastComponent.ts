@@ -16,6 +16,9 @@ export class SkillCastComponent extends Component {
   cast = 0;
   // Seconds the current cast has played
   elapsed = 0;
+  // The stretches of the current cast's timeline a jump passed over, [from, to): what starts
+  // there never runs
+  skips: { from: number; to: number }[] = [];
 
   constructor() {
     super(SkillCastComponent.componentName);
@@ -25,11 +28,24 @@ export class SkillCastComponent extends Component {
     this.skill = skill;
     this.cast++;
     this.elapsed = elapsed;
+    this.skips = [];
+  }
+
+  /** The cast goes on from `elapsed`, ahead of where it was, passing over what lies between. */
+  jump(elapsed: number): void {
+    if (elapsed > this.elapsed) this.skips.push({ from: this.elapsed, to: elapsed });
+    this.elapsed = elapsed;
+  }
+
+  /** Whether the cast's timeline passed over `time` in a jump. */
+  skipped(time: number): boolean {
+    return this.skips.some(({ from, to }) => time > from && time < to);
   }
 
   end(): void {
     this.skill = undefined;
     this.elapsed = 0;
+    this.skips = [];
   }
 
   recreate(): void {
@@ -41,5 +57,6 @@ export class SkillCastComponent extends Component {
     this.skill = undefined;
     this.cast = 0;
     this.elapsed = 0;
+    this.skips = [];
   }
 }

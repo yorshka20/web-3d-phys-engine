@@ -98,6 +98,8 @@ export class SkillEffectSystem extends System {
         actions.forEach((action, index) => {
           if (effects.started.has(index) || action.start > cast.elapsed) return;
           effects.started.add(index);
+          // A jump passed over it: it never plays
+          if (cast.skipped(action.start)) return;
           const loaded = effects.effects.get(action.effect);
           // Ran into this frame by the time the cast is at; the free clock adds the frame
           const ran = cast.elapsed - action.start - deltaTime;

@@ -7,7 +7,8 @@ import { TIME_SCALES, setTimeScale, toggleFreeCamera, toggleTimeStop } from '../
 import { type Messages, useMessages } from '../messages';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
-// matches the first group whose prefix it starts with
+// matches the first group whose prefix it starts with. A skill's states are named by its id
+// (chr_<number>_<character>_<skill>), shown by the skill part
 type GroupId = keyof Messages['stateMachine']['groups'];
 
 const GROUPS: readonly { id: GroupId; prefixes: readonly string[] }[] = [
@@ -18,8 +19,12 @@ const GROUPS: readonly { id: GroupId; prefixes: readonly string[] }[] = [
   { id: 'stop', prefixes: ['stop_'] },
   { id: 'jump', prefixes: ['jump_', 'fall_'] },
   { id: 'land', prefixes: ['land_'] },
-  { id: 'action', prefixes: ['attack_', 'skill', 'ultimate', 'combo_skill', 'dodge_', 'dash_'] },
+  {
+    id: 'action',
+    prefixes: ['chr_', 'attack_', 'skill', 'ultimate', 'combo_skill', 'dodge_', 'dash_'],
+  },
 ];
+const SKILL_ID = /^chr_\d+_[^_]+_/;
 
 interface Group {
   id: GroupId;
@@ -34,7 +39,12 @@ function groupStates(states: readonly string[]): Group[] {
     const group = index < 0 ? other : groups[index];
     // Within its group a state goes by the rest of its name
     const prefix = index < 0 ? '' : GROUPS[index].prefixes.find((p) => name.startsWith(p))!;
-    const rest = prefix.endsWith('_') ? name.slice(prefix.length).replaceAll('_', ' ') : name;
+    const rest =
+      prefix === 'chr_'
+        ? name.replace(SKILL_ID, '').replaceAll('_', ' ')
+        : prefix.endsWith('_')
+          ? name.slice(prefix.length).replaceAll('_', ' ')
+          : name;
     group.states.push({ name, label: rest || name });
   }
   return [...groups, other].filter((group) => group.states.length > 0);
