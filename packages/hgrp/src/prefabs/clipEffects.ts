@@ -14,8 +14,9 @@ import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
-import { hgrpPlayingNow } from './animatorStates';
-import { type HGRPStageCharacter, hgrpContent } from './characters';
+import { hgrpPlayingNow } from './animator';
+import type { HGRPContent } from '../content';
+import type { HGRPCharacter } from './character';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
@@ -31,18 +32,21 @@ import { type HGRPStageCharacter, hgrpContent } from './characters';
 // Frames the ready signal waits at most for the effects to catch up with their clips
 const CATCH_UP_FRAMES = 120;
 
-function triggersOf(character: HGRPStageCharacter): Promise<HGRPVfxTriggers | undefined> {
+function triggersOf(
+  content: HGRPContent,
+  character: HGRPCharacter,
+): Promise<HGRPVfxTriggers | undefined> {
   const { vfxPath } = character.source;
   if (!vfxPath) return Promise.resolve(undefined);
-  return hgrpContent()
-    .assets.json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
+  return content.assets
+    .json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
     .catch((error: unknown) => {
       console.warn(`[hgrp] ${character.label}: no effects`, error);
       return undefined;
     });
 }
 
-function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | undefined {
+function clipEffectsOf(character: HGRPCharacter): ClipEffectsComponent | undefined {
   const entity = character.entity;
   return entity?.tryGetComponent(ClipEffectsComponent);
 }
@@ -57,13 +61,14 @@ function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | un
  * with its helper beside its Animator), each owning its prefab's renderers. A trigger hung on
  * its Animator's own object (no mount point) follows that helper.
  */
-export async function attachHGRPVfx(
+export async function attachHGRPClipEffects(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   model: GLTFModel,
 ): Promise<void> {
   const entity = character.entity;
-  const triggers = await triggersOf(character);
+  const triggers = await triggersOf(content, character);
   if (!entity || !triggers || !model.nodes || !model.roots) return;
   const paths = nodePaths(model.nodes, model.roots);
   const nodeOf = (path: string) => (path === '' ? model.roots![0] : paths.get(path));
@@ -126,11 +131,15 @@ export async function attachHGRPVfx(
  * Loads the effects `clipName` brings on `character` into its clip effects. Never rejects: an
  * effect that fails to load is logged and left out, the clip plays without it.
  */
-export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: string): Promise<void> {
+export function prepareHGRPClipEffects(
+  content: HGRPContent,
+  character: HGRPCharacter,
+  clipName: string,
+): Promise<void> {
   const clips = clipEffectsOf(character);
   const states = clips?.statesOf(clipName) ?? [];
   if (!clips || states.length === 0) return Promise.resolve();
-  const { effects } = hgrpContent();
+  const { effects } = content;
   const names = [
     ...new Set(states.flatMap((state) => state.triggers.map((trigger) => trigger.effect))),
   ].filter((name) => !clips.effects.has(name));
@@ -148,7 +157,8 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
       effects
         .load(name)
         .then(async ({ effect, resources, materials }) => {
-          if (host && onHelper.has(name)) await loadRendererVfx(character, host, effect.entityVfx);
+          if (host && onHelper.has(name))
+            await loadRendererVfx(content, character, host, effect.entityVfx);
           clips.effects.set(name, { effect, resources });
           for (const line of materials.undrawnMeshRenderers) {
             console.log(`[hgrp] effect ${name}: mesh renderer ${line}; not drawn`);
@@ -164,11 +174,12 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
 
 // Registered before the effect that plays them is added, so they show from its first frame
 async function loadRendererVfx(
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   host: EntityRenderVfxComponent,
   names: readonly string[],
 ): Promise<void> {
-  const { effects } = hgrpContent();
+  const { effects } = content;
   await Promise.all(
     names
       .filter((name) => !host.effects.has(name))
@@ -185,13 +196,14 @@ async function loadRendererVfx(
 
 /** The effects the character's display config plays (vfx.json), undefined without one. */
 export async function hgrpVfxDisplayConfig(
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
 ): Promise<HGRPVfxDisplayConfig | undefined> {
-  return (await triggersOf(character))?.displayConfig;
+  return (await triggersOf(content, character))?.displayConfig;
 }
 
 /** The name of the clip the character's playing state plays, '' before it has one. */
-export function hgrpPlayingClip(character: HGRPStageCharacter): string {
+export function hgrpPlayingClip(character: HGRPCharacter): string {
   return hgrpPlayingNow(character)?.clip.name ?? '';
 }
 
@@ -199,7 +211,7 @@ export function hgrpPlayingClip(character: HGRPStageCharacter): string {
  * Drops every effect the character carries; the next frame spawns its playing clip's effects
  * afresh, with nothing left over from a clip before, and settles its weapon on the clip's start.
  */
-export function restartHGRPVfx(character: HGRPStageCharacter): void {
+export function restartHGRPClipEffects(character: HGRPCharacter): void {
   const clips = clipEffectsOf(character);
   if (clips) clips.restart = true;
   for (const entity of character.weapon?.entities ?? []) {
@@ -212,8 +224,8 @@ export function restartHGRPVfx(character: HGRPStageCharacter): void {
  * its clip's playhead (a far seek catches up over a few frames), so a picture taken after it
  * shows the effects the paused clip holds.
  */
-export async function hgrpVfxSettled(world: World): Promise<void> {
-  await hgrpContent().effects.settled();
+export async function hgrpEffectsSettled(world: World, content: HGRPContent): Promise<void> {
+  await content.effects.settled();
   for (let frame = 0; frame < CATCH_UP_FRAMES && !clipEffectsCaughtUp(world); frame++) {
     await afterPresentedFrames(1);
   }

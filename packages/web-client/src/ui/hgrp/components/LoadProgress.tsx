@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import { HGRPLoadProgress } from '../../../stages/hgrp/characters';
+import type { HGRPLoadProgress } from '@hgrp/prefabs/character';
 import type { HGRPControlLoad } from '../../../stages/hgrp/control';
 import { useWorkbench, WorkbenchLoad } from '../store';
 import { useText } from '../../i18n/locale';

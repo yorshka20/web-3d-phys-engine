@@ -15,12 +15,13 @@ import {
 import type { World } from '@ecs/core/ecs/World';
 import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPBattle } from '@hgrp/formats/battle';
-import { type HGRPStageCharacter, hgrpContent } from './characters';
-import { hgrpCombatCasts } from '@hgrp/readers/combat';
-import { type HGRPSkillCameras, loadHGRPSkillCameras } from '@hgrp/readers/skillCamera';
-import { characterMounts, EffectActionReader, SELF_SOURCES } from '@hgrp/readers/effectActions';
-import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '@hgrp/readers/skillSpawns';
+import type { HGRPBattle } from '../formats/battle';
+import type { HGRPContent } from '../content';
+import type { HGRPCharacter } from './character';
+import { hgrpCombatCasts } from '../readers/combat';
+import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCamera';
+import { characterMounts, EffectActionReader, SELF_SOURCES } from '../readers/effectActions';
+import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSpawns';
 import {
   attachHGRPWorldWeapons,
   type HGRPWorldWeapon,
@@ -82,13 +83,14 @@ function skillsByState(battle: HGRPBattle): Record<string, StateSkill> {
  * logged and left out. `progress` hears how many effects there are and each one that settles.
  */
 export async function loadHGRPSkillVfx(
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   model: GLTFModel | undefined,
   progress?: { add(count: number): void; done(): void },
 ): Promise<HGRPSkillVfx | undefined> {
   let battle: HGRPBattle | undefined;
   try {
-    battle = await hgrpContent().battle(character.source.battlePath);
+    battle = await content.battle(character.source.battlePath);
   } catch (error) {
     console.error(`[hgrp] ${character.label}: battle.json failed to load`, error);
     return undefined;
@@ -132,7 +134,7 @@ export async function loadHGRPSkillVfx(
   );
   progress?.add(names.size);
   const cameras = loadHGRPSkillCameras(
-    hgrpContent().assets,
+    content.assets,
     character.label,
     battle,
     skillIds,
@@ -141,8 +143,8 @@ export async function loadHGRPSkillVfx(
   const worldWeapons = loadHGRPWorldWeapons(character, battle, mounts, skillIds);
   await Promise.all(
     [...names].map((name) =>
-      hgrpContent()
-        .effects.load(name)
+      content.effects
+        .load(name)
         .then(({ effect, resources }) => void effects.set(name, { effect, resources }))
         .catch((error: unknown) => {
           console.error(`[hgrp] ${character.label}: skill effect ${name} failed to load`, error);
@@ -187,7 +189,7 @@ export function preloadHGRPSkillVfx(skills: HGRPSkillVfx): Promise<void> {
  */
 export function attachHGRPSkillVfx(
   world: World,
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   skills: HGRPSkillVfx | undefined,
 ): void {
   const entity = character.entity;
@@ -235,7 +237,7 @@ export function attachHGRPSkillVfx(
 }
 
 /** Stops casting from `character`'s graph: a cast going on ends there. */
-export function detachHGRPSkillVfx(world: World, character: HGRPStageCharacter): void {
+export function detachHGRPSkillVfx(world: World, character: HGRPCharacter): void {
   removeHGRPWorldWeapons(world, character);
   const entity = character.entity;
   if (!entity?.tryGetComponent(StateSkillsComponent)) return;

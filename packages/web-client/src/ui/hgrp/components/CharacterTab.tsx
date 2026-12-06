@@ -5,9 +5,9 @@ import {
   hgrpCharacterName,
   hgrpContent,
   HGRPStageCharacter,
-  hgrpWeaponsFor,
 } from '../../../stages/hgrp/characters';
-import { hgrpHasPotentialEffects } from '../../../stages/hgrp/displayEffects';
+import { hgrpHasPotentialEffects } from '@hgrp/prefabs/displayEffects';
+import { hgrpWeaponsFor } from '@hgrp/prefabs/weapon';
 import {
   applyHGRPPlacement,
   collectHGRPMaterials,
@@ -148,7 +148,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             <SelectField
               label={t.weapon(character.weapon.type)}
               value={character.weapon.id ?? ''}
-              options={hgrpWeaponsFor(character).map((weapon) => {
+              options={hgrpWeaponsFor(hgrpContent(), character).map((weapon) => {
                 const name = `${'★'.repeat(weapon.rarity)} ${tx(gameText(weapon.name))}`;
                 return {
                   value: weapon.id,

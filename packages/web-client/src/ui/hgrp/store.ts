@@ -42,12 +42,9 @@ import {
   applyAllHGRPPlacements,
   setHGRPStageScale,
   applyHGRPPlacement,
-  ensureHGRPClip,
-  HGRPLoadProgress,
   hgrpLoadProgress,
   hgrpStage,
   HGRPStageCharacter,
-  hasHGRPAvatar,
   isHGRPCharacterLoading,
   onHGRPLoadProgress,
   onHGRPStageChange,
@@ -56,10 +53,12 @@ import {
   setHGRPWeapon,
   setHGRPMaxPotential,
   setHGRPWeaponRefined,
-  setHGRPWeaponVisible,
   hgrpOnStage,
   hgrpCharacterName,
+  hgrpContent,
 } from '../../stages/hgrp/characters';
+import { ensureHGRPClip, hasHGRPAvatar, type HGRPLoadProgress } from '@hgrp/prefabs/character';
+import { setHGRPWeaponVisible } from '@hgrp/prefabs/weapon';
 import type { HGRPClipSource } from '@hgrp/assets/sources';
 import {
   focusedHGRPCharacter,
@@ -67,7 +66,7 @@ import {
   onHGRPFocusChange,
 } from '../../stages/hgrp/focus';
 import { applyFloorSettings, floorSettings } from '../../stages/backdrop';
-import { HGRP_LIGHT_PAGES, hgrpLightRig, setHGRPLightPage } from '../../stages/hgrp/lightRig';
+import { HGRP_LIGHT_PAGES, hgrpLightRig, setHGRPLightPage } from '../../stages/hgrp/lightPage';
 import {
   applyLookPreset,
   exportLook,
@@ -86,9 +85,9 @@ import {
   pickHGRPPlayingClip,
   playHGRPClip,
   setHGRPPlaying,
-} from '../../stages/hgrp/animatorStates';
+} from '@hgrp/prefabs/animator';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
-import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
+import { hgrpPlayingClip } from '@hgrp/prefabs/clipEffects';
 import {
   canControlHGRPCharacter,
   enterHGRPControl,
@@ -726,7 +725,7 @@ export async function selectClipForCharacter(
 ): Promise<void> {
   if (!playbackOf(character)) return;
   try {
-    await ensureHGRPClip(character, name);
+    await ensureHGRPClip(hgrpContent(), character, name);
     releaseControlOf(character);
     playHGRPClip(character, name);
     setHGRPPlaying(character, true);

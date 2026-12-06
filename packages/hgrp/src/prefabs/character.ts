@@ -1,0 +1,431 @@
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { WeatherExposureComponent } from '@ecs/components/environment/WeatherExposureComponent';
+import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
+import { AnimEventsComponent } from '@ecs/components/rendering/AnimEventsComponent';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
+import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
+import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
+import type { Entity } from '@ecs/core/ecs/Entity';
+import type { World } from '@ecs/core/ecs/World';
+import { preloadEntities } from '@ecs/systems/rendering/preload';
+import { attachFacialRig } from '@animation/facial/facial';
+import { attachHumanoidRig } from '@animation/humanoid/binding';
+import { nodePaths } from '@animation/rig';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { type ModelBounds, modelBounds } from '@renderer/assets/modelBounds';
+import type { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
+import { AssetLoader, type AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import type { HGRPCharacterSource } from '../assets/sources';
+import type { HGRPContent } from '../content';
+import type { HGRPAttachmentLayout } from '../formats/attachments';
+import { attachHGRPAnimator, loadHGRPPropClips } from './animator';
+import { attachHGRPClipEffects, prepareHGRPClipEffects } from './clipEffects';
+import {
+  attachHGRPDisplayEffects,
+  type HGRPCharacterDisplayEffects,
+  hgrpDisplayEffects,
+  setHGRPPotentialEffects,
+} from './displayEffects';
+import { loadHGRPLightRig } from './lightRig';
+
+// One prop the character always carries (the client's CharacterDisplayConfig decoItemData /
+// staticWeaponData), grafted into the character's glb by the converter
+export interface HGRPMount {
+  name: string;
+  kind: HGRPAttachmentLayout['mounts'][number]['kind'];
+  // Node path of its prefab root below the scene root
+  path: string;
+  hideCurve: string | null;
+  hideHash: number | null;
+  // Mesh instances of the mount itself (a mount nested in it owns its own), as
+  // WebGPU3DRenderComponent addresses them
+  instances: readonly number[];
+  // Index of the mount this one is mounted in (lizhiyan's funnels sit in her decos), in
+  // HGRPCharacter.mounts; a hidden host hides what it carries
+  host?: number;
+}
+
+// The character's weapon slot: its sockets, filled with one weapon of the slot's type
+export interface HGRPWeaponSlot {
+  type: string;
+  defaultId: string;
+  signatureId: string | undefined;
+  hideCurve: string;
+  hideHash: number;
+  sockets: readonly {
+    // The carrying node, as an index into the character model's nodes
+    node: number;
+    local: Float32Array;
+    // The mount whose prefab holds the socket (typhoea's bow), in HGRPCharacter.mounts
+    host?: number;
+  }[];
+  // The weapon mounted now, and the entities that draw it, one per socket
+  id: string | undefined;
+  // Whether the weapon shows its max-refinement variant, where it has one
+  refined: boolean;
+  entities: Entity[];
+  // The effect entities the weapon carries, per socket (weaponEffects.ts)
+  effects: string[][];
+}
+
+/**
+ * A character of the asset set as its prefabs build it: what it is loaded from, its entity
+ * and what hangs on it. The prefabs fill it in as they load; whoever shows it on a stage
+ * extends it with where it stands.
+ */
+export interface HGRPCharacter {
+  assetId: string;
+  // The character folder (`laevat`): the id URLs, logs and the asset set use
+  label: string;
+  source: HGRPCharacterSource;
+  // Undefined until the character is loaded (assets fetched, entity created)
+  entity: Entity | undefined;
+  // Whether the weapon mounts are drawn, as far as the user is concerned: a clip's WeaponHide
+  // parameter hides them on top of this (ParameterToggleComponent), the way the game does per
+  // clip; the photo mode's own rule has no counterpart here.
+  weaponVisible: boolean;
+  // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
+  // (CharUIModelMono.LoadPotentialEffects) are on
+  maxPotential: boolean;
+  // The props mounted on the character; known once the model is loaded
+  mounts: readonly HGRPMount[];
+  // Known once the model is loaded; absent for a character without a weapon
+  weapon: HGRPWeaponSlot | undefined;
+  // The display config's effects (displayEffects.ts); known once the model is loaded
+  displayEffects: HGRPCharacterDisplayEffects | undefined;
+  // The entities the world weapons stand as (worldWeapons.ts), while the skills are attached
+  worldWeapons: Entity[];
+}
+
+/** The character's registered model; undefined until it is loaded. */
+export function hgrpCharacterModel(character: HGRPCharacter): GLTFModel | undefined {
+  return assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+}
+
+// Whether a humanoid clip moves this character's body: it needs the Avatar and its binding
+export function hasHGRPAvatar(character: HGRPCharacter): boolean {
+  return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
+}
+
+function createCharacterEntity(
+  world: World,
+  character: HGRPCharacter,
+  bounds: ModelBounds,
+): Entity {
+  const entity = world.createEntity('object');
+  entity.setLabel(character.label);
+
+  entity.addComponent(
+    world.createComponent(Mesh3DComponent, {
+      descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: character.assetId },
+    }),
+  );
+
+  entity.addComponent(world.createComponent(ModelBoundsComponent, { bounds }));
+
+  // Placed by whoever shows it once the entity carries its transform
+  entity.addComponent(
+    world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }),
+  );
+
+  // The rig is posed every render tick by SkeletalAnimationSystem. It holds its bind pose
+  // until something plays on it.
+  entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  entity.addComponent(world.createComponent(AnimGraphComponent, {}));
+  // Its clips' Animator parameters (WeaponHide, the decos' hide curves), which show and hide its props
+  entity.addComponent(world.createComponent(AnimCurvesComponent, {}));
+  // Its clips' AnimationEvents as the playhead passes them; SetWetIntensity soaks it
+  entity.addComponent(world.createComponent(AnimEventsComponent, {}));
+  // The weather reaches it: rain, and the soak its clips' events call for
+  entity.addComponent(world.createComponent(WeatherExposureComponent, {}));
+  // The client's rule for a mounted item (CharUIModelMono._UpdateDecoItemVisibilityByCurveValue,
+  // per the export's README): it shows while its Animator parameter is below 0.1, where a clip
+  // that does not drive it leaves it at the controller's default, 0. The client loads the decos
+  // and the static weapon only in Character Info, so they show only while the clip plays as a
+  // state of the character's own Animator. A hidden mount hides what it carries.
+  entity.addComponent(
+    world.createComponent(ParameterVisibilityComponent, {
+      bindings: character.mounts.map((mount) => ({
+        instances: mount.instances,
+        parameter: mount.hideHash,
+        host: mount.host,
+      })),
+      hiddenFrom: 0.1,
+      animatorStatesOnly: true,
+    }),
+  );
+  // The face layer (FacialSystem) runs only where the model carries a face rig
+  entity.addComponent(world.createComponent(FacialComponent, {}));
+
+  // No material: an HGRP primitive is drawn from the material joined onto it at load time.
+  // Hidden until the load has everything it draws with ready: shown earlier, it would stand in
+  // its bind pose while its clips load and then stall the frames that compile its pipelines.
+  entity.addComponent(world.createComponent(WebGPU3DRenderComponent, { visible: false }));
+
+  world.addEntity(entity);
+  return entity;
+}
+
+// The mounts of attachments.json resolved onto the loaded model: a mount owns the mesh
+// instances below its root down to the root of any mount nested in it.
+function resolveMounts(model: GLTFModel, layout: HGRPAttachmentLayout | undefined): HGRPMount[] {
+  if (!layout || !model.nodes || !model.roots) return [];
+  const nodes = model.nodes;
+  const paths = nodePaths(nodes, model.roots);
+  const placed = layout.mounts.flatMap((mount) => {
+    const root = paths.get(mount.path);
+    if (root === undefined) {
+      console.warn(`[hgrp] mount ${mount.name}: no node ${mount.path} in the model`);
+      return [];
+    }
+    return [{ mount, root }];
+  });
+  const mountOfRoot = new Map(placed.map(({ root }, index) => [root, index]));
+  const owner = new Map<number, number>();
+  const hosts: (number | undefined)[] = placed.map(() => undefined);
+  placed.forEach(({ root }, index) => {
+    const stack = [...nodes[root].children];
+    owner.set(root, index);
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      const nested = mountOfRoot.get(node);
+      if (nested !== undefined) {
+        hosts[nested] = index;
+        continue;
+      }
+      owner.set(node, index);
+      stack.push(...nodes[node].children);
+    }
+  });
+  return placed.map(({ mount }, index) => ({
+    name: mount.name,
+    kind: mount.kind,
+    path: mount.path,
+    hideCurve: mount.hideCurve,
+    hideHash: mount.hideHash,
+    instances: model.instances.flatMap((instance, i) =>
+      owner.get(instance.node) === index ? [i] : [],
+    ),
+    host: hosts[index],
+  }));
+}
+
+// The weapon slot of attachments.json resolved onto the loaded model; a socket inside a grafted
+// prop (typhoea's bow) is carried by that prop
+function resolveWeaponSlot(
+  model: GLTFModel,
+  layout: HGRPAttachmentLayout | undefined,
+  mounts: readonly HGRPMount[],
+  refined: boolean,
+): HGRPWeaponSlot | undefined {
+  const weapon = layout?.weapon;
+  if (!weapon || !model.nodes || !model.roots) return undefined;
+  const paths = nodePaths(model.nodes, model.roots);
+  const sockets = weapon.sockets.flatMap(({ path, socket }) => {
+    const node = paths.get(path);
+    if (node === undefined) {
+      console.warn(`[hgrp] weapon socket ${path}: not in the model`);
+      return [];
+    }
+    // The innermost mount containing the socket
+    let host: number | undefined;
+    mounts.forEach((mount, index) => {
+      if (
+        path.startsWith(`${mount.path}/`) &&
+        (host === undefined || mount.path.length > mounts[host].path.length)
+      ) {
+        host = index;
+      }
+    });
+    return [{ node, local: Float32Array.from(socket), host }];
+  });
+  return {
+    type: weapon.type,
+    defaultId: weapon.default,
+    signatureId: weapon.signature ?? undefined,
+    hideCurve: weapon.hideCurve,
+    hideHash: weapon.hideHash,
+    sockets,
+    id: undefined,
+    refined,
+    entities: [],
+    effects: [],
+  };
+}
+
+// 'setup': the model is registered; what binds to it and its entity are being built
+export interface HGRPLoadProgress extends Omit<AssetLoadProgress, 'phase'> {
+  phase: AssetLoadProgress['phase'] | 'setup';
+}
+
+export interface HGRPCharacterLoadOptions {
+  // The optional material layers the model is loaded with
+  flags: HGRPCharacterFlags;
+  // Whether the weapon slot starts in the max-refinement variant
+  refined: boolean;
+  // The light rig's screen it is lit for at once (lighting.json `states`)
+  lightScreen: string;
+  onProgress?: (progress: HGRPLoadProgress) => void;
+}
+
+export interface HGRPLoadedCharacter {
+  model: GLTFModel;
+  // The model's bind-pose bounds, its mounted weapons and props left out
+  bounds: ModelBounds;
+  // The model-space point that stands on the ground: the bounds' centre x/z at their lowest y
+  // (the feet), whatever offset the rip's bind pose sits at
+  anchor: readonly [number, number, number];
+  // Lights its rig added
+  lights: number;
+}
+
+/**
+ * Loads `character`'s model with what binds to it (Avatar, face rig, mounts, weapon slot) and
+ * builds its entity, hidden, with its light rig, Animator, clip effects and display effects.
+ * Which clip it enters with, the weapon in its hands and when it shows are the caller's.
+ */
+export async function loadHGRPCharacterModel(
+  world: World,
+  content: HGRPContent,
+  character: HGRPCharacter,
+  options: HGRPCharacterLoadOptions,
+): Promise<HGRPLoadedCharacter> {
+  const { onProgress } = options;
+  onProgress?.({ phase: 'download', loaded: 0, total: 0, files: 0, filesDone: 0 });
+  const preset = (await (await fetch(character.source.presetUrl)).json()) as HGRPPreset;
+  let downloaded: AssetLoadProgress | undefined;
+  await AssetLoader.loadHGRPCharacter({
+    url: character.source.modelUrl,
+    assetId: character.assetId,
+    preset,
+    textureUrls: character.source.textureUrls,
+    flags: options.flags,
+    onProgress: (progress) => {
+      downloaded = progress;
+      onProgress?.(progress);
+    },
+  });
+  if (downloaded) onProgress?.({ ...downloaded, phase: 'setup' });
+  const model = hgrpCharacterModel(character);
+  if (!model) {
+    throw new Error(`[hgrp] ${character.assetId} loaded but is not in the asset registry`);
+  }
+  // The Avatar binds before any clip is attached: a humanoid clip's body is solved against
+  // it at play time, on this character or any other with an Avatar (Unity's retargeting).
+  const { avatarUrl, avatarBindingUrl } = character.source;
+  if (avatarUrl && avatarBindingUrl) {
+    const [avatar, binding] = await Promise.all([
+      fetch(avatarUrl).then((response) => response.json()),
+      fetch(avatarBindingUrl).then((response) => response.json()),
+    ]);
+    attachHumanoidRig(model, avatar, binding);
+  } else if (avatarUrl || avatarBindingUrl) {
+    console.warn(
+      `[hgrp] ${character.label}: avatar.json and avatar.binding.json must both be present; humanoid clips will not move the body`,
+    );
+  }
+  const { facialUrl } = character.source;
+  if (facialUrl) {
+    attachFacialRig(model, await fetch(facialUrl).then((response) => response.json()));
+  }
+  const { attachmentsUrl } = character.source;
+  const layout = attachmentsUrl
+    ? ((await fetch(attachmentsUrl).then((response) => response.json())) as HGRPAttachmentLayout)
+    : undefined;
+  character.mounts = resolveMounts(model, layout);
+  character.weapon = resolveWeaponSlot(model, layout, character.mounts, options.refined);
+  // Placement is derived, never authored per character: the rip's bind pose sits wherever
+  // the source scene put it (Pelica's is offset, bounds centre x/z ≈ [-2.07, 4.97], feet at
+  // y=0.69; Laevatian's is origin-centred, feet at y=0). Mounted weapons and props are left
+  // out: their geometry is in their own node's frame, and a prop parked at the feet must not
+  // move where the character stands.
+  const bounds = modelBounds(model, new Set(character.mounts.flatMap((m) => m.instances)));
+  const { min, max } = bounds;
+  const anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2] as const;
+  character.entity = createCharacterEntity(world, character, bounds);
+  // The rig's ground origin goes on the model's feet
+  const lights = await loadHGRPLightRig(world, character, model, {
+    groundOrigin: anchor,
+    screen: options.lightScreen,
+  });
+  await attachHGRPAnimator(world, character);
+  await attachHGRPClipEffects(world, content, character, model);
+  await attachHGRPDisplayEffects(world, content, character, model);
+  return { model, bounds, anchor, lights };
+}
+
+/**
+ * Index of `clipName` (an HGRPClipSource name) in the character's attached animations,
+ * fetching and joining the clip file first when it is not attached yet. A clip's effects and
+ * its props' clips load with it, so they are there from its first frame.
+ */
+export async function ensureHGRPClip(
+  content: HGRPContent,
+  character: HGRPCharacter,
+  clipName: string,
+): Promise<number> {
+  const model = hgrpCharacterModel(character);
+  if (!model) throw new Error(`[hgrp] ${character.assetId} is not loaded`);
+  const source = character.source.clips.find((clip) => clip.name === clipName);
+  if (!source) throw new Error(`[hgrp] ${clipName} is not in the clip pool`);
+  await Promise.all([
+    AssetLoader.loadGLTFClips(character.assetId, [source]),
+    prepareHGRPClipEffects(content, character, clipName),
+    loadHGRPPropClips(character, clipName),
+  ]);
+  const index = (model.animations ?? []).findIndex((clip) => clip.name === clipName);
+  if (index < 0) throw new Error(`[hgrp] clip ${clipName} attached no animation`);
+  return index;
+}
+
+/**
+ * Builds every GPU resource the character draws with while it is still hidden: its meshes, its
+ * weapon's, and the effects its clips, weapon and display config play — so it shows drawing
+ * from its first frame, where a resource built on first use stalls the frames that compile its
+ * pipelines, and the clip it enters with runs on through them.
+ */
+export async function preloadHGRPCharacter(
+  world: World,
+  content: HGRPContent,
+  character: HGRPCharacter,
+): Promise<void> {
+  const entity = character.entity;
+  if (!entity) return;
+  const slot = character.weapon;
+  const weaponEffects = (slot?.effects ?? []).flat().flatMap((id) => {
+    const effectEntity = world.getEntityById(id);
+    return effectEntity ? [effectEntity] : [];
+  });
+  await preloadEntities(
+    [entity, ...(slot?.entities ?? []), ...weaponEffects],
+    await hgrpDisplayEffects(content, character),
+  );
+}
+
+/**
+ * Unlocks or locks the character's max potential: its CharacterNPR_VFX layer
+ * (HGRPCharacterFlags.maxPotential) and its potential effects.
+ */
+export async function setHGRPMaxPotential(
+  world: World,
+  content: HGRPContent,
+  character: HGRPCharacter,
+  on: boolean,
+): Promise<void> {
+  character.maxPotential = on;
+  const model = hgrpCharacterModel(character);
+  if (model) setHGRPGateEnabled(model, 'maxPotential', on);
+  await setHGRPPotentialEffects(world, content, character, on);
+}

@@ -20,8 +20,6 @@ import { cameraViews } from '../../ui/camera/views';
 import type { Text } from '../../ui/i18n/text';
 import {
   applyHGRPPlacement,
-  ensureHGRPClip,
-  hasHGRPAvatar,
   hgrpCharacterName,
   type HGRPStageCharacter,
   hgrpStage,
@@ -42,7 +40,8 @@ import {
   detachHGRPSkillVfx,
   loadHGRPSkillVfx,
   preloadHGRPSkillVfx,
-} from './skillVfx';
+} from '@hgrp/prefabs/skills';
+import { ensureHGRPClip, hasHGRPAvatar } from '@hgrp/prefabs/character';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
@@ -261,7 +260,7 @@ async function controlOptions(
   progress.add(wanted.length);
   await Promise.all(
     wanted.map(async (suffix) => {
-      const index = await ensureHGRPClip(character, named(suffix));
+      const index = await ensureHGRPClip(hgrpContent(), character, named(suffix));
       progress.done();
       loaded.set(suffix, model.animations![index]);
     }),
@@ -285,7 +284,7 @@ async function controlOptions(
     [...clips].map(async (name) => {
       // The index is into the clip list as it stands once the clip is attached: an attach
       // replaces the list
-      const index = await ensureHGRPClip(character, name);
+      const index = await ensureHGRPClip(hgrpContent(), character, name);
       progress.done();
       byName.set(name, model.animations![index]);
     }),
@@ -367,11 +366,13 @@ export async function enterHGRPControl(
       const [options, skills] = await Promise.all([
         controlOptions(member, memberBodyType, leads ? undefined : entity, tracker.clips(index)),
         // Compiled before control starts, so the first cast of each effect does not stall
-        loadHGRPSkillVfx(member, modelOf(member), tracker.effects(index)).then(async (loaded) => {
-          tracker.set(index, { compiling: true });
-          if (loaded) await preloadHGRPSkillVfx(loaded);
-          return loaded;
-        }),
+        loadHGRPSkillVfx(hgrpContent(), member, modelOf(member), tracker.effects(index)).then(
+          async (loaded) => {
+            tracker.set(index, { compiling: true });
+            if (loaded) await preloadHGRPSkillVfx(loaded);
+            return loaded;
+          },
+        ),
       ]);
       const lookAt: [number, number, number] = [
         member.anchor[0],

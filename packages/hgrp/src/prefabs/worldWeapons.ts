@@ -12,11 +12,11 @@ import type { World } from '@ecs/core/ecs/World';
 import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
-import type { HGRPAnimatorParameterWrite, HGRPBattle } from '@hgrp/formats/battle';
-import type { HGRPStageCharacter } from './characters';
-import { HGRPEnums, type HGRPMounts } from '@hgrp/readers/effectActions';
-import { animatorGraph, worldWeaponController } from '@hgrp/readers/animator';
-import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '@hgrp/formats/world';
+import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
+import type { HGRPCharacter } from './character';
+import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
+import { animatorGraph, worldWeaponController } from '../readers/animator';
+import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '../formats/world';
 
 // The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
 // models the client's WeaponComponent carries on the character apart from the equipped weapon —
@@ -107,7 +107,7 @@ function weaponTimelines(
  * show, resolved on its MountPoints. Never rejects: a weapon that fails is logged and left out.
  */
 export async function loadHGRPWorldWeapons(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   battle: HGRPBattle,
   mounts: HGRPMounts,
   skillIds: ReadonlySet<string>,
@@ -225,7 +225,7 @@ export async function loadHGRPWorldWeapons(
  */
 export function attachHGRPWorldWeapons(
   world: World,
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   weapons: readonly HGRPWorldWeapon[],
 ): void {
   const host = character.entity;
@@ -265,7 +265,7 @@ export function attachHGRPWorldWeapons(
 }
 
 /** Takes `character`'s world weapons off the stage. */
-export function removeHGRPWorldWeapons(world: World, character: HGRPStageCharacter): void {
+export function removeHGRPWorldWeapons(world: World, character: HGRPCharacter): void {
   for (const entity of character.worldWeapons) world.removeEntity(entity);
   character.worldWeapons = [];
 }

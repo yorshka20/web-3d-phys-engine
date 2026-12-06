@@ -16,9 +16,10 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import { LightType } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { srgbToLinear, unityRotation } from '@hgrp/frames';
+import { srgbToLinear, unityRotation } from '../frames';
+import type { HGRPLightRigBinding, HGRPLightRigFile, HGRPRigLight } from '../formats/lighting';
 
-import { HGRPStageCharacter, hgrpStage } from './characters';
+import type { HGRPCharacter } from './character';
 
 // The per-character light rig: `lighting.json` next to the model is the character's Character
 // Info light prefab as the game ships it, copied through by the converter. Loading a character
@@ -34,63 +35,6 @@ import { HGRPStageCharacter, hgrpStage } from './characters';
 // and fog alpha by that alpha, while a light under the group that the controller does not list
 // switches with the group unfaded. Followers ride a node of the model (a socket). `m_lightNPRData` is the light's parameter row for its type, verified against the named
 // HGRP fields over all 1634 lights of the roster (workbook 2026-09-11).
-
-interface HGRPRigLight {
-  // Unity Light.type: 0 spot, 2 point (the rig has no others)
-  type: number;
-  enabled: boolean;
-  color: [number, number, number, number];
-  intensity: number;
-  range: number;
-  spotAngle: number;
-  innerSpotAngle: number;
-  specularIntensity: number;
-  name: string;
-  transform: {
-    position: [number, number, number];
-    rotation: [number, number, number, number];
-    scale: [number, number, number];
-  };
-  hgrp: {
-    m_lightNPRType: number;
-    m_lightNPRData: { x: number; y: number; z: number; w: number };
-    m_falloffExponent: number;
-    m_LightCharacterOnly: number;
-  };
-  // CharInfoLightFollower, verbatim
-  follower?: {
-    // 0 FollowWithFixedOffset: node position + world offset; 1 FollowWithParent: node position
-    // + node rotation x localPosition, light rotation = node rotation x localRotationEuler
-    followType: number;
-    // 0 BIP001, 1 HEAD_LOCAL (followAnchors.nodes)
-    followableNodeType: number;
-    positionOffset: { x: number; y: number; z: number };
-    localPosition: { x: number; y: number; z: number };
-    localRotationEuler: { x: number; y: number; z: number };
-  };
-}
-
-interface HGRPRigGroup {
-  name: string;
-  members: { light: number | null; intensity: number; fogAlpha: number }[];
-  uncontrolled: number[];
-}
-
-interface HGRPLightRigFile {
-  schemaVersion: number;
-  character: string;
-  // Character Info page postfix -> group name
-  states: Record<string, string>;
-  groups: HGRPRigGroup[];
-  lights: HGRPRigLight[];
-  followAnchors?: { nodes: Record<string, string> };
-}
-
-// The converter's lighting.binding.json: per follower anchor, the fixed rotation from the node's
-// FBX frame to its glb frame (scripts/hgrp/convert.mjs writeLighting)
-interface HGRPLightRigBinding {
-  anchors: Record<string, { path: string; frame: { rotation: [number, number, number, number] } }>;
-}
 
 const ANCHOR_KEYS = ['BIP001', 'HEAD_LOCAL'] as const;
 
@@ -122,39 +66,6 @@ const FADE_SECONDS = 1;
 
 const FORWARD: vec3 = [0, 0, 1];
 const IDENTITY = mat4.create();
-
-// The Character Info pages that have a group, in the game's tab order (states keys)
-export const HGRP_LIGHT_PAGES = [
-  'overview',
-  'weapon',
-  'equip',
-  'skill',
-  'document',
-  'upgrade',
-] as const;
-export type HGRPLightPage = (typeof HGRP_LIGHT_PAGES)[number];
-
-export const hgrpLightRig = {
-  // What the panel reports: how many lights the loaded rigs hold in total
-  loaded: 0,
-  // The page every character's rig is lit for; Character Info opens on the overview, which
-  // the formation screens share
-  page: 'overview' as HGRPLightPage,
-};
-
-/**
- * Light every rig for `page`. With `fade` the groups cross-fade over the tween, as a page change
- * does in game; without, the page's group is lit at once, as when Character Info opens on it.
- */
-export function setHGRPLightPage(
-  page: HGRPLightPage,
-  { fade = true }: { fade?: boolean } = {},
-): void {
-  hgrpLightRig.page = page;
-  for (const character of hgrpStage.characters) {
-    character.entity?.tryGetComponent(LightGroupsComponent)?.lightScreen(page, { fade });
-  }
-}
 
 function parseAnchors(
   file: HGRPLightRigFile,
@@ -338,18 +249,20 @@ function addRig(
 
 /**
  * Fetches the character's rig next to its model and adds its lights to the world, carried by
- * the character's entity and lit for the current page at once. A character without a rig (no
- * Character Info prefab in the client build) contributes no lights.
+ * the character's entity and lit for `screen` (a Character Info page) at once, the rig's ground
+ * origin on `groundOrigin` in model space. Returns how many lights it added: none for a
+ * character without a rig (no Character Info prefab in the client build).
  */
 export async function loadHGRPLightRig(
   world: World,
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   model: GLTFModel,
-): Promise<void> {
+  { groundOrigin, screen }: { groundOrigin: readonly [number, number, number]; screen: string },
+): Promise<number> {
   const { lightingUrl, lightingBindingUrl } = character.source;
   const host = character.entity;
   if (!lightingUrl || !host || host.tryGetComponent(LightGroupsComponent)) {
-    return;
+    return 0;
   }
   const [file, binding] = await Promise.all([
     fetch(lightingUrl).then((response) => response.json() as Promise<HGRPLightRigFile>),
@@ -366,12 +279,12 @@ export async function loadHGRPLightRig(
   const anchors = parseAnchors(file, binding, model, label);
   const lights = file.lights.map((light) =>
     light.enabled && light.hgrp.m_lightNPRType !== NPR_TYPE_SCENE
-      ? parseLight(light, character.anchor, anchors, label)
+      ? parseLight(light, groundOrigin, anchors, label)
       : undefined,
   );
   const groups = addRig(world, host, file, lights, label);
   // The Character Info pages are the rig's screens (lighting.json `states`)
-  const target = file.states[hgrpLightRig.page];
+  const target = file.states[screen];
   host.addComponent(
     world.createComponent(LightGroupsComponent, {
       groups,
@@ -381,9 +294,7 @@ export async function loadHGRPLightRig(
     }),
   );
   const members = [...groups.values()].reduce((n, each) => n + each.length, 0);
-  hgrpLightRig.loaded += members;
   const lit = groups.get(target ?? '')?.length ?? 0;
-  console.log(
-    `[hgrp] ${label}: light rig ${groups.size} groups, ${lit} lit for ${hgrpLightRig.page}`,
-  );
+  console.log(`[hgrp] ${label}: light rig ${groups.size} groups, ${lit} lit for ${screen}`);
+  return members;
 }

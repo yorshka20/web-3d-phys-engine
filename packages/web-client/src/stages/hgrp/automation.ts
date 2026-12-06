@@ -15,8 +15,8 @@ import {
 } from '../../ui/hgrp/store';
 import { setUIHidden } from '../../ui/visibility';
 import {
-  ensureHGRPClip,
   hgrpClipFor,
+  hgrpContent,
   hgrpStage,
   HGRPStageCharacter,
   setHGRPCharacterVisible,
@@ -24,12 +24,17 @@ import {
 } from './characters';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { focusHGRPCharacter } from './focus';
-import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightRig';
+import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { chooseHGRPClipState, pickHGRPPlayingClip } from './animatorStates';
+import { chooseHGRPClipState, pickHGRPPlayingClip } from '@hgrp/prefabs/animator';
+import { ensureHGRPClip } from '@hgrp/prefabs/character';
 import { hgrpWeather, hgrpWeatherLoaded } from './weather';
-import { hgrpPlayingClip, hgrpVfxSettled, restartHGRPVfx } from './vfx';
+import {
+  hgrpEffectsSettled,
+  hgrpPlayingClip,
+  restartHGRPClipEffects,
+} from '@hgrp/prefabs/clipEffects';
 
 // The stage as an automated client sees it: a scene request (sceneRequest.ts) applied in full,
 // then a ready signal once the picture it asked for is on screen and stable, so a screenshot
@@ -143,7 +148,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
         throw new Error(`[hgrp] ${character.label} has no clip ${JSON.stringify(request.clip)}`);
       }
       // Attached first so a failed fetch surfaces here, not as a log line of the panel action
-      await ensureHGRPClip(character, clip.name);
+      await ensureHGRPClip(hgrpContent(), character, clip.name);
       await selectClipForCharacter(character, clip.name);
     }
   }
@@ -162,7 +167,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   }
   if (request.clip !== undefined || request.time !== undefined || request.state !== undefined) {
     // The picture holds the requested clip's effects alone, whatever played before it
-    for (const character of posed) restartHGRPVfx(character);
+    for (const character of posed) restartHGRPClipEffects(character);
   }
 
   const views = cameraViews();
@@ -189,7 +194,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     views.focus({ resetAngles: true, animate: false });
   }
 
-  await hgrpVfxSettled(world);
+  await hgrpEffectsSettled(world, hgrpContent());
   await afterPresentedFrames(IN_FLIGHT_FRAMES + taaSettleFrames());
 }
 

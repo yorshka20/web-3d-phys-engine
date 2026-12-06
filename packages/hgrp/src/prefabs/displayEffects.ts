@@ -8,8 +8,9 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
 
-import { type HGRPStageCharacter, hgrpContent } from './characters';
-import { hgrpVfxDisplayConfig } from './vfx';
+import type { HGRPContent } from '../content';
+import type { HGRPCharacter } from './character';
+import { hgrpVfxDisplayConfig } from './clipEffects';
 import type { LoadedVfxEffect } from '@renderer/assets/vfx/library';
 
 // The particle effects a character's display config plays outside its Animator
@@ -35,7 +36,7 @@ export interface HGRPCharacterDisplayEffects {
 }
 
 function place(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   model: GLTFModel,
   entries: readonly VfxDisplayEffect[],
 ): PlacedDisplayEffect[] {
@@ -62,10 +63,11 @@ function place(
 /** The display config's effects resolved on the character's loaded model. */
 export async function attachHGRPDisplayEffects(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   model: GLTFModel,
 ): Promise<void> {
-  const config = await hgrpVfxDisplayConfig(character);
+  const config = await hgrpVfxDisplayConfig(content, character);
   if (!config || !model.nodes || !model.roots) return;
   character.displayEffects = {
     config,
@@ -74,13 +76,14 @@ export async function attachHGRPDisplayEffects(
     changing: [],
     potentialEntities: [],
   };
-  if (character.maxPotential) await setHGRPPotentialEffects(world, character, true);
-  await attachHGRPWeaponVfx(world, character);
+  if (character.maxPotential) await setHGRPPotentialEffects(world, content, character, true);
+  await attachHGRPWeaponVfx(world, content, character);
 }
 
 async function spawn(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   placed: readonly PlacedDisplayEffect[],
   oneShot: boolean,
 ): Promise<string[]> {
@@ -88,12 +91,10 @@ async function spawn(
   if (!host) return [];
   const loaded = await Promise.all(
     placed.map((entry) =>
-      hgrpContent()
-        .effects.load(entry.effect)
-        .catch((error: unknown) => {
-          console.error(`[hgrp] ${character.label}: effect ${entry.effect} failed to load`, error);
-          return undefined;
-        }),
+      content.effects.load(entry.effect).catch((error: unknown) => {
+        console.error(`[hgrp] ${character.label}: effect ${entry.effect} failed to load`, error);
+        return undefined;
+      }),
     ),
   );
   return placed.flatMap((entry, index) => {
@@ -128,46 +129,48 @@ function remove(world: World, ids: readonly string[]): void {
  */
 export async function playHGRPWeaponChangeEffects(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
 ): Promise<void> {
   const effects = character.displayEffects;
   if (!effects) return;
   remove(world, effects.changing);
   effects.changing = [];
-  effects.changing = await spawn(world, character, effects.weaponChange, true);
+  effects.changing = await spawn(world, content, character, effects.weaponChange, true);
 }
 
 /** LoadPotentialEffects / UnloadPotentialEffects: the max-potential effects on or off. */
 export async function setHGRPPotentialEffects(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   on: boolean,
 ): Promise<void> {
   const effects = character.displayEffects;
   if (!effects) return;
   remove(world, effects.potentialEntities);
   effects.potentialEntities = [];
-  if (on) effects.potentialEntities = await spawn(world, character, effects.potential, false);
+  if (on)
+    effects.potentialEntities = await spawn(world, content, character, effects.potential, false);
 }
 
 /** Every effect the character's display config can play: its weapon change and potential ones. */
 export async function hgrpDisplayEffects(
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
 ): Promise<LoadedVfxEffect[]> {
   const effects = character.displayEffects;
   if (!effects) return [];
   const loaded = await Promise.all(
     [...effects.weaponChange, ...effects.potential].map((entry) =>
-      hgrpContent()
-        .effects.load(entry.effect)
-        .catch(() => undefined),
+      content.effects.load(entry.effect).catch(() => undefined),
     ),
   );
   return loaded.filter((effect) => effect !== undefined);
 }
 
 /** Whether the character's display config has max-potential effects. */
-export function hgrpHasPotentialEffects(character: HGRPStageCharacter): boolean {
+export function hgrpHasPotentialEffects(character: HGRPCharacter): boolean {
   return (character.displayEffects?.potential.length ?? 0) > 0;
 }
 
@@ -178,7 +181,8 @@ export function hgrpHasPotentialEffects(character: HGRPStageCharacter): boolean 
  */
 export async function attachHGRPWeaponVfx(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
 ): Promise<void> {
   const config = character.displayEffects?.config;
   const slot = character.weapon;
@@ -186,12 +190,10 @@ export async function attachHGRPWeaponVfx(
   const names = [...config.weaponAppear.effects, ...config.weaponDisappear.effects];
   const loaded = await Promise.all(
     names.map((name) =>
-      hgrpContent()
-        .effects.loadEntity(name)
-        .catch((error: unknown) => {
-          console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
-          return undefined;
-        }),
+      content.effects.loadEntity(name).catch((error: unknown) => {
+        console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
+        return undefined;
+      }),
     ),
   );
   for (const entity of slot.entities) {

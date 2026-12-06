@@ -7,8 +7,8 @@ import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsCompo
 import { World } from '@ecs/core/ecs/World';
 import { clipPickOf, playClip, playGraph } from '@ecs/entities/clipPlayback';
 import type { AnimGraphDef } from '@animation/graph/graph';
-import { HGRP_ANIMATOR_SCHEMA_VERSION, type HGRPAnimatorFile } from '@hgrp/formats/animator';
-import { animatorGraph, characterInfoController, hgrpAnimatorStates } from '@hgrp/readers/animator';
+import { HGRP_ANIMATOR_SCHEMA_VERSION, type HGRPAnimatorFile } from '../formats/animator';
+import { animatorGraph, characterInfoController, hgrpAnimatorStates } from '../readers/animator';
 import { singleClipGraph } from '@animation/graph/singleClip';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { type AnimPlayback, AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
@@ -16,18 +16,15 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 
-import type { HGRPStageCharacter } from './characters';
+import type { HGRPCharacter } from './character';
 
-function animatorOf(character: HGRPStageCharacter): AnimatorStateComponent | undefined {
+function animatorOf(character: HGRPCharacter): AnimatorStateComponent | undefined {
   const entity = character.entity;
   return entity?.tryGetComponent(AnimatorStateComponent);
 }
 
 /** Reads animator.json onto the character entity; a character without one plays bare clips. */
-export async function attachHGRPAnimator(
-  world: World,
-  character: HGRPStageCharacter,
-): Promise<void> {
+export async function attachHGRPAnimator(world: World, character: HGRPCharacter): Promise<void> {
   const { animatorUrl } = character.source;
   const entity = character.entity;
   if (!animatorUrl || !entity) return;
@@ -71,7 +68,7 @@ function pickedGraph(clip: string, state: AnimatorState | undefined, loop: boole
   });
 }
 
-function playbackOf(character: HGRPStageCharacter): AnimGraphComponent | undefined {
+function playbackOf(character: HGRPCharacter): AnimGraphComponent | undefined {
   return character.entity?.tryGetComponent(AnimGraphComponent);
 }
 
@@ -79,7 +76,7 @@ function playbackOf(character: HGRPStageCharacter): AnimGraphComponent | undefin
  * What the character's graph plays as it stands now — after a pick made since the last frame
  * too, which AnimGraphComponent.current reports only once the frame has evaluated it.
  */
-export function hgrpPlayingNow(character: HGRPStageCharacter): AnimPlayback | undefined {
+export function hgrpPlayingNow(character: HGRPCharacter): AnimPlayback | undefined {
   const graph = playbackOf(character)?.graph;
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
@@ -92,7 +89,7 @@ export function hgrpPlayingNow(character: HGRPStageCharacter): AnimPlayback | un
  * each one its exit-time transition enters, until a state that waits (an idle) — empty for a
  * character without an Animator entrance.
  */
-export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
+export function hgrpEntranceClips(character: HGRPCharacter): string[] {
   const animator = animatorOf(character);
   const clips: string[] = [];
   const seen = new Set<string>();
@@ -112,7 +109,7 @@ export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
  * runs on through its exit-time transitions. Their clips attach as they load
  * (hgrpEntranceClips). Returns false for a character without an Animator entrance.
  */
-export function playHGRPAnimatorEntrance(character: HGRPStageCharacter): boolean {
+export function playHGRPAnimatorEntrance(character: HGRPCharacter): boolean {
   const program = animatorOf(character)?.controller?.program;
   const playback = playbackOf(character);
   if (!program || !playback || !character.entity) return false;
@@ -127,7 +124,7 @@ export function playHGRPAnimatorEntrance(character: HGRPStageCharacter): boolean
  * was, and looped after the controller. Leaves the playing/paused choice as it is.
  */
 export function playHGRPClip(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   clip: string,
   options: { loop?: boolean; state?: string; elapsed?: number } = {},
 ): void {
@@ -148,13 +145,13 @@ export function playHGRPClip(
 }
 
 /** Runs or pauses the character's playback clocks. */
-export function setHGRPPlaying(character: HGRPStageCharacter, playing: boolean): void {
+export function setHGRPPlaying(character: HGRPCharacter, playing: boolean): void {
   const playback = playbackOf(character);
   if (playback) playback.playing = playing;
 }
 
 /** Plays nothing: the bind pose. */
-export function stopHGRPPlayback(character: HGRPStageCharacter): void {
+export function stopHGRPPlayback(character: HGRPCharacter): void {
   if (character.entity) playGraph(character.entity, undefined);
 }
 
@@ -162,7 +159,7 @@ export function stopHGRPPlayback(character: HGRPStageCharacter): void {
  * Whether the character's playback loops: a pick's own setting, else the playing state's (the
  * controller decides by its transitions).
  */
-export function hgrpPlaybackLoops(character: HGRPStageCharacter): boolean {
+export function hgrpPlaybackLoops(character: HGRPCharacter): boolean {
   return (
     (character.entity && clipPickOf(character.entity)?.loop) ??
     hgrpPlayingNow(character)?.loop ??
@@ -175,7 +172,7 @@ export function hgrpPlaybackLoops(character: HGRPStageCharacter): boolean {
  * held: a controller no longer moves on to another state.
  */
 export function pickHGRPPlayingClip(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   loop = hgrpPlaybackLoops(character),
 ): void {
   const current = hgrpPlayingNow(character);
@@ -191,7 +188,7 @@ export function pickHGRPPlayingClip(
  * Attaches the prop clips every state of `clipName` plays, so a state choice swaps them in at
  * once; a clip no state plays brings none.
  */
-export function loadHGRPPropClips(character: HGRPStageCharacter, clipName: string): Promise<void> {
+export function loadHGRPPropClips(character: HGRPCharacter, clipName: string): Promise<void> {
   const animator = animatorOf(character);
   if (!animator) return Promise.resolve();
   const names = new Set(
@@ -209,7 +206,7 @@ export function loadHGRPPropClips(character: HGRPStageCharacter, clipName: strin
 }
 
 /** Whether `clipName` plays as a state of the character's own Animator (Character Info). */
-export function isHGRPAnimatorClip(character: HGRPStageCharacter, clipName: string): boolean {
+export function isHGRPAnimatorClip(character: HGRPCharacter, clipName: string): boolean {
   return (animatorOf(character)?.statesOf(clipName).length ?? 0) > 0;
 }
 
@@ -220,7 +217,7 @@ export function isHGRPAnimatorClip(character: HGRPStageCharacter, clipName: stri
  * picked clip never follows.
  */
 export function hgrpClipStates(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   clipName: string,
 ): { names: string[]; chosen: number; distinct: boolean } {
   const animator = animatorOf(character);
@@ -245,7 +242,7 @@ export function hgrpClipStates(
  * not have. The props and the effects (ClipEffectSystem) follow the same state.
  */
 export function chooseHGRPClipState(
-  character: HGRPStageCharacter,
+  character: HGRPCharacter,
   clipName: string,
   state: number | string,
 ): void {

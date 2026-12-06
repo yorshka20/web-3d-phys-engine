@@ -1,10 +1,11 @@
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import { mat4 } from 'gl-matrix';
-import type { HGRPWeaponEffectsFile } from '@hgrp/formats/weapons';
+import type { HGRPWeaponEffectsFile } from '../formats/weapons';
 
-import { type HGRPStageCharacter, type HGRPStageWeaponSlot, hgrpContent } from './characters';
-import type { HGRPWeaponSource } from '@hgrp/assets/sources';
+import type { HGRPContent } from '../content';
+import type { HGRPCharacter, HGRPWeaponSlot } from './character';
+import type { HGRPWeaponSource } from '../assets/sources';
 
 // The effects a weapon model carries in its own prefab (the ink of Endministrator's skin sword)
 // and the ones its max-refinement variant adds (a claymore's glow, a sword's lightning): looping
@@ -15,7 +16,7 @@ import type { HGRPWeaponSource } from '@hgrp/assets/sources';
 // moment the weapon is mounted, which the automation's frozen shader clock holds.
 
 /** The slot's weapon effects leave the stage. */
-export function removeHGRPWeaponEffects(world: World, slot: HGRPStageWeaponSlot): void {
+export function removeHGRPWeaponEffects(world: World, slot: HGRPWeaponSlot): void {
   for (const id of slot.effects.flat()) {
     const entity = world.getEntityById(id);
     if (entity) world.removeEntity(entity);
@@ -29,7 +30,8 @@ export function removeHGRPWeaponEffects(world: World, slot: HGRPStageWeaponSlot)
  */
 export async function spawnHGRPWeaponEffects(
   world: World,
-  character: HGRPStageCharacter,
+  content: HGRPContent,
+  character: HGRPCharacter,
   weapon: HGRPWeaponSource,
   refined: boolean,
 ): Promise<void> {
@@ -37,7 +39,7 @@ export async function spawnHGRPWeaponEffects(
   const host = character.entity;
   if (!slot || !host || !weapon.effectsPath) return;
   const entities = slot.entities;
-  const file = await hgrpContent().assets.json<HGRPWeaponEffectsFile>(
+  const file = await content.assets.json<HGRPWeaponEffectsFile>(
     weapon.effectsPath,
     1,
     'scripts/hgrp/convert.mjs',
@@ -45,12 +47,10 @@ export async function spawnHGRPWeaponEffects(
   const placements = refined ? file.refined : file.base;
   const loaded = await Promise.all(
     placements.map((placement) =>
-      hgrpContent()
-        .effects.load(placement.effect)
-        .catch((error: unknown) => {
-          console.error(`[hgrp] ${weapon.id}: effect ${placement.effect} failed to load`, error);
-          return undefined;
-        }),
+      content.effects.load(placement.effect).catch((error: unknown) => {
+        console.error(`[hgrp] ${weapon.id}: effect ${placement.effect} failed to load`, error);
+        return undefined;
+      }),
     ),
   );
   // The weapon was swapped while the effects loaded: the newer mount spawns its own
