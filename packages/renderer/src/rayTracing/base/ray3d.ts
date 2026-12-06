@@ -1,5 +1,5 @@
-import { Point, Vec2, Vec3 } from '@ecs';
-import { Intersection3D, SerializedEntity } from '@renderer/rayTracing';
+import type { Point, Vec2, Vec3 } from '@ecs/types/types';
+import type { Intersection3D, SerializedEntity } from './types';
 import { Ray2D } from './ray2d';
 
 /**

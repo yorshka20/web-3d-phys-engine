@@ -1,12 +1,12 @@
 import { Vec3 } from '@ecs/types/types';
 import { RgbaColor } from '@ecs/utils';
-import {
+import { Ray3D } from '../base/ray3d';
+import type {
   Intersection3D,
-  Ray3D,
   SerializedCamera,
   SerializedEntity,
   SerializedLight,
-} from '@renderer/rayTracing';
+} from '../base/types';
 
 /**
  * A service class responsible for 3D shading and lighting calculations in the ray tracing worker.

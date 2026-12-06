@@ -1,10 +1,7 @@
-import { Camera3DComponent } from '@ecs/components';
+import { Camera3DComponent } from '../../../components/rendering/camera/Camera3DComponent';
 import { RgbaColor } from '@ecs/utils';
-import {
-  ProgressiveRayTracingWorkerData,
-  ProgressiveTileResult,
-  Ray3D,
-} from '@renderer/rayTracing';
+import { Ray3D } from '@renderer/rayTracing/base/ray3d';
+import type { ProgressiveRayTracingWorkerData, ProgressiveTileResult } from '@renderer/rayTracing/worker';
 import { ShadingService, shouldSamplePixel } from '@renderer/rayTracing/shading';
 
 // Module-level cache for rays, to be reused across passes for the same camera resolution.
