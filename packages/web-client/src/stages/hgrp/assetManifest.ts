@@ -33,7 +33,8 @@ const inCharacter = (rest: string) => new RegExp(`^${CHARACTER}/${rest}$`);
 export const HGRP_ASSET_KINDS = {
   model: inCharacter(String.raw`[^/]+\.glb`),
   preset: inCharacter(String.raw`preset\.json`),
-  texture: inCharacter(String.raw`textures/[^/]+\.png`),
+  // A texture as PNG, or as KTX2 where the cook compressed it (scripts/hgrp/texture-compress.mjs)
+  texture: inCharacter(String.raw`textures/[^/]+\.(?:png|ktx2)`),
   avatar: inCharacter(String.raw`avatar\.json`),
   avatarBinding: inCharacter(String.raw`avatar\.binding\.json`),
   facial: inCharacter(String.raw`facial\.json`),
@@ -52,7 +53,7 @@ export const HGRP_ASSET_KINDS = {
   // The effects a weapon model carries, base and refined, placed on its nodes
   // (scripts/hgrp/vfx-weapons.mjs); the effects themselves are the library's
   weaponEffects: /^_weapons\/[^/]+\/effects\.json$/,
-  weaponTexture: /^_weapons\/textures\/[^/]+\.png$/,
+  weaponTexture: /^_weapons\/textures\/[^/]+\.(?:png|ktx2)$/,
   // The effect library (scripts/hgrp/vfx.mjs): the effects with their materials, published in
   // packs by the folders naming them (scripts/hgrp/vfx-packs.mjs), and the meshes and textures
   // they share; a character's triggers name its effects

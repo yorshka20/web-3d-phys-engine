@@ -1,5 +1,7 @@
 import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
 import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
+import { compressedTextureBytes, type CompressedTextureTarget } from '../../assets/ktx2/types';
+import { isKTX2 } from '../../assets/ktx2/file';
 import { readAccessorFloats } from '../../assets/accessor';
 import { applyGLTFDocumentEdits, type GLTFDocumentEdits } from '../../assets/gltfEdits';
 import { withGLTFCodecs } from '../../assets/gltfIO';
@@ -92,6 +94,32 @@ export class AssetLoader {
 
   private static readonly textureLoads = new Map<string, Promise<void>>();
 
+  /**
+   * The block format KTX2 textures are transcoded to: set by the renderer from its device's
+   * features (assets/ktx2 compressedTextureTarget). WebGPU guarantees every adapter one of
+   * BC and ASTC, so null means a device created without requesting them.
+   */
+  static compressedTextureTarget: CompressedTextureTarget | null = null;
+
+  private static async loadCompressedTexture(bytes: Uint8Array, assetId: string): Promise<void> {
+    const target = this.compressedTextureTarget;
+    if (!target) {
+      throw new Error(`${assetId} is KTX2, but the device has neither BC nor ASTC enabled`);
+    }
+    // Loaded on demand: the transcoder's worker and wasm are fetched only once one is needed
+    const { transcodeKTX2 } = await import('../../assets/ktx2/transcoder');
+    const owned =
+      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? (bytes.buffer as ArrayBuffer)
+        : (bytes.slice().buffer as ArrayBuffer);
+    const texture = await transcodeKTX2(owned, target);
+    assetRegistry.register(assetId, texture, {
+      type: 'texture',
+      dependencies: [],
+      memorySize: compressedTextureBytes(texture),
+    });
+  }
+
   private static async fetchTexture(
     url: string,
     assetId: string,
@@ -104,7 +132,11 @@ export class AssetLoader {
       // creation site can rely on it (HTMLImageElement registrations silently fell through
       // MaterialBinder's ImageBitmap check and rendered as the default white texture).
       const bytes = await fetchBytes(url, report);
-      await this.loadTextureFromBlob(new Blob([bytes]), assetId);
+      if (isKTX2(bytes)) {
+        await this.loadCompressedTexture(bytes, assetId);
+      } else {
+        await this.loadTextureFromBlob(new Blob([bytes]), assetId);
+      }
 
       console.log(`[AssetLoader] Successfully loaded texture: ${assetId}`);
     } catch (error) {

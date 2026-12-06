@@ -20,6 +20,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ktx2NameOf } from './texture-compress.mjs';
 
 // Every Unity material JSON in a directory, keyed by material name. The export names the files
 // `<material>_p<hash>.json`; the name inside the object is the one the GLB's materials carry.
@@ -57,7 +58,11 @@ export function completePreset(exported, rawMaterials, texDir, glbMaterialNames)
     material.colors ??= {};
 
     for (const [slot, filename] of Object.entries(material.textures ?? {})) {
-      if (!fs.existsSync(path.join(texDir, filename))) {
+      // A converted folder holds a compressed texture as its KTX2 file only (texture-compress.mjs)
+      const present = [filename, ktx2NameOf(filename)].some((file) =>
+        fs.existsSync(path.join(texDir, file)),
+      );
+      if (!present) {
         console.warn(`[preset] ${name}: texture not in local set: ${filename} (${slot})`);
       }
     }

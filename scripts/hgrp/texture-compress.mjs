@@ -1,8 +1,9 @@
 /**
- * GPU-compressed copies of a texture folder's PNGs: `<name>.ktx2` beside `<name>.png`, UASTC
- * blocks with Zstd supercompression and the whole mip chain, which the viewer transcodes to BC7
- * or ASTC at load (renderer assets/ktx2). The PNG stays: it is what the viewer loads when the
- * compressed path is off or the GPU has neither format.
+ * GPU-compressed textures for a texture folder: a compressed PNG is replaced by `<name>.ktx2`,
+ * UASTC blocks with Zstd supercompression and the whole mip chain, and the presets that sample
+ * it are rewritten to name the KTX2 file. The viewer transcodes it to BC7 or ASTC 4x4 at load
+ * (renderer assets/ktx2); every WebGPU adapter supports one of the two, so no PNG is kept for
+ * a fallback and none is published.
  *
  * Only slots whose content survives block compression are compressed: color maps, and the
  * normal map, which holds two independent channels. Everything sampled as a lookup table or
@@ -11,6 +12,10 @@
  * compression moves a texel's channels together, and an error there shows as banding or a
  * shadow edge that crawls. A file used in any slot outside the list stays PNG for every use.
  * Measured shares of the texture memory per slot: kb design cpu-offload-assessment §4.1.1.
+ *
+ * Compressing is idempotent on an output folder: a texture already replaced by its KTX2 file
+ * stays so. Taking compression away from a file (a slot leaves the list) needs the PNG back,
+ * which only a full conversion of the folder copies again.
  */
 
 import { createHash } from 'node:crypto';
@@ -38,6 +43,14 @@ export const COMPRESSED_SLOTS = {
   _BumpMap: false,
 };
 
+// The packed data maps: four unrelated channels each, so block error can move one quantity
+// with another (_MetallicGlossMap's B caps the lit side as min(B, ramp.a), an error there shows
+// as a shadow edge). Compressed only on request, to compare against the PNG first.
+export const DATA_SLOTS = {
+  _MetallicGlossMap: false,
+  _SplitNormalMap: false,
+};
+
 export const KTX2_EXTENSION = '.ktx2';
 
 // BC7 and ASTC 4x4 textures need a base size that is a whole number of blocks
@@ -56,17 +69,25 @@ export function ktx2NameOf(png) {
   return `${png.replace(/\.png$/i, '')}${KTX2_EXTENSION}`;
 }
 
+// A preset reference as the PNG it was exported as, whether or not a run already compressed it
+function pngNameOf(file) {
+  return file.replace(/\.ktx2$/i, '.png');
+}
+
 /**
- * Which files of a set of materials are compressed, and as what: file -> srgb. `materialSets`
- * are preset `materials` objects (material name -> { textures: slot -> file }).
+ * Which files of a set of materials are compressed, and as what: PNG name -> srgb.
+ * `materialSets` are preset `materials` objects (material name -> { textures: slot -> file });
+ * `dataMaps` adds DATA_SLOTS to the compressed slots.
  */
-export function compressionPlan(materialSets) {
+export function compressionPlan(materialSets, { dataMaps = false } = {}) {
+  const slots = dataMaps ? { ...COMPRESSED_SLOTS, ...DATA_SLOTS } : COMPRESSED_SLOTS;
   const roles = new Map();
   for (const materials of materialSets) {
     for (const material of Object.values(materials)) {
-      for (const [slot, file] of Object.entries(material.textures ?? {})) {
+      for (const [slot, reference] of Object.entries(material.textures ?? {})) {
+        const file = pngNameOf(reference);
         const role = roles.get(file) ?? new Set();
-        role.add(slot in COMPRESSED_SLOTS ? COMPRESSED_SLOTS[slot] : 'keep');
+        role.add(slot in slots ? slots[slot] : 'keep');
         roles.set(file, role);
       }
     }
@@ -79,29 +100,33 @@ export function compressionPlan(materialSets) {
 }
 
 /**
- * Bring `texDir`'s KTX2 copies in line with `plan`: each planned PNG gets the cached encode of
- * its content (encoded first if there is none), copies the plan no longer names are removed.
- * Returns counts for the log.
+ * Bring `texDir` in line with `plan`: each planned PNG is replaced by the cached encode of its
+ * content (encoded first if there is none). Returns the PNG names now served as KTX2, for
+ * `useCompressedTextures`, and counts for the log.
  */
 export async function compressTextures(baker, texDir, plan) {
   let encoded = 0;
   let pngBytes = 0;
   let ktx2Bytes = 0;
-  let removed = 0;
   let unaligned = 0;
-  const wanted = new Set();
+  const compressed = new Set();
   await Promise.all(
     [...plan].map(async ([file, srgb]) => {
       const src = path.join(texDir, file);
-      if (!fs.existsSync(src)) return;
+      const out = path.join(texDir, ktx2NameOf(file));
+      if (!fs.existsSync(src)) {
+        if (fs.existsSync(out)) {
+          compressed.add(file);
+          ktx2Bytes += fs.statSync(out).size;
+        }
+        return;
+      }
       if (!blockAligned(src)) {
         unaligned++;
         return;
       }
-      const out = path.join(texDir, ktx2NameOf(file));
-      wanted.add(path.basename(out));
-      pngBytes += fs.statSync(src).size;
       const png = fs.readFileSync(src);
+      pngBytes += png.length;
       const key = createHash('sha256').update(png).digest('hex');
       const cached = path.join(CACHE, `${key}-${srgb ? 'srgb' : 'linear'}${KTX2_EXTENSION}`);
       if (!fs.existsSync(cached)) {
@@ -112,26 +137,45 @@ export async function compressTextures(baker, texDir, plan) {
         fs.renameSync(partial, cached);
         encoded++;
       }
-      fs.copyFileSync(cached, out);
+      fs.copyFileSync(cached, out, fs.constants.COPYFILE_FICLONE);
+      fs.rmSync(src);
+      compressed.add(file);
       ktx2Bytes += fs.statSync(out).size;
     }),
   );
   if (fs.existsSync(texDir)) {
     for (const name of fs.readdirSync(texDir)) {
-      if (name.endsWith(KTX2_EXTENSION) && !wanted.has(name)) {
+      if (!name.endsWith(KTX2_EXTENSION)) continue;
+      const png = name.slice(0, -KTX2_EXTENSION.length) + '.png';
+      if (compressed.has(png)) continue;
+      if (fs.existsSync(path.join(texDir, png))) {
         fs.rmSync(path.join(texDir, name));
-        removed++;
+      } else {
+        throw new Error(
+          `${path.join(texDir, name)} is no longer compressed and its PNG is gone: ` +
+            'convert the folder fully to copy it again',
+        );
       }
     }
   }
-  return { files: wanted.size, encoded, removed, unaligned, pngBytes, ktx2Bytes };
+  return { compressed, encoded, unaligned, pngBytes, ktx2Bytes };
 }
 
-export function describeCompression({ files, encoded, removed, unaligned, pngBytes, ktx2Bytes }) {
+/** Point a preset's material textures at the KTX2 files of the PNGs in `compressed`. */
+export function useCompressedTextures(materials, compressed) {
+  for (const material of Object.values(materials)) {
+    for (const [slot, reference] of Object.entries(material.textures ?? {})) {
+      const png = pngNameOf(reference);
+      material.textures[slot] = compressed.has(png) ? ktx2NameOf(png) : png;
+    }
+  }
+}
+
+export function describeCompression({ compressed, encoded, unaligned, pngBytes, ktx2Bytes }) {
   const mb = (bytes) => (bytes / 2 ** 20).toFixed(1);
   return (
-    `[textures] ${files} compressed to KTX2 (${encoded} encoded, ${removed} stale removed, ` +
-    `${unaligned} kept as PNG for a size that is not a multiple of 4); ` +
-    `${mb(pngBytes)} MB of PNG -> ${mb(ktx2Bytes)} MB`
+    `[textures] ${compressed.size} as KTX2 (${encoded} encoded, ${unaligned} kept as PNG for a ` +
+    `size that is not a multiple of 4); ${mb(pngBytes)} MB of PNG replaced, ` +
+    `${mb(ktx2Bytes)} MB of KTX2`
   );
 }

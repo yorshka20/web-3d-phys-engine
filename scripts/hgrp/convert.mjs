@@ -75,7 +75,8 @@
  * a re-exported light rig. --weapons-only rebuilds the weapon library alone. --weather-only
  * cooks the character weather data (weather.mjs) alone, --roster-only the roster's names and
  * portraits (roster.mjs). --textures-only brings the KTX2 copies of the converted characters' and
- * weapons' textures in line with their presets (texture-compress.mjs). --vfx-only cooks
+ * weapons' textures in line with their presets (texture-compress.mjs); --compress-data-maps
+ * adds the packed data maps to the compressed slots (DATA_SLOTS there). --vfx-only cooks
  * the effects (vfx.mjs) alone. --jobs N sets how
  * many actors convert at once and how many worker threads bake clips (default: CPU count).
  *
@@ -137,7 +138,12 @@ import { cookRoster } from './roster.mjs';
 import { cookWeather } from './weather.mjs';
 import { cookVfx } from './vfx.mjs';
 import { packVfxLibrary } from './vfx-packs.mjs';
-import { compressionPlan, compressTextures, describeCompression } from './texture-compress.mjs';
+import {
+  compressionPlan,
+  compressTextures,
+  describeCompression,
+  useCompressedTextures,
+} from './texture-compress.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const blenderBin = process.env.BLENDER_BIN || 'blender';
@@ -158,13 +164,14 @@ function parseArgs(argv) {
     else if (argv[i] === '--weather-only') args.weatherOnly = true;
     else if (argv[i] === '--roster-only') args.rosterOnly = true;
     else if (argv[i] === '--textures-only') args.texturesOnly = true;
+    else if (argv[i] === '--compress-data-maps') args.compressDataMaps = true;
   }
   if (!args.src) {
     console.error(
       'Usage: node scripts/hgrp/convert.mjs --src <rip-root> ' +
         '[--chars ardelia[,...]] ' +
         '[--preset-only | --clips-only | --lighting-only | --weapons-only | --vfx-only | --battle-only | --weather-only | --roster-only | --textures-only] ' +
-        '[--jobs N]',
+        '[--compress-data-maps] [--jobs N]',
     );
     process.exit(1);
   }
@@ -1099,6 +1106,7 @@ const {
   weatherOnly,
   rosterOnly,
   texturesOnly,
+  compressDataMaps,
   jobs,
 } = parseArgs(process.argv);
 
@@ -1127,9 +1135,22 @@ let failed = false;
 let clipBakerStarted;
 const clipBaker = () => (clipBakerStarted ??= startClipBaker({ threads: jobs }));
 
-// The KTX2 copies of a texture folder, for the materials that sample it
-async function compressFolder(log, texDir, materialSets) {
-  const result = await compressTextures(await clipBaker(), texDir, compressionPlan(materialSets));
+// A texture folder's compressible PNGs replaced by KTX2, and the presets sampling it (`presets`:
+// { file, materials: json -> materials object }) rewritten to name the KTX2 files
+async function compressFolder(log, texDir, presets) {
+  const documents = presets.map(({ file, materials }) => {
+    const json = readJson(file);
+    return { file, json, materials: materials(json) };
+  });
+  const plan = compressionPlan(
+    documents.map((document) => document.materials),
+    { dataMaps: compressDataMaps },
+  );
+  const result = await compressTextures(await clipBaker(), texDir, plan);
+  for (const { file, json, materials } of documents) {
+    useCompressedTextures(materials, result.compressed);
+    fs.writeFileSync(file, JSON.stringify(json, null, 2));
+  }
   log.log(describeCompression(result));
 }
 
@@ -1137,20 +1158,27 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// Every material set sampling the weapon library's shared textures: each model's preset and its
-// refined variant's
-function weaponMaterialSets() {
+function actorPresets(outDir) {
+  return [{ file: path.join(outDir, 'preset.json'), materials: (json) => json.materials }];
+}
+
+// Every preset sampling the weapon library's shared textures: each model's and its refined
+// variant's
+function weaponPresets() {
   const dir = path.join(out, WEAPONS_FOLDER);
   return fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== 'textures')
     .flatMap((entry) => {
-      const sets = [];
+      const presets = [];
       const preset = path.join(dir, entry.name, 'preset.json');
       const refined = path.join(dir, entry.name, REFINED_FILE);
-      if (fs.existsSync(preset)) sets.push(readJson(preset).materials);
-      if (fs.existsSync(refined)) sets.push(readJson(refined).preset.materials);
-      return sets;
+      if (fs.existsSync(preset))
+        presets.push({ file: preset, materials: (json) => json.materials });
+      if (fs.existsSync(refined)) {
+        presets.push({ file: refined, materials: (json) => json.preset.materials });
+      }
+      return presets;
     });
 }
 
@@ -1735,7 +1763,7 @@ async function convertWeaponLibrary(log) {
     path.join(outDir, 'textures'),
     [...textures].sort(),
   );
-  await compressFolder(log, path.join(outDir, 'textures'), weaponMaterialSets());
+  await compressFolder(log, path.join(outDir, 'textures'), weaponPresets());
   const weapons = Object.fromEntries(
     Object.entries(index.weapons).map(([id, weapon]) => [
       id,
@@ -1774,7 +1802,7 @@ async function convertActor(actor, log) {
 
     if (presetOnly) {
       await writePreset(log, materials, texDir, glbPath, outDir, readAttachmentManifest(actorDir));
-      await compressFolder(log, texDir, [readJson(path.join(outDir, 'preset.json')).materials]);
+      await compressFolder(log, texDir, actorPresets(outDir));
       return true;
     }
     if (clipsOnly) {
@@ -1835,7 +1863,7 @@ async function convertActor(actor, log) {
     if (layout) writeAttachmentLayout(outDir, layout, attachments.weapon);
 
     await writePreset(log, materials, texDir, glbPath, outDir, attachments);
-    await compressFolder(log, texDir, [readJson(path.join(outDir, 'preset.json')).materials]);
+    await compressFolder(log, texDir, actorPresets(outDir));
 
     await writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir);
 
@@ -1863,13 +1891,16 @@ if (texturesOnly) {
   const log = createLog();
   if (chars.length === 0 && fs.existsSync(path.join(out, WEAPONS_FOLDER))) {
     log.log('\n=== _weapons ===');
-    await compressFolder(log, path.join(out, WEAPONS_FOLDER, 'textures'), weaponMaterialSets());
+    await compressFolder(log, path.join(out, WEAPONS_FOLDER, 'textures'), weaponPresets());
   }
   for (const actor of actors) {
-    const preset = path.join(out, actor, 'preset.json');
-    if (!fs.existsSync(preset)) continue;
+    if (!fs.existsSync(path.join(out, actor, 'preset.json'))) continue;
     log.log(`\n=== ${actor} ===`);
-    await compressFolder(log, path.join(out, actor, 'textures'), [readJson(preset).materials]);
+    await compressFolder(
+      log,
+      path.join(out, actor, 'textures'),
+      actorPresets(path.join(out, actor)),
+    );
   }
   log.flush();
   if (clipBakerStarted) await (await clipBakerStarted).destroy();

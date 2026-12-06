@@ -127,7 +127,14 @@ export class WebGPUContext {
 
     const deviceOptions: GPUDeviceDescriptor = {
       label: 'WebGPU Device',
-      requiredFeatures: options?.requiredFeatures ? [...new Set(options.requiredFeatures)] : [],
+      requiredFeatures: [
+        ...new Set([
+          ...(options?.requiredFeatures ?? []),
+          ...(options?.optionalFeatures ?? []).filter((feature) =>
+            this.adapter!.features.has(feature),
+          ),
+        ]),
+      ],
       requiredLimits: options?.requiredLimits ?? {},
     };
 

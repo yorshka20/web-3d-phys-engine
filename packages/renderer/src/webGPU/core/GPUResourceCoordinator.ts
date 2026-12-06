@@ -12,6 +12,7 @@ import { PMXMaterialCacheData, PMXMaterialProcessor } from './PMXMaterialProcess
 import { TextureManager } from './TextureManager';
 import { ResourceType } from './types/constant';
 import { GeometryCacheItem } from './types/geometry';
+import { isCompressedTexture } from '../../assets/ktx2/types';
 
 // GPU resource return types based on asset type
 type GPUResourceType<T extends AssetType> = T extends 'pmx_model'
@@ -133,6 +134,9 @@ export class GPUResourceCoordinator {
   private async createTexture(assetDescriptor: AssetDescriptor<'texture'>) {
     const image = assetDescriptor.rawData;
     const assetId = assetDescriptor.id;
+    if (isCompressedTexture(image)) {
+      return this.textureManager.createCompressedTexture(assetId, image, false);
+    }
 
     // Use TextureManager to create the actual GPU texture
     return this.textureManager.createTexture(assetId, {

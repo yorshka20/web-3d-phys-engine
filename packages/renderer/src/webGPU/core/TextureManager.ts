@@ -4,6 +4,7 @@ import { WebGPUResourceManager } from './ResourceManager';
 import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 
 import mipmapShader from './shaders/passes/mipmap.wgsl';
+import { compressedTextureFormat, type CompressedTexture } from '../../assets/ktx2/types';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
 
@@ -147,6 +148,33 @@ export class TextureManager {
       this.generateMipmaps(texture);
     }
 
+    this.textures.set(id, texture);
+    return texture;
+  }
+
+  /**
+   * A texture from transcoded block data (assets/ktx2): every mip level comes with the file,
+   * so nothing is rendered into it. A level smaller than a block is still one whole block in
+   * the data, which is the extent WebGPU copies for it (its physical size).
+   */
+  createCompressedTexture(id: string, source: CompressedTexture, srgb: boolean): GPUTexture {
+    const texture = this.device.createTexture({
+      size: { width: source.width, height: source.height },
+      format: compressedTextureFormat(source.target, srgb),
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      mipLevelCount: source.levels.length,
+      label: id,
+    });
+    source.levels.forEach((data, level) => {
+      const blocksWide = Math.ceil(Math.max(1, source.width >> level) / 4);
+      const blocksHigh = Math.ceil(Math.max(1, source.height >> level) / 4);
+      this.device.queue.writeTexture(
+        { texture, mipLevel: level },
+        data,
+        { bytesPerRow: blocksWide * 16, rowsPerImage: blocksHigh },
+        { width: blocksWide * 4, height: blocksHigh * 4 },
+      );
+    });
     this.textures.set(id, texture);
     return texture;
   }

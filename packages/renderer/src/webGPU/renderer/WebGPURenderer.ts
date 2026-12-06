@@ -1,3 +1,4 @@
+import { COMPRESSED_TEXTURE_FEATURES, compressedTextureTarget } from '../../assets/ktx2/types';
 import { notifyFramePresented } from '../../frame/presented';
 import { FrameData } from '../../frame/types';
 import { RectArea } from '../../types/base';
@@ -229,11 +230,13 @@ export class WebGPURenderer implements IWebGPURenderer {
     await context.initialize(canvas, {
       powerPreference: 'high-performance',
       requiredFeatures: ['timestamp-query'],
+      optionalFeatures: COMPRESSED_TEXTURE_FEATURES,
       requiredLimits: {
         maxStorageBufferBindingSize: 1024 * 1024 * 64, // 64MB
         maxComputeWorkgroupStorageSize: 32768,
       },
     });
+    AssetLoader.compressedTextureTarget = compressedTextureTarget(context.getDevice().features);
 
     const renderer = new WebGPURenderer(rootElement, name, canvas, context);
 

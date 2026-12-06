@@ -40,6 +40,7 @@ import { packShaderParams, shaderParamsLayout } from './shaders/params';
 import { ShaderManager } from './shaders/ShaderManager';
 import { createEmptyShaderParamsBuffer } from './standardMaterialLayout';
 import { TextureManager } from './TextureManager';
+import { isCompressedTexture } from '../../assets/ktx2/types';
 import { BufferType } from './types';
 
 // Bind groups shared by every draw with the same materialKey. Slot semantics follow the
@@ -477,6 +478,9 @@ export class MaterialBinder {
         try {
           // Create GPU texture from AssetRegistry data
           const textureData = textureAsset.rawData;
+          if (isCompressedTexture(textureData)) {
+            return this.textureManager.createCompressedTexture(gpuId, textureData, srgb);
+          }
           if (textureData instanceof ImageBitmap) {
             texture = this.textureManager.createTexture(gpuId, {
               id: gpuId,
