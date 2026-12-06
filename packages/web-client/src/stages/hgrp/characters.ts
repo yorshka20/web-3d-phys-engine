@@ -13,7 +13,6 @@ import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { entityWorldScale, jointWorldPosition, type WorldSphere } from '@ecs/utils/worldBounds';
 import { type ModelBounds, modelBounds } from '@renderer/assets/modelBounds';
-import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
@@ -26,13 +25,21 @@ import { attachHumanoidRig } from '@animation/humanoid/binding';
 import { nodePaths } from '@animation/rig';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
-import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
 import { type HGRPAssetSet, openHGRPAssetSet } from '@hgrp/assets/assetSet';
-import { hgrpClipFolderOf, type HGRPClipIndex } from '@hgrp/assets/manifest';
+import {
+  type HGRPCharacterSource,
+  type HGRPClipSource,
+  type HGRPWeaponSource,
+  hgrpWeaponAssetId,
+  readHGRPCharacterSources,
+} from '@hgrp/assets/sources';
+import type { HGRPAttachmentLayout } from '@hgrp/formats/attachments';
+import type { HGRPWeaponRefined } from '@hgrp/formats/weapons';
+import { type HGRPContent, openHGRPContent } from '@hgrp/content';
 import { type HGRPCharacterIdentity, loadHGRPRoster } from '@hgrp/assets/roster';
 import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
@@ -44,10 +51,6 @@ import {
   playHGRPWeaponChangeEffects,
   setHGRPPotentialEffects,
 } from './displayEffects';
-import {
-  HGRP_GAMEPLAY_SETTING_NAMES,
-  type HGRPGameplaySettingName,
-} from '@hgrp/formats/gameplaySettings';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
@@ -58,8 +61,7 @@ import {
   setHGRPPlaying,
   stopHGRPPlayback,
 } from './animatorStates';
-import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
-import { createVfxLibrary } from '@renderer/assets/vfx/library';
+import { attachHGRPVfx, prepareHGRPClipVfx } from './vfx';
 import { setHGRPWeatherSource } from './weather';
 import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 
@@ -87,84 +89,6 @@ import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 // The shaders read the draw's world scale off the model matrix (core/hgrp_transform.wgsl), so
 // no shading constant needs retuning when these change.
 
-// One clip file of the pool (assets/hgrp/<folder>/clips/<clip>.glb) as one character sees it:
-// `own` for the clips in its own folder, listed first under their bare name; the body-type
-// sets (`_common/<bodyType>/<clip>`) and every other character's clips (`<folder>/<clip>`)
-// follow, so a rig can be driven by any clip on the stage (matched by node path — the shared
-// Bip001 chain moves, the rest holds its pose). The pool is a catalogue: a clip's file is
-// fetched and joined onto the model the first time it is asked for (ensureHGRPClip), never
-// up front — with a thousand clips on the stage, eager loading would cost each character
-// gigabytes.
-export interface HGRPClipSource {
-  name: string;
-  url: string;
-  own: boolean;
-  // From the folder's clips/index.json (scripts/hgrp/convert.mjs): seconds, and whether the
-  // clip keys the body's root joint. An overlay that only moves cloth or hair is still in the
-  // pool, but never the clip a character starts with.
-  duration?: number;
-  drivesBody: boolean;
-  // The body is solved from muscle curves against the playing character's Avatar; on a
-  // character without one only the secondary bones move
-  humanoid: boolean;
-}
-
-interface HGRPCharacterSource {
-  modelUrl: string;
-  presetUrl: string;
-  textureUrls: Record<string, string>;
-  clips: readonly HGRPClipSource[];
-  // The character's Unity Avatar and the converter's binding of it to the glb, for the
-  // characters that have humanoid clips (scripts/hgrp/convert.mjs)
-  avatarUrl?: string;
-  avatarBindingUrl?: string;
-  // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
-  facialUrl?: string;
-  // The Character Info light rig (lightRig.ts); three characters have no Character Info
-  // prefab in the client build and therefore no rig
-  lightingUrl?: string;
-  // The converter's binding of the rig's follower anchors to the glb (lightRig.ts)
-  lightingBindingUrl?: string;
-  // Where the weapons and props the character mounts sit in its glb (scripts/hgrp/attachments.mjs)
-  attachmentsUrl?: string;
-  // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
-  vfxPath?: string;
-  // Its Animator states and what its props play in each (animatorStates.ts)
-  animatorUrl?: string;
-  // Its world side: skills and their timelines, where their effects mount, body type, movement
-  // data (@hgrp/formats/battle.ts); the characters the export gives a world template
-  battlePath?: string;
-  // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
-  propClipUrls: Record<string, string>;
-  // Its world weapons (worldWeapons.ts), by path in the folder (`world/index.json`, ...)
-  worldUrls: Record<string, string>;
-}
-
-// attachments.json, as scripts/hgrp/convert.mjs writes it
-interface HGRPAttachmentLayout {
-  mounts: {
-    name: string;
-    kind: 'staticWeapon' | 'deco';
-    // Node path of the mounted prefab root below the scene root
-    path: string;
-    // Animator parameter that hides it while >= 0.1 (StaticWeaponHide, Deco<n>Hide), by name
-    // and by the hash the clips carry it under
-    hideCurve: string | null;
-    hideHash: number | null;
-  }[];
-  // The weapon slot: any weapon of `type` from the library mounts on every socket
-  weapon?: {
-    type: string;
-    default: string;
-    // The character's signature weapon (专武), 6-star characters only
-    signature: string | null;
-    hideCurve: string;
-    hideHash: number;
-    // Node path of the socket, and the transform from it to the weapon model's origin
-    sockets: { path: string; socket: number[] }[];
-  };
-}
-
 // One prop the character always carries (the client's CharacterDisplayConfig decoItemData /
 // staticWeaponData), grafted into the character's glb by the converter
 export interface HGRPStageMount {
@@ -185,50 +109,6 @@ export interface HGRPStageMount {
 // Whether a humanoid clip moves this character's body: it needs the Avatar and its binding
 export function hasHGRPAvatar(character: HGRPStageCharacter): boolean {
   return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
-}
-
-// _weapons/index.json, as scripts/hgrp/convert.mjs writes it: every equippable weapon of the
-// client's WeaponBasicTable
-interface HGRPWeaponIndex {
-  weapons: Record<
-    string,
-    {
-      type: string;
-      rarity: number;
-      name: { en: string; cn: string };
-      // The weapon model folder: two weapons may share one (`wpn_funnel_0008` / `_0010` swap
-      // prefabs in the client's table)
-      model: string;
-      signatureOf: string[];
-    }
-  >;
-}
-
-// A weapon of the library (assets/hgrp/_weapons/), shared by every character that mounts it:
-// one asset per model, one entity per socket it fills
-export interface HGRPWeaponSource {
-  id: string;
-  // The client's weapon type (`sword`, `funnel`, ...): weapons of one type fit the same sockets
-  type: string;
-  rarity: number;
-  name: { en: string; cn: string };
-  model: string;
-  // The characters it is the signature weapon of
-  signatureOf: readonly string[];
-  modelUrl: string;
-  presetUrl: string;
-  // The max-refinement variant (精炼满级), for the weapons that have one
-  refinedUrl: string | undefined;
-  // The effects the model carries (weaponEffects.ts), for the weapons that have any; a path in
-  // the asset set
-  effectsPath: string | undefined;
-  textureUrls: Record<string, string>;
-}
-
-// A weapon's max-refinement variant as the converter writes it: edits of the model, and the
-// materials they bring in
-interface HGRPWeaponRefined extends GLTFDocumentEdits {
-  preset: Pick<HGRPPreset, 'materials'>;
 }
 
 // The character's weapon slot: its sockets, filled with one weapon of the slot's type
@@ -254,16 +134,12 @@ export interface HGRPStageWeaponSlot {
   effects: string[][];
 }
 
-export function hgrpWeaponAssetId(weapon: HGRPWeaponSource, refined = false): string {
-  return `hgrp_weapon_${weapon.model}${refined ? '_refined' : ''}`;
-}
-
 // The weapons a character's slot accepts, rarest first
 export function hgrpWeaponsFor(character: HGRPStageCharacter): HGRPWeaponSource[] {
   const type = character.weapon?.type;
   return type
-    ? hgrpStage.weapons
-        .filter((weapon) => weapon.type === type)
+    ? hgrpContent()
+        .weapons.filter((weapon) => weapon.type === type)
         .sort((a, b) => b.rarity - a.rarity || a.name.en.localeCompare(b.name.en))
     : [];
 }
@@ -319,17 +195,13 @@ export const hgrpStage = {
   // Ground plane height (main.ts createPlane); the characters' feet sit here.
   groundY: -1,
   characters: [] as HGRPStageCharacter[],
-  // The weapon library, by id
-  weapons: [] as HGRPWeaponSource[],
-  // The gameplay settings every character shares (@hgrp/formats/gameplaySettings.ts), by name
-  gameplaySettingUrls: {} as Partial<Record<HGRPGameplaySettingName, string>>,
-  // The published asset set the roster was read from
-  assets: undefined as HGRPAssetSet | undefined,
+  // The published asset set the roster was read from, and what its characters share
+  content: undefined as HGRPContent | undefined,
 };
 
-export function hgrpAssets(): HGRPAssetSet {
-  if (!hgrpStage.assets) throw new Error('[hgrp] the asset set is not open yet');
-  return hgrpStage.assets;
+export function hgrpContent(): HGRPContent {
+  if (!hgrpStage.content) throw new Error('[hgrp] the asset set is not open yet');
+  return hgrpStage.content;
 }
 
 // Clear space between two models' bind-pose bounding boxes, in layout metres.
@@ -351,112 +223,16 @@ async function openStageAssets(): Promise<HGRPAssetSet> {
   return assets;
 }
 
-function folderOf(path: string): string {
-  return path.split('/')[0];
-}
-
 function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
-  const fileIn = (folder: string, name: string) => assets.url(`${folder}/${name}`);
-  const pathIn = (folder: string, name: string) =>
-    assets.url(`${folder}/${name}`) ? `${folder}/${name}` : undefined;
-
-  const inFolder = (kind: 'worldWeapon') => {
-    const byFolder = new Map<string, Record<string, string>>();
-    for (const [path, url] of assets.filesOf(kind)) {
-      const folder = folderOf(path);
-      const urls = byFolder.get(folder) ?? {};
-      urls[path.slice(folder.length + 1)] = url;
-      byFolder.set(folder, urls);
-    }
-    return byFolder;
-  };
-  const worldUrlsByFolder = inFolder('worldWeapon');
-
-  const propClipUrlsByFolder = new Map<string, Record<string, string>>();
-  for (const [path, url] of assets.filesOf('propClip')) {
-    const folder = folderOf(path);
-    const urls = propClipUrlsByFolder.get(folder) ?? {};
-    urls[path.slice(`${folder}/clips/`.length).replace(/\.glb$/, '')] = url;
-    propClipUrlsByFolder.set(folder, urls);
-  }
-
-  const textureUrlsByFolder = new Map<string, Record<string, string>>();
-  for (const [path, url] of assets.filesOf('texture')) {
-    const folder = folderOf(path);
-    const urls = textureUrlsByFolder.get(folder) ?? {};
-    urls[path.split('/').pop()!] = url;
-    textureUrlsByFolder.set(folder, urls);
-  }
-
-  // Clips live beside the model they were baked against, one glTF file per clip
-  // (scripts/hgrp/convert.mjs, from the export's clip FBX files), and are joined onto a model
-  // by node path when first selected — the model glb is never rewritten for a clip. Every clip
-  // on the stage is one pool: a character lists its own first, then the shared body-type sets,
-  // then everyone else's.
-  const clipInfo = new Map<string, HGRPClipIndex['clips'][number]>();
-  for (const [folder, index] of Object.entries(assets.manifest.clipIndexes)) {
-    for (const clip of index.clips) clipInfo.set(`${folder}/${clip.name}`, clip);
-  }
-  const clipPool = [...assets.filesOf('clip')]
-    .map(([path, url]) => {
-      const folder = hgrpClipFolderOf(path);
-      const clip = path
-        .split('/')
-        .pop()!
-        .replace(/\.glb$/, '');
-      const info = clipInfo.get(`${folder}/${clip}`);
-      return {
-        folder,
-        clip,
-        url,
-        duration: info?.duration,
-        drivesBody: info?.drivesBody ?? true,
-        humanoid: info?.humanoid ?? false,
-      };
-    })
-    .sort((a, b) => a.folder.localeCompare(b.folder) || a.clip.localeCompare(b.clip));
-  const shared = (entry: { folder: string }) => (entry.folder.startsWith('_') ? 0 : 1);
-  const clipsFor = (folder: string): HGRPClipSource[] => [
-    ...clipPool
-      .filter((entry) => entry.folder === folder)
-      .map((entry) => ({ ...entry, name: entry.clip, own: true })),
-    ...clipPool
-      .filter((entry) => entry.folder !== folder)
-      .sort((a, b) => shared(a) - shared(b))
-      .map((entry) => ({ ...entry, name: `${entry.folder}/${entry.clip}`, own: false })),
-  ];
-
   const roster: { folder: string; character: HGRPStageCharacter }[] = [];
-  for (const [path, modelUrl] of assets.filesOf('model')) {
-    const folder = folderOf(path);
-    const presetUrl = fileIn(folder, 'preset.json');
-    if (!presetUrl) {
-      console.warn(`[hgrp] ${folder} has no preset.json, skipped`);
-      continue;
-    }
+  for (const { folder, source } of readHGRPCharacterSources(assets)) {
     roster.push({
       folder,
       character: {
         assetId: `hgrp_${folder}`,
         label: folder,
         identity: undefined,
-        source: {
-          modelUrl,
-          presetUrl,
-          textureUrls: textureUrlsByFolder.get(folder) ?? {},
-          clips: clipsFor(folder),
-          avatarUrl: fileIn(folder, 'avatar.json'),
-          avatarBindingUrl: fileIn(folder, 'avatar.binding.json'),
-          facialUrl: fileIn(folder, 'facial.json'),
-          lightingUrl: fileIn(folder, 'lighting.json'),
-          lightingBindingUrl: fileIn(folder, 'lighting.binding.json'),
-          attachmentsUrl: fileIn(folder, 'attachments.json'),
-          vfxPath: pathIn(folder, 'vfx.json'),
-          animatorUrl: fileIn(folder, 'animator.json'),
-          battlePath: pathIn(folder, 'battle.json'),
-          propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
-          worldUrls: worldUrlsByFolder.get(folder) ?? {},
-        },
+        source,
         entity: undefined,
         visible: false,
         anchor: [0, 0, 0],
@@ -484,40 +260,6 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }
 
-function readGameplaySettingUrls(
-  assets: HGRPAssetSet,
-): Partial<Record<HGRPGameplaySettingName, string>> {
-  const urls: Partial<Record<HGRPGameplaySettingName, string>> = {};
-  for (const name of HGRP_GAMEPLAY_SETTING_NAMES) {
-    const url = assets.url(`_global/${name}.json`);
-    if (url) urls[name] = url;
-  }
-  return urls;
-}
-
-// The weapon library: every weapon of _weapons/index.json, with the files of its model
-async function readWeapons(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
-  const textureUrls: Record<string, string> = {};
-  for (const [path, url] of assets.filesOf('weaponTexture')) {
-    textureUrls[path.split('/').pop()!] = url;
-  }
-  const indexUrl = assets.url('_weapons/index.json');
-  if (!indexUrl) return [];
-  const index = (await (await fetch(indexUrl)).json()) as HGRPWeaponIndex;
-  return Object.entries(index.weapons).flatMap(([id, weapon]) => {
-    const modelUrl = assets.url(`_weapons/${weapon.model}/${weapon.model}.glb`);
-    const presetUrl = assets.url(`_weapons/${weapon.model}/preset.json`);
-    if (!modelUrl || !presetUrl) {
-      console.warn(`[hgrp] weapon ${id}: model ${weapon.model} is not in the asset manifest`);
-      return [];
-    }
-    const refinedUrl = assets.url(`_weapons/${weapon.model}/refined.json`);
-    const effects = `_weapons/${weapon.model}/effects.json`;
-    const effectsPath = assets.url(effects) ? effects : undefined;
-    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsPath, textureUrls }];
-  });
-}
-
 /**
  * Sets the layout's uniform scale. It is the world's units per metre, which the renderer's
  * effect shaders measure the game's metre lengths in, so the two change together.
@@ -530,15 +272,12 @@ export function setHGRPStageScale(scale: number): void {
 export async function resetHGRPStage(): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
   const assets = await openStageAssets();
-  hgrpStage.assets = assets;
+  hgrpStage.content = await openHGRPContent(assets);
   hgrpStage.characters = readRoster(assets);
   const identities = await loadHGRPRoster(assets);
   for (const character of hgrpStage.characters) {
     character.identity = identities.get(character.label);
   }
-  hgrpStage.weapons = await readWeapons(assets);
-  hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(assets);
-  setHGRPVfxLibrary(createVfxLibrary(assets.vfxSource()));
   setHGRPWeatherSource(assets);
 }
 
@@ -823,7 +562,7 @@ export async function setHGRPWeapon(
 ): Promise<void> {
   const slot = character.weapon;
   const host = character.entity;
-  const weapon = hgrpStage.weapons.find((candidate) => candidate.id === weaponId);
+  const weapon = hgrpContent().weapons.find((candidate) => candidate.id === weaponId);
   if (!slot || !host) throw new Error(`[hgrp] ${character.label} has no weapon slot`);
   if (!weapon || weapon.type !== slot.type) {
     throw new Error(`[hgrp] ${weaponId} is not a ${slot.type} of the weapon library`);
@@ -1039,7 +778,7 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
     if (weapon) {
       // Character Info shows the signature weapon (专武) where the character has one
       const first = weapon.signatureId ?? weapon.defaultId;
-      if (hgrpStage.weapons.some((candidate) => candidate.id === first)) {
+      if (hgrpContent().weapons.some((candidate) => candidate.id === first)) {
         await setHGRPWeapon(world, character, first);
       } else {
         console.warn(`[hgrp] ${character.label}: weapon ${first} is not in the library`);

@@ -1,4 +1,4 @@
-import { quat, vec3, type ReadonlyVec3 } from 'gl-matrix';
+import { quat, type ReadonlyVec3 } from 'gl-matrix';
 import { mirrorRotation, unityVector } from '../frames';
 import type {
   BezierMidPoint,

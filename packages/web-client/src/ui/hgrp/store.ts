@@ -43,7 +43,6 @@ import {
   setHGRPStageScale,
   applyHGRPPlacement,
   ensureHGRPClip,
-  HGRPClipSource,
   HGRPLoadProgress,
   hgrpLoadProgress,
   hgrpStage,
@@ -61,6 +60,7 @@ import {
   hgrpOnStage,
   hgrpCharacterName,
 } from '../../stages/hgrp/characters';
+import type { HGRPClipSource } from '@hgrp/assets/sources';
 import {
   focusedHGRPCharacter,
   focusHGRPCharacter,

@@ -287,5 +287,5 @@ export class AssetRegistry {
 
 // Global asset registry instance
 export const assetRegistry = new AssetRegistry();
-// @ts-ignore
-window.assetRegistry = assetRegistry;
+// Exposed for the browser console; globalThis keeps the module importable outside a page
+(globalThis as { assetRegistry?: AssetRegistry }).assetRegistry = assetRegistry;

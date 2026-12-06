@@ -1,14 +1,10 @@
 import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import { mat4 } from 'gl-matrix';
+import type { HGRPWeaponEffectsFile } from '@hgrp/formats/weapons';
 
-import {
-  type HGRPStageCharacter,
-  type HGRPStageWeaponSlot,
-  type HGRPWeaponSource,
-  hgrpAssets,
-} from './characters';
-import { loadHGRPEffect } from './vfx';
+import { type HGRPStageCharacter, type HGRPStageWeaponSlot, hgrpContent } from './characters';
+import type { HGRPWeaponSource } from '@hgrp/assets/sources';
 
 // The effects a weapon model carries in its own prefab (the ink of Endministrator's skin sword)
 // and the ones its max-refinement variant adds (a claymore's glow, a sword's lightning): looping
@@ -17,24 +13,6 @@ import { loadHGRPEffect } from './vfx';
 // they need no node graph of the weapon (a rigid weapon's is flattened away). They have no
 // trigger in the client — they are part of the weapon — so they run on a free clock from the
 // moment the weapon is mounted, which the automation's frozen shader clock holds.
-
-// _weapons/<model>/effects.json, as scripts/hgrp/vfx-weapons.mjs writes it
-interface HGRPWeaponEffectPlacement {
-  // The library effect
-  effect: string;
-  // The effect's root in the prefab
-  node: string;
-  // The root's frame in the weapon model's space, column-major (its scale stays in the effect)
-  local: number[];
-}
-
-interface HGRPWeaponEffectsFile {
-  schemaVersion: 1;
-  model: string;
-  base: HGRPWeaponEffectPlacement[];
-  // The refined variant's: the base ones it keeps and the ones it adds
-  refined: HGRPWeaponEffectPlacement[];
-}
 
 /** The slot's weapon effects leave the stage. */
 export function removeHGRPWeaponEffects(world: World, slot: HGRPStageWeaponSlot): void {
@@ -59,7 +37,7 @@ export async function spawnHGRPWeaponEffects(
   const host = character.entity;
   if (!slot || !host || !weapon.effectsPath) return;
   const entities = slot.entities;
-  const file = await hgrpAssets().json<HGRPWeaponEffectsFile>(
+  const file = await hgrpContent().assets.json<HGRPWeaponEffectsFile>(
     weapon.effectsPath,
     1,
     'scripts/hgrp/convert.mjs',
@@ -67,10 +45,12 @@ export async function spawnHGRPWeaponEffects(
   const placements = refined ? file.refined : file.base;
   const loaded = await Promise.all(
     placements.map((placement) =>
-      loadHGRPEffect(placement.effect).catch((error: unknown) => {
-        console.error(`[hgrp] ${weapon.id}: effect ${placement.effect} failed to load`, error);
-        return undefined;
-      }),
+      hgrpContent()
+        .effects.load(placement.effect)
+        .catch((error: unknown) => {
+          console.error(`[hgrp] ${weapon.id}: effect ${placement.effect} failed to load`, error);
+          return undefined;
+        }),
     ),
   );
   // The weapon was swapped while the effects loaded: the newer mount spawns its own

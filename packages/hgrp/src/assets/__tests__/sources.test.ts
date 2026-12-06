@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest';
+import { hgrpAssetSet } from '../assetSet';
+import type { HGRPAssetManifest } from '../manifest';
+import { hgrpWeaponAssetId, readHGRPCharacterSources, readHGRPWeaponLibrary } from '../sources';
+
+const MANIFEST: HGRPAssetManifest = {
+  files: {
+    'pelica/pelica.glb': 'pelica/pelica.glb',
+    'pelica/preset.json': 'pelica/preset.json',
+    'pelica/vfx.json': 'pelica/vfx.json',
+    'pelica/textures/body.ktx2': 'pelica/textures/body.ktx2',
+    'pelica/clips/ui_idle.glb': 'pelica/clips/ui_idle.glb',
+    'pelica/clips/props/deco0/spin.glb': 'pelica/clips/props/deco0/spin.glb',
+    'pelica/world/index.json': 'pelica/world/index.json',
+    'laevat/laevat.glb': 'laevat/laevat.glb',
+    'laevat/preset.json': 'laevat/preset.json',
+    'laevat/battle.json': 'laevat/battle.json',
+    'laevat/clips/ui_idle.glb': 'laevat/clips/ui_idle.glb',
+    '_common/female/clips/run.glb': '_common/female/clips/run.glb',
+    'nopreset/nopreset.glb': 'nopreset/nopreset.glb',
+    '_weapons/index.json': '_weapons/index.json',
+    '_weapons/wpn_sword_01/wpn_sword_01.glb': '_weapons/wpn_sword_01/wpn_sword_01.glb',
+    '_weapons/wpn_sword_01/preset.json': '_weapons/wpn_sword_01/preset.json',
+    '_weapons/wpn_sword_01/effects.json': '_weapons/wpn_sword_01/effects.json',
+    '_weapons/textures/blade.png': '_weapons/textures/blade.png',
+  },
+  clipIndexes: {
+    pelica: { clips: [{ name: 'ui_idle', duration: 2, drivesBody: true, humanoid: true }] },
+  },
+};
+const BASE = 'https://cdn.example/hgrp/';
+const assets = () => hgrpAssetSet(MANIFEST, `${BASE}manifest.json`);
+
+describe('readHGRPCharacterSources', () => {
+  it('reads every folder with a preset, its own clips first, then the shared sets', () => {
+    const sources = readHGRPCharacterSources(assets());
+    expect(sources.map(({ folder }) => folder)).toEqual(['pelica', 'laevat']);
+    const pelica = sources[0].source;
+    expect(pelica.clips.map((clip) => [clip.name, clip.own])).toEqual([
+      ['ui_idle', true],
+      ['_common/female/run', false],
+      ['laevat/ui_idle', false],
+    ]);
+    expect(pelica.clips[0]).toMatchObject({ duration: 2, humanoid: true });
+    expect(pelica.clips[1]).toMatchObject({ drivesBody: true, humanoid: false });
+    expect(pelica.textureUrls).toEqual({ 'body.ktx2': `${BASE}pelica/textures/body.ktx2` });
+    expect(pelica.propClipUrls).toEqual({
+      'props/deco0/spin': `${BASE}pelica/clips/props/deco0/spin.glb`,
+    });
+    expect(pelica.worldUrls).toEqual({ 'world/index.json': `${BASE}pelica/world/index.json` });
+    expect([pelica.vfxPath, pelica.battlePath]).toEqual(['pelica/vfx.json', undefined]);
+    expect(sources[1].source.battlePath).toBe('laevat/battle.json');
+  });
+});
+
+describe('readHGRPWeaponLibrary', () => {
+  it('lists the weapons whose model is published, with their files', async () => {
+    const fetchFn = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        weapons: {
+          wpn_sword_0001: {
+            type: 'sword',
+            rarity: 6,
+            name: { en: 'Sword', cn: '剑' },
+            model: 'wpn_sword_01',
+            signatureOf: [],
+          },
+          wpn_sword_0002: {
+            type: 'sword',
+            rarity: 4,
+            name: { en: 'Gone', cn: '无' },
+            model: 'wpn_sword_99',
+            signatureOf: [],
+          },
+        },
+      }),
+    }));
+    const weapons = await readHGRPWeaponLibrary(assets(), fetchFn as unknown as typeof fetch);
+    expect(weapons.map((weapon) => weapon.id)).toEqual(['wpn_sword_0001']);
+    expect(weapons[0]).toMatchObject({
+      refinedUrl: undefined,
+      effectsPath: '_weapons/wpn_sword_01/effects.json',
+      textureUrls: { 'blade.png': `${BASE}_weapons/textures/blade.png` },
+    });
+    expect(hgrpWeaponAssetId(weapons[0], true)).toBe('hgrp_weapon_wpn_sword_01_refined');
+  });
+});

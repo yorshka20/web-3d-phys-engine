@@ -25,6 +25,7 @@ import {
   hgrpCharacterName,
   type HGRPStageCharacter,
   hgrpStage,
+  hgrpContent,
 } from './characters';
 import {
   hgrpActionClips,
@@ -35,7 +36,6 @@ import {
 } from '@hgrp/readers/locomotion';
 import type { HGRPMontageClip } from '@hgrp/formats/battle';
 import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
-import { hgrpBattleOf, hgrpGameplaySettings } from './gameplayData';
 import { hgrpMovementTuning } from '@hgrp/readers/movement';
 import {
   attachHGRPSkillVfx,
@@ -245,7 +245,10 @@ async function controlOptions(
   leader: Entity | undefined,
   progress: LoadCount,
 ): Promise<ControlledCharacterOptions> {
-  const [settings, battle] = await Promise.all([hgrpGameplaySettings(), hgrpBattleOf(character)]);
+  const [settings, battle] = await Promise.all([
+    hgrpContent().gameplaySettings(),
+    hgrpContent().battle(character.source.battlePath),
+  ]);
   const model = modelOf(character);
   const rig = model?.humanoid?.rig;
   if (!character.entity || !model || !rig) {
@@ -322,7 +325,7 @@ async function bodyTypeOf(
   asked?: string,
   fallback?: string,
 ): Promise<string> {
-  const own = (await hgrpBattleOf(character))?.bodyType.clipSet;
+  const own = (await hgrpContent().battle(character.source.battlePath))?.bodyType.clipSet;
   const chosen = chosenBodyTypes.get(character.assetId);
   const available = hgrpBodyTypes(character);
   const bodyType =
@@ -381,7 +384,7 @@ export async function enterHGRPControl(
   ).finally(tracker.end);
   const leading = prepared[team.indexOf(character)];
   if (leading.status === 'rejected') throw leading.reason;
-  const squad = hgrpSquadSetting(await hgrpGameplaySettings());
+  const squad = hgrpSquadSetting(await hgrpContent().gameplaySettings());
 
   if (session) exitHGRPControl(world);
 

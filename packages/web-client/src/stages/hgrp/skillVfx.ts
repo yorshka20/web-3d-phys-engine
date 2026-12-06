@@ -13,17 +13,14 @@ import {
   type UltimateShowWindow,
 } from '@ecs/components/rendering/UltimateShowComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPBattle } from '@hgrp/formats/battle';
-import { type HGRPStageCharacter, hgrpAssets } from './characters';
+import { type HGRPStageCharacter, hgrpContent } from './characters';
 import { hgrpCombatCasts } from '@hgrp/readers/combat';
-import { hgrpBattleOf } from './gameplayData';
 import { type HGRPSkillCameras, loadHGRPSkillCameras } from '@hgrp/readers/skillCamera';
 import { characterMounts, EffectActionReader, SELF_SOURCES } from '@hgrp/readers/effectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '@hgrp/readers/skillSpawns';
-import { loadHGRPEffect } from './vfx';
 import {
   attachHGRPWorldWeapons,
   type HGRPWorldWeapon,
@@ -91,7 +88,7 @@ export async function loadHGRPSkillVfx(
 ): Promise<HGRPSkillVfx | undefined> {
   let battle: HGRPBattle | undefined;
   try {
-    battle = await hgrpBattleOf(character);
+    battle = await hgrpContent().battle(character.source.battlePath);
   } catch (error) {
     console.error(`[hgrp] ${character.label}: battle.json failed to load`, error);
     return undefined;
@@ -135,7 +132,7 @@ export async function loadHGRPSkillVfx(
   );
   progress?.add(names.size);
   const cameras = loadHGRPSkillCameras(
-    hgrpAssets(),
+    hgrpContent().assets,
     character.label,
     battle,
     skillIds,
@@ -144,7 +141,8 @@ export async function loadHGRPSkillVfx(
   const worldWeapons = loadHGRPWorldWeapons(character, battle, mounts, skillIds);
   await Promise.all(
     [...names].map((name) =>
-      loadHGRPEffect(name)
+      hgrpContent()
+        .effects.load(name)
         .then(({ effect, resources }) => void effects.set(name, { effect, resources }))
         .catch((error: unknown) => {
           console.error(`[hgrp] ${character.label}: skill effect ${name} failed to load`, error);

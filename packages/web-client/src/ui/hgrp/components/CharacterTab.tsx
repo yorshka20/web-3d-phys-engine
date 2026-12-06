@@ -3,6 +3,7 @@ import { Download, RotateCcw, Save, Search, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   hgrpCharacterName,
+  hgrpContent,
   HGRPStageCharacter,
   hgrpWeaponsFor,
 } from '../../../stages/hgrp/characters';
@@ -165,7 +166,8 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             />
           )}
           {character.weapon &&
-            hgrpStage.weapons.find((weapon) => weapon.id === character.weapon?.id)?.refinedUrl && (
+            hgrpContent().weapons.find((weapon) => weapon.id === character.weapon?.id)
+              ?.refinedUrl && (
               <SwitchField
                 label={t.maxRefinement}
                 checked={character.weapon.refined}

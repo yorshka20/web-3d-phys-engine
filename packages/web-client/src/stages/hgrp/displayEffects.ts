@@ -8,8 +8,8 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
 
-import type { HGRPStageCharacter } from './characters';
-import { hgrpVfxDisplayConfig, loadHGRPEffect, loadHGRPEntityEffect } from './vfx';
+import { type HGRPStageCharacter, hgrpContent } from './characters';
+import { hgrpVfxDisplayConfig } from './vfx';
 import type { LoadedVfxEffect } from '@renderer/assets/vfx/library';
 
 // The particle effects a character's display config plays outside its Animator
@@ -88,10 +88,12 @@ async function spawn(
   if (!host) return [];
   const loaded = await Promise.all(
     placed.map((entry) =>
-      loadHGRPEffect(entry.effect).catch((error: unknown) => {
-        console.error(`[hgrp] ${character.label}: effect ${entry.effect} failed to load`, error);
-        return undefined;
-      }),
+      hgrpContent()
+        .effects.load(entry.effect)
+        .catch((error: unknown) => {
+          console.error(`[hgrp] ${character.label}: effect ${entry.effect} failed to load`, error);
+          return undefined;
+        }),
     ),
   );
   return placed.flatMap((entry, index) => {
@@ -156,7 +158,9 @@ export async function hgrpDisplayEffects(
   if (!effects) return [];
   const loaded = await Promise.all(
     [...effects.weaponChange, ...effects.potential].map((entry) =>
-      loadHGRPEffect(entry.effect).catch(() => undefined),
+      hgrpContent()
+        .effects.load(entry.effect)
+        .catch(() => undefined),
     ),
   );
   return loaded.filter((effect) => effect !== undefined);
@@ -182,10 +186,12 @@ export async function attachHGRPWeaponVfx(
   const names = [...config.weaponAppear.effects, ...config.weaponDisappear.effects];
   const loaded = await Promise.all(
     names.map((name) =>
-      loadHGRPEntityEffect(name).catch((error: unknown) => {
-        console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
-        return undefined;
-      }),
+      hgrpContent()
+        .effects.loadEntity(name)
+        .catch((error: unknown) => {
+          console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
+          return undefined;
+        }),
     ),
   );
   for (const entity of slot.entities) {

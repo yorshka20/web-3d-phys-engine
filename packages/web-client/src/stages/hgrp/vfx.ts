@@ -15,14 +15,7 @@ import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
 import { hgrpPlayingNow } from './animatorStates';
-import { type HGRPStageCharacter, hgrpAssets } from './characters';
-import {
-  type LoadedEntityVfx,
-  loadEntityVfx,
-  type LoadedVfxEffect,
-  loadVfxEffect,
-  type VfxLibrary,
-} from '@renderer/assets/vfx/library';
+import { type HGRPStageCharacter, hgrpContent } from './characters';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
@@ -38,19 +31,11 @@ import {
 // Frames the ready signal waits at most for the effects to catch up with their clips
 const CATCH_UP_FRAMES = 120;
 
-let library: VfxLibrary | undefined;
-// Effect loads in flight; the automation's ready signal waits for them
-const pending = new Set<Promise<void>>();
-
-export function setHGRPVfxLibrary(next: VfxLibrary): void {
-  library = next;
-}
-
 function triggersOf(character: HGRPStageCharacter): Promise<HGRPVfxTriggers | undefined> {
   const { vfxPath } = character.source;
   if (!vfxPath) return Promise.resolve(undefined);
-  return hgrpAssets()
-    .json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
+  return hgrpContent()
+    .assets.json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
     .catch((error: unknown) => {
       console.warn(`[hgrp] ${character.label}: no effects`, error);
       return undefined;
@@ -144,8 +129,8 @@ export async function attachHGRPVfx(
 export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: string): Promise<void> {
   const clips = clipEffectsOf(character);
   const states = clips?.statesOf(clipName) ?? [];
-  if (!clips || states.length === 0 || !library) return Promise.resolve();
-  const vfx = library;
+  if (!clips || states.length === 0) return Promise.resolve();
+  const { effects } = hgrpContent();
   const names = [
     ...new Set(states.flatMap((state) => state.triggers.map((trigger) => trigger.effect))),
   ].filter((name) => !clips.effects.has(name));
@@ -160,7 +145,8 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
   const host = character.entity?.tryGetComponent(EntityRenderVfxComponent);
   const load = Promise.all(
     names.map((name) =>
-      loadVfxEffect(vfx, name)
+      effects
+        .load(name)
         .then(async ({ effect, resources, materials }) => {
           if (host && onHelper.has(name)) await loadRendererVfx(character, host, effect.entityVfx);
           clips.effects.set(name, { effect, resources });
@@ -173,9 +159,7 @@ export function prepareHGRPClipVfx(character: HGRPStageCharacter, clipName: stri
         }),
     ),
   ).then(() => undefined);
-  pending.add(load);
-  void load.finally(() => pending.delete(load));
-  return load;
+  return effects.track(load);
 }
 
 // Registered before the effect that plays them is added, so they show from its first frame
@@ -184,12 +168,13 @@ async function loadRendererVfx(
   host: EntityRenderVfxComponent,
   names: readonly string[],
 ): Promise<void> {
-  const vfx = library!;
+  const { effects } = hgrpContent();
   await Promise.all(
     names
       .filter((name) => !host.effects.has(name))
       .map((name) =>
-        loadEntityVfx(vfx, name)
+        effects
+          .loadEntity(name)
           .then(({ asset }) => host.register(asset))
           .catch((error: unknown) => {
             console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
@@ -203,29 +188,6 @@ export async function hgrpVfxDisplayConfig(
   character: HGRPStageCharacter,
 ): Promise<HGRPVfxDisplayConfig | undefined> {
   return (await triggersOf(character))?.displayConfig;
-}
-
-// A load the automation's ready signal waits for, failed or not
-function tracked<T>(load: Promise<T>): Promise<T> {
-  const settled = load.then(
-    () => undefined,
-    () => undefined,
-  );
-  pending.add(settled);
-  void settled.finally(() => pending.delete(settled));
-  return load;
-}
-
-/** Loads a cooked effect by name; the automation's ready signal waits for it. */
-export function loadHGRPEffect(name: string): Promise<LoadedVfxEffect> {
-  if (!library) return Promise.reject(new Error(`[hgrp] effect ${name}: no effect library`));
-  return tracked(loadVfxEffect(library, name));
-}
-
-/** Loads a cooked entity render VFX by name; the automation's ready signal waits for it. */
-export function loadHGRPEntityEffect(name: string): Promise<LoadedEntityVfx> {
-  if (!library) return Promise.reject(new Error(`[hgrp] entity effect ${name}: no effect library`));
-  return tracked(loadEntityVfx(library, name));
 }
 
 /** The name of the clip the character's playing state plays, '' before it has one. */
@@ -251,7 +213,7 @@ export function restartHGRPVfx(character: HGRPStageCharacter): void {
  * shows the effects the paused clip holds.
  */
 export async function hgrpVfxSettled(world: World): Promise<void> {
-  while (pending.size > 0) await Promise.all(pending);
+  await hgrpContent().effects.settled();
   for (let frame = 0; frame < CATCH_UP_FRAMES && !clipEffectsCaughtUp(world); frame++) {
     await afterPresentedFrames(1);
   }
