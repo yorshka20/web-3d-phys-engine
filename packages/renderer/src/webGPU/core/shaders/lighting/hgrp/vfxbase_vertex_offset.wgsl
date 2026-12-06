@@ -1,8 +1,8 @@
-// VFXBaseV2 vertex offset (_USE_VERTOFFSET, dump variant b1471; material/hgrp/subsystems.ts
+// VFXBaseV2 vertex offset (_USE_VERTOFFSET; material/hgrp/subsystems.ts
 // vertexOffset): a world-space push along _OffsetDir (SwitchDir 1: world axis; 0: the axis in
 // object space) or the normal (2), by _OffsetIntensity plus _OffsetDir.w per unit of
 // custom1.y, times _OffsetTex.r (signed with _Bi_Offset), the mask and the vertex alpha weight.
-// `normal_dir` is the object normal through the model's 3x3, scale kept, as the game reads it.
+// `normal_dir` is the object normal through the model's 3x3, scale kept, not renormalized.
 fn hgrp_vfxbase_vertex_offset(
     normal_dir: vec3<f32>,
     uv: vec2<f32>,

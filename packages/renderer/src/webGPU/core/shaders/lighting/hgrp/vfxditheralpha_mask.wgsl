@@ -1,4 +1,4 @@
-// VFXDitherAlphaNoLighting's mask (_USE_MASK, dump variants b316 / b319; material/hgrp/
+// VFXDitherAlphaNoLighting's mask (_USE_MASK; material/hgrp/
 // subsystems.ts ditherMask): an alpha factor, red or alpha of the map, whose UV scrolls with
 // custom1.y and takes the disturb offset × _MaskTexUseDisturb.
 fn hgrp_vfxditheralpha_mask(uv_a: vec2<f32>, uv_b: vec2<f32>, custom: f32, disturb: vec2<f32>) -> f32 {

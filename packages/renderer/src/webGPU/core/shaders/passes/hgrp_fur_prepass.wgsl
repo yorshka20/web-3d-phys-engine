@@ -1,7 +1,7 @@
 // The opaque fur's strand cut, drawn by HGRPFurPrepassStage at the head of the forward pass —
-// the game's depth prepass (PreGBuffer b1901) for this material: the strand coverage against
+// a depth prepass (PreGBuffer) for this material: the strand coverage against
 // interleaved-gradient noise per pixel, depth written for the survivors, no color. The fur's
-// main draw then tests _ZTest Equal (b766) and shades only the outermost surviving shell of
+// main draw then tests _ZTest Equal and shades only the outermost surviving shell of
 // each pixel; the shells sit within a few depth ulps of one another, so without this split
 // every shell over a pixel would run the whole shading. The vertex stage is the material's
 // (core/hgrp_npr_vertex_main.wgsl, invariant position), so both draws land on the same depth.

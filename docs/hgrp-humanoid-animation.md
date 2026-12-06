@@ -1,6 +1,6 @@
 # HGRP humanoid animation — how muscle clips become poses
 
-Most of the client's clips (3654 of 4663 requested in the 2026-09 export: all `battle`,
+Most of the data's clips (3654 of 4663 requested in the 2026-09 export: all `battle`,
 `customized`, `3c` locomotion, most `interact`, the per-character photo-mode pose
 `interact_camera_01`) are **Unity Humanoid** clips. They do not store bone transforms for the
 body; they store *muscle* values that only a solver with the character's `Avatar` turns back
@@ -28,7 +28,7 @@ separate table no Avatar of this project fills). A humanoid clip keys, per frame
 | `MotionT/Q` | 3 + 4 | the **root motion**: where the character itself stands, as Unity derived it from the body transform per the clip's settings, in the prefab root's space, translation normalized like `RootT`; identity throughout an in-place cycle, the braking distance of a stop, the turn of a turn on the spot |
 | TDoF | 3 per bone | translation degrees of freedom; the export's clips carry them for the upper legs, the Avatars have `hasTDoF` false and ignore them |
 | generic | any | ordinary transform curves for bones outside the human rig: hair, cloth, twist helpers, IK markers, weapon sockets — the clip FBX |
-| Animator parameters | 0–10 | float curves the game's scripts read, keyed by `CRC32(name)` in the sidecar's `otherCurves`: `WeaponHide` (2765131272; 1 in the `blown_start`, `interact_touch_*`, `interact_bomb_start`, `interact_nefarp2_grab` clips — the game hides the weapon per clip through it), `RootMotionWeight` (345227111), `FootIKWeight` (729379380), `ClothRightLeft` (1624416957); the rest are unnamed |
+| Animator parameters | 0–10 | float curves the authored scripts read, keyed by `CRC32(name)` in the sidecar's `otherCurves`: `WeaponHide` (2765131272; 1 in the `blown_start`, `interact_touch_*`, `interact_bomb_start`, `interact_nefarp2_grab` clips — the data hides the weapon per clip through it), `RootMotionWeight` (345227111), `FootIKWeight` (729379380), `ClothRightLeft` (1624416957); the rest are unnamed |
 
 The solver, every formula pinned against the export's data (§2):
 
@@ -231,7 +231,7 @@ channels, so the secondary bones compose under the solved body and a bone keyed 
 takes the channel; a humanoid clip on a model without a binding moves only its secondary bones
 (warned once). The sampled Animator parameters land in the entity's `AnimCurvesComponent`; the
 HGRP stage's `HGRPWeaponHideSystem` hides the weapon meshes (`S_wpn_*`) while `WeaponHide`
-reads ≥ 0.1 (the client shows an item while its hide curve is below 0.1), on top of the user's
+reads ≥ 0.1 (an item is shown while its hide curve is below 0.1), on top of the user's
 own switch. The web-client fetches `avatar.json` and
 `avatar.binding.json` with the model (`stages/hgrp/characters.ts`).
 
@@ -257,8 +257,8 @@ runtime pose agrees to 0.0 mm on frame times and 1–4 mm between them (key redu
   blended over the humanoid weight, mirrored into model space and scaled by the Avatar.
   Whoever moves the character decides how much of it to take: `CharacterMovementSystem` mixes
   it with the code's travel by the clips' `RootMotionWeight` curve and takes its turn wherever
-  `RootMotionWeight` or `RootMotionRotationWeight` is above 0, as the client's movement
-  pipeline does. A character no one moves (the stage's rows) stays where it stands.
+  `RootMotionWeight` or `RootMotionRotationWeight` is above 0, so a clip
+  decides where it carries the character itself. A character no one moves (the stage's rows) stays where it stands.
 - **Generic channels win**: a bone keyed both by a muscle and by a generic channel takes the
   generic channel (none of the export's clips does this; the FBX never keys the human bones).
 - **IK goals** are carried but not applied.

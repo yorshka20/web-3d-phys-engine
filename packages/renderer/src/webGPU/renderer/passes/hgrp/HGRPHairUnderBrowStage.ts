@@ -30,7 +30,7 @@ import { HGRPFrameGlobals } from './types';
  * HGRP Hair Under-Brow Stage
  *
  * Draws the hair strands inside the brow cut-out — the bangs _HairBrowMask marks — right
- * after the opaque walk, with the game's hair stencil yield (hgrp-decompiled-formulas.md §5:
+ * after the opaque walk, with the hair stencil yield (hgrp-shading-model §5:
  * Ref _HairStencilRef, ReadMask 16, GEqual): the strands skip every pixel the brow stamped in
  * the opaque walk and the body did not take back, so the brow shows through the bangs at full
  * strength, while the face in front of a brow still hides it. The hair's main draw leaves these
@@ -38,7 +38,7 @@ import { HGRPFrameGlobals } from './types';
  *
  * The same strands are drawn a second time, after the iris overlays, ONLY over the pixels they
  * yielded, blended at sceneSettings.hairOverBrowOpacity — the translucent veil the bangs are
- * in-game over the brows and eyes (encodeOverBrow).
+ * in the reference renders over the brows and eyes (encodeOverBrow).
  *
  * Same shading and vertex stage as the hair material; only the discard polarity, the stencil
  * and the blend differ, which the semantic pipeline key cannot express — so the pipelines are

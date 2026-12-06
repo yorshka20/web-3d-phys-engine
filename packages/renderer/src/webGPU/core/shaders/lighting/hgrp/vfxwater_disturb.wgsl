@@ -1,4 +1,4 @@
-// VFXWater's disturb map (_USE_DISTURB, dump variant b201; material/hgrp/subsystems.ts
+// VFXWater's disturb map (_USE_DISTURB; material/hgrp/subsystems.ts
 // waterDisturb): the main map's UV offset (hgrp_vfx_disturb_offset) × _MainTexUseDisturb.
 fn hgrp_vfxwater_disturb(uv_a: vec2<f32>, uv_b: vec2<f32>, custom: f32) -> vec2<f32> {
     let p = hgrp_vfxwater;

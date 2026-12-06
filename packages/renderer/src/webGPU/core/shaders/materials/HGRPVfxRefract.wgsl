@@ -1,9 +1,8 @@
-// HGRP/Effect/VFXRefract — the game's screen refraction: the scene color as it stood before the
+// HGRP/Effect/VFXRefract — a screen refraction: the scene color as it stood before the
 // distortion phase (group 3 scene_color_copy), read at an offset a scrolling _RefractTex gives.
 // Drawn in the distortion phase (material/hgrp/descriptor.ts hgrpRenderPhase), so refractions
-// never see one another. Transcribed from the `vfxrefract` Distortion pass (dump variants b176
-// base, b177 _USE_MASK, b178 _USE_RBOFFSET, b191 _USE_DISSOLVE, b192, b207, b209, b232; the dump
-// holds only the motion-vector variants, whose second target is left out).
+// never see one another. The `vfxrefract` Distortion pass (base, _USE_MASK, _USE_RBOFFSET,
+// _USE_DISSOLVE and their combinations; a motion-vector second target is left out).
 //
 //   streams   TEXCOORD0.xy = uv; TEXCOORD1 = custom1 (.x refract scroll, .y mask / blend scroll,
 //             .z dissolve progress); only the vertex alpha is read
@@ -15,9 +14,9 @@
 //             → × blend factor; clamped to 0..1000
 //   alpha     mask.a × blend.a × soft × near fade × lerp(1, dissolve, DissolveAffectBlend)
 //
-// The layer UVs run in Unity's v-up space (core/hgrp_uv.wgsl), the screen UV top-down as the
-// game's own (its fragment position is top-left based too); the refract offset is added to both
-// unchanged, as the game does. Rotations are the material's degrees packed as matrices
+// The layer UVs run in Unity's v-up space (core/hgrp_uv.wgsl), the screen UV top-down (the
+// fragment position is top-left based too); the refract offset is added to both
+// unchanged. Rotations are the material's degrees packed as matrices
 // (params.ts). Left out: the saturation,
 // color-ramp, fresnel-mask, spread, trail and polar-UV variants (no shipped material enables
 // them), _DISABLE_OCCLUDED_REFRACT (none does either), and the stencil test (every material's

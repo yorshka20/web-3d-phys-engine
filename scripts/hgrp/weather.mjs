@@ -5,12 +5,11 @@
  *   _global/weather.json             HGRPWeatherData (packages/hgrp/src/formats/weather.ts)
  *   _global/weather/<texture>.png    the character rain / snow textures, as the export wrote them
  *
- * weather.json carries the WaterInteractSettings the client's wetness controllers read
- * (CharUIRainEffectMono, RainController: intensity -> target wetness and smoothing time, the
- * drying delay and time; the snow counterparts), the triplanar tiling of the character rain
- * textures (HGRainPresettingAsset characterRainTextureTiling, the shader's _CharacterParams10.z)
- * and which texture fills which shader slot. Curves keep Unity's keys (time, value, in / out
- * slope); the engine evaluates them as AnimationCurve.Evaluate does.
+ * weather.json carries the WaterInteractSettings the wetness channels read (intensity -> target
+ * wetness and smoothing time, the drying delay and time; the snow counterparts), the triplanar
+ * tiling of the character rain textures (HGRainPresettingAsset characterRainTextureTiling, the
+ * shader's rain tiling) and which texture fills which shader slot. Curves keep Unity's keys (time,
+ * value, in / out slope); the engine evaluates them as AnimationCurve.Evaluate does.
  */
 import fs from 'node:fs';
 import path from 'node:path';

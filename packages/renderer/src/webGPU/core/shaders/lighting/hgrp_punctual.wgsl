@@ -1,10 +1,10 @@
-// The character light rig's additional lights (hgrp-decompiled-formulas.md §1.11): the point
+// The character light rig's additional lights (hgrp-shading-model.md §1.11): the point
 // and spot lights of a character's Character Info rig, each shading through one of four
-// "character light type" formulas rather than as a physical light. Transcribed from the cloth
-// variant b451 lines 1029-1330; the skin, hair and eye variants carry the same loop.
+// "character light type" formulas rather than as a physical light. Cloth, skin, hair and eye
+// share the same loop.
 //
 // What is left out, with the reason: the light's culling box and cookie (their data is a packed
-// half-float matrix the rip's C# side owns), the shadow map (we have none — the loop's own
+// half-float matrix no export carries), the shadow map (we have none — the loop's own
 // no-shadow-map fallback stands in), the light-binning tile lookup (we walk the rig instead)
 // and the line/area light branch (every light in the rig is `shape 0`, punctual).
 
@@ -21,7 +21,7 @@ struct HGRPPunctualInputs {
     // The shading normal: the ramp coordinate and the rim read it
     n: vec3<f32>,
     // The normal the GGX lobe reads: the rain's drops tilt it on wet cloth, and only it
-    // (b544 L1323); elsewhere it is n
+    // elsewhere it is n
     spec_n: vec3<f32>,
     // The geometric normal, which only the fog light's directional falloff reads
     geom_n: vec3<f32>,
@@ -38,9 +38,9 @@ struct HGRPPunctualInputs {
     roughness: f32,
     metallic: f32,
     // The clear coat adds its own lobe under every light, without taking from the base
-    // (formulas §1.14); hgrp_no_clear_coat where the material has none
+    // (hgrp-shading-model §1.14); hgrp_no_clear_coat where the material has none
     clear_coat: HGRPClearCoat,
-    // The anisotropic frame stretches every light's D (formulas §1.15); hgrp_no_anisotropy
+    // The anisotropic frame stretches every light's D (hgrp-shading-model §1.15); hgrp_no_anisotropy
     // where the material has none
     anisotropy: HGRPAnisotropy,
 }
@@ -59,7 +59,7 @@ fn hgrp_punctual_falloff(dist2: f32, range: f32, exponent: f32) -> f32 {
 
 // Adds every light of the rig to an already-shaded pixel. The fog type is the reason this takes
 // and returns the color rather than returning a sum: it lerps the pixel toward its own color,
-// which the game applies in rig order among the additive ones.
+// which is applied in rig order among the additive ones.
 fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
     var color = shaded;
     let count = u32(max(scene_lighting.env_params.w, 0.0));

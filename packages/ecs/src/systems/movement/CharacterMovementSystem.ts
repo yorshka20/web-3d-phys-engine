@@ -19,8 +19,8 @@ import { quat, vec3 } from 'gl-matrix';
 
 const ROOT_MOTION_WEIGHT = animatorHash('RootMotionWeight');
 const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
-// RotatorComponent: within ROTATION_LINEAR_THRESHOLD (3°) of the target, a step under 0.01°
-// ends the turn on the target
+// Within 3° of the target, a step under 0.01° ends the turn on the target, so an eased turn settles
+// instead of approaching forever
 const ROTATION_SNAP = (3 * Math.PI) / 180;
 const SETTLED_STEP = (0.01 * Math.PI) / 180;
 
@@ -32,12 +32,11 @@ const SETTLED_STEP = (0.01 * Math.PI) / 180;
  * `RootMotionRotationWeight` above 0, the code's otherwise. A locomotion cycle is in place and
  * leaves it all to the code; a stop or a turn on the spot carries the character itself.
  *
- * The code's part follows the client's movement pipelines (./motion): on the ground the
- * velocity accelerates toward the asked direction up to the gait's speed and brakes without
- * an ask, and the facing eases toward the asked direction on its own; the character travels
- * along its velocity, so a sharp turn swings wide rather than pivoting on the spot. A jump
- * leaves with its takeoff velocity, is steered in the air and falls under the tuning's
- * gravities, whatever the clips play.
+ * The code's part is the movement model in ./motion: on the ground the velocity accelerates toward
+ * the asked direction up to the gait's speed and brakes without an ask, and the facing eases toward
+ * the asked direction on its own; the character travels along its velocity, so a sharp turn swings
+ * wide rather than pivoting on the spot. A jump leaves with its takeoff velocity, is steered in the
+ * air and falls under the tuning's gravities, whatever the clips play.
  *
  * A render system, right after the animation: the motion the clips played this frame moves
  * the character on the frame it is drawn in, and a camera following it sees it move every
@@ -146,9 +145,9 @@ export class CharacterMovementSystem extends System {
   }
 
   /**
-   * Eases the facing toward `target` (RotatorComponent's SmoothDampFuzzy mode): the gait's
-   * smooth time, shortened while the ask is young by the tuning's curve of how long it has
-   * lasted, and settled once within ROTATION_SNAP of the target and barely moving.
+   * Eases the facing toward `target` with a damped spring (SmoothDamp): the gait's smooth time,
+   * shortened while the ask is young by the tuning's curve of how long it has lasted, and settled
+   * once within ROTATION_SNAP of the target and barely moving.
    */
   private turnToward(
     movement: CharacterMovementComponent,
@@ -179,11 +178,10 @@ export class CharacterMovementSystem extends System {
   }
 
   /**
-   * Plays the jump for `deltaTime` (MovePipelineJump / MovePipelineAir): an asked jump, or
-   * one buffered before landing, starts on the ground with the takeoff velocity, leaves it
-   * once its delay is over at the speed that climbs the jump height, then flies until it is
-   * back down. Returns the seconds of this frame it flew (0 through the delay); undefined on
-   * the ground, the landing frame included.
+   * Plays the jump for `deltaTime` (takeoff, then flight): an asked jump, or one buffered before
+   * landing, starts on the ground with the takeoff velocity, leaves it once its delay is over at
+   * the speed that climbs the jump height, then flies until it is back down. Returns the seconds of
+   * this frame it flew (0 through the delay); undefined on the ground, the landing frame included.
    */
   private jump(
     movement: CharacterMovementComponent,

@@ -1,6 +1,6 @@
 // HGRP/Effect/VFXWater — a premultiplied transparent surface (Blend One OneMinusSrcAlpha) lit
-// by the shader's own forward model. Transcribed from the motion-vector variants of the dump's
-// ForwardLit pass: b196 (no keyword) and b201 (_USE_DISTURB _USE_VERTOFFSET).
+// by the shader's own forward model. Covers the ForwardLit pass with no keyword and with
+// _USE_DISTURB _USE_VERTOFFSET.
 //
 //   streams   uvA = TEXCOORD0.xy; with _InParticle uvB = TEXCOORD0.zw and custom1 = TEXCOORD1,
 //             else uvB = TEXCOORD1.xy and custom1 = 0

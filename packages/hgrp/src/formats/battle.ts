@@ -1,6 +1,6 @@
 // `<character>/battle.json` (scripts/hgrp/battle.mjs): the world side of a character, cooked from
-// the export's `battle/` folder. Raw game data stays in the client's own field names (`data`,
-// `bundle`, `movement.data`); the viewer interprets it where it is consumed.
+// the export's `battle/` folder. Raw data stays in the export's own field names (`data`, `bundle`,
+// `movement.data`); the viewer interprets it where it is consumed.
 
 // An Animator parameter write: the parameter by Animator.StringToHash (unsigned), its value
 export interface HGRPAnimatorParameterWrite {
@@ -192,8 +192,8 @@ export interface HGRPSkill {
   characterReturnToIdle: boolean;
   dontInterruptCombo: boolean | undefined;
   blackboard: unknown;
-  // Where a cast with no target aims (Skill._GetDummyTargetHandle): when `canDummyCast`, at
-  // `positionOffset` in the caster's root frame
+  // Where a cast with no target aims: when `canDummyCast`, at `positionOffset` in the caster's root
+  // frame
   dummy: { canDummyCast: boolean; positionOffset: HGRPVector3 };
   // The top-level timeline actions of the kinds above, those of the main character's branches
   // and the branches left to the runtime, by start frame

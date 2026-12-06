@@ -2,8 +2,8 @@ import { Component } from '../../core/ecs/Component';
 
 /** A place in the formation, relative to the leader: `angle` about up from its forward, at `radius`. */
 export interface FormationSlot {
-  // Degrees from the leader's forward toward +X: its left, the way yaw turns (in the client's
-  // left-handed frame its right, so a client angle comes in negated)
+  // Degrees from the leader's forward toward +X: its left, the way yaw turns (in Unity's
+  // left-handed frame its right, so an authored angle comes in negated)
   angle: number;
   radius: number;
 }
@@ -25,7 +25,7 @@ export interface FollowSpeeds {
   sprint: FollowSpeedRange;
 }
 
-/** The fields of the client's FormationSetting and AIGlobalSetting this port reads. */
+/** The fields of the data's FormationSetting and AIGlobalSetting the squad reads. */
 export interface SquadSetting {
   // The formation's slot schemes by squad size: scheme i places i + 1 followers (the
   // followers' slots; the leader's own is not among them), the last one any more

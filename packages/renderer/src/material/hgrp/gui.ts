@@ -141,10 +141,10 @@ export interface HGRPMaterialTunables {
 // The widgets one material gets: the params its shader reads. A key has to be in the preset —
 // the binder falls back to a default for an absent key, a slider for it would calibrate a value
 // the material never carries, and the VFX variant's vocabulary is disjoint from the CharacterNPR
-// family's. A subsystem's params show only while it is on for this material: the rip serializes
+// family's. A subsystem's params show only while it is on for this material: the export serializes
 // every property of the shader, fur lengths on materials without fur included, so the key set
 // alone would give every cloth material a full set of fur sliders. Its gate shows whenever
-// flipping it can take effect, so a feature the rip left off can still be switched on.
+// flipping it can take effect, so a feature the export left off can still be switched on.
 export function hgrpMaterialTunables(material: HGRPTunableMaterial): HGRPMaterialTunables {
   const shown = (def: HGRPTunableDef, present: boolean): boolean => {
     if (!present) {

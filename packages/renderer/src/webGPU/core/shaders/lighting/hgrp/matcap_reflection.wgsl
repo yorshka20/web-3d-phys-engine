@@ -1,5 +1,5 @@
 // Matcap reflection subsystem (_UseMatcap / _MATCAP_ENV_REFLECTION_ON on the standard shader,
-// hgrp-decompiled-formulas.md §1.19): the environment the IBL reflects is the matcap read by the
+// hgrp-shading-model.md §1.19): the environment the IBL reflects is the matcap read by the
 // view-space normal, tinted by _MatcapColor, in place of the cubemap — the rest of the split-sum
 // term is unchanged, and the matcap has no roughness levels. Off-stub: the baked character
 // cubemap along the reflected view ray at the roughness's mip.

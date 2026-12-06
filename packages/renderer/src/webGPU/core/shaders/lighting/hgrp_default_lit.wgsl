@@ -1,11 +1,11 @@
-// The game's deferred "Default Lit" model (lighting/deferredlighting b48), evaluated in the
+// The deferred "Default Lit" model of a standard PBR GBuffer pipeline, evaluated in the
 // forward pass for the effect shaders whose only color pass writes the GBuffer (VFXDitherAlpha,
 // LitEffect — both stamp stencil shading model 0): metallic GGX with a fixed 0.04 dielectric F0
 // (the materials' _Specular never reaches the GBuffer), height-correlated Smith visibility,
 // Schlick Fresnel, Lambert diffuse — neither lobe divided by π, which the light intensity
 // carries. The GBuffer occlusion darkens only the indirect terms.
 //
-// Left out, as no capture carries them: the key light's stylized extras
+// Left out, as no exported data carries them: the key light's stylized extras
 // (_DirectionalLightCustomData2: a specular scale and a direction bent toward a disk), the
 // cascade shadow and its ramp tint (effect geometry is outside the character shadow map), the
 // screen-space AO, fog, and the local lights. The multiple-scattering LUT is stood in for by

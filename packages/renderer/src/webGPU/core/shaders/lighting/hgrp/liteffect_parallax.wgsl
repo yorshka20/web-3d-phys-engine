@@ -1,4 +1,4 @@
-// LitEffect's interior layer (_PARALLAX_MAP, dump variants b233 / b236; material/hgrp/
+// LitEffect's interior layer (_PARALLAX_MAP; material/hgrp/
 // subsystems.ts litParallax), added to the emission: a linear march through
 // _ParallaxNoiseMap.r along the tangent-space view, refined between the last two layers, picks
 // where _ParallaxMap.g blends the dark and bright colors; × the mask (squared), a fresnel and a
@@ -8,8 +8,8 @@
 // The mask is the base alpha (or MRO.a past _ParallaxMaskChannel 1): _UseParallaxMask's own
 // map is set by no material and not bound. The pulse's two global terms — brightening near the
 // character (_ParallaxCharPos, _VFXParams0.xyz) and around _VFXParams2 — read as 0.
-// _ParallaxMarchNum is a uint in the game's constant buffer and a Float property; taken as
-// its integer value here, at most 20 either way.
+// _ParallaxMarchNum is authored as a Float property but counts loop steps; taken as its
+// integer value here, at most 20 either way.
 fn hgrp_liteffect_parallax(
     uv0: vec2<f32>,
     uv1: vec2<f32>,
@@ -23,8 +23,8 @@ fn hgrp_liteffect_parallax(
     world_position: vec3<f32>,
 ) -> vec3<f32> {
     let p = hgrp_liteffect;
-    // The march samples with the derivatives of uv0, as the game does; taken here, in uniform
-    // control flow, for the loop below
+    // The march samples with the derivatives of uv0, not of the offset UV it steps; taken here,
+    // in uniform control flow, for the loop below
     let grad_x = dpdx(uv0);
     let grad_y = dpdy(uv0);
     let mask = mix(

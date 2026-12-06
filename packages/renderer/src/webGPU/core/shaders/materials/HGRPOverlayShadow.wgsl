@@ -1,10 +1,10 @@
 // HGRP/CharacterNPR_OverlayShadow — the shadow shells (the eye-white shadow under the upper
-// lid, the hair shadow on the forehead): unlit multiply layers (hgrp-decompiled-formulas.md §5).
-// The mask's R channel is the shadow density when _UseGrayAsAlpha is on (the ripped masks are
+// lid, the hair shadow on the forehead): unlit multiply layers (hgrp-shading-model §5).
+// The mask's R channel is the shadow density when _UseGrayAsAlpha is on (the exported masks are
 // 32x32 vertical gradients with G = B = A = 1), otherwise the base alpha; the color is
 // _BaseColor, or the base rgb times it. The output is the multiplier the framebuffer is scaled
 // by — lerp(1, color, density) under the pipeline's Zero/SrcColor blend — so a zero density is
-// the identity. The mask is a lookup strip, sampled clamped as the game does. The stencil gate
+// the identity. The mask is a lookup strip, so it is sampled clamped. The stencil gate
 // (_ShadowOverIris: 20 = only over eye pixels, 4 = only over the rest of the character) is
 // pipeline state, read from the material by the draw list. Group-2 bindings come from the
 // permutation's generated fragment (material/hgrp).

@@ -109,7 +109,7 @@ interface SizedTextures {
   /** HDR scene-color target: the forward pass renders here, the tonemap pass resolves it to
    *  the swapchain (format authority: WebGPUContext.getSceneColorFormat) */
   sceneColor: GPUTexture;
-  /** The game's `_SceneColorTexture`: scene color as it stood after the transparent walk,
+  /** `_SceneColorTexture`: scene color as it stood after the transparent walk,
    *  copied once per frame before the distortion objects draw over it and sample it */
   sceneColorCopy: GPUTexture;
 }
@@ -1051,8 +1051,9 @@ export class WebGPURenderer implements IWebGPURenderer {
     if (useFxaa) {
       presented = this.fxaaPass.execute(commandEncoder, presented);
     }
-    // The game sharpens the anti-aliased image before it is presented (passes/SharpenPass.ts);
-    // after every AA stage, or the AA would soften what the sharpen brought out
+    // The reference look sharpens the anti-aliased image before it is presented
+    // (passes/SharpenPass.ts); after every AA stage, or the AA would soften what the sharpen
+    // brought out
     if (sharpenSettings.enabled && sharpenSettings.amount > 0) {
       presented = this.sharpenPass.execute(commandEncoder, presented);
     }
@@ -1131,7 +1132,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   }
 
   // A plain non-filtering sampler: the lookup gathers raw depths (textureGather) because the
-  // game's filter needs the blockers' distances, not only the comparison results
+  // shadow filter needs the blockers' distances, not only the comparison results
   // (lighting/hgrp_shadow.wgsl).
   private getCharacterShadowSampler(): GPUSampler {
     if (!this.characterShadowSampler) {
@@ -1202,7 +1203,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     return texture;
   }
 
-  // The game's sampler_LinearRepeat (trilinear)
+  // sampler_LinearRepeat (trilinear)
   private getCharacterRainSampler(): GPUSampler {
     if (!this.characterRainSampler) {
       this.characterRainSampler = this.device.createSampler({
@@ -1217,7 +1218,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     return this.characterRainSampler;
   }
 
-  // The game samples _SceneColorTexture through sampler_LinearClamp
+  // _SceneColorTexture is sampled through sampler_LinearClamp
   private getSceneColorSampler(): GPUSampler {
     if (!this.sceneColorSampler) {
       this.sceneColorSampler = this.device.createSampler({

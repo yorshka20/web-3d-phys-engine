@@ -2,7 +2,7 @@ import type { AnimationSampler } from './types';
 import { sampleAnimationSampler } from './sampler';
 
 /**
- * A clip's Animator float parameters (`extras.HGRP_parameters`): curves the game's scripts read
+ * A clip's Animator float parameters (`extras.HGRP_parameters`): curves the authored scripts read
  * alongside the pose — `WeaponHide` hides the weapon, `Deco<n>Hide` a Character Info prop — keyed
  * by CRC32 of the name, named where the converter knows the name. Every clip may carry them,
  * humanoid or generic.

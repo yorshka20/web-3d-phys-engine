@@ -1,4 +1,4 @@
-// Parallax subsystem (_UseParallax / _PARALLAX_MAP, hgrp-decompiled-formulas.md §1.17): an
+// Parallax subsystem (_UseParallax / _PARALLAX_MAP, hgrp-shading-model.md §1.17): an
 // emissive pattern seen "inside" the surface. The view ray, taken to tangent space (the frame
 // built on the mapped normal or, by default, the vertex normal), is marched through the height in
 // _ParallaxTex.r — at most _ParallaxMarchNum steps of _ParallaxScale / steps — and the height
@@ -53,7 +53,7 @@ fn hgrp_parallax_glow(
         previous = height;
     }
     // The final read interpolates between the last two heights along ONE step from the surface,
-    // not along the accumulated offset — the game's shader as compiled (formulas §1.17)
+    // not along the accumulated offset, which is what the reference renders show (hgrp-shading-model §1.17)
     let t = (previous - 1.0) / ((previous - hit) + layer - 1.0);
     let glow = textureSampleGrad(parallax_tex, base_sampler, hgrp_unity_uv(uv_step * t + uv), ddx_uv, ddy_uv).r;
     return m.parallax_color.rgb * glow;

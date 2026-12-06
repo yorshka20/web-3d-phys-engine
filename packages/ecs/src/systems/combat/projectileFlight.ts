@@ -11,8 +11,8 @@ const TEMPLATE_AXIS: ReadonlyVec3 = [-1, 0, 0];
 const EPSILON = 1e-6;
 
 /**
- * A projectile in flight, in world units (`unit` of them a metre): the client's move
- * pipelines (ProjectileComponent.ProjectileMovePipeline*) for a target that stays where it was
+ * A projectile in flight, in world units (`unit` of them a metre): the motion kinds of the data's
+ * ProjectileComponentData (straight line, parabola, Bézier), for a target that stays where it was
  * at launch.
  *
  * The flight runs on a scaled clock: each frame adds the frame's time times the speed curve
@@ -94,7 +94,7 @@ export function launchProjectile(
   return flight;
 }
 
-// ProjectileMovePipelineParabola._InitWithSpeedAndGravity / _InitWithVertexAndDynamicDuration
+// A parabola's launch, from a speed and gravity or from an apex and a duration
 function launchParabola(
   flight: ProjectileFlight,
   motion: Extract<ProjectileTemplate['motion'], { kind: 'parabola' }>,
@@ -127,10 +127,10 @@ function launchParabola(
 }
 
 /**
- * ProjectileMovePipelineBezier2D.CalculateTemplateMidPoint and CalculateMidPoint: a point at
- * `ratio` along the template axis, turned `angle` about it at `radius`, carried onto the line
- * from the start to the target — first the axis onto the line's ground direction, then that
- * onto the line — and, when `scaledRadius`, scaled by the line's length.
+ * A Bézier flight's control point: a point at `ratio` along the template axis, turned `angle` about
+ * it at `radius`, carried onto the line from the start to the target — first the axis onto the
+ * line's ground direction, then that onto the line — and, when `scaledRadius`, scaled by the line's
+ * length.
  */
 export function bezierMidPoint(
   mid: BezierMidPoint,
@@ -173,8 +173,8 @@ export function stepProjectile(flight: ProjectileFlight, deltaTime: number): voi
     template.finishDuration > 0 ? time / template.finishDuration : 0;
   const moving = !flight.reached || template.keepMoveOnReach;
   if (template.motion.kind === 'straight') {
-    // ProjectileMovePipelineStraightLine.Move: the speed curve at the elapsed time, toward the
-    // target until it is reached, then on along its heading
+    // Straight line: the speed curve at the elapsed time, toward the target until it is reached,
+    // then on along its heading
     if (moving) {
       const step =
         template.speed *
@@ -234,8 +234,8 @@ function binomial(n: number, k: number): number {
 }
 
 /**
- * Whether the flight is over (ProjectileComponent.FinishProjectile's reasons): it reached its
- * target and finishes there, or ran its finish duration, or flew its finish distance.
+ * Whether the flight is over: it reached its target and finishes there, or ran its finish duration,
+ * or flew its finish distance.
  */
 export function projectileFinished(flight: ProjectileFlight): boolean {
   const { template } = flight;

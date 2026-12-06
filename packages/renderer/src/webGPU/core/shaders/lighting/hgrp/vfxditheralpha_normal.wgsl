@@ -1,7 +1,7 @@
-// VFXDitherAlpha's normal map (_NORMAL_MAP, dump variant b196; material/hgrp/subsystems.ts
+// VFXDitherAlpha's normal map (_NORMAL_MAP; material/hgrp/subsystems.ts
 // ditherNormalMap): an AG-packed tangent normal, its xy scaled after z is rebuilt, turned into
 // the world by the interpolated frame. Unnormalized here: the caller normalizes after the
-// back-face flip, as the game does.
+// back-face flip, so the flip acts on the unnormalized vector.
 fn hgrp_vfxditheralpha_normal(
     normal: vec3<f32>,
     tangent: vec4<f32>,

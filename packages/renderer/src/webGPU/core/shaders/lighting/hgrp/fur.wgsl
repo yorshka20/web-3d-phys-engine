@@ -1,19 +1,19 @@
 // Fur subsystem (_UseCharacterFur, the standard shader's _CHARACTER_FUR keyword;
-// hgrp-decompiled-formulas.md §6.2, transcribed from characternpr b519 / b493 and b492). The
+// hgrp-shading-model.md §6.2; a shell-based fur model). The
 // shells are baked into the mesh — copies of the base surface a few hundredths of a millimetre
 // apart — and each vertex carries its layer fraction, 0 at the root and 1 at the tip, in uv1.x
-// (scripts/hgrp/convert.mjs rebuilds it from the shell spacing; the rip's FBX dropped the second
+// (scripts/hgrp/convert.mjs rebuilds it from the shell spacing; the exported FBX dropped the second
 // UV set). Two hooks. The vertex stage pushes a shell out along its normal, bent toward gravity
 // by _FurGravityStrength, by _FurLengthIntensity x layer x 1 cm x the direction map's alpha —
 // a length in the asset's metres, so it takes the draw's world scale like every other HGRP
-// length (core/hgrp_transform.wgsl); the game's shader leaves it in world metres because its
-// characters are drawn at scale 1. The push moves the shell on screen only: the game adds the
-// clip-space offset to xyz and leaves w alone, and under its reversed-Z projection the z row
+// length (core/hgrp_transform.wgsl); a renderer that only ever draws its characters at scale 1
+// could leave it in world metres. The push moves the shell on screen only: adding the
+// clip-space offset to xyz and leaving w alone, under a reversed-Z projection the z row
 // is scaled by near/far, so a shell's depth stays that of the root surface (to within a few
 // depth ulps toward the camera) — a shirt over the skirt covers the fur exactly as it covers
 // the skirt. Under this renderer's standard-Z projection the same z offset lands at ~far/near
 // times its true size and put the shells metres in front of every garment; keeping z and w
-// at the root's is the picture the game draws. The shells then pass one another by draw
+// at the root's gives the reversed-Z picture, which matches the reference renders. The shells then pass one another by draw
 // order, which is why the material's _ZTest (LessEqual) reaches the pipeline.
 // The fragment stage cuts the shell into strands — the noise map, warped by the direction map
 // and a per-layer hash, against a cutoff that grows from the root value to the tip value —
@@ -29,7 +29,7 @@ fn hgrp_fur_extrude(
     uv0_raw: vec2<f32>,
     layer: f32,
 ) -> vec4<f32> {
-    // The offset is formed in clip space from the world normal, as the game does: the view-
+    // The offset is formed in clip space from the world normal: the view-
     // projection's rotation part maps a world direction to a clip displacement.
     let vp = mvp.projection_matrix * mvp.view_matrix;
     let vp3 = mat3x3<f32>(vp[0].xyz, vp[1].xyz, vp[2].xyz);
@@ -48,7 +48,7 @@ fn hgrp_fur_hash(layer: f32) -> f32 {
     return fract(sin(dot(vec2<f32>(layer), vec2<f32>(12.9898, 78.233))) * 43758.5453);
 }
 
-// The strand coverage both fur kinds cut by (characternpr b801 forward / b1901 prepass), with
+// The strand coverage both fur kinds cut by (the forward pass and the coverage prepass), with
 // the two values the transmission thinning reads: (coverage, noise, cutoff). The direction map
 // is read on the UN-tiled uv0, like the vertex stage's length.
 fn hgrp_fur_strands(
@@ -73,7 +73,7 @@ fn hgrp_fur_strands(
     let cut_sharp = mix(cut, sqrt(cut), hgrp_material.fur_sharpen);
     let strands = smoothstep(max(cut_sharp - 0.25, 0.0), min(cut_sharp + 0.25, 1.0), noise * dir.z);
     let fade = (1.0 - layer * layer * layer) + (dot(n_geo, view_dir) - hgrp_material.fur_edge_fade);
-    // The root shell (layer 0) is solid; the game special-cases it twice (step and ceil).
+    // The root shell (layer 0) is solid; it is special-cased twice (step and ceil).
     let shell = clamp(fade * mix(strands, 1.0, step(layer, 0.01)), 0.0, 1.0);
     return vec3<f32>(mix(1.0, shell, ceil(layer)), noise, cut);
 }

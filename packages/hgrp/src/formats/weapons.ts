@@ -1,8 +1,8 @@
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 
-// _weapons/index.json, as scripts/hgrp/convert.mjs writes it: every equippable weapon of the
-// client's WeaponBasicTable
+// _weapons/index.json, as scripts/hgrp/convert.mjs writes it: every equippable weapon of the data's
+// WeaponBasicTable
 export interface HGRPWeaponIndex {
   weapons: Record<
     string,
@@ -11,7 +11,7 @@ export interface HGRPWeaponIndex {
       rarity: number;
       name: { en: string; cn: string };
       // The weapon model folder: two weapons may share one (`wpn_funnel_0008` / `_0010` swap
-      // prefabs in the client's table)
+      // prefabs in the data's table)
       model: string;
       signatureOf: string[];
     }

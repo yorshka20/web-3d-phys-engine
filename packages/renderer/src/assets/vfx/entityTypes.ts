@@ -1,13 +1,13 @@
 // The engine's entity render VFX format (`<hgrp root>/_vfx/entity/<name>.entity.json`): effects
 // that change how an entity's own renderers draw rather than spawning anything — a dissolve
 // keyword with its parameters on the entity's materials, or an extra material drawn over its
-// meshes. Cooked offline from the client's EntityVFX assets by scripts/hgrp/vfx-entity.mjs.
+// meshes. Cooked offline from the asset set's EntityVFX assets by scripts/hgrp/vfx-entity.mjs.
 //
-// The format keeps the client's data fields, not its property writes: which shader property a
-// field drives, and when, is the controller's logic and lives in its one port (ecs
+// The format keeps the source data fields, not property writes: which shader property a
+// field drives, and when, is the controller's logic and lives in one place (ecs
 // systems/rendering/entityVfx). Curves are sampled over their schedule [0, 1] like the
 // particle curves (VfxCurve); directions are in the engine frame (x mirrored, see types.ts);
-// colors are the raw values the client hands its shader (Vector4 writes, never decoded).
+// colors are the raw values the effect hands the shader (Vector4 writes, never decoded).
 
 import type { VfxCurve, Vec3 } from './types';
 
@@ -44,7 +44,7 @@ interface EntityVfxBase {
   endDuration: number;
   // Null when the effect does not use the cutoff plane
   cutoff: EntityVfxCutoff | null;
-  // Client fields the port does not reproduce, by name (see the cook report)
+  // Source fields this engine does not reproduce, by name (see the cook report)
   unsupported: string[];
 }
 
@@ -94,7 +94,7 @@ export interface EntityVfxAdditive extends EntityVfxBase {
   material: string;
   enableVertColorIfMeshHasVFXVertColor: boolean;
   // The preset's _DisableVertColor is 0: the overlay reads the mesh's vertex color, so the
-  // client turns off the particle instance color in its place
+  // effect turns off the particle instance color in its place
   vertColorFromPreset: boolean;
   useDissolveCurve: boolean;
   useScanCurve: boolean;
@@ -106,7 +106,7 @@ export interface EntityVfxAdditive extends EntityVfxBase {
 
 // EntityVFXSetParamsController: writes its curves into the materials of the selected renderers
 // (a float into every renderer of the helper, whatever the mask). The writes stay after the
-// effect has stopped unless `restoreOnStop`: the client writes into material instances that keep
+// effect has stopped unless `restoreOnStop`: the effect writes into material instances that keep
 // a value until it is written again.
 export interface EntityVfxSetParams extends EntityVfxBase {
   kind: 'setParams';

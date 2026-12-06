@@ -1,9 +1,8 @@
 /**
- * The Animators of an exported host folder (`<actor>/`, `_weapons/<model>/`, `_vfx/`) and the
- * state machines they run, read from `animator/index.json` and its controller files (export
- * README "Animator state machines"). The client sets parameters and plays states by full path
- * on the character's Animator and every prop's alike; each Animator then plays the clip of its
- * own state of that path.
+ * The Animators of an exported host folder (`<actor>/`, `_weapons/<model>/`, `_vfx/`) and the state
+ * machines they run, read from `animator/index.json` and its controller files (export README
+ * "Animator state machines"). Parameters are set and states played by full path on the character's
+ * Animator and every prop's alike; each Animator then plays the clip of its own state of that path.
  *
  * Returns one row per Animator: `{ host, mount, effect, gameObject, controller, defaultState,
  * clips, parameters, states, anyState }`, where `host` is the index's kind (`model`, `deco`,

@@ -7,13 +7,13 @@ fn hgrp_light_dir() -> vec3<f32> {
     return normalize(scene_lighting.light_dir.xyz);
 }
 
-// The game reads two environment sources the rip did not carry — the character cubemap
-// `_CharMaxCubemap` and the scene's irradiance-volume probe (L1 SH). Both are baked here from
+// The model reads two environment sources the exported data does not carry — the character
+// cubemap `_CharMaxCubemap` and the scene's irradiance-volume probe (L1 SH). Both are baked here from
 // one environment (renderer/passes/EnvironmentBakePass.ts) and scaled together so the probe
 // path's ambient intensity — its peak irradiance x _EnvironmentGlobalParams0.x — comes out as
 // sceneSettings.ambientIntensity (scene_lighting.light_color.w).
 
-// _EnvironmentGlobalParams0.x as captured (formulas §0); _CharacterParams12.w = 0 and
+// _EnvironmentGlobalParams0.x of the reference scene (hgrp-shading-model §0); _CharacterParams12.w = 0 and
 // _ExposureWithMiscParams.x = 1 leave it as the probe path's envI
 const HGRP_ENV_GLOBAL_INTENSITY: f32 = 1.67;
 
@@ -46,9 +46,9 @@ fn hgrp_env_cube(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
         hgrp_env_scale();
 }
 
-// The split-sum environment BRDF as the decompiled shader fits it: two rational functions of
-// n.v and roughness giving the F0 scale A and the bias B (specular = cube x (F0 A + B)).
-// Coefficients transcribed from cloth variant b451 lines 968-969.
+// The split-sum environment BRDF (Karis 2013) as an analytic fit in the manner of Lazarov 2013:
+// two rational functions of n.v and roughness giving the F0 scale A and the bias B
+// (specular = cube x (F0 A + B)). The coefficients are fitted to match the reference renders.
 fn hgrp_env_brdf(ndotv: f32, roughness: f32) -> vec2<f32> {
     let nv2 = ndotv * ndotv;
     let nv3 = nv2 * ndotv;

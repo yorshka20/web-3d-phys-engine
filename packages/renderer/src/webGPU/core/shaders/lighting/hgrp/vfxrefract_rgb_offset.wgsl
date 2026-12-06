@@ -1,4 +1,4 @@
-// VFXRefract two-read split (_USE_RGBOFFSET, dump variant b207; material/hgrp/subsystems.ts
+// VFXRefract two-read split (_USE_RGBOFFSET; material/hgrp/subsystems.ts
 // refractRgbOffset): the main read's channels against reads at d and d × _GOffset, each through
 // its color mask.
 fn hgrp_vfxrefract_split(uv: vec2<f32>, base: vec3<f32>, offset: vec2<f32>) -> vec3<f32> {

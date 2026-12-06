@@ -14,26 +14,26 @@ export interface TonemapTargets {
 // Global tonemap controls, mutated by the calibration GUI (module-scoped like the pass
 // itself — TonemapPass is renderer-private and constructor-wired, not a DI service).
 export const tonemapSettings = {
-  // The exposure is sceneSettings.exposure: the game's pre-exposure of the stored scene color,
+  // The exposure is sceneSettings.exposure: the pre-exposure of the stored scene color,
   // applied ahead of the bloom, so it is scene state the bloom pass reads too.
   // Grading after the curve, in the encoded (perceptual) domain: contrast about mid grey,
   // saturation about luma. Identity by default.
   contrast: 1.0,
   saturation: 1.0,
-  // The color filter, a linear multiplier in AP1 ahead of the curve — the game's
-  // `_ColorGradingCB_ColorFilter`, which lutbuilder2d applies in that position. Ahead of the
-  // curve a tint moves the mid-tones while a bright pixel still bleaches toward white; a gain
-  // after the curve would tint the blacks instead. It stays identity: a global tint is the
-  // wrong shape for a per-garment difference, and the grading stages that can lift one
-  // material without the others (split toning, lift-gamma-gain) are not reproduced.
+  // The color filter, a linear multiplier in AP1 ahead of the curve — the
+  // `_ColorGradingCB_ColorFilter` of the reference grading, which applies it in that position.
+  // Ahead of the curve a tint moves the mid-tones while a bright pixel still bleaches toward white;
+  // a gain after the curve would tint the blacks instead. It stays identity: a global tint is the
+  // wrong shape for a per-garment difference, and the grading stages that can lift one material
+  // without the others (split toning, lift-gamma-gain) are not reproduced.
   colorFilter: [1.0, 1.0, 1.0] as [number, number, number],
 };
 
 /**
  * Tonemap Pass
  *
- * Exposes the HDR scene color (sceneSettings.exposure, the game's pre-exposure), composites
- * the bloom chain onto it the way the game's uberpost does (bloomSettings intensity /
+ * Exposes the HDR scene color (sceneSettings.exposure, a pre-exposure), composites
+ * the bloom chain onto it in URP's uber-post form (bloomSettings intensity /
  * subtract / tint), applies the ACES curve and the manual sRGB encode, writing an ENCODED LDR
  * texture that the FXAA pass consumes (FXAA
  * expects perceptual-domain input, so the encode cannot be left to an sRGB view here).

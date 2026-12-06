@@ -1,9 +1,9 @@
-// LitEffect's dissolve (_USE_DISSOLVE, dump variant b243; material/hgrp/subsystems.ts
+// LitEffect's dissolve (_USE_DISSOLVE; material/hgrp/subsystems.ts
 // litDissolve): d = noise − (offset·2.02 − 1.01) + (scan distance along the object's
 // _DissolveDir ÷ ScanWidth − ScanSchedule) − 1 — the scan term is always on in this variant,
 // whatever _UseScanDissolve says. Returns x = the edge glow sat((EmissiveEdge − d)·EdgeSharp)
-// and y = sat(d·EdgeSharp) − 0.02, the surface dissolved where it is negative. The game's
-// progress drive (the per-draw unity_Float4x5_Param4.x) reads 0.
+// and y = sat(d·EdgeSharp) − 0.02, the surface dissolved where it is negative. The per-draw
+// progress drive no export carries reads 0.
 fn hgrp_liteffect_dissolve(uv0: vec2<f32>, uv1: vec2<f32>, world_position: vec3<f32>) -> vec2<f32> {
     let p = hgrp_liteffect;
     let uv = hgrp_unity_uv(mix(uv0, uv1, clamp(p.dissolve_uv_set, 0.0, 1.0))) * p.dissolve_st.xy + p.dissolve_st.zw +

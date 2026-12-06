@@ -1,4 +1,4 @@
-// lighting.json, the character's Character Info light prefab as the game ships it, copied
+// lighting.json, the character's Character Info light prefab as the asset set has it, copied
 // through by the converter (scripts/hgrp/convert.mjs writeLighting)
 export interface HGRPRigLight {
   // Unity Light.type: 0 spot, 2 point (the rig has no others)

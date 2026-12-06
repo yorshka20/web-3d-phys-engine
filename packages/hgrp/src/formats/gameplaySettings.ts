@@ -1,11 +1,11 @@
 import type { UnityAnimationCurve } from './curve';
 
-// `_global/{movement,formation,aiFollow,aiGlobal}.json` (scripts/hgrp/battle.mjs): the client's
-// gameplay ScriptableObjects, copied verbatim from the export. The types name the fields the
-// viewer reads, in the client's own names; the rest of each asset is there but untyped.
+// `_global/{movement,formation,aiFollow,aiGlobal}.json` (scripts/hgrp/battle.mjs): the data's
+// gameplay ScriptableObjects, copied verbatim from the export. The types name the fields the viewer
+// reads, in the export's own names; the rest of each asset is there but untyped.
 
-// Beyond.Gameplay.MovementSetting: the fields of the ground and air movement the viewer plays.
-// Speeds m/s, accelerations m/s², times s, angles degrees.
+// MovementSetting: the fields of the ground and air movement the viewer plays. Speeds m/s,
+// accelerations m/s², times s, angles degrees.
 export interface HGRPMovementSetting {
   m_Name: string;
   _walkSpeed: number;
@@ -65,10 +65,10 @@ export interface HGRPFormationSlot {
   radius: number;
 }
 
-// Beyond.Gameplay.FormationSetting
+// FormationSetting
 export interface HGRPFormationSetting {
-  // By squad size: scheme i places i + 1 followers (FormationManager.TriggerRandomSlots:
-  // clamp(activeSlots − 2, 0, count − 1), the leader holding slot 0)
+  // By squad size: scheme i places i + 1 followers (the scheme index is clamp(activeSlots − 2, 0,
+  // count − 1), the leader holding slot 0)
   slotSchemes: { slots: HGRPFormationSlot[] }[];
   slotRefreshInterval: number;
   inPosTolerance: number;
@@ -85,7 +85,7 @@ export interface HGRPFollowSpeedRange {
   speedCurve: UnityAnimationCurve;
 }
 
-// Beyond.Gameplay.AIFollowSetting: per entity template id, else `common`
+// AIFollowSetting: per entity template id, else `common`
 export interface HGRPAIFollowSetting {
   followSetting: {
     _keyData: string[];
@@ -97,7 +97,7 @@ export interface HGRPAIFollowSetting {
   };
 }
 
-// Beyond.Gameplay.AIGlobalSetting
+// AIGlobalSetting
 export interface HGRPAIGlobalSetting {
   gaitChangeCD: number;
 }

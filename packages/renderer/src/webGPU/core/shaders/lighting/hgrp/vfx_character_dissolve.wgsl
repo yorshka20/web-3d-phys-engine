@@ -1,5 +1,5 @@
-// VFX_CHARACTER_DISSOLVE on CharacterNPR_VFX (characternpr_vfx b535 lines 298-302 / 315;
-// material/hgrp/subsystems.ts characterDissolve): character_dissolve.wgsl's cut and edge on the
+// VFX_CHARACTER_DISSOLVE on CharacterNPR_VFX (material/hgrp/subsystems.ts
+// characterDissolve): character_dissolve.wgsl's cut and edge on the
 // effect layer's uniform block, whose dissolve fields are the CharacterNPR ones by name. The
 // caller adds the returned edge emission after the exposure clamp, before the premultiply.
 fn hgrp_character_dissolve(

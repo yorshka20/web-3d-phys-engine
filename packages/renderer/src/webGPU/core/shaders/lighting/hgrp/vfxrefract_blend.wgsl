@@ -1,4 +1,4 @@
-// VFXRefract blend (_USE_BLEND, dump variants b207 / b209; material/hgrp/subsystems.ts
+// VFXRefract blend (_USE_BLEND; material/hgrp/subsystems.ts
 // refractBlend): rgb = (1 − BlendColor.a) + texel.rgb × BlendColor.rgb × BlendColor.a, the
 // color's factor; a = the texel's alpha, the opacity's.
 fn hgrp_vfxrefract_blend(uv: vec2<f32>, custom: f32, offset: vec2<f32>) -> vec4<f32> {

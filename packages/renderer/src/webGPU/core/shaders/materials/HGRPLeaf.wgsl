@@ -1,6 +1,6 @@
-// HGRP/Foliage/Leaf — alpha-tested, two-sided leaves. The game writes them to the GBuffer
-// (leaf.shader b667, _NORMAL_MAP; b662 without) under the "Two sided foliage" shading model,
-// whose deferred lighting (lighting/deferredlighting b128) is evaluated here in the forward
+// HGRP/Foliage/Leaf — alpha-tested, two-sided leaves, authored for a GBuffer
+// (with and without _NORMAL_MAP) under the "Two sided foliage" shading model, whose
+// deferred lighting is evaluated here in the forward
 // pass. Its keywords are static subsystems (material/hgrp/subsystems.ts).
 //
 //   albedo        lerp(sat(base.rgb × BaseColor × BrighterScale), BaseColor, TintCover)
@@ -36,7 +36,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         discard;
     }
 
-    // The interpolated frame is used as is, not renormalized, as the game's fragment reads it
+    // The interpolated frame is used as is, not renormalized, to match the reference look
     let t = input.world_tangent.xyz;
     let vertex_n = input.world_normal;
     let b = cross(vertex_n, t) * select(-1.0, 1.0, input.world_tangent.w > 0.0);

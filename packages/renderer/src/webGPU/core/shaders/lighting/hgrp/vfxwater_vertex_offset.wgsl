@@ -1,8 +1,8 @@
-// VFXWater's vertex offset (_USE_VERTOFFSET, dump variant b201; material/hgrp/subsystems.ts
+// VFXWater's vertex offset (_USE_VERTOFFSET; material/hgrp/subsystems.ts
 // waterVertexOffset): a world-space push along _OffsetDir (SwitchDir 1: world axis; 0: the axis
 // in object space) or the normal (2), by _OffsetIntensity plus _OffsetDir.w per unit of
 // custom1.y, times _OffsetTex.r (signed with _Bi_Offset), sampled on uv0 or uv1 (_OffsetUVSet).
-// `normal_dir` is the object normal through the model's 3x3, scale kept, as the game reads it.
+// `normal_dir` is the object normal through the model's 3x3, scale kept, not renormalized.
 fn hgrp_vfxwater_vertex_offset(
     normal_dir: vec3<f32>,
     texcoord0: vec4<f32>,

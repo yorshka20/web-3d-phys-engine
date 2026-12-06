@@ -7,12 +7,12 @@ import {
 } from '../../frame/types';
 
 // The punctual light rig the HGRP character shading reads: the frame's lights that carry HGRP
-// shading inputs (FrameData.scene.lights, `hgrp`) — the game's per-character Character Info
-// lights (`lighting.json`, 41-67 per character), which its forward pass walks as
-// `_LightDataBuffer_PunctualLightData` (hgrp-decompiled-formulas.md §1.11). Positions are world
+// shading inputs (FrameData.scene.lights, `hgrp`) — the asset set's per-character Character Info
+// lights (`lighting.json`, 41-67 per character), which the forward pass walks as
+// `_LightDataBuffer_PunctualLightData` (hgrp-shading-model §1.11). Positions are world
 // space, and the buffer holds every character's lights at once, each rejected by its own range.
 //
-// `nprType` selects which of the game's four character-light formulas applies, and `nprParams`
+// `nprType` selects which of the four character-light formulas applies, and `nprParams`
 // is that type's parameter row — the light's `m_lightNPRData`, whose meaning per type was
 // pinned against the named HGRP fields over the whole roster:
 //
@@ -23,7 +23,7 @@ import {
 //   4 fog      (fogAlpha, falloffFactor, directional, rampBias)  lerps the pixel to its color
 //   16         skipped by the character shader entirely (the scene's floor light)
 //
-// `falloffExponent` is the game's `m_falloffExponent`: < 0 selects the URP curve
+// `falloffExponent` is the data's `m_falloffExponent`: < 0 selects the URP curve
 // 1/(d^2+1) x (1 - (d/r)^4)^2, >= 0 the exponential (1 - (d/r)^2)^exponent. The range is in the
 // assets' metres, as authored: the shading converts the world distance into that space through
 // the draw's own model scale, like every other HGRP length.
@@ -35,8 +35,8 @@ export const sceneLights = {
   // Whether the rig is fed to the GPU at all — the stage's switch, so the picture can be
   // compared against the key-light-only lighting the shading was calibrated with.
   enabled: false,
-  // Multiplier on every light's color. The game's C# side converts a Unity light's `intensity`
-  // into the radiance it writes into the light buffer, and that conversion is not in the rip
+  // Multiplier on every light's color. A Unity light's `intensity` is converted
+  // into the radiance written into the light buffer, and that conversion is not in the export
   // (guess ledger): 1 means "the intensity is the radiance", as URP's unitless punctual lights
   // work, which is what the `m_falloffExponent < 0` curve above belongs to.
   intensityScale: 1,
@@ -94,7 +94,7 @@ export function countSceneLights(lights: readonly LightData[]): number {
 
 // Writes the frame's HGRP lights into `out` and returns how many were written (the count the
 // shading loops to, carried in SceneLighting.env_stand_in.w). A group fade (`weight`) scales the
-// color and, as the game's light group controller does, a fog light's fog alpha.
+// color and, as the authored light group does, a fog light's fog alpha.
 export function packSceneLights(out: Float32Array, lights: readonly LightData[]): number {
   let count = 0;
   const scale = sceneLights.intensityScale;

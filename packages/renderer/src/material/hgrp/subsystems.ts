@@ -132,7 +132,7 @@ export interface HGRPSubsystem {
   // Master switch preset key; requires a tier.
   gate?: string;
   tier?: HGRPSubsystemTier;
-  // The game's shader keyword of a static subsystem. A keyword some controller enables at run
+  // The authored shader keyword of a static subsystem. A keyword some controller enables at run
   // time (VFX_CHARACTER_DISSOLVE) has no material property behind it, so a material's
   // `keywords` select the subsystem as its gate float would; a keyword-only subsystem has no
   // gate.
@@ -150,7 +150,7 @@ export interface HGRPSubsystem {
   // toggle only when something consumes it — a hook or the draw lists; a slot-only subsystem
   // awaiting its implementation (HGRP_UNIMPLEMENTED_SLOTS) shows no dead switch.
   drawList?: { variants: readonly HGRPShaderVariant[] };
-  // The variants whose game shader declares the gate. A subsystem with textures is placed by
+  // The variants whose authored shader declares the gate. A subsystem with textures is placed by
   // the variant slot tables; a hook-only one names its variants here, or a stale toggle left on
   // another shader's material would switch it on. A slot name two shaders both bind (_MainTex
   // is the character effect's layer and the VFXBaseV2 main map) belongs on each variant to the
@@ -197,7 +197,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     tier: 'static',
     textures: ['_BumpMap'],
     // The hair shader's _NORMALMAP reads the diffuse half of _SplitNormalMap and never samples
-    // _BumpMap (hair variant b126).
+    // _BumpMap.
     variants: {
       CharacterNPR_Hair: {
         textures: ['_SplitNormalMap'],
@@ -227,9 +227,9 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       ],
     },
   },
-  // VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21): the standard shader's
-  // last step before exposure — saturation, contrast, brightness, a blend toward a color, and a
-  // view rim. A runtime switch in the game too, so a numeric gate.
+  // VFX color adjustment (_EnableVFXColorAdjustment, hgrp-shading-model §1.21): the standard
+  // shader's last step before exposure — saturation, contrast, brightness, a blend toward a color,
+  // and a view rim. A runtime switch in the authored material too, so a numeric gate.
   { id: 'colorAdjustment', gate: '_EnableVFXColorAdjustment', tier: 'numeric' },
   {
     id: 'spec',
@@ -258,8 +258,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       ],
     },
   },
-  // The clear coat (_CLEARCOAT, formulas §1.14): a second specular layer with its own normal,
-  // F0 and roughness, masked by _ClearCoatMask.r. It takes its Fresnel from the key light's
+  // The clear coat (_CLEARCOAT, hgrp-shading-model §1.14): a second specular layer with its own
+  // normal, F0 and roughness, masked by _ClearCoatMask.r. It takes its Fresnel from the key light's
   // diffuse and highlight, adds its own lobe there and under every rig light, and reflects the
   // environment a second time along its normal. Off-stub: a zero mask, the identity everywhere.
   {
@@ -272,9 +272,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_clear_coat', off: 'hgrp_no_clear_coat(n)' }],
     },
   },
-  // Anisotropic specular (_ANISOTROPY_SPECULAR_ON, formulas §1.15): the key light's GGX and the
-  // rig lights' D stretched along the tangent frame, a second stretched lobe, the environment
-  // reflected off a bent normal; the surface map's G weights all of it. Standard shader only.
+  // Anisotropic specular (_ANISOTROPY_SPECULAR_ON, hgrp-shading-model §1.15): the key light's GGX
+  // and the rig lights' D stretched along the tangent frame, a second stretched lobe, the
+  // environment reflected off a bent normal; the surface map's G weights all of it. Standard shader
+  // only.
   {
     id: 'anisotropy',
     gate: '_UseAnisotropy',
@@ -285,9 +286,9 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_anisotropy', off: 'hgrp_no_anisotropy(n, g)' }],
     },
   },
-  // Stylized fresnel (_STYLIZED_FRESNEL, formulas §1.16): a noise-broken view rim that repaints
-  // the albedo and the shadow color's source toward _StylizedFresnelColor and emits it by its
-  // alpha. The standard, skin and hair shaders all carry it (their slot tables bind the noise).
+  // Stylized fresnel (_STYLIZED_FRESNEL, hgrp-shading-model §1.16): a noise-broken view rim that
+  // repaints the albedo and the shadow color's source toward _StylizedFresnelColor and emits it by
+  // its alpha. The standard, skin and hair shaders all carry it (their slot tables bind the noise).
   {
     id: 'stylizedFresnel',
     gate: '_EnableStylizedFresnel',
@@ -298,7 +299,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_stylized_fresnel', off: 'hgrp_no_stylized_fresnel()' }],
     },
   },
-  // Hair stroke (_STROKE_ON, formulas §3.1): _StrokeMap.r shifts both Kajiya-Kay bands
+  // Hair stroke (_STROKE_ON, hgrp-shading-model §3.1): _StrokeMap.r shifts both Kajiya-Kay bands
   // per strand. Hair shader only (the slot is in the hair table alone).
   {
     id: 'hairStroke',
@@ -310,7 +311,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_hair_stroke', off: '0.0' }],
     },
   },
-  // Parallax glow (_PARALLAX_MAP, formulas §1.17): an emissive pattern marched through
+  // Parallax glow (_PARALLAX_MAP, hgrp-shading-model §1.17): an emissive pattern marched through
   // _ParallaxTex along the tangent-space view ray, lit in _ParallaxColor. The standard shader's;
   // the eye's own parallax is the iris depth shift (eyeParallax).
   {
@@ -325,7 +326,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_parallax_glow', off: 'vec3<f32>(0.0)' }],
     },
   },
-  // Matcap reflection (_MATCAP_ENV_REFLECTION_ON, formulas §1.19): the standard shader's
+  // Matcap reflection (_MATCAP_ENV_REFLECTION_ON, hgrp-shading-model §1.19): the standard shader's
   // _UseMatcap replaces the cubemap the IBL reflects with the matcap read by the view-space
   // normal. Same gate key as the eye's matcap, a different feature: each names its shader.
   {
@@ -339,8 +340,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_env_radiance', off: 'hgrp_env_cube(reflect(-view_dir, n), roughness)' }],
     },
   },
-  // UV2 color (_UV2_COLOR, formulas §1.20): a second-UV mask tints the base at the roots and in
-  // depth and replaces its alpha, faded edge-on — fur cards and tails.
+  // UV2 color (_UV2_COLOR, hgrp-shading-model §1.20): a second-UV mask tints the base at the roots
+  // and in depth and replaces its alpha, faded edge-on — fur cards and tails.
   {
     id: 'uv2Color',
     gate: '_UseUV2Color',
@@ -364,10 +365,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_emission', off: 'vec3<f32>(0.0)' }],
     },
   },
-  // The character VFX layer, the game's _CHARACTER_VFX_SPECIAL keyword of the standard, skin and
-  // hair shaders alike (hgrp-decompiled-formulas.md §6.1): an HDR flow layer added to the shaded color — the embers
-  // along Laevatian's cloth edges, the fissure glow through Ardelia's fur. Distinct from `vfx`
-  // below, which is the stand-alone CharacterNPR_VFX effect material.
+  // The character VFX layer, the _CHARACTER_VFX_SPECIAL keyword of the standard, skin and hair
+  // shaders alike (hgrp-shading-model §6.1): an HDR flow layer added to the shaded color — the
+  // embers along Laevatian's cloth edges, the fissure glow through Ardelia's fur. Distinct from
+  // `vfx` below, which is the stand-alone CharacterNPR_VFX effect material.
   {
     id: 'vfxSpecial',
     gate: '_EnableCharacterVFX',
@@ -378,10 +379,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_vfx_special', off: 'vec3<f32>(0.0)' }],
     },
   },
-  // Fur (the standard shader's _CHARACTER_FUR keyword; formulas §6.2): the shells baked into the
-  // mesh get pushed out per layer in the vertex stage and cut into strands, root-shaded and
-  // lit toward the tips in the fragment stage. The noise map falls back to the Properties
-  // white when a preset sets none (Ardelia's does), the direction map to the Properties bump.
+  // Fur (the standard shader's _CHARACTER_FUR keyword; hgrp-shading-model §6.2): the shells baked
+  // into the mesh get pushed out per layer in the vertex stage and cut into strands, root-shaded
+  // and lit toward the tips in the fragment stage. The noise map falls back to the Properties white
+  // when a preset sets none (Ardelia's does), the direction map to the Properties bump.
   {
     id: 'fur',
     gate: '_UseCharacterFur',
@@ -396,7 +397,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       ],
     },
   },
-  // The fur's dye layer (_CHARACTER_FUR_DYE, its own keyword in the game): a screen blend of
+  // The fur's dye layer (_CHARACTER_FUR_DYE, its own keyword): a screen blend of
   // the dye map into the base color ahead of the shade blend.
   {
     id: 'furDye',
@@ -474,10 +475,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   { id: 'eyeTint' },
   { id: 'eyeParallax' },
   { id: 'eyeLayer' },
-  // Silk stockings (_SILK_STOCKINGS, formulas §1.12): a view-dependent coverage that pulls the
-  // albedo and the shadow color toward _SilkStockingsColor, and an anisotropic GGX lobe along the
-  // mesh tangent; _SilkStockingsMask drives the lobe in the advanced mode. Off-stub: the inputs
-  // as sampled and no lobe.
+  // Silk stockings (_SILK_STOCKINGS, hgrp-shading-model §1.12): a view-dependent coverage that
+  // pulls the albedo and the shadow color toward _SilkStockingsColor, and an anisotropic GGX lobe
+  // along the mesh tangent; _SilkStockingsMask drives the lobe in the advanced mode. Off-stub: the
+  // inputs as sampled and no lobe.
   {
     id: 'silkStockings',
     gate: '_SilkStockings',
@@ -491,7 +492,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       ],
     },
   },
-  // The hair's cut-out over the brow (formulas §5): where the mask is below
+  // The hair's cut-out over the brow (hgrp-shading-model §5): where the mask is below
   // _HairBrowMaskThreshold the hair material's own draw discards; those strands are drawn again
   // by HGRPHairUnderBrowStage, yielding to the brow and iris. Off-stub: an opaque mask.
   {
@@ -509,10 +510,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     shaders: ['CharacterNPR_VFX'],
     textures: ['_MainTex', '_BlendTex', '_DisturbTex1', '_MaskTex'],
   },
-  // HGRP/Effect/VFXBaseV2, the game's general effect shader (materials/HGRPVfxBase.wgsl): the
-  // main map under a tint, and up to six sampled layers (_SAMPLE_TEX0.._5) each assigned to a
-  // role — disturb, second disturb, weight, mask, blend, dissolve. The role switches
-  // (_UseDisturb, _UseDissolve, _UseNearCameraFade) are runtime toggles in the game, so numeric.
+  // HGRP/Effect/VFXBaseV2, the general effect shader (materials/HGRPVfxBase.wgsl): the main map
+  // under a tint, and up to six sampled layers (_SAMPLE_TEX0.._5) each assigned to a role —
+  // disturb, second disturb, weight, mask, blend, dissolve. The role switches (_UseDisturb,
+  // _UseDissolve, _UseNearCameraFade) are runtime toggles in the authored material, so numeric.
   { id: 'vfxBase', shaders: ['VFXBaseV2'], textures: ['_MainTex'] },
   { id: 'vfxBaseDisturb', gate: '_UseDisturb', tier: 'numeric' },
   { id: 'vfxBaseDissolve', gate: '_UseDissolve', tier: 'numeric' },
@@ -553,8 +554,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_vfxbase_fresnel', off: 'color' }],
     },
   },
-  // The polar and screen UV sets a layer's uv weights .z / .w mix in. The game compiles both
-  // under one keyword pair (_USE_POLARUV _USE_SCREENUV, on when either toggle is) and branches
+  // The polar and screen UV sets a layer's uv weights .z / .w mix in. The authored shader compiles
+  // both under one keyword pair (_USE_POLARUV _USE_SCREENUV, on when either toggle is) and branches
   // on each toggle inside, so each is its own gate here. Off: the set reads zero.
   {
     id: 'polarUv',
@@ -629,7 +630,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_vfxice_fresnel', off: 'vec2<f32>(0.0, 1.0)' }],
     },
   },
-  // _USE_DISSOLVE, which the game compiles in when the dissolve reads _DissolveTex
+  // _USE_DISSOLVE, which the authored shader compiles in when the dissolve reads _DissolveTex
   // (_DissolveTexChannel 1) rather than the main map's alpha. The keyword also requires the
   // _UseDissolve toggle, a uniform here: with it off the dissolve source is never read, so
   // gating on the channel alone draws the same picture. Off: the main map's alpha.
@@ -698,7 +699,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     },
   },
   // _USE_RGBOFFSET: the split reads two offsets (d and d·_GOffset) instead of one. It does
-  // nothing without _USE_RBOFFSET (the game's MASK+RGBOFFSET blob equals its MASK blob). Off:
+  // nothing without _USE_RBOFFSET (MASK+RGBOFFSET compiles to the same program as MASK alone). Off:
   // the single offset read.
   {
     id: 'refractRgbOffset',
@@ -832,7 +833,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_liteffect_dissolve', off: 'vec2<f32>(0.0, 1.0)' }],
     },
   },
-  // VFX_CHARACTER_DISSOLVE (characternpr b882 lines 876-878 / 972): the dissolve an entity
+  // VFX_CHARACTER_DISSOLVE: the dissolve an entity
   // effect drives on the character's own materials — a clip along _CutOffDirection plus a
   // noise threshold, and an emissive band at the edge. Runtime-only: no material property
   // toggles the keyword, the effect's material override does. Every pass that draws the
@@ -863,7 +864,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     },
   },
   // HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl): the main map under a tint, with the
-  // features the entity effects' overlays use — each a shader keyword of the game, switched by
+  // features the entity effects' overlays use — each an authored shader keyword, switched by
   // its toggle. The polar / screen UV sets and the fresnel are VFXBaseV2's subsystems above.
   { id: 'vfxAdvance', shaders: ['VFXAdvance', 'VFXCaptureMesh'], textures: ['_MainTex'] },
   // _USE_MASK: the color and opacity multiplied by _MaskTex (read as (1, 1, 1, r) by default).
@@ -975,7 +976,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   },
 ];
 
-// One of VFXBaseV2's sampled layers (_SAMPLE_TEXn; the game's keywords are cumulative, so a
+// One of VFXBaseV2's sampled layers (_SAMPLE_TEXn; the authored keywords are cumulative, so a
 // material enables a prefix of them). Off: a texel of zero, which the layer's role weights —
 // packed zero for a disabled slot (params.ts) — never read anyway.
 function vfxBaseSampleTex(slot: 0 | 1 | 2 | 3 | 4 | 5): HGRPSubsystem {

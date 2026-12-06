@@ -5,9 +5,9 @@ import type { Gait } from './MoveIntentComponent';
 export type PerGait = Readonly<Record<Gait, number>>;
 
 /**
- * How a character moves (CharacterMovementSystem): the client's MovementSetting resolved for
- * one character. Lengths are in the entity's own units (its model space), so they hold at any
- * scale the entity is drawn at; times are seconds, angles radians.
+ * How a character moves (CharacterMovementSystem): the data's MovementSetting resolved for one
+ * character. Lengths are in the entity's own units (its model space), so they hold at any scale the
+ * entity is drawn at; times are seconds, angles radians.
  */
 export interface MovementTuning {
   // Ground speed of each gait at full intent, units/s

@@ -1,5 +1,5 @@
 // Character VFX layer (_EnableCharacterVFX, the standard shader's _CHARACTER_VFX_SPECIAL
-// keyword; hgrp-decompiled-formulas.md §6.1, transcribed from characternpr b404): an HDR flow
+// keyword; hgrp-shading-model.md §6.1): an HDR flow
 // layer the shading core adds to the lit color ahead of the IBL, like the emission. The blend
 // map, read at the material's UV set scrolled by _VFXSpecialParam.zw x time, gives in R the
 // dissolve threshold and the warp of the main map's UV, and as RGBA the tinted flow; the main

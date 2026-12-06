@@ -1,5 +1,5 @@
 // Stylized fresnel subsystem (_EnableStylizedFresnel / _STYLIZED_FRESNEL,
-// hgrp-decompiled-formulas.md §1.16): a view-angle rim, breaking up through a noise map, that
+// hgrp-shading-model.md §1.16): a view-angle rim, breaking up through a noise map, that
 // repaints the albedo toward _StylizedFresnelColor (fully on the lit side, by
 // _StylizedFresnelShadow on the shadow color) and emits that color x its alpha. The noise reads
 // UV0 or UV1 by _StylizedUVSet (the polar set is unused by every material), scrolling by

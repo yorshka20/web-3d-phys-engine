@@ -318,9 +318,9 @@ function mirrorMatrix(columnMajor) {
   return out;
 }
 
-// A VFXSceneDark (the client's "scene color adjustment", HGVFXManager): while its object is
-// active and it is enabled it scales the colour of everything drawn before the transparents
-// except the characters. Colours as authored (linear, Unity's Color fields)
+// A VFXSceneDark (a "scene color adjustment" component): while its object is active and it is
+// enabled it scales the colour of everything drawn before the transparents except the characters.
+// Colours as authored (linear, Unity's Color fields)
 function sceneDarkOf(data, node) {
   const color = data._sceneDarkColor;
   return {
@@ -504,8 +504,8 @@ export class EffectCook {
               if (cfg.randomDelay) this.drop('effectLogic:randomDelay', where);
               for (const vfx of data.effectEntityRenderVfxCfg?.vfxNames ?? []) entityVfx.add(vfx);
             } else if ('startAnimationClip' in data) {
-              // The client's EffectAnimation: its clips are the effect's `effectAnimation`
-              // animator rows (vfx-animation.mjs)
+              // An EffectAnimation component: its clips are the effect's `effectAnimation` animator
+              // rows (vfx-animation.mjs)
             } else if (component.script === 'VFXSceneDark') {
               this.scripts.set(String(data.m_Script.m_PathID), component.script);
               sceneDarks.push(sceneDarkOf(data, node));
@@ -1072,12 +1072,11 @@ export function meshDocument(srcDir, source, name) {
 /**
  * A character's triggers keyed by the character clips the viewer plays, from the Animators its
  * folder exports (animator-controller.mjs readAnimators). Entering a state spawns the state's
- * AnimatorBehaviourPlayEffect items. The client plays a state by full path on the character's
- * Animator and every prop's alike, so a prop state's effects join the character state of the
- * same full path, under that state's clip. `placeEffect(mount, mountPoint)` (vfx-mounts.mjs
- * readVfxMounts) says where an effect of the Animator on that attachment row (null: the
- * character's own) mounts, and throws when it cannot. Triggers that cannot be placed or paired
- * are dropped into `stats`.
+ * AnimatorBehaviourPlayEffect items. A state plays by full path on the character's Animator and
+ * every prop's alike, so a prop state's effects join the character state of the same full path,
+ * under that state's clip. `placeEffect(mount, mountPoint)` (vfx-mounts.mjs readVfxMounts) says
+ * where an effect of the Animator on that attachment row (null: the character's own) mounts, and
+ * throws when it cannot. Triggers that cannot be placed or paired are dropped into `stats`.
  */
 export function cookTriggers(character, animators, effectNames, stats, { placeEffect }) {
   const byClip = {};
@@ -1137,12 +1136,11 @@ export function cookTriggers(character, animators, effectNames, stats, { placeEf
 }
 
 /**
- * The effects a character's display config (`attachments/display_config.json`, the client's
- * CharacterDisplayData) plays outside its Animator: the weapon change effects
- * (CharUIModelMono.PlayWeaponChangeEffect) and the max-potential effects (LoadPotentialEffects),
- * each placed on a glb node by `placeDisplay(entry)` (vfx-mounts.mjs), with its follow flags and
- * its offset in the mount's frame; and the weapon appear / disappear effects, which are entity
- * render VFX the weapon's EntityRenderHelper plays (listed by name, not drawn yet). Entries that
+ * The effects a character's display config (`attachments/display_config.json`, the data's
+ * CharacterDisplayData) plays outside its Animator: the weapon change effects and the max-potential
+ * effects, each placed on a glb node by `placeDisplay(entry)` (vfx-mounts.mjs), with its follow
+ * flags and its offset in the mount's frame; and the weapon appear / disappear effects, which are
+ * entity render VFX the weapon's render helper plays (listed by name, not drawn yet). Entries that
  * cannot be placed are dropped into `stats`.
  */
 export function cookDisplayConfig(config, effectNames, stats, { placeDisplay }) {

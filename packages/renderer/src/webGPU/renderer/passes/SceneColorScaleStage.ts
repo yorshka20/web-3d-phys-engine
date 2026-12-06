@@ -11,10 +11,10 @@ import { WebGPUContext } from '../../core/WebGPUContext';
 const IDENTITY = 0.99;
 
 /**
- * The game's SceneColorAdjustment draw (HGVFXManager, the VFXSceneDark effects): the forward
+ * The SceneColorAdjustment draw (the VFXSceneDark effects): the forward
  * target scaled by FrameData's `scene.colorScale`, after the opaque walks and before the
  * transparents, everywhere but on the characters. A fullscreen multiply (Blend DstColor Zero)
- * whose stencil test is the game's: Ref 3, ReadMask 71, Comp Greater — every character stamps
+ * whose stencil test is Ref 3, ReadMask 71, Comp Greater — every character stamps
  * bit 2, so its pixels fail and keep their colour. The scale goes in as the blend constant, so
  * the stage owns no buffer or bind group.
  */

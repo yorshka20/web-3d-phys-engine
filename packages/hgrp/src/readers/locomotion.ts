@@ -82,9 +82,9 @@ const JUMP_LANDS: Partial<Record<JumpKind, string>> = {
   sprint: 'sprint_jump_land',
 };
 const FALL = 'fall_loop';
-// The dodges: forward (asked on the move) and back (from a stand). Each comes as `_l` / `_r`
-// with the same root motion and foot marks, and as `_01` / `_02` variants; which of them the
-// game plays is in its dodge skill's data, which the export lacks, so the first stands for all
+// The dodges: forward (asked on the move) and back (from a stand). Each comes as `_l` / `_r` with
+// the same root motion and foot marks, and as `_01` / `_02` variants; which of them plays is in the
+// dodge skill's data, which the export lacks, so the first stands for all
 const DODGES = { forward: 'battle_dodge_f_l', back: 'battle_dodge_b_l' } as const;
 // The dash a tap of the dodge key makes on the move, off either foot (`_l` / `_r`)
 const DASH = 'sprint_dash';
@@ -202,8 +202,8 @@ export function hgrpActionClips(names: readonly string[]): {
   };
 }
 
-// A character's own personality clips (`A_actor_<actor>_<gait>_loop_additive`): the client's
-// LoopBodyAddLayer plays them additively over the body type's locomotion, by gait
+// A character's own personality clips (`A_actor_<actor>_<gait>_loop_additive`): an additive body
+// layer plays them over the body type's locomotion, by gait
 const PERSONALITY_CLIP = /^A_actor_[^_]+_(idle|walk|run|sprint)_loop_additive$/;
 
 /** The personality clips among a character's own clip names, by the gait each adds to. */

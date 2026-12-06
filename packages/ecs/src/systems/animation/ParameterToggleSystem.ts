@@ -69,8 +69,8 @@ export class ParameterToggleSystem extends System {
 }
 
 /**
- * The effect side of the machine (the client's WeaponBundle), on the machine's clock: every
- * transition stops both effect lists, then plays the one it names. A restarted machine drops
+ * The effect side of the machine (the prop's appear / disappear effects), on the machine's clock:
+ * every transition stops both effect lists, then plays the one it names. A restarted machine drops
  * the calls it made before.
  */
 function playTransitions(

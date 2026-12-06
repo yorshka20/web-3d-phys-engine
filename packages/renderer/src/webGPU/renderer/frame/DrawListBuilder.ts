@@ -183,7 +183,7 @@ function byStateCost(a: DrawItem, b: DrawItem): number {
 
 /**
  * Position of an opaque draw in the HGRP stencil choreography (material/hgrp hgrpStencilRole,
- * the game's PreGBuffer order): the eye group stamps first (0), so that everything else (1)
+ * in PreGBuffer order): the eye group stamps first (0), so that everything else (1)
  * restamps its own pixels wherever it is in front of a brow; the under-brow hair strands, which
  * skip every pixel still carrying the eye bit, are a separate stage after the walk.
  */

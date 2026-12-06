@@ -36,8 +36,8 @@ export interface HGRPCharacterSource {
   avatarBindingUrl?: string;
   // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
   facialUrl?: string;
-  // The Character Info light rig (prefabs/lightRig.ts); three characters have no Character
-  // Info prefab in the client build and therefore no rig
+  // The Character Info light rig (prefabs/lightRig.ts); three characters have no Character Info
+  // prefab in the asset set and therefore no rig
   lightingUrl?: string;
   // The converter's binding of the rig's follower anchors to the glb
   lightingBindingUrl?: string;
@@ -60,7 +60,7 @@ export interface HGRPCharacterSource {
 // one asset per model, one entity per socket it fills
 export interface HGRPWeaponSource {
   id: string;
-  // The client's weapon type (`sword`, `funnel`, ...): weapons of one type fit the same sockets
+  // The data's weapon type (`sword`, `funnel`, ...): weapons of one type fit the same sockets
   type: string;
   rarity: number;
   name: { en: string; cn: string };

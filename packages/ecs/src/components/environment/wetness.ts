@@ -17,11 +17,10 @@ export interface WetnessSettings {
 }
 
 /**
- * One wetness channel of a character, as the client's controllers run it (CharUIRainEffectMono,
- * RainController): exposure sets the target from the intensity's curves; the end of the exposure
- * starts a timer, and when it runs out the channel dries toward 0. A new exposure stops the
- * timer. The value is a SmoothedFloat, so the channel approaches its targets exactly as the
- * game's does.
+ * One wetness channel of a character: exposure sets the target from the intensity's curves; the end
+ * of the exposure starts a timer, and when it runs out the channel dries toward 0. A new exposure
+ * stops the timer. The value is a SmoothedFloat, so the channel approaches its targets on a damped
+ * curve and settles exactly on them.
  */
 export class WetnessChannel {
   readonly smoothed = new SmoothedFloat(0);
@@ -37,7 +36,7 @@ export class WetnessChannel {
     this.dryTimer = null;
   }
 
-  /** CharUIRainEffectMono.SetIsWet: exposed at `intensity`, or the exposure ended. */
+  /** Exposed at `intensity`, or the exposure ended. */
   expose(exposed: boolean, intensity: number, settings: WetnessSettings): void {
     if (exposed) {
       this.dryTimer = null;
@@ -48,7 +47,7 @@ export class WetnessChannel {
     }
   }
 
-  /** CharUIRainEffectMono.Tick: run the drying timer, then step the value. */
+  /** Run the drying timer, then step the value. */
   tick(deltaTime: number, settings: WetnessSettings): void {
     if (this.dryTimer !== null && this.dryTimer >= 0) {
       this.dryTimer -= deltaTime;

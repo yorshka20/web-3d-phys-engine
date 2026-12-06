@@ -4,14 +4,13 @@
  *
  *   <actor>/cameras/<clip>.json   HGRPCameraTrack (packages/hgrp/src/readers/skillCamera.ts)
  *
- * The client samples such a clip onto the skill camera prefab's root (AnimatedCameraController
- * .LateTick: AnimationClip.SampleAnimation at the action's play time), the root parented under
- * a node that follows the character's root: the clip's root position and rotation are the
- * camera's pose in the character's frame, its `Camera.field of view` the vertical FOV. The
- * export carries those as per-frame values (`.curves.json` `transformCurves` on path "",
- * `otherCurves`); they are converted to the engine's frame the way every Unity transform is
- * (attachments.mjs unityLocalToFbx: X mirrored), so the engine places the camera with the
- * character's world matrix alone.
+ * Such a clip is sampled onto the skill camera prefab's root (AnimationClip.SampleAnimation at the
+ * action's play time, after the animation), the root parented under a node that follows the
+ * character's root: the clip's root position and rotation are the camera's pose in the character's
+ * frame, its `Camera.field of view` the vertical FOV. The export carries those as per-frame values
+ * (`.curves.json` `transformCurves` on path "", `otherCurves`); they are converted to the engine's
+ * frame the way every Unity transform is (attachments.mjs unityLocalToFbx: X mirrored), so the
+ * engine places the camera with the character's world matrix alone.
  *
  * Which clip a key names comes from the export (`clipName` beside the clip's PathID); a key it
  * does not name is left out and counted, never matched by clip name.

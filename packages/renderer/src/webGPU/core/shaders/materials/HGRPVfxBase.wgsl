@@ -1,6 +1,6 @@
-// HGRP/Effect/VFXBaseV2 — the game's general effect shader: weapon trails, skill sheets, scene
-// effects, on mesh renderers and on particles alike. Transcribed from the `vfxbasev2`
-// ForwardOnly pass (dump variant b1422 base, b1425 / b1428 / b1432 / b1435 / b1438 / b1439 one
+// HGRP/Effect/VFXBaseV2 — the general effect shader: weapon trails, skill sheets, scene
+// effects, on mesh renderers and on particles alike. The `vfxbasev2`
+// ForwardOnly pass (a base form, and one
 // to six sampled layers). Its keywords are static subsystems here (material/hgrp/subsystems.ts):
 // each enabled hook samples its texture, a disabled one is a generated stub; its float toggles
 // are uniform fields (HGRPVfxBaseParams).
@@ -44,7 +44,7 @@
 struct HGRPVfxBaseVaryings {
     @builtin(position) position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
-    // Normalized per vertex and not again per fragment, as the game's fresnel reads it
+    // Normalized per vertex and not again per fragment, as the fresnel reads it
     @location(1) world_normal: vec3<f32>,
     @location(2) texcoord0: vec4<f32>,
     @location(3) texcoord1: vec4<f32>,

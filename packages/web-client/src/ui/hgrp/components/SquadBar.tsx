@@ -4,10 +4,10 @@ import { useText } from '../../i18n/locale';
 import { useMessages } from '../messages';
 
 /**
- * The squad in control mode, in the corner the game keeps it: one tile per member, numbered
- * by the key that hands it control, the one under control lit. A tile shows the middle of the
- * character's head card, where the face is (the game's squad bar icon is not in the export); a
- * character without one shows its initial.
+ * The squad in control mode, in the usual squad-bar corner: one tile per member, numbered by the
+ * key that hands it control, the one under control lit. A tile shows the middle of the character's
+ * head card, where the face is (the data's squad bar icon is not in the export); a character
+ * without one shows its initial.
  */
 export function SquadBar() {
   const squad = useWorkbench((state) => state.control.squad);

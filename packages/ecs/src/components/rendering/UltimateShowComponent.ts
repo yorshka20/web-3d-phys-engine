@@ -12,11 +12,10 @@ export interface UltimateShowComponentProps {
 }
 
 /**
- * The ultimate shows of a host's skills (the client's UltimateShowAction): while the cast its
- * SkillCastComponent reports is inside one, the camera draws only the host and what is drawn
- * with it (UltimateShowAction puts the caster on the UltimateShow layer and sets the main
- * camera's culling mask to that layer alone; EffectManager.ResetAllUltimateEffect moves the
- * caster's effects there): the level, the other characters and their effects drop out.
+ * The ultimate shows of a host's skills (the timeline's UltimateShowAction): while the cast its
+ * SkillCastComponent reports is inside one, the camera draws only the host and what is drawn with
+ * it (the caster and its effects go on a layer of their own and the main camera culls everything
+ * else): the level, the other characters and their effects drop out.
  */
 export class UltimateShowComponent extends Component {
   static componentName = 'UltimateShow';

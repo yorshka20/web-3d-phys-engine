@@ -7,11 +7,11 @@ import type {
 } from '../graph/graph';
 
 /**
- * A humanoid locomotion graph, built from a clip set (LocomotionSet) by the roles its clips
- * play: gait cycles, starts, stops, turns on the spot, pivots, jumps. The rules follow the
- * clips' own curves (Unity Animator parameters the game authors on its locomotion clips):
- * the phase curve keeps feet in step across states, the foot mark picks the foot a jump goes
- * off, and the block curve holds a clip until it may hand over.
+ * A humanoid locomotion graph, built from a clip set (LocomotionSet) by the roles its clips play:
+ * gait cycles, starts, stops, turns on the spot, pivots, jumps. The rules follow the clips' own
+ * curves (Unity Animator parameters authored on the set's locomotion clips): the phase curve keeps
+ * feet in step across states, the foot mark picks the foot a jump goes off, and the block curve
+ * holds a clip until it may hand over.
  */
 
 export type LocomotionGait = 'walk' | 'run' | 'sprint';
@@ -69,8 +69,8 @@ export interface LocomotionSet {
     falls: Partial<Record<LocomotionFoot, string>>;
     lands: Partial<Record<JumpKind, Partial<Record<LocomotionFoot, FootedClip>>>>;
   };
-  // The character's own manner of standing and moving, added over the set's (the client's
-  // LoopBodyAddLayer): an additive clip per gait, each with an additive reference pose
+  // The character's own manner of standing and moving, added over the set's as an additive body
+  // layer: an additive clip per gait, each with an additive reference pose
   personality?: Partial<Record<'idle' | LocomotionGait, string>>;
   // What the character does standing its ground: the normal attack's segments, which the
   // caller chains (COMBO_PARAM), the skill, the ultimate skill, the combo skill, and the dodge
@@ -145,11 +145,11 @@ const BLOCK_CURVE = 'BlockTransition';
 // Raised while a turn just entered may still take a new angle; another turn follows only
 // after it
 const NEW_TURN_CURVE = 'isDuringNewTurnInsitu';
-// A stand turns toward a way to face further off than this; nearer, it stays as it is (the
-// client's least angle a turn chains on)
+// A stand turns toward a way to face further off than this; nearer, it stays as it is (the least
+// angle a turn chains on)
 const TURN_ABOVE = (20 * Math.PI) / 180;
 // Moving, an asked direction further off the facing than this turns about with a pivot; the
-// client's threshold (CharacterPivotComponentData.minPivotAngle) is not exported
+// authored threshold (CharacterPivotComponentData.minPivotAngle) is not in the export
 const PIVOT_ABOVE = (3 * Math.PI) / 4;
 // A walk's pivot has turned about by half its length and walks on in step from there
 const WALK_PIVOT_EXIT = 0.5;
@@ -376,9 +376,8 @@ export function locomotionGraph(
   };
 }
 
-// The curve a clip suppresses the personality layer with: its weight is 1 − the curve's
-// blended value (CharacterAnimationBlackboard sets the layer's weight so). The gait cycles do
-// not carry it; starts, landings and pivots ramp it, jumps hold it at 1.
+// The curve a clip suppresses the personality layer with: its weight is 1 − the curve's blended
+// value. The gait cycles do not carry it; starts, landings and pivots ramp it, jumps hold it at 1.
 const PERSONALITY_SUPPRESS_CURVE = 'LoopBodyAddWeight';
 // The personality layer's crossfades, seconds: into a gait, and back to the stand (the
 // controller's LoopBodyAddLayer transitions)

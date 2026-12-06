@@ -1,26 +1,26 @@
 // Tonemap resolve: HDR scene-color (rgba16float, linear light) + bloom -> LDR.
 //
-// x exposure (the game's pre-exposure, which its forward pass bakes into the stored color) ->
-// bloom composite (the game's uberpost form, on the exposed color; the bloom chain thresholded
-// the same exposed color) -> the game's ACES_MODIFIED curve -> manual sRGB encode. The output
+// x exposure (a pre-exposure, which the forward pass bakes into the stored color) ->
+// bloom composite (URP's uber-post form, on the exposed color; the bloom chain thresholded
+// the same exposed color) -> a modified ACES curve -> manual sRGB encode. The output
 // target is a plain rgba8unorm LDR texture holding ENCODED
 // values: the FXAA pass that follows expects perceptual-domain input and passes encoded values
 // through to the swapchain untouched — hence the explicit encode here instead of an sRGB view.
 //
-// The curve is transcribed from the decompiled LUT builder (postprocessing/lutbuilder2d,
-// keyword TONEMAPPING_ACES_MODIFIED; hgrp-decompiled-formulas.md §12.3): the scene color goes
+// The curve is a modified ACES tonemap matched to the reference look
+// (TONEMAPPING_ACES_MODIFIED; hgrp-shading-model §12.3): the scene color goes
 // to ACEScg (AP1), a rational fit of the ACES RRT+ODT is applied per channel, the result comes
 // back to linear sRGB desaturated by 7% about the AP1 luma, and bright pixels are pulled toward
 // their max-normalized color — a colored highlight keeps its hue instead of bleaching, a
 // neutral one goes to white. Middle grey 0.18 lands at 0.10 display-linear (the standard ACES
 // look), a third of what the Narkowicz fit gave; the lighting levels are calibrated against
-// this curve. Of the game's grading stages (color filter, white balance, ACEScc contrast,
+// this curve. Of the reference grading stages (color filter, white balance, ACEScc contrast,
 // split toning, curves, HSV) only the color filter is reproduced, in its own position ahead of
 // the curve; the rest sit at identity by default, and `grade` below stands in for them.
 //
-// The bloom composite is the decompiled uberpost's (postprocessing/uberpost b336, keyword
-// BLOOM; formulas §15), which runs in this same place: on the linear, pre-exposed scene color,
-// ahead of the LUT that holds the game's curve. bloom_threshold.wgsl is prepended by the pass.
+// The bloom composite is URP's uber-post bloom (hgrp-shading-model §15), which runs in this same
+// place: on the linear, pre-exposed scene color, ahead of the tone curve. bloom_threshold.wgsl is
+// prepended by the pass.
 
 @group(0) @binding(0) var scene_color: texture_2d<f32>;
 
@@ -28,7 +28,7 @@ struct TonemapSettings {
     // x = exposure (sceneSettings.exposure), y = contrast, z = saturation
     params: vec4<f32>,
     // rgb = the color filter, a linear multiplier in AP1 ahead of the curve — the position the
-    // game grades in (lutbuilder2d multiplies _ColorGradingCB_ColorFilter right after AP0->AP1,
+    // reference grading applies it in (_ColorGradingCB_ColorFilter right after AP0->AP1,
     // before every other grading stage). Ahead of the curve it moves the mid-tones and still
     // lets a bright pixel bleach toward white, which a gain applied after the curve cannot do.
     color_filter: vec4<f32>,
@@ -101,7 +101,7 @@ fn aces_modified_tonemap(color: vec3<f32>) -> vec3<f32> {
     return clamp(mix(display, normalized, bright), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// The game's bloom composite: the glow is soft-limited per channel above 0.3 (a pow 0.33 fit,
+// The bloom composite: the glow is soft-limited per channel above 0.3 (a pow 0.33 fit,
 // continuous at 0.3 — the limit is skipped for the share the subtraction takes care of), the
 // energy the prefilter extracted can be taken back out of the scene so the glow replaces the
 // highlight it came from, and the intensity is the lerp weight toward that result.

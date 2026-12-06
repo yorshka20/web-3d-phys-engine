@@ -7,7 +7,7 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
  *
  * Anti-aliasing over the tonemap's ENCODED LDR image (or the TAA resolve), into its own
  * texture of the input's format: the AA stage of the post chain, which the sharpen and the
- * presenting blit follow — the game sharpens the anti-aliased image, so the filter that
+ * presenting blit follow — the reference look sharpens the anti-aliased image, so the filter that
  * softens texture detail must run first. Fixed post-process pass, builds its shader/pipeline
  * directly — same rules as TonemapPass. Renderer-private, constructor-wired.
  */

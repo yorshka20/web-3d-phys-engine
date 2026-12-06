@@ -26,9 +26,9 @@ export type SkillCameraYawInherit =
   | { kind: 'custom'; degrees: number };
 
 /**
- * One take-over of the view on a skill's timeline (the client's AnimatedCameraAction): from
- * `start` seconds into the cast the track plays for `duration` seconds on its own clock, then
- * the view goes back to the third-person camera — cut, or blended over `easeOut` seconds.
+ * One take-over of the view on a skill's timeline (the timeline's AnimatedCameraAction): from
+ * `start` seconds into the cast the track plays for `duration` seconds on its own clock, then the
+ * view goes back to the third-person camera — cut, or blended over `easeOut` seconds.
  */
 export interface SkillCameraAction {
   start: number;

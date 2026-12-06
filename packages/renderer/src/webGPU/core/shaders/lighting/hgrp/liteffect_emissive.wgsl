@@ -1,4 +1,4 @@
-// LitEffect's emissive map (_EMISSIVE_MAP, dump variant b236; material/hgrp/subsystems.ts
+// LitEffect's emissive map (_EMISSIVE_MAP; material/hgrp/subsystems.ts
 // litEmissive): EmissiveColor × map.r, plus the g / b / a colors with _EmissiveType, × the
 // albedo unless _AlbedoAffectEmissive, ÷ exposure when ignoring it, × _EmissiveRemap. The
 // no-map fresnel term reads properties no material declares (0).

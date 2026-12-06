@@ -1,14 +1,13 @@
-// The character weather shading (task 15, formulas of the 1.7.2 CharacterNPR fragment b544
-// L425-441 and L609-823): a character the rain reaches, or that is soaked, gets beaded drops,
+// The character weather shading (the CharacterNPR wet and snow model): a character the rain reaches, or that is soaked, gets beaded drops,
 // streaks down its vertical faces and a darker, glossier surface. How wet the draw is arrives
 // per draw in the MVP block (RenderData.environmentEffect); the drop and streak textures and
 // their tiling are frame globals (renderer/sceneWeather.ts). The patterns are projected
 // triplanar from the bind-pose vertex, so they stay on the cloth as it moves.
 //
 // Not a static subsystem: whether a draw is wet changes at runtime, so the shading gates on
-// the draw's intensities (the game's [branch]) instead of a permutation.
+// the draw's intensities (a dynamic branch) instead of a permutation.
 
-// The game's `_Time.x`
+// Unity's `_Time.x` convention: seconds / 20
 fn hgrp_weather_time() -> f32 {
     return time_data.time / 20.0;
 }
@@ -95,7 +94,7 @@ fn hgrp_rain_drops(
     return vec4<f32>(a.xy + b.xy + c.xy, max(c.z, max(a.z, b.z)), max(a.w, max(b.w, c.w)));
 }
 
-// The triplanar weights of the game: (|n| - 0.2)^3, floored and normalized
+// Triplanar blend weights: (|n| - 0.2)^3, floored and normalized
 fn hgrp_rain_triplanar(n: vec3<f32>) -> vec3<f32> {
     let a = abs(n) - vec3<f32>(0.2);
     let w = max(a * a * a, vec3<f32>(6.103515625e-05));
@@ -201,7 +200,7 @@ fn hgrp_weather_cloth(
     return HGRPWetCloth(
         normalize(mix(n, wet_n, mask)),
         wet_roughness,
-        // The reflection lookup takes the drops' sharpness on top (b544 L930)
+        // The reflection lookup takes the drops' sharpness on top
         mix(wet_roughness, sharp, mask),
         mix(1.0, 0.5, spread * (1.0 - porous) * (1.0 - smooth_porous)),
         mask * metal,
@@ -213,8 +212,7 @@ fn hgrp_wet_albedo(albedo: vec3<f32>, wet: HGRPWetCloth) -> vec3<f32> {
     return mix(albedo, brightened, wet.metal_brighten) * wet.darken;
 }
 
-// One plane of the beads skin and hair carry (CharacterNPR_Skin b122 L620-915, Hair b162
-// L635-931): the cloth's drop, scaled by `size` and turned so it hangs along `gravity`, the
+// One plane of the beads skin and hair carry: the cloth's drop, scaled by `size` and turned so it hangs along `gravity`, the
 // downhill direction in the plane. `extent`: (radius x coverage, how far inside its radius the
 // fragment is), both weighted.
 struct HGRPBead {
@@ -279,7 +277,7 @@ fn hgrp_beads(
 
 // A wet skin or hair surface. Body skin and hair bead: the lit color is `lit + spec x
 // spec_scale + (lit + spec) x boost + glint x glint_weight x light` (hgrp_wet_bead_color), the
-// glint lit through the bead's own normal, which nothing else reads (b122 L1004, b162 L1025);
+// glint lit through the bead's own normal, which nothing else reads;
 // albedo and shadow color x `shade`. The face drips instead: the drips tilt the specular
 // normal, `occlusion` darkens its lighting ceiling, `specular` and `roughness` replace its own,
 // `matcap` weighs the droplet highlight (hgrp_wet_face_matcap). The diffuse normal stays dry on
@@ -392,7 +390,7 @@ fn hgrp_wet_beads(
     );
 }
 
-// Wet body skin (b122): beads at 24 and 36.27 cells per unit, sized by height, around the
+// Wet body skin: beads at 24 and 36.27 cells per unit, sized by height, around the
 // dry shading normal `n`
 fn hgrp_weather_skin(
     input: GLTFVertexOutput,
@@ -436,7 +434,7 @@ fn hgrp_weather_skin(
     return wet;
 }
 
-// Wet hair (b162): beads at 32 and 48.35 cells per unit, sized along the strand (uv.x) and
+// Wet hair: beads at 32 and 48.35 cells per unit, sized along the strand (uv.x) and
 // larger toward the bind pose's front; they fade with the view angle and, small on screen,
 // with distance. The strands darken by a fifth and their highlight doubles at full wetness
 // (`specular` is the highlight's multiplier). `n` is the dry diffuse normal.
@@ -462,7 +460,7 @@ fn hgrp_weather_hair(
         clamp(1.2 * fract(p.y * -3.0 + fract((s.x + s.y) * s.z)) + clamp(p.z * 10.0, 0.0, 1.0), 0.0, 1.0),
     );
     let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
-    // The game's view depth is in metres
+    // The view depth is in metres
     let screen = smoothstep(
         0.0,
         4.0,
@@ -498,7 +496,7 @@ fn hgrp_weather_hair(
 
 // The lit skin or hair with its beads: the specular share, the beads' brightening of the whole
 // pixel, and the glint — a sharp highlight where the half vector meets the bead's horizontal
-// axes (b122 L1005). `light` is the specular's light factor.
+// axes. `light` is the specular's light factor.
 fn hgrp_wet_bead_color(
     lit: vec3<f32>,
     spec: vec3<f32>,
@@ -514,7 +512,7 @@ fn hgrp_wet_bead_color(
     return lit + spec * wet.spec_scale + (lit + spec) * wet.boost + glint * wet.glint_weight * light;
 }
 
-// The wet face (CharacterNPR_Skin with the SDF face, b134 L626-663): drip trails scrolling
+// The wet face (CharacterNPR_Skin with the SDF face): drip trails scrolling
 // down the face's UVs and droplets standing on it, both authored maps. The drips tilt the
 // specular normal, raise the specular amount toward 3 and darken the lighting ceiling under
 // them; the whole face's roughness goes toward 0.5 with the wetness. `specular` is the face's
@@ -563,7 +561,7 @@ fn hgrp_weather_face(
     );
 }
 
-// The droplets' highlight on the wet face (b134 L773-779): the droplet map's alpha read as a
+// The droplets' highlight on the wet face: the droplet map's alpha read as a
 // matcap through the view-space specular normal, at the probe's level, under the lighting
 // ceiling. Always sampled, weighted to nothing on a dry face, to keep the read in uniform
 // control flow.
@@ -579,10 +577,9 @@ fn hgrp_wet_face_matcap(wet: HGRPWetSkin, ceiling: f32) -> vec3<f32> {
     return vec3<f32>(matcap * ceiling * level * wet.matcap * wet.matcap);
 }
 
-// ---- Snow (`environment_effect.w`): the [branch] after the rain on every surface (b122
-// L916-955, b134, b162, b544 L829-868). It settles on the faces turned up in the bind pose,
-// more on the lower body, whitens the albedo and the shadow color toward the game's constants,
-// roughens the surface, takes the metal away and lays its own normal map over the diffuse
+// ---- Snow (`environment_effect.w`): the dynamic branch after the rain on every surface. It
+// settles on the faces turned up in the bind pose, more on the lower body, whitens the albedo
+// and the shadow color toward the authored snow constants, roughens the surface, takes the metal away and lays its own normal map over the diffuse
 // normal. It reads uniforms only, so its texture reads need no pre-gate.
 
 fn hgrp_snow_falls() -> bool {
@@ -644,7 +641,7 @@ fn hgrp_snow_normal(n: vec3<f32>, map: vec4<f32>, coverage: f32) -> vec3<f32> {
     return cross(t, n) * tn.x + t * tn.y + n * tn.z;
 }
 
-// Snow on cloth (b544): settles from the faces turned up; dark dielectric cloth darkens to
+// Snow on cloth: settles from the faces turned up; dark dielectric cloth darkens to
 // half around it, by the map's w, less on the downward faces
 fn hgrp_snow_cloth(
     n: vec3<f32>,
@@ -668,7 +665,7 @@ fn hgrp_snow_cloth(
     );
 }
 
-// Snow on skin (b122 / b134): settles from the faces turned up. On the face it settles where
+// Snow on skin: settles from the faces turned up. On the face it settles where
 // `face_weight` (the SDF mask's skin area, hgrp_skin_snow_weight) allows, 1 on the body; the
 // coverage then scales by the lighting ceiling squared
 fn hgrp_snow_skin(
@@ -688,7 +685,7 @@ fn hgrp_snow_skin(
     return HGRPSnow(hgrp_snow_normal(n, s.map, coverage), coverage, 1.0);
 }
 
-// Snow on hair (b162): settles from the faces turned up, more readily than on cloth
+// Snow on hair: settles from the faces turned up, more readily than on cloth
 fn hgrp_snow_hair(
     n: vec3<f32>,
     rest_position: vec3<f32>,

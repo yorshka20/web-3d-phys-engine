@@ -418,7 +418,7 @@ export class AssetLoader {
       }
     }
     // The shadow shells' masks: referenced by no preset material (their material JSON did not
-    // survive the rip), consumed by the default-fill OverlayShadow materials when present
+    // survive the export), consumed by the default-fill OverlayShadow materials when present
     for (const shell of Object.values(HGRP_COMMON_SHELLS)) {
       if (shell.mask in textureUrls) {
         filenames.add(shell.mask);

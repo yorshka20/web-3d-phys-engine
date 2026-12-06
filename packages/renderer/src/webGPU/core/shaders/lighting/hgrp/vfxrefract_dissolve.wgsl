@@ -1,4 +1,4 @@
-// VFXRefract dissolve (_USE_DISSOLVE, dump variant b191; material/hgrp/subsystems.ts
+// VFXRefract dissolve (_USE_DISSOLVE; material/hgrp/subsystems.ts
 // refractDissolve): the coverage sat((tex.r − ((schedule + custom1.z)·2.02 − 1.01)) × sharp).
 // The UV scrolls by time only — the speed's zw is declared but never read.
 fn hgrp_vfxrefract_dissolve(uv: vec2<f32>, custom: f32) -> f32 {

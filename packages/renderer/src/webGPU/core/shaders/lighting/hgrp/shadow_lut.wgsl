@@ -4,14 +4,14 @@
 //
 // _ShadowLutTex is a 32^3 color-grading LUT flattened to 1024x32: 32 slices along X (blue
 // axis), red along X within a slice, green along Y **flipped** (g=1 at the top row — verified
-// against the ripped femaleskincolor LUT, where input black maps to black and input white to
+// against the exported femaleskincolor LUT, where input black maps to black and input white to
 // the warm beige skin-shadow tone; Unity's v origin is the bottom row and the texture is
-// uploaded in file row order). The LUT lives in display space on both sides: the game's shader
-// indexes it by the sRGB-ENCODED albedo (hgrp-decompiled-formulas.md §1.6), so the lookup
+// uploaded in file row order). The LUT lives in display space on both sides: it is
+// indexed by the sRGB-ENCODED albedo (hgrp-shading-model.md §1.6), so the lookup
 // encodes its linear input first, and the texture is created as an sRGB format so sampling
 // decodes the output (material/hgrp/textures.ts has the probe that settled it). Use a clamp
-// sampler; the half-texel inset keeps linear filtering inside one slice, and level 0 (the
-// game's SampleLevel) keeps the mip chain out of a lookup that is not an image.
+// sampler; the half-texel inset keeps linear filtering inside one slice, and level 0 (an
+// explicit SampleLevel) keeps the mip chain out of a lookup that is not an image.
 fn hgrp_sample_shadow_lut(
     lut: texture_2d<f32>,
     lut_sampler: sampler,

@@ -1,12 +1,12 @@
 // The character's own shadow, sampled from the map CharacterShadowPass rendered from the key
-// light. This is the game's `_ScreenSpaceShadowMask.y` term: every variant multiplies its
+// light. It fills the `_ScreenSpaceShadowMask.y` term: every variant multiplies its
 // lighting ceiling (`ao`) by it, so the shade blend carries the shadow through the same three
 // tiers as the n.l shading — hair onto the face, a sleeve onto an arm
-// (hgrp-decompiled-formulas.md §1.5 / §1.7 / §2). A character does NOT receive the directional
-// shadow in the captured frame (`_CharacterParams1.z = 1`), which is why nothing else reads it.
+// (hgrp-shading-model.md §1.5 / §1.7 / §2). A character does NOT receive the directional
+// shadow in the reference scene (`_CharacterParams1.z = 1`), which is why nothing else reads it.
 //
-// The filter is the game's character pass of `HGRP/ScreenSpaceShadowResolve`
-// (lighting/shadow/screenspaceshadowresolve.shader, `ScreenSpaceShadowResolve_Character`):
+// The filter is a screen-space shadow resolve tuned for characters (PCF with a
+// blocker-distance-shaped edge, in the spirit of PCSS):
 // 16 Poisson taps of a 2x2 depth gather — 64 comparisons — across a 4-texel radius, the disk
 // rotated per pixel in a 4x4 pattern (TAA resolves the pattern). The occluded fraction is not
 // used as is: it goes through an S-curve about 0.5 whose shape follows the blockers' mean
@@ -16,13 +16,13 @@
 //
 // The lookup point moves toward the light and along the normal, both scaled by
 // 1 - clamp(n.l, 0, 0.9): grazing surfaces, where the wide kernel would self-shadow, get the
-// full offset. `n` is the SHADING normal — normal-mapped and facing-flipped — because that is
-// what the game's resolve reads: its N comes from the PreGBuffer target, which every
-// CharacterNPR-family material writes from the normal map (fur cards from their strand-atlas
-// normals on UV1, characternpr b1907). Offsetting along a fur card's flat geometric normal
+// full offset. `n` is the SHADING normal — normal-mapped and facing-flipped — the normal every
+// CharacterNPR-family material writes to its depth-prepass normal target (fur cards from their
+// strand-atlas normals on UV1). Offsetting along a fur card's flat geometric normal
 // instead walks each lookup into the neighbouring cards and speckles the fur with
-// strand-sized shadows. The game's depths are reversed-Z; ours are zero-to-one from the
-// light, so its `map - z` is our `reference - map` and its receiver depth z is our 1 - reference.
+// strand-sized shadows. Written for a reversed-Z map, the comparison reads `map - z`;
+// ours are zero-to-one from the light, so that `map - z` is our `reference - map` and its
+// receiver depth z is our 1 - reference.
 
 const HGRP_SHADOW_POISSON = array<vec2<f32>, 16>(
     vec2<f32>(-0.94201624, -0.39906216),

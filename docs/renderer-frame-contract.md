@@ -120,7 +120,7 @@ runs). Ordering is the first-class contract because transparency and `renderOrde
 ```
 build:   partition by alphaMode — blend → transparent, opaque/mask → opaque
 opaque:  sort by renderOrder → HGRP stencil group (eye stamps → body stamps → hair yields; the
-         game's prepass order, so a brow shows through the hair but not through the face)
+         prepass order that matches the reference look, so a brow shows through the hair but not through the face)
          → pipelineKey (semantic cache key) → materialKey → geometryId
 transp.: sort by renderOrder → sortPriority → view-space depth, back to front (correctness over
          state dedup); the overlay-shadow shells multiply here, gated on the stencil the
@@ -175,7 +175,7 @@ per asset (two entities sharing one PMX asset would fight); uniforms are rewritt
   opaque fur (`material/hgrp` `hgrpFurPrepass`): `passes/hgrp/HGRPFurPrepassStage.ts` cuts its
   strands depth-only into the forward depth ahead of the opaque walk, and the main draw tests
   Equal with no discard, so the early depth test leaves one shell per pixel to shade.
-- `webGPU/renderer/passes/BloomPass.ts` — the game's bloom chain (URP's, with a character
+- `webGPU/renderer/passes/BloomPass.ts` — the bloom chain (URP's, with a character
   prefilter branch) over the scene-color target in linear light: Karis-weighted threshold
   prefilter into a half-resolution rgba16float chain, separable Gaussian halving per level,
   scatter-blended upsample; the character pixels are read off the forward pass's stencil

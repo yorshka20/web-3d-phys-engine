@@ -1,13 +1,12 @@
-// VFX_CHARACTER_DISSOLVE: the dissolve an entity effect drives on a character's own materials
-// (characternpr b882 lines 876-878 and 972; skin b184 962 / 1037; hair b258 980 / 1062; eye b39
-// 643 / 697; outline b1682 586 / 642; ShadowCaster b2425 269). A cut along _CutOffDirection at
+// VFX_CHARACTER_DISSOLVE: the dissolve an entity effect drives on a character's own materials —
+// cloth, skin, hair, eye, the outline and the shadow caster alike. A cut along _CutOffDirection at
 // _CutOffPosY plus a noise threshold that _DissolveScheduleOffset sweeps from 0 (all kept) to 1
 // (all gone); where the sum falls under 0.01 / _DissolveEdgeSharp the pixel is discarded, and
 // the band just inside the edge emits _DissolveEmissiveColor. Returns that edge emission, which
-// the shading adds to its lit sum before the light rig, as the game does.
+// the shading adds to its lit sum before the light rig, so the rig's lights never tint the edge.
 //
-// The game's threshold is max(_DissolveScheduleOffset, unity_Float4x5_Param2.w), a per-renderer
-// value no export carries; 0 here. The edge emission's (1 - _AlphaPremultiply) + alpha x
+// The full threshold is max(_DissolveScheduleOffset, a per-renderer schedule value), and no
+// export carries that per-renderer value; 0 here. The edge emission's (1 - _AlphaPremultiply) + alpha x
 // _AlphaPremultiply weight is 1, as everywhere else in this renderer (guess ledger M7).
 fn hgrp_character_dissolve(
     uv0: vec2<f32>,

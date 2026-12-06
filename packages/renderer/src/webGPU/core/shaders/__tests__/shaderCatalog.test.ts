@@ -78,8 +78,7 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'CharacterNPR_VFX', enabled: [] },
   // wpn_sword_0021_ink's ink trail quads (M_fx_endminf_shuimo_33 / _34)
   { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'sampleTex1', 'sampleTex2', 'softBlend'] },
-  // The entity effect overlays' VFXAdvance keyword sets (vfxadvance b274 / b283 / b285 / b287 /
-  // b310)
+  // The entity effect overlays' VFXAdvance keyword sets
   { variant: 'VFXAdvance', enabled: [] },
   { variant: 'VFXAdvance', enabled: ['vfxAdvanceBlend', 'vfxAdvanceCutOff'] },
   { variant: 'VFXAdvance', enabled: ['fresnel', 'vfxAdvanceBlend'] },
@@ -467,7 +466,7 @@ function shadingSources(variant: HGRPShaderVariant): string {
     .join('\n');
 }
 
-// A variant's slot table is what the game's shader of that variant reads. Every slot is either
+// A variant's slot table is what the authored shader of that variant reads. Every slot is either
 // consumed by our shading of that variant — sampled directly by its shading sources, or sampled
 // by a hook those sources call — or declared in HGRP_UNIMPLEMENTED_SLOTS with what is missing;
 // never bound and ignored. The reverse holds too: a slot whose sampling has landed must leave

@@ -618,7 +618,7 @@ function hgrpNprFamilyIncludes(
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
 // call; VFXIce and the entity VFX overlay shaders (VFXCharacterOutline / Growing) have no
-// particle path. `lit` marks the shaders lit by the game's GGX models: the
+// particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
 // and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
 // varyings struct

@@ -3,10 +3,10 @@
 // depth prepass the same way. Needs the group-1 `mvp` binding and the group-3 `scene_depth`
 // and `scene_lighting`.
 
-// The game's effect parameters that are lengths (near-camera fade, soft fade, screen-UV depth,
-// the pull toward the camera, world-axis offsets) are metres of its world, and the stage may
-// scale its world (sceneSettings.worldUnitsPerMetre). Every such length converts here: the
-// draw's own model scale is no measure of it, an effect's nodes scale and animate their own.
+// The effect parameters that are lengths (near-camera fade, soft fade, screen-UV depth, the pull
+// toward the camera, world-axis offsets) are metres of the authored world, and the stage may scale
+// its world (sceneSettings.worldUnitsPerMetre). Every such length converts here: the draw's own
+// model scale is no measure of it, an effect's nodes scale and animate their own.
 fn hgrp_vfx_units_per_metre() -> f32 {
     return scene_lighting.frame_params.z;
 }
@@ -39,7 +39,7 @@ fn hgrp_vfx_layer_uv(
 }
 
 // A disturb texel's UV offset (_DisturbTex1): h = r·(1 + Bi) − Bi; with _DisturbTex1Normal
-// ((a·h, g)·2 − 1)·UIntensity — the game's own formula, the U intensity on both axes — else
+// ((a·h, g)·2 − 1)·UIntensity — the U intensity on both axes — else
 // (h·UIntensity, h·VIntensity).
 fn hgrp_vfx_disturb_offset(texel: vec4<f32>, bi: f32, as_normal: f32, u: f32, v: f32) -> vec2<f32> {
     let h = texel.x * (bi + 1.0) - bi;
@@ -96,7 +96,7 @@ fn hgrp_vfx_as_alpha(texel: vec4<f32>, as_alpha: f32) -> vec4<f32> {
 }
 
 // The near-camera fade (_UseNearCameraFade): fade in over Start..End of view depth and out over
-// Start2..End2 (Start2 > End2), as written — fade = (start, end, start2, end2).
+// Start2..End2 (Start2 > End2), as authored — fade = (start, end, start2, end2).
 fn hgrp_vfx_near_fade(view_depth: f32, fade: vec4<f32>, use_fade: f32) -> f32 {
     return select(
         1.0,

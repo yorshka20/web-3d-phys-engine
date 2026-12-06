@@ -14,7 +14,7 @@ import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects
 
 // The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`)
 const TEAM_CLIP = /_uiteam_/;
-// The client's combat clips (`A_actor_<actor>_battle_*`), or the team screen's
+// The data's combat clips (`A_actor_<actor>_battle_*`), or the team screen's
 const BATTLE_OR_TEAM_CLIP = /_battle_|_uiteam_/;
 
 /** The weapons a character's slot accepts, rarest first. */
@@ -92,18 +92,18 @@ export async function equipHGRPWeapon(
       visibilityPart: socket.host,
       skinned: model?.nodes !== undefined,
     });
-    // The weapon follows the client's state machine over the clip's WeaponHide
-    // (parameterToggle.ts): shown once the parameter falls to 0.01, and still drawn for the
-    // display config's disappear duration after it rises, while its disappear effect plays
+    // The weapon follows the show / hide state machine over the clip's WeaponHide
+    // (parameterToggle.ts): shown once the parameter falls to 0.01, and still drawn for the display
+    // config's disappear duration after it rises, while its disappear effect plays
     // (attachHGRPWeaponVfx sets those). Its Character Info clips (`ui_*`, 813 of 863) all carry
     // WeaponHide. A clip that does not drive it is the viewer's to decide: in a world clip the
     // display config's showWhenFight puts it in the combat clips, and the relax and interaction
-    // clips play with empty hands (laevat's ice cream is eaten without the sword) — inferred
-    // from the clip set. The team screen shows the weapon (the display config's showWhenIdle)
-    // whatever WeaponHide its clips carry: every character's `uiteam_idle_*` holds WeaponHide at
-    // 1 throughout, a curve the Character Info clips share, while the hands grip as on the
-    // weapon page and the user confirmed laevat holds her sword there. Inferred, not read from
-    // client code: those clips count as not driving it.
+    // clips play with empty hands (laevat's ice cream is eaten without the sword) — inferred from
+    // the clip set. The team screen shows the weapon (the display config's showWhenIdle) whatever
+    // WeaponHide its clips carry: every character's `uiteam_idle_*` holds WeaponHide at 1
+    // throughout, a curve the Character Info clips share, while the hands grip as on the weapon
+    // page and the user confirmed laevat holds her sword there. Inferred, not stated by the data:
+    // those clips count as not driving it.
     entity.addComponent(
       world.createComponent(ParameterToggleComponent, {
         driver: host.id,
@@ -120,8 +120,8 @@ export async function equipHGRPWeapon(
   slot.id = weapon.id;
   await attachHGRPWeaponVfx(world, content, character);
   await spawnHGRPWeaponEffects(world, content, character, weapon, refined);
-  // A weapon put in the hands in place of another (the client's Lua calls this on the weapon
-  // page); the first weapon a character loads with is no change
+  // A weapon put in the hands in place of another (a change on the weapon page); the first weapon a
+  // character loads with is no change
   if (previous !== undefined && previous !== weapon.id) {
     await playHGRPWeaponChangeEffects(world, content, character);
   }

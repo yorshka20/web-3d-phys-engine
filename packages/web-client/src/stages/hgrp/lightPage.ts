@@ -1,8 +1,8 @@
 import { LightGroupsComponent } from '@ecs/components/rendering/LightGroupsComponent';
 import { hgrpStage } from './characters';
 
-// The Character Info pages that have a light group, in the game's tab order (lighting.json
-// `states` keys)
+// The Character Info pages that have a light group, in the data's tab order (lighting.json `states`
+// keys)
 export const HGRP_LIGHT_PAGES = [
   'overview',
   'weapon',
@@ -23,7 +23,7 @@ export const hgrpLightRig = {
 
 /**
  * Light every rig for `page`. With `fade` the groups cross-fade over the tween, as a page change
- * does in game; without, the page's group is lit at once, as when Character Info opens on it.
+ * does; without, the page's group is lit at once, as when Character Info opens on it.
  */
 export function setHGRPLightPage(
   page: HGRPLightPage,

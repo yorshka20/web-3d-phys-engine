@@ -1,24 +1,25 @@
 // The CharacterNPR_Hair shading, shared by the hair material (materials/HGRPHair.wgsl) and the
 // under-brow draw of the strands the brow shows through (passes/hgrp_hair_under_brow.wgsl):
 // shade blend under the NPR lighting multiplier through the diffuse half of _SplitNormalMap,
-// and the hair shader's Kajiya-Kay specular (hgrp-decompiled-formulas.md §3): three lobes
+// and the hair shader's Kajiya-Kay (1989) specular in a shifted multi-lobe form after
+// Scheuermann 2004 (hgrp-shading-model.md §3): three lobes
 // around a strand tangent shifted along the specular normal — the primary band colored by the
 // spec ramp, a secondary band in _AnisotropyColor2 where the primary is weak, and a third lobe
 // that gates the darkening and desaturation of the strand lines. Every lobe fades with the
 // horizontal n.v in object space. The surface map's G is the specular scalar (Pelica's
-// _Specular is 0 and its map lights only the bangs cards — the in-game single band), its R
+// _Specular is 0 and its map lights only the bangs cards — the single band of the reference look), its R
 // selects the strand direction (0 = the object-space up projected onto the strand plane,
 // 1 = the mesh bitangent) and its A scales the secondary lobe. The weather
 // (lighting/hgrp_weather.wgsl) beads the strands, darkens them and raises their highlight, and
 // snows on them.
 
 // A Kajiya-Kay lobe: the sine of the angle between a strand tangent and the half vector,
-// raised to the lobe exponent, with the game's 1e-4 floor under the power.
+// raised to the lobe exponent, with a 1e-4 floor under the power so pow never sees 0.
 fn hgrp_kajiya(tdoth: f32, exponent: f32) -> f32 {
     return pow(max(sqrt(max(1.0 - tdoth * tdoth, 0.0)), 1e-4), exponent);
 }
 
-// Lobe exponent from a range parameter: int(200 (1 - range)), truncated as the game does.
+// Lobe exponent from a range parameter: int(200 (1 - range)), truncated to an integer.
 fn hgrp_kajiya_exponent(range: f32) -> f32 {
     return f32(i32(200.0 * max(1.0 - range, 0.0)));
 }
@@ -56,7 +57,7 @@ fn hgrp_shade_hair(
         hgrp_character_shadow(input.world_position, n_dry, input.position.xy);
     surface.b = surface.b * character_shadow;
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
-    // metallic is folded to zero in the decompiled code (hair variant b126) and R selects the
+    // metallic is fixed at zero for hair and R selects the
     // strand direction below — so the core sees no metallic here.
     let wet = hgrp_weather_hair(
         input,
@@ -65,7 +66,7 @@ fn hgrp_shade_hair(
         view_dir,
         -(mvp.view_matrix * vec4<f32>(input.world_position, 1.0)).z,
     );
-    // The snow lays its normal over the diffuse one (b162: no roughness or metal of its own)
+    // The snow lays its normal over the diffuse one (no roughness or metal of its own)
     let snow = hgrp_snow_hair(n_dry, input.rest_position, input.rest_normal, front_facing);
     let n = snow.normal;
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
@@ -103,7 +104,7 @@ fn hgrp_shade_hair(
     );
 
     let spec_scalar = surface.g;
-    // The stroke map shifts both bands per strand (formulas §3.1); 0 without it
+    // The stroke map shifts both bands per strand (hgrp-shading-model §3.1); 0 without it
     let stroke = hgrp_hair_stroke(input.uv0);
     let t1 = normalize(strand + n_spec * (2.0 * hgrp_material.aniso_value - 1.0 + stroke));
     let t1_dot_h = dot(t1, h);

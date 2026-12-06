@@ -2,7 +2,7 @@
 // lighting/hgrp_hair_shading.wgsl. The strands _HairBrowMask marks (below
 // _HairBrowMaskThreshold) are left to the under-brow draw (passes/hgrp_hair_under_brow.wgsl),
 // which yields to the eye group's stencil so the brow shows through them
-// (hgrp-decompiled-formulas.md §5); this draw occludes the brow like any other surface.
+// (hgrp-shading-model §5); this draw occludes the brow like any other surface.
 // Group-2 bindings and the subsystem hooks come from the permutation's generated fragments
 // (material/hgrp).
 

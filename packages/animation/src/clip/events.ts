@@ -1,7 +1,7 @@
 /**
- * A clip's AnimationEvents (`extras.HGRP_events`, scripts/hgrp/clip-glb.mjs): what the game's
- * scripts are told when the playhead passes a time — `SetWetIntensity` wets the character,
- * `WeaponVisible` shows a weapon, `PostAudioEvent` plays a sound. The client dispatches them by
+ * A clip's AnimationEvents (`extras.HGRP_events`, scripts/hgrp/clip-glb.mjs): what the authored
+ * gameplay scripts are told when the playhead passes a time — `SetWetIntensity` wets the character,
+ * `WeaponVisible` shows a weapon, `PostAudioEvent` plays a sound. Events are dispatched by
  * `functionName`, and each handler reads the one parameter it is written for.
  */
 export interface ClipEvent {

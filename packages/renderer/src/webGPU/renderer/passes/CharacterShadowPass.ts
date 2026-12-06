@@ -36,9 +36,9 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
  * Character self-shadow pass
  *
  * Renders the HGRP characters depth-only from the key light into a square shadow map, which the
- * shading samples as its occlusion term. This is the game's structure, not an addition: its
- * skin and cloth variants multiply the lighting ceiling by `_ScreenSpaceShadowMask.y`
- * (hgrp-decompiled-formulas.md §1.5 / §2), and with that term at 1 a character has no hair
+ * shading samples as its occlusion term. This is part of the shading model, not an addition: its
+ * skin and cloth shading multiply the lighting ceiling by `_ScreenSpaceShadowMask.y`
+ * (hgrp-shading-model §1.5 / §2), and with that term at 1 a character has no hair
  * shadow on the face and no sleeve shadow on the arm. The captured frame also has
  * `_CharacterParams1.z = 1`, which turns the DIRECTIONAL shadow off for characters — so a
  * character's shadows are its own, and this pass covers only the characters.

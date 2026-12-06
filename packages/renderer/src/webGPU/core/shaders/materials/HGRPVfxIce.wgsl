@@ -1,6 +1,6 @@
-// HGRP/Effect/VFXIce — unlit ice crystals on mesh renderers. Transcribed from the `vfxice`
-// ForwardOnly pass (dump variants b31 _USE_FRESNEL, b32 _PARALLAX_MAP, b33 both, b40 with
-// _USE_DISSOLVE; the dump holds only the motion-vector variants, whose second target is left
+// HGRP/Effect/VFXIce — unlit ice crystals on mesh renderers. The `vfxice`
+// ForwardOnly pass (_USE_FRESNEL, _PARALLAX_MAP, both, and with
+// _USE_DISSOLVE; a motion-vector second target is left
 // out). Its keywords are static subsystems here (material/hgrp/subsystems.ts), its float
 // toggles uniform fields (HGRPVfxIceParams).
 //
@@ -48,7 +48,7 @@ fn hgrp_vfxice_vertex(
 fn fs_main(input: HGRPVfxIceVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxice;
     let view = normalize(mvp.camera_pos - input.world_position);
-    // The interpolated frame is used as is, not renormalized, as the game's fragment reads it
+    // The interpolated frame is used as is, not renormalized, to match the reference look
     let t = input.world_tangent.xyz;
     let n = input.world_normal;
     let b = cross(n, t) * select(-1.0, 1.0, input.world_tangent.w > 0.0);

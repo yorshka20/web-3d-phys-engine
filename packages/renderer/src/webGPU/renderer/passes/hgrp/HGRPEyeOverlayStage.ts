@@ -27,9 +27,9 @@ import { HGRPFrameGlobals } from './types';
  * Draws the iris, which sits behind the face's eye-white surface. The overlay shader
  * (passes/hgrp_eye_overlay.wgsl) pulls the projected position slightly toward the camera,
  * so the iris wins the depth test against the eye-white millimetres in front of it but
- * still loses to the cheek/hair centimetres in front at grazing angles — the game's pre-Z
- * stencil compositing achieves the same gating, but its writer semantics did not survive
- * the rip (and the eye-white shadow shell only covers the upper eye, so it cannot stamp
+ * still loses to the cheek/hair centimetres in front at grazing angles — pre-Z stencil
+ * compositing would achieve the same gating, but the exported data does not carry its
+ * writer semantics (and the eye-white shadow shell only covers the upper eye, so it cannot stamp
  * the opening; probed 2026-09-01).
  *
  * Fragment shading is the shared Eye-variant path with the regular variant bind groups;

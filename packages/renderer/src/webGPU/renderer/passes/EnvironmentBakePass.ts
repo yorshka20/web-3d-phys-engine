@@ -9,7 +9,7 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
 const SOURCE_SIZE = 256;
 const SOURCE_MIPS = 9; // 256 .. 1
 // The IBL cubemap: mip m holds roughness 2^((m - 5) / 1.2), so r = 1 is mip 5 and the
-// shading's mip formula never reads past it (formulas §1.10)
+// shading's mip formula never reads past it (hgrp-shading-model §1.10)
 const IBL_SIZE = 128;
 const IBL_MIPS = 6;
 // The source level the spherical harmonics are projected from (32 x 32 per face)

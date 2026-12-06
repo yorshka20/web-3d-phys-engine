@@ -1,20 +1,20 @@
 // HGRP/Effect/VFXRadialBlur — a zoom blur of the scene color (group 3 scene_color_copy, the
 // picture before the distortion phase) toward a projected centre. Drawn in the distortion phase
-// (material/hgrp/descriptor.ts hgrpRenderPhase). Transcribed from the `vfxradialblur` Distortion
-// pass (dump variant b13, _USE_MASK — every shipped material's only keyword; the motion-vector
+// (material/hgrp/descriptor.ts hgrpRenderPhase). The `vfxradialblur` Distortion
+// pass (_USE_MASK — every shipped material's only keyword; a motion-vector
 // target is left out).
 //
 //   streams   TEXCOORD0.xy = uv; TEXCOORD1.xyz = the blur centre in world space (InParticle; the
 //             object origin otherwise), TEXCOORD1.w the mask's custom scroll
 //   centre    projected to a top-left screen uv c; n = 2c − 1; outside when
-//             sqrt(n.x² + n.y + n.y) > 1.414 — the game's code, as written — then (1 + norm(n))/2,
-//             else sat(c); plus _CanterOffset.xy
+//             sqrt(n.x² + n.y + n.y) > 1.414 — n.y + n.y, not n.y², kept to match the reference
+//             look — then (1 + norm(n))/2, else sat(c); plus _CanterOffset.xy
 //   blur      v = suv − centre; d = v·|v|^(Power / dz), dz = the centre's view depth (metres) past the
 //             near plane (RadialBlurWithScreenDepth) or 1; s = Intensity (× vertex alpha in a
 //             particle); rgb = (c0 + Σ_{i=1,2} ½(S(suv − d·i·s) + S(suv − d·(i − ½)·s))) / 3
 //   out       (rgb, TintColorAlpha) × mask; alpha × near fade
 //
-// The game's scene color target is R11G11B10 (RenderPipelineSettings' default colorBufferFormat),
+// The reference scene color target is R11G11B10 (URP's default colorBufferFormat),
 // so the alpha its first read contributes is 1. Left out: _USE_SOFTBLEND, _USE_POLARUV and
 // _USE_DIRECTIONAL_BLUR (no shipped material enables them).
 
@@ -58,7 +58,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let ndc = clip.xy / clip.w;
     let centre_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let n = centre_uv * 2.0 - vec2<f32>(1.0);
-    // sqrt(q) > 1.414 without the sqrt: equal for q >= 0, and false for q < 0, where the game's
+    // sqrt(q) > 1.414 without the sqrt: equal for q >= 0, and false for q < 0, where the
     // sqrt is NaN and the comparison fails
     let outside = n.x * n.x + n.y + n.y > 1.414 * 1.414;
     let clamped_centre = select(

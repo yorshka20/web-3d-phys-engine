@@ -7,8 +7,8 @@ export interface AttackComboWindow {
 }
 
 /**
- * One segment of a combo: the graph states it plays in and its timing, the way the client's
- * skill timeline gives it (ComboCacheAction, AllowNextSkillAction, the exclusive frame).
+ * One segment of a combo: the graph states it plays in and its timing, the way the authored skill
+ * timeline gives it (ComboCacheAction, AllowNextSkillAction, the exclusive frame).
  */
 export interface AttackComboSegment {
   // Its parts' states in order; entering the first begins the segment

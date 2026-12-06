@@ -156,7 +156,7 @@ export interface RenderData {
 }
 
 /**
- * The weather on a draw's entity (the client's character environment effect, per-draw data
+ * The weather on a draw's entity (the character environment effect, per-draw data
  * `unity_Float4x5_Param2`): how hard it is rained on, soaked up to a waterline, soaked all over
  * and snowed on, each 0..1. The HGRP character shading wets and snows the surface from these
  * (shaders/lighting/hgrp_weather.wgsl); a draw without them is dry.
@@ -171,7 +171,7 @@ export interface RenderEnvironmentEffect {
 }
 
 /**
- * Material state an entity render VFX puts on a draw, in the client's terms: shader keywords
+ * Material state an entity render VFX puts on a draw, in the material's own terms: shader keywords
  * enabled and material properties set by their HLSL names (Unity's material instance /
  * MaterialPropertyBlock writes). Colors are linear. Properties not named keep the material's
  * own values.

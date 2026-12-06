@@ -1,10 +1,10 @@
-// HGRP/CharacterNPR_VFX — the character effect layer: energy sheets, trails and glow parts
-// rigged into a character (jsspsi's wings and tail fin, Laevatian's max-potential ring).
-// Transcribed from the game's `characternpr_vfx` ForwardOnly fragment (dump variants b329
-// blend+disturb+mask+screenUV, b333 disturb+fresnel+mask+softBlend, b430 blend, b440
-// disturb+mask; every material feature is a Unity keyword there and a uniform toggle here, so
-// one module covers the permutations). Drawn on a mesh renderer and on a particle system
-// (core/hgrp_vfx_mesh_vertex.wgsl, core/hgrp_vfx_particle_vertex.wgsl):
+// HGRP/CharacterNPR_VFX — the character effect layer: energy sheets, trails and glow parts rigged
+// into a character (jsspsi's wings and tail fin, Laevatian's max-potential ring). The
+// `characternpr_vfx` ForwardOnly fragment (feature sets blend+disturb+mask+screenUV,
+// disturb+fresnel+mask+softBlend, blend, and disturb+mask; every material feature is a Unity
+// keyword in the authored material and a uniform toggle here, so one module covers the
+// permutations). Drawn on a mesh renderer and on a particle system (core/hgrp_vfx_mesh_vertex.wgsl,
+// core/hgrp_vfx_particle_vertex.wgsl):
 //
 //   streams    TEXCOORD0/1 are float4; uv1 = lerp(T1.xy, T0.zw, InParticle),
 //              custom1 = T1 × InParticle
@@ -22,7 +22,7 @@
 //                rgb → lerp(rgb, fresnelColor, fresnelColor.a × fres); α × lerp(1, fres, affect)
 //   α          = sat(base.a) × fresnel × nearFade × soft, soft = sat((sceneDepth − depth + bias) / dist)
 //   dissolve   = VFX_CHARACTER_DISSOLVE (static subsystem): discard past the cut, edge glow added
-//                to the exposure-clamped rgb (b535)
+//                to the exposure-clamped rgb
 //   out        = (rgb × α, α × (1 − BlendMode)) under One / OneMinusSrcAlpha — alpha blend at
 //                BlendMode 0, additive at 1
 //

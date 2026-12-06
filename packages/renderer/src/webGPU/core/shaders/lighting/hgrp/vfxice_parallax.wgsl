@@ -1,6 +1,6 @@
-// VFXIce parallax (_PARALLAX_MAP, dump variant b32; material/hgrp/subsystems.ts iceParallax):
+// VFXIce parallax (_PARALLAX_MAP; material/hgrp/subsystems.ts iceParallax):
 // a steep march through _ParallaxTex.x along the tangent-space view, the hit's height repainting
-// the color toward _ParallaxColor. As the game does, the march takes its gradients from uvBase,
+// the color toward _ParallaxColor. To match the reference look, the march takes its gradients from uvBase,
 // starts one step in, and divides the step by the view's z twice.
 fn hgrp_vfxice_parallax(uv_base: vec2<f32>, view_ts: vec3<f32>, color: vec3<f32>) -> vec3<f32> {
     let p = hgrp_vfxice;

@@ -1,8 +1,8 @@
 /**
- * The client's Beyond.SmoothedFloat (Common.Beyond/Beyond/SmoothedFloat.cs): a value that
- * follows its target with Mathf.SmoothDamp and snaps onto it once within 0.001. Every wetness
- * channel of a character is one, so the engine's channels reach their targets on the game's
- * curve and settle exactly where the game's do.
+ * A value that follows its target with a critically damped spring (Unity's Mathf.SmoothDamp) and
+ * snaps onto it once within 0.001. Every wetness channel of a character is one, so the channels
+ * approach their targets on a smooth curve and settle exactly on them instead of creeping toward
+ * them forever.
  */
 export class SmoothedFloat {
   target: number;

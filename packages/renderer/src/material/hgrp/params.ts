@@ -35,7 +35,7 @@ const BASE_COLOR = color('_BaseColor', WHITE, true);
 const HAIR_BASE_TINT = color('_HairBaseTintColor', WHITE);
 const SDF_RIM_COLOR = color('_SDFRimColor', WHITE, true);
 // The _ColorAdjustmentRim* trio is read only under _EnableVFXColorAdjustment, the standard
-// shader's last step before exposure (hgrp-decompiled-formulas.md §1.11 / §1.21): a numeric gate
+// shader's last step before exposure (hgrp-shading-model §1.11 / §1.21): a numeric gate
 // most materials leave off, so they carry no calibration widget.
 const RIM_COLOR = color('_ColorAdjustmentRimColor', WHITE);
 const RIM_INTENSITY = float('_ColorAdjustmentRimIntensity', 4);
@@ -52,9 +52,9 @@ function packBaseColor(material: HGRPMaterialDescriptor): HGRPVec4 {
 }
 
 // Both fur kinds cut their shells into strands with the same coverage, at different places: the
-// transparent fur (_ALPHABLEND_ON, b801) in its forward fragment against 0.003, the opaque fur
-// in the depth prepass (PreGBuffer b1901) against interleaved-gradient noise — a dithered
-// coverage — after which its forward pass (b766, _ZTest Equal) shades the survivors solid,
+// transparent fur (_ALPHABLEND_ON) in its forward fragment against 0.003, the opaque fur
+// in the depth prepass (PreGBuffer) against interleaved-gradient noise — a dithered
+// coverage — after which its forward pass (_ZTest Equal) shades the survivors solid,
 // with no noise in the transmission lift.
 function packFurStrands(material: HGRPMaterialDescriptor): number {
   return hgrpFurPrepass(material) ? 0 : 1;
@@ -72,7 +72,7 @@ function packAlphaCutoff(material: HGRPMaterialDescriptor): number {
 }
 
 // VFX_CHARACTER_DISSOLVE's properties, declared alike by the CharacterNPR family and
-// CharacterNPR_VFX (characternpr_vfx Properties lines 126-137): the hook reads the same names
+// CharacterNPR_VFX (in their Properties blocks): the hook reads the same names
 // from either block.
 const CHARACTER_DISSOLVE_FIELDS: readonly HGRPUniformField[] = [
   vec4(
@@ -211,7 +211,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'pushes the hull 0.1 m per unit down the view ray (depth only) so inner lines recede',
     ),
     // The three eye colors are the shader's [HDR] properties: stored linear, read as stored
-    // (the iris matched the in-game frame that way; primitives.ts HGRPColorSpace).
+    // (the iris matched the reference renders that way; primitives.ts HGRPColorSpace).
     vec4('matcap_color', 'eyeMatcap', color('_MatcapColor', WHITE, true, 'linear')),
     vec4(
       'eye_highlight_color',
@@ -299,7 +299,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       vector('_HighlightMapVector', ZERO4),
       'hl_M UV offset (xy)',
     ),
-    // The game reads _EyeTintColor only under _CUSTOMIZE_AVATAR, which this renderer does not
+    // The eye shader reads _EyeTintColor only under _CUSTOMIZE_AVATAR, which this renderer does not
     // implement; packed, unread, no widget.
     vec4('eye_tint_color', 'eyeTint', color('_EyeTintColor', WHITE)),
     f32(
@@ -318,7 +318,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'sdf_rim_color',
       'sdf',
       SDF_RIM_COLOR,
-      'albedo tint at grazing view inside the _SDFMask.r zone (formulas §2)',
+      'albedo tint at grazing view inside the _SDFMask.r zone (hgrp-shading-model §2)',
     ),
     f32(
       'metallic',
@@ -499,7 +499,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'dissolve threshold on the blend map R: 2.02 x offset - 1.01',
     ),
     // Texture tiling / offset the preset carries for a non-identity _ST (material-preset.mjs).
-    // _BaseMap_ST is applied to uv0 once, in the vertex stage, as the game does — every other
+    // _BaseMap_ST is applied to uv0 once, in the vertex stage — every other
     // sampler of the material reads that tiled uv0 and composes its own _ST on top.
     vec4(
       'base_map_st',
@@ -774,7 +774,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'color_adjustment',
       'colorAdjustment',
       float('_EnableVFXColorAdjustment', 0, TOGGLE),
-      'grades the final color and adds a view rim (formulas §1.21)',
+      'grades the final color and adds a view rim (hgrp-shading-model §1.21)',
     ),
     f32(
       'color_adjustment_brightness',
@@ -817,7 +817,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       float('_FurFlowBaseStrength', 0.005),
       'uv shift per layer along the direction map',
     ),
-    // VFX_CHARACTER_DISSOLVE (characternpr b882 cbuffer c15-c20, Properties lines 254-265)
+    // VFX_CHARACTER_DISSOLVE
     ...CHARACTER_DISSOLVE_FIELDS,
   ],
 };
@@ -872,8 +872,8 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfx',
   variants: ['CharacterNPR_VFX'],
   header:
-    'Uniform block for HGRP/CharacterNPR_VFX (materials/HGRPVfx.wgsl, transcribed from the\n' +
-    "game's characternpr_vfx fragment). Kept separate from HGRPMaterialParams because the effect\n" +
+    'Uniform block for HGRP/CharacterNPR_VFX (materials/HGRPVfx.wgsl,\n' +
+    'its characternpr_vfx fragment). Kept separate from HGRPMaterialParams because the effect\n' +
     'shader shares no parameter vocabulary with the CharacterNPR family — it has no _BaseMap,\n' +
     'no ramp, no rim; instead four sampled layers each carrying their own UV set, scroll, rotation\n' +
     'and tiling, composited under a tint, a fresnel and a soft depth fade.',
@@ -992,9 +992,9 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
       "screen uv from the view-space offset to the object's origin",
     ),
     f32('pos_y_as_screen_v', 'vfx', float('_UsePosYAsScreenV', 0)),
-    // VFX_CHARACTER_DISSOLVE (characternpr_vfx b535)
+    // VFX_CHARACTER_DISSOLVE
     ...CHARACTER_DISSOLVE_FIELDS,
-    // The particle stream layout and the vertex color (characternpr_vfx b430 / b440)
+    // The particle stream layout and the vertex color
     f32(
       'in_particle',
       'vfx',
@@ -1010,8 +1010,8 @@ export const HGRP_VFX_PARAMS: HGRPParamsStruct = {
 // HGRPVfxBaseParams — HGRP/Effect/VFXBaseV2
 // ---------------------------------------------------------------------------------------
 
-// The roles a sampled layer can take, in the game's role index order (_SampleTexnUse), each
-// with the tiling the game's shader applies to a layer in that role.
+// The roles a sampled layer can take, in the authored role index order (_SampleTexnUse), each
+// with the tiling the effect applies to a layer in that role.
 const VFXBASE_ROLE_ST = [
   '_DisturbTex1_ST',
   '_DisturbTex2_ST',
@@ -1024,7 +1024,7 @@ const VFXBASE_ROLE_ST = [
 const VFXBASE_SLOTS = [0, 1, 2, 3, 4, 5] as const;
 type VfxBaseSlot = (typeof VFXBASE_SLOTS)[number];
 
-// The layer count the game's _SAMPLE_TEXn keywords select: they are cumulative, so the
+// The layer count the _SAMPLE_TEXn keywords select: they are cumulative, so the
 // highest enabled layer decides it.
 function vfxBaseLayerCount(material: HGRPMaterialDescriptor): number {
   let count = 0;
@@ -1038,12 +1038,12 @@ function vfxBaseLayerCount(material: HGRPMaterialDescriptor): number {
 
 interface VfxBaseLayerRoles {
   weights: number[]; // per role 0..5
-  // The layer's band holds one role, and the game's shader then stores the texel as that
+  // The layer's band holds one role, and the shader then stores the texel as that
   // role's accumulator instead of adding it under a weight.
   assign: boolean;
 }
 
-// The roles layer `slot` of `count` can take: the game's variant for `count` layers gives
+// The roles layer `slot` of `count` can take: the authored form for `count` layers gives
 // layer i the roles i .. 5 - (count - 1 - i), so every later layer keeps a role of its own, and
 // never gives layer 0 the second disturb (its disturb offset is read before layer 1 exists).
 // A _SampleTexnUseWeightr outside that band is a property the variant does not declare, so it
@@ -1162,8 +1162,8 @@ export const HGRP_VFXBASE_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxbase',
   variants: ['VFXBaseV2'],
   header:
-    'Uniform block for HGRP/Effect/VFXBaseV2 (materials/HGRPVfxBase.wgsl, transcribed from the\n' +
-    "game's vfxbasev2 ForwardOnly pass): the main map under a tint, and the sampled layers that\n" +
+    'Uniform block for HGRP/Effect/VFXBaseV2 (materials/HGRPVfxBase.wgsl,\n' +
+    'its vfxbasev2 ForwardOnly pass): the main map under a tint, and the sampled layers that\n' +
     'feed the disturb / weight / mask / blend / dissolve roles. The per-layer role weights are\n' +
     "packed as the layer count's shader variant declares them (params.ts vfxBaseLayerRoles).",
   fields: [
@@ -1422,7 +1422,7 @@ function nearFadeField(subsystem: HGRPSubsystemId): HGRPUniformField {
 }
 
 // A UV rotation the material states in degrees, packed as the matrix hgrp_vfx_rotate applies:
-// the game's rot(p) = (p.x·c + p.y·s, −p.x·s + p.y·c) about the UV centre.
+// rot(p) = (p.x·c + p.y·s, −p.x·s + p.y·c) about the UV centre.
 function rotationField(name: string, subsystem: HGRPSubsystemId, key: string): HGRPUniformField {
   const degrees = float(key, 0);
   return {
@@ -1449,8 +1449,8 @@ export const HGRP_VFXICE_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxice',
   variants: ['VFXIce'],
   header:
-    'Uniform block for HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl, transcribed from the\n' +
-    "game's vfxice ForwardOnly pass): the main map under a tint, the NRE map's rim normal and\n" +
+    'Uniform block for HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl,\n' +
+    "its vfxice ForwardOnly pass): the main map under a tint, the NRE map's rim normal and\n" +
     'emissive mask, the parallax repaint and the alpha dissolve.',
   fields: [
     vec4('tint_color', 'vfxIce', color('_TintColor', WHITE), 'HDR tint; a is not read'),
@@ -1500,8 +1500,8 @@ export const HGRP_VFXREFRACT_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxrefract',
   variants: ['VFXRefract'],
   header:
-    'Uniform block for HGRP/Effect/VFXRefract (materials/HGRPVfxRefract.wgsl, transcribed from\n' +
-    "the game's vfxrefract Distortion pass): the refraction offset, and the mask / blend /\n" +
+    'Uniform block for HGRP/Effect/VFXRefract (materials/HGRPVfxRefract.wgsl,\n' +
+    'its vfxrefract Distortion pass): the refraction offset, and the mask / blend /\n' +
     'dissolve layers and chromatic split that shape the re-read scene color.',
   fields: [
     vec4(
@@ -1582,8 +1582,8 @@ export const HGRP_VFXRADIALBLUR_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxradialblur',
   variants: ['VFXRadialBlur'],
   header:
-    'Uniform block for HGRP/Effect/VFXRadialBlur (materials/HGRPVfxRadialBlur.wgsl, transcribed\n' +
-    "from the game's vfxradialblur Distortion pass): the zoom blur toward the projected centre\n" +
+    'Uniform block for HGRP/Effect/VFXRadialBlur (materials/HGRPVfxRadialBlur.wgsl,\n' +
+    'its vfxradialblur Distortion pass): the zoom blur toward the projected centre\n' +
     'and its mask.',
   fields: [
     vec4(
@@ -1651,8 +1651,8 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxditheralpha',
   variants: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
   header:
-    'Uniform block for HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl, transcribed\n' +
-    "from the game's vfxditheralpha DepthOnly and HGBuffer passes): the tinted main map, the\n" +
+    'Uniform block for HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl,\n' +
+    'its vfxditheralpha DepthOnly and HGBuffer passes): the tinted main map, the\n' +
     'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.\n' +
     'VFXDitherAlphaNoLighting (materials/HGRPVfxDitherAlphaNoLighting.wgsl) reads the same block\n' +
     'unlit, plus the mask.',
@@ -1732,8 +1732,8 @@ export const HGRP_LITEFFECT_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_liteffect',
   variants: ['LitEffect'],
   header:
-    "Uniform block for HGRP/LitEffect (materials/HGRPLitEffect.wgsl, transcribed from the game's\n" +
-    'liteffect HGBuffer pass): the metallic-roughness surface, the emissive map, the parallax\n' +
+    'Uniform block for HGRP/LitEffect (materials/HGRPLitEffect.wgsl,\n' +
+    'its liteffect HGBuffer pass): the metallic-roughness surface, the emissive map, the parallax\n' +
     'interior layer and the scan dissolve.',
   fields: [
     vec4('base_color', 'litEffect', color('_BaseColor', WHITE)),
@@ -1805,7 +1805,7 @@ export const HGRP_LITEFFECT_PARAMS: HGRPParamsStruct = {
 // ---------------------------------------------------------------------------------------
 
 // A layer's UV: the UV set weights, the scroll, the rotation matrix the editor bakes from its
-// angle, and the tiling (vfxadvance b310 / b283 / b287: one expression per layer).
+// angle, and the tiling (one expression per layer).
 function vfxAdvanceLayerFields(
   name: string,
   subsystem: 'vfxAdvance' | 'vfxAdvanceMask' | 'vfxAdvanceBlend' | 'vfxAdvanceDissolve',
@@ -1840,8 +1840,8 @@ export const HGRP_VFXADVANCE_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxadvance',
   variants: ['VFXAdvance', 'VFXCaptureMesh'],
   header:
-    'Uniform block for HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl, transcribed from\n' +
-    "the game's vfxadvance ForwardOnly pass): the main map under a tint, and the mask, blend,\n" +
+    'Uniform block for HGRP/Effect/VFXAdvance (materials/HGRPVfxAdvance.wgsl,\n' +
+    'its vfxadvance ForwardOnly pass): the main map under a tint, and the mask, blend,\n' +
     'directional cut-off and dissolve the entity effect overlays switch on by keyword.',
   fields: [
     vec4('tint_color', 'vfxAdvance', color('_TintColor', WHITE), 'base tint, a = opacity'),
@@ -2040,8 +2040,8 @@ export const HGRP_VFXWATER_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_vfxwater',
   variants: ['VFXWater'],
   header:
-    'Uniform block for HGRP/Effect/VFXWater (materials/HGRPVfxWater.wgsl, transcribed from the\n' +
-    "game's vfxwater ForwardLit pass): the tinted main map, the opacity terms, the surface its\n" +
+    'Uniform block for HGRP/Effect/VFXWater (materials/HGRPVfxWater.wgsl,\n' +
+    'its vfxwater ForwardLit pass): the tinted main map, the opacity terms, the surface its\n' +
     'forward model lights, the disturb map and the vertex offset.',
   fields: [
     vec4('tint_color', 'vfxWater', color('_TintColor', WHITE)),
@@ -2130,7 +2130,7 @@ export const HGRP_VFXCHARACTEROUTLINE_PARAMS: HGRPParamsStruct = {
   variants: ['VFXCharacterOutline'],
   header:
     'Uniform block for HGRP/Effect/VFXCharacterOutline (materials/HGRPVfxCharacterOutline.wgsl,\n' +
-    "transcribed from the game's vfxcharacteroutline ForwardOnly pass): the hull's width and depth\n" +
+    "its vfxcharacteroutline ForwardOnly pass): the hull's width and depth\n" +
     'push, and the tint it is filled with.',
   fields: [
     vec4('tint_color', 'vfxCharacterOutline', color('_TintColor', WHITE)),
@@ -2167,7 +2167,7 @@ export const HGRP_VFXCHARACTERGROWING_PARAMS: HGRPParamsStruct = {
   variants: ['VFXCharacterGrowing'],
   header:
     'Uniform block for HGRP/Effect/VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl,\n' +
-    "transcribed from the game's vfxcharactergrowing ForwardOnly pass): the cut-off plane and its\n" +
+    'its vfxcharactergrowing ForwardOnly pass): the cut-off plane and its\n' +
     'band, the tint and its bloom boost, and the band-masked vertex jitter.',
   fields: [
     vec4('tint_color', 'vfxCharacterGrowing', color('_TintColor', WHITE)),
@@ -2202,8 +2202,8 @@ export const HGRP_LEAF_PARAMS: HGRPParamsStruct = {
   uniformVar: 'hgrp_leaf',
   variants: ['Leaf'],
   header:
-    "Uniform block for HGRP/Foliage/Leaf (materials/HGRPLeaf.wgsl, transcribed from the game's\n" +
-    'leaf GBuffer pass and the deferred two-sided foliage lighting): the alpha-tested base map,\n' +
+    'Uniform block for HGRP/Foliage/Leaf (materials/HGRPLeaf.wgsl,\n' +
+    'its leaf GBuffer pass and the deferred two-sided foliage lighting): the alpha-tested base map,\n' +
     'the packed normal / roughness / transmission map and the foliage light terms.',
   fields: [
     vec4('base_color', 'leaf', color('_BaseColor', WHITE)),

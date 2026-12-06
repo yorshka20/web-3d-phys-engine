@@ -21,20 +21,20 @@ import type { HGRPLightRigBinding, HGRPLightRigFile, HGRPRigLight } from '../for
 
 import type { HGRPCharacter } from './character';
 
-// The per-character light rig: `lighting.json` next to the model is the character's Character
-// Info light prefab as the game ships it, copied through by the converter. Loading a character
-// turns it into light entities (LightSource3DComponent + HGRPLightComponent), placed in the
-// character's model space by a SocketComponent, drawn with the character, and lit by a
-// LightGroupsComponent on the character's entity: the engine's systems place, fade and
-// extract them every frame, and this module only translates the file and the page selection.
+// The per-character light rig: `lighting.json` next to the model is the character's Character Info
+// light prefab as the asset set has it, copied through by the converter. Loading a character turns
+// it into light entities (LightSource3DComponent + HGRPLightComponent), placed in the character's
+// model space by a SocketComponent, drawn with the character, and lit by a LightGroupsComponent on
+// the character's entity: the engine's systems place, fade and extract them every frame, and this
+// module only translates the file and the page selection.
 //
-// How the game drives the prefab (export README "Lighting", from PhaseCharInfo and
-// HGAdditionalLightGroupController): its six groups are six complete setups, one per Character
-// Info page, and only the page's group is lit. A page change fades the previous group's alpha
-// 1 -> 0 and the new one's 0 -> 1 over a second; the controller scales each member's intensity
-// and fog alpha by that alpha, while a light under the group that the controller does not list
-// switches with the group unfaded. Followers ride a node of the model (a socket). `m_lightNPRData` is the light's parameter row for its type, verified against the named
-// HGRP fields over all 1634 lights of the roster (workbook 2026-09-11).
+// How the prefab is driven (export README "Lighting"): its six groups are six complete setups, one
+// per Character Info page, and only the page's group is lit. A page change fades the previous
+// group's alpha 1 -> 0 and the new one's 0 -> 1 over a second; the controller scales each member's
+// intensity and fog alpha by that alpha, while a light under the group that the controller does not
+// list switches with the group unfaded. Followers ride a node of the model (a socket).
+// `m_lightNPRData` is the light's parameter row for its type, verified against the named HGRP
+// fields over all 1634 lights of the roster (workbook 2026-09-11).
 
 const ANCHOR_KEYS = ['BIP001', 'HEAD_LOCAL'] as const;
 
@@ -56,12 +56,12 @@ interface RigLight {
   socket: Omit<SocketComponentProps, 'host'>;
 }
 
-// The character shader skips this type outright (b451: `_2634 == 16u` continues), so it never
-// reaches the buffer. It is the scene's floor light, not a character light.
+// The character shading skips this type outright, so it never reaches the buffer. It is the scene's
+// floor light, not a character light.
 const NPR_TYPE_SCENE = 16;
 const NPR_TYPE_FOG = 4;
 
-// PhaseCharInfo's group tween
+// The page change's group tween
 const FADE_SECONDS = 1;
 
 const FORWARD: vec3 = [0, 0, 1];
@@ -248,10 +248,10 @@ function addRig(
 }
 
 /**
- * Fetches the character's rig next to its model and adds its lights to the world, carried by
- * the character's entity and lit for `screen` (a Character Info page) at once, the rig's ground
- * origin on `groundOrigin` in model space. Returns how many lights it added: none for a
- * character without a rig (no Character Info prefab in the client build).
+ * Fetches the character's rig next to its model and adds its lights to the world, carried by the
+ * character's entity and lit for `screen` (a Character Info page) at once, the rig's ground origin
+ * on `groundOrigin` in model space. Returns how many lights it added: none for a character without
+ * a rig (no Character Info prefab in the asset set).
  */
 export async function loadHGRPLightRig(
   world: World,

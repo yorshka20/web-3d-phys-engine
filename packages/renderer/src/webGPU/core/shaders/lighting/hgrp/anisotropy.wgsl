@@ -1,4 +1,4 @@
-// Anisotropy subsystem (_UseAnisotropy / _ANISOTROPY_SPECULAR_ON, hgrp-decompiled-formulas.md
+// Anisotropy subsystem (_UseAnisotropy / _ANISOTROPY_SPECULAR_ON, hgrp-shading-model.md
 // §1.15): the tangent frame — the mesh tangent, or the horizontal direction cross(N_vertex, up)
 // when _AnisotropyUseGeometryTangent is off, made orthogonal to the shading normal — and the
 // material's stretch, second lobe and dielectric F0 scale, each weighted by the surface map's G.

@@ -1,4 +1,4 @@
-// The game's Sharpen pass (postprocessing/sharpen.shader, three variants by tap count): an
+// The sharpen pass (three forms by tap count): an
 // unsharp mask with a dead zone. d = c - mean(c, neighbours); c' = c + amount x sign(d) x
 // max(|d| - threshold, 0). Neighbours sit `radius` texels away: one tap diagonally (+0.707,
 // +0.707), two taps on that diagonal both ways, or four taps on the axes (mean over 5).

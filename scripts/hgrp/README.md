@@ -1,6 +1,6 @@
 # HGRP offline asset conversion
 
-Converts the character export (AnimeStudio CLI over the client data) into engine-consumable
+Converts the character export (AnimeStudio CLI over the game data) into engine-consumable
 assets. This is deliberately thin glue over third-party tools (Blender, gltf-transform) — asset
 processing is not an engine concern; the engine only ever reads the outputs.
 
@@ -22,7 +22,7 @@ processing is not an engine concern; the engine only ever reads the outputs.
     textures/*.png         every texture the materials reference (real PNGs)
     clips/<clip>.fbx       one animation clip each: the character's node hierarchy and one
                            take, no meshes
-    clips/manifest.json    every clip requested from the client and what became of it
+    clips/manifest.json    every clip requested from the export and what became of it
                            (`animator` = the prefab root the clips were baked on)
     raw/                   the Unity objects behind the above, for reference
     attachments/           the weapons and props Character Info mounts: manifest.json (socket,
@@ -128,8 +128,8 @@ tool tolerates exactly that and reports anything else.
    `colors["<slot>_ST"] = [sx, sy, ox, oy]` for non-identity transforms — the one field the
    export does not write yet; an `_ST` the export does write is kept and checked. Everything
    else in the file is the export's, verbatim.
-5. **Fur shell layers** (`convert.mjs` `rebuildFurLayers`): the game's fur shader reads each
-   shell's layer fraction (root 0 .. tip 1) from the mesh's second UV set. The export now carries
+5. **Fur shell layers** (`convert.mjs` `rebuildFurLayers`): the HGRP fur shader reads each
+   shell's layer fraction (root 0 .. tip 1) from the mesh's second UV set. The export carries
    it (`UV1` on the fur meshes) and a source `TEXCOORD_1` is kept as is; the rebuild below is
    for a fur mesh without one. The shells themselves are in the mesh
    (Ardelia's skirt: 19 copies of the base surface), appended one after another, so for every
@@ -153,7 +153,7 @@ tool tolerates exactly that and reports anything else.
    character, the `_common/<bodyType>` sets are baked on the actor their manifest names.
 8. **Attachments** (`attachments.mjs`): every prefab `attachments/manifest.json` mounts goes
    through the same Blender step and bind-frame alignment into a scratch `.attachments/`
-   folder. Placement: the client parents the prefab with `SetParent(socket, false)` keeping
+   folder. Placement: the prefab is parented as by `SetParent(socket, false)`, keeping
    its `localTransform`; the socket transform is `frame(socket)⁻¹ · localTransform`, where
    `frame` is the socket's FBX → GLB frame change from the bind pose (Blender re-orients
    bones), and the prefab's own scene root takes its frame change (`rootFrame`, Blender's
@@ -197,14 +197,14 @@ tool tolerates exactly that and reports anything else.
    weapon slot — what `packages/hgrp/src/prefabs/character.ts` (`resolveMounts`) shows and hides by.
    Then the **Animator state machines** (`animator-controller.mjs#readAnimators`:
    `<actor>/animator/<controller>.json`, one per Animator — the character's and each prop's).
-   The client plays one state hash on the character's Animator and on every prop's, and each
+   One state hash plays on the character's Animator and on every prop's, and each
    plays the clip of its own state of that full path; a prop without that state keeps its
    own. So each prop clip a state plays is baked onto the prefab and written as its own file,
    `clips/props/<mount>/<clip>.glb`, rooted at the character's scene root (animation
    `props/<mount>/<clip>`), and `animator.json` lists every state of the character's Animator
    that plays a clip with what each prop plays there — the engine plays the prop clips as
    layers on the prop's own clock (`SkeletalAnimationSystem`, `AnimatorStateComponent`). A
-   prop clip whose curves hold one key each is a hold pose (the client's data is constant) and
+   prop clip whose curves hold one key each is a hold pose (the authored data is constant) and
    is baked like any other. `--clips-only` reconverts the prefabs to rebake their clips
    against the layout already written.
 9. **Face rig** (`facial.mjs`): `facial/facemorph_avatar.json` compiled against the glb's nodes
@@ -288,8 +288,8 @@ renderpipeline.json are carried for the stage-lighting and post-processing work 
 - UV sets are named after their Unity channel (`UV0`, `UV1`, `UV2`) and a mesh carries only the
   channels it uses — most are `UV0 + UV2`, fur and VFX-masked meshes add `UV1`. `UV2`
   (`TEXCOORD_2`) is on nearly every outlined mesh; its content is a 2-vector with
-  `(u, v − 1)` inside the unit disc, which is **not** the tangent-space smooth normal the
-  decompiled outline shader reads (no axis convention decodes it against the position-averaged
+  `(u, v − 1)` inside the unit disc, which is **not** the tangent-space smooth normal an
+  outline shader would read (no axis convention decodes it against the position-averaged
   normal), so its meaning is still open and the engine does not read it yet.
 - The material objects' `m_Shader.Name` is empty in this export; preset.json is the only
   source of the shader name.
@@ -540,7 +540,7 @@ Facts the cook depends on:
 - **Triggers** (`<actor>/vfx.json`) come from the actor's Animator state machines
   (`<actor>/animator/`, read by `animator-controller.mjs`): entering a state spawns its
   `AnimatorBehaviourPlayEffect` items. They are keyed by the clip the character's state plays.
-  The client plays a state by full path on every Animator, so a grafted prop's state joins
+  A state plays by full path on every Animator, so a grafted prop's state joins
   the character's state of the same full path; its effects mount on the attachment row that
   `animator/index.json` names. Each effect carries the glb node
   it hangs on and the transform from that node to the effect root (`vfx-mounts.mjs`): the
@@ -579,8 +579,8 @@ Cooked from the export's squad UI (`_global/ui/ui.json`) at the end of a full ru
 `chr_<id>_<folder>`; a skin folder (`endminfink`, `minghe02`, `chenpast`) has no entry of its
 own and takes the one entry with its id (`_global/characters.json` `id`), so it shows that
 character's name and card. The portrait is the horizontal head card (`charhorheadicon`), the
-only portrait kind the export delivers; the game's squad bar icon (`charbattleicon`) sits in a
-bundle the exporter cannot read yet. mimino is not in this client's CharacterTable and keeps its
+only portrait kind the export delivers; the squad bar icon (`charbattleicon`) sits in a
+bundle the exporter cannot read yet. mimino is not in this export's CharacterTable and keeps its
 folder name. The card's texture ships verbatim with the sprite's crop and the texture size; the
 page reads it through `packages/hgrp/src/assets/roster.ts` and draws the middle of the crop with CSS
 (`HGRPPortrait`). The UI shows the English name, searches the Chinese one too, and tells folders

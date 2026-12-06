@@ -31,16 +31,15 @@ interface TakeOver {
 }
 
 /**
- * Skill cameras (SkillCameraComponent) of the character a follow camera follows, played the
- * way the client's AnimatedCameraController runs an AnimatedCameraAction: when the cast reaches
- * the action, the clip takes the view, sampled at its own play time (not the cast's: the clip
- * runs on when the cast is cut short) in the frame of the character's root, which the camera
- * rides as the action follows it (AnimatedCameraController.LateTick, the vcam parented under
- * the follow node). At the action's duration the level camera is turned as the action inherits
- * (_FitLevelCameraParam) and the view goes back to it — cut, or blended in by smoothstep over
- * the ease-out (the BattleSkillCameraEaseInOut → any blend), the clip's last pose held in the
- * character's frame. Only the character the camera follows plays its skill camera, as the
- * client plays it only for the main character.
+ * Skill cameras (SkillCameraComponent) of the character a follow camera follows, each
+ * AnimatedCameraAction played as its data asks: when the cast reaches the action, the clip takes
+ * the view, sampled at its own play time (not the cast's: the clip runs on when the cast is cut
+ * short) in the frame of the character's root, which the camera rides as the action follows it (the
+ * camera parented under the follow node, updated after the animation). At the action's duration the
+ * level camera is turned as the action inherits and the view goes back to it — cut, or blended in
+ * by smoothstep over the ease-out (the BattleSkillCameraEaseInOut → any blend), the clip's last
+ * pose held in the character's frame. Only the character the camera follows plays its skill camera:
+ * a skill camera belongs to the main character alone.
  *
  * Runs after FollowCameraSystem, over the follow camera's pose of this frame. It places the view
  * on every frame, but the take-over is part of the skill's playback: its clip and blend run on
@@ -200,7 +199,7 @@ export class SkillCameraSystem extends System {
     quat.normalize(out.rotation, out.rotation);
   }
 
-  // The follow camera's yaw after the take-over (_FitLevelCameraParam's horizontal inherit)
+  // The follow camera's yaw after the take-over (the action's horizontal inherit)
   private inheritedYaw(playing: PlayingSkillCamera, rotation: quat, frame: mat4): number {
     const { yaw } = playing.action;
     switch (yaw.kind) {

@@ -88,8 +88,8 @@ export function getOrCreateHGRPFrameBindGroupLayout(
         buffer: { type: 'read-only-storage' },
       },
       {
-        // The scene color copy the distortion shaders sample (the game's _SceneColorTexture,
-        // renderer/passes/ForwardPass.ts) and its linear clamp sampler
+        // The scene color copy the distortion shaders sample (the authored shaders'
+        // _SceneColorTexture, renderer/passes/ForwardPass.ts) and its linear clamp sampler
         binding: 9,
         visibility: GPUShaderStage.FRAGMENT,
         texture: { sampleType: 'float' },
@@ -190,8 +190,8 @@ export function getOrCreateHGRPShadowCutoutBindGroupLayout(
 }
 
 // The stencil half of a depth-stencil state for one HGRP stencil role (material/hgrp
-// hgrpStencilRole; the game's PreGBuffer / OverlayShadow stencil blocks, formulas §5). The
-// reference value is pass state the encoder sets per material (hgrpStencilRef).
+// hgrpStencilRole; the authored PreGBuffer / OverlayShadow stencil blocks, hgrp-shading-model §5).
+// The reference value is pass state the encoder sets per material (hgrpStencilRef).
 export function hgrpStencilState(role: HGRPStencilRole): Partial<GPUDepthStencilState> {
   switch (role) {
     case 'stamp': {
@@ -200,7 +200,7 @@ export function hgrpStencilState(role: HGRPStencilRole): Partial<GPUDepthStencil
     }
     case 'hairYield': {
       // Passes only where the eye bit is clear: ref & 16 = 0 >= stencil & 16. The write mask
-      // leaves the eye bit alone, as the game's does.
+      // leaves the eye bit alone.
       const face: GPUStencilFaceState = { compare: 'greater-equal', passOp: 'replace' };
       return {
         stencilFront: face,

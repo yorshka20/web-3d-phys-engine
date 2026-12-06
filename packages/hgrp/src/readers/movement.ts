@@ -3,12 +3,11 @@ import type { HGRPBattle } from '../formats/battle';
 import { type HGRPMovementSetting, type HGRPMovementSettings } from '../formats/gameplaySettings';
 import { unityCurve } from '../formats/curve';
 
-// How a character moves in control mode, resolved from the client's data the way the client
-// resolves it (decompiled MovementComponent / MovePipeline* / RotatorComponent; workbook
-// 2026-12-05-movement-real-data). The setting's metres are the model's units: the HGRP models
-// are at metre scale.
+// How a character moves in control mode, resolved from the data's movement settings and the
+// character's own multipliers (workbook 2026-12-05-movement-real-data). The setting's metres are
+// the model's units: the HGRP models are at metre scale.
 
-// MovementEnv.LoadSettings switches every character to this setting
+// The setting every character moves under
 const DEFAULT_SETTING = 'Default';
 const DEGREES = Math.PI / 180;
 
@@ -46,23 +45,23 @@ export function hgrpMovementTuning(
   const speeds = per('_walkSpeed', '_runSpeed', '_sprintSpeed');
 
   return {
-    // MovementComponent.get_walkSpeed etc.: the setting's speed × movementData's multiplier
+    // A gait's speed: the setting's speed × movementData's multiplier
     gaitSpeeds: {
       walk: speeds.walk * multiplier('_walkSpeedMultiplier'),
       run: speeds.run * multiplier('_runSpeedMultiplier'),
       sprint: speeds.sprint * multiplier('_sprintSpeedMultiplier'),
     },
-    // MovementComponent._GetAcceleration: the main character's, or a squad member's
+    // Acceleration: the main character's, or a squad member's
     acceleration: follower
       ? per('_squadWalkAcceleration', '_squadRunAcceleration', '_squadSprintAcceleration')
       : per('_walkAcceleration', '_runAcceleration', '_sprintAcceleration'),
-    // MovementComponent.get_friction (`_friction` itself is read nowhere)
+    // Friction per gait (the setting's plain `_friction` field is unused)
     friction: per('_walkFriction', '_runFriction', '_sprintFriction'),
-    // MovePipelineGrounded._CalcVelocityBrakingGrounded(_maxDeceleration), _noInputFriction
+    // Braking without an ask: `_maxDeceleration` and `_noInputFriction`
     brakingDeceleration: setting._maxDeceleration,
     brakingFriction: setting._noInputFriction,
-    // RotatorComponent's smooth time; the rotation speeds only scale it by their ratio to the
-    // final rate, which is 1 without ability or environment multipliers
+    // The facing's smooth time; the rotation speeds only scale it by their ratio to the final rate,
+    // which is 1 without ability or environment multipliers
     rotationSmoothTime: per(
       '_rotationSmoothTimeWalk',
       '_rotationSmoothTimeRun',

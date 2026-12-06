@@ -1,6 +1,6 @@
-// What a clip is for, read off the client's clip naming: `A_actor_<actor>_<tail>` (NPC sets use
-// `A_npc_`), the tail's first word naming the system that plays it. The clip pool holds
-// thousands of clips per stage, so the picker sorts them by this instead of by file.
+// What a clip is for, read off the data's clip naming: `A_actor_<actor>_<tail>` (NPC sets use
+// `A_npc_`), the tail's first word naming the system that plays it. The clip pool holds thousands
+// of clips per stage, so the picker sorts them by this instead of by file.
 
 import type { Text } from '../i18n/text';
 
@@ -37,8 +37,8 @@ const OTHER: Text = { en: 'Other', zh: '其他' };
 
 const ACTOR_PREFIX = /^A_(?:actor|npc)_[^_]+_/i;
 
-// Character Info's pages, in the order the client lists them; a transition belongs to the page
-// it is not the overview of (`ui_overview_to_weapon` is the weapon page's)
+// Character Info's pages, in the data's page order; a transition belongs to the page it is not the
+// overview of (`ui_overview_to_weapon` is the weapon page's)
 const INFO_PAGES: readonly [RegExp, Text][] = [
   [/relax/, { en: 'Relax', zh: '休闲' }],
   [/weapon/, { en: 'Weapon', zh: '武器' }],
@@ -65,9 +65,9 @@ const MOVEMENT = new Map([
   ['fall', { en: 'Fall', zh: '下落' }],
 ]);
 
-// Inputs to the in-world Animator's layers and parameter-driven blend trees (NPCAnimDefine's
-// LoopBodyAddLayer / LoopClothAddLayer / LookatBody layers, AnimCurveDef's Cloth* / Hair*
-// parameters): the game never plays one alone, so the picker does not list them
+// Inputs to the in-world Animator's layers and parameter-driven blend trees (the additive body and
+// cloth layers, the look-at layer, the Cloth* / Hair* parameters): none is ever played alone, so
+// the picker does not list them
 const LAYER_INPUTS = new Map([
   ['cloth', { en: 'Cloth', zh: '衣物' }],
   ['hair', { en: 'Hair', zh: '头发' }],

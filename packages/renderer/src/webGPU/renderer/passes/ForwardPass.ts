@@ -232,7 +232,7 @@ export class ForwardPass {
     }
     renderPass.end();
 
-    // The game's DistortionPass: scene color copied once (_SceneColorTexture), then the
+    // The distortion pass: scene color copied once (_SceneColorTexture), then the
     // distortion objects draw over the live target while sampling the copy — so they never see
     // each other — then the transparents that asked to come after them. A copy cannot be taken
     // inside a render pass, hence the second pass over the same attachments.

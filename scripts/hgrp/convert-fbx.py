@@ -86,13 +86,13 @@ def record_uv_sets(mesh):
     mesh[UV_SETS_PROPERTY] = channels
     return channels
 
-# The game's characters are authored in metres (a body stands 1.5-1.8 units tall, Bip001
-# sits at 0.95), and that is the unit the engine's HGRP length constants assume. The FBX
-# header's UnitScaleFactor is not a reliable statement of that: the first rip declared 100
-# (one unit = 100 cm, correct), the 2026-09 export declares 1 (one unit = 1 cm) over the same
-# metre-scale geometry, and every Blender importer honours the declaration — the model came
-# out one hundredth its size, root node scaled 0.01, fur shells "0.26 µm" apart. So the unit is
-# read here and cancelled: one FBX unit is one metre, always.
+# The data's characters are authored in metres (a body stands 1.5-1.8 units tall, Bip001 sits at
+# 0.95), and that is the unit the engine's HGRP length constants assume. The FBX header's
+# UnitScaleFactor is not a reliable statement of that: the first rip declared 100 (one unit = 100
+# cm, correct), the 2026-09 export declares 1 (one unit = 1 cm) over the same metre-scale geometry,
+# and every Blender importer honours the declaration — the model came out one hundredth its size,
+# root node scaled 0.01, fur shells "0.26 µm" apart. So the unit is read here and cancelled: one FBX
+# unit is one metre, always.
 def read_fbx_unit_scale(path):
     """UnitScaleFactor of a binary FBX's GlobalSettings, or None when the file has none."""
     with open(path, "rb") as handle:

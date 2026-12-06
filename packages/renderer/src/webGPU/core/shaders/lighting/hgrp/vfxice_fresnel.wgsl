@@ -1,4 +1,4 @@
-// VFXIce rim (_USE_FRESNEL, dump variant b31; material/hgrp/subsystems.ts iceFresnel):
+// VFXIce rim (_USE_FRESNEL; material/hgrp/subsystems.ts iceFresnel):
 // x = fres = lerp(1 − f, f, flip), f = pow(sat(V·N + bias), power); y = the opacity it carries,
 // (1 − affect) + fres × affect.
 fn hgrp_vfxice_fresnel(view: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {

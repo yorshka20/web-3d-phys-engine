@@ -1,7 +1,7 @@
 // HGRP/Effect/VFXCharacterGrowing — an entity render VFX overlay that draws the host's surface
 // below a moving cut-off plane, visible in a band at the plane: the weapon "growing" out of the
 // cut as the controller sweeps _CutOffPosY along _CutOffDirection over the renderer bounds.
-// Transcribed from the ForwardOnly pass of the dump (b2); vertex stage in
+// A ForwardOnly pass; vertex stage in
 // core/hgrp_vfxcharactergrowing_mesh_vertex.wgsl.
 //
 //   cut    d = world position · _CutOffDirection; discarded where d > _CutOffPosY
@@ -10,7 +10,7 @@
 //   alpha  sat(Tint.a × TintColorAlpha × band(d)), straight alpha (the presets blend
 //          SrcAlpha / OneMinusSrcAlpha)
 //
-// The height fog the game composites over it is not part of this renderer's frame.
+// Height fog over it is not part of this renderer's frame.
 
 @fragment
 fn fs_main(input: HGRPVfxCharacterGrowingVaryings) -> @location(0) vec4<f32> {

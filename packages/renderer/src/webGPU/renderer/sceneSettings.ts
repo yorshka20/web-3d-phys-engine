@@ -11,57 +11,56 @@ import { sceneWeather } from './sceneWeather';
 export type AntiAliasingMode = 'off' | 'fxaa' | 'taa' | 'taa+fxaa';
 
 export const sceneSettings = {
-  // The game resolves with TAAU (renderpipeline.json m_desktopTAAUSettings: scale 1, history
-  // 0.95 / 0.85 in motion), which reprojects characters by their motion vectors. Our TAA has no
-  // velocity buffer, so an animated character smears through its history; FXAA is the default
-  // until per-object motion vectors exist.
+  // The reference pipeline resolves with TAAU (renderpipeline.json m_desktopTAAUSettings: scale 1,
+  // history 0.95 / 0.85 in motion), which reprojects characters by their motion vectors. Our TAA
+  // has no velocity buffer, so an animated character smears through its history; FXAA is the
+  // default until per-object motion vectors exist.
   antiAliasing: 'fxaa' as AntiAliasingMode,
 
-  // Linear-light multiplier on the HDR scene color: the game's pre-exposure
-  // (_ExposureWithMiscParams.y), which its forward pass multiplies into every stored pixel and
-  // whose value the rip does not carry. It therefore sits AHEAD of the bloom — the bloom
-  // thresholds exposed color, as the game's prefilter reads the pre-exposed target — and the
-  // bloom and tonemap passes apply it wherever they read the stored color (equivalent to the
-  // forward pass writing it, without touching every material shader). The curve is the game's
-  // ACES_MODIFIED (passes/tonemap.wgsl), middle grey 0.18 -> 0.10 display-linear; 2.0 puts the
-  // mid-tones where the previous Narkowicz curve had them at 1.0 (its 0.4 and this curve's 0.8
-  // both land near 0.54), so the lighting calibrated against that curve carries over.
+  // Linear-light multiplier on the HDR scene color: a pre-exposure (_ExposureWithMiscParams.y),
+  // which the forward pass multiplies into every stored pixel and whose value the export does not
+  // carry. It therefore sits AHEAD of the bloom — the bloom thresholds exposed color, as URP's
+  // prefilter reads the pre-exposed target — and the bloom and tonemap passes apply it wherever
+  // they read the stored color (equivalent to the forward pass writing it, without touching every
+  // material shader). The curve is a modified ACES fit, ACES_MODIFIED (passes/tonemap.wgsl), middle
+  // grey 0.18 -> 0.10 display-linear; 2.0 puts the mid-tones where the previous Narkowicz curve had
+  // them at 1.0 (its 0.4 and this curve's 0.8 both land near 0.54), so the lighting calibrated
+  // against that curve carries over.
   exposure: 2.0,
 
   // Background of the HDR scene target, in LINEAR light — it runs through exposure x ACES
   // and the sRGB encode like every shaded pixel. Default black; showcase stages set a
-  // bright studio grey so the character can be compared against in-game screenshots.
+  // bright studio grey so the character can be compared against reference renders.
   clearColor: [0, 0, 0] as [number, number, number],
 
-  // The one directional key light the NPR shading reads (n.l, SDF threshold, spec half
-  // vector, rim light side), uploaded once per frame in the HGRP group-3 SceneLighting
-  // uniform. In-game both are bound per frame and neither survived the rip (guess ledger A1,
-  // formulas §10): the direction defaults to `_CharacterParams11.xyz`, the character light
-  // the shader substitutes for the scene light — 30° elevation, 30° to the character's left
-  // — with the x sign to be confirmed against the converted model's handedness; the color
-  // and intensity (`DirectionalLightCustomData1`) are calibrated against in-game screenshots.
-  // Everything else the lighting reads is a captured constant (HGRP_CHARACTER_GLOBALS), not a
-  // knob — except the environment's level below, which the game takes from the scene probe.
+  // The one directional key light the NPR shading reads (n.l, SDF threshold, spec half vector, rim
+  // light side), uploaded once per frame in the HGRP group-3 SceneLighting uniform. Both are bound
+  // per frame at run time and neither is in the export (guess ledger A1, hgrp-shading-model §10):
+  // the direction defaults to `_CharacterParams11.xyz`, the character light the shader substitutes
+  // for the scene light — 30° elevation, 30° to the character's left — with the x sign to be
+  // confirmed against the converted model's handedness; the color and intensity
+  // (`DirectionalLightCustomData1`) are calibrated against reference renders. Everything else the
+  // lighting reads is a captured constant (HGRP_CHARACTER_GLOBALS), not a knob — except the
+  // environment's level below, which the authored scenes take from the scene probe.
   //
-  // The intensity is the term that carries the whole picture's level, and it is the only one
-  // that lifts skin and cloth together: light(N) = P0.y (luma(Lc) + hemi(N) x ambient), and the
-  // skin variant's hemisphere is a constant 0.725 (it reads the horizontal normal, formulas §2)
-  // while cloth's runs to 2.0, so raising the ambient instead brightens up-facing cloth three
+  // The intensity is the term that carries the whole picture's level, and it is the only one that
+  // lifts skin and cloth together: light(N) = P0.y (luma(Lc) + hemi(N) x ambient), and the skin
+  // variant's hemisphere is a constant 0.725 (it reads the horizontal normal, hgrp-shading-model
+  // §2) while cloth's runs to 2.0, so raising the ambient instead brightens up-facing cloth three
   // times as much as skin.
   lightDirection: [-0.433, 0.5, 0.75] as [number, number, number], // toward the light, world space
   lightColor: [1, 1, 1] as [number, number, number],
   lightIntensity: 1,
-  // The environment's level: the ambient intensity the game's probe path yields — the scene
-  // probe's peak irradiance x _EnvironmentGlobalParams0.x (formulas §1.4), scene-dependent and
-  // not in the rip. The baked environment (renderer/sceneEnvironment.ts) supplies the shape
-  // and color; the shading scales it so this is the intensity, and the IBL reflects the same
-  // scaled environment. The shader clamps it to [0, 1.5] for the diffuse ambient and to
-  // [0.5, 1.5] for the IBL. At the ceiling the hemisphere term more than doubles light(N) from
-  // a side-facing to an up-facing surface, which the in-game frame's mid-grey quilted lining
-  // rules out.
+  // The environment's level: the ambient intensity the probe path yields — the scene probe's peak
+  // irradiance x _EnvironmentGlobalParams0.x (hgrp-shading-model §1.4), scene-dependent and not in
+  // the export. The baked environment (renderer/sceneEnvironment.ts) supplies the shape and color;
+  // the shading scales it so this is the intensity, and the IBL reflects the same scaled
+  // environment. The shader clamps it to [0, 1.5] for the diffuse ambient and to [0.5, 1.5] for the
+  // IBL. At the ceiling the hemisphere term more than doubles light(N) from a side-facing to an
+  // up-facing surface, which the reference frame's mid-grey quilted lining rules out.
   ambientIntensity: 0.5,
 
-  // World units per metre of the game's world: the scale a stage lays its world out at. The
+  // World units per metre of the authored world: the scale a stage lays its world out at. The
   // effect shaders' lengths are metres (core/hgrp_vfx_common.wgsl hgrp_vfx_units_per_metre).
   worldUnitsPerMetre: 1,
 
@@ -70,7 +69,7 @@ export const sceneSettings = {
   // undefined runs the real clock.
   shaderClock: undefined as number | undefined,
 
-  // Character self-shadow (passes/CharacterShadowPass.ts). The game's shading multiplies its
+  // Character self-shadow (passes/CharacterShadowPass.ts). The character shading multiplies its
   // lighting ceiling by `_ScreenSpaceShadowMask.y`, so a character's own shadows — hair on the
   // face, a sleeve on an arm — enter through that term; the captured frame turns the
   // DIRECTIONAL shadow off for characters (`_CharacterParams1.z = 1`), so this is the only
@@ -88,11 +87,11 @@ export const sceneSettings = {
   },
 
   // How much the bangs cover the brows and eyes they yield to (passes/hgrp/
-  // HGRPHairUnderBrowStage.ts). The game's stencil yield leaves the brow and the iris fully
-  // in front of the bangs, yet in-game the strands read as a translucent veil over them
-  // (Pelica, 2026-12-02); how the game blends that is not in the dump, so this is a
-  // calibrated knob, not a captured value (guess ledger J1). 0 = the bare yield, 1 = the
-  // bangs hide what they cover.
+  // HGRPHairUnderBrowStage.ts). The stencil yield leaves the brow and the iris fully in front of
+  // the bangs, yet in the reference renders the strands read as a translucent veil over them
+  // (Pelica, 2026-12-02); how that blend is made is not in the export, so this is a calibrated
+  // knob, not a captured value (guess ledger J1). 0 = the bare yield, 1 = the bangs hide what they
+  // cover.
   hairOverBrowOpacity: 0.5,
 
   // Material debug view (generated/hgrp_debug_<permutation>.wgsl): show one texture slot of
@@ -174,12 +173,12 @@ export function activeDebugView(): ActiveDebugView {
   return isHGRPDebugViewOn() ? 'material' : sceneSettings.debugView.view;
 }
 
-// Engine globals of the character shader, as captured with the decompiled shader (learnings
-// hgrp-decompiled-formulas.md §0, table of `_CharacterParams*`). Constants, not knobs: the
-// shading formulas in lighting/hgrp_npr.wgsl read them by these names, and a value here
-// changes only when a capture says so. The environment is not here: in the game it comes from
-// the scene's irradiance volume and character cubemap, which the engine bakes from its own
-// environment source (renderer/sceneEnvironment.ts); the level is the ambientIntensity knob.
+// Engine globals of the character shader, as captured from a reference frame (learnings
+// hgrp-shading-model §0, table of `_CharacterParams*`). Constants, not knobs: the shading formulas
+// in lighting/hgrp_npr.wgsl read them by these names, and a value here changes only when a capture
+// says so. The environment is not here: in the authored scenes it comes from the scene's irradiance
+// volume and character cubemap, which the engine bakes from its own environment source
+// (renderer/sceneEnvironment.ts); the level is the ambientIntensity knob.
 export const HGRP_CHARACTER_GLOBALS = {
   // _CharacterParams0: (unread, lighting multiplier, shadow multiplier, IBL multiplier)
   characterParams0: [0, 0.9, 0.8, 0.8],

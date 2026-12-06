@@ -1,9 +1,9 @@
-// Vertex entry of VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl), transcribed
-// from the game's vfxcharactergrowing ForwardOnly pass (b2): the host's mesh skinned like the
+// Vertex entry of VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl), the
+// vfxcharactergrowing ForwardOnly pass: the host's mesh skinned like the
 // body, plus a view-plane jitter confined to the cut-off band. The jitter is two value noises
 // of uv0 × _VertexAnimationUVScale scrolled by frac(_Time.x × speed), on a 30-cell lattice,
-// mapped to −1..1, scaled per axis by _VertexAnimationScale and by the band weight — which the
-// game measures at the UNSKINNED position through the object-to-world matrix, as here.
+// mapped to −1..1, scaled per axis by _VertexAnimationScale and by the band weight — which is
+// measured at the UNSKINNED position through the object-to-world matrix, as here.
 
 // Invariant like the host's position (core/gltf_types.wgsl): the overlay is depth-tested
 // LessEqual against the host's own depth, so both must round the same way.

@@ -11,10 +11,10 @@ import {
 } from '../formats/gameplaySettings';
 import { unityCurve } from '../formats/curve';
 
-// The squad's formation and follow tuning, in metres and seconds, from the client's
-// FormationSetting, AIFollowSetting and AIGlobalSetting (the export's _global/formation.json,
-// aiFollow.json, aiGlobal.json). The rules are the client's (FormationManager /
-// CharacterFollowGraph / GuardFollowState), ported in ecs systems/movement/squad.ts.
+// The squad's formation and follow tuning, in metres and seconds, from the data's FormationSetting,
+// AIFollowSetting and AIGlobalSetting (the export's _global/formation.json, aiFollow.json,
+// aiGlobal.json). The rules that act on them (slot assignment, follow gaits) are in ecs
+// systems/movement/squad.ts.
 
 // CharacterFollowBehavior: a character's entity template id, else this entry
 const COMMON_FOLLOW = 'common';

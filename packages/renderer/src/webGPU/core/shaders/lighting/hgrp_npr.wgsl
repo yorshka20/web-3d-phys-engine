@@ -7,7 +7,7 @@
 // so a pass that lights through the material's bindings without the hooks (the outline) can
 // include them alone.
 //
-// Shading model: the decompiled character shader (learnings hgrp-decompiled-formulas.md,
+// Shading model: this renderer's stylized character model (learnings hgrp-shading-model.md,
 // §1 Standard — the section numbers below refer to it). The shaded color is a lighting
 // multiplier light(N) times a shade blend col'. The blend picks between the albedo, a shadow
 // color and a deep-shadow color by the diffuse ramp's ALPHA capped by the surface map's
@@ -22,7 +22,7 @@
 
 // A two-sided material shades a back face with the reversed frame unless _BackFaceNormalFlip is
 // Off (Unity enum On = 0 / Off = 1): every CharacterNPR-family fragment multiplies both the
-// mapped and the geometric normal by -1 there (characternpr b773, skin, hair, eye alike).
+// mapped and the geometric normal by -1 there (cloth, skin, hair, eye alike).
 // Negating the whole TBN frame is the same operation, so every later read of the input sees the
 // face it is shading. Without it the back of every card, cape and skirt is lit as if facing
 // away — fur cards turn half dark.
@@ -49,7 +49,7 @@ fn hgrp_alpha_clip(base: vec4<f32>) {
 }
 
 // Base sample with the alpha clip through a caller-chosen sampler: the eye shader reads its base
-// map clamped, as the game does, because the parallax pushes the lookup past the card's edge.
+// map clamped, because the parallax pushes the lookup past the card's edge.
 fn hgrp_base_color_sampled(uv0: vec2<f32>, s: sampler) -> vec4<f32> {
     let base = textureSample(base_map, s, uv0) * hgrp_material.base_color;
     hgrp_alpha_clip(base);
@@ -97,7 +97,8 @@ fn hgrp_no_stylized_fresnel() -> HGRPStylizedFresnel {
 }
 
 // A two-channel tangent-space normal (the halves of the hair's _SplitNormalMap): z rebuilt from
-// xy before the scale is applied, as the decompiled shader does, then taken to world space.
+// xy before the scale is applied, so the scale only tilts the normal and the reconstruction
+// never leaves the unit disc, then taken to world space.
 fn hgrp_split_normal(tbn: mat3x3<f32>, encoded: vec2<f32>, scale: f32) -> vec3<f32> {
     let xy = encoded * 2.0 - 1.0;
     let z = max(1e-8, sqrt(1.0 - clamp(dot(xy, xy), 0.0, 1.0)));
@@ -135,7 +136,7 @@ struct HGRPShadeInputs {
     ramp_view: f32,
     spec_gate: f32,
     // How much of the character's own shadow this pixel takes: 1 except on an SDF face, where
-    // the game lets it through only on the mask's G area, or its B area from the side
+    // the face lets it through only on the mask's G area, or its B area from the side
     // (lighting/hgrp/sdf.wgsl)
     shadow_gate: f32,
 }
@@ -158,7 +159,7 @@ fn hgrp_shade_inputs(
     hgrp_alpha_clip(base);
     let dyed = hgrp_fur_dye(base.rgb, uv0);
     // The stylized fresnel repaints the albedo before anything reads it, and the shadow color's
-    // source by its own weight (formulas §1.16)
+    // source by its own weight (hgrp-shading-model §1.16)
     let base_rgb = mix(dyed, fresnel.color, fresnel.weight);
     let ndotl = clamp(dot(n, hgrp_light_dir()) + nl_bias, -1.0, 1.0);
     // §1.5: the ramp reads n.l biased by _CharacterParams11.w, clamped to [-1, 1]
@@ -182,7 +183,7 @@ fn hgrp_shade_lit(
     surface: vec4<f32>,
 ) -> HGRPShade {
     // The deep tier's occlusion: ao through the view ramp, which the SDF face only applies on
-    // its mask's G area — (1 - G) + ao x G (formulas §2, 1.7.2 face b134 line 755); G is 1
+    // its mask's G area — (1 - G) + ao x G (hgrp-shading-model §2); G is 1
     // off the face, where this is the plain ao x rampV
     let blend = hgrp_shade_blend(
         inputs.albedo,

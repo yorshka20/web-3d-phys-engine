@@ -9,7 +9,7 @@ import {
 import type { HGRPSamplerState } from './textures';
 
 // The HGRP (HypergryphRenderPipeline) material family reproduces the CharacterNPR shader
-// variants from ripped Unity material data. Parameter and texture-slot names mirror the HGRP
+// variants from exported Unity material data. Parameter and texture-slot names mirror the HGRP
 // property names verbatim so preset values load without translation.
 
 export type HGRPShaderVariant =
@@ -62,7 +62,7 @@ export interface HGRPPresetMaterial {
   ints: Record<string, number>;
   colors: Record<string, number[]>; // rgba tuples
   // The material object's own render state as the export carries it: the shader keywords the
-  // game compiles in, its custom render queue, the passes it disables and its tag map. Carried
+  // material compiles in, its custom render queue, the passes it disables and its tag map. Carried
   // for the record — the engine derives the same facts from the gates and _SurfaceType.
   keywords?: string[];
   renderQueue?: number;
@@ -73,7 +73,7 @@ export interface HGRPPresetMaterial {
 // Per-character switches that decide whether an optional material layer is drawn at all.
 // They belong to the character, not the scene: two characters in one frame can differ.
 export interface HGRPCharacterFlags {
-  // The game renders a character's max-potential effect (Laevatian's glow ring) only once
+  // A character's max-potential effect (Laevatian's glow ring) is shown only once
   // that potential is unlocked, so those materials load disabled unless this is set.
   maxPotential?: boolean;
 }
@@ -81,22 +81,22 @@ export interface HGRPCharacterFlags {
 // Which flag, if any, gates a material. The export carries no per-renderer state, and the
 // effect shader (CharacterNPR_VFX) is also what a character's permanent energy parts use —
 // jsspsi's wings and tail fin — so the variant cannot be the gate; the max-potential materials
-// are the ones the game names `toppotential`. Single source for both the load-time decision
+// are the ones the asset set names `toppotential`. Single source for both the load-time decision
 // and the calibration UI's toggle (HGRPMaterialDescriptor.gate).
 export function hgrpOptionalLayerFlag(materialName: string): keyof HGRPCharacterFlags | undefined {
   return /toppotential/i.test(materialName) ? 'maxPotential' : undefined;
 }
 
-// Shaders whose materials load but are never drawn, each with why the game shows nothing
+// Shaders whose materials load but are never drawn, each with why nothing is shown
 // for them. Any other unknown shader falls back to CharacterNPR, which draws an untextured
 // surface — for these that is a white shape over the character.
 const HGRP_UNDRAWN_SHADERS: Readonly<Record<string, string>> = {
   // The pipeline's own default material, which the export reports on the effect-overlay copies
   // of a character's meshes (jsspsi's `vfxpart_*`: the horns, wings and fin duplicated for a
-  // runtime effect) — the game assigns their real material at run time, from data the export
+  // runtime effect) — their real material is assigned at run time, from data the export
   // does not carry. Drawn as anything they would be a white film over the authored meshes.
   'HGRP/Lit':
-    'the pipeline default material — an effect part whose material the game assigns at run time',
+    'the pipeline default material — an effect part whose material the authoring pipeline assigns at run time',
   // One pass, `Blend Zero One`: it never writes color, only depth (and that only with _ZWrite,
   // which the one material using it — lastrite's skill mesh — leaves at 0).
   'HGRP/Effect/VFXTransparentDepthOnly': 'a depth-only effect shader that writes no color',
@@ -111,7 +111,7 @@ export function hgrpDepthWriteProperty(variant: HGRPShaderVariant): string {
   return HGRP_DEPTH_WRITE_PROPERTY[variant] ?? '_ZWrite';
 }
 
-// The variants whose game shader has a SHADOWCASTER pass: the character shaders. No effect
+// The variants whose authored shader has a SHADOWCASTER pass: the character shaders. No effect
 // shader has one (vfxbasev2, vfxice, the distortion shaders: ForwardOnly / Distortion only),
 // so an opaque effect mesh casts nothing however it is drawn.
 const HGRP_SHADOW_CASTER_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShaderVariant>([
@@ -125,11 +125,11 @@ export function hgrpVariantCastsShadow(variant: HGRPShaderVariant): boolean {
   return HGRP_SHADOW_CASTER_VARIANTS.has(variant);
 }
 
-// Where in the frame a material draws, after the game's pass structure
-// (HG.Rendering.Runtime HGRenderPathDefaultDeferred: TransparentPass, then DistortionPass).
+// Where in the frame a material draws, after the reference pass structure
+// (the transparent pass, then the distortion pass).
 // 'distortion': a shader whose only pass is LightMode "Distortion" — it draws after the whole
 // transparent queue, over the scene color it samples, and that sampled copy is taken once
-// before the first distortion draw (DistortionPassConstructor), so distortion draws never see
+// before the first distortion draw, so distortion draws never see
 // each other. 'afterDistortion': a transparent material that sets
 // _RenderTransparentAfterDistortion, drawn in the pass's transparentAfterDistortion list, over
 // the distorted image and out of its reach. 'main': every other material, in the forward walk.
@@ -146,7 +146,7 @@ export function hgrpRenderPhase(material: HGRPMaterialDescriptor): HGRPRenderPha
     : 'main';
 }
 
-// Why the game shows nothing for a shader's materials, when it is one of those.
+// Why nothing is shown for a shader's materials, when it is one of those.
 export function hgrpUndrawnReason(shader: string): string | undefined {
   return HGRP_UNDRAWN_SHADERS[shader];
 }
@@ -168,8 +168,8 @@ export interface HGRPPreset {
 // 10 = OneMinusSrcAlpha. One / One adds (VFXCharacterOutline). The engine's generic 'blend' alphaMode means straight alpha
 // (SrcAlpha/OneMinusSrcAlpha); the effect shaders ask for One/OneMinusSrcAlpha, i.e.
 // premultiplied, which darkens by an extra factor of alpha if rendered as straight. The
-// overlay-shadow shells (Blend Zero SrcColor) multiply; their material JSON did not survive
-// the rip, so that mode is assigned by the default-fill factory, never derived from a preset.
+// overlay-shadow shells (Blend Zero SrcColor) multiply; their material JSON is not in
+// the export, so that mode is assigned by the default-fill factory, never derived from a preset.
 export type HGRPBlendMode = TransparentBlendMode;
 
 const UNITY_BLEND_ZERO = 0;
@@ -225,7 +225,7 @@ function hgrpFaceCulling(variant: HGRPShaderVariant, floats: Record<string, numb
   return unityFaceCulling(HGRP_CULL_MODE_VARIANTS.has(variant) ? floats._CullMode : floats._Cull);
 }
 
-// The game's stencil choreography (hgrp-decompiled-formulas.md §5), transplanted from its
+// The stencil choreography (hgrp-shading-model §5), moved from a
 // depth prepass into the forward pass's opaque walk, which DrawListBuilder orders the same way.
 // 'stamp': every opaque material's main draw writes its group, always, replacing — the eye
 // materials _PreZStencilRefOption (52, "Draw Over Hair", carries bit 16; 36 is off), cloth,
@@ -271,17 +271,17 @@ export function hgrpHairYieldRef(material: HGRPMaterialDescriptor): number {
   return material.floats._HairStencilRef ?? HGRP_STENCIL_BODY_REF;
 }
 
-// Which eye-region surface a CharacterNPR_Eye material is. The two share one shader in the
-// game and the rip carries no explicit tag; the engine needs the distinction because the iris
-// card sits behind the eye-white and is drawn through it (HGRPEyeOverlayStage) and shades
-// unlit, while the brow is a regular opaque surface that shows through the bangs.
+// Which eye-region surface a CharacterNPR_Eye material is. The two share one shader in the asset
+// set and the export carries no explicit tag; the engine needs the distinction because the iris
+// card sits behind the eye-white and is drawn through it (HGRPEyeOverlayStage) and shades unlit,
+// while the brow is a regular opaque surface that shows through the bangs.
 export type HGRPEyeLayer = 'iris' | 'brow';
 
 // Derivation rule: the catchlight (_EyeHighLight) is the only Eye-variant feature that is
 // definitionally an eyeball feature — a brow can legitimately carry a matcap, a shadow LUT or
 // a ramp, so none of those is an identity. No render-state key separates the two either: both
 // sit in the _PreZStencilRefOption 52 show-through group (_AlphaDstBlend differs, 0 vs 10, but
-// its semantics did not survive the rip). Holds for both ripped characters (2026-09-02).
+// the export does not carry its semantics). Holds for both exported characters (2026-09-02).
 export function hgrpEyeLayer(
   variant: HGRPShaderVariant,
   floats: Record<string, number>,
@@ -324,26 +324,25 @@ export interface HGRPMaterialDescriptor extends BaseMaterial {
   // undefined for a material that is always drawn.
   gate?: keyof HGRPCharacterFlags;
   // Skin-joint index (palette order) whose posed frame is this material's object space, or
-  // undefined for the model's own frame. The face shader reads the light and the camera in
-  // object space (SDF mirror and yaw, highlight offset; formulas §2), and in the game that
-  // space is the face renderer's root bone — Unity's unity_ObjectToWorld of a skinned mesh is
+  // undefined for the model's own frame. The face shader reads the light and the camera in object
+  // space (SDF mirror and yaw, highlight offset; hgrp-shading-model §2), and in the authored setup
+  // that space is the face renderer's root bone — Unity's unity_ObjectToWorld of a skinned mesh is
   // its root bone's matrix — so the SDF turns with the head. Resolved at load by
-  // hgrpResolveObjectFrame; the shader composes the model matrix with that joint's palette
-  // entry (lighting/hgrp_npr.wgsl hgrp_object_to_world).
+  // hgrpResolveObjectFrame; the shader composes the model matrix with that joint's palette entry
+  // (lighting/hgrp_npr.wgsl hgrp_object_to_world).
   objectFrameJoint?: number;
 }
 
-// The head bone every ripped character carries (Biped naming; the face sub-joints hang under
+// The head bone every exported character carries (Biped naming; the face sub-joints hang under
 // it), which is the object frame of the materials that shade through the SDF face shadow.
 export const HGRP_OBJECT_FRAME_JOINT = 'Bip001_Head';
 
-// Give a material the object frame its shading expects: the SDF face shadow wants the head,
-// and so do hair — its strands run along the object-space up and its lobes fade with the
-// object-space view direction (formulas §3) — and the eye, whose ramp reads the light flattened
-// to the object's horizontal plane (§4); hair and eye meshes hang under the head bone.
-// `jointNames` is the skin's joint list in palette order. A skin without the bone leaves the
-// model frame in place — and says so, since a body-frame SDF shows a seam wherever the head
-// turns.
+// Give a material the object frame its shading expects: the SDF face shadow wants the head, and so
+// do hair — its strands run along the object-space up and its lobes fade with the object-space view
+// direction (hgrp-shading-model §3) — and the eye, whose ramp reads the light flattened to the
+// object's horizontal plane (§4); hair and eye meshes hang under the head bone. `jointNames` is the
+// skin's joint list in palette order. A skin without the bone leaves the model frame in place — and
+// says so, since a body-frame SDF shows a seam wherever the head turns.
 export function hgrpResolveObjectFrame(
   material: HGRPMaterialDescriptor,
   jointNames: readonly string[],
@@ -489,12 +488,12 @@ export function createHGRPMaterialFromPreset(
 }
 
 // The shared shadow shells every character's glb carries under these material names, for a
-// preset that lacks them (the first rip exported no common materials; the 2026-09 export
-// carries them, and a preset entry always wins): what the game's OverlayShadow shader would
+// preset that lacks them (an export may lack the common materials; when it
+// carries them, a preset entry always wins): what the OverlayShadow shader would
 // read for them. The masks are the two 32x32 vertical R-gradients that ship in
 // every character's texture folder (param ledger, "新证据"); the stencil gate is the shader's
 // _ShadowOverIris enum — 20 = only over the iris and brow, 4 = only over the rest of the
-// character. _BaseColor is the one value the rip does not carry: a muted cool-grey shadow
+// character. _BaseColor is the one value the export does not carry: a muted cool-grey shadow
 // tint, calibrated in the GUI (guess ledger G9) — an sRGB picker value like every stored
 // color, decoded at pack time (linear 0.6 / 0.55 / 0.62).
 interface HGRPCommonShell {

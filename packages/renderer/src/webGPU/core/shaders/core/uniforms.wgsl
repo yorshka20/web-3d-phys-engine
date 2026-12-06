@@ -21,24 +21,24 @@ struct MVPUniforms {
     camera_up: vec3<f32>,              // Camera up direction
     camera_right: vec3<f32>,           // Camera right direction
     // The draw's weather (RenderData.environmentEffect): rain, wet below the waterline, wet all
-    // over, snow, each 0..1 — the client's per-draw unity_Float4x5_Param2.x, unpacked
+    // over, snow, each 0..1 — the per-draw unity_Float4x5_Param2.x, unpacked
     environment_effect: vec4<f32>,
     // x: the waterline's world height (unity_Float4x5_Param2.y); yzw unused
     environment_waterline: vec4<f32>,
 }
 
 // Per-frame scene lighting for the HGRP family (renderer/sceneSettings.ts packSceneLighting).
-// The fields are what the decompiled character shader reads from its engine globals
-// (learnings hgrp-decompiled-formulas.md §0): the key light, and the `_CharacterParams*`
-// constants under their game names, so every constant in lighting/hgrp_npr.wgsl points back
+// The fields are what the character shading model reads from its engine globals
+// (learnings hgrp-shading-model §0): the key light, and the `_CharacterParams*`
+// constants under their authored names, so every constant in lighting/hgrp_npr.wgsl points back
 // at a row of that table. The environment itself (cubemap and probe) is not here: it is baked
 // into the frame group's bindings 6-8 (renderer/passes/EnvironmentBakePass.ts).
 struct SceneLighting {
     // xyz: L, toward the key light (unit); w: _CharacterParams11.w, the ramp coordinate bias
     light_dir: vec4<f32>,
-    // rgb: key light color x intensity (Lc); w: the ambient intensity the probe path yields —
-    // the scene probe's peak irradiance x _EnvironmentGlobalParams0.x in the game, the level the
-    // baked environment is scaled to here (sceneSettings.ambientIntensity)
+    // rgb: key light color x intensity (Lc); w: the ambient intensity the probe path yields — the
+    // scene probe's peak irradiance x _EnvironmentGlobalParams0.x in the authored scenes, the level
+    // the baked environment is scaled to here (sceneSettings.ambientIntensity)
     light_color: vec4<f32>,
     // _CharacterParams0: y lighting multiplier, z shadow multiplier, w IBL multiplier (x unread)
     character_params0: vec4<f32>,
@@ -60,7 +60,7 @@ struct SceneLighting {
     // toward the light; zw unused
     shadow_params2: vec4<f32>,
     // x: the frame offset of dithered coverage — the TAA frame index while TAA accumulates
-    // (the game's _TaaFrameInfo.z), 0 otherwise so the pattern holds still; y: the character
+    // (_TaaFrameInfo.z), 0 otherwise so the pattern holds still; y: the character
     // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); z: world
     // units per metre (sceneSettings.worldUnitsPerMetre); w unused
     frame_params: vec4<f32>,
@@ -77,10 +77,11 @@ struct HGRPEnvironmentSH {
     peak: vec4<f32>,
 }
 
-// One light of the character light rig, as renderer/sceneLights.ts packs it — the game's
-// `_LightDataBuffer_PunctualLightData` in our own field order (its layout is a packed
-// half-float affair the rip's C# side owns). `npr_type` selects one of the four character-light
-// formulas and `npr_params` is that type's parameter row; the meanings are in sceneLights.ts.
+// One light of the character light rig, as renderer/sceneLights.ts packs it —
+// `_LightDataBuffer_PunctualLightData` in our own field order (the authored layout is a packed
+// half-float encoding this renderer does not reproduce). `npr_type` selects one of the four
+// character-light formulas and `npr_params` is that type's parameter row; the meanings are in
+// sceneLights.ts.
 struct HGRPPunctualLight {
     // xyz: world position; w: range, beyond which the light is skipped
     position_range: vec4<f32>,

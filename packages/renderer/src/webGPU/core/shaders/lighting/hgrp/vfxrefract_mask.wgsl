@@ -1,4 +1,4 @@
-// VFXRefract mask (_USE_MASK, dump variant b177; material/hgrp/subsystems.ts refractMask): its
+// VFXRefract mask (_USE_MASK; material/hgrp/subsystems.ts refractMask): its
 // UV scrolls by custom1.y and, by _MaskTexUseRefract, follows the refraction offset.
 fn hgrp_vfxrefract_mask(uv: vec2<f32>, custom: f32, offset: vec2<f32>) -> vec4<f32> {
     let p = hgrp_vfxrefract;

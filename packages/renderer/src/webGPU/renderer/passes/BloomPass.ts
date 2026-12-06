@@ -5,11 +5,11 @@ import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // Global bloom controls, mutated by the calibration GUI (module singleton, same rule as
-// tonemapSettings). The chain is the game's (hgrp-decompiled-formulas.md §15), whose values
-// live in a scene post-processing volume the rip does not carry (guess ledger A3): thresholds
-// are brightness of the EXPOSED linear scene color (the game thresholds its pre-exposed
+// tonemapSettings). The chain is URP's bloom (hgrp-shading-model §15), whose values
+// live in a scene post-processing volume the export does not carry (guess ledger A3): thresholds
+// are brightness of the EXPOSED linear scene color (the threshold reads the pre-exposed
 // target, so 1.0 is the curve's shoulder whatever the exposure), the rest are the shader's
-// own parameters, at URP's defaults where the game's are unknown.
+// own parameters, at URP's defaults where the authored ones are unknown.
 export const bloomSettings = {
   // Scene threshold, the brightest channel above which a pixel starts to bloom. URP's
   // default is 0.9 in gamma, 0.787 linear.
@@ -35,7 +35,7 @@ export const bloomSettings = {
 const BLOOM_FORMAT: GPUTextureFormat = 'rgba16float';
 
 /**
- * The game's _BloomThreshold packing: (threshold, threshold - knee, 2 knee, 0.25 / knee), the
+ * The _BloomThreshold packing (URP's): (threshold, threshold - knee, 2 knee, 0.25 / knee), the
  * knee half the threshold (URP hardcodes the soft knee). Written into `out` at `offset`.
  */
 export function packBloomThreshold(threshold: number, out: Float32Array, offset: number): void {
@@ -64,7 +64,7 @@ export interface BloomTargets {
 /**
  * Bloom Pass
  *
- * The game's bloom (URP's chain with a character prefilter branch), in linear light between
+ * Bloom (URP's chain with a character prefilter branch), in linear light between
  * the forward pass and the tonemap: prefilter extracts over-threshold energy into a
  * half-resolution "down" chain, each level is halved with a separable Gaussian (the "up"
  * chain's level serving as the scratch between the two blurs), then the levels are blended

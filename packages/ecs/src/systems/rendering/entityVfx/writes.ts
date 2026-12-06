@@ -14,11 +14,11 @@ import type { EntityVfxPlayback } from './playback';
 import { playbackTimes } from './playback';
 
 /**
- * The material property writes of the client's entity render VFX controllers, as a function
- * of the playback state. The controllers write into a material instance or property block
- * that keeps its values until written again, so a later state layers over an earlier one: the
- * Start curves at the schedule Start last reached, then the Loop curves, then the End curves —
- * a value the later state does not write holds what the earlier one left.
+ * The material property writes of the entity render VFX controllers, as a function of the playback
+ * state. The controllers write into a material instance or property block that keeps its values
+ * until written again, so a later state layers over an earlier one: the Start curves at the
+ * schedule Start last reached, then the Loop curves, then the End curves — a value the later state
+ * does not write holds what the earlier one left.
  */
 
 type Vec4 = [number, number, number, number];
@@ -47,9 +47,9 @@ export interface WorldBounds {
 }
 
 /**
- * EntityVFXUtils.CalculateCutOffBounds: the direction, turned by the entity's transform when
- * local (MultiplyVector: scale included, not normalized); then either the extent of the
- * renderers' world bounds along it, or the entity's position and `absoluteBounds` past it.
+ * The cutoff bounds: the direction, turned by the entity's transform when local (MultiplyVector:
+ * scale included, not normalized); then either the extent of the renderers' world bounds along it,
+ * or the entity's position and `absoluteBounds` past it.
  */
 export function cutoffFrame(
   cutoff: EntityVfxCutoff,
@@ -93,9 +93,9 @@ function writeCutoff(w: MaterialWrites, frame: CutoffFrame, curve: VfxCurve, s: 
 }
 
 /**
- * EntityVFXDissolveController (_UpdateDissolveValue, _ApplyKeyword) on a renderer of the
- * character / mixed helper type: the dissolve keyword, its static parameters, and the schedule
- * offset or the cutoff plane the curves drive. `cutoff` is required when the effect has one.
+ * The dissolve effect's writes on a renderer of the character / mixed helper type: the dissolve
+ * keyword, its static parameters, and the schedule offset or the cutoff plane the curves drive.
+ * `cutoff` is required when the effect has one.
  */
 export function dissolveWrites(
   playback: EntityVfxPlayback & { effect: EntityVfxDissolve },
@@ -140,7 +140,7 @@ export function dissolveWrites(
   return w;
 }
 
-// EntityVFXUtils.Evaluate, per ShaderPropertyType
+// A custom curve's value, per ShaderPropertyType
 export function writeCustom(
   w: MaterialWrites,
   curves: readonly EntityVfxCustomCurve[],
@@ -158,9 +158,9 @@ export function writeCustom(
 }
 
 /**
- * EntityVFXAdditiveMaterialController: the writes into the overlay material. The controller
- * only writes into a material instance of its own, which it makes when a curve or the vertex
- * color asks for one; otherwise the overlay draws the preset material as it is.
+ * The additive effect's writes into the overlay material. The controller only writes into a
+ * material instance of its own, which it makes when a curve or the vertex color asks for one;
+ * otherwise the overlay draws the preset material as it is.
  */
 export function additiveWrites(
   playback: EntityVfxPlayback & { effect: EntityVfxAdditive },
@@ -210,10 +210,10 @@ export function additiveWrites(
 }
 
 /**
- * EntityVFXSetParamsController's writes: the Start curves at the schedule last reached, then
- * the Loop curves, then the End curves — at 1 once it has stopped for good (OnFinalStop). The
- * vectors go to the renderers its mask selects, the floats to every renderer of the helper
- * (SetFloatToAllMaterial without a mask).
+ * The set-params effect's writes: the Start curves at the schedule last reached, then the Loop
+ * curves, then the End curves — at 1 once it has stopped for good (its final stop). The vectors go
+ * to the renderers its mask selects, the floats to every renderer of the helper (every material,
+ * no mask).
  */
 export function setParamsWrites(
   playback: EntityVfxPlayback & { effect: EntityVfxSetParams },

@@ -1,11 +1,10 @@
 import type { EntityVfx } from '@renderer/assets/vfx/entityTypes';
 
 /**
- * The client's entity render VFX state machine (EntityVFXControllerStateBase and
- * EntityVFXAdditiveMaterialController.Tick share it), folded from the play / stop calls an
- * entity received instead of ticked: what is playing at clock time `now`, and since when, is a
- * function of the calls up to `now` alone, so a clock that runs backwards (a clip seeked back)
- * shows the state of that earlier time.
+ * The entity render VFX state machine (one machine for every controller kind), folded from the
+ * play / stop calls an entity received instead of ticked: what is playing at clock time `now`, and
+ * since when, is a function of the calls up to `now` alone, so a clock that runs backwards (a clip
+ * seeked back) shows the state of that earlier time.
  *
  * States: Start runs `duration`, then either loops (Loop, until stopped) or stops itself; a
  * stop that is not forced plays the end curves for `endDuration` first (Ending) when the
@@ -20,8 +19,7 @@ export interface EntityVfxEvent {
   kind: 'play' | 'stop';
   name: string;
   at: number;
-  // The EntityRenderHelper called (EntityRenderVfxComponent.instanceHelpers); each runs its own
-  // state machine
+  // The render helper called (one per instance of the entity); each runs its own state machine
   helper: number;
   // Stop(forceStop): skip the end curves
   force: boolean;
@@ -50,7 +48,7 @@ interface Instance {
 export const holdsWrites = (effect: EntityVfx): boolean =>
   effect.kind === 'setParams' && !effect.restoreOnStop;
 
-// StateBase.Stop(false): Ending only when there is an end to play
+// A stop that is not forced: Ending only when there is an end to play
 export const playsEndCurves = (effect: EntityVfx): boolean =>
   effect.useEndCurve && effect.endDuration > 0;
 
@@ -63,8 +61,8 @@ function start(name: string, effect: EntityVfx, at: number): Instance {
     : { name, effect, playAt: at, endAt: undefined, finalAt: end };
 }
 
-// EntityVFX._ResolveKeywordConflictsAndActivate: a keyword (dissolve) effect starting stops
-// the active keyword effects it cannot share the materials with, forced.
+// Keyword conflicts: a keyword (dissolve) effect starting stops the active keyword effects it
+// cannot share the materials with, forced.
 function resolveKeywordConflicts(playing: Map<string, Instance>, incoming: EntityVfx): void {
   if (incoming.kind !== 'dissolve') return;
   for (const [name, other] of playing) {

@@ -53,7 +53,7 @@ export function taaJitterPixels(frameIndex: number): [number, number] {
 }
 
 // The frame's place in the jitter cycle — also what dithered coverage shifts its pattern by,
-// so the history averages each dither cell over the same cycle (the game's _TaaFrameInfo.z)
+// so the history averages each dither cell over the same cycle (the authored _TaaFrameInfo.z)
 export function taaFrameIndex(frameIndex: number): number {
   return frameIndex % JITTER_SEQUENCE_LENGTH;
 }

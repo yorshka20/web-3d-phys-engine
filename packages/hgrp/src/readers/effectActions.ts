@@ -13,11 +13,12 @@ import type { HGRPBattle, HGRPMountSocket, HGRPSkillAction } from '../formats/ba
 // SkillEffectSystem's terms, on the host that plays them: a character, its MountPoints on its
 // glb, or an entity its skills spawned, whose model is not in the export, standing on its root.
 //
-// An action is read through the client's EffectManager.CreateEffectByCfg for the cases the
-// viewer can stand for; an action it cannot (a target other than the host, a mount on a world
-// weapon or the camera, a value from a blackboard, ...) is left out and counted, never guessed.
+// An action is read for the cases the viewer can stand for (where its effect mounts, how it is
+// placed and when it lets go); an action it cannot (a target other than the host, a mount on a
+// world weapon or the camera, a value from a blackboard, ...) is left out and counted, never
+// guessed.
 
-// BattleNormalEffect counts its unpack delays in frames of 1/30 s
+// An effect's unpack delays count frames of 1/30 s
 const EFFECT_FRAME_RATE = 30;
 
 // battle.json's effect action configuration (EffectActionCfg), the fields read here
@@ -209,8 +210,8 @@ export class EffectActionReader {
 
     const fxType = this.nameOf('BattleEffectType', cfg.fxType);
     const moveType = this.nameOf('EffectMoveType', cfg.moveType);
-    // A weapon effect follows its mount whatever its move type, looking along world +z
-    // (EffectManager.CreateEffectByCfg, BattleEffectType.WeaponVfx)
+    // A weapon effect (BattleEffectType.WeaponVfx) follows its mount whatever its move type,
+    // looking along world +z
     const weapon = fxType === 'WeaponVfx';
     if (!weapon && fxType !== 'Normal') return `effect type ${fxType}`;
     if (!weapon && !['Stationary', 'FollowTarget', 'FollowSource'].includes(moveType)) {

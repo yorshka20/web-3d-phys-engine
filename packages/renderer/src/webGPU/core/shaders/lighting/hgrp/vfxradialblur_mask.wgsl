@@ -1,4 +1,4 @@
-// VFXRadialBlur mask (_USE_MASK, dump variant b13; material/hgrp/subsystems.ts radialBlurMask):
+// VFXRadialBlur mask (_USE_MASK; material/hgrp/subsystems.ts radialBlurMask):
 // its UV scrolls by time and by TEXCOORD1.w — the property label says custom1.x, the code reads w.
 fn hgrp_vfxradialblur_mask(uv: vec2<f32>, custom: f32) -> vec4<f32> {
     let p = hgrp_vfxradialblur;

@@ -12,9 +12,9 @@ export interface SkillEffectMount {
 }
 
 /**
- * Where an effect stands while it is placed, the client's effect root (EffectManager /
- * BattleNormalEffect): a point and a rotation in world space, at the host's world scale times
- * `scale`. Vectors and rotations are in the engine's frame (Unity's mirrored through x).
+ * Where an effect stands while it is placed, the effect's root: a point and a rotation in world
+ * space, at the host's world scale times `scale`. Vectors and rotations are in the engine's frame
+ * (Unity's mirrored through x).
  */
 export interface SkillEffectPlacement {
   // Follows `mount` every frame, or placed on it once when spawned
@@ -45,9 +45,9 @@ export interface SkillEffectPlacement {
 }
 
 /**
- * What ends an effect when its action ends (EffectAction.OnEnd): it stops following the
- * point or the rotation where asked, and is removed when the action asks for it or ended
- * within `interruptTime` seconds of its start; otherwise it plays on.
+ * What ends an effect when its EffectAction ends: it stops following the point or the rotation
+ * where asked, and is removed when the action asks for it or ended within `interruptTime` seconds
+ * of its start; otherwise it plays on.
  */
 export interface SkillEffectRelease {
   byAction: boolean;

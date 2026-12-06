@@ -1,5 +1,5 @@
 // Vertex entry of the CharacterNPR shading family: the shared stage, then the material's
-// base-map tiling on uv0 — the game's vertex stage applies _BaseMap_ST once, and every
+// base-map tiling on uv0 — the vertex stage applies _BaseMap_ST once, and every
 // per-texture _ST composes on top of it in the fragment — and the fur subsystem's shell
 // extrusion (a hook, so a material without fur pays nothing).
 @vertex

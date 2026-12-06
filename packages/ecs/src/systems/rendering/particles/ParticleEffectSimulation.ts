@@ -77,8 +77,8 @@ export interface EmitterPoses {
 }
 
 /**
- * Effect time at which a non-looping effect ends (EffectInstance recycles it): its delay, its
- * duration and its fade out; Infinity for a looping effect or one without a controller.
+ * Effect time at which a non-looping effect ends and is recycled: its delay, its duration and its
+ * fade out; Infinity for a looping effect or one without a controller.
  */
 export function effectEnd(effect: VfxEffect): number {
   const logic = effect.logic;
@@ -91,13 +91,12 @@ export function effectEnd(effect: VfxEffect): number {
  * One effect instance's simulation: its systems, the clock they share and the emitter pose
  * they move with.
  *
- * The effect's controller (VfxEffect.logic) frames the systems' time the way the client's
- * effect instance does: the systems start `delay` effect seconds in, and an effect that does
- * not loop ends `duration` (+ fadeOut) seconds after that, whatever its particles are still
- * doing — it draws nothing from then on, and its spawner may remove it. An auto-fading effect
- * (`logic.autoFade`) fades its alpha in over `fadeIn` from its start, and once its duration is
- * up stops emitting and fades out over `fadeOut` before it ends. The client fades a renderer
- * through the engine's per-renderer dither (Renderer.manualDitherAlphaValue = 1 - alpha); the
+ * The effect's controller (VfxEffect.logic) frames the systems' time for the whole effect instance:
+ * the systems start `delay` effect seconds in, and an effect that does not loop ends `duration`
+ * (+ fadeOut) seconds after that, whatever its particles are still doing — it draws nothing from
+ * then on, and its spawner may remove it. An auto-fading effect (`logic.autoFade`) fades its alpha
+ * in over `fadeIn` from its start, and once its duration is up stops emitting and fades out over
+ * `fadeOut` before it ends. The authored fade is a per-renderer dither alpha (1 - alpha); the
  * particles' own alpha stands in for it here.
  *
  * Every system advances in fixed steps of PARTICLE_STEP seconds, so the state at a time
@@ -368,8 +367,8 @@ export class ParticleEffectSimulation {
   }
 
   /**
-   * The effect is on stage: past its delay (EffectInstance starts it then, its renderers with
-   * it) and before its end. Its particle systems and mesh renderers draw only while it is.
+   * The effect is on stage: past its delay (it starts then, its renderers with it) and before its
+   * end. Its particle systems and mesh renderers draw only while it is.
    */
   get onStage(): boolean {
     return this.started && !this.ended;
@@ -507,10 +506,10 @@ export class ParticleEffectSimulation {
   }
 
   /**
-   * Scales `out` down, component by component, to the scene colour scale of each of the
-   * effect's VFXSceneDarks that is on at the time the last advance reached: HGVFXManager keeps
-   * the component-wise minimum over every active one, and one at `dark` 0.99 or more scales
-   * nothing (VFXSceneDark.sceneDark).
+   * Scales `out` down, component by component, to the scene colour scale of each of the effect's
+   * VFXSceneDarks that is on at the time the last advance reached: the scene takes the
+   * component-wise minimum over every active one, and one at `dark` 0.99 or more scales nothing
+   * (VFXSceneDark.sceneDark).
    */
   sceneColorScale(out: vec3): void {
     if (!this.onStage) return;

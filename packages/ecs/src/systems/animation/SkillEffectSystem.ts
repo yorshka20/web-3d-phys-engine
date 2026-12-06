@@ -35,16 +35,15 @@ interface HostFrame {
 }
 
 /**
- * Plays the effects of the skill a host casts (SkillCastComponent) the way the client's skill
- * timeline runs its EffectActions: an action's effect spawns when the cast reaches the action's
- * start, placed on its mount (EffectManager.CreateEffectByCfg); when the cast reaches the
- * action's end, or the cast ends or is replaced before that, the action ends (EffectAction.
- * OnEnd) — the effect lets go of what the action asks it to, and is removed if the action
+ * Plays the effects of the skill a host casts (SkillCastComponent) by its skill timeline's
+ * EffectActions: an action's effect spawns when the cast reaches the action's start, placed on its
+ * mount; when the cast reaches the action's end, or the cast ends or is replaced before that, the
+ * action ends — the effect lets go of what the action asks it to, and is removed if the action
  * releases it or ended within its interrupt time, otherwise it plays out on its own.
  *
- * An effect runs on its own clock from its spawn and outlives the cast. While it follows its
- * mount the system places it every frame from the host's composed pose (BattleNormalEffect.
- * FollowTick); what it does not follow stays where the effect was put.
+ * An effect runs on its own clock from its spawn and outlives the cast. While it follows its mount
+ * the system places it every frame from the host's composed pose; what it does not follow stays
+ * where the effect was put.
  *
  * Runs after the pose is composed, before the particles are simulated.
  */
@@ -123,7 +122,7 @@ export class SkillEffectSystem extends System {
     }
   }
 
-  // EffectAction.OnEnd, `ran` seconds after the action started
+  // The EffectAction's end, `ran` seconds after the action started
   private end(spawned: SpawnedSkillEffect, ran: number): void {
     const { release } = spawned.action;
     spawned.ended = true;
@@ -171,7 +170,7 @@ export class SkillEffectSystem extends System {
     };
   }
 
-  // BattleNormalEffect.FollowTick: what the effect still follows, placed from this frame's pose
+  // Per frame: what the effect still follows, placed from this frame's pose
   private follow(at: HostFrame, spawned: SpawnedSkillEffect): void {
     const entity = this.world.getEntityById(spawned.entity);
     const fx = entity?.tryGetComponent(ParticleEffectComponent);
@@ -207,8 +206,7 @@ export class SkillEffectSystem extends System {
     mat4.fromRotationTranslationScale(parent, this.rotation, this.point, this.scaling);
   }
 
-  // The effect root's world point (EffectManager._CalcEffectPosition, BattleNormalEffect.
-  // SetRootPosition / FollowTick)
+  // The effect root's world point, at spawn and on every frame it follows
   private pointOf(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
     this.mountFrame(at, placement.mount, this.frame);
     mat4.getTranslation(out, this.frame);
@@ -226,7 +224,7 @@ export class SkillEffectSystem extends System {
     return out;
   }
 
-  // EffectManager._CalcEffectOffsetDirection
+  // The direction the placement's offset is measured along
   private offsetAlong(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
     if (placement.offsetAlong.kind === 'direction') this.direction(at, placement, out);
     else this.forwardOf(at, placement.offsetAlong.of, out);
@@ -246,8 +244,7 @@ export class SkillEffectSystem extends System {
     }
   }
 
-  // EffectInstance.SetRootDir and SetRootDirOffset: the look along the direction, then the
-  // effect's own rotation
+  // The look along the direction, then the effect's own rotation
   private spawnRotation(at: HostFrame, placement: SkillEffectPlacement, out: quat): quat {
     const direction = this.direction(at, placement, vec3.create());
     if (vec3.squaredLength(direction) > 0) lookRotation(out, direction);
@@ -255,7 +252,7 @@ export class SkillEffectSystem extends System {
     return quat.multiply(out, out, placement.selfRotation);
   }
 
-  // EffectManager._CalcEffectDirection
+  // The direction an effect faces, by the placement's direction kind
   private direction(at: HostFrame, placement: SkillEffectPlacement, out: vec3): vec3 {
     switch (placement.direction) {
       case 'rotationMount':

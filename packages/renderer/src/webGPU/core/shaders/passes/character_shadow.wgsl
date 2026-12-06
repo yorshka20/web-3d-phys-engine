@@ -1,5 +1,5 @@
 // Character self-shadow map: the HGRP character rendered depth-only from the key light, which
-// the forward pass samples as the occlusion term the game's shading reads (the
+// the forward pass samples as the occlusion term the character shading reads (the
 // `_ScreenSpaceShadowMask.y` slot: hair onto the face, a sleeve onto an arm). Standalone source
 // imported by CharacterShadowPass.ts, same rule as depth_prepass.wgsl, so its structs are
 // declared here.

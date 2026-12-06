@@ -18,35 +18,35 @@ import { hgrpSlotOwners } from './subsystems';
 // slot is always bound); a slot keeps its binding number whether or not its neighbours are
 // bound, so one variant's slot reads the same number in every capture. Samplers are shared
 // across textures (two for the whole group): default WebGPU limits allow 16 sampled textures
-// AND 16 samplers per stage. A variant lists the slots the game's shader of that variant reads
-// (what the ripped presets declare) — no more, and no less: a slot whose shading is not
+// AND 16 samplers per stage. A variant lists the slots the authored shader of that variant reads
+// (what the exported presets declare) — no more, and no less: a slot whose shading is not
 // implemented here yet stays listed and appears in HGRP_UNIMPLEMENTED_SLOTS, so the gap is
 // visible instead of being deleted. The shader catalog test enforces both directions.
 
 // Color slots are created as rgba8unorm-srgb so sampling decodes to linear; everything else
-// (normals, masks) is data and stays raw. _ShadowLutTex is a color texture: the game's shader
-// indexes it by the sRGB-ENCODED albedo (hgrp-decompiled-formulas.md §1.6), i.e. the LUT is
+// (normals, masks) is data and stays raw. _ShadowLutTex is a color texture: the shading
+// indexes it by the sRGB-ENCODED albedo (hgrp-shading-model §1.6), i.e. the LUT is
 // authored in display space, and its output is display space too — read
 // raw, the skin LUT turns a 0.03 albedo into a 0.20 shadow color, a shadow six times brighter
 // than the lit surface, while decoded it gives 0.034, the albedo tinted warm (probe
 // 2026-09-03-5).
 //
-// The two ramp strips (_DiffRampMap `_RD`, _SpecRampMap `_RS`) are the exception, and a
-// measured one. _SpecRampMap is the tint the F0 is multiplied by; its metal row (v = 0, the
-// strip's bottom) is a pale lavender (248/219/255 .. 211/237/255) that decoded becomes
-// (0.94, 0.71, 1.0) and turns every metal highlight violet, where the game's silver hardware
-// reads neutral (Pelica's buckles, user 2026-12-02); raw it is the faint cool tint
-// (0.97, 0.86, 1.0). _DiffRampMap: its rgb is not displayed, it is a
-// HUE NUDGE — `col x lerp(1, rgb, chroma)` renormalized back to col's luma (§1.7), with
-// `chroma = max(rgb) - min(rgb)` measuring the texel's own saturation. Decoding the strip to
-// linear inflates both terms: at the body ramp's terminator (u 0.59, raw 236/156/121) chroma
-// goes 0.45 -> 0.65 and the tint (0.97, 0.83, 0.76) -> (0.90, 0.57, 0.48), which halves green
-// and blue and paints a saturated orange band along the terminator — a vertical stripe down a
-// cylindrical upper arm, which the game does not have (bare skin reads bright and untinted
-// in-game, user 2026-09-11). Read raw, the same texel is the gentle warm shift the formula's
-// shape implies. The alpha, the lit weight, is unaffected by the format either way.
+// The two ramp strips (_DiffRampMap `_RD`, _SpecRampMap `_RS`) are the exception, and a measured
+// one. _SpecRampMap is the tint the F0 is multiplied by; its metal row (v = 0, the strip's bottom)
+// is a pale lavender (248/219/255 .. 211/237/255) that decoded becomes (0.94, 0.71, 1.0) and turns
+// every metal highlight violet, where the reference renders' silver hardware reads neutral
+// (Pelica's buckles, user 2026-12-02); raw it is the faint cool tint (0.97, 0.86, 1.0).
+// _DiffRampMap: its rgb is not displayed, it is a HUE NUDGE — `col x lerp(1, rgb, chroma)`
+// renormalized back to col's luma (§1.7), with `chroma = max(rgb) - min(rgb)` measuring the texel's
+// own saturation. Decoding the strip to linear inflates both terms: at the body ramp's terminator
+// (u 0.59, raw 236/156/121) chroma goes 0.45 -> 0.65 and the tint (0.97, 0.83, 0.76) -> (0.90,
+// 0.57, 0.48), which halves green and blue and paints a saturated orange band along the terminator
+// — a vertical stripe down a cylindrical upper arm, which the reference renders do not have (bare
+// skin reads bright and untinted there, user 2026-09-11). Read raw, the same texel is the gentle
+// warm shift the formula's shape implies. The alpha, the lit weight, is unaffected by the format
+// either way.
 //
-// A slot's `unset` names the texture the game's shader Properties block substitutes when a
+// A slot's `unset` names the texture the authored shader's Properties block substitutes when a
 // material leaves the slot empty (`= "white" {}` / `= "black" {}`), for the slots where that
 // stand-in is part of the subsystem's formula rather than an absence: the character VFX layer's
 // main map defaults to white (no pattern, coverage 1 — Laevatian's ember materials set only the
@@ -117,7 +117,7 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // weight or mask ramp, a blend color, a dissolve noise — and the export carries no texture
   // color space, so they are read as data, like the roles' own slots on the character
   // effect (_DisturbTex1, _MaskTex). The Properties default of every one is white, which is also
-  // what the game samples for a layer whose role texture the material leaves empty.
+  // what the effect samples for a layer whose role texture the material leaves empty.
   _SampleTex0: { srgb: false, unset: 'white' },
   _SampleTex1: { srgb: false, unset: 'white' },
   _SampleTex2: { srgb: false, unset: 'white' },
@@ -146,7 +146,7 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _ParallaxNoiseMap: { srgb: false, unset: 'black' },
 };
 
-// Slots each variant can bind, in binding order (3..): the texture slots the ripped presets
+// Slots each variant can bind, in binding order (3..): the texture slots the exported presets
 // declare for materials of that variant. Append new slots at the end — the position is the
 // binding number. _OutlineMask is excluded because the outline pass binds it in its own layout.
 export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, readonly string[]>> =
@@ -188,7 +188,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_DissolveTex',
     ],
     // No _BumpMap: the hair shader's _NORMALMAP reads _SplitNormalMap.rg and never samples
-    // _BumpMap (hair variant b126), so the file a preset assigns to that key stays unbound.
+    // _BumpMap, so the file a preset assigns to that key stays unbound.
     CharacterNPR_Hair: [
       '_BaseMap',
       '_DiffRampMap',
@@ -259,9 +259,9 @@ const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   Record<HGRPShaderVariant, Readonly<Record<string, Partial<HGRPTextureSlot>>>>
 > = {
   CharacterNPR_OverlayShadow: { _BaseMap: { srgb: false } },
-  // vfxadvance.shader Properties: _BlendTex = "black" (no flow), _MaskTex = "white" (no mask)
+  // VFXAdvance's Properties defaults: _BlendTex = "black" (no flow), _MaskTex = "white" (no mask)
   VFXAdvance: { _BlendTex: { unset: 'black' }, _MaskTex: { unset: 'white' } },
-  // vfxcapturemesh.shader Properties: _MaskTex = "white"
+  // VFXCaptureMesh's Properties default: _MaskTex = "white"
   VFXCaptureMesh: { _MaskTex: { unset: 'white' } },
 };
 
@@ -270,7 +270,7 @@ export function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPT
 }
 
 // Listed slots whose shading this renderer does not implement yet, with what is missing. The
-// presets declare them and the game's shader reads them, so dropping the slot would hide a gap
+// presets declare them and the authored shader reads them, so dropping the slot would hide a gap
 // in the reproduction rather than remove waste. Delete an entry in the same commit that adds
 // the WGSL sampling it — the shader catalog test fails if a listed slot is sampled, or if an
 // unlisted slot is bound without being sampled.
@@ -281,7 +281,7 @@ export const HGRP_UNIMPLEMENTED_SLOTS: Partial<
     _EmotionMap:
       'expression overlay library (two soft blush pairs and a dark mouth block, alpha-authored; ' +
       'the face mesh has a single UV set and the atlas rects do not align with it): the ' +
-      'index -> rect table and the UV transform did not survive the rip, and the ' +
+      'index -> rect table and the UV transform did not survive the export, and the ' +
       '_EmotionIndex/_EmotionBlend driver channel (Stage G) does not exist yet',
   },
 };
@@ -324,9 +324,9 @@ export const HGRP_DEFAULT_SAMPLER_STATE: Readonly<HGRPSamplerState> = {
 // `SAMPLER(sampler_<Tex>)`): the effect shaders, where an authored wrap carries the picture — a
 // clamped radial mask stops at its rim, repeated it lights the quad's corners. Each slot then
 // has its own sampler binding beside its texture. The character family keeps the two shared
-// samplers: its decompiled shaders name inline states per role (LinearClamp for the eye's base
+// samplers: its shaders name inline states per role (LinearClamp for the eye's base
 // map, the matcap, the shadow shells; LinearRepeat for the eye's ramp) that do not follow the
-// textures' import settings, and CharacterNPR_VFX's decompiled variants bind inline states
+// textures' import settings, and CharacterNPR_VFX binds inline states
 // (MirrorOnce, PointClamp) that no exported texture carries. A slot's sampler counts against the
 // 16 samplers per stage beside the two shared ones and the frame groups' four, so a variant here
 // must list at most 10 slots (the shader catalog test checks it).
@@ -397,8 +397,8 @@ export function hgrpTextureBindings(permutation: HGRPPermutation): HGRPTextureBi
   );
 }
 
-// What an alpha-tested material's shadow caster cuts with — the game's ShadowCaster pass
-// (characternpr b2415 / b2423) discards where `alpha x _BaseColor.a < _AlphaClipThreshold`, the
+// What an alpha-tested material's shadow caster cuts with — the ShadowCaster pass
+// discards where `alpha x _BaseColor.a < _AlphaClipThreshold`, the
 // same cutout the surface shows: _BaseMap's alpha on uv0 tiled by _BaseMap_ST, or under the UV2
 // color the strand mask's alpha on raw UV1 one mip sharper. Casting the cutout geometry solid
 // shades every fur card, lace and hair card under the full rectangles of the ones above it.
@@ -428,14 +428,14 @@ export function hgrpShadowCutout(material: HGRPMaterialDescriptor): HGRPShadowCu
   };
 }
 
-// Whether a material's draws go into the character shadow map. Blend materials do not occlude
-// (the energy wings, the shadow shells). The strand cards — the UV2-color materials (purrche's
-// furcard, dapan's belly, wolfgd's tail) — are left out as well, an inference rather than a
-// read value: the game decides casting per renderer (shadowCastingMode), which the export does
-// not carry, and with the game's own filter and the cards cutting exactly as its ShadowCaster
-// does, their layers still shade one another into a dark speckle the game's fur does not show
-// (workbook 2026-12-02-purrche-fur). They still RECEIVE the shadow: their shaders read
-// _ScreenSpaceShadowMask and _DisableSelfShadow is 0 on all of them.
+// Whether a material's draws go into the character shadow map. Blend materials do not occlude (the
+// energy wings, the shadow shells). The strand cards — the UV2-color materials (purrche's furcard,
+// dapan's belly, wolfgd's tail) — are left out as well, an inference rather than a read value:
+// casting is decided per renderer (shadowCastingMode), which the export does not carry, and with
+// the reference filter and the cards cutting exactly as the ShadowCaster pass does, their layers
+// still shade one another into a dark speckle the reference fur does not show (workbook
+// 2026-12-02-purrche-fur). They still RECEIVE the shadow: their shaders read _ScreenSpaceShadowMask
+// and _DisableSelfShadow is 0 on all of them.
 export function hgrpCastsCharacterShadow(material: HGRPMaterialDescriptor): boolean {
   return (
     hgrpVariantCastsShadow(material.variant) &&

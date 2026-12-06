@@ -1,6 +1,6 @@
 // The world model's own weapons (`<actor>/world/index.json`, scripts/hgrp/convert.mjs
-// convertWorldWeapons): models the client's WeaponComponent carries on the character apart
-// from the equipped weapon, each with its Animator's base layer.
+// convertWorldWeapons): models the character carries apart from the equipped weapon, each with its
+// Animator's base layer.
 export const HGRP_WORLD_WEAPONS_SCHEMA_VERSION = 1;
 
 export interface HGRPWorldWeaponMount {

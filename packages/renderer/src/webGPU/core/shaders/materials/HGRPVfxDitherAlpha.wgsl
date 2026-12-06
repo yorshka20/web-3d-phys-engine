@@ -1,10 +1,9 @@
-// HGRP/Effect/VFXDitherAlpha — an opaque surface cut by a screen-space dither of its alpha.
-// The game splits it over two passes: DepthOnly discards by the dither and writes depth, then
-// the HGBuffer pass (ZTest Equal) writes the surface where depth survived; here one opaque
+// HGRP/Effect/VFXDitherAlpha — an opaque surface cut by a screen-space dither of its alpha. The
+// authored shader splits it over two passes: DepthOnly discards by the dither and writes depth,
+// then the HGBuffer pass (ZTest Equal) writes the surface where depth survived; here one opaque
 // fragment does both and shades the GBuffer surface through the Default Lit model
-// (lighting/hgrp_default_lit.wgsl). Transcribed from the motion-vector variants of the dump:
-// DepthOnly b576 / b581 / b586 (_USE_DISTURB), HGBuffer b188, b196 (_NORMAL_MAP), b204
-// (_USE_DISTURB).
+// (lighting/hgrp_default_lit.wgsl). Covers DepthOnly with and without _USE_DISTURB, and HGBuffer
+// with no keyword, _NORMAL_MAP and _USE_DISTURB.
 //
 //   streams   uvA = TEXCOORD0.xy; with _InParticle uvB = TEXCOORD0.zw and custom1 = TEXCOORD1,
 //             else uvB = TEXCOORD1.xy and custom1 = 0

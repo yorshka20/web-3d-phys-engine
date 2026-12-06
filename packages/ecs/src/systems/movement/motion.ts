@@ -2,9 +2,8 @@ import type { MovementTuning } from '../../components/movement/CharacterMovement
 import type { Gait } from '../../components/movement/MoveIntentComponent';
 import { wrapAngle } from './angles';
 
-// The client's movement rules (Beyond.Gameplay.Core MovePipelineGrounded, MovePipelineJump,
-// MovePipelineAir, RotatorComponent), on the ground plane: velocities are world x / z.
-// Lengths are whatever unit the tuning is in.
+// The character movement model — grounded acceleration and braking, takeoff, air control and facing
+// — on the ground plane: velocities are world x / z. Lengths are whatever unit the tuning is in.
 
 type Planar = [number, number];
 
@@ -23,9 +22,8 @@ function scaleTo(v: Planar, magnitude: number): void {
 }
 
 /**
- * Brakes a velocity with no one asking it on (MovePipelineGrounded._CalcVelocityBrakingGrounded):
- * a constant deceleration along it plus a drag in proportion to it, stopping rather than
- * reversing, and stopping outright below 0.1 units/s.
+ * Brakes a velocity with no one asking it on: a constant deceleration along it plus a drag in
+ * proportion to it, stopping rather than reversing, and stopping outright below 0.1 units/s.
  */
 export function brakeGround(v: Planar, tuning: MovementTuning, dt: number): void {
   if (dt <= 0) return;
@@ -41,10 +39,10 @@ export function brakeGround(v: Planar, tuning: MovementTuning, dt: number): void
 }
 
 /**
- * Moves the ground velocity on by `dt` (MovePipelineGrounded._CalcVelocityGrounded): an asked
- * direction (unit, or zero) accelerates it at the gait's acceleration while the gait's
- * friction swings what does not point that way round to it, capped at `cap`; without an ask,
- * or above the cap, it brakes. The stick's magnitude sets nothing: only the direction counts.
+ * Moves the ground velocity on by `dt`: an asked direction (unit, or zero) accelerates it at the
+ * gait's acceleration while the gait's friction swings what does not point that way round to it,
+ * capped at `cap`; without an ask, or above the cap, it brakes. The stick's magnitude sets nothing:
+ * only the direction counts.
  */
 export function groundVelocity(
   v: Planar,
@@ -74,9 +72,8 @@ export function groundVelocity(
 }
 
 /**
- * The ground velocity a jump leaves with (MovePipelineJump.OnEnter): along the asked
- * direction at the takeoff speed of the gait it was asked in; straight up without an ask or
- * from a stand.
+ * The ground velocity a jump leaves with: along the asked direction at the takeoff speed of the
+ * gait it was asked in; straight up without an ask or from a stand.
  */
 export function takeoffVelocity(
   v: Planar,
@@ -92,10 +89,9 @@ export function takeoffVelocity(
 }
 
 /**
- * Moves the flight's ground velocity on by `dt` (MovePipelineAir.CalcVelocityFalling): the
- * asked direction (its length the share asked) accelerates it, never past the gait's air
- * speed or its own speed if faster; without an ask it slows, and above the air speed it slows
- * toward it.
+ * Moves the flight's ground velocity on by `dt`: the asked direction (its length the share asked)
+ * accelerates it, never past the gait's air speed or its own speed if faster; without an ask it
+ * slows, and above the air speed it slows toward it.
  */
 export function airVelocity(
   v: Planar,
@@ -165,9 +161,9 @@ export interface Fall {
 }
 
 /**
- * Plays `dt` of a flight's height (MovePipelineAir): rising under `gravity`, held at the apex
- * under `apexGravity` for `apexTime`, falling under `fallingGravity` no faster than
- * `maxFallingSpeed`. Returns whether it came back to the ground (height 0), where it stops.
+ * Plays `dt` of a flight's height: rising under `gravity`, held at the apex under `apexGravity` for
+ * `apexTime`, falling under `fallingGravity` no faster than `maxFallingSpeed`. Returns whether it
+ * came back to the ground (height 0), where it stops.
  */
 export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
   let left = dt;
@@ -204,9 +200,9 @@ export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
 }
 
 /**
- * Turns the facing toward the asked direction in the air (MovePipelineAir.FrameInterp): at a
- * turn speed that starts high on the jump and settles to its maximum while asked, dying away
- * without an ask. Returns the new yaw; `speed` is the turn speed, carried in the state.
+ * Turns the facing toward the asked direction in the air: at a turn speed that starts high on the
+ * jump and settles to its maximum while asked, dying away without an ask. Returns the new yaw;
+ * `speed` is the turn speed, carried in the state.
  */
 export function airTurn(
   yaw: number,

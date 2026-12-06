@@ -179,8 +179,9 @@ function readPose(pose) {
 }
 
 /**
- * The emotion a character rests in and the blink it schedules, from `_global/facial`. Client
- * paths name the blink clip; its file sits in `_global/facial/anim/` under the same base name.
+ * The emotion a character rests in and the blink it schedules, from `_global/facial`. Asset paths
+ * in the data name the blink clip; its file sits in `_global/facial/anim/` under the same base
+ * name.
  */
 export function readEmotion(globalFacialDir, emotionName, ctrls) {
   const json = JSON.parse(
@@ -216,8 +217,8 @@ export function readEmotion(globalFacialDir, emotionName, ctrls) {
 
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
 
-// The emotion every character rests in: the client's default `idlea` (eye / brow / mouth
-// `normal`, blink_02 every 3–4 s). Which emotion Character Info selects is not in the export.
+// The emotion every character rests in: the data's default `idlea` (eye / brow / mouth `normal`,
+// blink_02 every 3–4 s). Which emotion Character Info selects is not in the export.
 export const DEFAULT_EMOTION = 'idlea';
 
 // A bindFrame as facial.json carries it, [qx, qy, qz, qw, tx, ty, tz], or undefined for the

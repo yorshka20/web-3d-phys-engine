@@ -12,10 +12,10 @@ export interface LocomotionMeasures {
 }
 
 /**
- * Measures a locomotion set from its clips (`clip` gives one by its name in the set). `scale`
- * turns the clips' normalized units into the character's: a humanoid Avatar's human scale.
- * One takeoff delay serves every jump (as the game's MovementSetting `_jumpDelay` does): the
- * median of the jump starts' own takeoffs.
+ * Measures a locomotion set from its clips (`clip` gives one by its name in the set). `scale` turns
+ * the clips' normalized units into the character's: a humanoid Avatar's human scale. One takeoff
+ * delay serves every jump (as the data's MovementSetting `_jumpDelay` does): the median of the jump
+ * starts' own takeoffs.
  */
 export function measureLocomotion(
   set: LocomotionSet,

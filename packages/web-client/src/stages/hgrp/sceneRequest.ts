@@ -25,7 +25,7 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //                          and wetness in 0..1, optionally soaked by `soak` up to the world
 //                          height `y` and snowed on by `snow` (0..1); weather=off shows each
 //                          character's own state again
-//   rain=60                it rains on the characters at this intensity (the client's 0..100
+//   rain=60                it rains on the characters at this intensity (the data's 0..100
 //                          scale; 0 stops it): they soak and dry over time
 //   snow=60                it snows on them likewise: the snow builds up and melts
 

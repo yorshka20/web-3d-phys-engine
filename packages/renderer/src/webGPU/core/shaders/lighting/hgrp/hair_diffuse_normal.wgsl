@@ -1,6 +1,6 @@
 // Normal map subsystem on hair (_UseBumpMap): the hair shader's _NORMALMAP keyword reads the
 // diffuse half of _SplitNormalMap — rg, scaled by _BumpScale — and never samples _BumpMap
-// (hair variant b126; the specular half is lighting/hgrp/hair_split_normal.wgsl's). The same
+// (the specular half is lighting/hgrp/hair_split_normal.wgsl's). The same
 // hook as lighting/hgrp/normal.wgsl, so the two share one off-stub: the geometric normal.
 fn hgrp_shading_normal(
     world_normal: vec3<f32>,

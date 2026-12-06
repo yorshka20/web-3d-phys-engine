@@ -57,13 +57,12 @@ type Anchored = { entity: Entity } | { point: vec3 };
  * those name (IfElseAction on CheckEntityNum). A cast with no target aims where its skill's aim
  * puts it, in the caster's frame, at the cast's start.
  *
- * What it spawns is a host like the caster — its own SkillCastComponent, SkillEffectsComponent
- * and SkillSpawnsComponent, from the caster's SkillSpawnLibrary — with no skeleton: its root
- * stands for every mount. It lives (SpawnedHostComponent) until its lifetime runs out, its
- * flight finishes or a timeline finishes it; then its cast ends, so its effect actions end as
- * the client's do when an entity dies, and it is removed once the effects it spawned are gone.
- * A projectile finishing lets go of its main effects and stops them emitting
- * (ProjectileEffectSubComponent._FinishMainEffect).
+ * What it spawns is a host like the caster — its own SkillCastComponent, SkillEffectsComponent and
+ * SkillSpawnsComponent, from the caster's SkillSpawnLibrary — with no skeleton: its root stands for
+ * every mount. It lives (SpawnedHostComponent) until its lifetime runs out, its flight finishes or
+ * a timeline finishes it; then its cast ends, so its effect actions end as they do when an entity
+ * dies, and it is removed once the effects it spawned are gone. A projectile finishing lets go of
+ * its main effects and stops them emitting.
  *
  * Runs after the pose is composed and the cast reported, before the effects are spawned, so a
  * host born this frame plays its effects from its first frame.
@@ -172,7 +171,7 @@ export class SkillSpawnSystem extends System {
     });
   }
 
-  // Skill._GetDummyTargetHandle: the caster's point plus its root's turn of the aim
+  // A cast with no target aims at the caster's point plus its root's turn of the aim offset
   private aim(host: Entity, spawns: SkillSpawnsComponent, skill: string | undefined) {
     const aim = skill === undefined ? undefined : spawns.aims.get(skill);
     return aim ? vec3.transformMat4(vec3.create(), aim, worldOf(host)) : undefined;

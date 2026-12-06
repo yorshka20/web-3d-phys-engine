@@ -4,11 +4,11 @@
  * Batch-converts a character rip into engine-consumable assets:
  *   node scripts/hgrp/convert.mjs --src <rip-root> [--chars ardelia[,laevat,...]]
  *
- * The rip root is the `out/` folder the extraction tool writes, one folder per character id,
+ * The export root is the `out/` folder the extraction tool writes, one folder per character id,
  * in the shape the delivery standard fixes (kb design/hgrp-assets/asset-contract.md):
  *   <rip-root>/<actor>/<actor>_uimodel.fbx      the Character Info display model (LOD0 only,
  *                                                materials 1:1 with the material set)
- *   <rip-root>/<actor>/<actor>_postmodel.fbx    instead, for the few characters the client
+ *   <rip-root>/<actor>/<actor>_postmodel.fbx    instead, for the few characters the export
  *                                                has no uimodel for (carries its LOD chain)
  *   <rip-root>/<actor>/avatar.json              the Unity Avatar, for a character with
  *                                                humanoid clips
@@ -83,7 +83,7 @@
  * Output: packages/web-client/assets/hgrp/<actor>/{<actor>.glb, preset.json, lighting.json,
  * attachments.json, textures/, clips/}, assets/hgrp/_weapons/<weaponId>/ and
  * assets/hgrp/_common/<bodyType>/clips/. A full run rebuilds a
- * character's output folder from scratch, so nothing stale survives. The rip root is
+ * character's output folder from scratch, so nothing stale survives. The export root is
  * machine-local and always passed as an argument.
  */
 
@@ -184,7 +184,7 @@ function parseArgs(argv) {
   return args;
 }
 
-// Every character folder in the rip: anything that is not a `_`-prefixed shared folder. A merged
+// Every character folder in the export: anything that is not a `_`-prefixed shared folder. A merged
 // export links the folders it does not change, so a folder is whatever a stat (which follows
 // links) says is one, not what the directory entry is.
 function listActors(src) {
@@ -319,8 +319,8 @@ const UV_SETS_EXTRA = 'hgrpUvSets';
 // copy lands in front of the character, rotated 90 degrees), and a bone that only such meshes
 // bind gets its rest itself placed in the other frame, a metre from its parent.
 //
-// glTF has the game's semantics available — a skin per mesh, the same joints with their own
-// inverse bind matrices — so, in the glb's rest frame (equal to the FBX bind world of the
+// glTF can express the source's binding as authored — a skin per mesh, the same joints with their
+// own inverse bind matrices — so, in the glb's rest frame (equal to the FBX bind world of the
 // clusters Blender used, to 1e-6):
 //   1. the file's frames: for a bone with several distinct cluster binds, the one nearest the
 //      FBX Pose node (the hierarchy's bind pose, exact for the accessory joints, a posed
@@ -644,23 +644,23 @@ async function readMaterialNames(glbPath) {
     .map((material) => material.getName());
 }
 
-// The fur shells are baked into the mesh: N copies of the base surface stacked along the
-// normal a hair's breadth apart (Ardelia's skirt: 19 copies of 497 vertices, 26 µm steps —
-// in both rips once the FBX is read in metres; read at the 2026-09 export's declared
-// centimetres they looked 0.26 µm apart, see convert-fbx.py). The game's fur shader reads each
-// shell's layer fraction — 0 at the root, 1 at the tip — from the mesh's second UV set, which
-// the FBX does not carry. What the mesh does carry is its construction: the shells are appended
-// one after another, so among the vertices that share one uv0 point — one stack — the vertex
-// order is the shell order, which needs no spacing to be resolved at all. The shells of one stack are copies — same position to within microns, the
-// same normal — while the two faces of a thin two-sided sheet (deepfin's fins: front and back
-// 0.35 mm apart, normals opposed, shells interleaved) and mirrored parts share uv0 without
-// being one stack, so a uv0 group is split by position and normal before it is read as a
-// stack; seam duplicates sit side by side within a shell. The shell count is
-// the gcd of the stack sizes, and the shells' mean offset along the base normal must run
-// monotonically with the shell rank, which also tells the root end from the tip. Written as
-// TEXCOORD_1 = (layer, 0) on the fur primitives only and tagged in the primitive's extras so a
-// re-run recomputes it; a source that carries its own TEXCOORD_1 is left alone. Every other
-// primitive keeps no second UV set and the engine reads 0 there.
+// The fur shells are baked into the mesh: N copies of the base surface stacked along the normal a
+// hair's breadth apart (Ardelia's skirt: 19 copies of 497 vertices, 26 µm steps — in both rips once
+// the FBX is read in metres; read at the 2026-09 export's declared centimetres they looked 0.26 µm
+// apart, see convert-fbx.py). The HGRP fur shader reads each shell's layer fraction — 0 at the
+// root, 1 at the tip — from the mesh's second UV set, which the FBX does not carry. What the mesh
+// does carry is its construction: the shells are appended one after another, so among the vertices
+// that share one uv0 point — one stack — the vertex order is the shell order, which needs no
+// spacing to be resolved at all. The shells of one stack are copies — same position to within
+// microns, the same normal — while the two faces of a thin two-sided sheet (deepfin's fins: front
+// and back 0.35 mm apart, normals opposed, shells interleaved) and mirrored parts share uv0 without
+// being one stack, so a uv0 group is split by position and normal before it is read as a stack;
+// seam duplicates sit side by side within a shell. The shell count is the gcd of the stack sizes,
+// and the shells' mean offset along the base normal must run monotonically with the shell rank,
+// which also tells the root end from the tip. Written as TEXCOORD_1 = (layer, 0) on the fur
+// primitives only and tagged in the primitive's extras so a re-run recomputes it; a source that
+// carries its own TEXCOORD_1 is left alone. Every other primitive keeps no second UV set and the
+// engine reads 0 there.
 const FUR_LAYERS_EXTRA = 'hgrpFurLayers';
 const FUR_STACK_RADIUS = 0.002;
 const FUR_STACK_NORMAL_DOT = 0.99;
@@ -1027,8 +1027,8 @@ async function verifyGlb(glbPath, log) {
     if (!skin.getInverseBindMatrices()) problems.push(`skin ${skin.getName()}: no IBM`);
   }
 
-  // Units: the game's characters are metres tall and the exporter parks only its Z-up to
-  // Y-up rotation on the scene root, never a scale. An FBX read at a wrong unit fails both
+  // Units: the data's characters are metres tall and the exporter parks only its Z-up to Y-up
+  // rotation on the scene root, never a scale. An FBX read at a wrong unit fails both
   // (convert-fbx.py reads UnitScaleFactor and cancels it; this is the check that it did).
   const scene = root.getDefaultScene() ?? root.listScenes()[0];
   for (const node of scene?.listChildren() ?? []) {
@@ -1343,12 +1343,12 @@ async function convertActorClips(log, actor, actorDir, glbPath, fbx, outDir) {
 // The Character Info light rig beside the model, and lighting.binding.json: per follower anchor
 // (lighting.json `followAnchors.nodes`), the fixed change from the node's FBX frame to its glb
 // frame, fbxBind⁻¹ · glbRest — what avatarBinding measures for the Avatar's bones. A follower
-// offsets its light by the anchor's Unity rotation, and Blender's glTF export re-frames a node
-// that is no skinned joint (Head_Local comes out turned 90° about x), so the posed glb node's
-// rotation is the FBX's (Unity's, mirrored in x) only once this frame is taken back out.
-// The rig lights a model through its CharUIModelMono (InitLightFollower hands the followers its
-// bip001 / head_local), which only a uimodel has: an actor shown by its postmodel is never lit
-// by it, and its export carries no follower anchors to bind, so it gets no rig.
+// offsets its light by the anchor's Unity rotation, and Blender's glTF export re-frames a node that
+// is no skinned joint (Head_Local comes out turned 90° about x), so the posed glb node's rotation
+// is the FBX's (Unity's, mirrored in x) only once this frame is taken back out. The rig lights a
+// model through its Character Info display model (the followers ride its bip001 / head_local),
+// which only a uimodel has: an actor shown by its postmodel is never lit by it, and its export
+// carries no follower anchors to bind, so it gets no rig.
 async function writeLighting(log, actorDir, { fbx, kind }, glbPath, outDir) {
   const source = path.join(actorDir, 'lighting.json');
   if (kind !== 'uimodel') {
@@ -1453,21 +1453,20 @@ const PROP_CLIPS = 'props';
 
 /**
  * The character's Animator state machine and its props' clips (export README "Animator state
- * machines"). The client plays a state by full path on the character's Animator and on every
- * prop's alike, and each Animator plays the clip of its own state of that path — so which clip a
- * prop plays is a property of the character's STATE, not of the character's clip (camille's
+ * machines"). A state plays by full path on the character's Animator and on every prop's alike, and
+ * each Animator plays the clip of its own state of that path — so which clip a prop plays is a
+ * property of the character's STATE, not of the character's clip (camille's
  * `ui_overview_to_weapon_01` plays in Weapon.FromOverview with the prop's own entrance and in
- * Weapon.FromDocument with its disappear clip). Each prop clip a state names is baked on the
- * prop's converted glb (its object curves included: pelica's notebook is switched off through
- * Mesh_all's m_IsActive in the Relax states) and rewritten onto the prop's grafted node path
- * (writePropClip) as `clips/props/<mount>/<clip>.glb`; `animator.json` lists every state with
- * its motion, the state it hands over to on exit time, and the clip each prop plays in it.
+ * Weapon.FromDocument with its disappear clip). Each prop clip a state names is baked on the prop's
+ * converted glb (its object curves included: pelica's notebook is switched off through Mesh_all's
+ * m_IsActive in the Relax states) and rewritten onto the prop's grafted node path (writePropClip)
+ * as `clips/props/<mount>/<clip>.glb`; `animator.json` lists every state with its motion, the state
+ * it hands over to on exit time, and the clip each prop plays in it.
  */
 /**
- * The state Character Info opens in: the client's way into the overview from no other page,
- * the first name of CHAR_INFO_TO_OVERVIEW_STATE_NAME (`_global/charinfo_animator.json`,
- * UIConst.lua: `FromOveview`, the client's spelling), which plays the overview entrance and
- * hands over to the overview idle on exit time.
+ * The state Character Info opens in: the way into the overview from no other page, the first name
+ * of CHAR_INFO_TO_OVERVIEW_STATE_NAME (`_global/charinfo_animator.json`: `FromOveview`, the data's
+ * spelling), which plays the overview entrance and hands over to the overview idle on exit time.
  */
 function entryState(srcRoot, states) {
   const file = path.join(srcRoot, '_global', 'charinfo_animator.json');

@@ -2,10 +2,10 @@ import sharpenShader from '../../core/shaders/passes/sharpen.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 
-// The game's Sharpen pass (passes/sharpen.wgsl). Its `_SharpenParams` are set per scene by the
+// The sharpen pass (passes/sharpen.wgsl). Its `_SharpenParams` are set per scene by the
 // post volume and are not in the export, so they are knobs here; the TAAU resolve's own
 // sharpening (renderpipeline.json min/max 0.1 / 0.8) is a different filter folded into its
-// reconstruction and is not ported.
+// reconstruction and is not reproduced.
 export const sharpenSettings = {
   enabled: true,
   amount: 0.5,

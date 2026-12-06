@@ -2,10 +2,9 @@ import type { ReadonlyMat4 } from 'gl-matrix';
 import { Component } from '@ecs/core/ecs/Component';
 
 /**
- * How a carried root follows its socket, the way the client's effect instances follow their
- * mount transform: the root sits on the socket's point moved by `offset` (in the socket's own
- * frame), and takes the socket's rotation and scale only where asked — otherwise the host
- * model's axes and unit scale.
+ * How a carried root follows its socket, the way an effect instance follows its mount transform:
+ * the root sits on the socket's point moved by `offset` (in the socket's own frame), and takes the
+ * socket's rotation and scale only where asked — otherwise the host model's axes and unit scale.
  */
 export interface SocketFollow {
   rotation: boolean;

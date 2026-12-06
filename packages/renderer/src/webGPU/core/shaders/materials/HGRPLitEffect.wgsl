@@ -1,9 +1,8 @@
 // HGRP/LitEffect — an opaque metallic-roughness effect surface (summoned rocks, a weapon's
-// dissolving copy, mesh particles) shaded by the Default Lit model
-// (lighting/hgrp_default_lit.wgsl) plus its emission. On a particle system TEXCOORD0/1 carry
-// the renderer's streams unrepacked: uv0 = TEXCOORD0.xy, uv1 = TEXCOORD1.xy. Transcribed from the HGBuffer pass of the dump's motion-vector variants: b214, b233
-// (_PARALLAX_MAP), b236 (_EMISSIVE_MAP _PARALLAX_MAP), b243 (_USE_DISSOLVE). Its keywords are
-// static subsystems (material/hgrp/subsystems.ts).
+// dissolving copy, mesh particles) shaded by the Default Lit model (lighting/hgrp_default_lit.wgsl)
+// plus its emission. On a particle system TEXCOORD0/1 carry the renderer's streams unrepacked: uv0
+// = TEXCOORD0.xy, uv1 = TEXCOORD1.xy. Covers the keyword sets: none, _PARALLAX_MAP, _EMISSIVE_MAP
+// _PARALLAX_MAP, _USE_DISSOLVE. Its keywords are static subsystems (material/hgrp/subsystems.ts).
 //
 //   uv        base map: lerp(uv0, uv1, BaseUVSet) × BaseColorMap_ST; normal and MRO maps share
 //             lerp(uv0, uv1, BasePbrMapUVSet) × NormalMap_ST
@@ -28,7 +27,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let packed_normal = textureSample(normal_map, normal_map_sampler, pbr_uv);
     let mro = textureSample(mro_map, mro_map_sampler, pbr_uv);
 
-    // The interpolated frame is used as is, not renormalized, as the game's fragment reads it
+    // The interpolated frame is used as is, not renormalized, to match the reference look
     let t = input.world_tangent.xyz;
     let n = input.world_normal;
     let b = cross(n, t) * select(-1.0, 1.0, input.world_tangent.w > 0.0);

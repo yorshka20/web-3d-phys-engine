@@ -1,6 +1,6 @@
 // Vertex entry of VFXBaseV2 on a mesh renderer: the shared HGRP vertex stage (glTF layout,
 // skinning, morphs), then the effect's own (materials/HGRPVfxBase.wgsl hgrp_vfxbase_vertex).
-// The game's shader reads TEXCOORD0/1 as float4; a mesh feeds a float2 UV, which the input
+// The effect reads TEXCOORD0/1 as float4; a mesh feeds a float2 UV, which the input
 // assembler widens to (u, v, 0, 1). The vertex color is white: COLOR_0 of the converted effect
 // meshes is not an authored color (every vertex of the ink sword's quads carries (0.5, 0, 0.5, 1)).
 @vertex

@@ -473,7 +473,7 @@ export class MaterialBinder {
   ): Promise<GPUTexture> {
     const format: GPUTextureFormat = srgb ? 'rgba8unorm-srgb' : 'rgba8unorm';
     if (textureId) {
-      // A GPU texture's format is fixed when it is created, and the ripped materials do assign
+      // A GPU texture's format is fixed when it is created, and the exported materials do assign
       // one image to a color slot on one material and a data slot on another (Typhoea's
       // cloth_06 _E map). So the GPU cache id carries the role while the decoded ImageBitmap in
       // the AssetRegistry stays shared: one upload per role, each sampled as its slot means it.

@@ -7,7 +7,7 @@ import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { assignSlots, followGait, slotPosition } from './squad';
 
-// Slower than this, in world units/s, the leader stands (the client's 1e-5 on its squared
+// Slower than this, in world units/s, the leader stands (a threshold of 1e-5 on its squared
 // velocity)
 const MOVING_SPEED = Math.sqrt(1e-5);
 
@@ -19,12 +19,12 @@ interface Member {
 }
 
 /**
- * Keeps each squad's followers with their leader, as the client's formation and follow AI do
- * (rules in ./squad): the formation's slots stand around the leader along its facing, shifted
- * to where it is heading; a follower stands until the leader gets loosePosTolerance away and
- * its slot inPosTolerance, then goes to its slot at the gait its distance asks for and stands
- * again once there. One too far behind is put on its slot. The slots are reassigned by angle
- * around the leader while it moves, so followers do not cross each other's paths.
+ * Keeps each squad's followers with their leader, by the formation and follow settings of the data
+ * (rules in ./squad): the formation's slots stand around the leader along its facing, shifted to
+ * where it is heading; a follower stands until the leader gets loosePosTolerance away and its slot
+ * inPosTolerance, then goes to its slot at the gait its distance asks for and stands again once
+ * there. One too far behind is put on its slot. The slots are reassigned by angle around the leader
+ * while it moves, so followers do not cross each other's paths.
  *
  * It reads the leader's movement as the last frame left it, as LocomotionAnimSystem does, and
  * the leader's intent for this frame (its gait), so it runs after PlayerControlSystem.
@@ -121,8 +121,8 @@ export class SquadFollowSystem extends System {
     }
   }
 
-  // The leader's predicted position: its mean speed over the record, for predictedTime, along
-  // its facing (AIManager._UpdateSpeedRecord)
+  // The leader's predicted position: its mean speed over the record, for predictedTime, along its
+  // facing
   private predict(
     squad: SquadComponent,
     center: readonly [number, number],

@@ -1,5 +1,5 @@
 // Vertex entry of VFXCharacterOutline (materials/HGRPVfxCharacterOutline.wgsl): the inverted
-// hull of the game's vfxcharacteroutline ForwardOnly pass (b16), drawn over the host
+// hull of the vfxcharacteroutline ForwardOnly pass, drawn over the host
 // character's mesh. The vertex is skinned like the body, then moved in clip space along the
 // direction its normal projects to — the baked smooth normal under _OutlineAverageNormal (the
 // converter stores it in COLOR_0, as for the character outline), else the shading normal —
@@ -13,7 +13,7 @@
 //   direction    normalize(clip-space xy of the world normal) × (height/width, 1)
 //
 // Depths are in the asset's metres: a model drawn at scale s sits s times deeper for the same
-// framing (core/hgrp_transform.wgsl). The TAA jitter the game removes is not in this renderer's
+// framing (core/hgrp_transform.wgsl). A TAA jitter to remove is not in this renderer's
 // projection.
 
 struct HGRPVfxCharacterOutlineVaryings {

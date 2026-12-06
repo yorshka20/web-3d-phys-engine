@@ -149,7 +149,7 @@ mirror at once. A clean report on the golden clip reads
 `(-0.028, 0.925, -0.811)`.
 
 In the browser, the character's **Animation** folder lists the clip; the pelvis stays at hip
-height, feet on the ground, hands where the game puts them.
+height, feet on the ground, hands where the reference renders put them.
 
 A clip node the curves leave alone is held at the **model's bind pose** while the FBX is
 evaluated, never at the clip file's own node default: the glb composes an undriven node to its
@@ -160,7 +160,7 @@ under it came out that far off before this rule; the leg meshes read as S-shaped
 
 ## 6. Humanoid clips
 
-Clips the client authored as Unity Humanoid (muscle curves, no body transforms) reach this
+Clips authored as Unity Humanoid (muscle curves, no body transforms) reach this
 same format with one addition: the body is not in the channels — only the secondary bones' from
 the clip FBX are — but in samplers no channel targets, named from the animation's
 `extras.HGRP_humanoid` (muscles, root, root motion, IK goals; the Animator parameters ride in §8), which the engine solves
@@ -174,7 +174,7 @@ bones alone.
 
 ## 7. Face clips
 
-A body clip the client plays with a face clip (`<actor>/facial/anim/<suffix>.json` for the body
+A body clip that plays with a face clip (`<actor>/facial/anim/<suffix>.json` for the body
 clip `A_actor_<actor>_<suffix>`) carries that face clip's controller weights the same way:
 channel-less SCALAR samplers, one per controller, named from the animation's
 `extras.HGRP_facial`:
@@ -199,8 +199,8 @@ frame change like the channels themselves. `index.json` marks the row `"facial":
 
 ## 8. Animator parameters
 
-Float curves the game's scripts read alongside the pose — `WeaponHide` hides the weapon,
-`Deco<n>Hide` a Character Info prop; the client shows an item while its curve is below 0.1 —
+Float curves the authored scripts read alongside the pose — `WeaponHide` hides the weapon,
+`Deco<n>Hide` a Character Info prop; an item is shown while its curve is below 0.1 —
 ship in any clip, humanoid or generic, as channel-less SCALAR samplers named from the
 animation's `extras.HGRP_parameters`:
 

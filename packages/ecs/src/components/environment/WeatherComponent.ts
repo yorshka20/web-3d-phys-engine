@@ -18,11 +18,11 @@ export interface WeatherComponentProps {
 
 /**
  * The weather of the scene, on its environment entity (one per world): whether it rains on the
- * characters and how hard, on the client's rain scale (0..100). `settings` are the
- * WaterInteractSettings that turn an intensity into wetness; without them nothing is wetted by
- * rain or by a clip's SetWetIntensity, and only `preview` shows the shading. `preview` mirrors
- * the client's HGCharacterVolume preview (charRainEffectPreview*): set, it replaces every
- * character's own intensities, as `_CharacterParams10.x` does in the shader.
+ * characters and how hard, on the data's rain scale (0..100). `settings` are the
+ * WaterInteractSettings that turn an intensity into wetness; without them nothing is wetted by rain
+ * or by a clip's SetWetIntensity, and only `preview` shows the shading. `preview` is the character
+ * volume's rain preview (charRainEffectPreview*): set, it replaces every character's own
+ * intensities in the shader.
  */
 export class WeatherComponent extends Component {
   static componentName = 'Weather';

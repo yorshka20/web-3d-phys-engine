@@ -291,7 +291,7 @@ export interface VfxEffect {
   // Effect controller (effectLogicCfg), when present. `fadeOut` is how long the effect outlives
   // its duration (EffectLogicCfg.totalFadeOutTime). `autoFade`: the effect's alpha rises over
   // `fadeIn` once it starts and falls over `fadeOut` once its duration is up, when the
-  // client also turns its particle systems' emission off
+  // effect also turns its particle systems' emission off
   logic?: {
     duration: number;
     loop: boolean;
@@ -310,7 +310,7 @@ export interface VfxEffect {
 /**
  * A VFXSceneDark: while its node is active and it is enabled, the colour of everything drawn
  * before the transparents, characters excepted, is scaled by `color + (1 - color) * dark`
- * (HGVFXManager: the component-wise minimum over every active one; from `dark` 0.99 up it
+ * (the component-wise minimum over every active one; from `dark` 0.99 up it
  * scales nothing). `saturation`, null when it leaves saturation alone, lerps that colour from
  * its luminance. Colours linear.
  */
@@ -412,11 +412,11 @@ export interface VfxDisplayEffect {
   socket: number[];
   followRotation: boolean;
   followScale: boolean;
-  // In the mount's frame, applied before the follow flags (the client's TransformPoint)
+  // In the mount's frame, applied before the follow flags (a Unity TransformPoint)
   offset: [number, number, number];
 }
 
-// The character display config's effects (the client's CharacterDisplayData): weapon change
+// The character display config's effects (the asset set's CharacterDisplayData): weapon change
 // and max-potential particle effects, and the weapon's appear / disappear entity render VFX
 // (names only; a dissolve on the weapon's renderers, not a particle effect)
 export interface HGRPVfxDisplayConfig {

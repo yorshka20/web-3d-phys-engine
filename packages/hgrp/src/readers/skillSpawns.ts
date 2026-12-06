@@ -45,8 +45,8 @@ import {
 // cannot stand for (a target it has no entity for, a value from a blackboard, a move it does not
 // simulate, ...) is left out and counted by reason, never guessed.
 
-// Enums the export does not carry, by their game-src definitions
-// SpawnAbilityEntity.BornRotation (game-src Core/SpawnAbilityEntity.cs)
+// Enums the export carries as bare indices, in their declared order
+// SpawnAbilityEntity.BornRotation
 const BORN_ROTATION = [
   'Default',
   'SelfToActionOwner',
@@ -58,7 +58,7 @@ const BORN_ROTATION = [
 ] as const;
 // AbilityEntityRootComponentData.lifeType: AbilityEntityLifeType { Limited, Infinity }
 const LIFE_INFINITY = 1;
-// AbilityEntityTemplateData.moveType: AbilityEntityMoveType (game-src Core/AbilityEntityMoveController.cs)
+// AbilityEntityTemplateData.moveType: AbilityEntityMoveType
 const ENTITY_MOVE_TYPE = [
   'ControlledBySkill',
   'Surrounding',
@@ -193,8 +193,7 @@ interface CheckEntityNumData {
   compareType: number;
 }
 
-// ConvertToTargetContext.Data.OperationType.None (game-src Core/ConvertToTargetContext.cs): the
-// targets are kept as they are
+// ConvertToTargetContext.Data.OperationType.None: the targets are kept as they are
 const CONVERT_NONE = 0;
 
 interface SpawnData {
@@ -303,7 +302,7 @@ export function resolveHGRPSkillSpawns(
   return { spawns: { bySkill, aims, library }, skips: reader.skips };
 }
 
-// Skill._GetDummyTargetHandle's offset, mirrored into the engine's frame
+// A no-target cast's aim offset, mirrored into the engine's frame
 function dummyAim(offset: HGRPVector3): ReadonlyVec3 {
   const near = Math.hypot(offset.x, offset.y, offset.z) <= DUMMY_EPSILON;
   const { x, y, z } = near ? DEFAULT_DUMMY_OFFSET : offset;
@@ -596,8 +595,8 @@ class SpawnReader {
     return anchor ? { kind: 'anchor', anchor } : `count of ${source}`;
   }
 
-  // AbilityActionUtils.GetDirection: the direction type from the source to the target — the
-  // caller's, or those the settings name; or why it cannot be had
+  // An advanced direction setting: the direction type from the source to the target — the caller's,
+  // or those the settings name; or why it cannot be had
   private advancedDirection(
     settings: DirectionSettings,
     source: SkillSpawnAnchor,
@@ -744,7 +743,7 @@ class SpawnReader {
       duration: number;
       durationBB: BlackboardValue;
     };
-    // AbilityEntityController: durationBB, unless it is a plain zero, which leaves `duration`
+    // The lifetime is durationBB, unless it is a plain zero, which leaves `duration`
     if (root.lifeType !== LIFE_INFINITY && root.durationBB.useBlackboardKey) {
       return this.skips.add('entity lifetime from a blackboard');
     }
@@ -771,7 +770,7 @@ class SpawnReader {
     let facing: SkillSpawnDirection;
     switch (rotation) {
       case 'Advanced': {
-        // From the action's source to its target (SpawnAbilityEntity.GetBornRotation)
+        // From the action's source to its target
         const direction = this.advancedDirection(data.advancedDirectionSetting, 'source', 'target');
         if (typeof direction === 'string') return this.skips.add(`born facing ${direction}`);
         facing = direction;
@@ -798,9 +797,9 @@ class SpawnReader {
     }
     const { x, y, z, w } = data.bornRotationOffset;
 
-    // TODO(hgrp): laevat E's fireball (abilityentity_chr_0016_laevat_normal_skill, ControlledBySkill
-    // with canMove) does not match the game yet, cause not diagnosed: how the runtime moves a
-    // ControlledBySkill entity that canMove is not read (game-src Core/AbilityEntityMoveController.cs).
+    // TODO(hgrp): laevat E's fireball (abilityentity_chr_0016_laevat_normal_skill,
+    // ControlledBySkill with canMove) does not match the reference renders yet, cause not
+    // diagnosed: how a ControlledBySkill entity that canMove moves is not known from the data.
     const moveType = ENTITY_MOVE_TYPE[(template.data as { moveType: number }).moveType];
     if (moveType !== 'ControlledBySkill')
       this.skips.add(`entity moves ${moveType} (spawned standing)`);
@@ -885,8 +884,8 @@ class SpawnReader {
       this.skips.add('random emit / hit offset left out');
     }
 
-    // ProjectileComponent.Launch: from the emit target's mount, the fixed offset in the look
-    // along its direction type
+    // A projectile's launch point: from the emit target's mount, the fixed offset in the look along
+    // its direction type
     if (data.useWeaponMp) return this.skips.add('emits from a world weapon');
     let emitMount = data.emitMountPoint;
     if (!data.overrideEmitBone) {
@@ -1112,8 +1111,7 @@ function actionTargetAnchor(name: string, key: string): SkillSpawnAnchor | undef
   }
 }
 
-// A selector's DirectionType (AbilitySystemUtils.GetTargetDirection) between its owner and its
-// target -> direction
+// A selector's DirectionType between its owner and its target -> direction
 function selectorDirection(
   name: string,
   owner: SkillSpawnAnchor,

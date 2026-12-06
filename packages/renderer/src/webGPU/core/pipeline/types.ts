@@ -94,13 +94,13 @@ export interface SemanticPipelineKey {
   alphaMode: AlphaMode;
   cullMode: FaceCulling;
   // Depth write of the draw. Opaque materials write; blend materials that still write depth
-  // carry the material's own ZWrite state (_ZWrite, the value the game's forward pass binds —
+  // carry the material's own ZWrite state (_ZWrite, the value the authored forward pass binds —
   // its inspector toggle _TransparentDepthWrite usually sets it, but the fur shells override
   // it); the opaque fur's main draw writes none, its coverage pre-draw already did
   // (material/hgrp hgrpFurPrepass).
   depthWrite: boolean;
   // Depth test of the draw. A blend material's is its own ZTest state (_ZTest, a Unity
-  // CompareFunction): the game's transparent materials carry LessEqual, which the fur shells
+  // CompareFunction): the asset set's transparent materials carry LessEqual, which the fur shells
   // need — pushed in clip xy only, they sit at the root surface's depth and pass over one
   // another by draw order. Opaque materials keep 'less': their Equal pairs with a prepass this
   // renderer does not reuse (DepthPrepass) — except the opaque fur, whose coverage pre-draw is

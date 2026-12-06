@@ -11,8 +11,8 @@ import { HGRPColorParam, unityLinearToGamma } from './primitives';
 import { HGRP_TEXTURE_SLOTS_BY_VARIANT } from './textures';
 
 // A material OVERRIDE is what an entity render VFX writes on a material at run time
-// (frame/types.ts RenderMaterialOverride): keywords switched on, and properties by the game's
-// HLSL names — the client's material instance / MaterialPropertyBlock writes. Applied to a
+// (frame/types.ts RenderMaterialOverride): keywords switched on, and properties by their authored
+// HLSL names — Unity's material instance / MaterialPropertyBlock writes. Applied to a
 // descriptor it gives the descriptor the shader then reads: the keywords select static
 // subsystems as the gates do, floats and textures replace the material's, and a vector lands in
 // the color table in the space the table stores it in.

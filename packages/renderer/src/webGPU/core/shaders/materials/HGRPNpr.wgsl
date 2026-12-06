@@ -25,7 +25,7 @@ fn fs_main(
     let surface_uv = hgrp_uv2_surface_uv(input.uv0, input.uv1);
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(surface_uv);
-    // The UV2 color (formulas §1.20) rewrites the base before anything reads it
+    // The UV2 color (hgrp-shading-model §1.20) rewrites the base before anything reads it
     let base = hgrp_uv2_color(
         hgrp_base_sample(input.uv0),
         input.uv1,
@@ -39,8 +39,8 @@ fn fs_main(
         surface_uv,
     );
     // The weather (lighting/hgrp_weather.wgsl) beads and darkens the surface before it is lit.
-    // The drops tilt the specular normal only (`ns`: the GGX lobe, its n.v and the reflection,
-    // b544 L914-942); the ramp, the rim and the light rig's diffuse read the dry normal.
+    // The drops tilt the specular normal only (`ns`: the GGX lobe, its n.v and the reflection);
+    // the ramp, the rim and the light rig's diffuse read the dry normal.
     let wet = hgrp_weather_cloth(
         n_dry,
         input.world_position.y,
@@ -52,7 +52,7 @@ fn fs_main(
     );
     let ns = wet.normal;
     // The snow then lays its own normal over the diffuse one and roughens the surface the rain
-    // left (b544 L829-868); its colors land on the inputs below
+    // left; its colors land on the inputs below
     let snow = hgrp_snow_cloth(
         n_dry,
         input.rest_position,
@@ -65,8 +65,8 @@ fn fs_main(
     surface.a = 1.0 - hgrp_snow_roughness(wet.roughness, snow);
     surface.r = mix(surface.r, 0.0, snow.coverage);
     let ndotv = clamp(dot(ns, view_dir), 0.0, 1.0);
-    // The fur shells (formulas §6.2): the layer fraction rides in uv1.x; the root AO multiplies
-    // the surface occlusion and the transmission lift enters the ramp coordinate.
+    // The fur shells (hgrp-shading-model §6.2): the layer fraction rides in uv1.x; the root AO
+    // multiplies the surface occlusion and the transmission lift enters the ramp coordinate.
     let fur = hgrp_fur(
         input.uv0,
         input.uv1.x,
@@ -75,13 +75,13 @@ fn fs_main(
         view_dir,
     );
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times
-    // the character's own shadow — the game's `P.b x _ScreenSpaceShadowMask.y` (formulas §1.5)
+    // the character's own shadow — `P.b x _ScreenSpaceShadowMask.y` (hgrp-shading-model §1.5)
     let character_shadow =
         hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = surface.b * fur.ao * character_shadow;
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade
-    // blend (formulas §1.12); with _SilkStockings off it is the identity.
+    // blend (hgrp-shading-model §1.12); with _SilkStockings off it is the identity.
     let fresnel = hgrp_stylized_fresnel(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
     var inputs = hgrp_shade_inputs(input.uv0, base, n, view_dir, fur.shade_bias, fresnel);
     inputs.albedo = hgrp_wet_albedo(inputs.albedo, wet);
@@ -93,9 +93,9 @@ fn fs_main(
     let ambient_tint = hgrp_ambient_tint(n);
     let core = hgrp_shade_lit(inputs, n, ambient_tint, surface);
 
-    // Specular (formulas §1.9): F0 = lerp(0.04 x specular amount, albedo, metallic), colored
-    // by the spec ramp read at the normalized GGX lobe and roughness x (1 - metallic). The GGX
-    // term and the silk lobe share that color, the shadow-side attenuation and light(N).
+    // Specular (hgrp-shading-model §1.9): F0 = lerp(0.04 x specular amount, albedo, metallic),
+    // colored by the spec ramp read at the normalized GGX lobe and roughness x (1 - metallic). The
+    // GGX term and the silk lobe share that color, the shadow-side attenuation and light(N).
     let metallic = surface.r;
     let roughness = 1.0 - surface.a;
     let alpha = hgrp_ggx_alpha(roughness);
@@ -105,8 +105,8 @@ fn fs_main(
         input.world_tangent,
         input.world_bitangent,
     );
-    // Anisotropy (formulas §1.15) stretches D along the tangent frame and reinterprets the
-    // surface map's G; without it the frame is inert and G is the specular amount
+    // Anisotropy (hgrp-shading-model §1.15) stretches D along the tangent frame and reinterprets
+    // the surface map's G; without it the frame is inert and G is the specular amount
     let aniso = hgrp_anisotropy(
         ns,
         normalize(input.world_normal),
@@ -116,7 +116,8 @@ fn fs_main(
     );
     let d = hgrp_aniso_ggx_d(aniso, aniso.main, ns, h, alpha);
     let f0 = mix(vec3<f32>(0.04 * aniso.dielectric), core.albedo, metallic);
-    // The clear coat (formulas §1.14) takes the spec ramp for its own F0 on a coated material
+    // The clear coat (hgrp-shading-model §1.14) takes the spec ramp for its own F0 on a coated
+    // material
     let coat = hgrp_clear_coat(input.uv0, normalize(input.world_normal), n, view_dir);
     let rs = mix(
         vec3<f32>(1.0),
@@ -134,8 +135,8 @@ fn fs_main(
         inputs.base.a,
         silk.sheer,
     );
-    // The clear coat (formulas §1.14) reflects its Fresnel off the key light before the base
-    // does: the base highlight keeps (1 - Fc)^2, the diffuse lerp(1, 1 - Fc, mask), and the
+    // The clear coat (hgrp-shading-model §1.14) reflects its Fresnel off the key light before the
+    // base does: the base highlight keeps (1 - Fc)^2, the diffuse lerp(1, 1 - Fc, mask), and the
     // coat's own lobe joins the highlight under the same shade-side and light factors.
     let coat_fresnel = hgrp_clear_coat_fresnel(coat, view_dir, h);
     let coat_keep = vec3<f32>(1.0) - coat_fresnel;
@@ -147,7 +148,7 @@ fn fs_main(
     let lit = core.lit * mix(vec3<f32>(1.0), coat_keep, coat.mask);
 
     let emission = hgrp_emission(input.uv0);
-    // The parallax glow (formulas §1.17) is emissive, weighted by the base alpha
+    // The parallax glow (hgrp-shading-model §1.17) is emissive, weighted by the base alpha
     let parallax = hgrp_parallax_glow(
         input.uv0,
         normalize(input.world_normal),
@@ -158,7 +159,7 @@ fn fs_main(
     ) * inputs.base.a;
     let vfx = hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir);
 
-    // Environment reflection (formulas §1.10) for every material through its F0: on the
+    // Environment reflection (hgrp-shading-model §1.10) for every material through its F0: on the
     // silver hardware (metallic 1) it is the whole look, since a metal has no diffuse.
     let ibl = hgrp_ibl(
         f0,
@@ -181,7 +182,7 @@ fn fs_main(
             ambient_tint,
         ) * coat.mask;
 
-    // The character light rig closes the pixel, as the game's loop does (formulas §1.11)
+    // The character light rig closes the pixel (hgrp-shading-model §1.11)
     let color = hgrp_punctual_lights(
         hgrp_bright_saturation(lit + spec) + emission + fresnel.emission + parallax + vfx + ibl +
             dissolve_edge,

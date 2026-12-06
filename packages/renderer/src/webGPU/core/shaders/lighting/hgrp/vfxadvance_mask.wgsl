@@ -1,4 +1,4 @@
-// VFXAdvance mask (_USE_MASK, dump variant b287 line 409; material/hgrp/subsystems.ts
+// VFXAdvance mask (_USE_MASK; material/hgrp/subsystems.ts
 // vfxAdvanceMask): _MaskTex on its own UV, scrolled by custom1.y, multiplied into the color.
 fn hgrp_vfxadvance_mask(sets: HGRPVfxAdvanceUvSets) -> vec4<f32> {
     let p = hgrp_vfxadvance;

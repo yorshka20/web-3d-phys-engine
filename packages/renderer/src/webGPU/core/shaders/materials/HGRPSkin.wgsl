@@ -1,13 +1,13 @@
 // HGRP/CharacterNPR_Skin (face + body): normal-mapped shade blend under the NPR lighting
-// multiplier, with the skin shader's own environment color (_CharacterParams3) read through
-// the horizontal normal (formulas §2); the shadow color comes from the skin color-grading LUT
-// (_UseShadowLutTex) when that subsystem is on, else from the luminance/saturation adjustment.
-// With the SDF subsystem on (face), the shade value is the SDF face-shadow factor instead of
-// the biased n.l and _SDFRimColor tints the albedo at grazing view (lighting/hgrp/sdf.wgsl).
-// The specular slot holds a GGX lobe gated by the SDF mask plus the nose highlight; emission
-// layers on top. The weather (lighting/hgrp_weather.wgsl) beads the body, drips down the
-// face and snows on both. The emotion atlas is still to come. Group-2 bindings and the subsystem hooks
-// come from the permutation's generated fragments (material/hgrp).
+// multiplier, with the skin shader's own environment color (_CharacterParams3) read through the
+// horizontal normal (hgrp-shading-model §2); the shadow color comes from the skin color-grading LUT
+// (_UseShadowLutTex) when that subsystem is on, else from the luminance/saturation adjustment. With
+// the SDF subsystem on (face), the shade value is the SDF face-shadow factor instead of the biased
+// n.l and _SDFRimColor tints the albedo at grazing view (lighting/hgrp/sdf.wgsl). The specular slot
+// holds a GGX lobe gated by the SDF mask plus the nose highlight; emission layers on top. The
+// weather (lighting/hgrp_weather.wgsl) beads the body, drips down the face and snows on both. The
+// emotion atlas is still to come. Group-2 bindings and the subsystem hooks come from the
+// permutation's generated fragments (material/hgrp).
 
 @fragment
 fn fs_main(
@@ -31,7 +31,7 @@ fn fs_main(
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
     // The body's beads add a glint and leave both normals dry; the face's drips tilt the
-    // specular normal (b122 / b134)
+    // specular normal
     let wet = hgrp_skin_weather(input, raw, n_dry, view_dir, surface.g, 1.0 - surface.a);
     // The snow lays its normal over the diffuse one, under the drips' lighting ceiling
     let snow = hgrp_snow_skin(
@@ -54,21 +54,21 @@ fn fs_main(
     );
     inputs.albedo = hgrp_snow_albedo(inputs.albedo * wet.shade, snow);
     inputs.shadow_color = hgrp_snow_shadow_color(inputs.shadow_color * wet.shade, snow);
-    // The skin variants sample the diffuse ramp ONCE (b96 / b135): there is no view ramp on
+    // The skin variants sample the diffuse ramp ONCE: there is no view ramp on
     // skin, only on cloth, and their blend reads `clamp(ao + ramp.a, 0, 1)` where cloth reads
     // `clamp(ao x rampV + ramp.a, 0, 1)`. A view ramp of 1 makes the shared blend that, which
-    // with ao 1 keeps skin off the deep tier entirely — the game's bare skin never darkens
+    // with ao 1 keeps skin off the deep tier entirely — bare skin never darkens
     // at grazing angles.
     inputs.ramp_view = 1.0;
-    // No surface map on skin: the hook's off-stub yields the material's scalars, so the
-    // lighting ceiling stays 1. The decompiled skin variants put _BaseMap.a where cloth has
-    // _MetallicGlossMap.b (b96: ao = base.a x screen shadow), but the ripped D maps' alpha is
-    // NOT that input: it is authoring leftover (Yvonne's is 0 over 41% of the body mesh,
-    // Pelica's a two-level region mask, both with a uniform light albedo underneath), and the
-    // game shows no shadow on forward-facing bare skin — its texture importer drops the alpha,
-    // so the shader reads 1. Learnings hgrp-decompiled-formulas.md §2.
-    // ...which leaves the ceiling to the character's own shadow, the term the game reads there
-    // (lighting/hgrp_shadow.wgsl): hair onto the face, a sleeve onto an arm.
+    // No surface map on skin: the hook's off-stub yields the material's scalars, so the lighting
+    // ceiling stays 1. The skin shading model puts _BaseMap.a where cloth has _MetallicGlossMap.b
+    // (ao = base.a x screen shadow), but the exported D maps' alpha is NOT that input: it is
+    // authoring leftover (Yvonne's is 0 over 41% of the body mesh, Pelica's a two-level region
+    // mask, both with a uniform light albedo underneath), and the reference renders show no shadow
+    // on forward-facing bare skin — the texture import drops the alpha, so the shader reads 1.
+    // Learnings hgrp-shading-model §2. ...which leaves the ceiling to the character's own shadow,
+    // the term the shading model reads there (lighting/hgrp_shadow.wgsl): hair onto the face, a
+    // sleeve onto an arm.
     let character_shadow =
         hgrp_character_shadow(input.world_position, n, input.position.xy);
     surface.b = mix(1.0, character_shadow, inputs.shadow_gate) * wet.occlusion;
@@ -76,9 +76,9 @@ fn fs_main(
     surface.r = mix(surface.r, 0.0, snow.coverage);
     let core = hgrp_shade_lit(inputs, hgrp_horizontal(n), hgrp_ambient_tint(n), surface);
 
-    // Specular slot (formulas §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo, _Metallic),
-    // no spec ramp; the nose highlight is added into the same slot so it is lit like a highlight.
-    // The SDF mask's gate is already in the weather's specular amount.
+    // Specular slot (hgrp-shading-model §2): F0 = lerp(0.04 x _Specular x SDF mask G, albedo,
+    // _Metallic), no spec ramp; the nose highlight is added into the same slot so it is lit like a
+    // highlight. The SDF mask's gate is already in the weather's specular amount.
     let ns = wet.spec_normal;
     let roughness = 1.0 - surface.a;
     let alpha = hgrp_ggx_alpha(roughness);

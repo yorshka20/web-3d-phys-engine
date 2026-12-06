@@ -1,6 +1,6 @@
 // Shared Eye-variant fragment shading (brow + iris), used by the material shader
 // (materials/HGRPEye.wgsl), the eye overlay shader (passes/hgrp_eye_overlay.wgsl) and the
-// brow-through shader. The decompiled eye shader (hgrp-decompiled-formulas.md §4): the card's
+// brow-through shader. The eye model (hgrp-shading-model.md §4): the card's
 // UV square holds a disc of radius 0.5; inside it the shading normal is a gently domed sphere
 // normal and the matcap normal a full one, outside it both are flat. The iris shades through
 // the same ramp path as everything else — the HDR _EyeHighLightColor multiplies the albedo
@@ -51,7 +51,7 @@ fn hgrp_shade_eye(
     let shade_nl = clamp(dot(n_shade, light_h) + scene_lighting.light_dir.w, -1.0, 1.0);
     let ramp = hgrp_ramp(shade_nl);
     let ramp_view = hgrp_ramp(dot(n_shade, hgrp_cam_dir())).a;
-    // The eye shader reads no occlusion at all (b28: w2 = min(1, ramp.a)) — neither a surface
+    // The eye shader reads no occlusion at all (w2 = min(1, ramp.a)) — neither a surface
     // map nor the character shadow. The hair's shadow on the iris is the OverlayShadow shell's
     // stroke over the eye stencil; sampling the shadow map here as well darkens the iris twice
     // and, through w2, takes its matcap catchlight with it. Metallic 0.

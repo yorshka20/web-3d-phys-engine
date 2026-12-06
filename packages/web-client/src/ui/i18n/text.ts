@@ -17,7 +17,7 @@ export function untranslated(value: string): Text {
   return { en: value, zh: value };
 }
 
-/** A name as the game's tables give it (`cn` is the Simplified Chinese one). */
+/** A name as the data's tables give it (`cn` is the Simplified Chinese one). */
 export function gameText(name: { en: string; cn: string }): Text {
   return { en: name.en, zh: name.cn };
 }

@@ -1,12 +1,11 @@
 /**
  * A prop shown and put away by an Animator parameter of its host's clip, with a transition each
  * way: shown, hidden, or between the two while its appear / disappear entity render VFX play.
- * Driven once per frame by the parameter, in the order the client ticks its display weapon
- * (Character Info / UI model, CharUIModelMono: _TrySetWeaponStateByCurveValue, then
- * _TickWeaponVFX), which is where the machine comes from.
+ * Driven once per frame by the parameter: the state is set from the curve value first, then the
+ * transition effects advance, as for a display weapon in Character Info.
  *
- * The FORCE_* states the UI pages set through Lua are not here: no client code that sets them
- * survives in the decompiled source.
+ * Forced states that a UI page could set from outside the curve are not modelled: nothing in the
+ * data sets them.
  */
 export enum ToggleState {
   Hide = 0,
@@ -15,14 +14,14 @@ export enum ToggleState {
   AnimateShow = 3,
 }
 
-/** What a transition does to the prop's appear / disappear effects (WeaponBundle). */
+/** What a transition does to the prop's appear / disappear effects. */
 export interface ToggleTransition {
   state: ToggleState;
   // The bundle stops both effect lists on every transition; then it plays at most one
   play: 'appear' | 'disappear' | undefined;
 }
 
-/** Whether the prop is drawn in `state` (WeaponBundle.SwitchWeaponState: only HIDE hides it). */
+/** Whether the prop is drawn in `state` (only HIDE hides it). */
 export function toggleDrawn(state: ToggleState): boolean {
   return state !== ToggleState.Hide;
 }
@@ -33,10 +32,9 @@ export function settledToggleState(value: number, shownAtMost: number): ToggleSt
 }
 
 /**
- * One client frame of the state machine. `vfxTime` is the seconds since the last transition
- * (m_vfxTime), `delta` the frame's time step. Returns the frame's transitions in order (a
- * prop put away with a disappear delay shorter than the frame goes through both) and the
- * state's time after the frame.
+ * One frame of the state machine. `vfxTime` is the seconds since the last transition (m_vfxTime),
+ * `delta` the frame's time step. Returns the frame's transitions in order (a prop put away with a
+ * disappear delay shorter than the frame goes through both) and the state's time after the frame.
  */
 export function stepToggle(
   state: ToggleState,
@@ -61,7 +59,7 @@ export function stepToggle(
     state = transition.state;
     vfxTime = 0;
   }
-  // _TickWeaponVFX: the time runs on the frame a transition happens in too
+  // The effect time runs on the frame a transition happens in too
   vfxTime += delta;
   if (state === ToggleState.AnimateHide && vfxTime >= disappearDuration) {
     transitions.push({ state: ToggleState.Hide, play: undefined });
@@ -70,7 +68,7 @@ export function stepToggle(
   return { transitions, state, vfxTime };
 }
 
-// The client ticks once per frame; the viewer replays its frames at a fixed rate on the host's
+// The machine ticks once per frame; the viewer replays its frames at a fixed rate on the host's
 // clip clock, so a paused or sought clip shows the state its play reaches
 export const TOGGLE_STEP = 1 / 60;
 
@@ -94,11 +92,11 @@ export interface ToggleClip {
 }
 
 /**
- * The state machine run over a host's clip play. Its clock (`time`) is the host's play since
- * the timeline last restarted: it runs on across clip changes — the state and its pending
- * disappear carry into the next clip, as the client's run through Animator states — and
- * restarts when the play is sought back (or on `restart()`), settling on what the clip wants at
- * its start with no transition behind it.
+ * The state machine run over a host's clip play. Its clock (`time`) is the host's play since the
+ * timeline last restarted: it runs on across clip changes — the state and its pending disappear
+ * carry into the next clip, as a machine run through Animator states does — and restarts when the
+ * play is sought back (or on `restart()`), settling on what the clip wants at its start with no
+ * transition behind it.
  */
 export class ToggleTimeline {
   state = ToggleState.Hide;
@@ -122,8 +120,8 @@ export class ToggleTimeline {
   }
 
   /**
-   * Runs the client's frames up to the clip's played time. Returns the transitions they made,
-   * or 'restarted' when the timeline started over (its earlier events no longer hold).
+   * Runs the machine's frames up to the clip's played time. Returns the transitions they made, or
+   * 'restarted' when the timeline started over (its earlier events no longer hold).
    */
   update(
     clip: ToggleClip,

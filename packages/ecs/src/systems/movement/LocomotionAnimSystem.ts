@@ -19,11 +19,10 @@ const GAIT_MARK: Record<Gait, number> = { walk: 1, run: 2, sprint: 3 };
 // angle, then below 0; and the share of the clip's turn played so far, 0 → 1
 const NEW_TURN = animatorHash('isDuringNewTurnInsitu');
 const TURN_PLAYED = animatorHash('turnAnimRootMotionPercent');
-// The client's rules for a turn under way (CharacterAnimationBlackboard._UpdateTurningInsitu):
-// another turn follows once the way to face is this much further than the turn has left and
-// at least MIN_AGAIN away; while the way to face is still swinging faster than SWINGING the
-// clips turn at their own pace, after it the turn is warped to land on it, by at most
-// MAX_WARP. The client's swing test is 0.5° a frame, at 60 frames a second.
+// The rules for a turn under way: another turn follows once the way to face is this much further
+// than the turn has left and at least MIN_AGAIN away; while the way to face is still swinging
+// faster than SWINGING the clips turn at their own pace, after it the turn is warped to land on it,
+// by at most MAX_WARP. SWINGING is a swing of 0.5° a frame at 60 frames a second.
 const AGAIN_RATIO = 1.5;
 const MIN_AGAIN = (20 * Math.PI) / 180;
 const SWINGING = (30 * Math.PI) / 180;
@@ -34,10 +33,10 @@ const MAX_WARP = 3;
  * the graph plays: the movement as the last frame left it, which the clips then follow (the
  * movement of this frame takes the root motion they play).
  *
- * It also steers the turn on the spot the way the client does: it keeps each turn's angle,
- * tells the graph when the way to face got away from the turn under way, and warps the
- * clips' turn (CharacterMovementComponent.rootTurnScale) so that the turn ends facing the way
- * asked, whatever angle its clips were animated for.
+ * It also steers the turn on the spot: it keeps each turn's angle, tells the graph when the way to
+ * face got away from the turn under way, and warps the clips' turn
+ * (CharacterMovementComponent.rootTurnScale) so that the turn ends facing the way asked, whatever
+ * angle its clips were animated for.
  */
 export class LocomotionAnimSystem extends System {
   constructor() {

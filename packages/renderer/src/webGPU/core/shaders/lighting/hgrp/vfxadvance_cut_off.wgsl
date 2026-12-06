@@ -1,4 +1,4 @@
-// VFXAdvance directional cut-off (_USE_CUT_OFF, dump variants b283 lines 112-114 and b310;
+// VFXAdvance directional cut-off (_USE_CUT_OFF;
 // material/hgrp/subsystems.ts vfxAdvanceCutOff). Returns (opacity factor, signed distance
 // below the clip); the dissolve reads the distance through _CutOffAffectDissolve.
 fn hgrp_vfxadvance_cut_off(world_position: vec3<f32>, object_position: vec3<f32>) -> vec2<f32> {

@@ -1,7 +1,7 @@
 // Environment bake (renderer/passes/EnvironmentBakePass.ts): turns the scene's environment
 // source — an equirectangular HDR image or the procedural sky — into the two things the HGRP
-// shading reads in place of the game's `_CharMaxCubemap` and irradiance-volume probe
-// (hgrp-decompiled-formulas.md §1.4 / §1.10):
+// shading reads in place of the authored `_CharMaxCubemap` and irradiance-volume probe
+// (hgrp-shading-model §1.4 / §1.10):
 //
 //   1. a source cubemap with a full mip chain (fs_equirect / fs_procedural, then fs_downsample);
 //   2. the IBL cubemap, GGX-prefiltered per mip at the roughness the shading's mip formula
@@ -140,7 +140,7 @@ fn hammersley(i: u32, n: u32) -> vec2<f32> {
 }
 
 // The roughness a mip of the IBL cubemap holds: the inverse of the shading's
-// mip = 1.2 log2(r) + 5 (formulas §1.10), so r = 1 lands on mip 5
+// mip = 1.2 log2(r) + 5 (hgrp-shading-model §1.10), so r = 1 lands on mip 5
 fn mip_roughness(mip: u32) -> f32 {
     return min(1.0, exp2((f32(mip) - 5.0) / 1.2));
 }
@@ -234,8 +234,8 @@ fn cs_sh(@builtin(local_invocation_index) thread: u32) {
     for (var c = 0u; c < 3u; c++) {
         sha[c] = vec4<f32>(sum[c].xyz * (2.0 / 3.0) * 0.488603, sum[c].w * 0.282095);
     }
-    // The peak the shading's probe path takes as the ambient intensity (formulas §1.4): the
-    // irradiance along the luma-weighted dominant direction, folded to the upper hemisphere
+    // The peak the shading's probe path takes as the ambient intensity (hgrp-shading-model §1.4):
+    // the irradiance along the luma-weighted dominant direction, folded to the upper hemisphere
     let luma_dir = sha[0].xyz * 0.2126 + sha[1].xyz * 0.7152 + sha[2].xyz * 0.0722;
     var dom = luma_dir * inverseSqrt(max(dot(luma_dir, luma_dir), 1e-30));
     dom.y = abs(dom.y);

@@ -1,4 +1,4 @@
-// The hook-free half of the HGRP shading model (hgrp-decompiled-formulas.md §1): the lighting
+// The hook-free half of the HGRP shading model (hgrp-shading-model.md §1): the lighting
 // multiplier light(N), the shade blend, the GGX specular and split-sum IBL terms, the object
 // frame and the small helpers they share. Everything here reads only the common bindings
 // (hgrp_material, scene_lighting, mvp, joint_matrices) — never a subsystem hook or a texture
@@ -7,7 +7,7 @@
 // The key light and the baked environment it reads come from hgrp_scene_light.wgsl, which
 // every includer of this file includes first.
 
-// Rec.709 luma weights of the decompiled shader (§0).
+// Rec.709 luma weights (§0).
 const HGRP_LUMA: vec3<f32> = vec3<f32>(0.212673, 0.715152, 0.072175);
 
 fn hgrp_luma(c: vec3<f32>) -> f32 {
@@ -24,12 +24,12 @@ fn hgrp_cam_dir() -> vec3<f32> {
 // The material's object frame in world space (rotation and scale): the model matrix, composed
 // with the posed frame of the joint the material names — hgrp_material.object_frame_joint,
 // -1 for the model's own frame. The face shader reads the light and the camera in this frame
-// for the SDF face shadow and the highlight offset (§2); in the game that frame is the face
-// renderer's root bone, the head, so the shadow turns with the head (guess ledger D5). The
+// for the SDF face shadow and the highlight offset (§2); for a face that frame is the head
+// joint, so the shadow turns with the head (guess ledger D5). The
 // palette entry maps bind-pose model space to posed model space, so the bind-pose axes come
 // out as the posed head's axes.
 // The draw's own origin in world space. The additional lights' shadow stand-in reads the
-// direction out of it (b451: `normalize(posWS - objectOrigin)`), so a light near the body does
+// direction out of it (`normalize(posWS - objectOrigin)`), so a light near the body does
 // not light its far side.
 fn hgrp_object_origin() -> vec3<f32> {
     return mvp.model_matrix[3].xyz;
@@ -50,8 +50,8 @@ fn hgrp_object_to_world() -> mat3x3<f32> {
 }
 
 // Horizontal projection of a normal, the hemisphere input of the skin and eye shaders (§2,
-// §4) — with the captured axis it makes their environment term a constant 0.725. The tiny y
-// is the decompiled shader's own guard against a vertical normal normalizing to NaN.
+// §4) — with the reference scene's hemisphere axis it makes their environment term a constant 0.725. The tiny y
+// guards against a vertical normal normalizing to NaN.
 fn hgrp_horizontal(n: vec3<f32>) -> vec3<f32> {
     return normalize(vec3<f32>(n.x, 6.1e-5, n.z));
 }
@@ -160,8 +160,8 @@ fn hgrp_ggx_alpha(roughness: f32) -> f32 {
     return max(roughness * roughness, 1.0 / 128.0);
 }
 
-// GGX normal distribution D = alpha^2 / (n.h^2 (alpha^2 - 1) + 1)^2, with the decompiled
-// shader's own divide guard.
+// GGX / Trowbridge-Reitz normal distribution D = alpha^2 / (n.h^2 (alpha^2 - 1) + 1)^2
+// (without 1/pi), with a divide guard that returns 1 where the quotient would be 0/0.
 fn hgrp_ggx_d(ndoth: f32, alpha: f32) -> f32 {
     let a2 = alpha * alpha;
     let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
@@ -181,7 +181,7 @@ fn hgrp_shade_spec(w2: f32) -> f32 {
     return (0.5 * w2 + 0.5) * mix(scene_lighting.character_params0.z, 1.0, w2);
 }
 
-// --- Clear coat (_CLEARCOAT, formulas §1.14) ----------------------------------------------
+// --- Clear coat (_CLEARCOAT, hgrp-shading-model §1.14) ----------------------------------------------
 
 // A second specular layer over the base: its own normal (vertex or mapped), F0, roughness and
 // coverage mask. Every variant's shading carries one — the punctual loop reads it — and a
@@ -220,7 +220,7 @@ fn hgrp_clear_coat_lobe(cc: HGRPClearCoat, fresnel: vec3<f32>, view_dir: vec3<f3
     return clamp(fresnel * d * (0.5 / (2.0 * nv + cc.alpha + 1e-4)), vec3<f32>(0.0), vec3<f32>(20.0));
 }
 
-// --- Anisotropy (_ANISOTROPY_SPECULAR_ON, formulas §1.15) ---------------------------------
+// --- Anisotropy (_ANISOTROPY_SPECULAR_ON, hgrp-shading-model §1.15) ---------------------------------
 
 // The tangent frame the highlight stretches along and the material's anisotropy terms. On an
 // anisotropic material the surface map's G stops being the specular amount: it weights the
@@ -250,7 +250,7 @@ fn hgrp_no_anisotropy(n: vec3<f32>, g: f32) -> HGRPAnisotropy {
 }
 
 // GGX D stretched along the tangent frame (HDRP's D_GGXAniso without 1/pi), at = (1 + s) alpha
-// and ab = (1 - s) alpha, with the decompiled shader's divide guard.
+// and ab = (1 - s) alpha, with the same divide guard as hgrp_ggx_d.
 fn hgrp_aniso_ggx_d(an: HGRPAnisotropy, stretch: f32, n: vec3<f32>, h: vec3<f32>, alpha: f32) -> f32 {
     let at = (1.0 + stretch) * alpha;
     let ab = (1.0 - stretch) * alpha;
@@ -283,7 +283,7 @@ fn hgrp_aniso_reflect_normal(an: HGRPAnisotropy, n: vec3<f32>, view_dir: vec3<f3
     return bent * inverseSqrt(max(6.1035e-5, dot(bent, bent)));
 }
 
-// --- VFX color adjustment (_EnableVFXColorAdjustment, formulas §1.21) ---------------------
+// --- VFX color adjustment (_EnableVFXColorAdjustment, hgrp-shading-model §1.21) ---------------------
 
 // The standard shader's last step before exposure, behind a runtime switch: saturation about the
 // luminance, contrast about 0.5, brightness, a blend toward _ColorAdjustmentColorBlend by its a,
@@ -301,7 +301,7 @@ fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec
 
 // --- Image-based lighting (§1.10) ----------------------------------------------------------
 
-// The ambient tint of the probe path (§1.4; 1.7.2 cloth b1002 lines 607-631): the hue of the
+// The ambient tint of the probe path (§1.4): the hue of the
 // irradiance along n at value 1, its saturation capped — at 0.7 for warm hues, 0.35 for cool
 // ones, and by the irradiance's own brightness — then rescaled by 2 / (2 - s) so a saturated
 // tint does not darken. Every variant's hemisphere ambient and the IBL multiply it.

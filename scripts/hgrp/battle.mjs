@@ -32,8 +32,7 @@ import path from 'node:path';
 import { cookSkillCameras } from './skill-cameras.mjs';
 import { readVfxMounts } from './vfx-mounts.mjs';
 
-// SkillData.get_duration / TimelineAction: frames are 1/30 s (game-src SkillData.cs,
-// TimelineAction.cs)
+// A skill's duration and its timeline actions count frames of 1/30 s
 const SKILL_FRAME_RATE = 30;
 
 const GLOBAL_FILES = ['movement.json', 'formation.json', 'aiFollow.json', 'aiGlobal.json'];
@@ -217,7 +216,7 @@ function cookAction(action, start, end) {
           : null,
       };
     case 'ModifyWeaponMountPoint+Data':
-      // WeaponComponent.AddWeaponMountPointModifier from start, removed at the action's OnEnd
+      // A weapon mount point override from the action's start, removed at its end
       return {
         kind: 'weaponMount',
         ...frames,
@@ -267,10 +266,10 @@ function cookAction(action, start, end) {
   }
 }
 
-// The TargetSources that name the main character, by who casts the skill (game-src
-// Selector.TargetSource: Source 1, Owner 4, MainCharacter 5): a character's own skill is owned by
-// the character; a skill an ability entity or a projectile casts is owned by that entity, its
-// source being the character that spawned it
+// The TargetSources that name the main character, by who casts the skill (TargetSource values:
+// Source 1, Owner 4, MainCharacter 5): a character's own skill is owned by the character; a skill
+// an ability entity or a projectile casts is owned by that entity, its source being the character
+// that spawned it
 const MAIN_CHARACTER_SOURCES = { character: [1, 4, 5], entity: [1, 5] };
 const DECIDABLE_SOURCES = [1, 4, 5];
 
@@ -349,7 +348,7 @@ function cookSkill(skill, owner) {
     characterReturnToIdle: skill.characterReturnToIdle,
     dontInterruptCombo: skill.dontInterruptCombo,
     blackboard: skill.blackboard,
-    // Where a skill cast with no target aims (Skill._GetDummyTargetHandle)
+    // Where a skill cast with no target aims
     dummy: { canDummyCast: skill.canDummyCast, positionOffset: skill.dummyPositionOffset },
     actions,
     otherActions,

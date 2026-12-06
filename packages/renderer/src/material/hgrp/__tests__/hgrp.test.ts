@@ -60,8 +60,8 @@ import { layoutUniformStruct } from '../../uniformStruct';
 // the numeric gate eye_highlight stays (use_pantyhose left when the silk stockings became the
 // static silkStockings, 2026-12-01). spec_bump_scale and
 // sdf_rim_color were appended when the hair split-normal and SDF-mask hooks landed; metallic
-// and the two _SDFRimColor off-scales with the decompiled-formula rewrite (2026-09-03); the
-// three _SilkStockings* fields with the silk-stockings transcription (2026-09-04); the
+// and the two _SDFRimColor off-scales with the shading-model rewrite (2026-09-03); the
+// three _SilkStockings* fields with the silk-stockings implementation (2026-09-04); the
 // vfx_* block with the character VFX layer, then the texture _ST vec4s and the fur_* block
 // (2026-09-08).
 const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
@@ -749,7 +749,7 @@ describe('permutations', () => {
   });
 
   it('keeps a subsystem on when the only textures missing are slots with a declared stand-in', () => {
-    // The game's Properties defaults: Laevatian's ember materials set the blend map only, the
+    // The authored Properties defaults: Laevatian's ember materials set the blend map only, the
     // main map falls back to white (no pattern, coverage 1) and binds the default white texture.
     const { permutation, dropped } = hgrpResolvePermutation(
       'CharacterNPR',
@@ -900,7 +900,7 @@ describe('permutations', () => {
     expect(hgrpStencilRef(iris)).toBe(20);
   });
 
-  it('assigns the stencil groups of the game prepass: eye stamps 52, body and hair 36, blend none; the under-brow strands yield with _HairStencilRef', () => {
+  it('assigns the stencil groups of the HGRP prepass: eye stamps 52, body and hair 36, blend none; the under-brow strands yield with _HairStencilRef', () => {
     const brow = material('CharacterNPR_Eye', { floats: { _PreZStencilRefOption: 52 } });
     expect(hgrpStencilRole(brow)).toBe('stamp');
     expect(hgrpStencilRef(brow)).toBe(52);
@@ -1260,7 +1260,7 @@ describe('packHGRPParams', () => {
 });
 
 describe('VFXBaseV2', () => {
-  // vfxbasev2.shader Properties: what the game samples for a slot the material leaves empty.
+  // VFXBaseV2's Properties defaults: what the effect samples for a slot the material leaves empty.
   // An empty _MainTex is white, so `_UseMainTexAsAlpha` then covers the whole quad; the
   // _SampleTexNUse enum (Disturb1, Disturb2, Weight, Mask, Blend, Dissolve) never routes a layer
   // into the main map.
@@ -1483,7 +1483,7 @@ describe('VFXBaseV2 particle path', () => {
 });
 
 describe('VFXAdvance', () => {
-  // vfxadvance.shader Properties: what the game samples for a slot the material leaves empty
+  // VFXAdvance's Properties defaults: what the effect samples for a slot the material leaves empty
   it('reads an empty slot as the shader Properties default', () => {
     expect(
       Object.fromEntries(

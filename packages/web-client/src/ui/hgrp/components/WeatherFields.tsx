@@ -7,9 +7,9 @@ interface WeatherFieldsProps {
   onChange: () => void;
 }
 
-// The rain and the snow on the characters, as the game drives them (they soak and dry, the
-// snow builds up and melts, over time), and the preview that shows every character at fixed
-// intensities instead
+// The rain and the snow on the characters, as the weather drives them (they soak and dry, the snow
+// builds up and melts, over time), and the preview that shows every character at fixed intensities
+// instead
 export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
   const t = useMessages().weather;
   const preview = weather.preview;

@@ -65,9 +65,9 @@ function outlineDepthCompare(material: HGRPMaterialDescriptor | undefined): GPUC
 }
 
 /**
- * The hair's hull, like the hair itself, skips every pixel the eye group stamped (the game's
- * CharacterOutline pass on hair: Ref 16, ReadMask 16, NotEqual — formulas §5), so no stroke
- * runs across a brow or an iris showing through the bangs. Other hulls use the pass default.
+ * The hair's hull, like the hair itself, skips every pixel the eye group stamped (the
+ * CharacterOutline pass on hair: Ref 16, ReadMask 16, NotEqual — hgrp-shading-model §5), so no
+ * stroke runs across a brow or an iris showing through the bangs. Other hulls use the pass default.
  */
 function isHairHull(material: HGRPMaterialDescriptor | undefined): boolean {
   return material?.variant === 'CharacterNPR_Hair';

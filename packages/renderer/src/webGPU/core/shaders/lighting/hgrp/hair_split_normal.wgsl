@@ -1,6 +1,6 @@
 // Hair specular normal subsystem (_UseSpecBumpMap): the specular half of _SplitNormalMap —
 // ba, scaled by _SpecBumpScale — that the Kajiya-Kay lobes and the edge fade read
-// (hgrp-decompiled-formulas.md §3; probe 2026-09-03: both halves stay inside the unit disc).
+// (hgrp-shading-model.md §3; probe 2026-09-03: both halves stay inside the unit disc).
 // The diffuse half, rg, is the hair normal-map subsystem's (lighting/hgrp/hair_diffuse_normal.wgsl).
 // Off-stub: the geometric normal.
 fn hgrp_hair_spec_normal(

@@ -4,12 +4,12 @@ import type { AnimatedModel } from '../rig';
 import { sampleAnimationSampler } from '../clip/sampler';
 
 /**
- * The game's facial layer (kb learnings animation-pipeline「脸部层数据：格式与求值规则」): face
- * bones driven by controller (ctrl) weights. A ctrl is a set of per-bone offsets from the rig's
- * rest pose; a face pose is the rest pose plus the weighted sum of the active ctrls' offsets —
- * position and scale add, the rotation adds in Euler space and is composed X first. The weights
- * come from the character's resting emotion, the face clip that accompanies the playing body
- * clip, and the auto-blink.
+ * The data's facial layer (kb learnings animation-pipeline「脸部层数据：格式与求值规则」): face bones driven by
+ * controller (ctrl) weights. A ctrl is a set of per-bone offsets from the rig's rest pose; a face
+ * pose is the rest pose plus the weighted sum of the active ctrls' offsets — position and scale
+ * add, the rotation adds in Euler space and is composed X first. The weights come from the
+ * character's resting emotion, the face clip that accompanies the playing body clip, and the
+ * auto-blink.
  */
 
 export type FacialRegion = 'eyeR' | 'eyeL' | 'browR' | 'browL' | 'mouth' | 'other' | 'shader';
@@ -61,7 +61,7 @@ export interface FacialBlink {
   curves: { ctrl: number; values: Float32Array; region?: Int32Array }[];
 }
 
-// The regions the client's blink job evaluates (EvaluateBlinkTrackJob: L/R eye, L/R brow)
+// The regions the blink evaluates: L/R eye, L/R brow
 const BLINK_REGIONS: ReadonlySet<FacialRegion> = new Set(['eyeR', 'eyeL', 'browR', 'browL']);
 
 export interface FacialRig {
@@ -298,10 +298,10 @@ export function facialClipWeights(
 const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
 
 /**
- * Lay the blink clip at `blinkTime` (seconds into the blink) over `weights`, per region as the
- * client's blink job does (`_EvaluateBlinkCurve`, non-additive): the region's first curve fades
- * every ctrl of the region out by its value, then each curve sets its ctrl. A closing eye thus
- * takes over from whatever eye shape the emotion or the face clip holds instead of adding to it.
+ * Lay the blink clip at `blinkTime` (seconds into the blink) over `weights`, per region and
+ * non-additively: the region's first curve fades every ctrl of the region out by its value, then
+ * each curve sets its ctrl. A closing eye thus takes over from whatever eye shape the emotion or
+ * the face clip holds instead of adding to it.
  */
 export function applyBlinkWeights(
   blink: FacialBlink,
@@ -325,9 +325,9 @@ export function applyBlinkWeights(
 }
 
 /**
- * Clamp the ctrl weights to [0, 1] before they pose anything, as the client's MorphToBone job
- * does for every ctrl but the shader ones (EMorphPartType.Other): a face clip and the emotion can
- * otherwise push a ctrl past its authored extreme.
+ * Clamp the ctrl weights to [0, 1] before they pose anything, every ctrl but the shader ones
+ * (EMorphPartType.Other in the rig data): a face clip and the emotion can otherwise push a ctrl
+ * past its authored extreme.
  */
 export function clampFacialWeights(rig: FacialRig, weights: Float32Array): void {
   for (let c = 0; c < weights.length; c++)
@@ -341,10 +341,9 @@ export const ANIM_EMOTION_WEIGHT_HASH = 3159867934;
 
 /**
  * How much of the face rig's pose replaces the body clip's face channels, from the clip's
- * `AnimEmotionWeight` curve (0 where no playing clip drives it):
- * `SkeletalMorphCore.SetCoreAnimWeight` sets the rig's apply weight to clamp01(1 − it). Clips
- * that act with the face themselves — laevat's `relax_sp_01` eats a cherry with the mouth its
- * own curves open, and has no face clip — key it at 1 and switch the rig off.
+ * `AnimEmotionWeight` curve (0 where no playing clip drives it): the rig's apply weight is
+ * clamp01(1 − it). Clips that act with the face themselves — laevat's `relax_sp_01` eats a cherry
+ * with the mouth its own curves open, and has no face clip — key it at 1 and switch the rig off.
  */
 export function facialApplyWeight(animEmotionWeight: number): number {
   return clamp01(1 - animEmotionWeight);
@@ -409,14 +408,14 @@ function rigBoneLocal(
 
 /**
  * Pose the face bones from `weights` in the local TRS buffers, over what the body clip keyed on
- * them, as the client's ApplyBoneToTransJob does with the rig's apply weight w
- * (facialApplyWeight): at w = 1 the rig's pose replaces the clip's outright, at w = 0 the clip
- * keeps the face, between them the rotation is lerped (Quaternion.Lerp) toward the rig's pose
- * and translation and scale get w times the rig's offset from its rest.
+ * them, with the rig's apply weight w (facialApplyWeight): at w = 1 the rig's pose replaces the
+ * clip's outright, at w = 0 the clip keeps the face, between them the rotation is lerped
+ * (Quaternion.Lerp) toward the rig's pose and translation and scale get w times the rig's offset
+ * from its rest.
  *
- * Every face bone is written, not only those a weighted ctrl moves: the client's
- * EvaluateMorphToBoneJob resets the whole rig to its basePose with the dirty flag set before it
- * adds the ctrls' offsets.
+ * Every face bone is written, not only those a weighted ctrl moves: the whole rig starts from its
+ * basePose before the ctrls' offsets are added, so a ctrl that falls to zero leaves no stale offset
+ * behind.
  */
 export function applyFacialPose(
   rig: FacialRig,
@@ -471,11 +470,11 @@ export function applyFacialPose(
 }
 
 /**
- * Adds the ctrl-driven blendshapes to the instances' morph weights, which the sampling stage
- * reset to the meshes' defaults this frame. Each ctrl contributes weight × maxWeight; ctrls
- * driving one target add up, the same linear rule as the bone offsets (an assumption: the rig
- * data does not say how Unity combines them), scaled by the rig's apply weight as the client's
- * EvaluateMorphToShaderJob scales the eyebrow blendshapes.
+ * Adds the ctrl-driven blendshapes to the instances' morph weights, which the sampling stage reset
+ * to the meshes' defaults this frame. Each ctrl contributes weight × maxWeight; ctrls driving one
+ * target add up, the same linear rule as the bone offsets (an assumption: the rig data does not say
+ * how Unity combines them), scaled by the rig's apply weight, which governs the eyebrow blendshapes
+ * as it governs the bones.
  */
 export function applyFacialBlendShapes(
   rig: FacialRig,

@@ -1,5 +1,5 @@
 // Eye matcap subsystem (_UseMatcap), the _MATCAP_ON path of the eye shader
-// (hgrp-decompiled-formulas.md §4): the iris parallax — the tangent-space view direction times
+// (hgrp-shading-model.md §4): the iris parallax — the tangent-space view direction times
 // _ParallaxScale, a quarter of it along v, fading out toward the rim of the UV disc — and the
 // matcap read by the view-space sphere normal, composed as M.rgb x _MatcapColor.a +
 // _MatcapColor.rgb x M.a. The eye shader adds the term on top of the shaded iris, lit and

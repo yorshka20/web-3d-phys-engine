@@ -38,10 +38,10 @@ export class WebGPU3DRenderComponent extends Component {
   // Core rendering properties
   private material: WebGPUMaterialDescriptor;
   private visible: boolean;
-  // Mesh instances of the entity's glTF document that are not drawn, by instance index. A
-  // character document carries its props (a weapon rigged onto a hand socket) as mesh
-  // instances of its own, and the game shows or hides those per situation; hiding them is a
-  // property of this entity's rendering, not of the shared asset.
+  // Mesh instances of the entity's glTF document that are not drawn, by instance index. A character
+  // document carries its props (a weapon rigged onto a hand socket) as mesh instances of its own,
+  // shown or hidden per situation; hiding them is a property of this entity's rendering, not of the
+  // shared asset.
   private hiddenInstances = new Set<number>();
   private castShadow: boolean;
   private receiveShadow: boolean;

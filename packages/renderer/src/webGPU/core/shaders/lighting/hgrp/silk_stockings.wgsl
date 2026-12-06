@@ -1,4 +1,4 @@
-// Silk stockings subsystem (_SilkStockings / _SILK_STOCKINGS, hgrp-decompiled-formulas.md
+// Silk stockings subsystem (_SilkStockings / _SILK_STOCKINGS, hgrp-shading-model.md
 // §1.12): the CharacterNPR material's tights model on the dry path — the weather system is off
 // (_CharacterParams10 = 0), so the wetness is 0 and the wet color, the wet smoothness and the
 // rain mask never enter. Two terms: a view-dependent coverage that pulls the albedo and the

@@ -1,13 +1,13 @@
 // HGRP/Effect/VFXAdvance — the effect shader of the entity render VFX overlays: a sheet drawn
-// over a character's own mesh, its pose and its transform. Transcribed from the `vfxadvance`
-// ForwardOnly pass, for the keyword sets the entity effects use: b274 (none), b283
-// (_USE_BLEND _USE_CUT_OFF), b285 (_USE_BLEND _USE_FRESNEL), b287 (_USE_MASK), b310
-// (_USE_CUT_OFF _USE_DISSOLVE _USE_POLARUV _USE_SCREENUV). Each keyword is a static subsystem
+// over a character's own mesh, its pose and its transform. The `vfxadvance`
+// ForwardOnly pass, for the keyword sets the entity effects use: none,
+// _USE_BLEND _USE_CUT_OFF, _USE_BLEND _USE_FRESNEL, _USE_MASK, and
+// _USE_CUT_OFF _USE_DISSOLVE _USE_POLARUV _USE_SCREENUV. Each keyword is a static subsystem
 // (material/hgrp/subsystems.ts); its float toggles beside the keywords are uniform fields
 // (HGRPVfxAdvanceParams).
 //
 // HGRP/Effect/VFXCaptureMesh (the afterimage ghosts) is this shader under a subset of its
-// properties: its ForwardOnly pass (b33 _USE_FRESNEL, b34 _USE_DISSOLVE, b36 _USE_MASK
+// properties: its ForwardOnly pass (_USE_FRESNEL, _USE_DISSOLVE, _USE_MASK
 // _USE_SCREENUV) computes the same color, rim, dissolve and output. Its screen UV subtracts
 // _OverrideLocalPos.y, which VFXAdvance's does not, so the screen UV set is not wired for it.
 //
@@ -40,7 +40,7 @@ struct HGRPVfxAdvanceVaryings {
     // the same geometry and pose from another module, so the two must be bit-identical
     @builtin(position) @invariant position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
-    // Normalized per vertex and not again per fragment, as the game's fresnel reads it
+    // Normalized per vertex and not again per fragment, as the fresnel reads it
     @location(1) world_normal: vec3<f32>,
     @location(2) texcoord0: vec4<f32>,
     @location(3) texcoord1: vec4<f32>,
@@ -49,7 +49,7 @@ struct HGRPVfxAdvanceVaryings {
     @location(5) object_position: vec3<f32>,
 }
 
-// The game's shader reads TEXCOORD0/1 as float4; a mesh feeds a float2 UV, which the input
+// The effect reads TEXCOORD0/1 as float4; a mesh feeds a float2 UV, which the input
 // assembler widens to (u, v, 0, 1). The vertex color is white: the overlay draws on the host
 // character's mesh, whose COLOR_0 carries the character shaders' own data, not a tint.
 @vertex
@@ -109,7 +109,7 @@ fn fs_main(input: HGRPVfxAdvanceVaryings, @builtin(front_facing) front_facing: b
         * hgrp_vfxadvance_mask(sets);
     col = vec4<f32>(hgrp_vfxadvance_blend(sets, col, input.color), col.a);
 
-    // The fresnel reads the normal facing the viewer: flipped on a back face (b285)
+    // The fresnel reads the normal facing the viewer: flipped on a back face
     let normal = select(-input.world_normal, input.world_normal, front_facing);
     col = hgrp_vfxbase_fresnel(col, normalize(mvp.camera_pos - input.world_position), normal);
 

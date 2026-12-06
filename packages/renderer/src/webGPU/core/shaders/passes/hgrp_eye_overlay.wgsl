@@ -1,5 +1,5 @@
 // HGRP eye overlay: the iris, which sits behind the face's eye-white surface. Instead of
-// the game's pre-Z stencil compositing (its writer semantics did not survive the rip — and
+// pre-Z stencil compositing (the export does not carry its writer semantics — and
 // the eye-white shadow shell only covers the UPPER eye, so it cannot stamp the opening),
 // the projected position is pulled toward the camera by a small world-space offset: the
 // iris wins the depth test against the eye-white millimetres in front of it, but still
@@ -10,7 +10,7 @@
 // Pull toward the camera, in asset metres (3mm on the model, scaled by the draw's world
 // scale at use): large enough that the iris CENTER beats the eye-white just in front of it,
 // small enough that the card's top padding — which sits deeper behind the upper eye-white —
-// loses and lets the white show, approximating the game's stencil crop (the near-black upper
+// loses and lets the white show, approximating a stencil crop (the near-black upper
 // eye was the card padding showing through, diagnosed 2026-09-01). Calibration constant.
 const HGRP_EYE_DEPTH_OFFSET: f32 = 0.003;
 

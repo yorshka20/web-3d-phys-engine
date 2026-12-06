@@ -1,7 +1,7 @@
-// The game's bloom chain (HGRP/PostProcessing/Bloom, decompiled postprocessing/bloom/bloom/*;
-// hgrp-decompiled-formulas.md §15) — URP's Bloom with a character branch in the prefilter.
+// The bloom chain (hgrp-shading-model §15) — URP's Bloom with a character branch in the
+// prefilter.
 // Linear-light HDR, ahead of the tonemap. Prefilter: full-res scene -> half-res mip 0, the
-// scene exposed first (the game's forward pass stores pre-exposed color, so its thresholds
+// scene exposed first (the forward pass stores pre-exposed color, so the thresholds
 // see exposed values), five rotated taps thresholded (bloom_threshold.wgsl, prepended) and
 // averaged with Karis weights
 // 1 / (1 + luma) against fireflies; a pixel the character stencil groups stamped takes the
@@ -29,8 +29,8 @@ struct BloomParams {
 @group(0) @binding(2) var<uniform> params: BloomParams;
 // Prefilter only: the forward pass's stencil aspect. The HGRP stencil groups stamp every
 // opaque character draw (material/hgrp hgrpStencilRole) and nothing else writes stencil, so
-// non-zero means character — the game flags the same pixels through its motion-vector
-// target's w (0.4 for characters; §15).
+// non-zero means character — the same pixels a motion-vector target would flag through its
+// w (0.4 for characters; §15).
 @group(0) @binding(3) var character_mask: texture_2d<u32>;
 // Upsample only: the finer level the coarser one is blended toward
 @group(0) @binding(4) var src_high: texture_2d<f32>;

@@ -1,6 +1,6 @@
-// The roster's names and portraits (scripts/hgrp/roster.mjs): what the game calls each
-// character and its horizontal head card, keyed by character folder. A folder the data does not
-// name (no CharacterTable entry) keeps its folder name and draws no portrait.
+// The roster's names and portraits (scripts/hgrp/roster.mjs): what the data calls each character
+// and its horizontal head card, keyed by character folder. A folder the data does not name (no
+// CharacterTable entry) keeps its folder name and draws no portrait.
 import type { HGRPAssetSet } from './assetSet';
 
 export const HGRP_ROSTER_SCHEMA_VERSION = 2;
@@ -10,8 +10,8 @@ export interface HGRPRosterEntry {
   charId: string;
   name: { cn: string; en: string };
   rarity: number;
-  // The head card: its texture (`file`, under `_global/`) and the sprite's crop of it, in
-  // texture pixels from the top left; null where the client ships no head card
+  // The head card: its texture (`file`, under `_global/`) and the sprite's crop of it, in texture
+  // pixels from the top left; null where the asset set has no head card
   portrait: {
     file: string;
     texture: { width: number; height: number };

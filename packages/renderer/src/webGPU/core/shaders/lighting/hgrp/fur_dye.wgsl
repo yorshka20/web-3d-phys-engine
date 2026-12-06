@@ -1,4 +1,4 @@
-// Fur dye subsystem (_FurDyeEnable, the game's _CHARACTER_FUR_DYE keyword; formulas §6.2): the
+// Fur dye subsystem (_FurDyeEnable, the material's _CHARACTER_FUR_DYE keyword; hgrp-shading-model §6.2): the
 // dye map screened into the base color ahead of the shade blend, weighted by _FurDyeIntensity.
 // The dye map is read over the un-tiled uv0 — the material's _BaseMap_ST undone — with its own
 // _ST. Off-stub: the base color as is.

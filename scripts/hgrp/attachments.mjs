@@ -1,16 +1,16 @@
 /**
- * Character Info attachments (the export's `<actor>/attachments/`, README "Attachments"):
- * the weapon and prop prefabs the client mounts on a character, grafted into the character's
- * glb, and their own clips rewritten onto the grafted node paths.
+ * Character Info attachments (the export's `<actor>/attachments/`, README "Attachments"): the
+ * weapon and prop prefabs mounted on a character, grafted into the character's glb, and their own
+ * clips rewritten onto the grafted node paths.
  *
- * The client parents each prefab under a socket node with SetParent(socket, false), keeping the
- * prefab root's local transform (`localTransform`). That is fixed per character, so the
- * converter does the composition once: the attachment's node tree becomes a subtree of the
- * character glb under its socket, and the engine poses and skins it as part of the character;
- * which mount a draw belongs to, and the parameter that hides it, ship in `attachments.json`.
- * A prop with an Animator plays the clip of its own state of the character's state's path
- * (convert.mjs convertAnimator): its clips are baked on the prefab and moved under the mount
- * (writePropClip), to be played beside the character's clip on the prop's own clock.
+ * Each prefab is parented under a socket node as by SetParent(socket, false), keeping the prefab
+ * root's local transform (`localTransform`). That is fixed per character, so the converter does the
+ * composition once: the attachment's node tree becomes a subtree of the character glb under its
+ * socket, and the engine poses and skins it as part of the character; which mount a draw belongs
+ * to, and the parameter that hides it, ship in `attachments.json`. A prop with an Animator plays
+ * the clip of its own state of the character's state's path (convert.mjs convertAnimator): its
+ * clips are baked on the prefab and moved under the mount (writePropClip), to be played beside the
+ * character's clip on the prop's own clock.
  */
 
 import fs from 'node:fs';
@@ -59,9 +59,9 @@ export function readAttachmentManifest(actorDir) {
   return { dir, mounts, worldMounts, weapon };
 }
 
-// The client names a deco's hide parameter `Deco{n}Hide` with n the count of decos loaded so far
-// plus one (CharUIModelMono.LoadDecoItems, `decoItems.Count + 1`): config order, a deco without
-// a prefab skipped and not counted. The manifest states the result; it is checked, not trusted.
+// A deco's hide parameter is `Deco{n}Hide` with n the count of decos loaded so far plus one: config
+// order, a deco without a prefab skipped and not counted. The manifest states the result; it is
+// checked, not trusted.
 function checkDecoHideCurves(file, mounts) {
   let loaded = 0;
   for (const mount of mounts) {
@@ -87,10 +87,10 @@ export function attachmentPresetPaths(attachments) {
   );
 }
 
-// The mount another one is mounted in (`mountIn` deco / staticWeapon): `mountIndex` is the
-// client's decoItemIndex / staticWeaponIndex, 1-based among the mounts of that kind — not an
-// index into the manifest's list (lizhiyan's funnels name decos 5-7, which carry the
-// `SK_wpn_funnel_0001_01` socket; manifest rows 5-7 are other decos).
+// The mount another one is mounted in (`mountIn` deco / staticWeapon): `mountIndex` is the data's
+// decoItemIndex / staticWeaponIndex, 1-based among the mounts of that kind — not an index into the
+// manifest's list (lizhiyan's funnels name decos 5-7, which carry the `SK_wpn_funnel_0001_01`
+// socket; manifest rows 5-7 are other decos).
 export function hostIndexOf(mounts, mount) {
   const hosts = mounts.flatMap((candidate, index) =>
     candidate.kind === mount.mountIn ? [index] : [],
@@ -240,11 +240,11 @@ export async function graftAttachments(glbPath, bindPose, attachments, prepared,
     const attDoc = attachment && (await io.read(attachment.glbPath));
     const attTop = attDoc && sceneTop(attDoc, attachment.glbPath);
 
-    // The prefab root's own transform is localTransform (the README: SetParent keeps it), and
-    // its FBX root carries it. A mismatch means the FBX and the manifest disagree about where
-    // the prefab sits; the manifest's, what the client applies, is used. A weapon socket has
-    // none: the weapon's own (identity for every library weapon) is in its model
-    // (writeWeaponModel), and the socket carries the row's weaponScale.
+    // The prefab root's own transform is localTransform (the README: SetParent keeps it), and its
+    // FBX root carries it. A mismatch means the FBX and the manifest disagree about where the
+    // prefab sits; the manifest's, the authoritative placement, is used. A weapon socket has none:
+    // the weapon's own (identity for every library weapon) is in its model (writeWeaponModel), and
+    // the socket carries the row's weaponScale.
     const local = isWeapon ? mat4.create() : unityLocalToFbx(mount.localTransform);
     const scale = mount.scale ?? 1;
     mat4.scale(local, local, [scale, scale, scale]);
@@ -402,8 +402,8 @@ export async function writeWeaponModel(attachment, localTransform, outPath) {
  * The clips of an attachment prefab: the `ok` rows of its clips/manifest.json, in the shape
  * clip-task.mjs bakes. A row with no FBX is its curves file alone (pelica's notebook switched on
  * and off through `Mesh_all`'s m_IsActive). A clip whose every curve holds one key while it runs
- * for seconds is a held pose, not lost motion — the client's data is constant over the clip:
- * the prop kept put away (scaled to 0.01 or 0) or held in one place for the state it plays in.
+ * for seconds is a held pose, not lost motion — the authored data is constant over the clip: the
+ * prop kept put away (scaled to 0.01 or 0) or held in one place for the state it plays in.
  */
 export function readAttachmentClips(attachments, mount) {
   if (!mount.clips) return { animator: undefined, clips: [] };

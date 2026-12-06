@@ -88,8 +88,9 @@ carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfx
 `core/hgrp_vfx_common.wgsl` (layer-UV rotation, view depth of the depth prepass, screen UV,
 near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_copy` (group 3
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
-LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are GBuffer shaders in the game; here they
-shade forward through `lighting/hgrp_default_lit.wgsl`, the game's Default Lit BRDF over the
+LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are authored as GBuffer shaders; here they
+shade forward through `lighting/hgrp_default_lit.wgsl`, a Default Lit BRDF (GGX / Smith /
+Schlick) over the
 scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`.
 VFXDitherAlphaNoLighting (`HGRPVfxDitherAlphaNoLighting`) is the same dithered cut under an unlit
 color pass, on VFXDitherAlpha's uniform block and disturb hook; the cut itself is
@@ -101,12 +102,12 @@ Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
 Every HGRP UV formula runs in Unity's v-up UV space, because the materials' `_ST` offsets, scroll
 speeds, rotations and texture-read offsets are authored there while engine UVs run v-down.
 `core/hgrp_uv.wgsl` (in every HGRP module) holds the flip, `hgrp_unity_uv`, and
-`hgrp_unity_st` for a plain tiling: a shader flips its UV sets in, writes the game's formula
-as is, and flips each sample coordinate back. Screen-space UVs are not flipped: the game's
+`hgrp_unity_st` for a plain tiling: a shader flips its UV sets in, writes the authored UV formula
+as is, and flips each sample coordinate back. Screen-space UVs are not flipped: the authored
 fragment position is top-left based, like WebGPU's.
 
 Each effect variant's vertex entries are listed once, in `create.ts`
-`HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the game draws the shader on particles, particle).
+`HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the asset set draws the shader on particles, particle).
 Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh
 entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
 over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes;
@@ -171,7 +172,7 @@ shaders/
 │   ├── toon.wgsl          # Toon shading
 │   ├── hgrp_scene_light.wgsl # HGRP scene light direction and baked environment (SH, cube, BRDF fit)
 │   ├── hgrp_lighting.wgsl # HGRP hook-free formulas: light(N), shade blend, GGX, IBL, object frame
-│   ├── hgrp_default_lit.wgsl # The game's Default Lit BRDF for the GBuffer effect shaders
+│   ├── hgrp_default_lit.wgsl # Default Lit BRDF (GGX / Smith / Schlick) for the GBuffer effect shaders
 │   ├── hgrp_npr.wgsl      # HGRP shading core (calls the subsystem hooks)
 │   ├── hgrp_eye_shading.wgsl        # CharacterNPR_Eye: UV-disc normals, matcap, HDR multipliers
 │   └── hgrp/              # HGRP static subsystem hooks, one per subsystem (ramp, sdf, ...)

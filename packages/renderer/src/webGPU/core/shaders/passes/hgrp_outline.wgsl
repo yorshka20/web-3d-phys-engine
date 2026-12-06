@@ -1,23 +1,21 @@
-// HGRP outline: the CharacterOutline pass of the decompiled shader (hgrp-decompiled-formulas.md
-// §5), an inverted hull with front-face culling. Vertices move along the view-space SMOOTH
-// normal's xy — the position-averaged normal the converter bakes into COLOR_0
-// (_OutlineAverageNormal; the game stores it in a second UV set), so the hull stays closed
-// across hard edges and UV seams; a mesh without the bake falls back to its shading normal.
-// The offset is an NDC displacement that is constant in WORLD size beyond a short distance —
-// about 2 mm per _OutlineWidth unit — with a half-pixel floor per axis so a far stroke never
-// vanishes, and screen-constant only very close to the camera. _OutlineMask scales the width
-// per texel (white = full stroke). _OutlineOffsetZ pushes the hull 0.1 m per unit down the view
-// ray, changing its depth alone, so inner lines (nose, face creases) recede behind the surface
-// while true silhouettes survive. The stroke color is the base color at _OutlineColorBrightness
-// with its saturation scaled by _OutlineColorSaturation, then lit like the body — light(N)
-// times the shade blend, with the rampless smoothstep weights — through the hull's smooth
-// normal, which stands in for the screen normal the game reads from its PreGBuffer. Cutout
-// materials discard so no stroke shows behind alpha-clipped holes. Under VFX_CHARACTER_DISSOLVE
-// the hull dissolves with its surface and carries the same emissive edge (b1682 lines 586 /
-// 642); the module without it includes the hook's off-stub.
-// Structs and formulas come from includes (core/uniforms, core/gltf_types,
-// generated/hgrp_material_params, math/color, lighting/hgrp_lighting); group 0 (time) exists in
-// the pipeline layout but is not used here.
+// HGRP outline: the CharacterOutline pass of the character shading (hgrp-shading-model §5), an
+// inverted hull with front-face culling. Vertices move along the view-space SMOOTH normal's xy —
+// the position-averaged normal the converter bakes into COLOR_0 (_OutlineAverageNormal; the source
+// asset stores it in a second UV set), so the hull stays closed across hard edges and UV seams; a
+// mesh without the bake falls back to its shading normal. The offset is an NDC displacement that is
+// constant in WORLD size beyond a short distance — about 2 mm per _OutlineWidth unit — with a
+// half-pixel floor per axis so a far stroke never vanishes, and screen-constant only very close to
+// the camera. _OutlineMask scales the width per texel (white = full stroke). _OutlineOffsetZ pushes
+// the hull 0.1 m per unit down the view ray, changing its depth alone, so inner lines (nose, face
+// creases) recede behind the surface while true silhouettes survive. The stroke color is the base
+// color at _OutlineColorBrightness with its saturation scaled by _OutlineColorSaturation, then lit
+// like the body — light(N) times the shade blend, with the rampless smoothstep weights — through
+// the hull's smooth normal, which stands in for a screen normal read from a PreGBuffer. Cutout
+// materials discard so no stroke shows behind alpha-clipped holes. Under VFX_CHARACTER_DISSOLVE the
+// hull dissolves with its surface and carries the same emissive edge; the module without it
+// includes the hook's off-stub. Structs and formulas come from includes (core/uniforms,
+// core/gltf_types, generated/hgrp_material_params, math/color, lighting/hgrp_lighting); group 0
+// (time) exists in the pipeline layout but is not used here.
 
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
 @group(1) @binding(1) var<storage, read> joint_matrices: array<mat4x4<f32>>;
@@ -45,7 +43,7 @@ struct OutlineVertexOutput {
     @location(3) world_position: vec3<f32>,
 }
 
-// The decompiled width: normalize(viewN.xy) x (h/w, 1) x (_OutlineWidth x (pi/8) / halfFov)
+// The outline width: normalize(viewN.xy) x (h/w, 1) x (_OutlineWidth x (pi/8) / halfFov)
 // x min(1, 4.58 x depth x halfFov) x 0.005 / depth, in NDC. Past depth x halfFov = 0.218 it
 // falls off as 1/depth — a constant world width of 0.005 x (pi/8) x tan(halfFov)/halfFov
 // metres per unit, about 2 mm; nearer than that it is a constant 0.009 x _OutlineWidth of the
@@ -116,9 +114,10 @@ fn fs_main(input: OutlineVertexOutput) -> @location(0) vec4<f32> {
     if hgrp_material.alpha_cutoff > 0.0 && base.a < hgrp_material.alpha_cutoff {
         discard;
     }
-    // No brow cut-out here: the bangs inside _HairBrowMask yield to the brow and iris, they are
-    // not missing (formulas §5 B), so their hull is drawn too and the hair hull's stencil test
-    // keeps it off the eye-bit pixels (HGRPOutlineStage), as the yielded strands themselves are
+    // No brow cut-out here: the bangs inside _HairBrowMask yield to the brow and iris, they are not
+    // missing (hgrp-shading-model §5 B), so their hull is drawn too and the hair hull's stencil
+    // test keeps it off the eye-bit pixels (HGRPOutlineStage), as the yielded strands themselves
+    // are
     let darkened = base.rgb * hgrp_material.outline_color_brightness;
     let color = mix(vec3<f32>(hgrp_luma(darkened)), darkened, hgrp_material.outline_color_saturation);
 

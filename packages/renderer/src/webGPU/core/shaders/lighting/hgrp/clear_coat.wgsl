@@ -1,7 +1,7 @@
-// Clear coat subsystem (_ClearCoat / _CLEARCOAT, hgrp-decompiled-formulas.md §1.14): the coat's
+// Clear coat subsystem (_ClearCoat / _CLEARCOAT, hgrp-shading-model.md §1.14): the coat's
 // coverage from _ClearCoatMask.r, its normal between the vertex normal and the mapped one by
 // _ClearCoatNormalMode, its F0 = _ClearCoatColor x lerp(0.04, 1, _ClearCoatMetallic) colored by
-// the spec ramp read at n.v^2 (white when the ramp is off, as the game leaves F0 uncolored), and
+// the spec ramp read at n.v^2 (white when the ramp is off, which leaves F0 uncolored), and
 // its roughness from _ClearCoatSmoothness. The ramp is the coat's: a coated material's base
 // highlight is the plain F0. Off-stub: hgrp_no_clear_coat, a zero mask and the ramp left to the
 // base.

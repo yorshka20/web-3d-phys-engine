@@ -1,7 +1,7 @@
 // SDF face shadow subsystem (_UseSDFLightmap), the face shader's shade value and albedo tint
-// (hgrp-decompiled-formulas.md §2). Object space is the material's object frame — the head
-// joint's posed frame when the material names one (hgrp_object_to_world), which is what the
-// game's face renderer uses as its object matrix.
+// (hgrp-shading-model.md §2). Object space is the material's object frame — the head
+// joint's posed frame when the material names one (hgrp_object_to_world), so the face's
+// field turns with the head rather than with the body.
 //
 // Shade value: _SDFLightmap is sampled at u mirrored when the light comes from the object's -x
 // side and read as (R + G) / 2 — the face island carries G = 1 so the near-light side lands in
@@ -18,8 +18,7 @@
 //
 // Shadow gate: the face takes the character's own shadow (_ScreenSpaceShadowMask.y) only where
 // max(_SDFMask.g, _SDFMask.b x smoothstep(0.75, 0.25, camera azimuth)) allows — the jaw, ears
-// and sides always, the face's front only when seen from the side (1.7.2 face b134 lines
-// 750-751). From the front the hair's shadow on the forehead is the OverlayShadow shell alone,
+// and sides always, the face's front only when seen from the side. From the front the hair's shadow on the forehead is the OverlayShadow shell alone,
 // which follows the fringe exactly; the shadow map's lookup would lay a coarser band there.
 //
 // Returns (shade value in [-1, 1], tint weight, _SDFMask.g — the specular gate, which scales
@@ -79,7 +78,7 @@ fn hgrp_skin_weather(
     return hgrp_weather_face(input, n, specular * mask_g, roughness, mask_g);
 }
 
-// Where snow may settle on the face (b134 L676): the mask's skin area (G) times the rim tint's
+// Where snow may settle on the face: the mask's skin area (G) times the rim tint's
 // face scale (R, gated by the camera azimuth unless G); 1 on the body (the off-stub)
 fn hgrp_skin_snow_weight(uv0: vec2<f32>) -> f32 {
     let mask = textureSample(sdf_mask, base_sampler, uv0);

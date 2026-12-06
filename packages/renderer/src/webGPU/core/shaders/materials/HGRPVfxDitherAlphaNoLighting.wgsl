@@ -1,9 +1,9 @@
 // HGRP/Effect/VFXDitherAlphaNoLighting — VFXDitherAlpha's dithered cut under an unlit color pass.
-// The game splits it over two passes: DepthOnly discards by the dither of the coverage and
-// writes depth, then ForwardOnly (ZTest Equal, no blending) writes the tinted color scaled by
-// the coverage; here one opaque fragment does both. Transcribed from the motion-vector variants
-// of the dump: DepthOnly b298 (_USE_DISTURB), b316 / b319 (_USE_MASK), ForwardOnly b108 / b113.
-// It shares VFXDitherAlpha's uniform block and its disturb hook.
+// The authored shader splits it over two passes: DepthOnly discards by the dither of the coverage
+// and writes depth, then ForwardOnly (ZTest Equal, no blending) writes the tinted color scaled by
+// the coverage; here one opaque fragment does both. Covers DepthOnly with _USE_DISTURB and
+// _USE_MASK, and the ForwardOnly pass. It shares VFXDitherAlpha's uniform block and its disturb
+// hook.
 //
 //   streams   as VFXDitherAlpha: uvA = TEXCOORD0.xy; with _InParticle uvB = TEXCOORD0.zw and
 //             custom1 = TEXCOORD1, else uvB = TEXCOORD1.xy and custom1 = 0
@@ -14,10 +14,9 @@
 //   color     Tint.rgb × vcol.rgb × TintColorIntensity × (main.rgb, or 1 when the alpha comes
 //             from red) ÷ exposure when ignoring it, clamped to 0..1000, × coverage
 //
-// The dump's ForwardOnly has no _USE_MASK variant (the dump predates the materials that set
-// it): the mask enters the color pass through the coverage it shares with DepthOnly.
-// Engine globals read as their neutral values: the per-draw unity_Float4x5 parameters 0,
-// unity_LODFade 0, _GlobalMipBias 0.
+// The ForwardOnly pass has no _USE_MASK form: the mask enters the color pass through the coverage
+// it shares with DepthOnly. Engine globals read as their neutral values: the per-draw
+// unity_Float4x5 parameters 0, unity_LODFade 0, _GlobalMipBias 0.
 
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings) -> @location(0) vec4<f32> {

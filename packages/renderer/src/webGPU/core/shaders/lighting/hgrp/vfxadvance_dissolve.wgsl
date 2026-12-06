@@ -1,4 +1,4 @@
-// VFXAdvance dissolve (_USE_DISSOLVE, dump variant b310 lines with _686 / _688 / _691;
+// VFXAdvance dissolve (_USE_DISSOLVE;
 // material/hgrp/subsystems.ts vfxAdvanceDissolve). Returns (opacity factor, edge weight).
 fn hgrp_vfxadvance_dissolve(sets: HGRPVfxAdvanceUvSets, cut_off_distance: f32) -> vec2<f32> {
     let p = hgrp_vfxadvance;

@@ -59,15 +59,15 @@ import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 // The shaders read the draw's world scale off the model matrix (core/hgrp_transform.wgsl), so
 // no shading constant needs retuning when these change.
 
-/** What the UI calls a character: the game's name where the data has one, else its folder. */
+/** What the UI calls a character: its name where the data has one, else its folder. */
 export function hgrpCharacterName(character: HGRPStageCharacter): Text {
   return character.identity ? gameText(character.identity.name) : untranslated(character.label);
 }
 
 /** A character of the roster as the stage shows it: where it stands, and whether it does. */
 export interface HGRPStageCharacter extends HGRPCharacter {
-  // What the game calls it and its head card (roster.ts); undefined for a folder the data does
-  // not name
+  // What the data calls it and its head card (roster.ts); undefined for a folder the data does not
+  // name
   identity: HGRPCharacterIdentity | undefined;
   visible: boolean;
   // Model-space point placed on the slot's ground point; known once the model is loaded
@@ -156,8 +156,8 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
 }
 
 /**
- * Sets the layout's uniform scale. It is the world's units per metre, which the renderer's
- * effect shaders measure the game's metre lengths in, so the two change together.
+ * Sets the layout's uniform scale. It is the world's units per metre, which the renderer's effect
+ * shaders measure the authored metre lengths in, so the two change together.
  */
 export function setHGRPStageScale(scale: number): void {
   hgrpStage.globalScale = scale;
@@ -316,8 +316,8 @@ export function hgrpClipFor(
   );
 }
 
-// The clip a character takes the stage with when one is requested (`?clip=`): it loops, for
-// look comparison against in-game footage, instead of the Character Info entrance
+// The clip a character takes the stage with when one is requested (`?clip=`): it loops, for look
+// comparison against reference footage, instead of the Character Info entrance
 function requestedClipOf(character: HGRPStageCharacter): HGRPClipSource | undefined {
   const { clip } = hgrpPageRequest();
   return clip === undefined ? undefined : hgrpClipFor(character, clip);

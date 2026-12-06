@@ -5,21 +5,21 @@ import { AnimEventsComponent } from '../../components/rendering/AnimEventsCompon
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 
-// The AnimationEvent that soaks a character (CharUIModelMono.SetWetIntensity): its float
-// parameter is the intensity, and one at or below 0 ends the soak
+// The AnimationEvent that soaks a character: its float parameter is the intensity, and one at or
+// below 0 ends the soak
 const SET_WET_INTENSITY = 'SetWetIntensity';
 
 /**
- * Runs every exposed character's wetness the way the client's controllers do, then writes the
- * intensities its draws carry this frame (WeatherExposureComponent.effect):
+ * Runs every exposed character's wetness channels, then writes the intensities its draws carry this
+ * frame (WeatherExposureComponent.effect):
  *
- * - `rain` follows the scene's rain (RainController): exposed at the weather's intensity while
+ * - `rain` follows the scene's rain: exposed at the weather's intensity while
  *   it rains, drying after it stops;
- * - `wetGlobal` follows the character's clips (CharUIRainEffectMono): a SetWetIntensity event
+ * - `wetGlobal` follows the character's clips: a SetWetIntensity event
  *   this frame soaks it at the event's intensity, or ends the soak;
- * - `snow` follows the scene's snow (SnowController) as `rain` follows its rain, building up
+ * - `snow` follows the scene's snow as `rain` follows its rain, building up
  *   and melting on the snow curves;
- * - the weather preview, when set, replaces all of them (HGCharacterVolume's preview).
+ * - the weather preview, when set, replaces all of them (the character volume's preview).
  *
  * Sits where this frame's clip events exist. Without the WaterInteractSettings (weather data not
  * cooked) the channels have no curves to follow and stay dry. The channels step on the
