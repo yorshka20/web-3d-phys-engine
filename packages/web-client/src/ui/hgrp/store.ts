@@ -94,6 +94,7 @@ import {
   exitHGRPControl,
   hgrpBodyTypes,
   hgrpNeedsBodyType,
+  previewHGRPSkills,
   releaseHGRPCharacter,
   setHGRPFreeCamera,
   setHGRPTimeScale,
@@ -729,6 +730,13 @@ export async function selectClipForCharacter(
     releaseControlOf(character);
     playHGRPClip(character, name);
     setHGRPPlaying(character, true);
+    // A skill's clip plays the skill's effects once they have loaded (the first time, a moment
+    // after the clip starts)
+    if (connectedWorld) {
+      previewHGRPSkills(connectedWorld, character).catch((error: unknown) => {
+        console.error(`[hgrp] ${character.label}: skill effects not attached`, error);
+      });
+    }
     refreshStage();
   } catch (error) {
     console.error(error);

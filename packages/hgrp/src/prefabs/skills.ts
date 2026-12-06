@@ -1,6 +1,10 @@
 import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
-import { type StateSkill, StateSkillsComponent } from '@ecs/components/combat/StateSkillsComponent';
+import {
+  type ClipSkill,
+  type StateSkill,
+  StateSkillsComponent,
+} from '@ecs/components/combat/StateSkillsComponent';
 import { SkillSpawnsComponent } from '@ecs/components/combat/SkillSpawnsComponent';
 import { SkillCameraComponent } from '@ecs/components/rendering/camera/SkillCameraComponent';
 import {
@@ -17,24 +21,20 @@ import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPBattle } from '../formats/battle';
 import type { HGRPContent } from '../content';
-import type { HGRPCharacter } from './character';
-import { hgrpCombatCasts } from '../readers/combat';
+import { type HGRPCharacter, hgrpPoolClipName } from './character';
+import { hgrpClipCasts, hgrpCombatCasts } from '../readers/combat';
 import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCamera';
 import { characterMounts, EffectActionReader, SELF_SOURCES } from '../readers/effectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSpawns';
-import {
-  attachHGRPWorldWeapons,
-  type HGRPWorldWeapon,
-  loadHGRPWorldWeapons,
-  removeHGRPWorldWeapons,
-} from './worldWeapons';
+import { attachHGRPWorldWeapons, type HGRPWorldWeapon, loadHGRPWorldWeapons } from './worldWeapons';
 
-// The effects of a controlled character's skills (`<actor>/battle.json`, scripts/hgrp/battle.mjs):
+// The effects of a character's skills (`<actor>/battle.json`, scripts/hgrp/battle.mjs):
 // the EffectActions on the timelines of the skills its actions cast become its
 // SkillEffectsComponent, which SkillEffectSystem plays as the cast the SkillCastComponent reports
 // runs. The control mode's graph is the action layer: its action states cast the battle data's
 // skills (StateSkillsComponent) — an attack segment the normal attack list's skill of the same
-// place, the skill state the normal skill, a dodge or a dash the dodge skill.
+// place, the skill state the normal skill, a dodge or a dash the dodge skill. Out of control
+// mode a clip played by hand casts the skill whose animation it is, on the clip's clock.
 //
 // An action is read through the client's EffectManager.CreateEffectByCfg for the cases the
 // viewer can stand for; an action it cannot (a target other than the caster, a mount on a world
@@ -46,6 +46,8 @@ import {
 /** A character's skill effects, resolved on its model and loaded. */
 export interface HGRPSkillVfx {
   byState: Record<string, StateSkill>;
+  // The skills the pool's clips play, for a clip played by hand (the preview)
+  byClip: Record<string, ClipSkill[]>;
   bySkill: Map<string, SkillEffectAction[]>;
   spawns: HGRPSkillSpawns;
   // Every effect the skills and what they spawn play, by name
@@ -103,7 +105,11 @@ export async function loadHGRPSkillVfx(
   }
   const reader = new EffectActionReader(battle, mounts, SELF_SOURCES.character);
   const byState = skillsByState(battle);
-  const skillIds = new Set(Object.values(byState).map((entry) => entry.skill));
+  const byClip = hgrpClipCasts(battle, (clip) => hgrpPoolClipName(character, clip));
+  const skillIds = new Set([
+    ...Object.values(byState).map((entry) => entry.skill),
+    ...Object.values(byClip).flatMap((parts) => parts.map((part) => part.skill)),
+  ]);
   const bySkill = new Map<string, SkillEffectAction[]>();
   const ultimateShows = new Map<string, UltimateShowWindow[]>();
   for (const skillId of skillIds) {
@@ -165,6 +171,7 @@ export async function loadHGRPSkillVfx(
   }
   return {
     byState,
+    byClip,
     bySkill,
     spawns,
     effects,
@@ -183,9 +190,16 @@ export function preloadHGRPSkillVfx(skills: HGRPSkillVfx): Promise<void> {
   return preloadEntities([], [...skills.effects.values()]);
 }
 
+/** Whether `character`'s entity casts its skills (attachHGRPSkillVfx). */
+export function hasHGRPSkillVfx(character: HGRPCharacter): boolean {
+  return Boolean(character.entity?.tryGetComponent(StateSkillsComponent));
+}
+
 /**
  * Gives `character`'s entity its skill effects, cast from its control-mode graph's action
- * states. Effects and entities it spawned under an earlier control stay with it.
+ * states or from a skill clip played by hand, and its world weapons. Effects and entities it
+ * spawned earlier stay with it. The view stays the user's: setHGRPSkillCamera lets the skills
+ * take it over.
  */
 export function attachHGRPSkillVfx(
   world: World,
@@ -217,14 +231,6 @@ export function attachHGRPSkillVfx(
   } else {
     entity.addComponent(world.createComponent(SkillSpawnsComponent, { bySkill, library, aims }));
   }
-  const cameraProps = { bySkill: skills.cameras.bySkill, mount: skills.cameras.mount };
-  const cameras = entity.tryGetComponent(SkillCameraComponent);
-  if (cameras) {
-    cameras.bySkill = cameraProps.bySkill;
-    cameras.mount = cameraProps.mount;
-  } else {
-    entity.addComponent(world.createComponent(SkillCameraComponent, cameraProps));
-  }
   const shows = entity.tryGetComponent(UltimateShowComponent);
   if (shows) shows.bySkill = skills.ultimateShows;
   else {
@@ -232,15 +238,42 @@ export function attachHGRPSkillVfx(
       world.createComponent(UltimateShowComponent, { bySkill: skills.ultimateShows }),
     );
   }
-  entity.addComponent(world.createComponent(StateSkillsComponent, { byState: skills.byState }));
+  const casting = entity.tryGetComponent(StateSkillsComponent);
+  if (casting) {
+    casting.byState = skills.byState;
+    casting.byClip = skills.byClip;
+  } else {
+    entity.addComponent(
+      world.createComponent(StateSkillsComponent, {
+        byState: skills.byState,
+        byClip: skills.byClip,
+      }),
+    );
+  }
   attachHGRPWorldWeapons(world, character, skills.worldWeapons);
 }
 
-/** Stops casting from `character`'s graph: a cast going on ends there. */
-export function detachHGRPSkillVfx(world: World, character: HGRPCharacter): void {
-  removeHGRPWorldWeapons(world, character);
+/**
+ * Lets the views `skills` take over drive the camera while `character` casts them (control
+ * mode), or, without skills, keeps the camera the user's.
+ */
+export function setHGRPSkillCamera(
+  world: World,
+  character: HGRPCharacter,
+  skills: HGRPSkillVfx | undefined,
+): void {
   const entity = character.entity;
-  if (!entity?.tryGetComponent(StateSkillsComponent)) return;
-  entity.removeComponent(StateSkillsComponent.componentName);
-  entity.tryGetComponent(SkillCastComponent)?.end();
+  if (!entity) return;
+  const cameras = entity.tryGetComponent(SkillCameraComponent);
+  if (!skills) {
+    if (cameras) entity.removeComponent(SkillCameraComponent.componentName);
+    return;
+  }
+  const { bySkill, mount } = skills.cameras;
+  if (cameras) {
+    cameras.bySkill = bySkill;
+    cameras.mount = mount;
+  } else {
+    entity.addComponent(world.createComponent(SkillCameraComponent, { bySkill, mount }));
+  }
 }

@@ -23,6 +23,7 @@ import {
   hgrpOnStage,
 } from './characters';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
+import { previewHGRPSkills } from './control';
 import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
@@ -147,8 +148,10 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       if (!clip) {
         throw new Error(`[hgrp] ${character.label} has no clip ${JSON.stringify(request.clip)}`);
       }
-      // Attached first so a failed fetch surfaces here, not as a log line of the panel action
+      // Attached first so a failed fetch surfaces here, not as a log line of the panel action,
+      // and so a skill's clip shows its effects from its first frame on
       await ensureHGRPClip(hgrpContent(), character, clip.name);
+      await previewHGRPSkills(world, character);
       await selectClipForCharacter(character, clip.name);
     }
   }

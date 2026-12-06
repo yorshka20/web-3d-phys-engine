@@ -24,6 +24,7 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPCharacterSource } from '../assets/sources';
 import type { HGRPContent } from '../content';
 import type { HGRPAttachmentLayout } from '../formats/attachments';
+import type { HGRPMontageClip } from '../formats/battle';
 import { attachHGRPAnimator, loadHGRPPropClips } from './animator';
 import { attachHGRPClipEffects, prepareHGRPClipEffects } from './clipEffects';
 import {
@@ -108,6 +109,21 @@ export function hgrpCharacterModel(character: HGRPCharacter): GLTFModel | undefi
   return assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
+}
+
+/**
+ * A montage's clip by its name in the character's pool: its own clips go by their bare name.
+ * Undefined when the pool does not hold it.
+ */
+export function hgrpPoolClipName(
+  character: HGRPCharacter,
+  clip: HGRPMontageClip,
+): string | undefined {
+  const qualified = `${clip.folder}/${clip.clip}`;
+  const { clips } = character.source;
+  if (clip.folder && clips.some((source) => source.name === qualified)) return qualified;
+  if (clips.some((source) => source.own && source.name === clip.clip)) return clip.clip;
+  return undefined;
 }
 
 // Whether a humanoid clip moves this character's body: it needs the Avatar and its binding

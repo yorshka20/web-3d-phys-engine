@@ -1,5 +1,5 @@
 import type { AttackComboSegment } from '@ecs/components/combat/AttackComboComponent';
-import type { StateSkill } from '@ecs/components/combat/StateSkillsComponent';
+import type { ClipSkill, StateSkill } from '@ecs/components/combat/StateSkillsComponent';
 import { ACTION_STATES, type ActionPart } from '@animation/locomotion/graph';
 import type { HGRPBattle, HGRPMontageClip, HGRPSkill, HGRPSkillAction } from '../formats/battle';
 
@@ -80,6 +80,23 @@ function animationsOf(battle: HGRPBattle, id: string): TimelineAction<'animation
   return animations;
 }
 
+// What each of a skill's animation actions plays: the single clip of its montage (undefined
+// for a sequence montage), and the clip seconds it plays — the next action takes over where it
+// starts, the last plays to its end or the skill's
+function playedParts(battle: HGRPBattle, id: string) {
+  const skill = skillOf(battle, id);
+  const animations = animationsOf(battle, id);
+  return animations.map((action, k) => {
+    const montage = battle.montages[action.montage];
+    if (!montage) throw new Error(`[hgrp] skill ${id}: no montage ${action.montage}`);
+    const clip = montage.kind === 'clip' ? montage.clips.main : undefined;
+    const next = animations[k + 1];
+    const until = next ? next.start : Math.min(action.end, skill.durationFrame);
+    const played = ((until - action.start) / skill.frameRate) * action.playbackSpeed;
+    return { clip, action, from: action.startTime, to: action.startTime + played };
+  });
+}
+
 function bundleSkillOf(
   battle: HGRPBattle,
   field: 'normalSkillId' | 'ultimateSkillId' | 'comboSkillId',
@@ -98,30 +115,19 @@ export function hgrpCombat(
 ): HGRPCombat {
   const segments = segmentsOf(battle);
 
-  const partsOf = (id: string): ActionPart[] => {
-    const skill = skillOf(battle, id);
-    const animations = animationsOf(battle, id);
-    return animations.map((action, k) => {
-      const montage = battle.montages[action.montage];
-      if (!montage) throw new Error(`[hgrp] skill ${id}: no montage ${action.montage}`);
-      const clip = montage.clips.main;
-      if (montage.kind !== 'clip' || !clip) {
+  const partsOf = (id: string): ActionPart[] =>
+    playedParts(battle, id).map(({ clip, action, from, to }, k) => {
+      if (!clip)
         throw new Error(`[hgrp] skill ${id}: montage ${action.montage} is not a single clip`);
-      }
-      // The next action takes over where it starts; the last plays to its end or the skill's
-      const next = animations[k + 1];
-      const until = next ? next.start : Math.min(action.end, skill.durationFrame);
-      const played = ((until - action.start) / skill.frameRate) * action.playbackSpeed;
       return {
         clip: clipName(clip),
-        from: action.startTime / clip.length,
-        to: (action.startTime + played) / clip.length,
+        from: from / clip.length,
+        to: to / clip.length,
         speed: action.playbackSpeed,
         loop: clip.loop,
         ...(k > 0 ? { blend: action.blendDuration } : {}),
       };
     });
-  };
 
   const timingOf = (id: string): Omit<AttackComboSegment, 'states'> => {
     const skill = skillOf(battle, id);
@@ -191,5 +197,46 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
   if (ultimate) add(ACTION_STATES.ultimate, ultimate);
   const comboSkill = bundleSkillOf(battle, 'comboSkillId');
   if (comboSkill) add(ACTION_STATES.comboSkill, comboSkill);
+  return casts;
+}
+
+/**
+ * The skill parts each clip of the character's pool plays, for the clip played by hand: every
+ * skill's animation actions whose montage is a single clip the pool holds (`clipName` names it,
+ * undefined for one it does not), in the order of the skills'
+ * importance (the attack segments, E, Q, the combo skill, then every other skill), so a clip
+ * two skills share casts the first.
+ */
+export function hgrpClipCasts(
+  battle: HGRPBattle,
+  clipName: (clip: HGRPMontageClip) => string | undefined,
+): Record<string, ClipSkill[]> {
+  const bundled = [
+    ...segmentsOf(battle),
+    ...(['normalSkillId', 'ultimateSkillId', 'comboSkillId'] as const).flatMap(
+      (field) => bundleSkillOf(battle, field) ?? [],
+    ),
+  ];
+  const order = [...new Set([...bundled, ...Object.keys(battle.skills)])];
+  const casts: Record<string, ClipSkill[]> = {};
+  for (const id of order) {
+    const skill = battle.skills[id];
+    if (
+      !skill ||
+      !skill.actions.some((a) => a.kind === 'animation' && a.start < skill.durationFrame)
+    )
+      continue;
+    for (const { clip, action, from, to } of playedParts(battle, id)) {
+      const name = clip && clipName(clip);
+      if (!name) continue;
+      (casts[name] ??= []).push({
+        skill: id,
+        from,
+        to,
+        offset: action.start / skill.frameRate,
+        speed: action.playbackSpeed,
+      });
+    }
+  }
   return casts;
 }

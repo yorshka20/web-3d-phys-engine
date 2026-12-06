@@ -1,0 +1,51 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
+import { StateSkillsComponent } from '../../../components/combat/StateSkillsComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
+import { World } from '../../../core/ecs/World';
+import { StateSkillSystem } from '../StateSkillSystem';
+import type { AnimPlayback } from '@animation/graph/program';
+
+describe('StateSkillSystem, a clip played by hand', () => {
+  let world: World;
+  let anim: AnimGraphComponent;
+  let cast: SkillCastComponent;
+
+  beforeEach(() => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    world.addSystem(new StateSkillSystem());
+    const character = world.createEntity('object');
+    anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
+    anim.pick = { clip: 'ult', state: undefined, loop: true };
+    cast = world.createComponent(SkillCastComponent, {}) as SkillCastComponent;
+    const states = world.createComponent(StateSkillsComponent, {
+      byState: {},
+      byClip: {
+        // The skill's animation starts 0.5 s into its timeline, 1 s into the clip, at half speed
+        ult: [{ skill: 'ultimate', from: 1, to: 3, offset: 0.5, speed: 0.5 }],
+      },
+    }) as StateSkillsComponent;
+    for (const component of [anim, cast, states]) character.addComponent(component);
+    world.addEntity(character);
+  });
+
+  const at = async (time: number) => {
+    anim.current = { time } as AnimPlayback;
+    await world.updateRender(0.016);
+    return { skill: cast.skill, elapsed: cast.elapsed, cast: cast.cast };
+  };
+
+  it('casts the skill over its stretch of the clip, on the clip clock', async () => {
+    expect((await at(0.5)).skill).toBeUndefined();
+    expect(await at(1)).toEqual({ skill: 'ultimate', elapsed: 0.5, cast: 1 });
+    expect(await at(2)).toEqual({ skill: 'ultimate', elapsed: 2.5, cast: 1 });
+    expect((await at(3.2)).skill).toBeUndefined();
+  });
+
+  it('casts again when the clip runs back', async () => {
+    await at(1.5);
+    await at(2.5);
+    expect(await at(1.25)).toEqual({ skill: 'ultimate', elapsed: 1, cast: 2 });
+  });
+});

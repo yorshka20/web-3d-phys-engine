@@ -4,11 +4,22 @@ import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponen
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 
+// What the graph plays this frame, as a cast: `played` names the state or clip part, `cast` the
+// cast it belongs to
+interface Playing {
+  played: string;
+  cast: string;
+  skill: string;
+  elapsed: number;
+}
+
 /**
  * Reports the skill a character's animation graph casts (StateSkillsComponent) on its
  * SkillCastComponent, after the graph has played the frame: entering a state that casts a
  * skill begins a cast on the state's clock, a part of the same cast handing over to the next
- * goes on with it, leaving them ends the cast.
+ * goes on with it, leaving them ends the cast. A clip played by hand casts on the clip's
+ * clock. A cast's clock never runs back: one that does (a looped clip wrapping, a seek back)
+ * casts the skill again.
  */
 export class StateSkillSystem extends System {
   constructor() {
@@ -21,23 +32,50 @@ export class StateSkillSystem extends System {
       SkillCastComponent,
       AnimGraphComponent,
     ])) {
-      const machine = entity.tryGetComponent(AnimGraphComponent)?.graph?.machine;
+      const anim = entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName);
       const states = entity.getComponent<StateSkillsComponent>(StateSkillsComponent.componentName);
       const cast = entity.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
-      const state = machine?.current;
-      const entry = state !== undefined ? states.byState[state] : undefined;
-      const elapsed = entry ? entry.offset + machine!.elapsed : 0;
-      if (state !== states.graphState) {
-        const before =
-          states.graphState !== undefined ? states.byState[states.graphState] : undefined;
-        states.graphState = state;
-        if (entry && before?.cast === entry.cast && cast.skill === entry.skill)
-          cast.elapsed = elapsed;
-        else if (entry) cast.begin(entry.skill, elapsed);
+      const now = anim.pick ? clipPlaying(states, anim) : statePlaying(states, anim);
+      if (now?.played !== states.played) {
+        const goesOn = now && states.playedCast === now.cast && cast.skill === now.skill;
+        states.played = now?.played;
+        states.playedCast = now?.cast;
+        if (goesOn) cast.elapsed = now.elapsed;
+        else if (now) cast.begin(now.skill, now.elapsed);
         else if (cast.skill !== undefined) cast.end();
-      } else if (entry && cast.skill !== undefined) {
-        cast.elapsed = elapsed;
+      } else if (now && cast.skill !== undefined) {
+        if (now.elapsed < cast.elapsed) cast.begin(now.skill, now.elapsed);
+        else cast.elapsed = now.elapsed;
       }
     }
   }
+}
+
+function statePlaying(states: StateSkillsComponent, anim: AnimGraphComponent): Playing | undefined {
+  const machine = anim.graph?.machine;
+  const state = machine?.current;
+  const entry = state !== undefined ? states.byState[state] : undefined;
+  if (!entry) return undefined;
+  return {
+    played: state!,
+    cast: entry.cast,
+    skill: entry.skill,
+    elapsed: entry.offset + machine!.elapsed,
+  };
+}
+
+function clipPlaying(states: StateSkillsComponent, anim: AnimGraphComponent): Playing | undefined {
+  const clip = anim.pick!.clip;
+  const time = anim.current?.time;
+  if (time === undefined) return undefined;
+  const parts = states.byClip[clip] ?? [];
+  const k = parts.findIndex((part) => part.from <= time && time < part.to);
+  if (k < 0) return undefined;
+  const part = parts[k];
+  return {
+    played: `${clip}#${k}`,
+    cast: clip,
+    skill: part.skill,
+    elapsed: part.offset + (time - part.from) / part.speed,
+  };
 }

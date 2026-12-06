@@ -35,13 +35,9 @@ import {
 import type { HGRPMontageClip } from '@hgrp/formats/battle';
 import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
 import { hgrpMovementTuning } from '@hgrp/readers/movement';
-import {
-  attachHGRPSkillVfx,
-  detachHGRPSkillVfx,
-  loadHGRPSkillVfx,
-  preloadHGRPSkillVfx,
-} from '@hgrp/prefabs/skills';
-import { ensureHGRPClip, hasHGRPAvatar } from '@hgrp/prefabs/character';
+import { attachHGRPSkillVfx, hasHGRPSkillVfx, setHGRPSkillCamera } from '@hgrp/prefabs/skills';
+import { hgrpSkillsOf } from './skills';
+import { ensureHGRPClip, hasHGRPAvatar, hgrpPoolClipName } from '@hgrp/prefabs/character';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 
 // Control mode: one character on the stage walks, runs and sprints under the player's keys,
@@ -211,15 +207,11 @@ function commonClipName(bodyType: string, suffix: string): string {
   return `_common/${bodyType}/A_actor_${bodyType}_${suffix}`;
 }
 
-// A montage's clip by its name in the character's pool: its own clips go by their bare name
 function poolClipName(character: HGRPStageCharacter, clip: HGRPMontageClip): string {
-  const names = new Set(character.source.clips.map((source) => source.name));
-  const qualified = `${clip.folder}/${clip.clip}`;
-  if (clip.folder && names.has(qualified)) return qualified;
-  if (character.source.clips.some((source) => source.own && source.name === clip.clip)) {
-    return clip.clip;
-  }
-  throw new Error(`[hgrp] ${character.label}: no clip ${qualified} in the pool`);
+  const name = hgrpPoolClipName(character, clip);
+  if (!name)
+    throw new Error(`[hgrp] ${character.label}: no clip ${clip.folder}/${clip.clip} in the pool`);
+  return name;
 }
 
 function activeCamera(world: World): Entity | undefined {
@@ -365,14 +357,10 @@ export async function enterHGRPControl(
       const memberBodyType = leads ? bodyType : await bodyTypeOf(member, undefined, bodyType);
       const [options, skills] = await Promise.all([
         controlOptions(member, memberBodyType, leads ? undefined : entity, tracker.clips(index)),
-        // Compiled before control starts, so the first cast of each effect does not stall
-        loadHGRPSkillVfx(hgrpContent(), member, modelOf(member), tracker.effects(index)).then(
-          async (loaded) => {
-            tracker.set(index, { compiling: true });
-            if (loaded) await preloadHGRPSkillVfx(loaded);
-            return loaded;
-          },
-        ),
+        hgrpSkillsOf(member, {
+          progress: tracker.effects(index),
+          compiling: () => tracker.set(index, { compiling: true }),
+        }),
       ]);
       const lookAt: [number, number, number] = [
         member.anchor[0],
@@ -395,7 +383,8 @@ export async function enterHGRPControl(
   const members: SquadMember[] = [];
   const join = ({ member, bodyType, options, skills, lookAt }: typeof leading.value) => {
     const playback = takeCharacterControl(world, member.entity!, options);
-    attachHGRPSkillVfx(world, member, skills);
+    if (!hasHGRPSkillVfx(member)) attachHGRPSkillVfx(world, member, skills);
+    setHGRPSkillCamera(world, member, skills);
     chosenBodyTypes.set(member.assetId, bodyType);
     members.push({ character: member, bodyType, playback, lookAt });
   };
@@ -521,6 +510,18 @@ function squadUnit(character: HGRPStageCharacter): number {
 }
 
 /**
+ * Gives `character` the effects of the skills its clips play by hand (the preview), once they
+ * have loaded; the skills keep the user's camera.
+ */
+export async function previewHGRPSkills(
+  world: World,
+  character: HGRPStageCharacter,
+): Promise<void> {
+  const skills = await hgrpSkillsOf(character);
+  if (!hasHGRPSkillVfx(character)) attachHGRPSkillVfx(world, character, skills);
+}
+
+/**
  * Takes `character` out of control mode: the character under control ends it, a follower
  * leaves the squad and goes back to its row slot and what it played.
  */
@@ -534,12 +535,13 @@ export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter
   }
   const [member] = session.members.splice(index, 1);
   if (index < session.leader) session.leader -= 1;
-  giveBack(world, member.character, member.playback);
+  giveBack(world, member);
   emit();
 }
 
-function giveBack(world: World, character: HGRPStageCharacter, playback: ControlledPlayback): void {
-  detachHGRPSkillVfx(world, character);
+// The character keeps its skills for the preview, without their camera
+function giveBack(world: World, { character, playback }: SquadMember): void {
+  setHGRPSkillCamera(world, character, undefined);
   if (character.entity) releaseCharacterControl(character.entity, playback);
   applyHGRPPlacement(character);
 }
@@ -552,7 +554,7 @@ export function exitHGRPControl(world: World): void {
   // What the characters are given back to plays on the world's clock
   world.setTimeStopped(false);
   world.setTimeScale(1);
-  for (const member of members) giveBack(world, member.character, member.playback);
+  for (const member of members) giveBack(world, member);
 
   const camera = activeCamera(world);
   if (camera) {
