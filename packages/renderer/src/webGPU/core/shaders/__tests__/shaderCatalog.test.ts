@@ -111,6 +111,7 @@ function particleShaderIds(): string[] {
       'VFXRefract',
       'VFXRadialBlur',
       'VFXDitherAlpha',
+      'VFXDitherAlphaNoLighting',
       'LitEffect',
       'VFXWater',
     ] as const

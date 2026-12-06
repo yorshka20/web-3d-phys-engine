@@ -31,6 +31,7 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   VFXIce: 'hgrp_vfxice_shader',
   VFXRefract: 'hgrp_vfxrefract_shader',
   VFXDitherAlpha: 'hgrp_vfxditheralpha_shader',
+  VFXDitherAlphaNoLighting: 'hgrp_vfxditheralphanolighting_shader',
   LitEffect: 'hgrp_liteffect_shader',
   VFXWater: 'hgrp_vfxwater_shader',
   VFXRadialBlur: 'hgrp_vfxradialblur_shader',

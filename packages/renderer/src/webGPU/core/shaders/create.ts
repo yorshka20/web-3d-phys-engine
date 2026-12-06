@@ -476,6 +476,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxDitherAlpha.wgsl',
     description: 'HGRP/Effect/VFXDitherAlpha (dithered alpha cut, Default Lit or emissive)',
   },
+  VFXDitherAlphaNoLighting: {
+    fileName: 'materials/HGRPVfxDitherAlphaNoLighting.wgsl',
+    description: 'HGRP/Effect/VFXDitherAlphaNoLighting (dithered alpha cut, unlit color)',
+  },
   LitEffect: {
     fileName: 'materials/HGRPLitEffect.wgsl',
     description: 'HGRP/LitEffect (metallic-roughness surface under Default Lit, emission)',
@@ -618,9 +622,10 @@ function hgrpNprFamilyIncludes(
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
 // and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
 // varyings struct
-// (core/hgrp_lit_effect.wgsl).
+// (core/hgrp_lit_effect.wgsl). `'varyings'` takes that struct without the lighting: an unlit
+// shader on the lit-effect vertex entries (VFXDitherAlphaNoLighting).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
-  Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true }>
+  Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true | 'varyings' }>
 > = {
   CharacterNPR_VFX: {
     mesh: 'core/hgrp_vfx_mesh_vertex.wgsl',
@@ -643,6 +648,11 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
     particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
     lit: true,
+  },
+  VFXDitherAlphaNoLighting: {
+    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    lit: 'varyings',
   },
   LitEffect: {
     mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
@@ -667,13 +677,16 @@ function hgrpVfxBaseIncludes(
   if (!entries || (particleStreams && !entries.particle)) {
     throw new Error(`HGRP ${permutation.variant}: no effect vertex entry for this renderer`);
   }
-  const lit = entries.lit
-    ? [
-        'core/hgrp_lit_effect.wgsl',
-        'lighting/hgrp_scene_light.wgsl',
-        'lighting/hgrp_default_lit.wgsl',
-      ]
-    : [];
+  const lit =
+    entries.lit === true
+      ? [
+          'core/hgrp_lit_effect.wgsl',
+          'lighting/hgrp_scene_light.wgsl',
+          'lighting/hgrp_default_lit.wgsl',
+        ]
+      : entries.lit === 'varyings'
+        ? ['core/hgrp_lit_effect.wgsl']
+        : [];
   const vertex = particleStreams
     ? [...PARTICLE_VERTEX_INCLUDES, hgrpParticleStreamsFragment(particleStreams), entries.particle!]
     : [
@@ -752,6 +765,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXRadialBlur':
     case 'CharacterNPR_VFX':
     case 'VFXDitherAlpha':
+    case 'VFXDitherAlphaNoLighting':
     case 'LitEffect':
     case 'VFXWater':
     case 'VFXCharacterOutline':

@@ -83,7 +83,10 @@ near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_co
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
 LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are GBuffer shaders in the game; here they
 shade forward through `lighting/hgrp_default_lit.wgsl`, the game's Default Lit BRDF over the
-scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`. VFXWater
+scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`.
+VFXDitherAlphaNoLighting (`HGRPVfxDitherAlphaNoLighting`) is the same dithered cut under an unlit
+color pass, on VFXDitherAlpha's uniform block and disturb hook; the cut itself is
+`hgrp_vfx_dither_keep` in `core/hgrp_vfx_common.wgsl`. VFXWater
 (`HGRPVfxWater`) is lit forward by its own model over the same GGX lobe (`hgrp_ggx_d_vis`).
 Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
 `hgrp_vfx_disturb_offset` in `core/hgrp_vfx_common.wgsl`.

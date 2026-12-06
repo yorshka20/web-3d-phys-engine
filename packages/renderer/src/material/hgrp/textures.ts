@@ -227,6 +227,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex'],
     VFXRadialBlur: ['_MaskTex'],
     VFXDitherAlpha: ['_MainTex', '_NormalMap', '_DisturbTex1'],
+    VFXDitherAlphaNoLighting: ['_MainTex', '_DisturbTex1', '_MaskTex'],
     LitEffect: [
       '_BaseColorMap',
       '_NormalMap',

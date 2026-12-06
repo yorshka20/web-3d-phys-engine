@@ -30,6 +30,9 @@ export type HGRPShaderVariant =
   // GBuffer, drawn here through the deferred Default Lit model (lighting/hgrp_default_lit.wgsl)
   | 'VFXDitherAlpha'
   | 'LitEffect'
+  // HGRP/Effect/VFXDitherAlphaNoLighting: VFXDitherAlpha's dithered cut under an unlit forward
+  // color pass, on the same uniform block
+  | 'VFXDitherAlphaNoLighting'
   // HGRP/Effect/VFXAdvance: the effect shader of the entity render VFX overlays drawn over a
   // character's own meshes
   | 'VFXAdvance'
@@ -207,6 +210,7 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXRefract',
   'VFXRadialBlur',
   'VFXDitherAlpha',
+  'VFXDitherAlphaNoLighting',
   'LitEffect',
   'VFXWater',
   'VFXCharacterOutline',

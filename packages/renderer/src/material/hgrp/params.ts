@@ -1649,11 +1649,13 @@ function effectLayerFields(
 export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
   structName: 'HGRPVfxDitherAlphaParams',
   uniformVar: 'hgrp_vfxditheralpha',
-  variants: ['VFXDitherAlpha'],
+  variants: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
   header:
     'Uniform block for HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl, transcribed\n' +
     "from the game's vfxditheralpha DepthOnly and HGBuffer passes): the tinted main map, the\n" +
-    'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.',
+    'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.\n' +
+    'VFXDitherAlphaNoLighting (materials/HGRPVfxDitherAlphaNoLighting.wgsl) reads the same block\n' +
+    'unlit, plus the mask.',
   fields: [
     vec4('tint_color', 'vfxDitherAlpha', color('_TintColor', WHITE)),
     ...effectLayerFields('main', 'vfxDitherAlpha', {
@@ -1710,6 +1712,14 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
     f32('disturb_u', 'ditherDisturb', float('_DisturbUIntensity1', 0)),
     f32('disturb_v', 'ditherDisturb', float('_DisturbVIntensity1', 0)),
     f32('main_use_disturb', 'ditherDisturb', float('_MainTexUseDisturb', 1)),
+    ...effectLayerFields('mask', 'ditherMask', {
+      weights: '_MaskTexUVWeights',
+      speed: '_MaskTexUVSpeed',
+      rotate: '_MaskTexUVRotateMat',
+      st: '_MaskTex_ST',
+    }),
+    f32('mask_as_alpha', 'ditherMask', float('_UseMaskTexAsAlpha', 1), 'alpha from the mask red'),
+    f32('mask_use_disturb', 'ditherMask', float('_MaskTexUseDisturb', 1)),
   ],
 };
 

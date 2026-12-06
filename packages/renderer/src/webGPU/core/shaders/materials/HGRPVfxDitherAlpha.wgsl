@@ -41,20 +41,17 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.main_uv_rotate,
         p.main_st,
     );
-    let main = hgrp_vfx_as_alpha(textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb)), p.main_as_alpha);
+    let main = hgrp_vfx_as_alpha(
+        textureSample(main_tex, base_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
+        p.main_as_alpha,
+    );
     let normal = hgrp_vfxditheralpha_normal(input.world_normal, input.world_tangent, uv_a, uv_b, custom1.y);
 
     let view_depth = hgrp_vfx_view_metres(input.world_position);
     let coverage = p.tint_color.a * vcol.a * p.tint_alpha * main.a *
         hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     let alpha = pow(clamp(coverage, 0.0, 1.0), p.dither_exp);
-    // Jimenez interleaved gradient noise over the pixel centre
-    let noise = fract(
-        52.982918 *
-            fract(dot(input.position.xy * p.dither_tiling + vec2<f32>(scene_lighting.frame_params.x), vec2<f32>(0.06711056, 0.00583715))),
-    );
-    let keep = select(alpha - noise, 0.2 * alpha * noise - p.dither_edge, p.dither_mode > 0.5);
-    if (keep - 1e-5 < 0.0) {
+    if (!hgrp_vfx_dither_keep(alpha, input.position.xy, p.dither_tiling, p.dither_mode, p.dither_edge)) {
         discard;
     }
 

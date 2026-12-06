@@ -47,6 +47,17 @@ fn hgrp_vfx_disturb_offset(texel: vec4<f32>, bi: f32, as_normal: f32, u: f32, v:
     return select(vec2<f32>(h * u, h * v), from_normal, as_normal != 0.0);
 }
 
+// The dithered cut of VFXDitherAlpha and VFXDitherAlphaNoLighting (their DepthOnly pass): whether
+// a fragment of this alpha survives. Jimenez interleaved gradient noise over the pixel centre,
+// offset per frame; mode 1 keeps where 0.2·alpha·noise > edge.
+fn hgrp_vfx_dither_keep(alpha: f32, pixel: vec2<f32>, tiling: f32, mode: f32, edge: f32) -> bool {
+    let noise = fract(
+        52.982918 * fract(dot(pixel * tiling + vec2<f32>(scene_lighting.frame_params.x), vec2<f32>(0.06711056, 0.00583715))),
+    );
+    let keep = select(alpha - noise, 0.2 * alpha * noise - edge, mode > 0.5);
+    return keep - 1e-5 >= 0.0;
+}
+
 // Metres in front of the camera of a stored depth value, for the standard 0..1 perspective
 // projection the renderer uses: clip.z = a·z + b, clip.w = −z.
 fn hgrp_vfx_view_depth(depth: f32) -> f32 {

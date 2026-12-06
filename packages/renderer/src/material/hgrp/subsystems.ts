@@ -75,6 +75,7 @@ export type HGRPSubsystemId =
   | 'vfxDitherAlpha'
   | 'ditherNormalMap'
   | 'ditherDisturb'
+  | 'ditherMask'
   | 'litEffect'
   | 'litEmissive'
   | 'litParallax'
@@ -743,7 +744,13 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   },
   // HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl): an opaque surface cut by a
   // screen-space dither of its alpha, emissive or lit (_UseLighting, a uniform).
-  { id: 'vfxDitherAlpha', shaders: ['VFXDitherAlpha'], textures: ['_MainTex'] },
+  // VFXDitherAlphaNoLighting (materials/HGRPVfxDitherAlphaNoLighting.wgsl) is the same cut under
+  // an unlit color pass.
+  {
+    id: 'vfxDitherAlpha',
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
+    textures: ['_MainTex'],
+  },
   // _NORMAL_MAP: the tangent normal map. Off: the vertex normal.
   {
     id: 'ditherNormalMap',
@@ -761,11 +768,24 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'ditherDisturb',
     gate: '_UseDisturb',
     tier: 'static',
-    shaders: ['VFXDitherAlpha'],
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
     textures: ['_DisturbTex1'],
     wgsl: {
       include: 'lighting/hgrp/vfxditheralpha_disturb.wgsl',
       hooks: [{ fn: 'hgrp_vfxditheralpha_disturb', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  // _USE_MASK (NoLighting only; the shader labels it alpha-only): a coverage factor from the
+  // mask's red or alpha. Off: 1.
+  {
+    id: 'ditherMask',
+    gate: '_UseMask',
+    tier: 'static',
+    shaders: ['VFXDitherAlphaNoLighting'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_mask', off: '1.0' }],
     },
   },
   // HGRP/LitEffect (materials/HGRPLitEffect.wgsl): an opaque metallic-roughness surface lit by
