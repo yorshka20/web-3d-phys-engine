@@ -87,7 +87,7 @@ import {
   playHGRPClip,
   setHGRPPlaying,
 } from '../../stages/hgrp/animatorStates';
-import type { HGRPPortrait } from '../../stages/hgrp/roster';
+import type { HGRPPortrait } from '@hgrp/assets/roster';
 import { hgrpPlayingClip } from '../../stages/hgrp/vfx';
 import {
   canControlHGRPCharacter,

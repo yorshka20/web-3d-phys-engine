@@ -3,9 +3,9 @@ import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffec
 import { ParticleRenderComponent } from '@ecs/components/rendering/ParticleRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
+import { openHGRPAssetSet } from '@hgrp/assets/assetSet';
 import type { VfxCurve, VfxEffect } from '@renderer/assets/vfx/types';
 import type { FolderApi } from 'tweakpane';
-import type { HGRPAssetManifest } from './hgrp/assetManifest';
 import {
   createVfxLibrary,
   listVfxEffects,
@@ -72,9 +72,7 @@ export function setCookedEffectVisible(visible: boolean): void {
 
 async function fetchCookedLibrary(): Promise<VfxLibrary> {
   const manifestUrl = new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href;
-  const response = await fetch(manifestUrl);
-  if (!response.ok) throw new Error(`asset manifest ${manifestUrl}: HTTP ${response.status}`);
-  return createVfxLibrary((await response.json()) as HGRPAssetManifest, manifestUrl);
+  return createVfxLibrary(await openHGRPAssetSet(manifestUrl));
 }
 
 /** Loads `name` and plays it from time 0 on the section's entity, replacing what played. */

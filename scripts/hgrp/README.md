@@ -582,6 +582,6 @@ character's name and card. The portrait is the horizontal head card (`charhorhea
 only portrait kind the export delivers; the game's squad bar icon (`charbattleicon`) sits in a
 bundle the exporter cannot read yet. mimino is not in this client's CharacterTable and keeps its
 folder name. The card's texture ships verbatim with the sprite's crop and the texture size; the
-page reads it through `stages/hgrp/roster.ts` and draws the middle of the crop with CSS
+page reads it through `packages/hgrp/src/assets/roster.ts` and draws the middle of the crop with CSS
 (`HGRPPortrait`). The UI shows the English name, searches the Chinese one too, and tells folders
 sharing a name apart by their folder.

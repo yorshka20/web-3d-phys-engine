@@ -35,13 +35,9 @@ import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
-import {
-  hgrpAssetKind,
-  hgrpClipFolderOf,
-  type HGRPAssetKind,
-  type HGRPAssetManifest,
-  type HGRPClipIndex,
-} from './assetManifest';
+import { type HGRPAssetSet, openHGRPAssetSet } from '@hgrp/assets/assetSet';
+import { hgrpClipFolderOf, type HGRPClipIndex } from '@hgrp/assets/manifest';
+import { type HGRPCharacterIdentity, loadHGRPRoster } from '@hgrp/assets/roster';
 import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
 import {
@@ -52,7 +48,6 @@ import {
   setHGRPPotentialEffects,
 } from './displayEffects';
 import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettingName } from './gameplaySettings';
-import { type HGRPCharacterIdentity, loadHGRPRoster } from './roster';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 import {
   attachHGRPAnimator,
@@ -340,50 +335,24 @@ const LEADING_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
 // (scripts/hgrp/convert.mjs) appears in the Stage tab without a code change. Only URLs are
 // listed — the preset JSON is fetched at load time, so an unswitched character costs nothing
 // but its row in the list.
-async function fetchHGRPAssetManifest(): Promise<{
-  manifest: HGRPAssetManifest;
-  url: string;
-}> {
-  const url = new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`[hgrp] asset manifest ${url}: HTTP ${response.status}`);
-  }
-  const manifest = (await response.json()) as HGRPAssetManifest;
-  void retainCachedAssets([
-    url,
-    ...Object.values(manifest.files).map((file) => new URL(file, url).href),
-  ]);
-  return { manifest, url };
+async function openStageAssets(): Promise<HGRPAssetSet> {
+  const assets = await openHGRPAssetSet(
+    new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href,
+  );
+  void retainCachedAssets(assets.urls());
+  return assets;
 }
 
 function folderOf(path: string): string {
   return path.split('/')[0];
 }
 
-function readRoster({
-  manifest,
-  url: manifestUrl,
-}: {
-  manifest: HGRPAssetManifest;
-  url: string;
-}): HGRPStageCharacter[] {
-  // Every file of a kind, keyed by its path under the hgrp root, with its URL made absolute
-  const byKind = new Map<HGRPAssetKind, Map<string, string>>();
-  for (const [path, url] of Object.entries(manifest.files)) {
-    const kind = hgrpAssetKind(path);
-    if (!kind) continue;
-    const files = byKind.get(kind) ?? new Map<string, string>();
-    files.set(path, new URL(url, manifestUrl).href);
-    byKind.set(kind, files);
-  }
-  const filesOf = (kind: HGRPAssetKind) => byKind.get(kind) ?? new Map<string, string>();
-  const fileIn = (kind: HGRPAssetKind, folder: string, name: string) =>
-    filesOf(kind).get(`${folder}/${name}`);
+function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
+  const fileIn = (folder: string, name: string) => assets.url(`${folder}/${name}`);
 
-  const inFolder = (kind: HGRPAssetKind) => {
+  const inFolder = (kind: 'skillCamera' | 'worldWeapon') => {
     const byFolder = new Map<string, Record<string, string>>();
-    for (const [path, url] of filesOf(kind)) {
+    for (const [path, url] of assets.filesOf(kind)) {
       const folder = folderOf(path);
       const urls = byFolder.get(folder) ?? {};
       urls[path.slice(folder.length + 1)] = url;
@@ -395,7 +364,7 @@ function readRoster({
   const worldUrlsByFolder = inFolder('worldWeapon');
 
   const propClipUrlsByFolder = new Map<string, Record<string, string>>();
-  for (const [path, url] of filesOf('propClip')) {
+  for (const [path, url] of assets.filesOf('propClip')) {
     const folder = folderOf(path);
     const urls = propClipUrlsByFolder.get(folder) ?? {};
     urls[path.slice(`${folder}/clips/`.length).replace(/\.glb$/, '')] = url;
@@ -403,7 +372,7 @@ function readRoster({
   }
 
   const textureUrlsByFolder = new Map<string, Record<string, string>>();
-  for (const [path, url] of filesOf('texture')) {
+  for (const [path, url] of assets.filesOf('texture')) {
     const folder = folderOf(path);
     const urls = textureUrlsByFolder.get(folder) ?? {};
     urls[path.split('/').pop()!] = url;
@@ -416,10 +385,10 @@ function readRoster({
   // on the stage is one pool: a character lists its own first, then the shared body-type sets,
   // then everyone else's.
   const clipInfo = new Map<string, HGRPClipIndex['clips'][number]>();
-  for (const [folder, index] of Object.entries(manifest.clipIndexes)) {
+  for (const [folder, index] of Object.entries(assets.manifest.clipIndexes)) {
     for (const clip of index.clips) clipInfo.set(`${folder}/${clip.name}`, clip);
   }
-  const clipPool = [...filesOf('clip')]
+  const clipPool = [...assets.filesOf('clip')]
     .map(([path, url]) => {
       const folder = hgrpClipFolderOf(path);
       const clip = path
@@ -449,9 +418,9 @@ function readRoster({
   ];
 
   const roster: { folder: string; character: HGRPStageCharacter }[] = [];
-  for (const [path, modelUrl] of filesOf('model')) {
+  for (const [path, modelUrl] of assets.filesOf('model')) {
     const folder = folderOf(path);
-    const presetUrl = fileIn('preset', folder, 'preset.json');
+    const presetUrl = fileIn(folder, 'preset.json');
     if (!presetUrl) {
       console.warn(`[hgrp] ${folder} has no preset.json, skipped`);
       continue;
@@ -467,15 +436,15 @@ function readRoster({
           presetUrl,
           textureUrls: textureUrlsByFolder.get(folder) ?? {},
           clips: clipsFor(folder),
-          avatarUrl: fileIn('avatar', folder, 'avatar.json'),
-          avatarBindingUrl: fileIn('avatarBinding', folder, 'avatar.binding.json'),
-          facialUrl: fileIn('facial', folder, 'facial.json'),
-          lightingUrl: fileIn('lighting', folder, 'lighting.json'),
-          lightingBindingUrl: fileIn('lightingBinding', folder, 'lighting.binding.json'),
-          attachmentsUrl: fileIn('attachments', folder, 'attachments.json'),
-          vfxUrl: fileIn('vfxTriggers', folder, 'vfx.json'),
-          animatorUrl: fileIn('animator', folder, 'animator.json'),
-          battleUrl: fileIn('battle', folder, 'battle.json'),
+          avatarUrl: fileIn(folder, 'avatar.json'),
+          avatarBindingUrl: fileIn(folder, 'avatar.binding.json'),
+          facialUrl: fileIn(folder, 'facial.json'),
+          lightingUrl: fileIn(folder, 'lighting.json'),
+          lightingBindingUrl: fileIn(folder, 'lighting.binding.json'),
+          attachmentsUrl: fileIn(folder, 'attachments.json'),
+          vfxUrl: fileIn(folder, 'vfx.json'),
+          animatorUrl: fileIn(folder, 'animator.json'),
+          battleUrl: fileIn(folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
           skillCameraUrls: skillCameraUrlsByFolder.get(folder) ?? {},
           worldUrls: worldUrlsByFolder.get(folder) ?? {},
@@ -506,57 +475,35 @@ function readRoster({
   return roster.sort((a, b) => rank(a.folder) - rank(b.folder)).map((entry) => entry.character);
 }
 
-function readGameplaySettingUrls({
-  manifest,
-  url: manifestUrl,
-}: {
-  manifest: HGRPAssetManifest;
-  url: string;
-}): Partial<Record<HGRPGameplaySettingName, string>> {
+function readGameplaySettingUrls(
+  assets: HGRPAssetSet,
+): Partial<Record<HGRPGameplaySettingName, string>> {
   const urls: Partial<Record<HGRPGameplaySettingName, string>> = {};
   for (const name of HGRP_GAMEPLAY_SETTING_NAMES) {
-    const file = manifest.files[`_global/${name}.json`];
-    if (file) urls[name] = new URL(file, manifestUrl).href;
+    const url = assets.url(`_global/${name}.json`);
+    if (url) urls[name] = url;
   }
   return urls;
 }
 
 // The weapon library: every weapon of _weapons/index.json, with the files of its model
-async function readWeapons({
-  manifest,
-  url: manifestUrl,
-}: {
-  manifest: HGRPAssetManifest;
-  url: string;
-}): Promise<HGRPWeaponSource[]> {
-  const urls = new Map<string, string>();
+async function readWeapons(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
   const textureUrls: Record<string, string> = {};
-  let indexUrl: string | undefined;
-  for (const [path, url] of Object.entries(manifest.files)) {
-    const kind = hgrpAssetKind(path);
-    const href = new URL(url, manifestUrl).href;
-    if (kind === 'weaponIndex') indexUrl = href;
-    else if (kind === 'weaponTexture') textureUrls[path.split('/').pop()!] = href;
-    else if (
-      kind === 'weaponModel' ||
-      kind === 'weaponPreset' ||
-      kind === 'weaponRefined' ||
-      kind === 'weaponEffects'
-    ) {
-      urls.set(path, href);
-    }
+  for (const [path, url] of assets.filesOf('weaponTexture')) {
+    textureUrls[path.split('/').pop()!] = url;
   }
+  const indexUrl = assets.url('_weapons/index.json');
   if (!indexUrl) return [];
   const index = (await (await fetch(indexUrl)).json()) as HGRPWeaponIndex;
   return Object.entries(index.weapons).flatMap(([id, weapon]) => {
-    const modelUrl = urls.get(`_weapons/${weapon.model}/${weapon.model}.glb`);
-    const presetUrl = urls.get(`_weapons/${weapon.model}/preset.json`);
+    const modelUrl = assets.url(`_weapons/${weapon.model}/${weapon.model}.glb`);
+    const presetUrl = assets.url(`_weapons/${weapon.model}/preset.json`);
     if (!modelUrl || !presetUrl) {
       console.warn(`[hgrp] weapon ${id}: model ${weapon.model} is not in the asset manifest`);
       return [];
     }
-    const refinedUrl = urls.get(`_weapons/${weapon.model}/refined.json`);
-    const effectsUrl = urls.get(`_weapons/${weapon.model}/effects.json`);
+    const refinedUrl = assets.url(`_weapons/${weapon.model}/refined.json`);
+    const effectsUrl = assets.url(`_weapons/${weapon.model}/effects.json`);
     return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsUrl, textureUrls }];
   });
 }
@@ -572,16 +519,16 @@ export function setHGRPStageScale(scale: number): void {
 
 export async function resetHGRPStage(): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
-  const manifest = await fetchHGRPAssetManifest();
-  hgrpStage.characters = readRoster(manifest);
-  const identities = await loadHGRPRoster(manifest.manifest, manifest.url);
+  const assets = await openStageAssets();
+  hgrpStage.characters = readRoster(assets);
+  const identities = await loadHGRPRoster(assets);
   for (const character of hgrpStage.characters) {
     character.identity = identities.get(character.label);
   }
-  hgrpStage.weapons = await readWeapons(manifest);
-  hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(manifest);
-  setHGRPVfxLibrary(createVfxLibrary(manifest.manifest, manifest.url));
-  setHGRPWeatherSource(manifest.manifest, manifest.url);
+  hgrpStage.weapons = await readWeapons(assets);
+  hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(assets);
+  setHGRPVfxLibrary(createVfxLibrary(assets));
+  setHGRPWeatherSource(assets);
 }
 
 export function hgrpScaleFromUrl(): number {

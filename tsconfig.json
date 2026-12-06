@@ -29,7 +29,9 @@
       "@renderer": ["./packages/renderer/src"],
       "@renderer/*": ["./packages/renderer/src/*"],
       "@animation": ["./packages/animation/src"],
-      "@animation/*": ["./packages/animation/src/*"]
+      "@animation/*": ["./packages/animation/src/*"],
+      "@hgrp": ["./packages/hgrp/src"],
+      "@hgrp/*": ["./packages/hgrp/src/*"]
     }
   },
   "include": ["./packages/*/src/**/*.ts", "./packages/*/src/**/*.tsx", "./packages/*/src/**/*.d.ts", "global.d.ts"],

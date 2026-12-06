@@ -7,7 +7,7 @@ import {
   type CharacterRainTextures,
   sceneWeather,
 } from '@renderer/webGPU/renderer/sceneWeather';
-import type { HGRPAssetManifest } from './assetManifest';
+import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 
 // `_global/weather.json` (scripts/hgrp/weather.mjs): the client's WaterInteractSettings and
 // rain presetting, with the texture paths under the hgrp root
@@ -25,16 +25,12 @@ export interface HGRPWeatherData {
 
 const WEATHER_PATH = '_global/weather.json';
 
-// What the asset manifest publishes of the weather: the data file and every file's URL by path
-let source: { url: string; urls: Map<string, string> } | undefined;
+// The asset set the weather data and its textures are read from
+let source: HGRPAssetSet | undefined;
 let loaded: Promise<void> = Promise.resolve();
 
-export function setHGRPWeatherSource(manifest: HGRPAssetManifest, manifestUrl: string): void {
-  const urls = new Map(
-    Object.entries(manifest.files).map(([path, file]) => [path, new URL(file, manifestUrl).href]),
-  );
-  const url = urls.get(WEATHER_PATH);
-  source = url ? { url, urls } : undefined;
+export function setHGRPWeatherSource(assets: HGRPAssetSet): void {
+  source = assets;
 }
 
 /** The scene's weather: whether it rains on the characters, how hard, the preview override. */
@@ -75,11 +71,12 @@ export function installHGRPWeather(world: World): void {
 }
 
 async function loadWeather(weather: WeatherComponent): Promise<void> {
-  if (!source) {
+  const assets = source;
+  const url = assets?.url(WEATHER_PATH);
+  if (!assets || !url) {
     console.warn(`[hgrp] ${WEATHER_PATH} is not in the asset manifest: characters stay dry`);
     return;
   }
-  const { url, urls } = source;
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -93,7 +90,7 @@ async function loadWeather(weather: WeatherComponent): Promise<void> {
     };
     sceneWeather.textureTiling = data.characterRainTextureTiling;
     const texture = (key: keyof HGRPWeatherData['textures']) => {
-      const textureUrl = urls.get(data.textures[key]);
+      const textureUrl = assets.url(data.textures[key]);
       if (!textureUrl) throw new Error(`${data.textures[key]} is not in the asset manifest`);
       return decodeTexture(textureUrl);
     };

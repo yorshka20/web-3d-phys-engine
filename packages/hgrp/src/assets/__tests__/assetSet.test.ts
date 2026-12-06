@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+import { hgrpAssetSet } from '../assetSet';
+import type { HGRPAssetManifest } from '../manifest';
+
+const MANIFEST: HGRPAssetManifest = {
+  files: {
+    'pelica/pelica.glb': 'pelica/pelica.0a1b.glb',
+    'pelica/preset.json': 'pelica/preset.2c3d.json',
+    'laevat/preset.json': 'laevat/preset.4e5f.json',
+    '_global/roster.json': '_global/roster.6a7b.json',
+  },
+  clipIndexes: {},
+};
+const MANIFEST_URL = 'https://cdn.example/hgrp/manifest.json';
+
+function respond(body: unknown, status = 200): Response {
+  return { ok: status < 400, status, json: async () => body } as Response;
+}
+
+describe('hgrpAssetSet', () => {
+  it('resolves published paths against the manifest URL', () => {
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL);
+    expect(set.url('pelica/pelica.glb')).toBe('https://cdn.example/hgrp/pelica/pelica.0a1b.glb');
+    expect(set.url('pelica/avatar.json')).toBeUndefined();
+    expect(set.urls()[0]).toBe(MANIFEST_URL);
+    expect(set.urls()).toHaveLength(5);
+  });
+
+  it('lists the files of a kind, narrowed to a folder', () => {
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL);
+    expect([...set.filesOf('preset').keys()]).toEqual(['pelica/preset.json', 'laevat/preset.json']);
+    expect([...set.filesOf('preset', 'laevat').keys()]).toEqual(['laevat/preset.json']);
+    expect(set.filesOf('battle').size).toBe(0);
+  });
+
+  it('reads a JSON file once and checks its schema version', async () => {
+    const fetchFn = vi.fn(async () => respond({ schemaVersion: 2, characters: {} }));
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, fetchFn as unknown as typeof fetch);
+    const [a, b] = await Promise.all([
+      set.json('_global/roster.json', 2, 'roster.mjs'),
+      set.json('_global/roster.json', 2, 'roster.mjs'),
+    ]);
+    expect(a).toBe(b);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await expect(set.json('pelica/preset.json', 2, 'convert.mjs')).resolves.toBeDefined();
+  });
+
+  it('names the cook step on a version mismatch and forgets the failed read', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(respond({ schemaVersion: 1 }))
+      .mockResolvedValueOnce(respond({ schemaVersion: 2 }));
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, fetchFn as unknown as typeof fetch);
+    await expect(set.json('_global/roster.json', 2, 'scripts/hgrp/roster.mjs')).rejects.toThrow(
+      /expected 2 \(re-run scripts\/hgrp\/roster\.mjs\)/,
+    );
+    await expect(set.json('_global/roster.json', 2, 'scripts/hgrp/roster.mjs')).resolves.toEqual({
+      schemaVersion: 2,
+    });
+    await expect(set.json('pelica/avatar.json', 1, 'convert.mjs')).rejects.toThrow(
+      /not in the asset manifest/,
+    );
+  });
+});

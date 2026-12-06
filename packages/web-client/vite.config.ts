@@ -86,6 +86,7 @@ export default defineConfig(({ mode, command }) => {
         '@renderer': resolve(__dirname, '../renderer/src'),
         '@renderer/*': resolve(__dirname, '../renderer/src'),
         '@animation': resolve(__dirname, '../animation/src'),
+        '@hgrp': resolve(__dirname, '../hgrp/src'),
       },
     },
     optimizeDeps: {

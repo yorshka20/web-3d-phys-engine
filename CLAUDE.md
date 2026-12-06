@@ -37,12 +37,13 @@ pnpm dev
 ### Tests
 
 **Vitest is the only test runner** (Jest was removed 2026-12-03). There is **no root `test`
-script** and no root vitest config — tests run per package. Four packages have a Vitest setup:
+script** and no root vitest config — tests run per package. Five packages have a Vitest setup:
 ecs (`packages/ecs/vitest.config.ts`, jsdom + setup file), renderer
 (`packages/renderer/vitest.config.ts`, node environment, mirrors the ecs aliases/loaders),
 animation (`packages/animation/vitest.config.ts`, node environment, its own alias only) and
 web-client (`packages/web-client/vitest.config.ts`, node environment, the renderer's aliases;
-the stage modules' pure data resolution):
+the stage modules' pure data resolution) and hgrp (`packages/hgrp/vitest.config.ts`, node
+environment, every alias below web-client):
 
 ```bash
 pnpm --filter @web-3d-phys-engine/ecs test:run        # all ecs tests
@@ -53,6 +54,7 @@ pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material   # HGRP
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
 pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid solver, face rig
 pnpm --filter @web-3d-phys-engine/web-client test     # hgrp gameplay data resolution
+pnpm --filter @web-3d-phys-engine/hgrp test           # the asset set, formats and readers
 ```
 
 Tests that load a converted glb (clip sampling, root motion, gait speeds, the humanoid binding)
@@ -116,7 +118,7 @@ happened to a metal-shading fix: three commits for one bug that was still broken
 
 ### Monorepo layout and module resolution (read this first)
 
-Four source packages plus an asset submodule:
+Five source packages plus an asset submodule:
 
 - `packages/ecs` — ECS core plus all game components/systems (including the render *systems*).
 - `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
@@ -130,6 +132,10 @@ Four source packages plus an asset submodule:
   `attachGLTFClips`) stays in the renderer's `assets/`.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
   CPU rayTracing subsystem.
+- `packages/hgrp` — the Arknights: Endfield asset set on the engine: the published set and its
+  manifest (`assets/`: the file-kind table, `HGRPAssetSet` — the one way a cooked file is
+  located and read — and the roster). Game data only; it imports ecs / renderer / animation and
+  none of them imports it.
 - `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 - `tools/hgrp-cook` — Rust crate, the HGRP converter's clip bake and KTX2 texture encoder
@@ -140,15 +146,15 @@ Four source packages plus an asset submodule:
   `scripts/hgrp/cook-compare.mjs` (`--clips-within-tolerance` for one that only moves rounding).
 
 **Nothing is ever built as a package.** All cross-package imports go through the `@ecs/*` /
-`@renderer/*` / `@animation/*` aliases straight to source; the workspace packages are one compilation unit split
+`@renderer/*` / `@animation/*` / `@hgrp/*` aliases straight to source; the workspace packages are one compilation unit split
 across directories. Package-name imports (`@web-3d-phys-engine/*`) do not appear in source, and
 ecs/renderer deliberately declare no workspace dependency on each other (doing so created a pnpm
 cyclic-dependency warning). `packages/renderer`'s `main: dist` + `tsc -b` build script is
 vestigial — nothing consumes `dist`.
 
 Aliases are declared in **places that must stay in sync**: root `tsconfig.json` `paths`,
-`packages/web-client/vite.config.ts` `resolve.alias`, and the vitest configs of ecs, renderer
-and animation.
+`packages/web-client/vite.config.ts` `resolve.alias`, and the vitest configs of ecs, renderer,
+animation, hgrp and web-client (a package's config lists the aliases of what it may import).
 
 TypeScript uses `module: ESNext` + `moduleResolution: bundler`. Why (and why NodeNext doesn't
 work here, and how to handle a dependency whose `exports` map blocks deep type imports) is
@@ -156,8 +162,9 @@ documented in `docs/toolchain.md` — read it before touching module/resolution 
 
 ### The ecs ↔ renderer coupling
 
-Target rule: dependencies flow one way — `web-client → ecs → renderer → animation →
-(third-party only)`; ecs and web-client also import animation directly. `packages/animation`
+Target rule: dependencies flow one way — `web-client → hgrp → ecs → renderer → animation →
+(third-party only)`; ecs, hgrp and web-client also import animation directly, and an `@hgrp`
+import below web-client is a layering violation. `packages/animation`
 imports no other package: a `@renderer` / `@ecs` import there is a layering violation.
 The renderer owns its input vocabulary (`geometry/`, `assets/`, `material/`, `frame/` — the
 `FrameData` contract lives in `@renderer/frame/types`), and its only remaining `@ecs` imports are
@@ -342,7 +349,7 @@ self-signed cert that is only good for localhost.
 
 **HGRP assets never enter the bundle.** The stage discovers its roster at runtime from an asset
 manifest at `VITE_HGRP_MANIFEST` (contract and the one table of published file kinds:
-`stages/hgrp/assetManifest.ts`). In dev, `hgrpAssets.ts`'s plugin generates it per request from
+`@hgrp/assets/manifest.ts`). In dev, `hgrpAssets.ts`'s plugin generates it per request from
 the gitignored `assets/hgrp/`, so a newly converted character appears on reload. A deployment
 publishes the set separately under content-hashed names and points the build at its hashed
 manifest, so an unchanged asset keeps its URL and every cache of it across app builds; the

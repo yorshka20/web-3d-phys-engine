@@ -17,7 +17,7 @@ import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
-import { type HGRPAssetManifest, hgrpAssetKind } from './assetManifest';
+import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 
 // The cooked effect library (`<hgrp root>/_vfx/`, scripts/hgrp/vfx.mjs) as the particle
 // simulation consumes it. Effects and their presets come in packs (`_vfx/packs/`,
@@ -58,8 +58,7 @@ const BLEND_SRC_ALPHA = 5;
 const BLEND_ONE_MINUS_SRC_ALPHA = 10;
 
 export interface VfxLibrary {
-  manifestUrl: string;
-  manifest: HGRPAssetManifest;
+  assets: HGRPAssetSet;
   // The pack index, fetched on first use
   index?: Promise<VfxPackIndex>;
   readonly packs: Map<string, Promise<VfxPack>>;
@@ -90,14 +89,12 @@ export interface LoadedEntityVfx {
   materials: VfxMaterialReport;
 }
 
-export function createVfxLibrary(manifest: HGRPAssetManifest, manifestUrl: string): VfxLibrary {
+export function createVfxLibrary(assets: HGRPAssetSet): VfxLibrary {
   return {
-    manifestUrl,
-    manifest,
+    assets,
     packs: new Map(),
     loads: new Map(),
-    entityEffects: Object.keys(manifest.files)
-      .filter((path) => hgrpAssetKind(path) === 'vfxEntity')
+    entityEffects: [...assets.filesOf('vfxEntity').keys()]
       .map((path) => path.slice(VFX_ENTITY_ROOT.length, -'.entity.json'.length))
       .sort(),
     entityLoads: new Map(),
@@ -191,7 +188,7 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
           asset.capture = { materialKey: material.materialKey, material };
         }
       } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
-        if (library.manifest.files[`${VFX_ROOT}textures/${effect.dissolveTexture}`]) {
+        if (library.assets.url(`${VFX_ROOT}textures/${effect.dissolveTexture}`)) {
           asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);
         } else {
           materials.missingTextures.push(effect.dissolveTexture);
@@ -206,9 +203,9 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
 }
 
 function vfxUrl(library: VfxLibrary, path: string): string {
-  const file = library.manifest.files[VFX_ROOT + path];
-  if (!file) throw new Error(`${VFX_ROOT}${path} is not in the asset manifest`);
-  return new URL(file, library.manifestUrl).href;
+  const url = library.assets.url(VFX_ROOT + path);
+  if (!url) throw new Error(`${VFX_ROOT}${path} is not in the asset manifest`);
+  return url;
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -406,7 +403,7 @@ async function loadMaterialTextures(
   const textures: Record<string, string> = {};
   await Promise.all(
     Object.entries(source.textures).map(async ([slot, file]) => {
-      if (!library.manifest.files[`${VFX_ROOT}textures/${file}`]) {
+      if (!library.assets.url(`${VFX_ROOT}textures/${file}`)) {
         report.missingTextures.push(file);
         return;
       }

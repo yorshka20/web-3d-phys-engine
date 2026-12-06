@@ -3,7 +3,7 @@
  * `_global/ui/ui.json` (the squad UI: CharacterTable names and the horizontal head card sprite,
  * `charhorheadicon/<charId>`) into
  *
- *   _global/roster.json              HGRPRosterData (packages/web-client/src/stages/hgrp/roster.ts)
+ *   _global/roster.json              HGRPRosterData (packages/hgrp/src/assets/roster.ts)
  *   _global/roster/<charId>.png      the head card's texture, verbatim
  *
  * A character folder is matched to its CharacterTable entry by `chr_<id>_<folder>`; a skin

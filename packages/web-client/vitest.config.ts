@@ -23,6 +23,8 @@ export default defineConfig({
       { find: /^@renderer$/, replacement: resolve(__dirname, '../renderer/src') },
       { find: /^@animation\/(.*)/, replacement: resolve(__dirname, '../animation/src/$1') },
       { find: /^@animation$/, replacement: resolve(__dirname, '../animation/src') },
+      { find: /^@hgrp\/(.*)/, replacement: resolve(__dirname, '../hgrp/src/$1') },
+      { find: /^@hgrp$/, replacement: resolve(__dirname, '../hgrp/src') },
     ],
   },
 });

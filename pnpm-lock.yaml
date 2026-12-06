@@ -81,6 +81,8 @@ importers:
         specifier: 4.0.3
         version: 4.0.3
 
+  packages/hgrp: {}
+
   packages/renderer:
     dependencies:
       '@gltf-transform/core':

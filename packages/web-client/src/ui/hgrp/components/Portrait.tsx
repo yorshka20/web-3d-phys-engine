@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { HGRPPortrait } from '../../../stages/hgrp/roster';
+import type { HGRPPortrait } from '@hgrp/assets/roster';
 
 interface PortraitProps {
   portrait: HGRPPortrait | undefined;

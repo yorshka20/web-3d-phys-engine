@@ -1,9 +1,10 @@
 // The roster's names and portraits (scripts/hgrp/roster.mjs): what the game calls each
 // character and its horizontal head card, keyed by character folder. A folder the data does not
 // name (no CharacterTable entry) keeps its folder name and draws no portrait.
-import type { HGRPAssetManifest } from './assetManifest';
+import type { HGRPAssetSet } from './assetSet';
 
 export const HGRP_ROSTER_SCHEMA_VERSION = 2;
+const HGRP_ROSTER_PATH = '_global/roster.json';
 
 export interface HGRPRosterEntry {
   charId: string;
@@ -38,27 +39,23 @@ export interface HGRPCharacterIdentity {
 
 /** Each named folder's identity, with its portrait URL resolved; empty when the set has none. */
 export async function loadHGRPRoster(
-  manifest: HGRPAssetManifest,
-  manifestUrl: string,
+  assets: HGRPAssetSet,
 ): Promise<Map<string, HGRPCharacterIdentity>> {
   const identities = new Map<string, HGRPCharacterIdentity>();
-  const file = manifest.files['_global/roster.json'];
-  if (!file) return identities;
-  const url = (path: string) => new URL(path, manifestUrl).href;
-  const data = (await (await fetch(url(file))).json()) as HGRPRosterData;
-  if (data.schemaVersion !== HGRP_ROSTER_SCHEMA_VERSION) {
-    throw new Error(
-      `[hgrp] roster.json schemaVersion ${data.schemaVersion}, expected ${HGRP_ROSTER_SCHEMA_VERSION}`,
-    );
-  }
+  if (!assets.url(HGRP_ROSTER_PATH)) return identities;
+  const data = await assets.json<HGRPRosterData>(
+    HGRP_ROSTER_PATH,
+    HGRP_ROSTER_SCHEMA_VERSION,
+    'scripts/hgrp/roster.mjs',
+  );
   for (const [folder, entry] of Object.entries(data.characters)) {
-    const cardFile = entry.portrait && manifest.files[`_global/${entry.portrait.file}`];
+    const cardUrl = entry.portrait && assets.url(`_global/${entry.portrait.file}`);
     identities.set(folder, {
       name: entry.name,
       rarity: entry.rarity,
       portrait:
-        entry.portrait && cardFile
-          ? { url: url(cardFile), texture: entry.portrait.texture, crop: entry.portrait.crop }
+        entry.portrait && cardUrl
+          ? { url: cardUrl, texture: entry.portrait.texture, crop: entry.portrait.crop }
           : undefined,
     });
   }
