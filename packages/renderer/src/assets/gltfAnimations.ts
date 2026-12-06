@@ -84,13 +84,15 @@ export function convertGLTFAnimations(
  * Extract the posing data a static load throws away: the node hierarchy (kept as local TRS
  * so animation channels can drive t/r/s independently), the skins' joint lists and inverse
  * bind matrices, and the animation clips. Returns nothing for a document with neither a
- * skin nor an animation, so static models keep their flattened-instance representation.
+ * skin nor an animation, so static models keep their flattened-instance representation —
+ * unless `posed`: a model whose clips are attached afterwards (attachGLTFClips) needs its
+ * hierarchy whatever its own document carries.
  */
-export function extractGLTFRig(doc: Document): Partial<GLTFModel> {
+export function extractGLTFRig(doc: Document, posed = false): Partial<GLTFModel> {
   const root = doc.getRoot();
   const sourceSkins = root.listSkins();
   const sourceAnimations = root.listAnimations();
-  if (sourceSkins.length === 0 && sourceAnimations.length === 0) {
+  if (!posed && sourceSkins.length === 0 && sourceAnimations.length === 0) {
     return {};
   }
 

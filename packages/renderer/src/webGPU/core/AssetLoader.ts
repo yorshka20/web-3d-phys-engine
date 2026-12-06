@@ -65,6 +65,9 @@ export interface HGRPCharacterLoad {
   preset: HGRPPreset;
   textures: Readonly<Record<string, ByteSource>>; // texture filename -> its bytes
   flags?: HGRPCharacterFlags;
+  // Posed by clips attached afterwards (loadGLTFClips): the node hierarchy is kept even when
+  // the model has no skin or animation of its own, a rigid prop whose nodes its clips move
+  posed?: boolean;
   // A variant of the model, applied to its document before it is registered
   edits?: GLTFDocumentEdits;
   priority?: 'low' | 'normal' | 'high';
@@ -297,6 +300,7 @@ export class AssetLoader {
     materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
     // The joint the HGRP materials shading in the head's frame take as their object frame
     headJoint?: string,
+    posed = false,
   ): Promise<void> {
     try {
       const root = doc.getRoot();
@@ -359,7 +363,7 @@ export class AssetLoader {
         instances.push({ meshIndex, worldMatrix, skinIndex, node: root.listNodes().indexOf(node) });
       }
 
-      const rig = extractGLTFRig(doc);
+      const rig = extractGLTFRig(doc, posed);
 
       // Materials that shade in a joint's frame (the HGRP face shader, in the head's) learn
       // their joint from the skin they are drawn with.
@@ -425,7 +429,16 @@ export class AssetLoader {
   private static readonly modelLoads = new Map<string, Promise<void>>();
 
   private static async fetchHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
-    const { model, assetId, preset, textures, flags = {}, edits, priority = 'normal' } = config;
+    const {
+      model,
+      assetId,
+      preset,
+      textures,
+      flags = {},
+      posed,
+      edits,
+      priority = 'normal',
+    } = config;
     const onProgress = config.onProgress ?? (() => {});
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
     // The model downloads alongside the textures: every file's size is then known from the
@@ -482,6 +495,7 @@ export class AssetLoader {
         );
       },
       preset.headJoint,
+      posed,
     );
   }
 

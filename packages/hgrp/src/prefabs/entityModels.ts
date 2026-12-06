@@ -72,16 +72,17 @@ async function loadEntityModel(
   if (!model || !presetFile) throw new Error(`[hgrp] entity model ${id} is not in the asset set`);
   const assetId = `_entities/${id}`;
   if (!assetRegistry.getAssetDescriptor(assetId)) {
+    const clips = (row.animator?.states ?? []).flatMap((state) => {
+      const source = state.clip && assets.file(`_entities/${state.clip}`);
+      return source && state.clipName ? [{ name: state.clipName, source }] : [];
+    });
     await AssetLoader.loadHGRPCharacter({
       model,
       assetId,
       preset: await readJson<HGRPPreset>(presetFile),
       textures,
       flags: {},
-    });
-    const clips = (row.animator?.states ?? []).flatMap((state) => {
-      const source = state.clip && assets.file(`_entities/${state.clip}`);
-      return source && state.clipName ? [{ name: state.clipName, source }] : [];
+      posed: clips.length > 0,
     });
     await AssetLoader.loadGLTFClips(assetId, clips);
   }
