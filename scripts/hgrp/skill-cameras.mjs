@@ -78,7 +78,7 @@ export function cookCameraTrack(curves) {
  * Writes the tracks of `actor`'s skill cameras and returns key -> { clip, track } for its
  * battle.json, with the keys the export names no clip for.
  */
-export function cookSkillCameras({ src, out, actor, template, locate }) {
+export function cookSkillCameras({ src, out, actor, template, resolve }) {
   const config = template.componentList
     ?.map((c) => c.skillCameraConfig)
     .find((c) => c?._keyData?.length);
@@ -88,8 +88,8 @@ export function cookSkillCameras({ src, out, actor, template, locate }) {
   const dir = path.join(out, actor, CAMERA_DIR);
   fs.rmSync(dir, { recursive: true, force: true });
   config._keyData.forEach((key, i) => {
-    const clip = config._valueData[i]?.clipName;
-    const located = clip ? locate(clip) : undefined;
+    const { clipName: clip, clipDir } = config._valueData[i] ?? {};
+    const located = resolve(clipDir, clip);
     const file = located?.row.curvesFile;
     if (!file) {
       unresolved.push(key);

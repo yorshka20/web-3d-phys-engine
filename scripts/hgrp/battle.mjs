@@ -61,47 +61,65 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// clip name -> the export folder (relative to its root) whose manifest delivers it, with its
-// manifest row: the character's own folder first, then its body type's set, the other sets its
-// montages play, then the body-less placeholders, and last another character's own folder
-// (bounda's dash attack plays yvonne's humanoid clip)
-function clipLocator(src, actor, clipSets) {
-  const others = fs
-    .readdirSync(src)
-    .filter((name) => !name.startsWith('_') && name !== actor)
-    .sort();
-  const folders = [actor, ...clipSets.map((set) => `_common/${set}`), '_common/any', ...others];
-  return (clip) => {
-    for (const folder of folders) {
-      const row = deliveredClips(src, folder).get(clip);
-      if (row) return { folder, row };
-    }
-    return undefined;
-  };
+// A delivered clip by the reference a battle file makes to it: the export resolves every
+// montage and skill camera reference by its PathID and writes the clip's folder (`clipDir`,
+// `<folder>/clips`) and delivered name, unique within that folder (same-named clip objects are
+// delivered with a `_p<PathID>` suffix). Names are not unique across folders or object kinds,
+// so a reference is never looked up by name alone. Returns undefined for a reference the export
+// left unresolved (no clipDir) or whose clip moves nothing (status other than ok).
+function deliveredClip(src, clipDir, clip) {
+  if (!clipDir) return undefined;
+  if (path.posix.basename(clipDir) !== 'clips') throw new Error(`clip folder ${clipDir}`);
+  const rows = deliveredClips(src, clipDir);
+  const row = rows.get(clip);
+  if (!row) throw new Error(`${clipDir}/manifest.json has no clip ${clip}`);
+  return row.status === 'ok' ? { folder: path.posix.dirname(clipDir), row } : undefined;
 }
 
 const delivered = new Map();
-function deliveredClips(src, folder) {
-  const key = path.join(src, folder);
+function deliveredClips(src, clipDir) {
+  const key = path.join(src, clipDir);
   if (!delivered.has(key)) {
-    const manifest = path.join(key, 'clips', 'manifest.json');
+    const manifest = path.join(key, 'manifest.json');
     const rows = fs.existsSync(manifest) ? readJson(manifest).clips : [];
-    delivered.set(
-      key,
-      new Map(rows.filter((row) => row.status === 'ok').map((row) => [row.name, row])),
-    );
+    delivered.set(key, new Map(rows.map((row) => [row.name, row])));
   }
   return delivered.get(key);
 }
 
-function cookMontage(montage, locate) {
+// Edge-case patch: montage clip references the export left unresolved (no clipPathId / clipDir,
+// only the catalogue's lower-cased name) although it delivers the clip; the export-side fix is
+// requested in kb comms 2026-12-06-export-unresolved-montage-clip. An entry the export resolves
+// on its own fails the cook, so it is removed rather than left to shadow the export.
+const UNRESOLVED_EXPORT_CLIPS = {
+  zhuangfy: {
+    UltimateSkillHenshin: {
+      clipDir: 'zhuangfy/clips',
+      clip: 'A_actor_zhuangfy_battle_skill_ult_03',
+    },
+  },
+};
+
+// The clip a montage's clip reference plays, `info` being the export's clipInfo
+function montageClip(src, actor, montageName, info) {
+  const patched = UNRESOLVED_EXPORT_CLIPS[actor]?.[montageName];
+  if (patched && info.clipDir) {
+    throw new Error(
+      `${actor} ${montageName}: the export resolves ${info.clip} now; drop its UNRESOLVED_EXPORT_CLIPS entry`,
+    );
+  }
+  const { clipDir, clip } = patched ?? info;
+  return { clip, located: deliveredClip(src, clipDir, clip) };
+}
+
+function cookMontage(montage, resolve) {
   const clips = {};
   for (const [key, info] of Object.entries(montage)) {
     if (!/clipInfo$/i.test(key) || !info?.clip) continue;
     const slot = key === 'clipInfo' ? 'main' : key.replace(/ClipInfo$/, '');
-    const located = locate(info.clip);
+    const { clip, located } = resolve(info);
     clips[slot] = {
-      clip: info.clip,
+      clip,
       folder: located?.folder ?? null,
       length: info.length,
       humanoid: info.isHumanoid,
@@ -197,6 +215,15 @@ function cookAction(action, start, end) {
         onInterrupt: action.actionOnInterrupt
           ? animatorParameterOf(action.interruptionAction)
           : null,
+      };
+    case 'ModifyWeaponMountPoint+Data':
+      // WeaponComponent.AddWeaponMountPointModifier from start, removed at the action's OnEnd
+      return {
+        kind: 'weaponMount',
+        ...frames,
+        weapon: action.weaponIndex,
+        idle: action.overrideIdleMountPoint ? action.idleMountPoint : null,
+        fight: action.overrideFightMountPoint ? action.fightMountPoint : null,
       };
     case 'DamageAction+DamageActionData':
       return { kind: 'damage', ...frames };
@@ -460,15 +487,9 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
   const animConfig = readJson(path.join(dir, 'animConfig.json'));
 
   const bodyEntry = bodyTypes.characters[actor];
-  // characters.json names the character's own set; a character's montages may also play a few
-  // clips of another body type's set (dapan: panda and gentleman)
+  // characters.json names the character's own set
   const bodyClipSet = characters[actor]?.bodyType;
   if (!bodyClipSet) throw new Error(`${actor}: no body type in _global/characters.json`);
-  const clipSets = [
-    bodyClipSet,
-    ...Object.keys(bodyEntry?.commonClipSets ?? {}).filter((set) => set !== bodyClipSet),
-  ];
-  const locate = clipLocator(src, actor, clipSets);
 
   const mountPoints = {};
   for (const { value, node } of mountFile.mountPoints) {
@@ -494,7 +515,7 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
   for (const name of [...montagesUsed].sort()) {
     const montage = animConfig.montages[name];
     if (!montage) missingMontages.push(name);
-    else montages[name] = cookMontage(montage, locate);
+    else montages[name] = cookMontage(montage, (info) => montageClip(src, actor, name, info));
   }
 
   const abilityEntities = Object.fromEntries(
@@ -532,7 +553,7 @@ async function cookActor({ src, out, actor, enums, bodyTypes, characters }) {
     out,
     actor,
     template,
-    locate,
+    resolve: (clipDir, clip) => deliveredClip(src, clipDir, clip),
   });
 
   return {
