@@ -1,4 +1,3 @@
-import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
@@ -13,7 +12,7 @@ import {
   switchSquadLeader,
   takeCharacterControl,
 } from '@ecs/entities/controlledCharacter';
-import { CameraModeManager } from '@ecs/systems/rendering/CameraModeManager';
+import { CameraModeManager, type FollowView } from '@ecs/systems/rendering/CameraModeManager';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -83,7 +82,7 @@ interface ControlSession {
   locked: boolean;
   // While time is stopped the camera can leave its subject for the orbit camera; the follow
   // view it left, to return to
-  freeCamera: { yaw: number; pitch: number; distance: number } | undefined;
+  freeCamera: FollowView | undefined;
 }
 
 /** How far entering control mode has got with one squad member's clips and skill effects. */
@@ -431,7 +430,7 @@ export async function enterHGRPControl(
         target: entity.id,
         offset: members[session.leader].lookAt,
         lockPointer: true,
-        ...followZoomRange(camera, entity),
+        ...CameraModeManager.followZoomRangeFor(camera, entity),
       },
       { yaw: view?.azimuth ?? 0, pitch: view?.elevation ?? 0.2 },
     );
@@ -453,7 +452,11 @@ export function switchHGRPControl(world: World, index: number): void {
   // The look-at point eases over to the new target by the follow camera's damping
   const camera = activeCamera(world);
   camera?.tryGetComponent(CameraControlComponent)?.updateConfig({
-    follow: { target: entity.id, offset: next.lookAt, ...followZoomRange(camera, entity) },
+    follow: {
+      target: entity.id,
+      offset: next.lookAt,
+      ...CameraModeManager.followZoomRangeFor(camera, entity),
+    },
   });
   emit();
 }
@@ -495,39 +498,17 @@ export function hgrpFreeCamera(): boolean {
 export function setHGRPFreeCamera(world: World, free: boolean): void {
   if (!session || hgrpFreeCamera() === free || (free && !world.isTimeStopped())) return;
   const camera = activeCamera(world);
-  const control = camera?.tryGetComponent(CameraControlComponent);
-  const follow = control?.getFollowConfig();
-  if (!camera || !control || !follow?.target) return;
+  if (!camera) return;
   if (free) {
-    const state = control.getFollowState();
-    const subject = world.getEntityById(follow.target);
-    const scale = subject?.tryGetComponent(Transform3DComponent)?.scale[0];
-    if (!state?.point || !scale) return;
-    const target: [number, number, number] = [state.point[0], state.point[1], state.point[2]];
-    session.freeCamera = { yaw: state.yaw, pitch: state.pitch, distance: state.distance };
-    CameraModeManager.switchToOrbitMode(camera);
-    cameraViews().setPose(
-      { azimuth: state.yaw, elevation: state.pitch, distance: state.distance * scale, target },
-      { animate: false },
-    );
+    const handoff = CameraModeManager.followToOrbit(world, camera);
+    if (!handoff) return;
+    session.freeCamera = handoff.follow;
+    cameraViews().setPose(handoff.orbit, { animate: false });
   } else {
-    const view = session.freeCamera!;
+    CameraModeManager.orbitToFollow(camera, session.freeCamera!);
     session.freeCamera = undefined;
-    CameraModeManager.switchToFollowMode(camera, { ...follow, target: follow.target }, view);
   }
   emit();
-}
-
-// The follow camera zooms over the free camera's distance range, which is in world units; the
-// follow camera measures its distance in units of its target's scale
-function followZoomRange(
-  camera: Entity,
-  target: Entity,
-): { minDistance: number; maxDistance: number } | undefined {
-  const orbit = camera.tryGetComponent(CameraControlComponent)?.getOrbitConfig();
-  const scale = target.tryGetComponent(Transform3DComponent)?.scale[0];
-  if (!orbit || !scale) return undefined;
-  return { minDistance: orbit.minDistance / scale, maxDistance: orbit.maxDistance / scale };
 }
 
 // World units per metre of the squad's formation led by `character`

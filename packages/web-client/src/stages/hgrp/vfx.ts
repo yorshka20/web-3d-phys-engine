@@ -7,10 +7,8 @@ import {
   ENTITY_ROOT_HELPER,
   EntityRenderVfxComponent,
 } from '@ecs/components/rendering/EntityRenderVfxComponent';
-import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
-import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { World } from '@ecs/core/ecs/World';
-import { PARTICLE_STEP } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
+import { clipEffectsCaughtUp } from '@ecs/systems/rendering/particles/settled';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
@@ -263,25 +261,6 @@ export function restartHGRPVfx(character: HGRPStageCharacter): void {
   }
 }
 
-// Whether every clip effect has been brought to its clip's playhead
-function vfxCaughtUp(world: World): boolean {
-  for (const host of world.getEntitiesWithComponents([ClipEffectsComponent])) {
-    const clips = host.getComponent<ClipEffectsComponent>(ClipEffectsComponent.componentName);
-    if (clips.restart) return false;
-  }
-  for (const entity of world.getEntitiesWithComponents([ParticleEffectComponent])) {
-    const fx = entity.getComponent<ParticleEffectComponent>(ParticleEffectComponent.componentName);
-    if (fx.clock.kind !== 'clip') continue;
-    const host = world.getEntityById(fx.clock.host);
-    const playing = host?.tryGetComponent(AnimGraphComponent)?.current;
-    if (!playing) continue;
-    if (!fx.simulation) return false;
-    const target = Math.max(0, playing.elapsed - fx.startTime);
-    if (Math.abs(target - fx.time) > PARTICLE_STEP) return false;
-  }
-  return true;
-}
-
 /**
  * Resolves once the effect loads in flight have landed and every effect has been simulated to
  * its clip's playhead (a far seek catches up over a few frames), so a picture taken after it
@@ -289,7 +268,7 @@ function vfxCaughtUp(world: World): boolean {
  */
 export async function hgrpVfxSettled(world: World): Promise<void> {
   while (pending.size > 0) await Promise.all(pending);
-  for (let frame = 0; frame < CATCH_UP_FRAMES && !vfxCaughtUp(world); frame++) {
+  for (let frame = 0; frame < CATCH_UP_FRAMES && !clipEffectsCaughtUp(world); frame++) {
     await afterPresentedFrames(1);
   }
 }

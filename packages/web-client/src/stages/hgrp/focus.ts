@@ -2,14 +2,9 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { onSceneDoubleClick } from '../../ui/camera/pick';
-import { cameraViews, setFocusProvider, WorldSphere } from '../../ui/camera/views';
-import {
-  hgrpCharacterHeadSphere,
-  hgrpCharacterSphere,
-  hgrpStage,
-  HGRPStageCharacter,
-  hgrpOnStage,
-} from './characters';
+import { cameraViews, setFocusProvider, type WorldSphere } from '../../ui/camera/views';
+import { enclosingSphere, entityWorldSphere } from '@ecs/utils/worldBounds';
+import { hgrpCharacterHeadSphere, hgrpStage, HGRPStageCharacter, hgrpOnStage } from './characters';
 
 // Which character the camera keys and the showcase act on. Nothing is focused until the user
 // picks one (double-click, the character strip): then F frames everyone on stage together.
@@ -46,30 +41,17 @@ function onStage(): HGRPStageCharacter[] {
   return hgrpStage.characters.filter(hgrpOnStage);
 }
 
-// The sphere around every character on stage: the smallest-enclosing sphere of their spheres
-// (good enough for a row — the sphere of the farthest-apart pair contains the rest)
+function sphereOf(character: HGRPStageCharacter): WorldSphere | undefined {
+  return character.entity && entityWorldSphere(character.entity);
+}
+
+// The sphere around every character on stage
 function stageSphere(): WorldSphere | undefined {
-  const spheres = onStage()
-    .map(hgrpCharacterSphere)
-    .filter((sphere): sphere is WorldSphere => sphere !== undefined);
-  if (spheres.length === 0) return undefined;
-  let best = spheres[0];
-  for (const a of spheres) {
-    for (const b of spheres) {
-      const dx = b.center[0] - a.center[0];
-      const dy = b.center[1] - a.center[1];
-      const dz = b.center[2] - a.center[2];
-      const gap = Math.hypot(dx, dy, dz);
-      const radius = (gap + a.radius + b.radius) / 2;
-      if (radius <= best.radius) continue;
-      const t = gap > 0 ? (radius - a.radius) / gap : 0;
-      best = {
-        center: [a.center[0] + dx * t, a.center[1] + dy * t, a.center[2] + dz * t],
-        radius,
-      };
-    }
-  }
-  return best;
+  return enclosingSphere(
+    onStage()
+      .map(sphereOf)
+      .filter((sphere): sphere is WorldSphere => sphere !== undefined),
+  );
 }
 
 /**
@@ -80,7 +62,7 @@ export function installHGRPFocus(world: World): () => void {
   setFocusProvider({
     body: () => {
       const focused = focusedHGRPCharacter();
-      return focused ? hgrpCharacterSphere(focused) : stageSphere();
+      return focused ? sphereOf(focused) : stageSphere();
     },
     head: () => {
       const character = focusedHGRPCharacter() ?? onStage()[0];
@@ -95,7 +77,7 @@ export function installHGRPFocus(world: World): () => void {
     camera,
     () =>
       onStage().flatMap((character) => {
-        const sphere = hgrpCharacterSphere(character);
+        const sphere = sphereOf(character);
         return sphere ? [{ item: character, sphere }] : [];
       }),
     (character) => focusHGRPCharacter(character.assetId),

@@ -9,6 +9,9 @@ import { ParameterVisibilityComponent } from '@ecs/components/rendering/Paramete
 import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
+import { entityWorldScale, jointWorldPosition, type WorldSphere } from '@ecs/utils/worldBounds';
+import { type ModelBounds, modelBounds } from '@renderer/assets/modelBounds';
 import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
@@ -32,7 +35,7 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { ParticleEffectComponent } from '@ecs/components/rendering/ParticleEffectComponent';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
-import { mat4, quat, vec3 } from 'gl-matrix';
+import { quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
 import { type HGRPAssetSet, openHGRPAssetSet } from '@hgrp/assets/assetSet';
@@ -289,8 +292,6 @@ export interface HGRPStageCharacter {
   anchor: readonly [number, number, number];
   // Footprint along X, what the row layout spaces the characters by
   width: number;
-  // Bind-pose bounds in model space, what the camera frames; known once the model is loaded
-  bounds: ModelBounds | undefined;
   // Layout-space ground point of the slot (y is always 0), assigned by the row layout
   slot: readonly [number, number, number];
   // Calibration-panel adjustments, in layout metres / degrees / a multiplier on globalScale
@@ -453,7 +454,6 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
         visible: false,
         anchor: [0, 0, 0],
         width: 0,
-        bounds: undefined,
         slot: [0, 0, 0],
         offset: { x: 0, y: 0, z: 0 },
         rotation: { x: 0, y: 0, z: 0 },
@@ -568,105 +568,32 @@ function emitStageChange(): void {
   }
 }
 
-export interface ModelBounds {
-  min: [number, number, number];
-  max: [number, number, number];
-}
-
-export interface WorldSphere {
-  center: [number, number, number];
-  radius: number;
-}
-
-const scratchPoint = vec3.create();
-const scratchMatrix = mat4.create();
-
-function worldMatrixOf(character: HGRPStageCharacter): Float32Array | undefined {
-  return character.entity
-    ?.getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-    ?.getWorldMatrix();
-}
-
-/**
- * The character's bind-pose bounds as a world-space sphere: the box centre through the
- * entity's transform, the half-diagonal scaled by the world scale. A sphere is what the
- * camera frames and what a double-click picks against — the pose moves limbs, but the
- * bind-pose box of a standing character stays a fair envelope for both.
- */
-export function hgrpCharacterSphere(character: HGRPStageCharacter): WorldSphere | undefined {
-  const bounds = character.bounds;
-  const world = worldMatrixOf(character);
-  if (!bounds || !world) return undefined;
-  const { min, max } = bounds;
-  vec3.set(scratchPoint, (min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
-  vec3.transformMat4(scratchPoint, scratchPoint, world);
-  const worldScale = hgrpStage.globalScale * character.scale;
-  const radius = (vec3.distance(min, max) / 2) * worldScale;
-  return { center: [scratchPoint[0], scratchPoint[1], scratchPoint[2]], radius };
-}
-
 // The export's head joint; the face materials already shade in its frame
 const HEAD_JOINT = 'Bip001_Head';
 
 /**
  * A world-space sphere around the character's head, posed as it is this frame: the head
- * joint's position from the skeleton's composed node matrices, with a radius taken as a share
- * of the character's height. Undefined until the first animation tick has composed the pose.
+ * joint's position, with a radius taken as a share of the character's height. Undefined until
+ * the first animation tick has composed the pose.
  */
 export function hgrpCharacterHeadSphere(character: HGRPStageCharacter): WorldSphere | undefined {
-  const bounds = character.bounds;
-  const world = worldMatrixOf(character);
-  const skeleton = character.entity?.getComponent<SkeletonComponent>(
-    SkeletonComponent.componentName,
-  );
+  const entity = character.entity;
+  const bounds = entity?.tryGetComponent(ModelBoundsComponent);
+  const scale = entity && entityWorldScale(entity);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
-  const index = model?.nodes?.findIndex((node) => node.name === HEAD_JOINT) ?? -1;
-  if (!bounds || !world || !skeleton?.worldMatrices || index < 0) return undefined;
-  mat4.multiply(
-    scratchMatrix,
-    world,
-    skeleton.worldMatrices.subarray(index * 16, index * 16 + 16) as Float32Array,
-  );
-  const worldScale = hgrpStage.globalScale * character.scale;
-  const height = bounds.max[1] - bounds.min[1];
-  return {
-    center: [scratchMatrix[12], scratchMatrix[13], scratchMatrix[14]],
-    radius: height * 0.09 * worldScale,
-  };
+  const node = model?.nodes?.findIndex((candidate) => candidate.name === HEAD_JOINT) ?? -1;
+  const center = entity && jointWorldPosition(entity, node);
+  if (!bounds || !scale || !center) return undefined;
+  return { center, radius: (bounds.max[1] - bounds.min[1]) * 0.09 * scale };
 }
 
-/**
- * Union of the character's own primitives' bind-pose bounds — a mounted weapon or prop is left
- * out: its geometry is in its own node's frame, and a prop parked at the feet must not move
- * where the character stands.
- *
- * Placement must be derived rather than authored per character: the rip's bind pose sits
- * wherever the source scene put it — Pelica's is offset (bounds centre x/z ≈ [-2.07, 4.97],
- * feet at y=0.69) while Laevatian's is already origin-centred with feet at y=0. Hardcoding
- * one character's offset silently misplaces every other.
- */
-function modelBounds(model: GLTFModel, mounts: readonly HGRPStageMount[]): ModelBounds {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const mounted = new Set(mounts.flatMap((mount) => mount.instances));
-  const meshes = new Set(
-    model.instances.flatMap((instance, index) => (mounted.has(index) ? [] : [instance.meshIndex])),
-  );
-  for (const meshIndex of meshes) {
-    for (const primitive of model.meshes[meshIndex].primitives) {
-      const { min: pMin, max: pMax } = primitive.geometry.bounds;
-      for (let axis = 0; axis < 3; axis++) {
-        min[axis] = Math.min(min[axis], pMin[axis]);
-        max[axis] = Math.max(max[axis], pMax[axis]);
-      }
-    }
-  }
-  return { min, max };
-}
-
-function createCharacterEntity(world: World, character: HGRPStageCharacter): Entity {
+function createCharacterEntity(
+  world: World,
+  character: HGRPStageCharacter,
+  bounds: ModelBounds,
+): Entity {
   const entity = world.createEntity('object');
   entity.setLabel(character.label);
 
@@ -675,6 +602,8 @@ function createCharacterEntity(world: World, character: HGRPStageCharacter): Ent
       descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: character.assetId },
     }),
   );
+
+  entity.addComponent(world.createComponent(ModelBoundsComponent, { bounds }));
 
   // Placed by the row layout once the entity carries its transform; the anchor is the
   // model's feet, the slot its ground point in the row.
@@ -1095,11 +1024,16 @@ export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): 
       : undefined;
     character.mounts = resolveMounts(model, layout);
     character.weapon = resolveWeaponSlot(model, layout, character.mounts);
-    const { min, max } = modelBounds(model, character.mounts);
-    character.bounds = { min, max };
+    // Placement is derived, never authored per character: the rip's bind pose sits wherever
+    // the source scene put it (Pelica's is offset, bounds centre x/z ≈ [-2.07, 4.97], feet at
+    // y=0.69; Laevatian's is origin-centred, feet at y=0). Mounted weapons and props are left
+    // out: their geometry is in their own node's frame, and a prop parked at the feet must not
+    // move where the character stands.
+    const bounds = modelBounds(model, new Set(character.mounts.flatMap((m) => m.instances)));
+    const { min, max } = bounds;
     character.anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
     character.width = max[0] - min[0];
-    character.entity = createCharacterEntity(world, character);
+    character.entity = createCharacterEntity(world, character, bounds);
     // After the anchor, which places the rig's ground origin on the model's feet
     await loadHGRPLightRig(world, character, model);
     await attachHGRPAnimator(world, character);

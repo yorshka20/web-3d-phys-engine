@@ -7,10 +7,9 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import type { Text } from '../i18n/text';
 import { registerShortcut } from '../shortcuts';
 
-export interface WorldSphere {
-  center: [number, number, number];
-  radius: number;
-}
+import type { WorldSphere } from '@ecs/utils/worldBounds';
+
+export type { WorldSphere };
 
 // The named angles a showcase screen cycles through. Azimuth 0 looks down -z at the
 // character's front (the row faces +z); elevation is signed up.

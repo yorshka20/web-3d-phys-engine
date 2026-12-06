@@ -5,7 +5,9 @@ import {
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { World } from '@ecs/core/ecs/World';
+import { clipPickOf, playClip, playGraph } from '@ecs/entities/clipPlayback';
 import type { AnimGraphDef, AnimNodeDef } from '@animation/graph/graph';
+import { singleClipGraph } from '@animation/graph/singleClip';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { type AnimPlayback, AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -152,33 +154,19 @@ function controllerGraph(file: HGRPAnimatorFile, entry: string): AnimGraphDef {
   };
 }
 
-/**
- * A clip played by hand: as the Animator state `state` when it is one (its props play over it,
- * and whatever hangs off the state follows it), else bare. Looped by playback, a state whose
- * motion does not loop is entered again at its end — its clock, which its effects and props run
- * on, starts over — while a looping motion runs on.
- */
+// A clip played by hand as the Animator state `state` when it is one: its props play over it,
+// and whatever hangs off the state follows it
 function pickedGraph(clip: string, state: AnimatorState | undefined, loop: boolean): AnimGraphDef {
-  if (!state) return { name: clip, root: { kind: 'clip', clip, loop } };
-  return {
-    name: clip,
-    root: {
-      kind: 'stateMachine',
-      entry: state.path,
-      states: { [state.path]: stateNode(state, loop && state.loop) },
-      transitions:
-        loop && !state.loop ? [{ from: state.path, to: state.path, exitTime: 1, duration: 0 }] : [],
+  return singleClipGraph(clip, {
+    loop,
+    state: state && {
+      path: state.path,
+      overlays: state.layers,
+      motionLoops: state.loop,
+      speed: state.speed,
     },
-  };
+  });
 }
-
-// What each character was given to play by hand; absent while it plays its controller
-interface HGRPPick {
-  clip: string;
-  state: string | undefined;
-  loop: boolean;
-}
-const picks = new WeakMap<HGRPStageCharacter, HGRPPick>();
 
 function playbackOf(character: HGRPStageCharacter): AnimGraphComponent | undefined {
   return character.entity?.tryGetComponent(AnimGraphComponent);
@@ -224,9 +212,8 @@ export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
 export function playHGRPAnimatorEntrance(character: HGRPStageCharacter): boolean {
   const program = controllers.get(character.assetId);
   const playback = playbackOf(character);
-  if (!program || !playback) return false;
-  picks.delete(character);
-  playback.graph = new AnimGraphInstance(program);
+  if (!program || !playback || !character.entity) return false;
+  playGraph(character.entity, new AnimGraphInstance(program));
   playback.playing = true;
   return true;
 }
@@ -241,18 +228,20 @@ export function playHGRPClip(
   clip: string,
   options: { loop?: boolean; state?: string; elapsed?: number } = {},
 ): void {
-  const playback = playbackOf(character);
-  if (!playback) return;
-  const loop = options.loop ?? picks.get(character)?.loop ?? true;
+  const entity = character.entity;
+  if (!entity) return;
+  const loop = options.loop ?? clipPickOf(entity)?.loop ?? true;
   const states = animatorOf(character)?.statesOf(clip) ?? [];
   const state =
     options.state === undefined
       ? states[0]
       : (states.find((candidate) => candidate.path === options.state) ?? states[0]);
-  picks.set(character, { clip, state: state?.path, loop });
-  const graph = new AnimGraphInstance(compileAnimGraph(pickedGraph(clip, state, loop)));
-  graph.seek(options.elapsed ?? 0);
-  playback.graph = graph;
+  playClip(
+    entity,
+    pickedGraph(clip, state, loop),
+    { clip, state: state?.path, loop },
+    options.elapsed ?? 0,
+  );
 }
 
 /** Runs or pauses the character's playback clocks. */
@@ -263,9 +252,7 @@ export function setHGRPPlaying(character: HGRPStageCharacter, playing: boolean):
 
 /** Plays nothing: the bind pose. */
 export function stopHGRPPlayback(character: HGRPStageCharacter): void {
-  const playback = playbackOf(character);
-  picks.delete(character);
-  if (playback) playback.graph = undefined;
+  if (character.entity) playGraph(character.entity, undefined);
 }
 
 /**
@@ -273,7 +260,11 @@ export function stopHGRPPlayback(character: HGRPStageCharacter): void {
  * controller decides by its transitions).
  */
 export function hgrpPlaybackLoops(character: HGRPStageCharacter): boolean {
-  return picks.get(character)?.loop ?? hgrpPlayingNow(character)?.loop ?? true;
+  return (
+    (character.entity && clipPickOf(character.entity)?.loop) ??
+    hgrpPlayingNow(character)?.loop ??
+    true
+  );
 }
 
 /**

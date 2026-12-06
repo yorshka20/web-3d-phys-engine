@@ -8,10 +8,18 @@ import {
   CameraControlConfig,
   CameraControlMode,
   DEFAULT_CAMERA_CONTROLS,
+  type OrbitView,
 } from '@ecs/components/rendering/camera/CameraControlTypes';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { Vec3 } from '@ecs/types/types';
+
+/** A follow camera's view of its target: angles, and distance in units of the target's scale. */
+export interface FollowView {
+  yaw: number;
+  pitch: number;
+  distance: number;
+}
 
 /**
  * CameraModeManager provides utilities for managing camera control modes
@@ -148,6 +156,56 @@ export class CameraModeManager {
     state.yaw = view.yaw;
     state.pitch = view.pitch;
     if (view.distance !== undefined) state.distance = view.distance;
+  }
+
+  /**
+   * Hands a following camera to orbit mode without a jump. Returns the follow view it leaves,
+   * to come back to with `orbitToFollow`, and the orbit view that shows the same picture: the
+   * caller lands the orbit camera on it (through the orbit system's view API, which owns the
+   * orbit goal and its target lock). Undefined while the follow camera has not placed itself.
+   */
+  static followToOrbit(
+    world: World,
+    camera: Entity,
+  ): { follow: FollowView; orbit: OrbitView } | undefined {
+    const control = camera.tryGetComponent(CameraControlComponent);
+    const config = control?.getFollowConfig();
+    const state = control?.getFollowState();
+    const subject = config?.target ? world.getEntityById(config.target) : undefined;
+    const scale = subject?.tryGetComponent(Transform3DComponent)?.scale[0];
+    if (!state?.point || !scale) return undefined;
+    this.switchToOrbitMode(camera);
+    return {
+      follow: { yaw: state.yaw, pitch: state.pitch, distance: state.distance },
+      orbit: {
+        azimuth: state.yaw,
+        elevation: state.pitch,
+        distance: state.distance * scale,
+        target: [state.point[0], state.point[1], state.point[2]],
+      },
+    };
+  }
+
+  /** Gives the camera back to the follow camera it left with `followToOrbit`, at `view`. */
+  static orbitToFollow(camera: Entity, view: FollowView): void {
+    const follow = camera.tryGetComponent(CameraControlComponent)?.getFollowConfig();
+    if (!follow?.target) return;
+    this.switchToFollowMode(camera, { ...follow, target: follow.target }, view);
+  }
+
+  /**
+   * The orbit camera's zoom range in the follow camera's units for `target`: the orbit config
+   * measures distance in world units, the follow camera in units of its target's scale, so a
+   * zoom keeps the same reach in both modes.
+   */
+  static followZoomRangeFor(
+    camera: Entity,
+    target: Entity,
+  ): { minDistance: number; maxDistance: number } | undefined {
+    const orbit = camera.tryGetComponent(CameraControlComponent)?.getOrbitConfig();
+    const scale = target.tryGetComponent(Transform3DComponent)?.scale[0];
+    if (!orbit || !scale) return undefined;
+    return { minDistance: orbit.minDistance / scale, maxDistance: orbit.maxDistance / scale };
   }
 
   /**

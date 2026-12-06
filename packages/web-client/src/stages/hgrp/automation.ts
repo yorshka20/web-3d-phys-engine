@@ -1,7 +1,7 @@
 import { World } from '@ecs/core/ecs/World';
 import { GPUTimingReport, nextGPUTimings } from '@renderer/frame/gpuTimings';
 import { afterPresentedFrames } from '@renderer/frame/presented';
-import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
+import { taaSettleFrames } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../../ui/camera/views';
@@ -49,17 +49,6 @@ const DEGREES = Math.PI / 180;
 // before the last change can complete after it, and the orbit camera lands its pose on the next
 // logic tick.
 const IN_FLIGHT_FRAMES = 4;
-
-// The TAA history weight a converged frame may still carry from before the change
-const TAA_RESIDUE = 1 / 256;
-
-function settleFrames(): number {
-  const aa = sceneSettings.antiAliasing;
-  if (aa !== 'taa' && aa !== 'taa+fxaa') return IN_FLIGHT_FRAMES;
-  const keep = 1 - Math.min(Math.max(taaSettings.blend, 1e-3), 1);
-  const taa = keep <= 0 ? 1 : Math.ceil(Math.log(TAA_RESIDUE) / Math.log(keep));
-  return IN_FLIGHT_FRAMES + taa;
-}
 
 function oneOf<T extends string>(kind: string, value: string, valid: readonly T[]): T {
   if (!(valid as readonly string[]).includes(value)) {
@@ -201,7 +190,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   }
 
   await hgrpVfxSettled(world);
-  await afterPresentedFrames(settleFrames());
+  await afterPresentedFrames(IN_FLIGHT_FRAMES + taaSettleFrames());
 }
 
 let queue: Promise<void> = Promise.resolve();

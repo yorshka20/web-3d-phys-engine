@@ -3,6 +3,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { CameraData } from '../../../frame/types';
 import taaShader from '../../core/shaders/passes/taa.wgsl';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
+import { sceneSettings } from '../sceneSettings';
 
 export interface TAATargets {
   /** Encoded LDR output of the tonemap pass (this frame, rendered with the projection jitter) */
@@ -17,6 +18,17 @@ export interface TAATargets {
 export const taaSettings = {
   blend: 0.1,
 };
+
+/**
+ * Frames until the history a frame accumulated before a change weighs at most `residue` of the
+ * picture: when a captured frame is free of the previous one. 0 without TAA.
+ */
+export function taaSettleFrames(residue = 1 / 256): number {
+  const aa = sceneSettings.antiAliasing;
+  if (aa !== 'taa' && aa !== 'taa+fxaa') return 0;
+  const keep = 1 - Math.min(Math.max(taaSettings.blend, 1e-3), 1);
+  return keep <= 0 ? 1 : Math.ceil(Math.log(residue) / Math.log(keep));
+}
 
 const HISTORY_FORMAT: GPUTextureFormat = 'rgba8unorm';
 const JITTER_SEQUENCE_LENGTH = 8;

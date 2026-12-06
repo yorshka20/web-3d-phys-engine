@@ -53,6 +53,7 @@ import { ParticleEffectComponent } from '../../components/rendering/ParticleEffe
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
+import { ModelBoundsComponent } from '../../components/rendering/ModelBoundsComponent';
 import { UltimateShowComponent } from '../../components/rendering/UltimateShowComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -120,6 +121,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   FacialComponent,
   SkeletonComponent,
   SocketComponent,
+  ModelBoundsComponent,
   VisibilityParentComponent,
   ParticleRenderComponent,
   ParticleEffectComponent,
