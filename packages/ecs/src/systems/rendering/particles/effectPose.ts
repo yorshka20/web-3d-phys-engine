@@ -1,4 +1,9 @@
-import type { VfxAnimation, VfxEffect, VfxNodeTrack } from '@renderer/assets/vfx/types';
+import type {
+  VfxAnimation,
+  VfxEffect,
+  VfxNodeTrack,
+  VfxSceneDark,
+} from '@renderer/assets/vfx/types';
 import type { RenderMaterialOverride } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 
@@ -12,6 +17,13 @@ interface MaterialWrites extends RenderMaterialOverride {
 interface NodeTrack {
   animation: VfxAnimation;
   track: VfxNodeTrack;
+}
+
+/** A VFXSceneDark's fields at one time (VfxSceneDark). */
+export interface SceneDarkState {
+  dark: number;
+  color: vec3;
+  saturation: number | null;
 }
 
 /**
@@ -106,6 +118,32 @@ export class EffectPose {
       }
     }
     return out;
+  }
+
+  /**
+   * `sceneDark`'s fields at the posed time, as its node's clips key them over its authored
+   * values, into `out`; whether it is enabled and every node on its chain active.
+   */
+  sceneDarkAt(sceneDark: VfxSceneDark, out: SceneDarkState): boolean {
+    out.dark = sceneDark.dark;
+    vec3.copy(out.color, sceneDark.color);
+    out.saturation = sceneDark.saturation;
+    let enabled = sceneDark.enabled;
+    if (this.time >= this.start) {
+      for (const { animation, track } of this.tracks[sceneDark.node] ?? []) {
+        const keyed = track.sceneDark;
+        if (!keyed || animation.frames < 1) continue;
+        this.frame(animation, this.time - this.start);
+        const { i, j, u } = this;
+        if (keyed.dark) out.dark = keyed.dark[i] * (1 - u) + keyed.dark[j] * u;
+        if (keyed.color) lerp3(out.color, keyed.color, i, j, u);
+        if (keyed.saturation && out.saturation !== null) {
+          out.saturation = keyed.saturation[i] * (1 - u) + keyed.saturation[j] * u;
+        }
+        if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
+      }
+    }
+    return this.compose(sceneDark.node, 0) && enabled;
   }
 
   /**

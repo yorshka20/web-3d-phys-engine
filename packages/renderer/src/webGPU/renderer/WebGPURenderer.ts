@@ -58,6 +58,7 @@ import { DepthPrepass } from './passes/DepthPrepass';
 import { EntityVfxResolver } from './frame/EntityVfxResolver';
 import { AssetLoader } from '../core/AssetLoader';
 import { assetRegistry } from '../core/AssetRegistry';
+import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
 import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
@@ -417,6 +418,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         eyeOverlayStage,
         hairUnderBrowStage,
         particleStage: new ParticleStage(),
+        sceneColorScaleStage: new SceneColorScaleStage(),
       },
       {
         getColorView: () => this.sizedTextures.sceneColor.createView(),

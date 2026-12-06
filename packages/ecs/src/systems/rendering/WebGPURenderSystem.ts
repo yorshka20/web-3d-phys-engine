@@ -8,6 +8,7 @@ import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMa
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
+import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -35,12 +36,12 @@ import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
 import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/types';
-import { mat3, mat4 } from 'gl-matrix';
+import { mat3, mat4, vec3 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
 import { entityVfxPreload, instanceEntityVfx } from './EntityRenderVfxSystem';
 import { emptyWrites, mergeWrites } from './entityVfx/writes';
 import { extractLights } from './lightExtraction';
-import { isDrawn } from './visibility';
+import { isDrawn, passesCulling, ultimateShowCasters } from './visibility';
 
 /** What WebGPURenderSystem.preload builds the GPU resources of. */
 export interface RenderPreload {
@@ -81,6 +82,7 @@ export class WebGPURenderSystem extends System {
   private rootElement: HTMLElement;
   private viewport: RectArea;
   private cameraTargetId?: string;
+  private casters?: ReadonlySet<string>;
   private cameraFollow: boolean = false;
 
   private dpr: number = 1;
@@ -298,10 +300,12 @@ export class WebGPURenderSystem extends System {
   update(deltaTime: number): void {
     this.updateGlobalUniforms(deltaTime);
 
+    this.casters = ultimateShowCasters(this.world);
     const frameData = this.frameDataOf(
       this.generateRenderData(),
       this.gatherParticles(),
       extractLights(this.world),
+      this.sceneColorScale(),
     );
 
     // call renderer update, passing the new RenderContext
@@ -325,6 +329,7 @@ export class WebGPURenderSystem extends System {
     renderables: RenderData[],
     particles: ParticleBatch[],
     lights: LightData[],
+    colorScale: Vec3 = [1, 1, 1],
   ): FrameData {
     const viewportData: ViewportData = {
       x: this.viewport[0],
@@ -340,6 +345,7 @@ export class WebGPURenderSystem extends System {
           ambientColor: [0, 0, 0],
           ambientIntensity: 0,
         },
+        colorScale,
       },
       renderables, // all renderable entities
       particles,
@@ -386,10 +392,28 @@ export class WebGPURenderSystem extends System {
       const particles = entity.getComponent<ParticleRenderComponent>(
         ParticleRenderComponent.componentName,
       );
-      if (!particles || !isDrawn(this.world, entity)) continue;
+      if (!particles || !this.shown(entity)) continue;
       for (const batch of particles.batches) if (batch.count > 0) batches.push(batch);
     }
     return batches;
+  }
+
+  // The scene colour scale of the effects on screen (HGVFXManager: the minimum over them)
+  private sceneColorScale(): Vec3 {
+    const scale = vec3.fromValues(1, 1, 1);
+    for (const entity of this.world.getEntitiesWithComponents([ParticleEffectComponent])) {
+      const effect = entity.getComponent<ParticleEffectComponent>(
+        ParticleEffectComponent.componentName,
+      );
+      if (!effect.effect.sceneDarks || !effect.simulation || !this.shown(entity)) continue;
+      effect.simulation.sceneColorScale(scale);
+    }
+    return [scale[0], scale[1], scale[2]];
+  }
+
+  // Drawn this frame: its own and its visibility parents' switches, and the camera's culling
+  private shown(entity: Entity): boolean {
+    return isDrawn(this.world, entity) && passesCulling(this.world, entity, this.casters);
   }
 
   /**
@@ -424,8 +448,9 @@ export class WebGPURenderSystem extends System {
     // WebGPU3DRenderComponent.visible gates the whole entity here rather than at any
     // per-primitive site: it is the only point every mesh kind passes through, so a hidden
     // entity contributes no RenderData and therefore creates no GPU resources at all.
-    // isDrawn adds its visibility parent's switch, up the chain.
-    if (!transformComponent || !renderComponent || !(preload || isDrawn(this.world, entity))) {
+    // isDrawn adds its visibility parent's switch, up the chain, and an ultimate show culls
+    // what is not its caster's (passesCulling).
+    if (!transformComponent || !renderComponent || !(preload || this.shown(entity))) {
       return [];
     }
 

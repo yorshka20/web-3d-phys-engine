@@ -11,8 +11,11 @@
  * that shares the clip, and the object is found by name in both.
  *
  * Only what the viewer draws is kept: a track on a node that is not on the node chain of a
- * particle system, a mesh renderer or a skinned renderer's bone is left out, as is a channel
- * that stays at the node's rest value.
+ * particle system, a mesh renderer, a skinned renderer's bone or a VFXSceneDark is left out, as
+ * is a channel that stays at the node's rest value.
+ *
+ * A VFXSceneDark's field curves (MonoBehaviour curves, the field named by the CRC32 of its
+ * property path, the component by its MonoScript) become the `sceneDark` channel of its node.
  *
  * A renderer's material curves (`material.<property>` on a MeshRenderer / SkinnedMeshRenderer)
  * become the `material` channel of the renderer's node: Unity writes them through the
@@ -23,6 +26,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { crc32 } from 'node:zlib';
 import { fbxClipEvaluator } from './fbx-anim.mjs';
 import { readFbx } from './fbx-read.mjs';
 
@@ -31,6 +35,17 @@ const MATERIAL_RENDERERS = new Set(['MeshRenderer', 'SkinnedMeshRenderer']);
 const RENDERERS = new Set([...MATERIAL_RENDERERS, 'ParticleSystemRenderer']);
 const FLOAT_PART = 8;
 const round = (value) => Math.round(value * 1e5) / 1e5;
+// A MonoBehaviour field's curve names its field by the CRC32 of its property path
+const SCENE_DARK_FIELDS = new Map(
+  [
+    ['_sceneDark', 'dark'],
+    ['_sceneDarkColor.r', 'color.0'],
+    ['_sceneDarkColor.g', 'color.1'],
+    ['_sceneDarkColor.b', 'color.2'],
+    ['_sceneSaturation', 'saturation'],
+    ['m_Enabled', 'enabled'],
+  ].map(([field, channel]) => [crc32(field), channel]),
+);
 
 /** The Animator rows (animator-controller.mjs readAnimators) of `_vfx`, by effect name. */
 export function effectAnimators(rows) {
@@ -45,14 +60,15 @@ export function effectAnimators(rows) {
 
 /**
  * The cooked effect's animations from its Animator rows; problems are recorded through
- * `drop(kind, where)` (the effect cook's unsupported list).
+ * `drop(kind, where)` (the effect cook's unsupported list). `scripts`: the effect's MonoScript
+ * PathIDs by script class (EffectCook.scripts), which a MonoBehaviour field's curve names.
  */
-export function cookEffectAnimations(effect, rows, vfxSrc, drop) {
+export function cookEffectAnimations(effect, rows, vfxSrc, drop, scripts = new Map()) {
   const animations = [];
   for (const row of rows) {
     const where = row.gameObject ?? row.controller;
     for (const kind of row.unsupported ?? []) drop(kind, where);
-    const animation = cookAnimator(effect, row, vfxSrc, drop);
+    const animation = cookAnimator(effect, row, vfxSrc, drop, scripts);
     if (animation) animations.push(animation);
   }
   return animations;
@@ -60,7 +76,7 @@ export function cookEffectAnimations(effect, rows, vfxSrc, drop) {
 
 // The row's animation; null when it animates nothing drawn, undefined when its clip could not
 // be read (reported through `drop`)
-function cookAnimator(effect, row, vfxSrc, drop) {
+function cookAnimator(effect, row, vfxSrc, drop, scripts) {
   const where = row.gameObject ?? row.controller;
   const state = row.states.find((s) => s.fullPath === row.defaultState);
   if (!state?.clip) {
@@ -89,7 +105,9 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   const drawn = drawnChains(effect);
   const renderers = new Set(effect.meshRenderers.map((renderer) => renderer.node));
   const systems = new Set(effect.systems.map((system) => system.node));
+  const sceneDarks = new Set((effect.sceneDarks ?? []).map((sceneDark) => sceneDark.node));
   const materialParts = new Map();
+  const sceneDarkParts = new Map();
 
   const rate = entry.sampleRate || 30;
   const frames = Math.max(1, Math.round(entry.stopTime * rate) + 1);
@@ -114,7 +132,12 @@ function cookAnimator(effect, row, vfxSrc, drop) {
   if (unmapped) drop(`animatorClip:unmappedNodes(${unmapped})`, where);
 
   if (entry.curvesFile) {
-    const curves = JSON.parse(fs.readFileSync(path.join(dir, entry.curvesFile), 'utf8'));
+    // MonoScript PathIDs are 64-bit: kept as strings, as parseUnityJson keeps m_PathID
+    const curves = JSON.parse(
+      fs
+        .readFileSync(path.join(dir, entry.curvesFile), 'utf8')
+        .replace(/("script"\s*:\s*)(-?\d+)/g, '$1"$2"'),
+    );
     for (const curve of curves.otherCurves ?? []) {
       if (curve.typeID === 'GameObject' && curve.attributeName === 'm_IsActive') {
         const node = byPath.get(curve.pathName ?? '');
@@ -140,10 +163,37 @@ function cookAnimator(effect, row, vfxSrc, drop) {
         const parts = materialParts.get(node) ?? materialParts.set(node, new Map()).get(node);
         if (!parts.has(property)) parts.set(property, new Map());
         parts.get(property).set(curve.materialPart, values);
+      } else if (curve.typeID === 'MonoBehaviour' && scripts.get(curve.script) === 'VFXSceneDark') {
+        const node = byPath.get(curve.pathName ?? '');
+        const channel = SCENE_DARK_FIELDS.get(curve.attribute);
+        if (node === undefined || !sceneDarks.has(node)) continue;
+        if (!channel) {
+          drop(`animatorClip:VFXSceneDark.${curve.attribute}`, where);
+          continue;
+        }
+        const parts = sceneDarkParts.get(node) ?? sceneDarkParts.set(node, new Map()).get(node);
+        parts.set(channel, resample(curve.values, curves.sampleRate, rate, frames).map(round));
       } else {
         drop(`animatorClip:${curve.typeID}.${curve.attributeName}`, where);
       }
     }
+  }
+  for (const [node, parts] of sceneDarkParts) {
+    const rest = effect.sceneDarks.find((sceneDark) => sceneDark.node === node);
+    const channels = {};
+    if (parts.has('dark')) channels.dark = parts.get('dark');
+    if (parts.has('saturation')) channels.saturation = parts.get('saturation');
+    if (parts.has('enabled'))
+      channels.enabled = parts.get('enabled').map((v) => (v >= 0.5 ? 1 : 0));
+    if ([0, 1, 2].some((c) => parts.has(`color.${c}`))) {
+      // A colour component the clip leaves alone keeps its authored value
+      const color = [];
+      for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < 3; c++) color.push(parts.get(`color.${c}`)?.[i] ?? rest.color[c]);
+      }
+      channels.color = color;
+    }
+    if (Object.keys(channels).length) trackOf(node).sceneDark = channels;
   }
   for (const [node, properties] of materialParts) {
     for (const [property, parts] of properties) {
@@ -210,11 +260,12 @@ function effectPaths(effect, anchor) {
   return byPath;
 }
 
-// Every node on the chain of a particle system or a drawn mesh renderer
+// Every node on the chain of a particle system, a drawn mesh renderer or a scene darkening
 function drawnChains(effect) {
   const nodes = new Set();
   const starts = [
     ...effect.systems.map((system) => system.node),
+    ...(effect.sceneDarks ?? []).map((sceneDark) => sceneDark.node),
     ...effect.meshRenderers.flatMap((renderer) => [renderer.node, ...(renderer.skin?.bones ?? [])]),
   ];
   for (const start of starts) {

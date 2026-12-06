@@ -7,6 +7,10 @@ import {
   type SkillEffectAction,
   SkillEffectsComponent,
 } from '@ecs/components/rendering/SkillEffectsComponent';
+import {
+  UltimateShowComponent,
+  type UltimateShowWindow,
+} from '@ecs/components/rendering/UltimateShowComponent';
 import type { World } from '@ecs/core/ecs/World';
 import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
@@ -52,6 +56,8 @@ export interface HGRPSkillVfx {
   cameras: HGRPSkillCameras;
   // The world model's own weapons the skills show and animate (worldWeapons.ts)
   worldWeapons: HGRPWorldWeapon[];
+  // Where on each skill's timeline only the caster is seen (UltimateShowAction), in seconds
+  ultimateShows: Map<string, UltimateShowWindow[]>;
 }
 
 /**
@@ -100,10 +106,17 @@ export async function loadHGRPSkillVfx(
   const byState = skillsByState(battle);
   const skillIds = new Set(Object.values(byState).map((entry) => entry.skill));
   const bySkill = new Map<string, SkillEffectAction[]>();
+  const ultimateShows = new Map<string, UltimateShowWindow[]>();
   for (const skillId of skillIds) {
     const skill = battle.skills[skillId];
     if (!skill) continue;
     const { frameRate } = skill;
+    const shows = skill.actions.flatMap((action) =>
+      action.kind === 'ultimateShow'
+        ? [{ start: action.start / frameRate, end: action.end / frameRate }]
+        : [],
+    );
+    if (shows.length) ultimateShows.set(skillId, shows);
     bySkill.set(
       skillId,
       skill.actions.flatMap((action) => {
@@ -151,6 +164,7 @@ export async function loadHGRPSkillVfx(
     effects,
     cameras: await cameras,
     worldWeapons: await worldWeapons,
+    ultimateShows,
   };
 }
 
@@ -211,6 +225,13 @@ export function attachHGRPSkillVfx(
     cameras.mount = cameraProps.mount;
   } else {
     entity.addComponent(world.createComponent(SkillCameraComponent, cameraProps));
+  }
+  const shows = entity.tryGetComponent(UltimateShowComponent);
+  if (shows) shows.bySkill = skills.ultimateShows;
+  else {
+    entity.addComponent(
+      world.createComponent(UltimateShowComponent, { bySkill: skills.ultimateShows }),
+    );
   }
   entity.addComponent(world.createComponent(StateSkillsComponent, { byState: skills.byState }));
   attachHGRPWorldWeapons(world, character, skills.worldWeapons);

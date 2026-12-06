@@ -22,6 +22,7 @@ import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
+import { SceneColorScaleStage } from './SceneColorScaleStage';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 
 // GPU resources resolved once per frame during prepare, consumed by the synchronous encode.
@@ -63,6 +64,7 @@ export interface ForwardPassStages {
   eyeOverlayStage: HGRPEyeOverlayStage;
   hairUnderBrowStage: HGRPHairUnderBrowStage;
   particleStage: ParticleStage;
+  sceneColorScaleStage: SceneColorScaleStage;
 }
 
 /**
@@ -140,6 +142,7 @@ export class ForwardPass {
       this.stages.outlineStage.preload([...lists.outline, ...lists.transparentOutline]),
       this.stages.eyeOverlayStage.preload(lists.eyeOverlay),
       this.stages.hairUnderBrowStage.preload(lists.hairUnderBrow),
+      this.stages.sceneColorScaleStage.preload(),
     );
     await Promise.all(compiling);
   }
@@ -207,14 +210,16 @@ export class ForwardPass {
     // they yielded, then transparent (back-to-front, the particle batches sorted in among the
     // blend meshes and drawn by the particle stage) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
-    // earlier walks left. The stages bind their own pipeline/groups and stencil reference, so
-    // the transparent walk starts from a fresh state cache.
+    // earlier walks left. Between the two, the effects' scene darkening scales what is there,
+    // the characters excepted. The stages bind their own pipeline/groups and stencil reference,
+    // so the transparent walk starts from a fresh state cache.
     this.stages.furPrepassStage.encode(renderPass, furPrepass, frameData);
     this.encode(renderPass, opaque, frameData, frame, {});
     this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
     this.stages.outlineStage.encode(renderPass, outline, frameData);
     this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);
     this.stages.hairUnderBrowStage.encodeOverBrow(renderPass, hairUnderBrow, frameData);
+    this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
     this.encode(renderPass, transparent, frameData, frame, {});
     // A blend material's hull comes last: it needs that material's own depth in the buffer
     // to be rejected outside the silhouette ring (see DrawLists.transparentOutline).

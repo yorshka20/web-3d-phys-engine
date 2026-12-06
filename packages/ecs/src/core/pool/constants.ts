@@ -53,6 +53,7 @@ import { ParticleEffectComponent } from '../../components/rendering/ParticleEffe
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
+import { UltimateShowComponent } from '../../components/rendering/UltimateShowComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
@@ -125,6 +126,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ClipEffectsComponent,
   SkillEffectsComponent,
   SkillCameraComponent,
+  UltimateShowComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
   AnimEventsComponent,

@@ -6,6 +6,7 @@ import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraC
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
+import { ultimateShowSettings } from '@ecs/systems/rendering/visibility';
 import { AnimationClip } from '@animation/clip/types';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
@@ -173,6 +174,8 @@ export interface WorkbenchControl {
   // for the orbit camera meanwhile
   timeStopped: boolean;
   freeCamera: boolean;
+  // Whether an ultimate's show keeps the squad in view (the game hides it with the level)
+  ultimateShowsSquad: boolean;
   // How fast time runs against real time (control mode only)
   timeScale: number;
 }
@@ -305,6 +308,7 @@ const workbench = createStore<WorkbenchState>()(() => ({
     squad: [],
     timeStopped: false,
     freeCamera: false,
+    ultimateShowsSquad: false,
     timeScale: 1,
   },
   looks: [],
@@ -402,6 +406,7 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
     squad: readSquad(),
     timeStopped: connectedWorld?.isTimeStopped() ?? false,
     freeCamera: hgrpFreeCamera(),
+    ultimateShowsSquad: ultimateShowSettings.showSquad,
     timeScale: connectedWorld?.getTimeScale() ?? 1,
   };
 }
@@ -823,6 +828,12 @@ export function toggleFreeCamera(): void {
 /** Whether the squad's keys hand control: under the follow camera, not a freed one. */
 export function isLeadingSquad(): boolean {
   return isControlling() && !hgrpFreeCamera();
+}
+
+/** Whether an ultimate's show keeps the caster's squad mates in view. */
+export function setUltimateShowsSquad(shown: boolean): void {
+  ultimateShowSettings.showSquad = shown;
+  refreshStage();
 }
 
 /** Hands control to the squad's `index`th member, as numbered on the squad bar. */

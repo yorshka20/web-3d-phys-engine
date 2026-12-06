@@ -285,6 +285,7 @@ export interface VfxEffect {
   nodes: VfxNode[];
   systems: VfxParticleSystem[];
   meshRenderers: VfxMeshRenderer[];
+  sceneDarks?: VfxSceneDark[];
   // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
   entityVfx: string[];
   // Effect controller (effectLogicCfg), when present. `fadeOut` is how long the effect outlives
@@ -304,6 +305,22 @@ export interface VfxEffect {
   preset: string; // material preset file, relative to the _vfx root
   // What the cook dropped (modules, component types), for the conversion report
   unsupported: string[];
+}
+
+/**
+ * A VFXSceneDark: while its node is active and it is enabled, the colour of everything drawn
+ * before the transparents, characters excepted, is scaled by `color + (1 - color) * dark`
+ * (HGVFXManager: the component-wise minimum over every active one; from `dark` 0.99 up it
+ * scales nothing). `saturation`, null when it leaves saturation alone, lerps that colour from
+ * its luminance. Colours linear.
+ */
+export interface VfxSceneDark {
+  node: number; // index into VfxEffect.nodes
+  enabled: boolean;
+  dark: number;
+  color: [number, number, number];
+  saturation: number | null;
+  stopAutoExposure: boolean;
 }
 
 /**
@@ -336,6 +353,13 @@ export interface VfxNodeTrack {
   material?: {
     floats?: Record<string, number[]>; // 1 per frame
     vectors?: Record<string, number[]>; // 4 per frame
+  };
+  // The node's VFXSceneDark fields the clip keys
+  sceneDark?: {
+    dark?: number[]; // 1 per frame
+    color?: number[]; // 3 per frame
+    saturation?: number[]; // 1 per frame
+    enabled?: number[]; // 1 / 0 per frame
   };
 }
 

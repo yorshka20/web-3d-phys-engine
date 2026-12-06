@@ -155,6 +155,7 @@ const en = {
       'WASD move · Shift sprint · Ctrl walk / run · mouse turns the camera (click to capture ' +
       'the cursor) · hold Alt to free the cursor · wheel to zoom',
     exitControl: 'Exit control',
+    ultimateShowsSquad: 'Show teammates during ultimates',
     locomotionSet: 'Locomotion set',
     chooseBodyType: 'Choose body type…',
     controlSubject: (name: string) => `Control ${name}`,
@@ -484,6 +485,7 @@ const zh: Messages = {
       'WASD 移动 · Shift 疾跑 · Ctrl 走 / 跑切换 · 鼠标转动相机（点击场景锁定指针）· ' +
       '按住 Alt 释放指针 · 滚轮缩放',
     exitControl: '退出操控',
+    ultimateShowsSquad: '终结技期间显示队友',
     locomotionSet: '移动动作集',
     chooseBodyType: '选择体型…',
     controlSubject: (name) => `操控${name}`,

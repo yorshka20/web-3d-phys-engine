@@ -257,6 +257,9 @@ function cookAction(action, start, end) {
         dest: action.destFrame,
         conditions: conditionsOf(action),
       };
+    case 'UltimateShowAction+Data':
+      // The ultimate's show: the camera sees only the caster and its effects (UltimateShowAction)
+      return { kind: 'ultimateShow', ...frames };
     case 'AnimatedCameraAction+AnimatedCameraActionData':
       return { kind: 'camera', ...frames, key: action.cameraAnimKey, data: strip(action) };
     default:

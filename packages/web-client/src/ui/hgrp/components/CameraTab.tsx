@@ -9,6 +9,7 @@ import {
   frameCameraSubject,
   getActiveCameraComponents,
   resetCameraView,
+  setUltimateShowsSquad,
   useWorkbench,
 } from '../store';
 import { CAMERA_VIEW_PRESETS } from '../../camera/views';
@@ -65,6 +66,11 @@ export function CameraTab() {
               {t.locomotion(tx(controlled.name), controlled.bodyType)}
             </div>
             <div className="hgrp-readout-pill">{t.controlHelp}</div>
+            <SwitchField
+              label={t.ultimateShowsSquad}
+              checked={controlMode.ultimateShowsSquad}
+              onCheckedChange={setUltimateShowsSquad}
+            />
             <Button size="1" variant="soft" onClick={exitControl}>
               <LogOut size={12} />
               {t.exitControl}

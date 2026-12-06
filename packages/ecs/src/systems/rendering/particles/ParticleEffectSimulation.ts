@@ -9,7 +9,7 @@ import {
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
-import { EffectPose } from './effectPose';
+import { EffectPose, type SceneDarkState } from './effectPose';
 import {
   createParentParticle,
   type EmitterState,
@@ -174,6 +174,7 @@ export class ParticleEffectSimulation {
   };
   private readonly systemMatrix = mat4.create();
   private readonly frameNode = mat4.create();
+  private readonly sceneDark: SceneDarkState = { dark: 1, color: vec3.create(), saturation: null };
 
   constructor(effect: VfxEffect, resources: ParticleEffectResources, batchKeyPrefix: string) {
     this.effect = effect;
@@ -523,10 +524,42 @@ export class ParticleEffectSimulation {
     return this.pose.materialAt(index);
   }
 
-  /** The effect is over, or its systems are done: nothing alive, nothing more to emit. */
+  /**
+   * Scales `out` down, component by component, to the scene colour scale of each of the
+   * effect's VFXSceneDarks that is on at the time the last advance reached: HGVFXManager keeps
+   * the component-wise minimum over every active one, and one at `dark` 0.99 or more scales
+   * nothing (VFXSceneDark.sceneDark).
+   */
+  sceneColorScale(out: vec3): void {
+    if (!this.onStage) return;
+    const state = this.sceneDark;
+    for (const sceneDark of this.effect.sceneDarks ?? []) {
+      let on: boolean;
+      if (this.pose) {
+        this.pose.at(this.effectTime);
+        on = this.pose.sceneDarkAt(sceneDark, state);
+      } else {
+        on =
+          sceneDark.enabled && effectNodeToRoot(this.effect, sceneDark.node, this.frameNode).active;
+        state.dark = sceneDark.dark;
+        vec3.copy(state.color, sceneDark.color);
+      }
+      if (!on || state.dark >= 0.99) continue;
+      const dark = Math.min(Math.max(state.dark, 0), 1);
+      for (let c = 0; c < 3; c++) {
+        out[c] = Math.min(out[c], state.color[c] + (1 - state.color[c]) * dark);
+      }
+    }
+  }
+
+  /**
+   * The effect is over, or its systems are done: nothing alive, nothing more to emit. An effect
+   * that darkens the scene holds the scene dark until its end, whatever its systems do.
+   */
   finished(stopEmittingAt: number | undefined): boolean {
     if (this.ended) return true;
     if (!this.started) return false;
+    if (this.effect.sceneDarks?.length) return false;
     const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
     // A switched-off system is done once no clip can switch it on again
     const settled = !this.pose || this.pose.settled(this.effectTime);

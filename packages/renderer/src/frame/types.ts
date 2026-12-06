@@ -299,6 +299,9 @@ export interface SceneData {
   camera: CameraData; // extracted camera data, not Entity
   lights: LightData[]; // extracted light data
   environment: EnvironmentData; // environment light, skybox, etc.
+  // What the colour of everything drawn before the transparents, characters excepted, is
+  // scaled by (the effects' VFXSceneDark, VfxSceneDark); [1, 1, 1] leaves it
+  colorScale: Vec3;
 }
 
 export interface RenderConfig {

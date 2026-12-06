@@ -318,6 +318,21 @@ function mirrorMatrix(columnMajor) {
   return out;
 }
 
+// A VFXSceneDark (the client's "scene color adjustment", HGVFXManager): while its object is
+// active and it is enabled it scales the colour of everything drawn before the transparents
+// except the characters. Colours as authored (linear, Unity's Color fields)
+function sceneDarkOf(data, node) {
+  const color = data._sceneDarkColor;
+  return {
+    node,
+    enabled: data.m_Enabled !== 0,
+    dark: round(num(data._sceneDark)),
+    color: [round(num(color.r)), round(num(color.g)), round(num(color.b))],
+    saturation: data._useSceneSaturation ? round(num(data._sceneSaturation)) : null,
+    stopAutoExposure: !!data._stopAutoExposure,
+  };
+}
+
 export class EffectCook {
   // `srcDir`: the folder the prefab's mesh files are relative to
   constructor(name, prefab, presetMaterials, stats, srcDir) {
@@ -332,6 +347,8 @@ export class EffectCook {
     this.nodeOfTransform = new Map();
     this.materials = new Set();
     this.root = prefab.root;
+    // MonoScript PathID -> script class, for the clips that key a MonoBehaviour's fields by it
+    this.scripts = new Map();
   }
 
   drop(kind, where) {
@@ -426,6 +443,7 @@ export class EffectCook {
 
     const systems = [];
     const meshRenderers = [];
+    const sceneDarks = [];
     const entityVfx = new Set();
     let logic;
     components.forEach((list, node) => {
@@ -488,6 +506,9 @@ export class EffectCook {
             } else if ('startAnimationClip' in data) {
               // The client's EffectAnimation: its clips are the effect's `effectAnimation`
               // animator rows (vfx-animation.mjs)
+            } else if (component.script === 'VFXSceneDark') {
+              this.scripts.set(String(data.m_Script.m_PathID), component.script);
+              sceneDarks.push(sceneDarkOf(data, node));
             } else {
               const fields = Object.keys(data).filter((k) => !k.startsWith('m_') && k !== 'Name');
               this.drop(`MonoBehaviour{${fields[0] ?? ''}}`, where);
@@ -508,6 +529,7 @@ export class EffectCook {
       nodes,
       systems,
       meshRenderers,
+      ...(sceneDarks.length ? { sceneDarks } : {}),
       entityVfx: [...entityVfx],
       ...(logic ? { logic } : {}),
       preset: `${this.name}.preset.json`,
@@ -1213,8 +1235,12 @@ export async function cookVfx({ src, out, chars = [], triggersOnly = false }) {
     const exported = JSON.parse(fs.readFileSync(path.join(vfxSrc, entry.preset), 'utf8'));
     const cook = new EffectCook(name, prefab, exported.materials, stats, vfxSrc);
     const effect = cook.cook();
-    const animations = cookEffectAnimations(effect, animators.get(name) ?? [], vfxSrc, (k, w) =>
-      cook.drop(k, w),
+    const animations = cookEffectAnimations(
+      effect,
+      animators.get(name) ?? [],
+      vfxSrc,
+      (k, w) => cook.drop(k, w),
+      cook.scripts,
     );
     if (animations.length) {
       effect.animations = animations;

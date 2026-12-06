@@ -122,6 +122,13 @@ export type HGRPSkillAction =
       data: Record<string, unknown>;
     }
   | {
+      // UltimateShowAction: from `start` to `end` the camera sees only the caster and its
+      // effects (UltimateShowComponent)
+      kind: 'ultimateShow';
+      start: number;
+      end: number;
+    }
+  | {
       // FindTargetAction: the targets a selector finds are kept under `data.targetGroupKey`
       kind: 'findTarget';
       start: number;
