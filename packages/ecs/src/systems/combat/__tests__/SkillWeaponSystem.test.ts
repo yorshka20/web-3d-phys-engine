@@ -65,6 +65,7 @@ describe('SkillWeaponSystem', () => {
   let render: WebGPU3DRenderComponent;
   let graph: AnimGraphInstance;
   let socket: SocketComponent;
+  let skillWeapon: SkillWeaponComponent;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -91,35 +92,37 @@ describe('SkillWeaponSystem', () => {
       local: new Float32Array(16),
     }) as SocketComponent;
     weapon.addComponent(socket);
-    weapon.addComponent(
-      world.createComponent(SkillWeaponComponent, {
-        host: host.id,
-        mount: { node: 0, local: new Float32Array(16) },
-        bySkill: new Map<string, SkillWeaponTimeline>([
-          [
-            'ultimate',
-            {
-              visibility: [
-                { start: 0, visible: true },
-                { start: 4, visible: false },
-              ],
-              animations: [
-                { start: 0, end: 2, set: { kind: 'trigger', param: 'tRide' } },
-                {
-                  start: 2,
-                  end: 10,
-                  set: { kind: 'trigger', param: 'tLeave' },
-                  onInterrupt: { kind: 'trigger', param: 'tIdle' },
-                },
-              ],
-              mounts: [{ start: 1, end: 3, node: 7, local: new Float32Array(16) }],
-            },
-          ],
-        ]),
-        shown: { idle: false, fight: false },
-        fightClip: /_battle_/,
-      }),
-    );
+    skillWeapon = world.createComponent(SkillWeaponComponent, {
+      host: host.id,
+      mounts: {
+        idle: { node: 0, local: new Float32Array(16) },
+        fight: { node: 5, local: new Float32Array(16) },
+      },
+      bySkill: new Map<string, SkillWeaponTimeline>([
+        [
+          'ultimate',
+          {
+            visibility: [
+              { start: 0, visible: true },
+              { start: 4, visible: false },
+            ],
+            animations: [
+              { start: 0, end: 2, set: { kind: 'trigger', param: 'tRide' } },
+              {
+                start: 2,
+                end: 10,
+                set: { kind: 'trigger', param: 'tLeave' },
+                onInterrupt: { kind: 'trigger', param: 'tIdle' },
+              },
+            ],
+            mounts: [{ start: 1, end: 3, idle: { node: 7, local: new Float32Array(16) } }],
+          },
+        ],
+      ]),
+      shown: { idle: false, fight: false },
+      fightClip: /_battle_/,
+    }) as SkillWeaponComponent;
+    weapon.addComponent(skillWeapon);
     world.addEntity(weapon);
   });
 
@@ -179,5 +182,19 @@ describe('SkillWeaponSystem', () => {
     await step(0);
     expect(restart).toHaveBeenCalledTimes(2);
     expect(graph.state).toBe('ride');
+  });
+
+  it("carries it on the mount of the host's weapon state", async () => {
+    skillWeapon.shown = { idle: true, fight: true };
+    await world.updateRender(1 / 60);
+    expect(render.isVisible()).toBe(true);
+    expect(socket.node).toBe(0);
+  });
+
+  it('keeps it hidden in a state it has no mount in', async () => {
+    skillWeapon.shown = { idle: true, fight: true };
+    skillWeapon.mounts = { fight: skillWeapon.mounts.fight };
+    await world.updateRender(1 / 60);
+    expect(render.isVisible()).toBe(false);
   });
 });

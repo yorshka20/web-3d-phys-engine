@@ -18,6 +18,7 @@ import type { AnimGraphInstance } from '@animation/graph/program';
  * frame: the timeline's parameter writes go to the weapon's own graph as the cast passes their
  * frames (taken by the graph on its next step), and the visibility the cast set last holds
  * until the cast ends; outside a cast's say the weapon shows as its idle / fight rule has it.
+ * The host's clip decides its weapon state, and the state the mount the weapon is carried on.
  * A cast stopped before an animation's end gets that animation's interruption write. A mount
  * move holds from its start to its end and puts the weapon on the socket SocketSystem then
  * places it by.
@@ -49,18 +50,19 @@ export class SkillWeaponSystem extends System {
       }
       const timeline = weapon.seenSkill ? weapon.bySkill.get(weapon.seenSkill) : undefined;
       const to = cast?.elapsed ?? 0;
+      const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
+      const state = weapon.fightClip.test(clip) ? 'fight' : 'idle';
       let visible: boolean | undefined;
-      let mount: SkillWeaponMount = weapon.mount;
+      let mount: SkillWeaponMount | undefined = weapon.mounts[state];
       if (timeline && cast) {
         for (const entry of timeline.visibility) if (entry.start <= to) visible = entry.visible;
         for (const entry of timeline.mounts) {
-          if (entry.start <= to && to < entry.end) mount = entry;
+          if (entry.start <= to && to < entry.end && entry[state]) mount = entry[state];
         }
       }
-      if (visible === undefined) {
-        const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
-        visible = weapon.fightClip.test(clip) ? weapon.shown.fight : weapon.shown.idle;
-      }
+      visible ??= weapon.shown[state];
+      // A state the weapon has no node in keeps it off the host, as the client's does
+      if (!mount) visible = false;
       // Restart before this frame's writes, so a trigger on the frame that shows it survives
       if (visible && !weapon.wasShown) graph?.restart();
       weapon.wasShown = visible;
@@ -77,7 +79,7 @@ export class SkillWeaponSystem extends System {
         weapon.seenElapsed = to;
       }
       const socket = entity.tryGetComponent(SocketComponent);
-      if (socket && (socket.node !== mount.node || socket.local !== mount.local)) {
+      if (mount && socket && (socket.node !== mount.node || socket.local !== mount.local)) {
         socket.node = mount.node;
         socket.local = mount.local;
       }

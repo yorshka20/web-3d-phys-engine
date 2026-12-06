@@ -24,23 +24,29 @@ export interface SkillWeaponMount {
   local: Float32Array;
 }
 
+/** A mount for each of the host's weapon states; a state the weapon has no node in has none. */
+export interface SkillWeaponMounts {
+  idle?: SkillWeaponMount;
+  fight?: SkillWeaponMount;
+}
+
 /** What one skill's timeline does to the weapon. */
 export interface SkillWeaponTimeline {
   // From `start` seconds into the cast on the weapon shows or hides, until the cast ends; in
   // timeline order, so the last one begun holds
   visibility: readonly { start: number; visible: boolean }[];
   animations: readonly SkillWeaponAnimation[];
-  // From `start` to `end` seconds into the cast the weapon is carried here instead (the last
-  // one begun holds)
-  mounts: readonly (SkillWeaponMount & { start: number; end: number })[];
+  // From `start` to `end` seconds into the cast the weapon is carried here instead, in the
+  // states the move names (the last one begun holds)
+  mounts: readonly (SkillWeaponMounts & { start: number; end: number })[];
 }
 
 export interface SkillWeaponProps {
   // The entity whose casts (SkillCastComponent) drive the weapon, and whose clips tell its
   // weapon state
   host: string;
-  // Where it is carried when no cast moves it
-  mount: SkillWeaponMount;
+  // Where it is carried in each weapon state when no cast moves it
+  mounts: SkillWeaponMounts;
   bySkill: ReadonlyMap<string, SkillWeaponTimeline>;
   // Whether the weapon shows when no cast says otherwise, in the host's idle and fight states
   shown: { idle: boolean; fight: boolean };
@@ -58,7 +64,7 @@ export class SkillWeaponComponent extends Component {
   static componentName = 'SkillWeapon';
 
   host = '';
-  mount: SkillWeaponMount = { node: 0, local: new Float32Array(16) };
+  mounts: SkillWeaponMounts = {};
   bySkill: ReadonlyMap<string, SkillWeaponTimeline> = new Map();
   shown = { idle: false, fight: false };
   fightClip: RegExp = /$^/;
@@ -76,7 +82,7 @@ export class SkillWeaponComponent extends Component {
 
   private assign(props: SkillWeaponProps): void {
     this.host = props.host;
-    this.mount = props.mount;
+    this.mounts = props.mounts;
     this.bySkill = props.bySkill;
     this.shown = { ...props.shown };
     this.fightClip = props.fightClip;
@@ -90,7 +96,7 @@ export class SkillWeaponComponent extends Component {
   reset(): void {
     super.reset();
     this.host = '';
-    this.mount = { node: 0, local: new Float32Array(16) };
+    this.mounts = {};
     this.bySkill = new Map();
     this.shown = { idle: false, fight: false };
     this.fightClip = /$^/;
