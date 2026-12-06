@@ -1,6 +1,6 @@
 import type { HGRPBattle } from '@hgrp/formats/battle';
 import { playedHGRPSkill } from '@hgrp/readers/skillTimeline';
-import { type HGRPStageCharacter, hgrpStage } from './characters';
+import { type HGRPStageCharacter, hgrpAssets, hgrpStage } from './characters';
 import {
   HGRP_GAMEPLAY_SETTING_NAMES,
   type HGRPGameplaySettingName,
@@ -34,24 +34,20 @@ const played = new Map<string, Promise<HGRPBattle>>();
  * for a character the export gives no world template.
  */
 export async function hgrpBattleOf(character: HGRPStageCharacter): Promise<HGRPBattle | undefined> {
-  const url = character.source.battleUrl;
-  if (!url) return undefined;
-  let pending = played.get(url);
+  const path = character.source.battlePath;
+  if (!path) return undefined;
+  let pending = played.get(path);
   if (!pending) {
-    pending = fetchJson<HGRPBattle>(url).then((battle) => {
-      if (battle.schemaVersion !== 3) {
-        throw new Error(
-          `[hgrp] ${character.label}: battle.json schema ${battle.schemaVersion}, expected 3 ` +
-            '(re-run scripts/hgrp/convert.mjs --battle-only)',
+    pending = hgrpAssets()
+      .json<HGRPBattle>(path, 3, 'scripts/hgrp/convert.mjs --battle-only')
+      .then((battle) => {
+        const skills = Object.fromEntries(
+          Object.entries(battle.skills).map(([id, skill]) => [id, playedHGRPSkill(skill)]),
         );
-      }
-      const skills = Object.fromEntries(
-        Object.entries(battle.skills).map(([id, skill]) => [id, playedHGRPSkill(skill)]),
-      );
-      return { ...battle, skills };
-    });
-    pending.catch(() => played.delete(url));
-    played.set(url, pending);
+        return { ...battle, skills };
+      });
+    pending.catch(() => played.delete(path));
+    played.set(path, pending);
   }
   return pending;
 }

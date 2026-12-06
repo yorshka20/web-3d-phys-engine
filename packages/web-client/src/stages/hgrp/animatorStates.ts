@@ -44,17 +44,18 @@ export async function attachHGRPAnimator(
   const byClip = hgrpAnimatorStates(file);
   // animator.json is the Character Info controller, which drives a display model without the
   // face rig (CharUIModelMono)
-  entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip, faceRig: false }));
   const controller = characterInfoController(file);
-  if (controller) {
-    entries.set(character.assetId, controller.entry);
-    controllers.set(character.assetId, compileAnimGraph(animatorGraph(controller)));
-  }
+  entity.addComponent(
+    world.createComponent(AnimatorStateComponent, {
+      byClip,
+      faceRig: false,
+      controller: controller && {
+        entry: controller.entry,
+        program: compileAnimGraph(animatorGraph(controller)),
+      },
+    }),
+  );
 }
-
-// The state each character's Character Info opens in, and its controller compiled, by asset id
-const entries = new Map<string, string>();
-const controllers = new Map<string, ReturnType<typeof compileAnimGraph>>();
 
 // A clip played by hand as the Animator state `state` when it is one: its props play over it,
 // and whatever hangs off the state follows it
@@ -96,7 +97,7 @@ export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
   const clips: string[] = [];
   const seen = new Set<string>();
   for (
-    let state = animator?.stateAt(entries.get(character.assetId) ?? '');
+    let state = animator?.controller && animator.stateAt(animator.controller.entry);
     state && !seen.has(state.path);
     state = state.exit && animator!.stateAt(state.exit.state)
   ) {
@@ -112,7 +113,7 @@ export function hgrpEntranceClips(character: HGRPStageCharacter): string[] {
  * (hgrpEntranceClips). Returns false for a character without an Animator entrance.
  */
 export function playHGRPAnimatorEntrance(character: HGRPStageCharacter): boolean {
-  const program = controllers.get(character.assetId);
+  const program = animatorOf(character)?.controller?.program;
   const playback = playbackOf(character);
   if (!program || !playback || !character.entity) return false;
   playGraph(character.entity, new AnimGraphInstance(program));

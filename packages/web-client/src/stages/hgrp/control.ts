@@ -190,7 +190,7 @@ export function hgrpSquad():
 
 /** Whether the character's body type must be chosen: it has no battle data to say. */
 export function hgrpNeedsBodyType(character: HGRPStageCharacter): boolean {
-  return character.source.battleUrl === undefined;
+  return character.source.battlePath === undefined;
 }
 
 /** The body types whose locomotion set is in the character's clip pool. */
@@ -530,12 +530,12 @@ export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter
   }
   const [member] = session.members.splice(index, 1);
   if (index < session.leader) session.leader -= 1;
-  giveBack(member.character, member.playback);
+  giveBack(world, member.character, member.playback);
   emit();
 }
 
-function giveBack(character: HGRPStageCharacter, playback: ControlledPlayback): void {
-  detachHGRPSkillVfx(character);
+function giveBack(world: World, character: HGRPStageCharacter, playback: ControlledPlayback): void {
+  detachHGRPSkillVfx(world, character);
   if (character.entity) releaseCharacterControl(character.entity, playback);
   applyHGRPPlacement(character);
 }
@@ -548,7 +548,7 @@ export function exitHGRPControl(world: World): void {
   // What the characters are given back to plays on the world's clock
   world.setTimeStopped(false);
   world.setTimeScale(1);
-  for (const member of members) giveBack(member.character, member.playback);
+  for (const member of members) giveBack(world, member.character, member.playback);
 
   const camera = activeCamera(world);
   if (camera) {

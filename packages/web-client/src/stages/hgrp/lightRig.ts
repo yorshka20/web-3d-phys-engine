@@ -134,9 +134,6 @@ export const HGRP_LIGHT_PAGES = [
 ] as const;
 export type HGRPLightPage = (typeof HGRP_LIGHT_PAGES)[number];
 
-// Character -> its rig's Character Info page -> group table (lighting.json `states`)
-const rigStates = new Map<string, Record<string, string>>();
-
 export const hgrpLightRig = {
   // What the panel reports: how many lights the loaded rigs hold in total
   loaded: 0,
@@ -155,9 +152,7 @@ export function setHGRPLightPage(
 ): void {
   hgrpLightRig.page = page;
   for (const character of hgrpStage.characters) {
-    const states = rigStates.get(character.assetId);
-    const groups = character.entity?.tryGetComponent(LightGroupsComponent);
-    if (states && groups) groups.light(states[page], { fade });
+    character.entity?.tryGetComponent(LightGroupsComponent)?.lightScreen(page, { fade });
   }
 }
 
@@ -353,7 +348,7 @@ export async function loadHGRPLightRig(
 ): Promise<void> {
   const { lightingUrl, lightingBindingUrl } = character.source;
   const host = character.entity;
-  if (!lightingUrl || !host || rigStates.has(character.assetId)) {
+  if (!lightingUrl || !host || host.tryGetComponent(LightGroupsComponent)) {
     return;
   }
   const [file, binding] = await Promise.all([
@@ -375,11 +370,16 @@ export async function loadHGRPLightRig(
       : undefined,
   );
   const groups = addRig(world, host, file, lights, label);
+  // The Character Info pages are the rig's screens (lighting.json `states`)
   const target = file.states[hgrpLightRig.page];
   host.addComponent(
-    world.createComponent(LightGroupsComponent, { groups, target, fadeSeconds: FADE_SECONDS }),
+    world.createComponent(LightGroupsComponent, {
+      groups,
+      target,
+      fadeSeconds: FADE_SECONDS,
+      screens: file.states,
+    }),
   );
-  rigStates.set(character.assetId, file.states);
   const members = [...groups.values()].reduce((n, each) => n + each.length, 0);
   hgrpLightRig.loaded += members;
   const lit = groups.get(target ?? '')?.length ?? 0;

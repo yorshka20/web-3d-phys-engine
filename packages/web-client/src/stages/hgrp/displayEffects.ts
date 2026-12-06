@@ -24,7 +24,8 @@ interface PlacedDisplayEffect {
   follow: SocketFollow;
 }
 
-interface CharacterDisplayEffects {
+/** The display config's effects resolved on a character's model, and those playing now. */
+export interface HGRPCharacterDisplayEffects {
   config: HGRPVfxDisplayConfig;
   weaponChange: PlacedDisplayEffect[];
   potential: PlacedDisplayEffect[];
@@ -32,8 +33,6 @@ interface CharacterDisplayEffects {
   changing: string[];
   potentialEntities: string[];
 }
-
-const byCharacter = new Map<string, CharacterDisplayEffects>();
 
 function place(
   character: HGRPStageCharacter,
@@ -68,13 +67,13 @@ export async function attachHGRPDisplayEffects(
 ): Promise<void> {
   const config = await hgrpVfxDisplayConfig(character);
   if (!config || !model.nodes || !model.roots) return;
-  byCharacter.set(character.assetId, {
+  character.displayEffects = {
     config,
     weaponChange: place(character, model, config.weaponChange),
     potential: place(character, model, config.potential),
     changing: [],
     potentialEntities: [],
-  });
+  };
   if (character.maxPotential) await setHGRPPotentialEffects(world, character, true);
   await attachHGRPWeaponVfx(world, character);
 }
@@ -129,7 +128,7 @@ export async function playHGRPWeaponChangeEffects(
   world: World,
   character: HGRPStageCharacter,
 ): Promise<void> {
-  const effects = byCharacter.get(character.assetId);
+  const effects = character.displayEffects;
   if (!effects) return;
   remove(world, effects.changing);
   effects.changing = [];
@@ -142,7 +141,7 @@ export async function setHGRPPotentialEffects(
   character: HGRPStageCharacter,
   on: boolean,
 ): Promise<void> {
-  const effects = byCharacter.get(character.assetId);
+  const effects = character.displayEffects;
   if (!effects) return;
   remove(world, effects.potentialEntities);
   effects.potentialEntities = [];
@@ -153,7 +152,7 @@ export async function setHGRPPotentialEffects(
 export async function hgrpDisplayEffects(
   character: HGRPStageCharacter,
 ): Promise<LoadedVfxEffect[]> {
-  const effects = byCharacter.get(character.assetId);
+  const effects = character.displayEffects;
   if (!effects) return [];
   const loaded = await Promise.all(
     [...effects.weaponChange, ...effects.potential].map((entry) =>
@@ -165,7 +164,7 @@ export async function hgrpDisplayEffects(
 
 /** Whether the character's display config has max-potential effects. */
 export function hgrpHasPotentialEffects(character: HGRPStageCharacter): boolean {
-  return (byCharacter.get(character.assetId)?.potential.length ?? 0) > 0;
+  return (character.displayEffects?.potential.length ?? 0) > 0;
 }
 
 /**
@@ -177,7 +176,7 @@ export async function attachHGRPWeaponVfx(
   world: World,
   character: HGRPStageCharacter,
 ): Promise<void> {
-  const config = byCharacter.get(character.assetId)?.config;
+  const config = character.displayEffects?.config;
   const slot = character.weapon;
   if (!config || !slot) return;
   const names = [...config.weaponAppear.effects, ...config.weaponDisappear.effects];

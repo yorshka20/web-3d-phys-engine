@@ -1,3 +1,4 @@
+import type { AnimProgram } from '@animation/graph/program';
 import { Component } from '../../core/ecs/Component';
 
 /** A prop's own Animator in a state: the clip it plays there, on the state's clock. */
@@ -45,6 +46,8 @@ export interface AnimatorStateProps {
   byClip: ReadonlyMap<string, readonly AnimatorState[]>;
   // Whether the object this controller animates in the game carries the face rig; default true
   faceRig?: boolean;
+  // The controller as a whole, from its entry state (its exit-time transitions run on)
+  controller?: { entry: string; program: AnimProgram };
 }
 
 /**
@@ -61,6 +64,7 @@ export class AnimatorStateComponent extends Component {
   // (SkeletalMorphComponent). Character Info's display model (CharUIModelMono) does not: while
   // one of its states plays, the clip's own face channels are the face, as in the game.
   faceRig = true;
+  controller: { entry: string; program: AnimProgram } | undefined = undefined;
   private byPath = new Map<string, AnimatorState>();
 
   constructor(props: AnimatorStateProps) {
@@ -88,6 +92,7 @@ export class AnimatorStateComponent extends Component {
     this.byClip = new Map();
     this.byPath = new Map();
     this.faceRig = true;
+    this.controller = undefined;
   }
 
   private assign(props: AnimatorStateProps): void {
@@ -96,5 +101,6 @@ export class AnimatorStateComponent extends Component {
       [...props.byClip.values()].flat().map((state) => [state.path, state] as const),
     );
     this.faceRig = props.faceRig ?? true;
+    this.controller = props.controller;
   }
 }

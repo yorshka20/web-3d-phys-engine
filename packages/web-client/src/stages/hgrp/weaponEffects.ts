@@ -2,7 +2,12 @@ import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import { mat4 } from 'gl-matrix';
 
-import type { HGRPStageCharacter, HGRPStageWeaponSlot, HGRPWeaponSource } from './characters';
+import {
+  type HGRPStageCharacter,
+  type HGRPStageWeaponSlot,
+  type HGRPWeaponSource,
+  hgrpAssets,
+} from './characters';
 import { loadHGRPEffect } from './vfx';
 
 // The effects a weapon model carries in its own prefab (the ink of Endministrator's skin sword)
@@ -31,18 +36,6 @@ interface HGRPWeaponEffectsFile {
   refined: HGRPWeaponEffectPlacement[];
 }
 
-const files = new Map<string, Promise<HGRPWeaponEffectsFile>>();
-
-function effectsFile(url: string): Promise<HGRPWeaponEffectsFile> {
-  let file = files.get(url);
-  if (!file) {
-    file = fetch(url).then((response) => response.json() as Promise<HGRPWeaponEffectsFile>);
-    file.catch(() => files.delete(url));
-    files.set(url, file);
-  }
-  return file;
-}
-
 /** The slot's weapon effects leave the stage. */
 export function removeHGRPWeaponEffects(world: World, slot: HGRPStageWeaponSlot): void {
   for (const id of slot.effects.flat()) {
@@ -64,9 +57,13 @@ export async function spawnHGRPWeaponEffects(
 ): Promise<void> {
   const slot = character.weapon;
   const host = character.entity;
-  if (!slot || !host || !weapon.effectsUrl) return;
+  if (!slot || !host || !weapon.effectsPath) return;
   const entities = slot.entities;
-  const file = await effectsFile(weapon.effectsUrl);
+  const file = await hgrpAssets().json<HGRPWeaponEffectsFile>(
+    weapon.effectsPath,
+    1,
+    'scripts/hgrp/convert.mjs',
+  );
   const placements = refined ? file.refined : file.base;
   const loaded = await Promise.all(
     placements.map((placement) =>

@@ -15,7 +15,7 @@ import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
 import { hgrpPlayingNow } from './animatorStates';
-import type { HGRPStageCharacter } from './characters';
+import { type HGRPStageCharacter, hgrpAssets } from './characters';
 import {
   type LoadedEntityVfx,
   loadEntityVfx,
@@ -39,7 +39,6 @@ import {
 const CATCH_UP_FRAMES = 120;
 
 let library: VfxLibrary | undefined;
-const triggerLoads = new Map<string, Promise<HGRPVfxTriggers | undefined>>();
 // Effect loads in flight; the automation's ready signal waits for them
 const pending = new Set<Promise<void>>();
 
@@ -48,29 +47,14 @@ export function setHGRPVfxLibrary(next: VfxLibrary): void {
 }
 
 function triggersOf(character: HGRPStageCharacter): Promise<HGRPVfxTriggers | undefined> {
-  const { vfxUrl } = character.source;
-  if (!vfxUrl) return Promise.resolve(undefined);
-  let load = triggerLoads.get(character.assetId);
-  if (!load) {
-    load = fetch(vfxUrl)
-      .then((response) => {
-        if (!response.ok) throw new Error(`${vfxUrl}: HTTP ${response.status}`);
-        return response.json() as Promise<HGRPVfxTriggers>;
-      })
-      .then((triggers) => {
-        if (triggers.schemaVersion !== 2) {
-          console.warn(
-            `[hgrp] ${character.label}: vfx.json schema ${triggers.schemaVersion}, expected 2 ` +
-              `(re-run scripts/hgrp/vfx.mjs --triggers-only); no effects`,
-          );
-          return undefined;
-        }
-        return triggers;
-      });
-    load.catch(() => triggerLoads.delete(character.assetId));
-    triggerLoads.set(character.assetId, load);
-  }
-  return load;
+  const { vfxPath } = character.source;
+  if (!vfxPath) return Promise.resolve(undefined);
+  return hgrpAssets()
+    .json<HGRPVfxTriggers>(vfxPath, 2, 'scripts/hgrp/vfx.mjs --triggers-only')
+    .catch((error: unknown) => {
+      console.warn(`[hgrp] ${character.label}: no effects`, error);
+      return undefined;
+    });
 }
 
 function clipEffectsOf(character: HGRPStageCharacter): ClipEffectsComponent | undefined {

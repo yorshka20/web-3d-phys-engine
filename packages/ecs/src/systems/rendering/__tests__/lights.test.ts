@@ -135,4 +135,17 @@ describe('light entities', () => {
     await world.updateRender(0);
     expect([weight(a), weight(b), weight(always)]).toEqual([1, 0, 0]);
   });
+
+  it('lights the group of a screen, and none for a screen without one', () => {
+    const groups = world.createComponent(LightGroupsComponent, {
+      groups: new Map([['day', []]]),
+      fadeSeconds: 1,
+      screens: { main: 'day' },
+    }) as LightGroupsComponent;
+    groups.lightScreen('main', { fade: false });
+    expect(groups.target).toBe('day');
+    expect(groups.alpha.get('day')).toBe(1);
+    groups.lightScreen('gacha');
+    expect(groups.target).toBeUndefined();
+  });
 });

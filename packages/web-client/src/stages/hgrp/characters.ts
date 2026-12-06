@@ -43,6 +43,7 @@ import { loadHGRPLightRig } from './lightRig';
 import { hgrpPageRequest } from './sceneRequest';
 import {
   attachHGRPDisplayEffects,
+  type HGRPCharacterDisplayEffects,
   attachHGRPWeaponVfx,
   hgrpDisplayEffects,
   playHGRPWeaponChangeEffects,
@@ -132,12 +133,12 @@ interface HGRPCharacterSource {
   // Where the weapons and props the character mounts sit in its glb (scripts/hgrp/attachments.mjs)
   attachmentsUrl?: string;
   // The effects its clips fire, placed on the glb's nodes (scripts/hgrp/vfx.mjs)
-  vfxUrl?: string;
+  vfxPath?: string;
   // Its Animator states and what its props play in each (animatorStates.ts)
   animatorUrl?: string;
   // Its world side: skills and their timelines, where their effects mount, body type, movement
   // data (@hgrp/formats/battle.ts); the characters the export gives a world template
-  battleUrl?: string;
+  battlePath?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClipUrls: Record<string, string>;
   // Its world weapons (worldWeapons.ts), by path in the folder (`world/index.json`, ...)
@@ -223,8 +224,9 @@ export interface HGRPWeaponSource {
   presetUrl: string;
   // The max-refinement variant (精炼满级), for the weapons that have one
   refinedUrl: string | undefined;
-  // The effects the model carries (weaponEffects.ts), for the weapons that have any
-  effectsUrl: string | undefined;
+  // The effects the model carries (weaponEffects.ts), for the weapons that have any; a path in
+  // the asset set
+  effectsPath: string | undefined;
   textureUrls: Record<string, string>;
 }
 
@@ -308,6 +310,10 @@ export interface HGRPStageCharacter {
   mounts: readonly HGRPStageMount[];
   // Known once the model is loaded; absent for a character without a weapon
   weapon: HGRPStageWeaponSlot | undefined;
+  // The display config's effects (displayEffects.ts); known once the model is loaded
+  displayEffects: HGRPCharacterDisplayEffects | undefined;
+  // The entities the world weapons stand as (worldWeapons.ts), while the skills are attached
+  worldWeapons: Entity[];
 }
 
 export const hgrpStage = {
@@ -356,6 +362,8 @@ function folderOf(path: string): string {
 
 function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
   const fileIn = (folder: string, name: string) => assets.url(`${folder}/${name}`);
+  const pathIn = (folder: string, name: string) =>
+    assets.url(`${folder}/${name}`) ? `${folder}/${name}` : undefined;
 
   const inFolder = (kind: 'worldWeapon') => {
     const byFolder = new Map<string, Record<string, string>>();
@@ -448,9 +456,9 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
           lightingUrl: fileIn(folder, 'lighting.json'),
           lightingBindingUrl: fileIn(folder, 'lighting.binding.json'),
           attachmentsUrl: fileIn(folder, 'attachments.json'),
-          vfxUrl: fileIn(folder, 'vfx.json'),
+          vfxPath: pathIn(folder, 'vfx.json'),
           animatorUrl: fileIn(folder, 'animator.json'),
-          battleUrl: fileIn(folder, 'battle.json'),
+          battlePath: pathIn(folder, 'battle.json'),
           propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
           worldUrls: worldUrlsByFolder.get(folder) ?? {},
         },
@@ -466,6 +474,8 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
         maxPotential: characterFlags().maxPotential ?? false,
         mounts: [],
         weapon: undefined,
+        displayEffects: undefined,
+        worldWeapons: [],
       },
     });
   }
@@ -507,8 +517,9 @@ async function readWeapons(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
       return [];
     }
     const refinedUrl = assets.url(`_weapons/${weapon.model}/refined.json`);
-    const effectsUrl = assets.url(`_weapons/${weapon.model}/effects.json`);
-    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsUrl, textureUrls }];
+    const effects = `_weapons/${weapon.model}/effects.json`;
+    const effectsPath = assets.url(effects) ? effects : undefined;
+    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsPath, textureUrls }];
   });
 }
 

@@ -12,7 +12,6 @@ import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
 import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
 import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU3DRenderComponent';
-import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
@@ -224,9 +223,6 @@ export async function loadHGRPWorldWeapons(
   return loaded.filter((weapon): weapon is HGRPWorldWeapon => weapon !== undefined);
 }
 
-// The entities each character's world weapons stand as, and their world, by character asset id
-const spawned = new Map<string, { world: World; entities: Entity[] }>();
-
 /**
  * Carries `character`'s world weapons as entities on its MountPoints, driven by its casts;
  * those of an earlier call go first. Their GPU resources are built at once, hidden, so the
@@ -239,7 +235,7 @@ export function attachHGRPWorldWeapons(
 ): void {
   const host = character.entity;
   if (!host) return;
-  removeHGRPWorldWeapons(character);
+  removeHGRPWorldWeapons(world, character);
   const entities = weapons.map((weapon) => {
     const entity = world.createEntity('object');
     entity.setLabel(`${character.label}/${weapon.name}`);
@@ -282,7 +278,7 @@ export function attachHGRPWorldWeapons(
     world.addEntity(entity);
     return entity;
   });
-  spawned.set(character.assetId, { world, entities });
+  character.worldWeapons = entities;
   if (entities.length > 0) {
     WebGPURenderSystem.getInstance()
       .preload({ entities, models: [], particles: [] })
@@ -293,9 +289,7 @@ export function attachHGRPWorldWeapons(
 }
 
 /** Takes `character`'s world weapons off the stage. */
-export function removeHGRPWorldWeapons(character: HGRPStageCharacter): void {
-  const held = spawned.get(character.assetId);
-  if (!held) return;
-  for (const entity of held.entities) held.world.removeEntity(entity);
-  spawned.delete(character.assetId);
+export function removeHGRPWorldWeapons(world: World, character: HGRPStageCharacter): void {
+  for (const entity of character.worldWeapons) world.removeEntity(entity);
+  character.worldWeapons = [];
 }

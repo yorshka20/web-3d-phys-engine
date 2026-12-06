@@ -244,8 +244,8 @@ export function attachHGRPSkillVfx(
 }
 
 /** Stops casting from `character`'s graph: a cast going on ends there. */
-export function detachHGRPSkillVfx(character: HGRPStageCharacter): void {
-  removeHGRPWorldWeapons(character);
+export function detachHGRPSkillVfx(world: World, character: HGRPStageCharacter): void {
+  removeHGRPWorldWeapons(world, character);
   const entity = character.entity;
   if (!entity?.tryGetComponent(StateSkillsComponent)) return;
   entity.removeComponent(StateSkillsComponent.componentName);

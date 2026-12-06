@@ -14,6 +14,8 @@ export interface LightGroupsComponentProps {
   target?: string;
   // Seconds a cross-fade between groups takes
   fadeSeconds: number;
+  // Screen -> the group lit for it, for lighting by screen (`lightScreen`)
+  screens?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -28,6 +30,7 @@ export class LightGroupsComponent extends Component {
   groups: ReadonlyMap<string, readonly LightGroupMember[]> = new Map();
   target: string | undefined = undefined;
   fadeSeconds = 1;
+  screens: Readonly<Record<string, string>> = {};
   // Group -> current alpha; a group absent from it is dark
   readonly alpha = new Map<string, number>();
 
@@ -46,6 +49,7 @@ export class LightGroupsComponent extends Component {
     this.groups = new Map();
     this.target = undefined;
     this.fadeSeconds = 1;
+    this.screens = {};
     this.alpha.clear();
   }
 
@@ -57,9 +61,15 @@ export class LightGroupsComponent extends Component {
     if (target !== undefined) this.alpha.set(target, 1);
   }
 
+  /** Lights the group of `screen`; a screen without one leaves every group dark. */
+  lightScreen(screen: string, options: { fade?: boolean } = {}): void {
+    this.light(this.screens[screen], options);
+  }
+
   private apply(props: LightGroupsComponentProps): void {
     this.groups = props.groups;
     this.fadeSeconds = props.fadeSeconds;
+    this.screens = props.screens ?? {};
     this.light(props.target, { fade: false });
   }
 }
