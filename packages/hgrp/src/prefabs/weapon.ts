@@ -8,12 +8,10 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { type HGRPWeaponSource, hgrpWeaponAssetId } from '../assets/sources';
 import type { HGRPContent } from '../content';
 import type { HGRPWeaponRefined } from '../formats/weapons';
-import type { HGRPCharacter } from './character';
+import { type HGRPCharacter, HGRP_TEAM_CLIP } from './character';
 import { attachHGRPWeaponVfx, playHGRPWeaponChangeEffects } from './displayEffects';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
 
-// The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`)
-const TEAM_CLIP = /_uiteam_/;
 // The data's combat clips (`A_actor_<actor>_battle_*`), or the team screen's
 const BATTLE_OR_TEAM_CLIP = /_battle_|_uiteam_/;
 
@@ -109,7 +107,7 @@ export async function equipHGRPWeapon(
         driver: host.id,
         parameter: slot.hideHash,
         shownAtMost: 0.01,
-        ignoredIn: TEAM_CLIP,
+        ignoredIn: HGRP_TEAM_CLIP,
         shownUndrivenIn: BATTLE_OR_TEAM_CLIP,
         enabled: character.weaponVisible,
       }),

@@ -35,6 +35,9 @@ import {
 } from './displayEffects';
 import { loadHGRPLightRig } from './lightRig';
 
+/** The formation / team screen's idle clips (`A_actor_<actor>_uiteam_idle_*`). */
+export const HGRP_TEAM_CLIP = /_uiteam_/;
+
 // One prop the character always carries (the client's CharacterDisplayConfig decoItemData /
 // staticWeaponData), grafted into the character's glb by the converter
 export interface HGRPMount {
@@ -177,6 +180,10 @@ function createCharacterEntity(
         instances: mount.instances,
         parameter: mount.hideHash,
         host: mount.host,
+        // The team screen holds the weapons whatever their hide curves say, the static one as
+        // the equipped one (weapon.ts): aglina's uiteam clips keep StaticWeaponHide at 1 while
+        // both hands grip her staff, and the user saw it held there in the game
+        shownIn: mount.kind === 'staticWeapon' ? HGRP_TEAM_CLIP : undefined,
       })),
       hiddenFrom: 0.1,
       animatorStatesOnly: true,

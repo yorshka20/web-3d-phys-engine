@@ -30,10 +30,12 @@ export class ParameterVisibilitySystem extends System {
       );
       const gate = !visibility.animatorStatesOnly || playsAnimatorState(entity);
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
+      const clip = entity.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
       const own = visibility.bindings.map(
-        ({ parameter }) =>
+        ({ parameter, shownIn }) =>
           gate &&
           (parameter === null ||
+            (shownIn?.test(clip) ?? false) ||
             (curves?.get(parameter) ?? visibility.defaultValue) < visibility.hiddenFrom),
       );
       visibility.shown = visibility.bindings.map((_, index) => {
