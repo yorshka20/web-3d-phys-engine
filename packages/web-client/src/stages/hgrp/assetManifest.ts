@@ -60,7 +60,7 @@ export const HGRP_ASSET_KINDS = {
   vfxPackIndex: /^_vfx\/packs\/index\.json$/,
   vfxPack: /^_vfx\/packs\/(?!index\.json$)[^/]+\.json$/,
   vfxMesh: /^_vfx\/meshes\/[^/]+\.glb$/,
-  vfxTexture: /^_vfx\/textures\/[^/]+\.png$/,
+  vfxTexture: /^_vfx\/textures\/[^/]+\.(?:png|ktx2)$/,
   vfxTriggers: inCharacter(String.raw`vfx\.json`),
   // The world side of a character (scripts/hgrp/battle.mjs, battleData.ts): skills and their
   // timelines, montages, mount points, body type, movement data

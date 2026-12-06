@@ -307,14 +307,17 @@ renderpipeline.json are carried for the stage-lighting and post-processing work 
 
 ## Compressed textures (`texture-compress.mjs`) — KTX2 in place of the PNG
 
-In every texture folder the converter writes (each actor's `textures/`, `_weapons/textures/`),
+In every texture folder the converter writes (each actor's `textures/`, `_weapons/textures/`,
+`_vfx/textures/`),
 the files the presets use only in a slot whose content survives block compression are replaced
-by `<name>.ktx2`, and the presets (`preset.json`, a weapon's refined variant) are rewritten to
+by `<name>.ktx2`, and the presets (`preset.json`, a weapon's refined variant, every effect's
+preset) are rewritten to
 name it: the color maps (`_BaseMap`, `_EmissionMap`, `_EmotionMap`, `_MainTex`, `_BlendTex`,
 encoded with sRGB metrics) and the normal map (`_BumpMap`, linear). Lookup tables and
 thresholded maps (ramps, LUTs, matcaps, SDF shadow maps) and the packed data maps whose channels
 are unrelated quantities (`_MetallicGlossMap`, `_SplitNormalMap`) stay PNG, and so does a file
-that any material uses in such a slot, or whose size is not a multiple of 4 (BC7 and ASTC 4x4
+that any material uses in such a slot, an effect texture its effect file names directly (a
+dissolve texture), or a file whose size is not a multiple of 4 (BC7 and ASTC 4x4
 store whole 4x4 blocks). `--compress-data-maps` adds the two data maps, to compare against the
 PNG first.
 

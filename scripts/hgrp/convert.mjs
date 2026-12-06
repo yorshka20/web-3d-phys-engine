@@ -1136,15 +1136,16 @@ let clipBakerStarted;
 const clipBaker = () => (clipBakerStarted ??= startClipBaker({ threads: jobs }));
 
 // A texture folder's compressible PNGs replaced by KTX2, and the presets sampling it (`presets`:
-// { file, materials: json -> materials object }) rewritten to name the KTX2 files
-async function compressFolder(log, texDir, presets) {
+// { file, materials: json -> materials object }) rewritten to name the KTX2 files; `keep`
+// names files loaded by name outside the presets
+async function compressFolder(log, texDir, presets, keep = new Set()) {
   const documents = presets.map(({ file, materials }) => {
     const json = readJson(file);
     return { file, json, materials: materials(json) };
   });
   const plan = compressionPlan(
     documents.map((document) => document.materials),
-    { dataMaps: compressDataMaps },
+    { dataMaps: compressDataMaps, keep },
   );
   const result = await compressTextures(await clipBaker(), texDir, plan);
   for (const { file, json, materials } of documents) {
@@ -1156,6 +1157,30 @@ async function compressFolder(log, texDir, presets) {
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+// The effect library's presets (one per effect, `_vfx/` and `_vfx/entity/`), and the PNGs its
+// other files name directly (an entity effect's dissolve texture), which stay PNG
+function vfxPresets() {
+  const dir = path.join(out, VFX_FOLDER);
+  const presets = [];
+  const keep = new Set();
+  for (const sub of ['', 'entity']) {
+    const folder = path.join(dir, sub);
+    if (!fs.existsSync(folder)) continue;
+    for (const name of fs.readdirSync(folder)) {
+      if (!name.endsWith('.json')) continue;
+      const file = path.join(folder, name);
+      if (name.endsWith('.preset.json')) {
+        presets.push({ file, materials: (json) => json.materials });
+      } else {
+        for (const match of fs.readFileSync(file, 'utf8').matchAll(/"([^"/]+\.png)"/g)) {
+          keep.add(match[1]);
+        }
+      }
+    }
+  }
+  return { presets, keep };
 }
 
 function actorPresets(outDir) {
@@ -1621,6 +1646,7 @@ function writeAttachmentLayout(outDir, layout, weaponBlock) {
 }
 
 const WEAPONS_FOLDER = '_weapons';
+const VFX_FOLDER = '_vfx';
 
 /**
  * The weapon library (the export's `_weapons/`, every equippable weapon once): each weapon
@@ -1886,8 +1912,20 @@ async function convertActor(actor, log) {
   }
 }
 
+async function compressVfxTextures() {
+  const texDir = path.join(out, VFX_FOLDER, 'textures');
+  if (!fs.existsSync(texDir)) return;
+  const log = createLog();
+  log.log('\n=== _vfx ===');
+  const { presets, keep } = vfxPresets();
+  await compressFolder(log, texDir, presets, keep);
+  log.flush();
+}
+
 // The KTX2 copies alone, against folders already converted
 if (texturesOnly) {
+  await compressVfxTextures();
+  if (fs.existsSync(path.join(out, VFX_FOLDER))) packVfxLibrary(out);
   const log = createLog();
   if (chars.length === 0 && fs.existsSync(path.join(out, WEAPONS_FOLDER))) {
     log.log('\n=== _weapons ===');
@@ -1963,6 +2001,12 @@ if (
 if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !battleOnly)) {
   if (fs.existsSync(path.join(src, '_vfx', 'index.json'))) await cookVfx({ src, out, chars });
   else console.log('\n[vfx] no _vfx/index.json in the export, effects skipped');
+}
+
+// The effect library's textures compressed once every effect's preset is written, before the
+// presets go into the packs
+if (vfxOnly || (!weaponsOnly && !presetOnly && !lightingOnly && !clipsOnly && !battleOnly)) {
+  await compressVfxTextures();
 }
 
 // The published form of the effect library: packs by the folders naming the effects, so after

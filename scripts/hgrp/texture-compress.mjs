@@ -1,5 +1,6 @@
 /**
- * GPU-compressed textures for a texture folder: a compressed PNG is replaced by `<name>.ktx2`,
+ * GPU-compressed textures for a texture folder (a character's, the weapon library's, the effect
+ * library's): a compressed PNG is replaced by `<name>.ktx2`,
  * UASTC blocks with Zstd supercompression and the whole mip chain, and the presets that sample
  * it are rewritten to name the KTX2 file. The viewer transcodes it to BC7 or ASTC 4x4 at load
  * (renderer assets/ktx2); every WebGPU adapter supports one of the two, so no PNG is kept for
@@ -77,9 +78,10 @@ function pngNameOf(file) {
 /**
  * Which files of a set of materials are compressed, and as what: PNG name -> srgb.
  * `materialSets` are preset `materials` objects (material name -> { textures: slot -> file });
- * `dataMaps` adds DATA_SLOTS to the compressed slots.
+ * `dataMaps` adds DATA_SLOTS to the compressed slots; `keep` names files something other than
+ * a preset loads by name (an effect's dissolve texture), which stay PNG.
  */
-export function compressionPlan(materialSets, { dataMaps = false } = {}) {
+export function compressionPlan(materialSets, { dataMaps = false, keep = new Set() } = {}) {
   const slots = dataMaps ? { ...COMPRESSED_SLOTS, ...DATA_SLOTS } : COMPRESSED_SLOTS;
   const roles = new Map();
   for (const materials of materialSets) {
@@ -94,9 +96,31 @@ export function compressionPlan(materialSets, { dataMaps = false } = {}) {
   }
   const plan = new Map();
   for (const [file, role] of roles) {
-    if (role.size === 1 && !role.has('keep') && /\.png$/i.test(file)) plan.set(file, [...role][0]);
+    if (role.size === 1 && !role.has('keep') && !keep.has(file) && /\.png$/i.test(file)) {
+      plan.set(file, [...role][0]);
+    }
   }
   return plan;
+}
+
+// Cache entries being encoded by this process: files with the same content (the effect library
+// holds byte-identical copies under different names) share one encode
+const encoding = new Map();
+
+// Whether this call encoded `cached` (false: it was already there, or another call made it)
+function encodeOnce(baker, cached, src, srgb) {
+  if (fs.existsSync(cached)) return Promise.resolve(false);
+  if (encoding.has(cached)) return encoding.get(cached).then(() => false);
+  const encode = (async () => {
+    fs.mkdirSync(CACHE, { recursive: true });
+    // Encoded under a private name and renamed, so an interrupted run leaves no partial entry
+    const partial = `${cached}.${process.pid}.partial`;
+    await baker.texture({ src, out: partial, srgb });
+    fs.renameSync(partial, cached);
+    return true;
+  })();
+  encoding.set(cached, encode);
+  return encode.finally(() => encoding.delete(cached));
 }
 
 /**
@@ -129,14 +153,7 @@ export async function compressTextures(baker, texDir, plan) {
       pngBytes += png.length;
       const key = createHash('sha256').update(png).digest('hex');
       const cached = path.join(CACHE, `${key}-${srgb ? 'srgb' : 'linear'}${KTX2_EXTENSION}`);
-      if (!fs.existsSync(cached)) {
-        fs.mkdirSync(CACHE, { recursive: true });
-        // Encoded under a private name and renamed, so an interrupted run leaves no partial entry
-        const partial = `${cached}.${process.pid}.partial`;
-        await baker.texture({ src, out: partial, srgb });
-        fs.renameSync(partial, cached);
-        encoded++;
-      }
+      if (await encodeOnce(baker, cached, src, srgb)) encoded++;
       fs.copyFileSync(cached, out, fs.constants.COPYFILE_FICLONE);
       fs.rmSync(src);
       compressed.add(file);

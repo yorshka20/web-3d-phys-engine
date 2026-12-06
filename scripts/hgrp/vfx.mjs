@@ -16,7 +16,8 @@
  *   _vfx/<effect>.preset.json   its materials (material-preset.mjs), namespaced by the effect:
  *                               material names are not unique across effects
  *   _vfx/meshes/<mesh>.glb      the OBJ meshes the effects draw or emit from
- *   _vfx/textures/*.png         the textures those presets reference
+ *   _vfx/textures/*.png         the textures those presets reference (convert.mjs then replaces
+ *                               the color and normal maps with KTX2, texture-compress.mjs)
  *   <actor>/vfx.json            HGRPVfxTriggers, for an actor already converted: keyed by the
  *                               character's clips, each effect placed on a glb node
  *                               (vfx-mounts.mjs), plus its display config's effects
