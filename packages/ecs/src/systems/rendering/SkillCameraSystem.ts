@@ -67,7 +67,7 @@ export class SkillCameraSystem extends System {
   }
 
   update(frameTime: number): void {
-    const deltaTime = this.world.isTimeStopped() ? 0 : frameTime;
+    const deltaTime = this.world.simulationStep(frameTime);
     for (const entity of this.world.getEntitiesWithComponents([
       CameraControlComponent,
       Camera3DComponent,

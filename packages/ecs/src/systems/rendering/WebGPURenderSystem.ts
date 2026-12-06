@@ -199,7 +199,7 @@ export class WebGPURenderSystem extends System {
   // Time-driven shading runs on the world's simulation clock, so it stops with the world
   private updateGlobalUniforms(deltaTime?: number): void {
     const frameDelta = deltaTime ?? this.globalUniforms.deltaTime;
-    this.globalUniforms.deltaTime = this.world.isTimeStopped() ? 0 : frameDelta;
+    this.globalUniforms.deltaTime = this.world.simulationStep(frameDelta);
     this.globalUniforms.time = this.world.simulationTime;
     this.globalUniforms.frameCount++;
     this.globalUniforms.pixelRatio = this.dpr;

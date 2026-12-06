@@ -53,4 +53,28 @@ describe('World time stop', () => {
     await world.updateRender(0.25);
     expect(world.simulationTime).toBe(0.75);
   });
+
+  it('scales every simulation step by the time scale, and no presentation step', async () => {
+    const simulation = new Recorder('simulation', 'render');
+    const camera = new Recorder('camera', 'render', 'presentation');
+    const logic = new Recorder('logic', 'logic');
+    for (const system of [simulation, camera, logic]) world.addSystem(system);
+
+    world.setTimeScale(0.25);
+    await world.update(0.02);
+    expect(simulation.steps).toEqual([0.005]);
+    expect(logic.steps).toEqual([0.005]);
+    expect(camera.steps).toEqual([0.02]);
+    expect(world.simulationTime).toBeCloseTo(0.005);
+    expect(world.simulationStep(0.02)).toBeCloseTo(0.005);
+
+    world.setTimeStopped(true);
+    expect(world.simulationStep(0.02)).toBe(0);
+  });
+
+  it('refuses a time scale that is not a positive number', () => {
+    expect(() => world.setTimeScale(0)).toThrow(RangeError);
+    expect(() => world.setTimeScale(Number.NaN)).toThrow(RangeError);
+    expect(world.getTimeScale()).toBe(1);
+  });
 });

@@ -471,6 +471,17 @@ export function setHGRPTimeStopped(world: World, stopped: boolean): void {
   emit();
 }
 
+/**
+ * Slows down or speeds up time in control mode (World.setTimeScale): the squad's animation,
+ * movement, skills, effects and particles all run at `scale` times real time, the camera at
+ * real time. Leaving control mode puts it back to 1.
+ */
+export function setHGRPTimeScale(world: World, scale: number): void {
+  if (!session || world.getTimeScale() === scale) return;
+  world.setTimeScale(scale);
+  emit();
+}
+
 /** Whether the camera has left the character under control for the orbit camera. */
 export function hgrpFreeCamera(): boolean {
   return session?.freeCamera !== undefined;
@@ -555,6 +566,7 @@ export function exitHGRPControl(world: World): void {
   session = undefined;
   // What the characters are given back to plays on the world's clock
   world.setTimeStopped(false);
+  world.setTimeScale(1);
   for (const member of members) giveBack(member.character, member.playback);
 
   const camera = activeCamera(world);

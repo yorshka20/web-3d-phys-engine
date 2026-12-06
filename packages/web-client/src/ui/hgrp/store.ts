@@ -98,6 +98,7 @@ import {
   hgrpNeedsBodyType,
   releaseHGRPCharacter,
   setHGRPFreeCamera,
+  setHGRPTimeScale,
   setHGRPTimeStopped,
   hgrpFreeCamera,
   hgrpControlled,
@@ -172,6 +173,8 @@ export interface WorkbenchControl {
   // for the orbit camera meanwhile
   timeStopped: boolean;
   freeCamera: boolean;
+  // How fast time runs against real time (control mode only)
+  timeScale: number;
 }
 
 export interface WorkbenchLayoutState {
@@ -302,6 +305,7 @@ const workbench = createStore<WorkbenchState>()(() => ({
     squad: [],
     timeStopped: false,
     freeCamera: false,
+    timeScale: 1,
   },
   looks: [],
   activeLookId: 'studio',
@@ -398,6 +402,7 @@ function readControl(subject: HGRPStageCharacter | undefined): WorkbenchControl 
     squad: readSquad(),
     timeStopped: connectedWorld?.isTimeStopped() ?? false,
     freeCamera: hgrpFreeCamera(),
+    timeScale: connectedWorld?.getTimeScale() ?? 1,
   };
 }
 
@@ -786,6 +791,24 @@ export function isControlling(): boolean {
 /** Stops or resumes time in control mode; the camera stays free. */
 export function toggleTimeStop(): void {
   if (connectedWorld) setHGRPTimeStopped(connectedWorld, !connectedWorld.isTimeStopped());
+}
+
+/** The time scales control mode offers, slowest first. */
+export const TIME_SCALES = [0.1, 0.25, 0.5, 1, 1.5, 2] as const;
+
+/** Sets how fast time runs in control mode. */
+export function setTimeScale(scale: number): void {
+  if (connectedWorld) setHGRPTimeScale(connectedWorld, scale);
+}
+
+/** Moves the time scale `steps` entries along TIME_SCALES, stopping at either end. */
+export function stepTimeScale(steps: number): void {
+  if (!connectedWorld) return;
+  const current = connectedWorld.getTimeScale();
+  const index = TIME_SCALES.findIndex((scale) => scale >= current);
+  const from = index < 0 ? TIME_SCALES.length - 1 : index;
+  const to = Math.min(TIME_SCALES.length - 1, Math.max(0, from + steps));
+  setHGRPTimeScale(connectedWorld, TIME_SCALES[to]);
 }
 
 export function isTimeStopped(): boolean {

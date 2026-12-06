@@ -1,9 +1,9 @@
-import { Button } from '@radix-ui/themes';
+import { Button, Slider } from '@radix-ui/themes';
 import { Pause, Play, Video } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { getControlState, subscribeControlState } from '../controlState';
 import { useWorkbench } from '../store';
-import { toggleFreeCamera, toggleTimeStop } from '../store';
+import { TIME_SCALES, setTimeScale, toggleFreeCamera, toggleTimeStop } from '../store';
 import { type Messages, useMessages } from '../messages';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
@@ -47,39 +47,62 @@ function formatParam(type: string, value: number, t: Messages['stateMachine']): 
 
 /**
  * Control mode's column on the left edge: the locomotion state machine as it plays, and under
- * it the time stop and, while time is stopped, the free camera.
+ * it the time stop, while time is stopped the free camera, and how fast time runs.
  */
 export function StateMachinePanel() {
   const timeStopped = useWorkbench((state) => state.control.timeStopped);
   const freeCamera = useWorkbench((state) => state.control.freeCamera);
+  const timeScale = useWorkbench((state) => state.control.timeScale);
+  const scaleIndex = Math.max(
+    0,
+    TIME_SCALES.findIndex((scale) => scale >= timeScale),
+  );
   const t = useMessages().stateMachine;
   return (
     <div className="hgrp-control-side">
       <StateMachineView />
-      <div className="hgrp-time-controls hgrp-glass-panel">
-        <Button
-          size="1"
-          variant="soft"
-          color={timeStopped ? 'amber' : 'gray'}
-          onClick={toggleTimeStop}
-          aria-pressed={timeStopped}
-        >
-          {timeStopped ? <Play size={14} /> : <Pause size={14} />}
-          {timeStopped ? t.resume : t.timeStop}
-          <span className="hgrp-time-key">Z</span>
-        </Button>
-        <Button
-          size="1"
-          variant="soft"
-          color={freeCamera ? 'amber' : 'gray'}
-          onClick={toggleFreeCamera}
-          disabled={!timeStopped}
-          aria-pressed={freeCamera}
-        >
-          <Video size={14} />
-          {freeCamera ? t.follow : t.freeCamera}
-          <span className="hgrp-time-key">X</span>
-        </Button>
+      <div className="hgrp-time-panel hgrp-glass-panel">
+        <div className="hgrp-time-controls">
+          <Button
+            size="1"
+            variant="soft"
+            color={timeStopped ? 'amber' : 'gray'}
+            onClick={toggleTimeStop}
+            aria-pressed={timeStopped}
+          >
+            {timeStopped ? <Play size={14} /> : <Pause size={14} />}
+            {timeStopped ? t.resume : t.timeStop}
+            <span className="hgrp-time-key">Z</span>
+          </Button>
+          <Button
+            size="1"
+            variant="soft"
+            color={freeCamera ? 'amber' : 'gray'}
+            onClick={toggleFreeCamera}
+            disabled={!timeStopped}
+            aria-pressed={freeCamera}
+          >
+            <Video size={14} />
+            {freeCamera ? t.follow : t.freeCamera}
+            <span className="hgrp-time-key">X</span>
+          </Button>
+        </div>
+        <div className="hgrp-time-scale">
+          <span className="hgrp-time-scale-label">
+            {t.timeScale}
+            <span className="hgrp-time-scale-value hgrp-mono">{timeScale}×</span>
+            <span className="hgrp-time-key">[ ]</span>
+          </span>
+          <Slider
+            size="1"
+            min={0}
+            max={TIME_SCALES.length - 1}
+            step={1}
+            value={[scaleIndex]}
+            onValueChange={([index]) => setTimeScale(TIME_SCALES[index])}
+            aria-label={t.timeScale}
+          />
+        </div>
       </div>
     </div>
   );

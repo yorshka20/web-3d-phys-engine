@@ -14,6 +14,7 @@ import {
   toggleFreeCamera,
   toggleInspector,
   toggleShortcuts,
+  stepTimeScale,
   toggleTimeStop,
 } from './store';
 import './styles/controls.css';
@@ -80,9 +81,33 @@ export function mountHGRPWorkbench(world: World): () => void {
     when: isTimeStopped,
   });
 
+  const offSlower = registerShortcut({
+    code: 'BracketLeft',
+    key: '[',
+    description: {
+      en: 'Slow time down a step (control mode)',
+      zh: '时间流速降一档（操控模式）',
+    },
+    handler: () => stepTimeScale(-1),
+    when: isControlling,
+  });
+
+  const offFaster = registerShortcut({
+    code: 'BracketRight',
+    key: ']',
+    description: {
+      en: 'Speed time up a step (control mode)',
+      zh: '时间流速升一档（操控模式）',
+    },
+    handler: () => stepTimeScale(1),
+    when: isControlling,
+  });
+
   return () => {
     offInspector();
     offTimeStop();
+    offSlower();
+    offFaster();
     offFreeCamera();
     offHelp();
     for (const off of offSquad) off();

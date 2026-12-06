@@ -30,6 +30,7 @@ export class World implements IWorld {
   private eventEmitter: EventEmitter = new EventEmitter();
 
   private timeStopped = false;
+  private timeScale = 1;
   private elapsedSimulationTime = 0;
 
   private poolManager: PoolManager = PoolManager.getInstance();
@@ -261,8 +262,8 @@ export class World implements IWorld {
   }
 
   /**
-   * Seconds the world has run, stopped time excluded: the time its simulation systems have
-   * advanced by, and the clock time-driven shading reads.
+   * Seconds the world has run, stopped time excluded and scaled by the time scale: the time its
+   * simulation systems have advanced by, and the clock time-driven shading reads.
    */
   get simulationTime(): number {
     return this.elapsedSimulationTime;
@@ -281,8 +282,37 @@ export class World implements IWorld {
     this.timeStopped = stopped;
   }
 
+  getTimeScale(): number {
+    return this.timeScale;
+  }
+
+  /**
+   * How fast the world's time runs against the frame clock (1 = real time, 0.5 = half speed).
+   * Every simulation system advances by the scaled step, so poses, root motion, movement,
+   * skills and effects all keep in step with each other; presentation systems keep the
+   * frame clock.
+   */
+  setTimeScale(scale: number): void {
+    if (!Number.isFinite(scale) || scale <= 0) {
+      throw new RangeError(`World time scale must be a positive number, got ${scale}`);
+    }
+    this.timeScale = scale;
+  }
+
+  /**
+   * The simulation step that a frame of `frameDelta` seconds makes: 0 while time is stopped,
+   * else scaled by the time scale. For presentation systems that show simulation state.
+   */
+  simulationStep(frameDelta: number): number {
+    return this.timeStopped ? 0 : frameDelta * this.timeScale;
+  }
+
   private runs(system: ISystem): boolean {
     return !this.timeStopped || system.clock === 'presentation';
+  }
+
+  private stepOf(system: ISystem, frameDelta: number): number {
+    return system.clock === 'presentation' ? frameDelta : frameDelta * this.timeScale;
   }
 
   async updateLogic(deltaTime: number): Promise<void> {
@@ -292,19 +322,19 @@ export class World implements IWorld {
       if (!system.canInvoke()) continue;
 
       // logic systems are always updated
-      await system.update(deltaTime, 'logic');
+      await system.update(this.stepOf(system, deltaTime), 'logic');
     }
   }
 
   async updateRender(deltaTime: number): Promise<void> {
-    if (!this.timeStopped) this.elapsedSimulationTime += deltaTime;
+    this.elapsedSimulationTime += this.simulationStep(deltaTime);
     for (const system of this.renderSystems) {
       if (!this.runs(system)) continue;
       // skip cooldown systems
       if (!system.canInvoke()) continue;
 
       if (system.shouldUpdate()) {
-        await system.update(deltaTime, 'render');
+        await system.update(this.stepOf(system, deltaTime), 'render');
       }
     }
   }
