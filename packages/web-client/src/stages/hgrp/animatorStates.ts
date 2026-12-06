@@ -6,7 +6,9 @@ import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
 import { World } from '@ecs/core/ecs/World';
 import { clipPickOf, playClip, playGraph } from '@ecs/entities/clipPlayback';
-import type { AnimGraphDef, AnimNodeDef } from '@animation/graph/graph';
+import type { AnimGraphDef } from '@animation/graph/graph';
+import { HGRP_ANIMATOR_SCHEMA_VERSION, type HGRPAnimatorFile } from '@hgrp/formats/animator';
+import { animatorGraph, characterInfoController, hgrpAnimatorStates } from '@hgrp/readers/animator';
 import { singleClipGraph } from '@animation/graph/singleClip';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { type AnimPlayback, AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
@@ -15,34 +17,6 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 
 import type { HGRPStageCharacter } from './characters';
-
-// The character's Animator controller as scripts/hgrp/convert.mjs writes it (`animator.json`):
-// every state that plays a clip, and what each mounted prop's own Animator plays in the state
-// of the same path. The client plays one state hash on the character's Animator and on every
-// prop's; a prop clip is its own animation on the prop's own clock, attached to the character
-// model as `props/<mount>/<clip>` (clips/props/<mount>/<clip>.glb).
-export interface HGRPAnimatorFile {
-  schemaVersion: 1;
-  // The state Character Info opens in (the overview entrance), by full path
-  entry: string | null;
-  parameters: { name: string; hash: number; type: string; default: number | boolean }[];
-  states: {
-    path: string;
-    clip: string;
-    loop: boolean;
-    speed: number;
-    // The exit-time transition the state leaves by when it ends on its own
-    next?: {
-      state: string;
-      exitTime: number;
-      duration: number;
-      fixedDuration: boolean;
-      offset: number;
-    };
-    // The prop Animators that have a state of this path; `clip` null where it plays none
-    props: { mount: string; clip: string | null; loop: boolean; speed: number }[];
-  }[];
-}
 
 function animatorOf(character: HGRPStageCharacter): AnimatorStateComponent | undefined {
   const entity = character.entity;
@@ -60,99 +34,27 @@ export async function attachHGRPAnimator(
   const response = await fetch(animatorUrl);
   if (!response.ok) throw new Error(`${animatorUrl}: HTTP ${response.status}`);
   const file = (await response.json()) as HGRPAnimatorFile;
-  if (file.schemaVersion !== 1) {
+  if (file.schemaVersion !== HGRP_ANIMATOR_SCHEMA_VERSION) {
     console.warn(
       `[hgrp] ${character.label}: animator.json schema ${file.schemaVersion}, expected 1 ` +
         `(re-run scripts/hgrp/convert.mjs); props play no clips`,
     );
     return;
   }
-  const byClip = new Map<string, AnimatorState[]>();
-  for (const state of file.states) {
-    const layers = state.props.flatMap(({ clip, loop, speed }) =>
-      clip === null ? [] : [{ clip, loop, speed }],
-    );
-    const list = byClip.get(state.clip) ?? [];
-    list.push({
-      path: state.path,
-      clip: state.clip,
-      loop: state.loop,
-      speed: state.speed,
-      layers,
-      exit: state.next && {
-        state: state.next.state,
-        exitTime: state.next.exitTime,
-        duration: state.next.duration,
-        fixedDuration: state.next.fixedDuration,
-        offset: state.next.offset,
-      },
-    });
-    byClip.set(state.clip, list);
-  }
+  const byClip = hgrpAnimatorStates(file);
   // animator.json is the Character Info controller, which drives a display model without the
   // face rig (CharUIModelMono)
   entity.addComponent(world.createComponent(AnimatorStateComponent, { byClip, faceRig: false }));
-  if (file.entry) {
-    entries.set(character.assetId, file.entry);
-    controllers.set(character.assetId, compileAnimGraph(controllerGraph(file, file.entry)));
+  const controller = characterInfoController(file);
+  if (controller) {
+    entries.set(character.assetId, controller.entry);
+    controllers.set(character.assetId, compileAnimGraph(animatorGraph(controller)));
   }
 }
 
 // The state each character's Character Info opens in, and its controller compiled, by asset id
 const entries = new Map<string, string>();
 const controllers = new Map<string, ReturnType<typeof compileAnimGraph>>();
-
-// A state of the controller: its clip, with its props' clips over it on the state's clock
-function stateNode(state: AnimatorState, loop: boolean): AnimNodeDef {
-  return {
-    kind: 'clip',
-    clip: state.clip,
-    loop,
-    speed: state.speed ?? 1,
-    overlays: state.layers,
-  };
-}
-
-/**
- * The Character Info controller as a graph: every state that plays a clip, and the exit-time
- * transitions between them (a duration not `fixedDuration` is a fraction of the state left).
- */
-function controllerGraph(file: HGRPAnimatorFile, entry: string): AnimGraphDef {
-  const states: Record<string, AnimNodeDef> = {};
-  for (const state of file.states) {
-    states[state.path] = stateNode(
-      {
-        ...state,
-        layers: state.props.flatMap(({ clip, loop, speed }) =>
-          clip === null ? [] : [{ clip, loop, speed }],
-        ),
-      },
-      state.loop,
-    );
-  }
-  return {
-    name: 'Character Info',
-    root: {
-      kind: 'stateMachine',
-      entry,
-      states,
-      transitions: file.states.flatMap(({ path, next }) =>
-        next
-          ? [
-              {
-                from: path,
-                to: next.state,
-                exitTime: next.exitTime,
-                duration: next.duration,
-                relative: !next.fixedDuration,
-                offset: next.offset,
-              },
-            ]
-          : [],
-      ),
-    },
-  };
-}
 
 // A clip played by hand as the Animator state `state` when it is one: its props play over it,
 // and whatever hangs off the state follows it

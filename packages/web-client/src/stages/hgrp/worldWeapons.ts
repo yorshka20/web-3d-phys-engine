@@ -15,20 +15,14 @@ import { WebGPU3DRenderComponent } from '@ecs/components/rendering/render/WebGPU
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
-import type {
-  AnimCompare,
-  AnimCondition,
-  AnimGraphDef,
-  AnimNodeDef,
-  AnimParamDef,
-  AnimTransitionDef,
-} from '@animation/graph/graph';
 import { AnimGraphInstance, type AnimProgram, compileAnimGraph } from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from '@hgrp/formats/battle';
 import type { HGRPStageCharacter } from './characters';
 import { HGRPEnums, type HGRPMounts } from '@hgrp/readers/effectActions';
+import { animatorGraph, worldWeaponController } from '@hgrp/readers/animator';
+import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '@hgrp/formats/world';
 
 // The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
 // models the client's WeaponComponent carries on the character apart from the equipped weapon —
@@ -36,59 +30,6 @@ import { HGRPEnums, type HGRPMounts } from '@hgrp/readers/effectActions';
 // (CharWeaponVisibleAction) and drives its own Animator (CharWeaponAnimationAction); each becomes
 // an entity carried on the character's MountPoint, playing its Animator's base layer as a graph,
 // which SkillWeaponSystem drives from the character's cast.
-
-interface HGRPWorldWeaponMount {
-  // MountPoint name, as battle.json's mountSockets know it
-  mountPoint: string;
-  node: string | null;
-  // On a node of the world model only, which the glb lacks: carried below the model root at
-  // this column-major transform from the root's Unity frame (its prefab default)
-  fromRoot?: number[];
-}
-
-interface HGRPWorldWeaponCondition {
-  mode: 'If' | 'IfNot' | 'Greater' | 'Less' | 'Equals' | 'NotEqual';
-  parameter: string;
-  threshold: number;
-}
-
-interface HGRPWorldWeaponRow {
-  name: string;
-  weaponIndex: number;
-  show: { idle: boolean; fight: boolean };
-  // Null: on another weapon (mountToWeapon), which has no counterpart here
-  mount: { idle: HGRPWorldWeaponMount | null; fight: HGRPWorldWeaponMount | null };
-  // Paths below `world/`
-  model: string;
-  preset: string;
-  animator: {
-    entry: string;
-    parameters: { name: string; hash: number; type: string; default: number | boolean }[];
-    states: {
-      path: string;
-      // Path below `world/` of the baked clip; null for a state without one
-      clip: string | null;
-      clipName: string | null;
-      loop: boolean;
-      speed: number;
-    }[];
-    // `from` '*' is AnyState
-    transitions: {
-      from: string;
-      to: string;
-      conditions: HGRPWorldWeaponCondition[];
-      exitTime?: number;
-      duration: number;
-      fixedDuration: boolean;
-      offset: number;
-    }[];
-  } | null;
-}
-
-interface HGRPWorldWeaponFile {
-  schemaVersion: 1;
-  weapons: HGRPWorldWeaponRow[];
-}
 
 /** A world weapon resolved on its character and loaded: everything its entity needs. */
 export interface HGRPWorldWeapon {
@@ -102,66 +43,6 @@ export interface HGRPWorldWeapon {
 
 // The character's battle clips (`A_actor_<actor>_battle_*`) are its fight state's
 const FIGHT_CLIP = /_battle_/;
-
-const COMPARE: Record<string, AnimCompare> = {
-  Greater: '>',
-  Less: '<',
-  Equals: '==',
-  NotEqual: '!=',
-};
-
-/** The Animator's base layer as a graph: its states, AnyState's transitions and their own. */
-function animatorGraph(
-  name: string,
-  animator: NonNullable<HGRPWorldWeaponRow['animator']>,
-): AnimGraphDef {
-  const params: Record<string, AnimParamDef> = {};
-  const typeOf = new Map<string, string>();
-  for (const parameter of animator.parameters) {
-    typeOf.set(parameter.name, parameter.type);
-    params[parameter.name] =
-      parameter.type === 'Trigger'
-        ? { type: 'trigger' }
-        : parameter.type === 'Bool'
-          ? { type: 'bool', default: parameter.default }
-          : { type: 'float', default: parameter.default };
-  }
-  const states: Record<string, AnimNodeDef> = {};
-  for (const state of animator.states) {
-    states[state.path] =
-      state.clipName === null
-        ? { kind: 'empty' }
-        : { kind: 'clip', clip: state.clipName, loop: state.loop, speed: state.speed };
-  }
-  const conditionOf = ({ mode, parameter, threshold }: HGRPWorldWeaponCondition): AnimCondition => {
-    const type = typeOf.get(parameter);
-    if (mode === 'If')
-      return type === 'Trigger'
-        ? { trigger: parameter }
-        : { param: parameter, op: '==', value: true };
-    if (mode === 'IfNot') return { param: parameter, op: '==', value: false };
-    return { param: parameter, op: COMPARE[mode], value: threshold };
-  };
-  const transitions: AnimTransitionDef[] = animator.transitions
-    .filter(
-      (transition) =>
-        transition.to in states && (transition.from === '*' || transition.from in states),
-    )
-    .map((transition) => ({
-      from: transition.from,
-      to: transition.to,
-      when: transition.conditions.map(conditionOf),
-      exitTime: transition.exitTime,
-      duration: transition.duration,
-      relative: !transition.fixedDuration,
-      offset: transition.offset,
-    }));
-  return {
-    name,
-    params,
-    root: { kind: 'stateMachine', entry: animator.entry, states, transitions },
-  };
-}
 
 /** What the skills' timelines do to weapon `weaponIndex`, by skill, in seconds. */
 function weaponTimelines(
@@ -247,7 +128,7 @@ export async function loadHGRPWorldWeapons(
     console.error(`[hgrp] ${character.label}: world/index.json failed to load`, error);
     return [];
   }
-  if (file.schemaVersion !== 1) {
+  if (file.schemaVersion !== HGRP_WORLD_WEAPONS_SCHEMA_VERSION) {
     console.warn(
       `[hgrp] ${character.label}: world/index.json schema ${file.schemaVersion}, expected 1 ` +
         `(re-run scripts/hgrp/convert.mjs); no world weapons`,
@@ -311,7 +192,7 @@ export async function loadHGRPWorldWeapons(
       let program: AnimProgram | undefined;
       try {
         program = row.animator
-          ? compileAnimGraph(animatorGraph(row.name, row.animator))
+          ? compileAnimGraph(animatorGraph(worldWeaponController(row.name, row.animator)))
           : undefined;
         const preset = (await (await fetch(presetUrl)).json()) as HGRPPreset;
         await AssetLoader.loadHGRPCharacter({
