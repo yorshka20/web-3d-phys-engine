@@ -40,8 +40,14 @@ export function cookCameraTrack(curves) {
   const position = rootCurve(curves, 'position', 3);
   const rotation = rootCurve(curves, 'rotation', 4);
   if (!position || !rotation) throw new Error(`${curves.name}: no root position and rotation`);
+  // The Camera sits on the prefab root, and a Unity camera's view is built from its position
+  // and rotation alone: a root scale curve (wolfgd's ult camera) changes nothing it shows.
   const others = curves.transformCurves.filter(
-    (c) => !(c.pathName === '' && (c.attribute === 'position' || c.attribute === 'rotation')),
+    (c) =>
+      !(
+        c.pathName === '' &&
+        (c.attribute === 'position' || c.attribute === 'rotation' || c.attribute === 'scale')
+      ),
   );
   if (others.length > 0) {
     throw new Error(
