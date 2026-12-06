@@ -1,11 +1,13 @@
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import {
+  type SkillWeaponMount,
   type SkillWeaponParameterWrite,
   SkillWeaponComponent,
   type SkillWeaponTimeline,
 } from '../../components/combat/SkillWeaponComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '../../components/rendering/render/WebGPU3DRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
@@ -16,7 +18,9 @@ import type { AnimGraphInstance } from '@animation/graph/program';
  * frame: the timeline's parameter writes go to the weapon's own graph as the cast passes their
  * frames (taken by the graph on its next step), and the visibility the cast set last holds
  * until the cast ends; outside a cast's say the weapon shows as its idle / fight rule has it.
- * A cast stopped before an animation's end gets that animation's interruption write.
+ * A cast stopped before an animation's end gets that animation's interruption write. A mount
+ * move holds from its start to its end and puts the weapon on the socket SocketSystem then
+ * places it by.
  */
 export class SkillWeaponSystem extends System {
   constructor() {
@@ -44,10 +48,24 @@ export class SkillWeaponSystem extends System {
         weapon.seenElapsed = Number.NEGATIVE_INFINITY;
       }
       const timeline = weapon.seenSkill ? weapon.bySkill.get(weapon.seenSkill) : undefined;
+      const to = cast?.elapsed ?? 0;
       let visible: boolean | undefined;
+      let mount: SkillWeaponMount = weapon.mount;
+      if (timeline && cast) {
+        for (const entry of timeline.visibility) if (entry.start <= to) visible = entry.visible;
+        for (const entry of timeline.mounts) {
+          if (entry.start <= to && to < entry.end) mount = entry;
+        }
+      }
+      if (visible === undefined) {
+        const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
+        visible = weapon.fightClip.test(clip) ? weapon.shown.fight : weapon.shown.idle;
+      }
+      // Restart before this frame's writes, so a trigger on the frame that shows it survives
+      if (visible && !weapon.wasShown) graph?.restart();
+      weapon.wasShown = visible;
       if (timeline && cast) {
         const from = weapon.seenElapsed;
-        const to = cast.elapsed;
         if (graph) {
           for (const animation of timeline.animations) {
             if (from < animation.start && animation.start <= to) write(graph, animation.set);
@@ -57,11 +75,11 @@ export class SkillWeaponSystem extends System {
           }
         }
         weapon.seenElapsed = to;
-        for (const entry of timeline.visibility) if (entry.start <= to) visible = entry.visible;
       }
-      if (visible === undefined) {
-        const clip = host?.tryGetComponent(AnimGraphComponent)?.current?.clip.name ?? '';
-        visible = weapon.fightClip.test(clip) ? weapon.shown.fight : weapon.shown.idle;
+      const socket = entity.tryGetComponent(SocketComponent);
+      if (socket && (socket.node !== mount.node || socket.local !== mount.local)) {
+        socket.node = mount.node;
+        socket.local = mount.local;
       }
       const posed =
         (host?.tryGetComponent(SkeletonComponent)?.initialized ?? false) &&

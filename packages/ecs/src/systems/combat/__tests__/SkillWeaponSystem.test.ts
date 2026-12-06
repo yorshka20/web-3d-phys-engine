@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../../components/combat/SkillWeaponComponent';
 import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { SkeletonComponent } from '../../../components/rendering/SkeletonComponent';
+import { SocketComponent } from '../../../components/rendering/SocketComponent';
 import { WebGPU3DRenderComponent } from '../../../components/rendering/render/WebGPU3DRenderComponent';
 import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
@@ -63,6 +64,7 @@ describe('SkillWeaponSystem', () => {
   let cast: SkillCastComponent;
   let render: WebGPU3DRenderComponent;
   let graph: AnimGraphInstance;
+  let socket: SocketComponent;
 
   beforeEach(() => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -83,9 +85,16 @@ describe('SkillWeaponSystem', () => {
     weapon.addComponent(render);
     graph = mountGraph();
     weapon.addComponent(world.createComponent(AnimGraphComponent, { graph }));
+    socket = world.createComponent(SocketComponent, {
+      host: host.id,
+      node: 0,
+      local: new Float32Array(16),
+    }) as SocketComponent;
+    weapon.addComponent(socket);
     weapon.addComponent(
       world.createComponent(SkillWeaponComponent, {
         host: host.id,
+        mount: { node: 0, local: new Float32Array(16) },
         bySkill: new Map<string, SkillWeaponTimeline>([
           [
             'ultimate',
@@ -103,6 +112,7 @@ describe('SkillWeaponSystem', () => {
                   onInterrupt: { kind: 'trigger', param: 'tIdle' },
                 },
               ],
+              mounts: [{ start: 1, end: 3, node: 7, local: new Float32Array(16) }],
             },
           ],
         ]),
@@ -147,5 +157,27 @@ describe('SkillWeaponSystem', () => {
     graph.advance(1 / 60, clips);
     expect(graph.state).toBe('idle');
     expect(render.isVisible()).toBe(false);
+  });
+
+  it('carries it where the cast moves it, until that action ends', async () => {
+    cast.begin('ultimate');
+    await step(0);
+    expect(socket.node).toBe(0);
+    await step(1.5);
+    expect(socket.node).toBe(7);
+    await step(3);
+    expect(socket.node).toBe(0);
+  });
+
+  it('restarts its Animator each time it is shown, keeping the trigger of that frame', async () => {
+    const restart = vi.spyOn(graph, 'restart');
+    cast.begin('ultimate');
+    await step(0);
+    await step(4);
+    expect(restart).toHaveBeenCalledTimes(1);
+    cast.begin('ultimate');
+    await step(0);
+    expect(restart).toHaveBeenCalledTimes(2);
+    expect(graph.state).toBe('ride');
   });
 });

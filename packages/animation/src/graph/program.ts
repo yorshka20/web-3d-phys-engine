@@ -106,6 +106,10 @@ interface CompiledSelect {
   children: CompiledClip[];
 }
 
+interface CompiledEmpty {
+  kind: 'empty';
+}
+
 interface CompiledCondition {
   param: number;
   op: AnimCompare;
@@ -144,7 +148,12 @@ interface CompiledStateMachine {
   transitions: CompiledTransition[];
 }
 
-type CompiledNode = CompiledClip | CompiledBlend1d | CompiledSelect | CompiledStateMachine;
+type CompiledNode =
+  | CompiledClip
+  | CompiledBlend1d
+  | CompiledSelect
+  | CompiledEmpty
+  | CompiledStateMachine;
 // What plays: a select resolves to the child its state picked
 type PlayableNode = Exclude<CompiledNode, CompiledSelect>;
 
@@ -237,6 +246,8 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
           ),
         };
       }
+      case 'empty':
+        return { kind: 'empty' };
       case 'stateMachine': {
         if (inState) fail(`${where} is a state machine inside a state`);
         const names = Object.keys(node.states);
@@ -256,9 +267,15 @@ export function compileAnimGraph(def: AnimGraphDef): AnimProgram {
         machine.states = names.map((name) =>
           compileNode(node.states[name], `${where}.${name}`, true, true),
         );
-        machine.transitions = node.transitions.map((transition) =>
-          compileTransition(transition, `${where} ${transition.from}→${transition.to}`, indexOf),
-        );
+        machine.transitions = node.transitions.map((transition) => {
+          const at = `${where} ${transition.from}→${transition.to}`;
+          const compiled = compileTransition(transition, at, indexOf);
+          const from = compiled.from === ANY_STATE ? undefined : machine.states[compiled.from];
+          if (from?.kind === 'empty' && (compiled.exitTime !== undefined || compiled.relative)) {
+            fail(`${at} measures time against a state that plays nothing`);
+          }
+          return compiled;
+        });
         return machine;
       }
     }
@@ -520,6 +537,20 @@ export class AnimGraphInstance {
     return duration;
   }
 
+  /**
+   * Starts over as a new instance would: parameters at their defaults, every state machine in
+   * its entry state, every clock at 0 — an Animator enabled again after its object was
+   * deactivated.
+   */
+  restart(): void {
+    this.params.set(this.program.defaults);
+    this.program.machines.forEach((machine, i) => {
+      this.machines[i].current = machine.entry;
+      this.machines[i].selected = 0;
+    });
+    this.seek(0);
+  }
+
   /** Moves every playing clock to `seconds` and ends every crossfade: a seek of the playhead. */
   seek(seconds: number): void {
     this.clock = this.clockFrom = seconds;
@@ -670,7 +701,7 @@ export class AnimGraphInstance {
     // The synced blend the clip plays in: its phase curve and the phase it plays at
     let sync: { curve: number; phase: number } | undefined;
     for (;;) {
-      if (node.kind === 'stateMachine') return undefined;
+      if (node.kind === 'stateMachine' || node.kind === 'empty') return undefined;
       if (node.kind === 'blend1d') {
         if (node.sync !== undefined) {
           if (Number.isNaN(phase)) return undefined;
@@ -802,6 +833,7 @@ export class AnimGraphInstance {
         });
         return entry;
       }
+      case 'empty':
       case 'stateMachine':
         return unsynced;
     }
@@ -890,6 +922,8 @@ export class AnimGraphInstance {
         });
         return;
       }
+      case 'empty':
+        return;
       case 'stateMachine':
         this.collectMachine(node, this.machines[node.index], weight, clips, out, pool);
         return;
@@ -1057,8 +1091,9 @@ function forBlend1d(
 
 /**
  * A state's length in seconds of its clock: a clip's duration over its speed, a blend's the
- * weighted mean of its children's (the length its normalized time runs over). NaN while a clip
- * it plays is not attached — no exit time can be measured against it, and nothing enters it.
+ * weighted mean of its children's (the length its normalized time runs over), an empty state's
+ * none. NaN while a clip it plays is not attached — no exit time can be measured against it, and
+ * nothing enters it.
  */
 function lengthOf(node: PlayableNode, params: Float64Array, clips: AnimClipSource): number {
   switch (node.kind) {
@@ -1073,6 +1108,8 @@ function lengthOf(node: PlayableNode, params: Float64Array, clips: AnimClipSourc
       });
       return length;
     }
+    case 'empty':
+      return 0;
     case 'stateMachine':
       return Number.NaN;
   }
@@ -1098,6 +1135,7 @@ function cycleLengthOf(node: PlayableNode, params: Float64Array, clips: AnimClip
       case 'blend1d':
         forBlend1d(child, params, (grandchild, w) => visit(grandchild, weight * w));
         return;
+      case 'empty':
       case 'stateMachine':
         return;
     }

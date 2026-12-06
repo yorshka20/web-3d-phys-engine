@@ -105,6 +105,7 @@ import {
   poseAtPrefabDefaults,
   readAttachmentClips,
   readAttachmentManifest,
+  unityLocalToFbx,
   writePropClip,
   writeSkeletonModel,
   writeWeaponModel,
@@ -1690,101 +1691,121 @@ async function convertWorldWeapons(log, actor, actorDir, outDir, workDir) {
   resetDir(scratch);
   let ok = true;
   const weapons = [];
+  const models = new Map();
   for (const row of rows) {
     try {
-      const dir = path.join(worldDir, row.name);
-      const clipsDir = path.join(dir, 'clips');
-      fs.mkdirSync(clipsDir, { recursive: true });
-      const prepared = await preparePrefab(
-        log,
-        path.join(attachments.dir, row.file),
-        path.join(scratch, `${row.name}.glb`),
-      );
-      const glbPath = path.join(dir, `${row.name}.glb`);
-      await writeWeaponModel(prepared, row.localTransform, glbPath);
-      const set = readJson(path.join(attachments.dir, row.preset));
-      fs.writeFileSync(
-        path.join(dir, 'preset.json'),
-        JSON.stringify(
-          { schemaVersion: set.schemaVersion, character: row.name, materials: set.materials },
-          null,
-          2,
-        ),
-      );
-
-      const animator = animators.find(
-        (candidate) => candidate.host === 'worldWeapon' && candidate.mount === row.name,
-      );
-      const states = (animator?.states ?? []).filter((state) => state.layer === 0);
-      const wanted = new Set(states.map((state) => state.clip).filter(Boolean));
-      const { clips: delivered } = readAttachmentClips(attachments, row);
-      const clips = delivered.filter((clip) => wanted.has(clip.name));
-      const lacking = [...wanted].filter((name) => !delivered.some((clip) => clip.name === name));
-      if (lacking.length > 0) {
-        log.warn(
-          `[world] ${actor}/${row.name}: states name clips not delivered: ${lacking.join(', ')}`,
+      // Several weapon slots may carry one model: it is built once
+      let built = models.get(row.name);
+      if (!built) {
+        const dir = path.join(worldDir, row.name);
+        const clipsDir = path.join(dir, 'clips');
+        fs.mkdirSync(clipsDir, { recursive: true });
+        const prepared = await preparePrefab(
+          log,
+          path.join(attachments.dir, row.file),
+          path.join(scratch, `${row.name}.glb`),
         );
-      }
-      const baker = await clipBaker();
-      const context = await baker.context({
-        modelGlbPath: prepared.glbPath,
-        bindPose: prepared.bindPose,
-        reach: await readJointReach(prepared.glbPath),
-        meshTargets: await readMeshTargets(prepared.glbPath, prepared.fbx),
-      });
-      const results = await Promise.allSettled(
-        clips.map((clip) =>
-          baker.bake(context, { clip, outClipsDir: clipsDir, label: `${actor}/${row.name}` }),
-        ),
-      );
-      baker.release(context);
-      const baked = new Set();
-      for (const [i, result] of results.entries()) {
-        if (result.status === 'rejected') {
-          ok = false;
-          log.error(
-            `[world] ${actor}/${row.name}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
-          );
-          continue;
-        }
-        for (const { level, text } of result.value.lines) log[level](text);
-        if (result.value.row) baked.add(clips[i].name);
-      }
-      await compressModel(glbPath);
+        const glbPath = path.join(dir, `${row.name}.glb`);
+        await writeWeaponModel(prepared, row.localTransform, glbPath);
+        const set = readJson(path.join(attachments.dir, row.preset));
+        fs.writeFileSync(
+          path.join(dir, 'preset.json'),
+          JSON.stringify(
+            { schemaVersion: set.schemaVersion, character: row.name, materials: set.materials },
+            null,
+            2,
+          ),
+        );
 
-      const world = row.world;
-      const mountOf = (target) =>
-        target.mountToWeapon
-          ? null
-          : { mountPoint: target.mountPointName, node: target.path ?? null };
-      const transitionOf = (from, transition) => {
-        for (const condition of transition.conditions) {
-          if (!CONDITION_MODES.has(condition.mode)) {
-            throw new Error(`${row.name}: Animator condition mode ${condition.mode}`);
-          }
+        const animator = animators.find(
+          (candidate) => candidate.host === 'worldWeapon' && candidate.mount === row.name,
+        );
+        const states = (animator?.states ?? []).filter((state) => state.layer === 0);
+        const wanted = new Set(states.map((state) => state.clip).filter(Boolean));
+        const { clips: delivered } = readAttachmentClips(attachments, row);
+        const clips = delivered.filter((clip) => wanted.has(clip.name));
+        const lacking = [...wanted].filter((name) => !delivered.some((clip) => clip.name === name));
+        if (lacking.length > 0) {
+          log.warn(
+            `[world] ${actor}/${row.name}: states name clips not delivered: ${lacking.join(', ')}`,
+          );
         }
-        return {
-          from,
-          to: transition.destination,
-          conditions: transition.conditions,
-          ...(transition.hasExitTime ? { exitTime: transition.exitTime } : {}),
-          duration: transition.duration,
-          fixedDuration: transition.fixedDuration,
-          offset: transition.offset,
+        const baker = await clipBaker();
+        const context = await baker.context({
+          modelGlbPath: prepared.glbPath,
+          bindPose: prepared.bindPose,
+          reach: await readJointReach(prepared.glbPath),
+          meshTargets: await readMeshTargets(prepared.glbPath, prepared.fbx),
+        });
+        const results = await Promise.allSettled(
+          clips.map((clip) =>
+            baker.bake(context, { clip, outClipsDir: clipsDir, label: `${actor}/${row.name}` }),
+          ),
+        );
+        baker.release(context);
+        const baked = new Set();
+        for (const [i, result] of results.entries()) {
+          if (result.status === 'rejected') {
+            ok = false;
+            log.error(
+              `[world] ${actor}/${row.name}/${clips[i].name}: FAILED ${result.reason?.message ?? result.reason}`,
+            );
+            continue;
+          }
+          for (const { level, text } of result.value.lines) log[level](text);
+          if (result.value.row) baked.add(clips[i].name);
+        }
+        await compressModel(glbPath);
+
+        const transitionOf = (from, transition) => {
+          for (const condition of transition.conditions) {
+            if (!CONDITION_MODES.has(condition.mode)) {
+              throw new Error(`${row.name}: Animator condition mode ${condition.mode}`);
+            }
+          }
+          return {
+            from,
+            to: transition.destination,
+            conditions: transition.conditions,
+            ...(transition.hasExitTime ? { exitTime: transition.exitTime } : {}),
+            duration: transition.duration,
+            fixedDuration: transition.fixedDuration,
+            offset: transition.offset,
+          };
         };
+        const transitions = animator
+          ? [
+              ...animator.anyState
+                .filter((transition) => transition.layer === 0 && transition.destination)
+                .map((transition) => transitionOf('*', transition)),
+              ...states.flatMap((state) =>
+                state.transitions
+                  .filter((transition) => transition.destination)
+                  .map((transition) => transitionOf(state.fullPath, transition)),
+              ),
+            ]
+          : [];
+        built = { animator, states, baked, transitions };
+        models.set(row.name, built);
+      }
+      const { animator, states, baked, transitions } = built;
+      const world = row.world;
+      // A node of the world model only (the converted glb is the Character Info model's) is
+      // carried below the model root at its prefab default: `fromRoot`, the column-major
+      // chain from the root's Unity frame, which the root's MountPoint socket precedes
+      const mountOf = (target) => {
+        if (target.mountToWeapon) return null;
+        const mount = { mountPoint: target.mountPointName, node: target.path ?? null };
+        if (target.model !== 'postmodel') return mount;
+        if (target.attachTo !== 'Root') {
+          throw new Error(`${row.name}: world-model mount below ${target.attachTo}`);
+        }
+        const fromRoot = mat4.create();
+        for (const link of target.chain) {
+          mat4.multiply(fromRoot, fromRoot, unityLocalToFbx(link.localTransform));
+        }
+        return { ...mount, fromRoot: [...fromRoot] };
       };
-      const transitions = animator
-        ? [
-            ...animator.anyState
-              .filter((transition) => transition.layer === 0 && transition.destination)
-              .map((transition) => transitionOf('*', transition)),
-            ...states.flatMap((state) =>
-              state.transitions
-                .filter((transition) => transition.destination)
-                .map((transition) => transitionOf(state.fullPath, transition)),
-            ),
-          ]
-        : [];
       weapons.push({
         name: row.name,
         weaponIndex: world.weaponIndex,

@@ -1,3 +1,4 @@
+import { mat4 } from 'gl-matrix';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import {
@@ -27,7 +28,7 @@ import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from './battleData';
 import type { HGRPStageCharacter } from './characters';
-import type { HGRPMounts } from './skillEffectActions';
+import { HGRPEnums, type HGRPMounts } from './skillEffectActions';
 
 // The world model's own weapons (`<actor>/world/`, scripts/hgrp/convert.mjs convertWorldWeapons):
 // models the client's WeaponComponent carries on the character apart from the equipped weapon —
@@ -40,6 +41,9 @@ interface HGRPWorldWeaponMount {
   // MountPoint name, as battle.json's mountSockets know it
   mountPoint: string;
   node: string | null;
+  // On a node of the world model only, which the glb lacks: carried below the model root at
+  // this column-major transform from the root's Unity frame (its prefab default)
+  fromRoot?: number[];
 }
 
 interface HGRPWorldWeaponCondition {
@@ -124,13 +128,10 @@ function animatorGraph(
   }
   const states: Record<string, AnimNodeDef> = {};
   for (const state of animator.states) {
-    // A state without a motion plays nothing: no clip of that name is ever attached
-    states[state.path] = {
-      kind: 'clip',
-      clip: state.clipName ?? '',
-      loop: state.loop,
-      speed: state.speed,
-    };
+    states[state.path] =
+      state.clipName === null
+        ? { kind: 'empty' }
+        : { kind: 'clip', clip: state.clipName, loop: state.loop, speed: state.speed };
   }
   const conditionOf = ({ mode, parameter, threshold }: HGRPWorldWeaponCondition): AnimCondition => {
     const type = typeOf.get(parameter);
@@ -168,6 +169,9 @@ function weaponTimelines(
   skillIds: Iterable<string>,
   weaponIndex: number,
   parameterOf: (write: HGRPAnimatorParameterWrite) => SkillWeaponParameterWrite | undefined,
+  // The MountPoint a ModifyWeaponMountPoint moves the weapon to (enum values per weapon state),
+  // in the state the weapon is carried in; undefined when it leaves that state's alone
+  mountOf: (idle: number | null, fight: number | null) => SkillEffectMount | undefined,
 ): Map<string, SkillWeaponTimeline> {
   const bySkill = new Map<string, SkillWeaponTimeline>();
   for (const skillId of skillIds) {
@@ -176,6 +180,7 @@ function weaponTimelines(
     const seconds = (frame: number) => frame / skill.frameRate;
     const visibility: SkillWeaponTimeline['visibility'][number][] = [];
     const animations: SkillWeaponTimeline['animations'][number][] = [];
+    const moves: SkillWeaponTimeline['mounts'][number][] = [];
     for (const action of skill.actions) {
       if (action.kind === 'weaponVisible') {
         const {
@@ -200,12 +205,23 @@ function weaponTimelines(
           onEnd: action.onEnd ? parameterOf(action.onEnd) : undefined,
           onInterrupt: action.onInterrupt ? parameterOf(action.onInterrupt) : undefined,
         });
+      } else if (action.kind === 'weaponMount' && action.weapon === weaponIndex) {
+        const mount = mountOf(action.idle, action.fight);
+        if (mount) {
+          moves.push({
+            start: seconds(action.start),
+            end: seconds(action.end),
+            node: mount.node,
+            local: Float32Array.from(mount.local),
+          });
+        }
       }
     }
-    if (visibility.length > 0 || animations.length > 0) {
+    if (visibility.length > 0 || animations.length > 0 || moves.length > 0) {
       // Stable: actions of one frame keep their timeline order, the last one holding
       visibility.sort((a, b) => a.start - b.start);
-      bySkill.set(skillId, { visibility, animations });
+      moves.sort((a, b) => a.start - b.start);
+      bySkill.set(skillId, { visibility, animations, mounts: moves });
     }
   }
   return bySkill;
@@ -238,6 +254,7 @@ export async function loadHGRPWorldWeapons(
     );
     return [];
   }
+  const enums = new HGRPEnums(battle);
   const loaded = await Promise.all(
     file.weapons.map(async (row): Promise<HGRPWorldWeapon | undefined> => {
       const label = `${character.label}/${row.name}`;
@@ -254,16 +271,32 @@ export async function loadHGRPWorldWeapons(
           ? ({ kind: 'trigger', param } as const)
           : ({ kind: 'set', param, value: write.value } as const);
       };
-      const bySkill = weaponTimelines(battle, skillIds, row.weaponIndex, parameterOf);
+      // Where it shows outside a skill's say decides the weapon state it is carried in: the
+      // fight state unless only the idle state shows it
+      const idle = row.show.idle && !row.show.fight;
+      const mountOf = (idleMount: number | null, fightMount: number | null) => {
+        const value = idle ? idleMount : fightMount;
+        if (value === null) return undefined;
+        const moved = mounts.mount(enums.nameOf('MountPoint', value));
+        if (typeof moved === 'string') {
+          console.warn(`[hgrp] ${label}: a skill moves it to ${moved}`);
+          return undefined;
+        }
+        return moved;
+      };
+      const bySkill = weaponTimelines(battle, skillIds, row.weaponIndex, parameterOf, mountOf);
       if (bySkill.size === 0 && !row.show.idle && !row.show.fight) return undefined;
-      // Where it shows outside a skill's say decides the MountPoint: the fight state's unless
-      // only the idle state shows it
-      const target = row.show.idle && !row.show.fight ? row.mount.idle : row.mount.fight;
+      const target = idle ? row.mount.idle : row.mount.fight;
       if (!target) {
         console.warn(`[hgrp] ${label}: mounted on another weapon, which is not carried here`);
         return undefined;
       }
-      const mount = mounts.mount(target.mountPoint);
+      const mount = target.fromRoot
+        ? {
+            node: mounts.root.node,
+            local: mat4.multiply(new Float32Array(16), mounts.root.local, target.fromRoot),
+          }
+        : mounts.mount(target.mountPoint);
       if (typeof mount === 'string') {
         console.warn(`[hgrp] ${label}: ${mount}`);
         return undefined;
@@ -275,7 +308,11 @@ export async function loadHGRPWorldWeapons(
         return undefined;
       }
       const assetId = `${character.assetId}/world/${row.name}`;
+      let program: AnimProgram | undefined;
       try {
+        program = row.animator
+          ? compileAnimGraph(animatorGraph(row.name, row.animator))
+          : undefined;
         const preset = (await (await fetch(presetUrl)).json()) as HGRPPreset;
         await AssetLoader.loadHGRPCharacter({
           url: modelUrl,
@@ -297,7 +334,7 @@ export async function loadHGRPWorldWeapons(
         name: row.name,
         assetId,
         mount,
-        program: row.animator ? compileAnimGraph(animatorGraph(row.name, row.animator)) : undefined,
+        program,
         bySkill,
         shown: row.show,
       };
@@ -354,6 +391,7 @@ export function attachHGRPWorldWeapons(
     entity.addComponent(
       world.createComponent(SkillWeaponComponent, {
         host: host.id,
+        mount: { node: weapon.mount.node, local: Float32Array.from(weapon.mount.local) },
         bySkill: weapon.bySkill,
         shown: weapon.shown,
         fightClip: FIGHT_CLIP,

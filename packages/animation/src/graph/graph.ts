@@ -61,6 +61,16 @@ export interface AnimSelectNodeDef {
   children: readonly AnimClipNodeDef[];
 }
 
+/**
+ * A state that plays nothing (an Animator state without a motion): it adds nothing to the
+ * pose, so its share of the pose is the bind pose, as an Animator writing default values has
+ * it. It has no length — a transition out of it can neither wait for an exit time nor last a
+ * fraction of it — and is entered at once.
+ */
+export interface AnimEmptyNodeDef {
+  kind: 'empty';
+}
+
 export interface AnimStateMachineDef {
   kind: 'stateMachine';
   entry: string;
@@ -72,6 +82,7 @@ export type AnimNodeDef =
   | AnimClipNodeDef
   | AnimBlend1dNodeDef
   | AnimSelectNodeDef
+  | AnimEmptyNodeDef
   | AnimStateMachineDef;
 
 export type AnimCompare = '>' | '<' | '>=' | '<=' | '==' | '!=';

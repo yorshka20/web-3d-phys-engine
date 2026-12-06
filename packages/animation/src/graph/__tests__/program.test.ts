@@ -267,6 +267,55 @@ describe('AnimGraphInstance', () => {
   });
 });
 
+describe('an empty state', () => {
+  // A one-shot that falls back to a state with no motion, as a prop's Animator rests between
+  // its moves
+  const prop: AnimGraphDef = {
+    name: 'prop',
+    params: { go: { type: 'trigger' } },
+    root: {
+      kind: 'stateMachine',
+      entry: 'rest',
+      states: {
+        rest: { kind: 'empty' },
+        move: { kind: 'clip', clip: 'enter', loop: false },
+      },
+      transitions: [
+        { from: '*', to: 'move', when: [{ trigger: 'go' }], duration: 0 },
+        { from: 'move', to: 'rest', exitTime: 1, duration: 0.5 },
+      ],
+    },
+  };
+
+  it('is entered at its exit time and adds nothing to the pose', () => {
+    const graph = new AnimGraphInstance(compileAnimGraph(prop));
+    expect(graph.evaluate(clips)).toEqual([]);
+    graph.trigger('go');
+    graph.advance(0.1, clips);
+    expect(graph.state).toBe('move');
+    graph.advance(2, clips);
+    expect(graph.state).toBe('rest');
+    // A quarter into the fade the clip keeps three quarters; the rest is the bind pose
+    graph.advance(0.125, clips);
+    expect(summary(graph.evaluate(clips))).toEqual([
+      { clip: 'enter', state: 'move', weight: 0.75, time: 2 },
+    ]);
+    expect(graph.current(clips)).toBeUndefined();
+  });
+
+  it('measures no time a transition out of it could wait for', () => {
+    expect(() =>
+      compileAnimGraph({
+        ...prop,
+        root: {
+          ...prop.root,
+          transitions: [{ from: 'rest', to: 'move', exitTime: 1, duration: 0 }],
+        } as AnimGraphDef['root'],
+      }),
+    ).toThrow(/a state that plays nothing/);
+  });
+});
+
 describe('compileAnimGraph', () => {
   const machine = (transitions: unknown[], states: Record<string, unknown> = {}) =>
     ({

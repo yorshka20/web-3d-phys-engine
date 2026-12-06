@@ -18,18 +18,29 @@ export interface SkillWeaponAnimation {
   onInterrupt?: SkillWeaponParameterWrite;
 }
 
+/** Where the weapon is carried: a node of the host's model and the socket below it. */
+export interface SkillWeaponMount {
+  node: number;
+  local: Float32Array;
+}
+
 /** What one skill's timeline does to the weapon. */
 export interface SkillWeaponTimeline {
   // From `start` seconds into the cast on the weapon shows or hides, until the cast ends; in
   // timeline order, so the last one begun holds
   visibility: readonly { start: number; visible: boolean }[];
   animations: readonly SkillWeaponAnimation[];
+  // From `start` to `end` seconds into the cast the weapon is carried here instead (the last
+  // one begun holds)
+  mounts: readonly (SkillWeaponMount & { start: number; end: number })[];
 }
 
 export interface SkillWeaponProps {
   // The entity whose casts (SkillCastComponent) drive the weapon, and whose clips tell its
   // weapon state
   host: string;
+  // Where it is carried when no cast moves it
+  mount: SkillWeaponMount;
   bySkill: ReadonlyMap<string, SkillWeaponTimeline>;
   // Whether the weapon shows when no cast says otherwise, in the host's idle and fight states
   shown: { idle: boolean; fight: boolean };
@@ -38,15 +49,16 @@ export interface SkillWeaponProps {
 }
 
 /**
- * A weapon that a character's skills show, hide and animate (SkillWeaponSystem): the client's
- * CharWeaponVisibleAction and CharWeaponAnimationAction on a weapon with its own Animator, such
- * as a mount the character rides in a skill. The weapon entity carries this, its own animation
+ * A weapon that a character's skills show, hide, animate and move (SkillWeaponSystem): the
+ * client's CharWeaponVisibleAction, CharWeaponAnimationAction and ModifyWeaponMountPoint on a
+ * weapon with its own Animator, such as a mount the character rides in a skill. The weapon entity carries this, its own animation
  * graph and its render component.
  */
 export class SkillWeaponComponent extends Component {
   static componentName = 'SkillWeapon';
 
   host = '';
+  mount: SkillWeaponMount = { node: 0, local: new Float32Array(16) };
   bySkill: ReadonlyMap<string, SkillWeaponTimeline> = new Map();
   shown = { idle: false, fight: false };
   fightClip: RegExp = /$^/;
@@ -54,6 +66,8 @@ export class SkillWeaponComponent extends Component {
   seenCast = 0;
   seenSkill: string | undefined = undefined;
   seenElapsed = Number.NEGATIVE_INFINITY;
+  // Whether the timeline / idle-fight rule showed it last frame: Unity resets an Animator when its object is enabled
+  wasShown = false;
 
   constructor(props: SkillWeaponProps) {
     super(SkillWeaponComponent.componentName);
@@ -62,6 +76,7 @@ export class SkillWeaponComponent extends Component {
 
   private assign(props: SkillWeaponProps): void {
     this.host = props.host;
+    this.mount = props.mount;
     this.bySkill = props.bySkill;
     this.shown = { ...props.shown };
     this.fightClip = props.fightClip;
@@ -75,11 +90,13 @@ export class SkillWeaponComponent extends Component {
   reset(): void {
     super.reset();
     this.host = '';
+    this.mount = { node: 0, local: new Float32Array(16) };
     this.bySkill = new Map();
     this.shown = { idle: false, fight: false };
     this.fightClip = /$^/;
     this.seenCast = 0;
     this.seenSkill = undefined;
     this.seenElapsed = Number.NEGATIVE_INFINITY;
+    this.wasShown = false;
   }
 }
