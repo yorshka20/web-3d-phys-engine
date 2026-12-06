@@ -12,6 +12,9 @@ export interface CombatModeDef {
   layer: string;
   attack?: string;
   keys?: Partial<Record<SkillKey, string>>;
+  // The graph's bool for the mode's own stand and dodges (MODE_PARAM), raised while it is on;
+  // a character in such a mode does not jump
+  locomotion?: string;
 }
 
 // A cast of `skill` opens `mode` when its timeline reaches `at` seconds (its start without),

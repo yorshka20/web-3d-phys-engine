@@ -79,6 +79,12 @@ export class CombatModeSystem extends System {
       if (!graph) continue;
       if (slots.jumpAsked && graph.state !== slots.jumpState) slots.jumpAsked = 0;
       const intent = entity.tryGetComponent(MoveIntentComponent);
+      for (const def of modes?.modes.values() ?? []) {
+        if (!def.locomotion) continue;
+        const on = modes!.active.some((active) => active.mode === def);
+        graph.set(def.locomotion, on);
+        if (on && intent) intent.jump = false;
+      }
       for (const key of SKILL_KEYS) {
         const keySkill = slots.skillFor(key, mapped);
         const index = keySkill === undefined ? -1 : (slots.keys[key] ?? []).indexOf(keySkill);

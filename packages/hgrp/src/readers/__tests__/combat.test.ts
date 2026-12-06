@@ -394,6 +394,31 @@ describe('hgrpCombatPlan', () => {
     const capped = hgrpCombatPlan(floating, { mode: { id: 'float', seconds: 30 } }).modes;
     expect(capped.opens.every((opening) => opening.seconds === 30)).toBe(true);
     expect(capped.opens).toHaveLength(2);
+
+    // A mode of its own stand and dashes stands and dodges in their clips
+    const clip = (name: string) => ({
+      clip: name,
+      folder: 'c',
+      length: 1,
+      humanoid: true,
+      loop: false,
+    });
+    const own = {
+      ...floating,
+      modes: [
+        {
+          ...floating.modes[0],
+          locomotion: {
+            stand: clip('float_loop'),
+            dashes: { f: clip('float_f'), l: clip('float_l') },
+          },
+        },
+      ],
+    } as HGRPBattle;
+    const { modes: ownModes, stances } = hgrpCombat(own, (c) => c.clip, {});
+    expect(ownModes.modes[0].locomotion).toBe('mode:float');
+    expect(stances).toEqual([{ id: 'float', stand: 'float_loop', dodge: { forward: 'float_f' } }]);
+    expect(hgrpCombat(floating, (c) => c.clip, {}).stances).toEqual([]);
   });
 });
 

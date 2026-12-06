@@ -131,6 +131,28 @@ describe('CombatModeSystem', () => {
     expect((await frame(0.2)).skill).toBe(0);
   });
 
+  it('raises a mode’s own locomotion while it is on, and takes no jump then', async () => {
+    const modes = new CombatModeComponent({
+      modes: [{ id: 'm', layer: '0', locomotion: 'mode:m' }],
+      opens: [{ skill: 'ult', mode: 'm', seconds: 2 }],
+    });
+    const [character] = world.getEntitiesWithComponents([CombatModeComponent]);
+    character.removeComponent(CombatModeComponent.componentName);
+    character.addComponent(modes);
+    intent.jump = true;
+    await frame();
+    expect(params.get('mode:m')).toBe(false);
+    expect(intent.jump).toBe(true);
+    cast.begin('ult');
+    intent.jump = true;
+    await frame();
+    expect(params.get('mode:m')).toBe(true);
+    expect(intent.jump).toBe(false);
+    cast.end();
+    await frame(3);
+    expect(params.get('mode:m')).toBe(false);
+  });
+
   it('asks no jump for a signal outside the window that listens for it', async () => {
     cast.begin('ult');
     await frame();

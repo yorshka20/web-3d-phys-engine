@@ -94,6 +94,16 @@ export interface LocomotionSet {
     // The dash a tap of the dodge key makes on the move, by the foot it goes off
     dash?: Partial<Record<LocomotionFoot, FootedClip>>;
   };
+  // The combat modes that stand and dodge their own way: while a mode's MODE_PARAM is raised
+  // the locomotion gives way to its stand (the character moved by the code under it) and a
+  // dodge plays its own
+  modes?: readonly LocomotionMode[];
+}
+
+export interface LocomotionMode {
+  id: string;
+  stand: string;
+  dodge?: { forward?: string; back?: string };
 }
 
 // The keys a skill is cast on
@@ -154,6 +164,14 @@ export const COMBO_PARAM = 'combo';
 // Bool: an attack asked during a segment may cut it short now. Out of anything else an
 // attack is taken at once.
 export const COMBO_OPEN_PARAM = 'comboOpen';
+
+// Bool per mode of the set's `modes`: the mode is on
+export const MODE_PARAM = (mode: string) => `mode:${mode}`;
+// The states a mode of the set's `modes` plays in
+export const MODE_STATES = {
+  stand: (mode: string) => `mode:${mode}`,
+  dodge: (mode: string, way: 'forward' | 'back') => `mode:${mode}:dodge_${way}`,
+} as const;
 
 // The root states the set's actions play in: a skill's (its id), the dodges' and the dash off
 // each foot
@@ -375,6 +393,7 @@ export function locomotionGraph(
 
   pivotStates(set, gaitSpeeds, stopOf, states, transitions);
 
+  const locomotion = Object.keys(states);
   // An action is on the ground: a jump takes off from it at once
   const actions = actionStates(set, states, transitions);
   const grounded = Object.keys(states);
@@ -382,6 +401,7 @@ export function locomotionGraph(
   const jumps = airborne.size > 0;
   const plunge = jumps ? plungeStates(set, actions, airborne, states, transitions) : [];
   for (const state of plunge) airborne.add(state);
+  modeStates(set, actions, locomotion, states, transitions);
   actionEntries(actions, airborne, states, transitions);
   const casts = { ...actions.casts };
   const continues = { ...actions.continues };
@@ -418,6 +438,9 @@ export function locomotionGraph(
         [ACTION_PARAMS.steer]: { type: 'bool' },
         [COMBO_PARAM]: { type: 'float' },
         [COMBO_OPEN_PARAM]: { type: 'bool' },
+        ...Object.fromEntries(
+          (set.modes ?? []).map((mode) => [MODE_PARAM(mode.id), { type: 'bool' } as const]),
+        ),
       },
       root: { kind: 'stateMachine', entry: 'idle', states, transitions },
       layers: set.personality ? personalityLayers(set.personality) : [],
@@ -490,7 +513,7 @@ type ActionSource = 'locomotion' | 'attack' | 'dodge' | { skill: string };
 // The action states (actionStates), by what they are, and the entries into them from each kind
 // of state on the ground (actionEntries)
 interface ActionStates {
-  kinds: ReadonlyMap<string, Exclude<ActionSource, 'locomotion'>>;
+  kinds: Map<string, Exclude<ActionSource, 'locomotion'>>;
   combo: readonly (readonly string[])[];
   casts: Readonly<Record<string, readonly string[]>>;
   continues: Readonly<Record<string, string>>;
@@ -682,6 +705,57 @@ function actionStates(
     );
   });
   return { kinds, combo: attacks, casts, continues, entries };
+}
+
+/**
+ * Adds the set's modes (LocomotionSet.modes): while a mode is on, every locomotion state gives
+ * way to its stand, which goes back to the stand of the set once the mode is off; its dodges
+ * are dodges (actionStates) entered before the set's own, back from a stand and forward on the
+ * move, and settle into the mode's stand.
+ */
+function modeStates(
+  set: LocomotionSet,
+  actions: ActionStates,
+  locomotion: readonly string[],
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): void {
+  const released = { curve: BLOCK_CURVE, op: '<', value: 0.5 } as const;
+  for (const mode of set.modes ?? []) {
+    const on = { param: MODE_PARAM(mode.id), op: '==', value: true } as const;
+    const stand = MODE_STATES.stand(mode.id);
+    if (states[stand]) throw new Error(`mode ${mode.id} is named like a state of the set`);
+    states[stand] = { kind: 'clip', clip: mode.stand };
+    transitions.unshift(
+      ...locomotion.map((from) => ({ from, to: stand, when: [on], duration: SETTLE_BLEND })),
+    );
+    transitions.push({
+      from: stand,
+      to: 'idle',
+      when: [{ ...on, value: false }],
+      duration: SETTLE_BLEND,
+    });
+    for (const way of ['forward', 'back'] as const) {
+      const clip = mode.dodge?.[way];
+      if (!clip) continue;
+      const state = MODE_STATES.dodge(mode.id, way);
+      states[state] = { kind: 'clip', clip, loop: false };
+      actions.kinds.set(state, 'dodge');
+      transitions.push(
+        { from: state, to: stand, when: [released], duration: CYCLE_BLEND },
+        { from: state, to: stand, exitTime: 1, duration: SETTLE_BLEND },
+      );
+      actions.entries.unshift({
+        to: state,
+        when: [
+          on,
+          { param: ACTION_PARAMS.dodge, op: '==', value: true },
+          { param: LOCOMOTION_PARAMS.moving, op: '==', value: way === 'forward' },
+        ],
+        from: () => true,
+      });
+    }
+  }
 }
 
 /**

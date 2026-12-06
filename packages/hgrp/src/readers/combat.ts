@@ -15,6 +15,8 @@ import {
   ACTION_STATES,
   type ActionJump,
   type ActionPart,
+  type LocomotionMode,
+  MODE_PARAM,
   SKILL_KEYS,
   type SkillKey,
 } from '@animation/locomotion/graph';
@@ -96,6 +98,8 @@ export interface HGRPCombat extends Omit<HGRPCombatPlan, 'plunge'> {
   // Each skill's parts, by id
   parts: Record<string, ActionPart[]>;
   plunge?: NonNullable<HGRPCombatPlan['plunge']> & { parts: ActionPart[] };
+  // The stand and dodges of the modes that have their own (LocomotionSet.modes)
+  stances: LocomotionMode[];
   // Each attack segment's chain windows, exclusive time and allow windows, seconds of its
   // timeline
   timing: AttackComboTiming[];
@@ -199,7 +203,11 @@ function blackboardOf(skill: HGRPSkill, key: string): number | undefined {
 // A mode as the combat modes take it: the skill a fresh attack plays (its command mapping's,
 // else the first of its attack list) and the keys its command mapping maps
 function modeOf(mode: HGRPMode): CombatModeDef {
-  const def: CombatModeDef = { id: mode.modeId, layer: mode.modeLayer };
+  const def: CombatModeDef = {
+    id: mode.modeId,
+    layer: mode.modeLayer,
+    ...(mode.locomotion ? { locomotion: MODE_PARAM(mode.modeId) } : {}),
+  };
   const keys: Partial<Record<SkillKey, string>> = {};
   if (mode.overrideCmdMapping) {
     mode.cmdMapping._keyData.forEach((command, i) => {
@@ -693,9 +701,21 @@ export function hgrpCombat(
     }
   }
 
+  const stances = plan.modes.modes.flatMap((def): LocomotionMode[] => {
+    const own = battle.modes.find((mode) => mode.modeId === def.id)?.locomotion;
+    if (!def.locomotion || !own) return [];
+    const { f, b } = own.dashes;
+    const dodge = {
+      ...(f ? { forward: clipName(f) } : {}),
+      ...(b ? { back: clipName(b) } : {}),
+    };
+    return [{ id: def.id, stand: clipName(own.stand), dodge }];
+  });
+
   const { plunge, ...rest } = plan;
   return {
     ...rest,
+    stances,
     parts: Object.fromEntries(plan.skills.map((id) => [id, partsOf(id)])),
     ...(plunge ? { plunge: { ...plunge, parts: partsOf(plunge.skill) } } : {}),
     timing: plan.combo.map(timingOf),

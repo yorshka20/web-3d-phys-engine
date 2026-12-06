@@ -254,6 +254,12 @@ export interface HGRPMode {
   normalAttackList: string[];
   overrideCmdMapping: boolean | number;
   cmdMapping: { _keyData: number[]; _valueData: string[] };
+  // The stand and the dashes (forward, back, left, right) of the mode's own Animator states,
+  // where it has them
+  locomotion?: {
+    stand: HGRPMontageClip;
+    dashes: Partial<Record<'f' | 'b' | 'l' | 'r', HGRPMontageClip>>;
+  } | null;
   [field: string]: unknown;
 }
 

@@ -282,6 +282,7 @@ async function controlOptions(
     ...[...Object.values(actions.skills), combat?.plunge?.parts ?? []]
       .flat()
       .map((part) => part.clip),
+    ...(combat?.stances ?? []).flatMap((mode) => [mode.stand, ...Object.values(mode.dodge ?? {})]),
     ...Object.values(personality),
   ]);
   progress.add(clips.size);
@@ -300,6 +301,7 @@ async function controlOptions(
     set: {
       ...locomotion,
       personality,
+      modes: combat?.stances,
       actions: {
         ...locomotion.actions,
         skills: actions.skills,

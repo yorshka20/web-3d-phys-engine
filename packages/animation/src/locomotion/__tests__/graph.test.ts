@@ -5,6 +5,8 @@ import {
   JUMP_PARAM,
   KEY_CAST_PARAMS,
   locomotionGraph,
+  MODE_PARAM,
+  MODE_STATES,
   type LocomotionSet,
 } from '../graph';
 
@@ -299,6 +301,38 @@ describe('locomotionGraph', () => {
     expect(continues.plunge_2).toBe('plunge');
     // A ground action is not entered from the plunge
     expect(transitions.some((t) => t.from === 'plunge' && t.to === 'skill')).toBe(false);
+    expect(() => compileAnimGraph(graph)).not.toThrow();
+  });
+
+  it('gives way to a mode’s stand while it is on, and dodges its way there before the set’s', () => {
+    const set: LocomotionSet = {
+      ...withActions,
+      modes: [{ id: 'float', stand: 'float_loop', dodge: { forward: 'float_f', back: 'float_b' } }],
+    };
+    const { graph } = locomotionGraph('test', set, SPEEDS);
+    if (graph.root.kind !== 'stateMachine') throw new Error('not a state machine');
+    const { transitions } = graph.root;
+    const from = (state: string) => transitions.filter((t) => t.from === state);
+    const on = { param: MODE_PARAM('float'), op: '==', value: true };
+    const stand = MODE_STATES.stand('float');
+    expect(graph.params?.[MODE_PARAM('float')]).toEqual({ type: 'bool' });
+    for (const state of ['idle', 'move', 'stop_walk']) {
+      const into = from(state).find((t) => t.to === stand);
+      expect(into?.when).toEqual([on]);
+    }
+    expect(from(stand).find((t) => t.to === 'idle')?.when).toEqual([{ ...on, value: false }]);
+    // The mode's dodges come before the set's, from its stand as from the actions
+    for (const state of [stand, 'attack_1']) {
+      const dodges = from(state).filter((t) => t.to.includes('dodge') || t.to.startsWith('dash_'));
+      expect(dodges.slice(0, 2).map((t) => t.to)).toEqual([
+        MODE_STATES.dodge('float', 'back'),
+        MODE_STATES.dodge('float', 'forward'),
+      ]);
+      expect(dodges[0].when).toContainEqual(on);
+    }
+    expect(from(MODE_STATES.dodge('float', 'forward')).map((t) => t.to)).toContain(stand);
+    // No jump takes off from the mode's states
+    expect(from(stand).some((t) => t.to.startsWith('jump_'))).toBe(false);
     expect(() => compileAnimGraph(graph)).not.toThrow();
   });
 
