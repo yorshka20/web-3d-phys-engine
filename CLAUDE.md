@@ -395,9 +395,7 @@ Current state that is easy to misread as bugs or dead code — check here before
   planned, not implemented. `RendererInitializationManager` documents a 4-phase init that
   `WebGPURenderer.init()` does not use (orphaned refactor). Several `IWebGPURenderer` methods
   `throw new Error('Method not implemented.')`.
-- **`README.md` is stale** — it describes a pre-monorepo `src/` layout, a port and a project
-  phase that no longer exist. Do not use it as an architecture source; `plans/` specs describe
-  intent, not necessarily current code.
+- `README.md` is the outward summary; this file is the architecture source.
 - Dependency rule: **each package declares exactly what it imports** (hoisting is off in
   `.npmrc`, so a phantom dependency fails to resolve instead of silently working). Root
   package.json holds tooling only. ecs/renderer deliberately hold no workspace dependency on
@@ -452,7 +450,7 @@ Current state that is easy to misread as bugs or dead code — check here before
 ## Engineering Principles
 
 - **Read docs before implementing, update docs after changing implementation**: read the relevant
-  design docs (`docs/`, `plans/`, `shaders/README.md`) before writing code; when you change the
+  design docs (`docs/`, `shaders/README.md`) before writing code; when you change the
   implementation, update the documents it affects.
 - **Prefer good third-party libraries**: do not hand-roll a poor implementation when a
   high-quality library is available.

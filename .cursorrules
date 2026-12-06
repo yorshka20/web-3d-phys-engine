@@ -37,7 +37,6 @@
 
 - Follow the established module structure in src/
 - Use module aliases defined in tsconfig.json (@math, @renderer, etc.)
-- Keep plans/ directory for documentation
 - Maintain tests/ directory for unit tests
 
 ## WebGPU Development

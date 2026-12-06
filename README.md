@@ -1,141 +1,76 @@
-# WebGPU 3D Physics Engine
+# web-3d-phys-engine
 
-A high-performance 3D physics engine built from scratch using WebGPU for both rendering and physics computation.
+A WebGPU renderer and an entity-component-system game engine, written in TypeScript, with a
+stylized character viewer built on top of them.
 
-## Project Overview
+## What is in here
 
-This project aims to build a complete physics engine using modern web technologies:
+- **A forward WebGPU renderer**: sorted flat draw lists, pipelines cached by a semantic key,
+  dependency injection through TC39 native decorators, KTX2 / Basis texture transcoding, glTF
+  loading through glTF-Transform, HDR environment lighting, shadows, bloom, tonemapping and
+  temporal and FXAA anti-aliasing.
+- **A composable WGSL shader system**: a shader is a source file plus a list of fragments; its
+  parameters are declared once and the WGSL struct, the CPU packer and the GPU buffer are derived
+  from that declaration. Material families compile to permutations, so a disabled feature is
+  neither bound nor declared.
+- **An ECS engine**: a `World` with priority-ordered systems split into a fixed-timestep logic loop
+  and a variable-rate render loop, string-keyed components, object pooling and a worker pool.
+- **An animation package with no GPU or ECS dependency**: clip sampling, a pose graph (clip /
+  1D blend / state machine), humanoid retargeting, a face rig and locomotion built from a clip set.
+- **A character viewer** (`packages/hgrp` + the web client's viewer stage): it reads a published
+  character asset set (models, materials, clips, effects, gameplay data) through a manifest and
+  assembles entities from it, with a React workbench for browsing characters, clips, lighting and
+  materials. The asset set itself is not part of this repository.
 
-- **WebGPU** for graphics and compute shaders
-- **TypeScript** for type safety and maintainability
-- **Vite** for fast development and building
-- **Vanilla JavaScript/TypeScript** (no React/Vue dependencies)
-
-## Project Structure
+## Layout
 
 ```
-src/
-├── math/           # Mathematical utilities (Vector3, Matrix4, Quaternion)
-├── renderer/       # WebGPU rendering system
-├── physics/        # Physics simulation core
-├── shaders/        # WGSL compute and rendering shaders
-├── scene/          # Scene management and spatial organization
-├── utils/          # Memory pools, debugging, and profiling tools
-├── engine/         # Main engine coordination
-└── main.ts         # Application entry point
-
-docs/               # Project documentation (toolchain decisions, etc.)
-plans/              # Development documentation and specifications
-tests/              # Unit tests and test utilities
+packages/
+  animation/    clips, pose graph, humanoid solver, face rig, locomotion (no GPU, no ECS)
+  renderer/     WebGPU renderer, shader system, asset loading, canvas layer base
+  ecs/          World, components, systems (including the render systems)
+  hgrp/         the character asset set: manifest, cooked formats, readers, prefabs
+  web-client/   Vite app: entry points, demo stages, the viewer stage and its React UI
+  gltf-samples/ git submodule of the Khronos glTF sample models (optional)
+scripts/hgrp/   the converter that cooks an exported asset set into the engine's formats
+tools/hgrp-cook Rust crate used by the converter (clip bake, KTX2 encoding)
+docs/           design records: toolchain, frame contract, clip format, humanoid animation
 ```
 
-## Development Setup
+Dependencies flow one way: `web-client → hgrp → ecs → renderer → animation`. Nothing is built
+as a package; cross-package imports go through the `@ecs/*`, `@renderer/*`, `@animation/*` and
+`@hgrp/*` aliases straight to source. `CLAUDE.md` is the detailed architecture map.
 
-### Prerequisites
+## Getting started
 
-- Node.js 18+
-- Modern browser with WebGPU support (Chrome Canary, Firefox Nightly)
-
-### Installation
+Requirements: Node.js 21+, pnpm, and a browser with WebGPU (current Chrome or Edge; Safari and
+Firefox behind their WebGPU settings).
 
 ```bash
 pnpm install
+pnpm dev            # Vite dev server on http://localhost:5173
 ```
 
-### Development
+`index.html` is the development entry with every demo stage behind `?stage=` (`gltfModel`,
+`hgrp`, ...); `hgrp.html` is the viewer-only page. The glTF stage fetches the Khronos samples
+from a CDN by default; `git submodule update --init` checks them out locally instead.
 
 ```bash
-pnpm dev
+pnpm typecheck      # tsc over every package
+pnpm lint           # oxlint
+pnpm format         # oxfmt
+pnpm build          # typecheck + vite build of the web client
+
+pnpm --filter @web-3d-phys-engine/renderer test
+pnpm --filter @web-3d-phys-engine/ecs test:run
+pnpm --filter @web-3d-phys-engine/animation test
+pnpm --filter @web-3d-phys-engine/hgrp test
+pnpm --filter @web-3d-phys-engine/web-client test
 ```
 
-This will start a development server at `http://localhost:3000`
-
-### Building
-
-```bash
-pnpm build
-```
-
-### Testing
-
-```bash
-pnpm test
-```
-
-### Package Management
-
-This project uses pnpm as the package manager. Common commands:
-
-- `pnpm add <package>` - Add a dependency
-- `pnpm add -D <package>` - Add a dev dependency
-- `pnpm remove <package>` - Remove a dependency
-- `pnpm update` - Update all dependencies
-
-## Browser Support
-
-WebGPU is currently in development. To test this project:
-
-1. **Chrome Canary**: Enable `#enable-unsafe-webgpu` flag
-2. **Firefox Nightly**: Enable `dom.webgpu.enabled` in about:config
-3. **Safari**: WebGPU support is experimental
-
-## Development Phases
-
-### Phase 1: Foundation ✅
-
-- [x] Project structure setup
-- [x] TypeScript configuration
-- [x] Vite build system
-- [x] Basic WebGPU initialization
-- [ ] Math library implementation
-- [ ] Basic shader system
-
-### Phase 2: Core Physics
-
-- [ ] Rigid body class structure
-- [ ] Basic integration methods
-- [ ] Simple collision detection (AABB)
-- [ ] Gravity simulation
-
-### Phase 3: Advanced Physics
-
-- [ ] Spatial partitioning (Octree)
-- [ ] SAT collision detection
-- [ ] Impulse-based collision response
-- [ ] Constraint system basics
-
-### Phase 4: GPU Acceleration
-
-- [ ] Compute shader integration
-- [ ] Parallel physics simulation
-- [ ] GPU-CPU data synchronization
-- [ ] Performance optimization
-
-### Phase 5: Features & Polish
-
-- [ ] Advanced constraints (joints, springs)
-- [ ] Sleeping/waking system
-- [ ] Debug visualization
-- [ ] Profiling and optimization
-
-## Current Status
-
-The project is currently in **Phase 1** with basic setup complete. The application can:
-
-- Initialize WebGPU context
-- Display a canvas with dark background
-- Show UI controls (non-functional)
-- Handle window resizing
-
-Next steps involve implementing the math library and basic rendering pipeline.
-
-## Contributing
-
-1. Follow the established project structure
-2. Use TypeScript with strict mode
-3. Write tests for new features
-4. Follow the coding standards outlined in the plans
+Tests run per package with Vitest; there is no root test script.
 
 ## License
 
-MIT License
+The source code is MIT licensed (see `LICENSE`). The license covers this repository's code only
+and grants no rights in any third-party assets, trademarks or data derived from them.
