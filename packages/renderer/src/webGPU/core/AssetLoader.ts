@@ -263,9 +263,8 @@ export class AssetLoader {
     let doc: Document;
     try {
       // A .gltf references its buffers and images by URIs relative to the document, which
-      // WebIO resolves; a binary glTF is self-contained and goes through fetchBytes, which
-      // decodes a published (gzip-compressed) payload. WebIO would pick the format by the
-      // published name's extension and miss the compression.
+      // WebIO resolves; a binary glTF is self-contained, read as bytes whatever its URL's
+      // extension (WebIO would pick the format by it).
       const io = await this.createGLTFIO();
       doc = /\.gltf(?:[?#]|$)/i.test(url)
         ? await io.read(url)

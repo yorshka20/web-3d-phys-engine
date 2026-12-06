@@ -166,8 +166,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
             />
           )}
           {character.weapon &&
-            hgrpContent().weapons.find((weapon) => weapon.id === character.weapon?.id)
-              ?.refined && (
+            hgrpContent().weapons.find((weapon) => weapon.id === character.weapon?.id)?.refined && (
               <SwitchField
                 label={t.maxRefinement}
                 checked={character.weapon.refined}

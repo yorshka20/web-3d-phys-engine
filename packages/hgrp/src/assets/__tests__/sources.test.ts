@@ -45,7 +45,8 @@ const MANIFEST: HGRPAssetManifest = {
   },
 };
 const BASE = 'https://cdn.example/hgrp/';
-const assets = (fetchFn?: typeof fetch) => hgrpAssetSet(MANIFEST, `${BASE}manifest.json`, fetchFn);
+const assets = (fetchFn?: typeof fetch) =>
+  hgrpAssetSet(MANIFEST, `${BASE}manifest.json`, { fetchFn });
 const ids = (files: Record<string, ByteSource>) =>
   Object.fromEntries(Object.entries(files).map(([name, file]) => [name, file.id]));
 

@@ -24,11 +24,9 @@ function content() {
       ? respond({ schemaVersion: 3, skills: { s1: { actions: [] } } })
       : respond({ name: url.split('/').pop() }),
   );
-  const assets = hgrpAssetSet(
-    MANIFEST,
-    'https://cdn.example/hgrp/manifest.json',
-    fetchFn as unknown as typeof fetch,
-  );
+  const assets = hgrpAssetSet(MANIFEST, 'https://cdn.example/hgrp/manifest.json', {
+    fetchFn: fetchFn as unknown as typeof fetch,
+  });
   return { fetchFn, open: () => openHGRPContent(assets) };
 }
 

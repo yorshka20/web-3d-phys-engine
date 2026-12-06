@@ -7,10 +7,20 @@ import type { HGRPClipIndex } from '../formats/clips';
 
 export type { HGRPClipIndex };
 
+/**
+ * Where a file of the set is served: its own URL, resolved against the manifest's, or a member
+ * of a pack (assets/pack.ts) — the pack's index in `packs`, the member's byte range in it, and
+ * the file's content id, the same for every copy of the file in any pack.
+ */
+export type HGRPFileLocation =
+  | string
+  | readonly [pack: number, offset: number, length: number, id: string];
+
 export interface HGRPAssetManifest {
-  // Asset path under the hgrp root (`laevat/textures/T_x.png`) -> URL, resolved against the
-  // manifest's own URL
-  files: Record<string, string>;
+  // Asset path under the hgrp root (`laevat/textures/T_x.png`) -> where it is served
+  files: Record<string, HGRPFileLocation>;
+  // The packs members are read from, as URLs resolved against the manifest's
+  packs?: readonly string[];
   // Clip folder (`pelica`, `_common/boy`) -> its index, inlined because the roster needs every
   // clip's duration before any clip is fetched
   clipIndexes: Record<string, HGRPClipIndex>;

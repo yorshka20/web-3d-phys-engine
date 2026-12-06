@@ -10,7 +10,8 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
-import { type HGRPAssetSet, openHGRPAssetSet } from '@hgrp/assets/assetSet';
+import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
+import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import { type HGRPClipSource, readHGRPCharacterSources } from '@hgrp/assets/sources';
 import { type HGRPContent, openHGRPContent } from '@hgrp/content';
 import { type HGRPCharacterIdentity, loadHGRPRoster } from '@hgrp/assets/roster';
@@ -107,13 +108,11 @@ const CHARACTER_GAP = 0.5;
 const LEADING_CHARACTER_FOLDERS = ['pelica', 'laevat', 'ardelia'];
 
 // Every character in the asset manifest is a roster entry, so a newly converted character
-// (hgrp-cook convert) appears in the Stage tab without a code change. Only URLs are
-// listed — the preset JSON is fetched at load time, so an unswitched character costs nothing
+// (hgrp-cook convert) appears in the Stage tab without a code change. Only locations are
+// listed — the preset JSON is read at load time, so an unswitched character costs nothing
 // but its row in the list.
 async function openStageAssets(): Promise<HGRPAssetSet> {
-  const assets = await openHGRPAssetSet(
-    new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href,
-  );
+  const assets = await openBuildHGRPAssets();
   void retainCachedAssets(assets.urls());
   return assets;
 }

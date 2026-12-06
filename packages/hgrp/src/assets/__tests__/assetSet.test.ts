@@ -47,7 +47,9 @@ describe('hgrpAssetSet', () => {
 
   it('reads a JSON file once and checks its schema version', async () => {
     const fetchFn = vi.fn(async () => respond({ schemaVersion: 2, characters: {} }));
-    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, fetchFn as unknown as typeof fetch);
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, {
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
     const [a, b] = await Promise.all([
       set.json('_global/roster.json', 2, 'roster.mjs'),
       set.json('_global/roster.json', 2, 'roster.mjs'),
@@ -62,7 +64,9 @@ describe('hgrpAssetSet', () => {
       .fn()
       .mockResolvedValueOnce(respond({ schemaVersion: 1 }))
       .mockResolvedValueOnce(respond({ schemaVersion: 2 }));
-    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, fetchFn as unknown as typeof fetch);
+    const set = hgrpAssetSet(MANIFEST, MANIFEST_URL, {
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
     await expect(set.json('_global/roster.json', 2, 'hgrp-cook roster')).rejects.toThrow(
       /expected 2 \(re-run hgrp-cook roster\)/,
     );
