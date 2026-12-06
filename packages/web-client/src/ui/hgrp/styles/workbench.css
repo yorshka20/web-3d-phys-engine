@@ -685,7 +685,7 @@
   position: fixed;
   top: calc(var(--hgrp-edge) + 40px);
   left: var(--hgrp-edge);
-  width: 216px;
+  width: 280px;
   max-height: calc(100vh - 2 * var(--hgrp-edge) - 40px - var(--hgrp-squad-height));
   display: flex;
   flex-direction: column;
@@ -836,4 +836,6 @@
 .hgrp-statemachine-param {
   display: flex;
   justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
 }
