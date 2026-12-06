@@ -313,6 +313,11 @@ const en = {
       'Gryphline, and ownership of them always remains with the official rights holders. They ' +
       'are used solely for study and non-commercial exchange. This project is unofficial and is ' +
       'not affiliated with or endorsed by Hypergryph or Gryphline.',
+    assetFormatText:
+      'The viewer does not serve these assets as ordinary model, texture or animation files. They ' +
+      'are published only in a private, encrypted package format that this viewer reads for ' +
+      'display and that no common tool opens. The site offers no downloads, and nothing it ' +
+      'shows may be extracted, redistributed or reused elsewhere.',
     removalBefore:
       'If you hold rights to any of this content and want it removed, please contact the maintainer on ',
     removalAfter: '; it will be taken down promptly.',
@@ -320,7 +325,7 @@ const en = {
     requirements:
       'The viewer needs a browser with WebGPU and hardware acceleration — a current desktop ' +
       'Chrome or Edge works best. Each character downloads about 30–110 MB when first put on ' +
-      'stage, and each animation roughly half a megabyte; downloads stay cached in your browser ' +
+      'stage, and each new animation up to a few megabytes; downloads stay cached in your browser ' +
       'for later visits. Wi-Fi is recommended on metered connections.',
     credits: 'Credits',
     builtWith: 'Built with ',
@@ -638,12 +643,15 @@ const zh: Messages = {
     ownershipText:
       '这里展示的所有角色、模型、贴图和动画均属于鹰角网络（Hypergryph / Gryphline），其所有权始终归官方权利人。' +
       '它们仅用于学习与非商业交流。本项目为非官方项目，与鹰角网络无任何关联，也未获其认可。',
+    assetFormatText:
+      '本站不以普通的模型、贴图或动画文件提供这些资产：它们只以私有的加密封装格式发布，仅供本查看器读取显示，' +
+      '常见工具无法打开。本站不提供任何下载，也不允许对其中展示的内容进行提取、二次分发或另作他用。',
     removalBefore: '如果你是相关内容的权利人并希望将其移除，请通过 ',
     removalAfter: ' 联系维护者，我们会尽快下架。',
     beforeYouStart: '使用前须知',
     requirements:
       '查看器需要支持 WebGPU 并开启硬件加速的浏览器，最新的桌面版 Chrome 或 Edge 效果最好。' +
-      '每个角色第一次上场时下载约 30–110 MB，每个动作约半 MB；下载的内容会缓存在浏览器里，下次访问无需重新下载。' +
+      '每个角色第一次上场时下载约 30–110 MB，每个新动作最多几 MB；下载的内容会缓存在浏览器里，下次访问无需重新下载。' +
       '按流量计费的网络建议使用 Wi-Fi。',
     credits: '致谢',
     builtWith: '本项目基于 ',

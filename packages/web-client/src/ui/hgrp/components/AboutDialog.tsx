@@ -72,6 +72,9 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
             {t.ownershipText}
           </Text>
           <Text as="p" size="2">
+            {t.assetFormatText}
+          </Text>
+          <Text as="p" size="2">
             {t.removalBefore}
             <ExternalLink href={MAINTAINER_GITHUB}>GitHub</ExternalLink>
             {t.removalAfter}
