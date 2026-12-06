@@ -1,3 +1,4 @@
+import { readJson } from '@renderer/assets/download';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { WeatherExposureComponent } from '@ecs/components/environment/WeatherExposureComponent';
@@ -133,7 +134,7 @@ export function hgrpPoolClipName(
 
 // Whether a humanoid clip moves this character's body: it needs the Avatar and its binding
 export function hasHGRPAvatar(character: HGRPCharacter): boolean {
-  return Boolean(character.source.avatarUrl && character.source.avatarBindingUrl);
+  return Boolean(character.source.avatar && character.source.avatarBinding);
 }
 
 function createCharacterEntity(
@@ -328,14 +329,14 @@ export async function loadHGRPCharacterModel(
 ): Promise<HGRPLoadedCharacter> {
   const { onProgress } = options;
   onProgress?.({ phase: 'download', loaded: 0, total: 0, files: 0, filesDone: 0 });
-  const preset = (await (await fetch(character.source.presetUrl)).json()) as HGRPPreset;
+  const preset = await readJson<HGRPPreset>(character.source.preset);
   character.headJoint = preset.headJoint;
   let downloaded: AssetLoadProgress | undefined;
   await AssetLoader.loadHGRPCharacter({
-    url: character.source.modelUrl,
+    model: character.source.model,
     assetId: character.assetId,
     preset,
-    textureUrls: character.source.textureUrls,
+    textures: character.source.textures,
     flags: options.flags,
     onProgress: (progress) => {
       downloaded = progress;
@@ -349,26 +350,20 @@ export async function loadHGRPCharacterModel(
   }
   // The Avatar binds before any clip is attached: a humanoid clip's body is solved against
   // it at play time, on this character or any other with an Avatar (Unity's retargeting).
-  const { avatarUrl, avatarBindingUrl } = character.source;
-  if (avatarUrl && avatarBindingUrl) {
-    const [avatar, binding] = await Promise.all([
-      fetch(avatarUrl).then((response) => response.json()),
-      fetch(avatarBindingUrl).then((response) => response.json()),
-    ]);
-    attachHumanoidRig(model, avatar, binding);
-  } else if (avatarUrl || avatarBindingUrl) {
+  const { avatar, avatarBinding } = character.source;
+  if (avatar && avatarBinding) {
+    const [avatarFile, binding] = await Promise.all([readJson(avatar), readJson(avatarBinding)]);
+    attachHumanoidRig(model, avatarFile, binding);
+  } else if (avatar || avatarBinding) {
     console.warn(
       `[hgrp] ${character.label}: avatar.json and avatar.binding.json must both be present; humanoid clips will not move the body`,
     );
   }
-  const { facialUrl } = character.source;
-  if (facialUrl) {
-    attachFacialRig(model, await fetch(facialUrl).then((response) => response.json()));
+  const { facial, attachments } = character.source;
+  if (facial) {
+    attachFacialRig(model, await readJson(facial));
   }
-  const { attachmentsUrl } = character.source;
-  const layout = attachmentsUrl
-    ? ((await fetch(attachmentsUrl).then((response) => response.json())) as HGRPAttachmentLayout)
-    : undefined;
+  const layout = attachments ? await readJson<HGRPAttachmentLayout>(attachments) : undefined;
   character.mounts = resolveMounts(model, layout);
   character.weapon = resolveWeaponSlot(model, layout, character.mounts, options.refined);
   // Placement is derived, never authored per character: the exported bind pose sits wherever

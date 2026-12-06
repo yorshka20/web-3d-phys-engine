@@ -5,6 +5,7 @@ import {
   type CharacterRainTextures,
   sceneWeather,
 } from '@renderer/webGPU/renderer/sceneWeather';
+import { type ByteSource, readJson } from '@renderer/assets/download';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import {
   HGRP_WEATHER_PATH as WEATHER_PATH,
@@ -28,11 +29,9 @@ export function hgrpWeather(world: World): WeatherComponent | undefined {
     ?.getComponent<WeatherComponent>(WeatherComponent.componentName);
 }
 
-async function decodeTexture(url: string): Promise<ImageBitmap> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+async function decodeTexture(texture: ByteSource): Promise<ImageBitmap> {
   // The maps are data (normals, masks, thresholds): no color conversion, no premultiply
-  return createImageBitmap(await response.blob(), {
+  return createImageBitmap(new Blob([await texture.read()]), {
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
   });
@@ -60,22 +59,20 @@ export function installHGRPWeather(world: World): void {
 
 async function loadWeather(weather: WeatherComponent): Promise<void> {
   const assets = source;
-  const url = assets?.url(WEATHER_PATH);
-  if (!assets || !url) {
+  const file = assets?.file(WEATHER_PATH);
+  if (!assets || !file) {
     console.warn(`[hgrp] ${WEATHER_PATH} is not in the asset manifest: characters stay dry`);
     return;
   }
   try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    const data = (await response.json()) as HGRPWeatherData;
+    const data = await readJson<HGRPWeatherData>(file);
     weather.settings = hgrpRainWetness(data);
     weather.snowSettings = hgrpSnowWetness(data);
     sceneWeather.textureTiling = data.characterRainTextureTiling;
     const texture = (key: keyof HGRPWeatherData['textures']) => {
-      const textureUrl = assets.url(data.textures[key]);
-      if (!textureUrl) throw new Error(`${data.textures[key]} is not in the asset manifest`);
-      return decodeTexture(textureUrl);
+      const textureFile = assets.file(data.textures[key]);
+      if (!textureFile) throw new Error(`${data.textures[key]} is not in the asset manifest`);
+      return decodeTexture(textureFile);
     };
     const [snow, ...images] = await Promise.all([
       texture('snow'),

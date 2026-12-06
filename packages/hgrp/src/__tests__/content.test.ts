@@ -15,7 +15,7 @@ const MANIFEST: HGRPAssetManifest = {
 };
 
 function respond(body: unknown): Response {
-  return { ok: true, status: 200, json: async () => body } as Response;
+  return new Response(JSON.stringify(body));
 }
 
 function content() {
@@ -29,7 +29,7 @@ function content() {
     'https://cdn.example/hgrp/manifest.json',
     fetchFn as unknown as typeof fetch,
   );
-  return { fetchFn, open: () => openHGRPContent(assets, fetchFn as unknown as typeof fetch) };
+  return { fetchFn, open: () => openHGRPContent(assets) };
 }
 
 describe('openHGRPContent', () => {

@@ -15,14 +15,16 @@ const MANIFEST: HGRPAssetManifest = {
 const MANIFEST_URL = 'https://cdn.example/hgrp/manifest.json';
 
 function respond(body: unknown, status = 200): Response {
-  return { ok: status < 400, status, json: async () => body } as Response;
+  return new Response(JSON.stringify(body), { status });
 }
 
 describe('hgrpAssetSet', () => {
   it('resolves published paths against the manifest URL', () => {
     const set = hgrpAssetSet(MANIFEST, MANIFEST_URL);
-    expect(set.url('pelica/pelica.glb')).toBe('https://cdn.example/hgrp/pelica/pelica.0a1b.glb');
-    expect(set.url('pelica/avatar.json')).toBeUndefined();
+    expect(set.file('pelica/pelica.glb')?.id).toBe(
+      'https://cdn.example/hgrp/pelica/pelica.0a1b.glb',
+    );
+    expect(set.file('pelica/avatar.json')).toBeUndefined();
     expect(set.urls()[0]).toBe(MANIFEST_URL);
     expect(set.urls()).toHaveLength(6);
   });
@@ -36,10 +38,10 @@ describe('hgrpAssetSet', () => {
 
   it('hands the effect library its files relative to _vfx/', () => {
     const source = hgrpAssetSet(MANIFEST, MANIFEST_URL).vfxSource();
-    expect(source.url('packs/index.json')).toBe(
+    expect(source.file('packs/index.json')?.id).toBe(
       'https://cdn.example/hgrp/_vfx/packs/index.8c9d.json',
     );
-    expect(source.url('_vfx/packs/index.json')).toBeUndefined();
+    expect(source.file('_vfx/packs/index.json')).toBeUndefined();
     expect([...source.paths()]).toEqual(['packs/index.json']);
   });
 

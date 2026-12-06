@@ -1,3 +1,4 @@
+import { type ByteSource, readJson } from '../download';
 import type { GLTFModel, GLTFPrimitive } from '../GltfModel';
 import type { EntityVfxFile } from './entityTypes';
 import type { EntityRenderVfxAsset, ParticleEffectResources } from './resources';
@@ -38,7 +39,8 @@ import { assetRegistry } from '../../webGPU/core/AssetRegistry';
  * to its URL, and every published path, to list the entity render VFX.
  */
 export interface VfxLibrarySource {
-  url(path: string): string | undefined;
+  // A file of the library by its path under the library root; undefined when not published
+  file(path: string): ByteSource | undefined;
   paths(): Iterable<string>;
 }
 
@@ -108,7 +110,7 @@ export function createVfxLibrary(source: VfxLibrarySource): VfxLibrary {
 
 function packIndex(library: VfxLibrary): Promise<VfxPackIndex> {
   if (!library.index) {
-    const index = fetchJson<VfxPackIndex>(vfxUrl(library, 'packs/index.json')).then((read) => {
+    const index = readJson<VfxPackIndex>(vfxFile(library, 'packs/index.json')).then((read) => {
       if (read.schemaVersion !== VFX_PACK_SCHEMA_VERSION) {
         throw new Error(
           `[vfx] packs/index.json schema ${read.schemaVersion}, expected ` +
@@ -126,7 +128,7 @@ function packIndex(library: VfxLibrary): Promise<VfxPackIndex> {
 function loadPack(library: VfxLibrary, pack: string): Promise<VfxPack> {
   let load = library.packs.get(pack);
   if (!load) {
-    load = fetchJson<VfxPack>(vfxUrl(library, `packs/${pack}.json`));
+    load = readJson<VfxPack>(vfxFile(library, `packs/${pack}.json`));
     load.catch(() => library.packs.delete(pack));
     library.packs.set(pack, load);
   }
@@ -161,15 +163,15 @@ export function loadVfxEffect(library: VfxLibrary, name: string): Promise<Loaded
  * The entity render VFX `name` (hgrp-cook vfx-entity), ready to register on an
  * EntityRenderVfxComponent: an additive effect's overlay material built from its preset on the
  * character material path (a shader the HGRP family does not implement is reported and the
- * effect draws no overlay), a dissolve effect's texture resolved to its URL. Loaded on first
+ * effect draws no overlay), a dissolve effect's texture resolved to its texture id. Loaded on first
  * use; a failed load is retried on the next ask.
  */
 export function loadEntityVfx(library: VfxLibrary, name: string): Promise<LoadedEntityVfx> {
   let load = library.entityLoads.get(name);
   if (!load) {
     load = (async () => {
-      const { effect } = await fetchJson<EntityVfxFile>(
-        vfxUrl(library, `entity/${name}.entity.json`),
+      const { effect } = await readJson<EntityVfxFile>(
+        vfxFile(library, `entity/${name}.entity.json`),
       );
       const materials: VfxMaterialReport = {
         standInMaterials: [],
@@ -179,7 +181,7 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
       };
       const asset: EntityRenderVfxAsset = { effect };
       if (effect.kind === 'additive' || effect.kind === 'afterImage') {
-        const preset = await fetchJson<HGRPPreset>(vfxUrl(library, `entity/${effect.preset}`));
+        const preset = await readJson<HGRPPreset>(vfxFile(library, `entity/${effect.preset}`));
         const material = await presetMaterial(
           library,
           preset,
@@ -193,8 +195,9 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
           asset.capture = { materialKey: material.materialKey, material };
         }
       } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
-        if (library.source.url(`textures/${effect.dissolveTexture}`)) {
-          asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);
+        const texture = library.source.file(`textures/${effect.dissolveTexture}`);
+        if (texture) {
+          asset.dissolveTexture = texture.id;
         } else {
           materials.missingTextures.push(effect.dissolveTexture);
         }
@@ -207,16 +210,10 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
   return load;
 }
 
-function vfxUrl(library: VfxLibrary, path: string): string {
-  const url = library.source.url(path);
-  if (!url) throw new Error(`[vfx] ${path} is not published`);
-  return url;
-}
-
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return (await response.json()) as T;
+function vfxFile(library: VfxLibrary, path: string): ByteSource {
+  const file = library.source.file(path);
+  if (!file) throw new Error(`[vfx] ${path} is not published`);
+  return file;
 }
 
 async function resolveResources(
@@ -390,9 +387,9 @@ async function presetMaterial(
 }
 
 // Every effect's textures sit in one folder, many shared between effects: each is one asset,
-// registered under the URL it is served from
+// registered under its source's id
 function vfxTextureId(library: VfxLibrary, file: string): string {
-  return vfxUrl(library, `textures/${file}`);
+  return vfxFile(library, `textures/${file}`).id;
 }
 
 /**
@@ -408,12 +405,12 @@ async function loadMaterialTextures(
   const textures: Record<string, string> = {};
   await Promise.all(
     Object.entries(source.textures).map(async ([slot, file]) => {
-      if (!library.source.url(`textures/${file}`)) {
+      const texture = library.source.file(`textures/${file}`);
+      if (!texture) {
         report.missingTextures.push(file);
         return;
       }
-      const url = vfxTextureId(library, file);
-      await AssetLoader.loadTextureFromURL(url, url);
+      await AssetLoader.loadTexture(texture);
       textures[slot] = file;
     }),
   );
@@ -480,7 +477,7 @@ function loadVfxMesh(library: VfxLibrary, file: string): Promise<GLTFModel> {
   let loading = loadedMeshes.get(file);
   if (!loading) {
     const assetId = vfxMeshAssetId(file);
-    loading = AssetLoader.loadGLTFModelFromURL(vfxUrl(library, file), assetId).then(() => {
+    loading = AssetLoader.loadGLB(vfxFile(library, file), assetId).then(() => {
       const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
         | GLTFModel
         | undefined;

@@ -15,6 +15,7 @@ import { type AnimPlayback, AnimGraphInstance, compileAnimGraph } from '@animati
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { readJson } from '@renderer/assets/download';
 
 import type { HGRPCharacter } from './character';
 
@@ -25,12 +26,10 @@ function animatorOf(character: HGRPCharacter): AnimatorStateComponent | undefine
 
 /** Reads animator.json onto the character entity; a character without one plays bare clips. */
 export async function attachHGRPAnimator(world: World, character: HGRPCharacter): Promise<void> {
-  const { animatorUrl } = character.source;
+  const { animator } = character.source;
   const entity = character.entity;
-  if (!animatorUrl || !entity) return;
-  const response = await fetch(animatorUrl);
-  if (!response.ok) throw new Error(`${animatorUrl}: HTTP ${response.status}`);
-  const file = (await response.json()) as HGRPAnimatorFile;
+  if (!animator || !entity) return;
+  const file = await readJson<HGRPAnimatorFile>(animator);
   if (file.schemaVersion !== HGRP_ANIMATOR_SCHEMA_VERSION) {
     console.warn(
       `[hgrp] ${character.label}: animator.json schema ${file.schemaVersion}, expected 1 ` +
@@ -195,12 +194,12 @@ export function loadHGRPPropClips(character: HGRPCharacter, clipName: string): P
     animator.statesOf(clipName).flatMap((state) => state.layers.map((layer) => layer.clip)),
   );
   const clips = [...names].flatMap((name) => {
-    const url = character.source.propClipUrls[name];
-    if (!url) {
+    const source = character.source.propClips[name];
+    if (!source) {
       console.warn(`[hgrp] ${character.label}: prop clip ${name} is not in the asset set`);
       return [];
     }
-    return [{ name, url }];
+    return [{ name, source }];
   });
   return clips.length > 0 ? AssetLoader.loadGLTFClips(character.assetId, clips) : Promise.resolve();
 }

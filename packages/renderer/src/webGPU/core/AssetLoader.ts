@@ -1,5 +1,12 @@
 import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
-import { ByteReport, DownloadProgress, DownloadTally, fetchBytes } from '../../assets/download';
+import {
+  type ByteReport,
+  type ByteSource,
+  type DownloadProgress,
+  DownloadTally,
+  fetchBytes,
+  urlByteSource,
+} from '../../assets/download';
 import { compressedTextureBytes, type CompressedTextureTarget } from '../../assets/ktx2/types';
 import { isKTX2 } from '../../assets/ktx2/file';
 import { readAccessorFloats } from '../../assets/accessor';
@@ -53,10 +60,10 @@ export interface AssetLoadProgress extends DownloadProgress {
 }
 
 export interface HGRPCharacterLoad {
-  url: string;
+  model: ByteSource;
   assetId: string;
   preset: HGRPPreset;
-  textureUrls: Record<string, string>; // texture filename -> served URL
+  textures: Readonly<Record<string, ByteSource>>; // texture filename -> its bytes
   flags?: HGRPCharacterFlags;
   // A variant of the model, applied to its document before it is registered
   edits?: GLTFDocumentEdits;
@@ -66,7 +73,7 @@ export interface HGRPCharacterLoad {
 
 export interface ClipSource {
   name: string;
-  url: string;
+  source: ByteSource;
   // The model's own clip: its channels on missing nodes are worth a warning
   own?: boolean;
   // Carried onto the attached clip (AnimationClip.tags)
@@ -101,10 +108,20 @@ export class AssetLoader {
     priority: 'low' | 'normal' | 'high' = 'normal',
     track?: () => ByteReport,
   ): Promise<void> {
+    return this.loadTexture(urlByteSource(url), assetId, priority, track);
+  }
+
+  /** loadTextureFromURL for bytes from any source; the id defaults to the source's. */
+  static loadTexture(
+    source: ByteSource,
+    assetId = source.id,
+    priority: 'low' | 'normal' | 'high' = 'normal',
+    track?: () => ByteReport,
+  ): Promise<void> {
     if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
     let load = this.textureLoads.get(assetId);
     if (!load) {
-      load = this.fetchTexture(url, assetId, track?.()).finally(() =>
+      load = this.fetchTexture(source, assetId, track?.()).finally(() =>
         this.textureLoads.delete(assetId),
       );
       this.textureLoads.set(assetId, load);
@@ -141,17 +158,17 @@ export class AssetLoader {
   }
 
   private static async fetchTexture(
-    url: string,
+    source: ByteSource,
     assetId: string,
     report?: ByteReport,
   ): Promise<void> {
     try {
-      console.log(`[AssetLoader] Loading texture from URL: ${url}`);
+      console.log(`[AssetLoader] Loading texture: ${source.id}`);
 
       // The registry holds exactly one decoded-image type — ImageBitmap — so every GPU-texture
       // creation site can rely on it (HTMLImageElement registrations silently fell through
       // MaterialBinder's ImageBitmap check and rendered as the default white texture).
-      const bytes = await fetchBytes(url, report);
+      const bytes = await source.read(report);
       if (isKTX2(bytes)) {
         await this.loadCompressedTexture(bytes, assetId);
       } else {
@@ -258,6 +275,12 @@ export class AssetLoader {
       throw error;
     }
     await this.registerGLTFDocument(doc, assetId, materialResolver);
+  }
+
+  /** A binary glTF from any byte source, registered like loadGLTFModelFromURL's. */
+  static async loadGLB(source: ByteSource, assetId: string): Promise<void> {
+    const io = await this.createGLTFIO();
+    await this.registerGLTFDocument(await io.readBinary(await source.read()), assetId);
   }
 
   private static createGLTFIO(): Promise<WebIO> {
@@ -380,8 +403,8 @@ export class AssetLoader {
   }
 
   /**
-   * Load an HGRP character: register the preset's textures (each under the URL it is served
-   * from, so a file shared with an asset loaded before is not loaded again), then
+   * Load an HGRP character: register the preset's textures (each under its source's id, so a
+   * file shared with an asset loaded before is not loaded again), then
    * load the glb with materials joined from the preset by material name. The preset is the
    * material authority; glb materials without a preset entry are default-filled.
    *
@@ -403,12 +426,12 @@ export class AssetLoader {
   private static readonly modelLoads = new Map<string, Promise<void>>();
 
   private static async fetchHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
-    const { url, assetId, preset, textureUrls, flags = {}, edits, priority = 'normal' } = config;
+    const { model, assetId, preset, textures, flags = {}, edits, priority = 'normal' } = config;
     const onProgress = config.onProgress ?? (() => {});
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
     // The model downloads alongside the textures: every file's size is then known from the
     // first responses, and the glb is not left waiting on the last texture to start
-    const modelBytes = fetchBytes(url, tally.track());
+    const modelBytes = model.read(tally.track());
     // Awaited only after the textures; mark it handled so a texture failure does not also
     // surface the model's rejection as unhandled
     modelBytes.catch(() => undefined);
@@ -423,19 +446,19 @@ export class AssetLoader {
 
     await Promise.all(
       Array.from(filenames).map(async (filename) => {
-        const textureUrl = textureUrls[filename];
-        if (!textureUrl) {
+        const texture = textures[filename];
+        if (!texture) {
           console.warn(`[AssetLoader] HGRP preset references a missing texture file: ${filename}`);
           return;
         }
-        // Registered under its URL, so a file already loaded is not loaded again: a character
-        // and the prop it carries share one preset and texture folder, the weapons one texture
-        // folder between them, and re-decoding a set costs hundreds of MB.
-        await this.loadTextureFromURL(textureUrl, textureUrl, priority, () => tally.track());
+        // Registered under its source's id, so a file already loaded is not loaded again: a
+        // character and the prop it carries share one preset and texture folder, the weapons one
+        // texture folder between them, and re-decoding a set costs hundreds of MB.
+        await this.loadTexture(texture, texture.id, priority, () => tally.track());
       }),
     );
 
-    const textureId = (filename: string) => textureUrls[filename];
+    const textureId = (filename: string) => textures[filename]?.id;
     const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
     if (edits) applyGLTFDocumentEdits(doc, edits);
     onProgress({ phase: 'processing', ...tally.progress() });
@@ -509,8 +532,8 @@ export class AssetLoader {
     entry: ClipSource,
   ): Promise<void> {
     const io = await this.createGLTFIO();
-    // Through fetchBytes like the model, so a published (compressed) clip decodes the same way
-    const doc = await io.readBinary(await fetchBytes(entry.url));
+    // Through its byte source like the model, so a published clip decodes the same way
+    const doc = await io.readBinary(await entry.source.read());
     const { attached, droppedChannels } = attachGLTFClips(model, doc);
     attached.forEach((clip, i) => {
       clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;

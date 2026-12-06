@@ -80,7 +80,7 @@ export async function loadHGRPSkillCameras(
     let pending = tracks.get(path);
     if (!pending) {
       const file = `${folder}/${path}`;
-      pending = assets.url(file)
+      pending = assets.file(file)
         ? loadTrack(assets, file).catch((error: unknown) => {
             console.error(`[hgrp] ${folder}: skill camera ${path} failed to load`, error);
             return undefined;

@@ -24,8 +24,12 @@ async function decodePayload(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint8Array> {
-  const response = await fetch(url);
+export async function fetchBytes(
+  url: string,
+  report?: ByteReport,
+  fetchFn: typeof fetch = fetch,
+): Promise<Uint8Array> {
+  const response = await fetchFn(url);
   if (!response.ok) {
     throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
   }
@@ -58,6 +62,26 @@ export async function fetchBytes(url: string, report?: ByteReport): Promise<Uint
   }
   report(loaded, loaded);
   return decodePayload(bytes);
+}
+
+/**
+ * Where an asset's bytes come from, whatever holds them (a loose file, a member of a pack):
+ * `id` names the content — the key every cache and registration of it uses — and `read`
+ * delivers its original bytes.
+ */
+export interface ByteSource {
+  readonly id: string;
+  read(report?: ByteReport): Promise<Uint8Array>;
+}
+
+/** A file served at its own URL. */
+export function urlByteSource(url: string, fetchFn: typeof fetch = fetch): ByteSource {
+  return { id: url, read: (report) => fetchBytes(url, report, fetchFn) };
+}
+
+/** A source's bytes as JSON (UTF-8). */
+export async function readJson<T>(source: ByteSource): Promise<T> {
+  return JSON.parse(new TextDecoder().decode(await source.read())) as T;
 }
 
 /** Sums the downloads of one load into a single progress figure. */

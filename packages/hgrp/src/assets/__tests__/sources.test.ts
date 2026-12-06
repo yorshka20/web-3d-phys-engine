@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { hgrpAssetSet } from '../assetSet';
+import type { ByteSource } from '@renderer/assets/download';
 import type { HGRPAssetManifest } from '../manifest';
 import { hgrpWeaponAssetId, readHGRPCharacterSources, readHGRPWeaponLibrary } from '../sources';
 
@@ -44,7 +45,9 @@ const MANIFEST: HGRPAssetManifest = {
   },
 };
 const BASE = 'https://cdn.example/hgrp/';
-const assets = () => hgrpAssetSet(MANIFEST, `${BASE}manifest.json`);
+const assets = (fetchFn?: typeof fetch) => hgrpAssetSet(MANIFEST, `${BASE}manifest.json`, fetchFn);
+const ids = (files: Record<string, ByteSource>) =>
+  Object.fromEntries(Object.entries(files).map(([name, file]) => [name, file.id]));
 
 describe('readHGRPCharacterSources', () => {
   it('reads every folder with a preset, its own clips first, then the shared sets', () => {
@@ -68,11 +71,13 @@ describe('readHGRPCharacterSources', () => {
       tags: ['battle'],
     });
     expect(pelica.clips[2]).toMatchObject({ folder: 'laevat', tags: [], browse });
-    expect(pelica.textureUrls).toEqual({ 'body.ktx2': `${BASE}pelica/textures/body.ktx2` });
-    expect(pelica.propClipUrls).toEqual({
+    expect(ids(pelica.textures)).toEqual({ 'body.ktx2': `${BASE}pelica/textures/body.ktx2` });
+    expect(ids(pelica.propClips)).toEqual({
       'props/deco0/spin': `${BASE}pelica/clips/props/deco0/spin.glb`,
     });
-    expect(pelica.worldUrls).toEqual({ 'world/index.json': `${BASE}pelica/world/index.json` });
+    expect(ids(pelica.worldFiles)).toEqual({
+      'world/index.json': `${BASE}pelica/world/index.json`,
+    });
     expect([pelica.vfxPath, pelica.battlePath]).toEqual(['pelica/vfx.json', undefined]);
     expect(sources[1].source.battlePath).toBe('laevat/battle.json');
   });
@@ -80,33 +85,37 @@ describe('readHGRPCharacterSources', () => {
 
 describe('readHGRPWeaponLibrary', () => {
   it('lists the weapons whose model is published, with their files', async () => {
-    const fetchFn = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        weapons: {
-          wpn_sword_0001: {
-            type: 'sword',
-            rarity: 6,
-            name: { en: 'Sword', cn: '剑' },
-            model: 'wpn_sword_01',
-            signatureOf: [],
-          },
-          wpn_sword_0002: {
-            type: 'sword',
-            rarity: 4,
-            name: { en: 'Gone', cn: '无' },
-            model: 'wpn_sword_99',
-            signatureOf: [],
-          },
-        },
-      }),
-    }));
-    const weapons = await readHGRPWeaponLibrary(assets(), fetchFn as unknown as typeof fetch);
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            weapons: {
+              wpn_sword_0001: {
+                type: 'sword',
+                rarity: 6,
+                name: { en: 'Sword', cn: '剑' },
+                model: 'wpn_sword_01',
+                signatureOf: [],
+              },
+              wpn_sword_0002: {
+                type: 'sword',
+                rarity: 4,
+                name: { en: 'Gone', cn: '无' },
+                model: 'wpn_sword_99',
+                signatureOf: [],
+              },
+            },
+          }),
+        ),
+    );
+    const weapons = await readHGRPWeaponLibrary(assets(fetchFn as unknown as typeof fetch));
     expect(weapons.map((weapon) => weapon.id)).toEqual(['wpn_sword_0001']);
     expect(weapons[0]).toMatchObject({
-      refinedUrl: undefined,
+      refined: undefined,
       effectsPath: '_weapons/wpn_sword_01/effects.json',
-      textureUrls: { 'blade.png': `${BASE}_weapons/textures/blade.png` },
+    });
+    expect(ids(weapons[0].textures)).toEqual({
+      'blade.png': `${BASE}_weapons/textures/blade.png`,
     });
     expect(hgrpWeaponAssetId(weapons[0], true)).toBe('hgrp_weapon_wpn_sword_01_refined');
   });

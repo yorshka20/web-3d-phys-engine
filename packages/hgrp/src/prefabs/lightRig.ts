@@ -1,3 +1,4 @@
+import { readJson } from '@renderer/assets/download';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { HGRPLightComponent } from '@ecs/components/rendering/HGRPLightComponent';
 import {
@@ -259,18 +260,14 @@ export async function loadHGRPLightRig(
   model: GLTFModel,
   { groundOrigin, screen }: { groundOrigin: readonly [number, number, number]; screen: string },
 ): Promise<number> {
-  const { lightingUrl, lightingBindingUrl } = character.source;
+  const { lighting, lightingBinding } = character.source;
   const host = character.entity;
-  if (!lightingUrl || !host || host.tryGetComponent(LightGroupsComponent)) {
+  if (!lighting || !host || host.tryGetComponent(LightGroupsComponent)) {
     return 0;
   }
   const [file, binding] = await Promise.all([
-    fetch(lightingUrl).then((response) => response.json() as Promise<HGRPLightRigFile>),
-    lightingBindingUrl
-      ? fetch(lightingBindingUrl).then(
-          (response) => response.json() as Promise<HGRPLightRigBinding>,
-        )
-      : Promise.resolve(undefined),
+    readJson<HGRPLightRigFile>(lighting),
+    lightingBinding ? readJson<HGRPLightRigBinding>(lightingBinding) : Promise.resolve(undefined),
   ]);
   const label = character.label;
   if (file.schemaVersion !== 2) {

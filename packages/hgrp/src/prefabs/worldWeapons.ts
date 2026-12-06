@@ -1,3 +1,4 @@
+import { readJson } from '@renderer/assets/download';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
 import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { mat4 } from 'gl-matrix';
@@ -113,12 +114,12 @@ export async function loadHGRPWorldWeapons(
   mounts: HGRPMounts,
   skillIds: ReadonlySet<string>,
 ): Promise<HGRPWorldWeapon[]> {
-  const urls = character.source.worldUrls;
-  const indexUrl = urls['world/index.json'];
-  if (!indexUrl) return [];
+  const files = character.source.worldFiles;
+  const index = files['world/index.json'];
+  if (!index) return [];
   let file: HGRPWorldWeaponFile;
   try {
-    file = (await (await fetch(indexUrl)).json()) as HGRPWorldWeaponFile;
+    file = await readJson<HGRPWorldWeaponFile>(index);
   } catch (error) {
     console.error(`[hgrp] ${character.label}: world/index.json failed to load`, error);
     return [];
@@ -183,9 +184,9 @@ export async function loadHGRPWorldWeapons(
       };
       const carried = { idle: stateMount('idle'), fight: stateMount('fight') };
       if (!carried.idle && !carried.fight) return undefined;
-      const modelUrl = urls[`world/${row.model}`];
-      const presetUrl = urls[`world/${row.preset}`];
-      if (!modelUrl || !presetUrl) {
+      const modelFile = files[`world/${row.model}`];
+      const presetFile = files[`world/${row.preset}`];
+      if (!modelFile || !presetFile) {
         console.warn(`[hgrp] ${label}: model or preset not in the asset set`);
         return undefined;
       }
@@ -195,17 +196,17 @@ export async function loadHGRPWorldWeapons(
         program = row.animator
           ? compileAnimGraph(animatorGraph(worldWeaponController(row.name, row.animator)))
           : undefined;
-        const preset = (await (await fetch(presetUrl)).json()) as HGRPPreset;
+        const preset = await readJson<HGRPPreset>(presetFile);
         await AssetLoader.loadHGRPCharacter({
-          url: modelUrl,
+          model: modelFile,
           assetId,
           preset,
-          textureUrls: character.source.textureUrls,
+          textures: character.source.textures,
           flags: { maxPotential: character.maxPotential },
         });
         const clips = (row.animator?.states ?? []).flatMap((state) => {
-          const url = state.clip && urls[`world/${state.clip}`];
-          return url && state.clipName ? [{ name: state.clipName, url }] : [];
+          const source = state.clip && files[`world/${state.clip}`];
+          return source && state.clipName ? [{ name: state.clipName, source }] : [];
         });
         await AssetLoader.loadGLTFClips(assetId, clips);
       } catch (error) {

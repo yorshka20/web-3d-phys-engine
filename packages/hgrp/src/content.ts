@@ -1,3 +1,4 @@
+import { readJson } from '@renderer/assets/download';
 import type { HGRPAssetSet } from './assets/assetSet';
 import { type HGRPWeaponSource, readHGRPWeaponLibrary } from './assets/sources';
 import { HGRPEffects } from './effects';
@@ -19,11 +20,8 @@ export interface HGRPContent {
   gameplaySettings(): Promise<HGRPGameplaySettings>;
 }
 
-export async function openHGRPContent(
-  assets: HGRPAssetSet,
-  fetchFn: typeof fetch = fetch,
-): Promise<HGRPContent> {
-  const weapons = await readHGRPWeaponLibrary(assets, fetchFn);
+export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent> {
+  const weapons = await readHGRPWeaponLibrary(assets);
   const battles = new Map<string, Promise<HGRPBattle>>();
   let settings: Promise<HGRPGameplaySettings> | undefined;
   return {
@@ -50,11 +48,9 @@ export async function openHGRPContent(
     gameplaySettings() {
       settings ??= Promise.all(
         HGRP_GAMEPLAY_SETTING_NAMES.map(async (name) => {
-          const url = assets.url(`_global/${name}.json`);
-          if (!url) throw new Error(`[hgrp] the asset set has no _global/${name}.json`);
-          const response = await fetchFn(url);
-          if (!response.ok) throw new Error(`[hgrp] ${url}: HTTP ${response.status}`);
-          return [name, await response.json()] as const;
+          const file = assets.file(`_global/${name}.json`);
+          if (!file) throw new Error(`[hgrp] the asset set has no _global/${name}.json`);
+          return [name, await readJson(file)] as const;
         }),
       ).then((entries) => Object.fromEntries(entries) as unknown as HGRPGameplaySettings);
       settings.catch(() => (settings = undefined));

@@ -1,6 +1,8 @@
-// What the asset set holds for each character folder and for the weapon library, as URLs and
-// paths: read once from the manifest, so a character costs nothing until it is loaded.
+// What the asset set holds for each character folder and for the weapon library, as byte
+// sources and paths: read once from the manifest, so a character costs nothing until it is
+// loaded.
 import type { HGRPWeaponIndex } from '../formats/weapons';
+import { type ByteSource, readJson } from '@renderer/assets/download';
 import type { HGRPAssetSet } from './assetSet';
 import type { HGRPClipBrowse, HGRPClipIndexRow, HGRPClipTag, HGRPClipUse } from '../formats/clips';
 import { hgrpClipFolderOf } from './manifest';
@@ -14,7 +16,7 @@ import { hgrpClipFolderOf } from './manifest';
 // thousand clips in the set, eager loading would cost each character gigabytes.
 export interface HGRPClipSource {
   name: string;
-  url: string;
+  source: ByteSource;
   own: boolean;
   // The clip folder it comes from (`pelica`, `_common/boy`)
   folder: string;
@@ -32,34 +34,35 @@ export interface HGRPClipSource {
 }
 
 export interface HGRPCharacterSource {
-  modelUrl: string;
-  presetUrl: string;
-  textureUrls: Record<string, string>;
+  model: ByteSource;
+  preset: ByteSource;
+  // By file name
+  textures: Record<string, ByteSource>;
   clips: readonly HGRPClipSource[];
   // The character's Unity Avatar and the converter's binding of it to the glb, for the
   // characters that have humanoid clips (hgrp-cook convert)
-  avatarUrl?: string;
-  avatarBindingUrl?: string;
+  avatar?: ByteSource;
+  avatarBinding?: ByteSource;
   // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
-  facialUrl?: string;
+  facial?: ByteSource;
   // The Character Info light rig (prefabs/lightRig.ts); three characters have no Character Info
   // prefab in the asset set and therefore no rig
-  lightingUrl?: string;
+  lighting?: ByteSource;
   // The converter's binding of the rig's follower anchors to the glb
-  lightingBindingUrl?: string;
+  lightingBinding?: ByteSource;
   // Where the weapons and props the character mounts sit in its glb (hgrp-cook attachments)
-  attachmentsUrl?: string;
+  attachments?: ByteSource;
   // The effects its clips fire, placed on the glb's nodes (hgrp-cook vfx)
   vfxPath?: string;
   // Its Animator states and what its props play in each (prefabs/animator.ts)
-  animatorUrl?: string;
+  animator?: ByteSource;
   // Its world side: skills and their timelines, where their effects mount, body type, movement
   // data (formats/battle.ts); the characters the export gives a world template
   battlePath?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
-  propClipUrls: Record<string, string>;
+  propClips: Record<string, ByteSource>;
   // Its world weapons (prefabs/worldWeapons.ts), by path in the folder (`world/index.json`, ...)
-  worldUrls: Record<string, string>;
+  worldFiles: Record<string, ByteSource>;
 }
 
 // A weapon of the library (assets/hgrp/_weapons/), shared by every character that mounts it:
@@ -73,14 +76,15 @@ export interface HGRPWeaponSource {
   model: string;
   // The characters it is the signature weapon of
   signatureOf: readonly string[];
-  modelUrl: string;
-  presetUrl: string;
+  modelFile: ByteSource;
+  preset: ByteSource;
   // The max-refinement variant (精炼满级), for the weapons that have one
-  refinedUrl: string | undefined;
+  refined: ByteSource | undefined;
   // The effects the model carries (prefabs/weaponEffects.ts), for the weapons that have any; a
   // path in the asset set
   effectsPath: string | undefined;
-  textureUrls: Record<string, string>;
+  // By file name
+  textures: Record<string, ByteSource>;
 }
 
 export function hgrpWeaponAssetId(weapon: HGRPWeaponSource, refined = false): string {
@@ -93,15 +97,15 @@ function folderOf(path: string): string {
 
 // The files of a kind grouped by character folder, each keyed by `name` of its path
 function byFolder(
-  files: ReadonlyMap<string, string>,
+  files: ReadonlyMap<string, ByteSource>,
   name: (path: string, folder: string) => string,
-): Map<string, Record<string, string>> {
-  const grouped = new Map<string, Record<string, string>>();
-  for (const [path, url] of files) {
+): Map<string, Record<string, ByteSource>> {
+  const grouped = new Map<string, Record<string, ByteSource>>();
+  for (const [path, source] of files) {
     const folder = folderOf(path);
-    const urls = grouped.get(folder) ?? {};
-    urls[name(path, folder)] = url;
-    grouped.set(folder, urls);
+    const sources = grouped.get(folder) ?? {};
+    sources[name(path, folder)] = source;
+    grouped.set(folder, sources);
   }
   return grouped;
 }
@@ -113,17 +117,17 @@ function byFolder(
 export function readHGRPCharacterSources(
   assets: HGRPAssetSet,
 ): { folder: string; source: HGRPCharacterSource }[] {
-  const fileIn = (folder: string, name: string) => assets.url(`${folder}/${name}`);
+  const fileIn = (folder: string, name: string) => assets.file(`${folder}/${name}`);
   const pathIn = (folder: string, name: string) =>
-    assets.url(`${folder}/${name}`) ? `${folder}/${name}` : undefined;
+    assets.file(`${folder}/${name}`) ? `${folder}/${name}` : undefined;
 
-  const worldUrlsByFolder = byFolder(assets.filesOf('worldWeapon'), (path, folder) =>
+  const worldFilesByFolder = byFolder(assets.filesOf('worldWeapon'), (path, folder) =>
     path.slice(folder.length + 1),
   );
-  const propClipUrlsByFolder = byFolder(assets.filesOf('propClip'), (path, folder) =>
+  const propClipsByFolder = byFolder(assets.filesOf('propClip'), (path, folder) =>
     path.slice(`${folder}/clips/`.length).replace(/\.glb$/, ''),
   );
-  const textureUrlsByFolder = byFolder(assets.filesOf('texture'), (path) => path.split('/').pop()!);
+  const texturesByFolder = byFolder(assets.filesOf('texture'), (path) => path.split('/').pop()!);
 
   // Clips live beside the model they were baked against, one glTF file per clip
   // (hgrp-cook convert, from the export's clip FBX files), and are joined onto a model
@@ -135,7 +139,7 @@ export function readHGRPCharacterSources(
     for (const clip of index.clips) clipInfo.set(`${folder}/${clip.name}`, clip);
   }
   const clipPool = [...assets.filesOf('clip')]
-    .flatMap(([path, url]) => {
+    .flatMap(([path, source]) => {
       const folder = hgrpClipFolderOf(path);
       const clip = path
         .split('/')
@@ -150,7 +154,7 @@ export function readHGRPCharacterSources(
         {
           folder,
           clip,
-          url,
+          source,
           duration: info.duration,
           drivesBody: info.drivesBody,
           humanoid: info.humanoid ?? false,
@@ -172,56 +176,64 @@ export function readHGRPCharacterSources(
       .map((entry) => ({ ...entry, name: `${entry.folder}/${entry.clip}`, own: false })),
   ];
 
-  return [...assets.filesOf('model')].flatMap(([path, modelUrl]) => {
+  return [...assets.filesOf('model')].flatMap(([path, model]) => {
     const folder = folderOf(path);
-    const presetUrl = fileIn(folder, 'preset.json');
-    if (!presetUrl) {
+    const preset = fileIn(folder, 'preset.json');
+    if (!preset) {
       console.warn(`[hgrp] ${folder} has no preset.json, skipped`);
       return [];
     }
     const source: HGRPCharacterSource = {
-      modelUrl,
-      presetUrl,
-      textureUrls: textureUrlsByFolder.get(folder) ?? {},
+      model,
+      preset,
+      textures: texturesByFolder.get(folder) ?? {},
       clips: clipsFor(folder),
-      avatarUrl: fileIn(folder, 'avatar.json'),
-      avatarBindingUrl: fileIn(folder, 'avatar.binding.json'),
-      facialUrl: fileIn(folder, 'facial.json'),
-      lightingUrl: fileIn(folder, 'lighting.json'),
-      lightingBindingUrl: fileIn(folder, 'lighting.binding.json'),
-      attachmentsUrl: fileIn(folder, 'attachments.json'),
+      avatar: fileIn(folder, 'avatar.json'),
+      avatarBinding: fileIn(folder, 'avatar.binding.json'),
+      facial: fileIn(folder, 'facial.json'),
+      lighting: fileIn(folder, 'lighting.json'),
+      lightingBinding: fileIn(folder, 'lighting.binding.json'),
+      attachments: fileIn(folder, 'attachments.json'),
       vfxPath: pathIn(folder, 'vfx.json'),
-      animatorUrl: fileIn(folder, 'animator.json'),
+      animator: fileIn(folder, 'animator.json'),
       battlePath: pathIn(folder, 'battle.json'),
-      propClipUrls: propClipUrlsByFolder.get(folder) ?? {},
-      worldUrls: worldUrlsByFolder.get(folder) ?? {},
+      propClips: propClipsByFolder.get(folder) ?? {},
+      worldFiles: worldFilesByFolder.get(folder) ?? {},
     };
     return [{ folder, source }];
   });
 }
 
 /** The weapon library: every weapon of _weapons/index.json, with the files of its model. */
-export async function readHGRPWeaponLibrary(
-  assets: HGRPAssetSet,
-  fetchFn: typeof fetch = fetch,
-): Promise<HGRPWeaponSource[]> {
-  const textureUrls: Record<string, string> = {};
-  for (const [path, url] of assets.filesOf('weaponTexture')) {
-    textureUrls[path.split('/').pop()!] = url;
+export async function readHGRPWeaponLibrary(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
+  const textures: Record<string, ByteSource> = {};
+  for (const [path, source] of assets.filesOf('weaponTexture')) {
+    textures[path.split('/').pop()!] = source;
   }
-  const indexUrl = assets.url('_weapons/index.json');
-  if (!indexUrl) return [];
-  const index = (await (await fetchFn(indexUrl)).json()) as HGRPWeaponIndex;
+  const indexFile = assets.file('_weapons/index.json');
+  if (!indexFile) return [];
+  const index = await readJson<HGRPWeaponIndex>(indexFile);
   return Object.entries(index.weapons).flatMap(([id, weapon]) => {
-    const modelUrl = assets.url(`_weapons/${weapon.model}/${weapon.model}.glb`);
-    const presetUrl = assets.url(`_weapons/${weapon.model}/preset.json`);
-    if (!modelUrl || !presetUrl) {
+    const model = assets.file(`_weapons/${weapon.model}/${weapon.model}.glb`);
+    const preset = assets.file(`_weapons/${weapon.model}/preset.json`);
+    if (!model || !preset) {
       console.warn(`[hgrp] weapon ${id}: model ${weapon.model} is not in the asset manifest`);
       return [];
     }
-    const refinedUrl = assets.url(`_weapons/${weapon.model}/refined.json`);
+    const refined = assets.file(`_weapons/${weapon.model}/refined.json`);
     const effects = `_weapons/${weapon.model}/effects.json`;
-    const effectsPath = assets.url(effects) ? effects : undefined;
-    return [{ id, ...weapon, modelUrl, presetUrl, refinedUrl, effectsPath, textureUrls }];
+    const effectsPath = assets.file(effects) ? effects : undefined;
+    return [
+      {
+        id,
+        ...weapon,
+        model: weapon.model,
+        modelFile: model,
+        preset,
+        refined,
+        effectsPath,
+        textures,
+      },
+    ];
   });
 }

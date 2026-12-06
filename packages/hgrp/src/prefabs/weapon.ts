@@ -1,3 +1,4 @@
+import { readJson } from '@renderer/assets/download';
 import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import type { World } from '@ecs/core/ecs/World';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
@@ -35,18 +36,16 @@ async function loadHGRPWeapon(
 ): Promise<void> {
   const assetId = hgrpWeaponAssetId(weapon, refined);
   if (assetRegistry.getAssetDescriptor(assetId)) return;
-  const preset = (await (await fetch(weapon.presetUrl)).json()) as HGRPPreset;
+  const preset = await readJson<HGRPPreset>(weapon.preset);
   const variant =
-    refined && weapon.refinedUrl
-      ? ((await (await fetch(weapon.refinedUrl)).json()) as HGRPWeaponRefined)
-      : undefined;
+    refined && weapon.refined ? await readJson<HGRPWeaponRefined>(weapon.refined) : undefined;
   await AssetLoader.loadHGRPCharacter({
-    url: weapon.modelUrl,
+    model: weapon.modelFile,
     assetId,
     preset: variant
       ? { ...preset, materials: { ...preset.materials, ...variant.preset.materials } }
       : preset,
-    textureUrls: weapon.textureUrls,
+    textures: weapon.textures,
     flags,
     edits: variant,
   });
@@ -72,7 +71,7 @@ export async function equipHGRPWeapon(
   if (!weapon || weapon.type !== slot.type) {
     throw new Error(`[hgrp] ${weaponId} is not a ${slot.type} of the weapon library`);
   }
-  const refined = slot.refined && weapon.refinedUrl !== undefined;
+  const refined = slot.refined && weapon.refined !== undefined;
   await loadHGRPWeapon(weapon, refined, flags);
   const assetId = hgrpWeaponAssetId(weapon, refined);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;

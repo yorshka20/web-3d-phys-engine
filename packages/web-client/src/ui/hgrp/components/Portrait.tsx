@@ -1,5 +1,36 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
+import type { ByteSource } from '@renderer/assets/download';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
+
+// A head card's object URL, by its source: the roster's cards are read once and stay for the
+// page's life, since every list that shows a character draws its card again
+const cardUrls = new Map<string, Promise<string>>();
+
+function cardUrl(image: ByteSource): Promise<string> {
+  let url = cardUrls.get(image.id);
+  if (!url) {
+    url = image.read().then((bytes) => URL.createObjectURL(new Blob([bytes])));
+    url.catch(() => cardUrls.delete(image.id));
+    cardUrls.set(image.id, url);
+  }
+  return url;
+}
+
+function useCardUrl(image: ByteSource | undefined): string | undefined {
+  const [url, setUrl] = useState<{ id: string; url: string }>();
+  useEffect(() => {
+    if (!image) return;
+    let live = true;
+    cardUrl(image).then(
+      (next) => live && setUrl({ id: image.id, url: next }),
+      (error: unknown) => console.warn(`[hgrp] head card ${image.id} failed to load`, error),
+    );
+    return () => {
+      live = false;
+    };
+  }, [image]);
+  return image && url?.id === image.id ? url.url : undefined;
+}
 
 interface PortraitProps {
   portrait: HGRPPortrait | undefined;
@@ -14,14 +45,15 @@ interface PortraitProps {
  * drawn from the whole texture (workbench.css `.hgrp-portrait`).
  */
 export function Portrait({ portrait, className, fallback }: PortraitProps) {
-  if (!portrait) {
+  const url = useCardUrl(portrait?.image);
+  if (!portrait || !url) {
     return (
       <span className={`hgrp-portrait ${className}`} aria-hidden="true">
         {fallback}
       </span>
     );
   }
-  const { url, texture, crop } = portrait;
+  const { texture, crop } = portrait;
   const style = {
     backgroundImage: `url("${url}")`,
     '--tex-w': texture.width,
