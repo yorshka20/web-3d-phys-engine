@@ -1,7 +1,7 @@
 import type { ReadonlyMat4, ReadonlyQuat, ReadonlyVec3 } from 'gl-matrix';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
-import type { ParticleEffectResources } from '../../systems/rendering/particles/ParticleEffectSimulation';
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
 
 /** A frame of the host's pose: a node's posed model matrix times `local`. */
 export interface SkillEffectMount {

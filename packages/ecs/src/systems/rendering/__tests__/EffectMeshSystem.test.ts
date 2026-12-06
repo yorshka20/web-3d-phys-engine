@@ -10,7 +10,7 @@ import { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { EffectMeshSystem } from '../EffectMeshSystem';
 import { effect, resources } from '../particles/__tests__/fixtures';
-import type { ParticleEffectResources } from '../particles/ParticleEffectSimulation';
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
 import { isDrawn } from '../visibility';
 
 // root -> holder (0.5 up) -> stick (0.25 along x, scaled 2); `hidden` sits on an inactive node

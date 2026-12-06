@@ -1,8 +1,7 @@
-import type { EntityRenderVfxAsset } from '@ecs/components/rendering/EntityRenderVfxComponent';
-import type { ParticleEffectResources } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
-import type { GLTFModel, GLTFPrimitive } from '@renderer/assets/GltfModel';
-import type { EntityVfxFile } from '@renderer/assets/vfx/entityTypes';
-import type { VfxEffect } from '@renderer/assets/vfx/types';
+import type { GLTFModel, GLTFPrimitive } from '../GltfModel';
+import type { EntityVfxFile } from './entityTypes';
+import type { EntityRenderVfxAsset, ParticleEffectResources } from './resources';
+import type { VfxEffect } from './types';
 import {
   createHGRPMaterialFromPreset,
   type HGRPMaterialDescriptor,
@@ -11,16 +10,14 @@ import {
   hgrpUndrawnReason,
   hgrpVariantForShader,
   unityFaceCulling,
-} from '@renderer/material/hgrp/descriptor';
-import { hgrpParticleVariantForShader } from '@renderer/material/hgrp/particle';
-import { WebGPUMaterialDescriptor } from '@renderer/material/types';
-import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
-import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
-
-import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
+} from '../../material/hgrp/descriptor';
+import { hgrpParticleVariantForShader } from '../../material/hgrp/particle';
+import { WebGPUMaterialDescriptor } from '../../material/types';
+import { AssetLoader } from '../../webGPU/core/AssetLoader';
+import { assetRegistry } from '../../webGPU/core/AssetRegistry';
 
 // The cooked effect library (`<hgrp root>/_vfx/`, scripts/hgrp/vfx.mjs) as the particle
-// simulation consumes it. Effects and their presets come in packs (`_vfx/packs/`,
+// simulation consumes it. Effects and their presets come in packs (`packs/`,
 // scripts/hgrp/vfx-packs.mjs): the pack index names each effect's pack, and a pack is fetched
 // once, with every effect in it, the first time one of them is asked for. Then each effect is an effect with everything its renderers draw with resolved — its
 // materials built from its preset, their textures and its meshes registered. A material whose
@@ -36,7 +33,15 @@ import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 // material, any other shader is reported and its submesh left undrawn. A SkinnedMeshRenderer
 // (VfxMeshRenderer.skin) is one skinned instance: its joint palette is EffectMeshSystem's.
 
-const VFX_ROOT = '_vfx/';
+/**
+ * Where the library's files are published: a path under the library root (`packs/index.json`)
+ * to its URL, and every published path, to list the entity render VFX.
+ */
+export interface VfxLibrarySource {
+  url(path: string): string | undefined;
+  paths(): Iterable<string>;
+}
+
 const VFX_PACK_SCHEMA_VERSION = 1;
 
 interface VfxPack {
@@ -48,17 +53,17 @@ interface VfxPack {
 
 interface VfxPackIndex {
   schemaVersion: number;
-  // Effect name -> pack name (`_vfx/packs/<pack>.json`)
+  // Effect name -> pack name (`packs/<pack>.json`)
   packs: Record<string, string>;
 }
-const VFX_ENTITY_ROOT = `${VFX_ROOT}entity/`;
+const ENTITY_EFFECT = /^entity\/([^/]+)\.entity\.json$/;
 // Unity BlendMode enum values (UnityEngine.Rendering.BlendMode)
 const BLEND_ONE = 1;
 const BLEND_SRC_ALPHA = 5;
 const BLEND_ONE_MINUS_SRC_ALPHA = 10;
 
 export interface VfxLibrary {
-  assets: HGRPAssetSet;
+  source: VfxLibrarySource;
   // The pack index, fetched on first use
   index?: Promise<VfxPackIndex>;
   readonly packs: Map<string, Promise<VfxPack>>;
@@ -89,13 +94,13 @@ export interface LoadedEntityVfx {
   materials: VfxMaterialReport;
 }
 
-export function createVfxLibrary(assets: HGRPAssetSet): VfxLibrary {
+export function createVfxLibrary(source: VfxLibrarySource): VfxLibrary {
   return {
-    assets,
+    source,
     packs: new Map(),
     loads: new Map(),
-    entityEffects: [...assets.filesOf('vfxEntity').keys()]
-      .map((path) => path.slice(VFX_ENTITY_ROOT.length, -'.entity.json'.length))
+    entityEffects: [...source.paths()]
+      .flatMap((path) => ENTITY_EFFECT.exec(path)?.[1] ?? [])
       .sort(),
     entityLoads: new Map(),
   };
@@ -106,7 +111,7 @@ function packIndex(library: VfxLibrary): Promise<VfxPackIndex> {
     const index = fetchJson<VfxPackIndex>(vfxUrl(library, 'packs/index.json')).then((read) => {
       if (read.schemaVersion !== VFX_PACK_SCHEMA_VERSION) {
         throw new Error(
-          `${VFX_ROOT}packs/index.json schema ${read.schemaVersion}, expected ` +
+          `[vfx] packs/index.json schema ${read.schemaVersion}, expected ` +
             `${VFX_PACK_SCHEMA_VERSION} (re-run scripts/hgrp/convert.mjs --vfx-only)`,
         );
       }
@@ -188,7 +193,7 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
           asset.capture = { materialKey: material.materialKey, material };
         }
       } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
-        if (library.assets.url(`${VFX_ROOT}textures/${effect.dissolveTexture}`)) {
+        if (library.source.url(`textures/${effect.dissolveTexture}`)) {
           asset.dissolveTexture = vfxUrl(library, `textures/${effect.dissolveTexture}`);
         } else {
           materials.missingTextures.push(effect.dissolveTexture);
@@ -203,8 +208,8 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
 }
 
 function vfxUrl(library: VfxLibrary, path: string): string {
-  const url = library.assets.url(VFX_ROOT + path);
-  if (!url) throw new Error(`${VFX_ROOT}${path} is not in the asset manifest`);
+  const url = library.source.url(path);
+  if (!url) throw new Error(`[vfx] ${path} is not published`);
   return url;
 }
 
@@ -403,7 +408,7 @@ async function loadMaterialTextures(
   const textures: Record<string, string> = {};
   await Promise.all(
     Object.entries(source.textures).map(async ([slot, file]) => {
-      if (!library.assets.url(`${VFX_ROOT}textures/${file}`)) {
+      if (!library.source.url(`textures/${file}`)) {
         report.missingTextures.push(file);
         return;
       }

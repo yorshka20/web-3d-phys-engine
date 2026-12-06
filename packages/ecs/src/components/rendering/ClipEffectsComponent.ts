@@ -1,7 +1,7 @@
 import type { ReadonlyMat4 } from 'gl-matrix';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
-import type { ParticleEffectResources } from '../../systems/rendering/particles/ParticleEffectSimulation';
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
 import type { SocketFollow } from './SocketComponent';
 
 /** One effect a clip spawns when it starts playing. */

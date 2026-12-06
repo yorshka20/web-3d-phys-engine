@@ -2,7 +2,7 @@
  * Packs the cooked effect library for publishing: every effect (`_vfx/<name>.vfx.json`) and its
  * preset go into one pack per set of owners, `_vfx/packs/<owners>.json`, and
  * `_vfx/packs/index.json` names each effect's pack. The page reads effects from the packs only
- * (web-client stages/hgrp/vfxLibrary.ts); the per-effect files stay on disk as the cook's
+ * (renderer assets/vfx/library.ts); the per-effect files stay on disk as the cook's
  * output and are not published.
  *
  * Why packs: one file per effect and per preset is more files than a static host takes in one

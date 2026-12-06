@@ -1,20 +1,8 @@
-import type { EntityVfx } from '@renderer/assets/vfx/entityTypes';
+import type { EntityRenderVfxAsset } from '@renderer/assets/vfx/resources';
 import type { RenderMaterialOverride, RenderOverlay } from '@renderer/frame/types';
-import type { HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
 import { Component } from '../../core/ecs/Component';
 import type { EntityVfxEvent } from '../../systems/rendering/entityVfx/playback';
 import type { ParticleEffectClock } from './ParticleEffectComponent';
-
-/** A cooked entity render VFX with what it draws with, ready to play. */
-export interface EntityRenderVfxAsset {
-  effect: EntityVfx;
-  // An additive effect's material; without one the effect draws nothing
-  overlay?: { materialKey: string; material: HGRPMaterialDescriptor };
-  // A dissolve effect's _DissolveTex
-  dissolveTexture?: string;
-  // An afterimage effect's ghost material; without one the effect draws nothing
-  capture?: { materialKey: string; material: HGRPMaterialDescriptor };
-}
 
 /** The entity's own EntityRenderHelper: the one on its root object. */
 export const ENTITY_ROOT_HELPER = -1;

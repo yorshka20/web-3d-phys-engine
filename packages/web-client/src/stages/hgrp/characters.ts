@@ -26,10 +26,8 @@ import { nodePaths } from '@animation/rig';
 import { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
-import {
-  effectRenderPreload,
-  type ParticleEffectResources,
-} from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
+import { effectRenderPreload } from '@ecs/systems/rendering/particles/ParticleEffectSimulation';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { ClipEffectsComponent } from '@ecs/components/rendering/ClipEffectsComponent';
@@ -65,7 +63,7 @@ import {
   stopHGRPPlayback,
 } from './animatorStates';
 import { attachHGRPVfx, prepareHGRPClipVfx, setHGRPVfxLibrary } from './vfx';
-import { createVfxLibrary } from './vfxLibrary';
+import { createVfxLibrary } from '@renderer/assets/vfx/library';
 import { setHGRPWeatherSource } from './weather';
 import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 
@@ -534,7 +532,7 @@ export async function resetHGRPStage(): Promise<void> {
   }
   hgrpStage.weapons = await readWeapons(assets);
   hgrpStage.gameplaySettingUrls = readGameplaySettingUrls(assets);
-  setHGRPVfxLibrary(createVfxLibrary(assets));
+  setHGRPVfxLibrary(createVfxLibrary(assets.vfxSource()));
   setHGRPWeatherSource(assets);
 }
 

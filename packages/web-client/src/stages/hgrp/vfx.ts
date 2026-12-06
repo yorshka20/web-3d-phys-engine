@@ -22,7 +22,7 @@ import {
   type LoadedVfxEffect,
   loadVfxEffect,
   type VfxLibrary,
-} from './vfxLibrary';
+} from '@renderer/assets/vfx/library';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, scripts/hgrp/vfx.mjs): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays

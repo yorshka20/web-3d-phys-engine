@@ -1,3 +1,4 @@
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
   PARTICLE_INSTANCE,
@@ -6,7 +7,6 @@ import {
   type RenderMaterialOverride,
   TRAIL_SEGMENT,
 } from '@renderer/frame/types';
-import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
 import { EffectPose, type SceneDarkState } from './effectPose';
@@ -20,7 +20,6 @@ import {
   type SubEmitterInherit,
 } from './ParticleSystemSimulation';
 import { systemSeed } from './random';
-import type { ParticleShapeMesh } from './shape';
 
 /** The fixed simulation step, in effect seconds. */
 export const PARTICLE_STEP = 1 / 60;
@@ -29,23 +28,6 @@ export const PARTICLE_STEP = 1 / 60;
  * catches up over the following frames instead of stalling one.
  */
 export const PARTICLE_MAX_STEPS_PER_FRAME = 600;
-
-export type ParticleMaterial = ParticleBatch['material'];
-
-/** What the spawner resolved for the effect's renderers: the simulation loads nothing. */
-export interface ParticleEffectResources {
-  // By VfxRenderer.material name
-  materials: Record<string, { material: ParticleMaterial; materialKey: string }>;
-  // By mesh file (VfxRenderer.mesh): the geometry a mesh-mode batch draws, under its geometry
-  // identity (ParticleBatch.meshGeometryId / meshGeometry)
-  meshes?: Record<string, { geometryId: string; geometry: GeometryData }>;
-  // By mesh file (VfxShape.mesh): vertex data for mesh-shape emission
-  shapeMeshes?: Record<string, ParticleShapeMesh>;
-  // The effect's drawable mesh renderers (VfxEffect.meshRenderers[renderer]), each a registered
-  // glTF model asset carrying the renderer's mesh with its materials; EffectMeshSystem draws
-  // them. A renderer left out is not drawn.
-  meshRenderers?: { renderer: number; assetId: string }[];
-}
 
 /** What the simulation could not take on, counted per effect for the conversion report. */
 export interface ParticleEffectSkipped {

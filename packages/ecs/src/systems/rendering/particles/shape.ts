@@ -1,3 +1,4 @@
+import type { ParticleShapeMesh } from '@renderer/assets/vfx/resources';
 import type { VfxShape } from '@renderer/assets/vfx/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { Salt } from './random';
@@ -9,12 +10,6 @@ import { Salt } from './random';
  * negating x (the cook's position rule), then placed by the shape's own transform — which the
  * cook already converted, so mirror-then-transform equals Unity's transform-then-mirror.
  */
-
-/** A shape mesh's vertex data, in the engine frame (the cooked glb). */
-export interface ParticleShapeMesh {
-  positions: Float32Array; // xyz per vertex
-  indices?: Uint16Array | Uint32Array; // triangle list; absent = non-indexed
-}
 
 /** A system's shape, with its transform resolved once. */
 export interface ResolvedShape {

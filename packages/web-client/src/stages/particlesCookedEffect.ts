@@ -12,10 +12,10 @@ import {
   loadVfxEffect,
   type VfxLibrary,
   type VfxMaterialReport,
-} from './hgrp/vfxLibrary';
+} from '@renderer/assets/vfx/library';
 
 // The particles page's "Cooked effect" section: one effect of the cooked library
-// (`<hgrp root>/_vfx/`, loaded by hgrp/vfxLibrary.ts as the HGRP stage loads it), played by the
+// (`<hgrp root>/_vfx/`, loaded by renderer assets/vfx/library.ts as the HGRP stage loads it), played by the
 // real ParticleEffectComponent + ParticleSimulationSystem on a free clock, with what its
 // materials could not take on listed.
 
@@ -72,7 +72,7 @@ export function setCookedEffectVisible(visible: boolean): void {
 
 async function fetchCookedLibrary(): Promise<VfxLibrary> {
   const manifestUrl = new URL(import.meta.env.VITE_HGRP_MANIFEST, window.location.href).href;
-  return createVfxLibrary(await openHGRPAssetSet(manifestUrl));
+  return createVfxLibrary((await openHGRPAssetSet(manifestUrl)).vfxSource());
 }
 
 /** Loads `name` and plays it from time 0 on the section's entity, replacing what played. */

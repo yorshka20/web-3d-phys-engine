@@ -4,7 +4,8 @@ import { mat3, mat4, quat, vec3 } from 'gl-matrix';
 import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
 import { fractalNoise } from './noise';
 import { PARTICLE_RANDOMS, ParticleRandom, Salt } from './random';
-import { resolveShape, sampleShape, type ParticleShapeMesh, type ResolvedShape } from './shape';
+import type { ParticleShapeMesh } from '@renderer/assets/vfx/resources';
+import { resolveShape, sampleShape, type ResolvedShape } from './shape';
 import { type TrailPath, TrailPaths, TrailWriter } from './trails';
 
 const GRAVITY = -9.81;

@@ -1,10 +1,7 @@
 import type { VfxEffect, VfxParticleSystem } from '@renderer/assets/vfx/types';
 import { mat4 } from 'gl-matrix';
-import {
-  ParticleEffectSimulation,
-  type ParticleEffectResources,
-  type ParticleMaterial,
-} from '../ParticleEffectSimulation';
+import type { ParticleEffectResources, ParticleMaterial } from '@renderer/assets/vfx/resources';
+import { ParticleEffectSimulation } from '../ParticleEffectSimulation';
 
 export const resources: ParticleEffectResources = {
   materials: { fx: { material: {} as ParticleMaterial, materialKey: 'fx' } },

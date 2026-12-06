@@ -1,9 +1,9 @@
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
+import type { EntityRenderVfxAsset } from '@renderer/assets/vfx/resources';
 import {
   ENTITY_ROOT_HELPER,
-  EntityRenderVfxAsset,
   EntityRenderVfxComponent,
   EntityRenderVfxContribution,
 } from '../../components/rendering/EntityRenderVfxComponent';

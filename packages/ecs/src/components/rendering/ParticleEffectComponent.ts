@@ -1,10 +1,8 @@
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { Component } from '../../core/ecs/Component';
 import type { SocketFollow } from './SocketComponent';
-import type {
-  ParticleEffectResources,
-  ParticleEffectSimulation,
-} from '../../systems/rendering/particles/ParticleEffectSimulation';
+import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
+import type { ParticleEffectSimulation } from '../../systems/rendering/particles/ParticleEffectSimulation';
 
 /**
  * Where an effect's time comes from. `free` advances with the frame time unless `paused` (its

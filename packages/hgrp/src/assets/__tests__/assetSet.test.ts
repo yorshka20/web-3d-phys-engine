@@ -8,6 +8,7 @@ const MANIFEST: HGRPAssetManifest = {
     'pelica/preset.json': 'pelica/preset.2c3d.json',
     'laevat/preset.json': 'laevat/preset.4e5f.json',
     '_global/roster.json': '_global/roster.6a7b.json',
+    '_vfx/packs/index.json': '_vfx/packs/index.8c9d.json',
   },
   clipIndexes: {},
 };
@@ -23,7 +24,7 @@ describe('hgrpAssetSet', () => {
     expect(set.url('pelica/pelica.glb')).toBe('https://cdn.example/hgrp/pelica/pelica.0a1b.glb');
     expect(set.url('pelica/avatar.json')).toBeUndefined();
     expect(set.urls()[0]).toBe(MANIFEST_URL);
-    expect(set.urls()).toHaveLength(5);
+    expect(set.urls()).toHaveLength(6);
   });
 
   it('lists the files of a kind, narrowed to a folder', () => {
@@ -31,6 +32,15 @@ describe('hgrpAssetSet', () => {
     expect([...set.filesOf('preset').keys()]).toEqual(['pelica/preset.json', 'laevat/preset.json']);
     expect([...set.filesOf('preset', 'laevat').keys()]).toEqual(['laevat/preset.json']);
     expect(set.filesOf('battle').size).toBe(0);
+  });
+
+  it('hands the effect library its files relative to _vfx/', () => {
+    const source = hgrpAssetSet(MANIFEST, MANIFEST_URL).vfxSource();
+    expect(source.url('packs/index.json')).toBe(
+      'https://cdn.example/hgrp/_vfx/packs/index.8c9d.json',
+    );
+    expect(source.url('_vfx/packs/index.json')).toBeUndefined();
+    expect([...source.paths()]).toEqual(['packs/index.json']);
   });
 
   it('reads a JSON file once and checks its schema version', async () => {

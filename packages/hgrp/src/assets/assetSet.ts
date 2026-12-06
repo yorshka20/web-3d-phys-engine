@@ -1,6 +1,7 @@
 // One published HGRP asset set: its manifest, opened once, and every read of a file in it. A
 // reader names a file by its path under the hgrp root; the URL a deployment published it under
 // is the set's business.
+import type { VfxLibrarySource } from '@renderer/assets/vfx/library';
 import { type HGRPAssetKind, type HGRPAssetManifest, hgrpAssetKind } from './manifest';
 
 export interface HGRPAssetSet {
@@ -22,7 +23,11 @@ export interface HGRPAssetSet {
     schema: number,
     rerun: string,
   ): Promise<T>;
+  /** The effect library's files (`_vfx/`), for renderer's createVfxLibrary. */
+  vfxSource(): VfxLibrarySource;
 }
+
+const VFX_ROOT = '_vfx/';
 
 export async function openHGRPAssetSet(
   manifestUrl: string,
@@ -64,6 +69,13 @@ export function hgrpAssetSet(
       const prefix = `${folder}/`;
       return new Map([...files].filter(([path]) => path.startsWith(prefix)));
     },
+    vfxSource: () => ({
+      url: (path) => urls.get(VFX_ROOT + path),
+      paths: () =>
+        [...urls.keys()].flatMap((path) =>
+          path.startsWith(VFX_ROOT) ? [path.slice(VFX_ROOT.length)] : [],
+        ),
+    }),
     json<T extends { schemaVersion: number }>(path: string, schema: number, rerun: string) {
       let read = reads.get(path) as Promise<T> | undefined;
       if (!read) {
