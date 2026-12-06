@@ -200,6 +200,22 @@ export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
 }
 
 /**
+ * Plays `dt` of a flight's height moved by something other than gravity: by `step` units (a
+ * clip's root motion), or, without one, by a straight drop at `speed`. Returns whether it came
+ * back to the ground (height 0), where it stops.
+ */
+export function carry(state: Fall, step: number | undefined, speed: number, dt: number): boolean {
+  const moved = step ?? -speed * dt;
+  state.verticalSpeed = dt > 0 ? moved / dt : 0;
+  state.apexIn = 0;
+  state.height += moved;
+  if (state.height > 0 || moved >= 0) return false;
+  state.height = 0;
+  state.verticalSpeed = 0;
+  return true;
+}
+
+/**
  * Turns the facing toward the asked direction in the air: at a turn speed that starts high on the
  * jump and settles to its maximum while asked, dying away without an ask. Returns the new yaw;
  * `speed` is the turn speed, carried in the state.

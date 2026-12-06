@@ -1,5 +1,6 @@
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import {
+  type SkillDive,
   SkillMovesComponent,
   type SkillMoveWindow,
 } from '../../components/combat/SkillMovesComponent';
@@ -20,4 +21,14 @@ export function skillMoveOf(
   if (!window) return undefined;
   const share = window.duration > 0 ? (cast!.elapsed - window.start) / window.duration : 1;
   return { window, share: Math.min(share, 1) };
+}
+
+/**
+ * The dive of the cast under way (SkillMovesComponent.dives); undefined when the cast brings
+ * nothing down.
+ */
+export function skillDiveOf(entity: Entity): SkillDive | undefined {
+  const skill = entity.tryGetComponent(SkillCastComponent)?.skill;
+  if (skill === undefined) return undefined;
+  return entity.tryGetComponent(SkillMovesComponent)?.dives.get(skill);
 }

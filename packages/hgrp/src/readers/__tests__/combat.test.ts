@@ -330,3 +330,40 @@ describe('hgrpCombatPlan', () => {
     });
   });
 });
+
+describe('the plunge', () => {
+  const battle = {
+    ...ULT_BATTLE,
+    bundle: { ...ULT_BATTLE.bundle, plungingAttackStartId: 'pl', plungingAttackEndId: 'pl_end' },
+    plungingAttack: {
+      startDuration: 0.6,
+      endDuration: 2,
+      enableOverridePlungingAttackDownSpeed: 1,
+      overridePlungingAttackDownSpeed: 20,
+    },
+    skills: {
+      ...ULT_BATTLE.skills,
+      pl: skill(1500, 1500, [animation(0, 30, 'Attack01'), animation(30, 1500, 'Skill01_end')]),
+      pl_end: skill(90, 20, [animation(0, 90, 'Attack02')]),
+    },
+  } as unknown as HGRPBattle;
+
+  it('plays the start skill’s parts in the air, the last looping, and ends in the end skill', () => {
+    const { plunge, skills, parts } = hgrpCombat(battle, (clip) => clip.clip, {});
+    expect(plunge).toMatchObject({ skill: 'pl', end: 'pl_end', dive: { speed: 20 } });
+    expect(plunge!.parts.map((part) => part.clip)).toEqual(['attack_01', 'normal_skill02']);
+    expect(plunge!.parts[1].loop).toBe(true);
+    // The end is a skill of the set; the start plays in the air, apart from them
+    expect(skills).toContain('pl_end');
+    expect(skills).not.toContain('pl');
+    expect(parts.pl).toBeUndefined();
+  });
+
+  it('casts the start skill from its states, and falls at the character’s own speed without an override', () => {
+    const casts = hgrpCombatCasts(battle);
+    expect(casts.pl_2).toEqual({ skill: 'pl', cast: 'pl', offset: 1 });
+    expect(casts.pl_end).toEqual({ skill: 'pl_end', cast: 'pl_end', offset: 0 });
+    const plain = { ...battle, plungingAttack: null } as unknown as HGRPBattle;
+    expect(hgrpCombatPlan(plain, {}).plunge?.dive).toEqual({});
+  });
+});

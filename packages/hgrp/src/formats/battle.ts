@@ -303,6 +303,13 @@ export interface HGRPMountSocket {
   socket: number[];
 }
 
+export interface HGRPPlungingAttack {
+  startDuration: number;
+  endDuration: number;
+  enableOverridePlungingAttackDownSpeed: boolean | number;
+  overridePlungingAttackDownSpeed: number;
+}
+
 // The battle.json schema this reader reads; the cook writes the same number
 export const HGRP_BATTLE_SCHEMA = 4;
 
@@ -344,6 +351,8 @@ export interface HGRPBattle {
   modes: HGRPMode[];
   // The entity blackboard's defaults (AbilitySystemData.entityBlackboard)
   entityBlackboard: HGRPBlackboardEntry[];
+  // The plunging attack's settings (the bundle names its skills); null for a template without
+  plungingAttack: HGRPPlungingAttack | null;
   skills: Record<string, HGRPSkill>;
   // The montages the skills' animation actions play
   montages: Record<string, HGRPMontage>;

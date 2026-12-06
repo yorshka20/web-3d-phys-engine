@@ -19,6 +19,7 @@ import {
   type CombatModeProps,
 } from '../components/combat/CombatModeComponent';
 import {
+  type SkillDive,
   SkillMovesComponent,
   type SkillMoveWindow,
 } from '../components/combat/SkillMovesComponent';
@@ -63,11 +64,13 @@ export interface ControlledCharacterOptions {
   holds?: Readonly<Record<string, number>>;
   // What its keys cast and how its casts change that (SkillSlotsComponent; the skills each key
   // may cast are the set's), the combat modes its casts open (CombatModeComponent), and the
-  // windows of its skills it moves in (SkillMovesComponent)
+  // windows of its skills it moves in and the skills that drop it from the air
+  // (SkillMovesComponent)
   combat?: {
     slots: Omit<SkillSlotsProps, 'keys'>;
     modes?: CombatModeProps;
     moves?: ReadonlyMap<string, readonly SkillMoveWindow[]>;
+    dives?: ReadonlyMap<string, SkillDive>;
   };
   // A squad member: how it moves following the squad's leader (at the same gait speeds) and
   // how fast it keeps up by its distance. With `leader` it starts following that leader
@@ -188,8 +191,13 @@ export function takeCharacterControl(
       }),
     );
     if (combat.modes) entity.addComponent(world.createComponent(CombatModeComponent, combat.modes));
-    if (combat.moves) {
-      entity.addComponent(world.createComponent(SkillMovesComponent, { bySkill: combat.moves }));
+    if (combat.moves || combat.dives) {
+      entity.addComponent(
+        world.createComponent(SkillMovesComponent, {
+          bySkill: combat.moves ?? new Map(),
+          dives: combat.dives,
+        }),
+      );
     }
   }
   return previous;

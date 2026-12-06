@@ -5,11 +5,12 @@ import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesCompon
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
-import { skillMoveOf } from '../combat/skillMove';
+import { skillDiveOf, skillMoveOf } from '../combat/skillMove';
 import { wrapAngle } from './angles';
 import {
   airTurn,
   airVelocity,
+  carry,
   fall,
   groundVelocity,
   smoothDampAngle,
@@ -85,17 +86,13 @@ export class CharacterMovementSystem extends System {
       const share = Math.min(Math.hypot(dx, dz), 1);
       const length = Math.hypot(dx, dz);
       const asked: [number, number] = share > 0 ? [dx / length, dz / length] : [0, 0];
-      // From the asked jump on the character is the air's: held through the jump's delay,
-      // then flying for the part of the frame past it
-      const flight = this.jump(movement, intent, asked, deltaTime);
-      intent.jump = false;
-      const flying = flight !== undefined;
-
-      const skillMove = flying ? undefined : skillMoveOf(entity);
+      // A skill that dives takes the flight from gravity: its clips carry the character while
+      // they move it, else it drops straight
+      const dive = movement.airborne ? skillDiveOf(entity) : undefined;
       const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
-      const weight = flying ? 0 : Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
+      const rootWeight = Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
       const rotationWeight = curves?.get(ROOT_MOTION_ROTATION_WEIGHT) ?? 0;
-      const motion = flying ? undefined : entity.tryGetComponent(RootMotionComponent);
+      const motion = entity.tryGetComponent(RootMotionComponent);
 
       // The clips' travel: where their motion carries the pivot, in the world
       const yaw = movement.yaw;
@@ -111,9 +108,29 @@ export class CharacterMovementSystem extends System {
         vec3.scale(this.rooted, this.rooted, scale);
       }
 
+      // From the asked jump on the character is the air's: held through the jump's delay,
+      // then flying for the part of the frame past it
+      const flight = this.jump(
+        movement,
+        intent,
+        asked,
+        deltaTime,
+        dive && {
+          step: rootWeight > 0 ? (rootWeight * this.rooted[1]) / scale : undefined,
+          speed: dive.speed ?? tuning.maxFallingSpeed,
+        },
+      );
+      intent.jump = false;
+      const flying = flight !== undefined;
+      const skillMove = flying ? undefined : skillMoveOf(entity);
+      const weight = flying && !dive ? 0 : rootWeight;
+
       movement.moveTime = share > 0 ? Math.max(movement.moveTime, 0) + deltaTime : 0;
       const v = movement.velocity;
-      if (flying) {
+      if (flying && dive) {
+        v[0] = 0;
+        v[1] = 0;
+      } else if (flying) {
         airVelocity(v, [asked[0] * share, asked[1] * share], intent.gait, tuning, flight);
         movement.yaw = airTurn(yaw, asked, movement, tuning, flight);
       } else if (skillMove) {
@@ -202,7 +219,8 @@ export class CharacterMovementSystem extends System {
   /**
    * Plays the jump for `deltaTime` (takeoff, then flight): an asked jump, or one buffered before
    * landing, starts on the ground with the takeoff velocity, leaves it once its delay is over at
-   * the speed that climbs the jump height, then flies until it is back down. Returns the seconds of
+   * the speed that climbs the jump height, then flies until it is back down — or, under a skill
+   * that dives (skillDiveOf), is carried by its clips or dropped straight. Returns the seconds of
    * this frame it flew (0 through the delay); undefined on the ground, the landing frame included.
    */
   private jump(
@@ -210,6 +228,7 @@ export class CharacterMovementSystem extends System {
     intent: MoveIntentComponent,
     asked: readonly [number, number],
     deltaTime: number,
+    dive?: { step: number | undefined; speed: number },
   ): number | undefined {
     const { tuning } = movement;
     if (intent.jump) movement.jumpBuffered = tuning.jumpBufferTime;
@@ -232,7 +251,10 @@ export class CharacterMovementSystem extends System {
       movement.apexIn = 0;
       movement.verticalSpeed = Math.sqrt(2 * tuning.gravity * tuning.jumpHeight);
     }
-    if (fall(movement, tuning, flight)) {
+    const down = dive
+      ? carry(movement, dive.step, dive.speed, flight)
+      : fall(movement, tuning, flight);
+    if (down) {
       movement.airborne = false;
       movement.jumping = false;
       return undefined;

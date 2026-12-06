@@ -1,6 +1,6 @@
 import type { AttackComboTiming } from '@ecs/components/combat/AttackComboComponent';
 import type { CombatModeDef, CombatModeProps } from '@ecs/components/combat/CombatModeComponent';
-import type { SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
+import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
   SkillSlotChange,
@@ -71,8 +71,11 @@ export interface HGRPCombatPlan {
   // The skills each key may cast, with an animation: its own, then those changes and modes put
   // on it
   keys: Partial<Record<SkillKey, string[]>>;
-  // Every skill of `combo` and `keys`
+  // Every skill of `combo` and `keys`, and the plunge's end
   skills: string[];
+  // The attack asked in the air: the skill that drops the character (not one of `skills`: it
+  // plays in the air), how it drops, and the skill it ends in on landing
+  plunge?: { skill: string; dive: SkillDive; end: string };
   slots: Omit<SkillSlotsProps, 'keys'>;
   modes: CombatModeProps;
   jumps: ActionJump[];
@@ -84,9 +87,10 @@ export interface HGRPCombatPlan {
   notes: string[];
 }
 
-export interface HGRPCombat extends HGRPCombatPlan {
+export interface HGRPCombat extends Omit<HGRPCombatPlan, 'plunge'> {
   // Each skill's parts, by id
   parts: Record<string, ActionPart[]>;
+  plunge?: NonNullable<HGRPCombatPlan['plunge']> & { parts: ActionPart[] };
   // Each attack segment's chain windows, exclusive time and allow windows, seconds of its
   // timeline
   timing: AttackComboTiming[];
@@ -324,7 +328,14 @@ export function hgrpCombatPlan(
     }
   }
 
-  const skills = [...new Set([...combo, ...SKILL_KEYS.flatMap((key) => keys[key])])];
+  const plunge = plungeOf(battle, notes);
+  const skills = [
+    ...new Set([
+      ...combo,
+      ...SKILL_KEYS.flatMap((key) => keys[key]),
+      ...(plunge ? [plunge.end] : []),
+    ]),
+  ];
   for (const id of skills) visit(id);
 
   // The jumps the skills' listeners take on a signal, the windows they move in and the skills
@@ -371,12 +382,34 @@ export function hgrpCombatPlan(
       SKILL_KEYS.flatMap((key) => (keys[key].length ? [[key, keys[key]]] : [])),
     ),
     skills,
+    ...(plunge ? { plunge } : {}),
     slots: { base, changes, signals },
     modes: { modes, opens },
     jumps,
     moves,
     allows,
     notes,
+  };
+}
+
+// The plunge: the bundle's plunging attack start and end skills, both animated. Its clips carry
+// the character down where they move it, and it falls straight where they do not, at the
+// plunging attack's own speed where its settings override the fall
+function plungeOf(battle: HGRPBattle, notes: string[]): HGRPCombatPlan['plunge'] {
+  const skill = battle.bundle.plungingAttackStartId;
+  const end = battle.bundle.plungingAttackEndId;
+  if (typeof skill !== 'string' || !skill || typeof end !== 'string' || !end) return undefined;
+  if (!animated(battle, skill) || !animated(battle, end)) {
+    notes.push(`plunge ${skill} → ${end} is not in the skill data or plays nothing`);
+    return undefined;
+  }
+  const settings = battle.plungingAttack;
+  return {
+    skill,
+    end,
+    dive: settings?.enableOverridePlungingAttackDownSpeed
+      ? { speed: settings.overridePlungingAttackDownSpeed }
+      : {},
   };
 }
 
@@ -574,9 +607,11 @@ export function hgrpCombat(
     }
   }
 
+  const { plunge, ...rest } = plan;
   return {
-    ...plan,
+    ...rest,
     parts: Object.fromEntries(plan.skills.map((id) => [id, partsOf(id)])),
+    ...(plunge ? { plunge: { ...plunge, parts: partsOf(plunge.skill) } } : {}),
     timing: plan.combo.map(timingOf),
     holds,
   };
@@ -584,13 +619,13 @@ export function hgrpCombat(
 
 /**
  * The skill each attack and skill state of the control mode's graph casts (hgrpCombat's
- * skills, one state per part, and the parts its jumps enter), with where on the skill's
+ * skills and the plunge, one state per part, and the parts its jumps enter), with where on the skill's
  * timeline the state begins.
  */
 export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> {
   const plan = hgrpCombatPlan(battle);
   const casts: Record<string, StateSkill> = {};
-  for (const skill of plan.skills) {
+  for (const skill of [...plan.skills, ...(plan.plunge ? [plan.plunge.skill] : [])]) {
     const { frameRate } = skillOf(battle, skill);
     const cast = ACTION_STATES.cast(skill);
     animationsOf(battle, skill).forEach((action, k) => {

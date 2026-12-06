@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
+import { SkillMovesComponent } from '../../../components/combat/SkillMovesComponent';
 import { CharacterMovementComponent } from '../../../components/movement/CharacterMovementComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
@@ -180,5 +182,42 @@ describe('CharacterMovementSystem', () => {
     // Landed at 1 s, and off again on the next frame from the buffered ask
     await world.updateRender(0.01);
     expect(movement.jumping).toBe(true);
+  });
+
+  it('under a diving skill follows its clips, height included, then drops straight', async () => {
+    movement.tuning = testTuning({ jumpHeight: 1, jumpDelay: 0 });
+    const cast = world.createComponent(SkillCastComponent, {}) as SkillCastComponent;
+    const moves = world.createComponent(SkillMovesComponent, {
+      bySkill: new Map(),
+      dives: new Map([['plunge', { speed: 10 }]]),
+    }) as SkillMovesComponent;
+    const [character] = world.getEntitiesWithComponents([MoveIntentComponent]);
+    character.addComponent(cast);
+    character.addComponent(moves);
+    intent.direction[1] = 1;
+    intent.jump = true;
+    await world.updateRender(0.25);
+    expect(movement.airborne).toBe(true);
+    const height = movement.height;
+    const z = feet()[2];
+
+    // The clip rises and moves forward (drawn at twice its size): the character goes with it,
+    // not with gravity
+    cast.begin('plunge');
+    vec3.set(motion.translation, 0, 0.2, 0.1);
+    curves.values.set(animatorHash('RootMotionWeight'), 1);
+    await world.updateRender(0.1);
+    expect(movement.height).toBeCloseTo(height + 0.2, 6);
+    expect(feet()[2]).toBeCloseTo(z + 0.2, 6);
+
+    // A clip that moves nothing: a straight drop at the dive's speed
+    vec3.set(motion.translation, 0, 0, 0);
+    curves.values.set(animatorHash('RootMotionWeight'), 0);
+    await world.updateRender(0.05);
+    expect(movement.height).toBeCloseTo(height + 0.2 - 0.5, 6);
+    expect(feet()[2]).toBeCloseTo(z + 0.2, 6);
+    await world.updateRender(1);
+    expect(movement.jumping).toBe(false);
+    expect(feet()[1]).toBe(0);
   });
 });

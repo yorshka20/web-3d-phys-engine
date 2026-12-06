@@ -279,7 +279,7 @@ async function controlOptions(
   const actions = combat ? { ...combat, skills: combat.parts } : hgrpActionClips(own);
   const personality = hgrpPersonalityClips(own);
   const clips = new Set([
-    ...Object.values(actions.skills)
+    ...[...Object.values(actions.skills), combat?.plunge?.parts ?? []]
       .flat()
       .map((part) => part.clip),
     ...Object.values(personality),
@@ -306,6 +306,7 @@ async function controlOptions(
         combo: actions.combo,
         keys: actions.keys,
         jumps: combat?.jumps,
+        plunge: combat?.plunge,
       },
     },
     combo: combat?.timing,
@@ -314,6 +315,7 @@ async function controlOptions(
       slots: { ...combat.slots, allows: combat.allows },
       modes: combat.modes,
       moves: combat.moves,
+      dives: combat.plunge && new Map([[combat.plunge.skill, combat.plunge.dive]]),
     },
     clip: (name) => {
       const clip = byName.get(name);

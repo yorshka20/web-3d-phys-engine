@@ -13,6 +13,9 @@ export interface LocomotionAnimParams {
   gait?: string;
   // Bool: from the asked jump until the character lands
   jumping?: string;
+  // Bool: in the air higher above the ground than LocomotionAnimSystem's HIGH_JUMPS times
+  // the character's jump height
+  high?: string;
   // The turn on the spot toward the way to face (MoveIntentComponent.face)
   turnInPlace?: TurnInPlaceParams;
   // Bool: an attack / a skill is asked and waits for the graph to take it: raised by the

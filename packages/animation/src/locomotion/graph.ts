@@ -86,6 +86,10 @@ export interface LocomotionSet {
     keys?: Partial<Record<SkillKey, readonly string[]>>;
     // Where a skill's timeline may be cut forward to (JUMP_PARAM)
     jumps?: readonly ActionJump[];
+    // The attack asked in the air (with the set's jumps): `skill`'s parts played in turn from
+    // any state in the air, the last playing on until the character is down, then the skill
+    // `end` (one of `skills`) played from the landing as any other skill
+    plunge?: { skill: string; parts: readonly ActionPart[]; end: string };
     dodge?: { forward?: string; back?: string };
     // The dash a tap of the dodge key makes on the move, by the foot it goes off
     dash?: Partial<Record<LocomotionFoot, FootedClip>>;
@@ -116,6 +120,7 @@ export const LOCOMOTION_PARAMS = {
   turn: 'turn',
   gait: 'gait',
   jumping: 'jumping',
+  high: 'high',
 } as const;
 export const TURN_IN_PLACE_PARAMS = {
   face: 'face',
@@ -375,7 +380,16 @@ export function locomotionGraph(
   const grounded = Object.keys(states);
   const airborne = new Set(jumpStates(set, gaitSpeeds, grounded, stopOf, states, transitions));
   const jumps = airborne.size > 0;
+  const plunge = jumps ? plungeStates(set, actions, airborne, states, transitions) : [];
+  for (const state of plunge) airborne.add(state);
   actionEntries(actions, airborne, states, transitions);
+  const casts = { ...actions.casts };
+  const continues = { ...actions.continues };
+  if (plunge.length > 0) {
+    const [first, ...later] = plunge;
+    casts[set.actions!.plunge!.skill] = plunge;
+    for (const state of later) continues[state] = first;
+  }
 
   return {
     graph: {
@@ -386,6 +400,7 @@ export function locomotionGraph(
         [LOCOMOTION_PARAMS.turn]: { type: 'float' },
         [LOCOMOTION_PARAMS.gait]: { type: 'float' },
         [LOCOMOTION_PARAMS.jumping]: { type: 'bool' },
+        [LOCOMOTION_PARAMS.high]: { type: 'bool' },
         [TURN_IN_PLACE_PARAMS.face]: { type: 'float' },
         [TURN_IN_PLACE_PARAMS.angleA]: { type: 'float' },
         [TURN_IN_PLACE_PARAMS.angleB]: { type: 'float' },
@@ -411,8 +426,8 @@ export function locomotionGraph(
     turns: turnStates.length > 0,
     actions: actions.kinds.size > 0,
     combo: actions.combo,
-    casts: actions.casts,
-    continues: actions.continues,
+    casts,
+    continues,
   };
 }
 
@@ -699,6 +714,66 @@ function actionEntries(
     }
   }
   transitions.unshift(...entries);
+}
+
+/**
+ * Adds the plunge (the set's `actions.plunge`) to the jump (see locomotionGraph): an attack asked
+ * in any of the `airborne` states enters its first part, the parts hand over in turn, and the
+ * last plays on until the character is down, where the end skill takes over from whichever
+ * part is playing. The last part is the fall's: it follows only while the character is high
+ * (LOCOMOTION_PARAMS.high); from lower the part before it holds until the landing. Returns the
+ * plunge's states in part order, which are in the air.
+ */
+function plungeStates(
+  set: LocomotionSet,
+  actions: ActionStates,
+  airborne: ReadonlySet<string>,
+  states: Record<string, AnimNodeDef>,
+  transitions: AnimTransitionDef[],
+): string[] {
+  const plunge = set.actions?.plunge;
+  if (!plunge) return [];
+  const { skill, parts, end } = plunge;
+  if (parts.length === 0) throw new Error(`plunge ${skill} plays no clip`);
+  const landing = actions.casts[end]?.[0];
+  if (!landing) throw new Error(`plunge ${skill} ends in ${end}, which is not a skill of the set`);
+  const name = ACTION_STATES.cast(skill);
+  if (states[name]) throw new Error(`plunge ${skill} is named like another state`);
+  const parted = parts.map((_, k) => ACTION_STATES.part(name, k));
+  const first: AnimTransitionDef[] = [];
+  parts.forEach((part, k) => {
+    const state = parted[k];
+    states[state] = {
+      kind: 'clip',
+      clip: part.clip,
+      loop: part.loop ?? false,
+      speed: part.speed ?? 1,
+    };
+    first.push({
+      from: state,
+      to: landing,
+      when: [{ param: LOCOMOTION_PARAMS.jumping, op: '==', value: false }],
+      duration: START_BLEND,
+    });
+    const next = parts[k + 1];
+    if (next) {
+      const falling = k + 1 === parts.length - 1;
+      transitions.push({
+        from: state,
+        to: parted[k + 1],
+        ...(falling ? { when: [{ param: LOCOMOTION_PARAMS.high, op: '==', value: true }] } : {}),
+        exitTime: part.to ?? 1,
+        offset: next.from ?? 0,
+        duration: next.blend ?? 0,
+      });
+    }
+  });
+  const asked = { param: ACTION_PARAMS.attack, op: '==', value: true } as const;
+  for (const from of airborne) {
+    first.push({ from, to: parted[0], when: [asked], duration: INTERRUPT_BLEND, inertial: true });
+  }
+  transitions.unshift(...first);
+  return parted;
 }
 
 /**

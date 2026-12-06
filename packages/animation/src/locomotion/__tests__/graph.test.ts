@@ -265,6 +265,43 @@ describe('locomotionGraph', () => {
     expect(from(jumped).find((t) => t.to === 'idle')?.exitTime).toBe(0.9);
   });
 
+  it('plunges on an attack asked in the air, falls in its loop from high up, and ends on landing', () => {
+    const set = {
+      ...withActions,
+      actions: {
+        ...withActions.actions,
+        skills: { ...withActions.actions.skills, plunge_end: [{ clip: 'plunge_end' }] },
+        plunge: {
+          skill: 'plunge',
+          parts: [{ clip: 'plunge_start' }, { clip: 'plunge_loop', loop: true }],
+          end: 'plunge_end',
+        },
+      },
+    };
+    const { graph, casts, continues } = locomotionGraph('test', set, SPEEDS);
+    if (graph.root.kind !== 'stateMachine') throw new Error('not a state machine');
+    const { transitions, states } = graph.root;
+    const into = (state: string) => transitions.filter((t) => t.to === state).map((t) => t.from);
+    expect(into('plunge')).toEqual(expect.arrayContaining(['jump_idle_l', 'fall_l', 'fall_r']));
+    expect(into('plunge')).not.toContain('idle');
+    expect(into('plunge_end')).toEqual(expect.arrayContaining(['plunge', 'plunge_2']));
+    const landing = transitions.find((t) => t.from === 'plunge_2' && t.to === 'plunge_end');
+    expect(landing?.when).toEqual([{ param: 'jumping', op: '==', value: false }]);
+    // The loop plays on: it leaves only on landing
+    expect(transitions.filter((t) => t.from === 'plunge_2').map((t) => t.to)).toEqual([
+      'plunge_end',
+    ]);
+    expect(states.plunge_2).toMatchObject({ clip: 'plunge_loop', loop: true });
+    // The fall's loop follows the start only from high up; from lower the start holds
+    const toLoop = transitions.find((t) => t.from === 'plunge' && t.to === 'plunge_2');
+    expect(toLoop).toMatchObject({ exitTime: 1, when: [{ param: 'high', op: '==', value: true }] });
+    expect(casts.plunge).toEqual(['plunge', 'plunge_2']);
+    expect(continues.plunge_2).toBe('plunge');
+    // A ground action is not entered from the plunge
+    expect(transitions.some((t) => t.from === 'plunge' && t.to === 'skill')).toBe(false);
+    expect(() => compileAnimGraph(graph)).not.toThrow();
+  });
+
   it('refuses a gait with no start, or a walk with no stop', () => {
     expect(() =>
       locomotionGraph('test', { ...least, starts: { ...least.starts, run: [] } }, SPEEDS),

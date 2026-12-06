@@ -27,6 +27,9 @@ const AGAIN_RATIO = 1.5;
 const MIN_AGAIN = (20 * Math.PI) / 180;
 const SWINGING = (30 * Math.PI) / 180;
 const MAX_WARP = 3;
+// How many of its own jump heights above the ground a character is high (the `high` parameter):
+// out of reach of a jump from the ground, so only a fall gets there
+export const HIGH_JUMPS = 2;
 
 /**
  * Feeds each character's movement and intent to the parameters of its animation graph, before
@@ -69,6 +72,9 @@ export class LocomotionAnimSystem extends System {
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
       if (params.jumping) graph.set(params.jumping, movement.jumping);
+      if (params.high) {
+        graph.set(params.high, movement.height > HIGH_JUMPS * movement.tuning.jumpHeight);
+      }
       if (
         params.attack ||
         params.skill ||
