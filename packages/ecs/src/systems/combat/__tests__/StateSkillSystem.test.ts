@@ -49,3 +49,26 @@ describe('StateSkillSystem, a clip played by hand', () => {
     expect(await at(1.25)).toEqual({ skill: 'ultimate', elapsed: 1, cast: 2 });
   });
 });
+
+describe('StateSkillSystem, a state whose cast jumps at its start', () => {
+  it('passes over the timeline before the state', async () => {
+    (World as unknown as { instance: World | null }).instance = null;
+    const world = new World();
+    world.addSystem(new StateSkillSystem());
+    const character = world.createEntity('object');
+    const anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
+    const machine = { current: 'shot', elapsed: 0.2 };
+    anim.graph = { machine } as unknown as AnimGraphComponent['graph'];
+    const cast = world.createComponent(SkillCastComponent, {}) as SkillCastComponent;
+    const states = world.createComponent(StateSkillsComponent, {
+      byState: { shot: { skill: 'shot', cast: 'shot', offset: 1.5, jumped: true } },
+      byClip: {},
+    }) as StateSkillsComponent;
+    for (const component of [anim, cast, states]) character.addComponent(component);
+    world.addEntity(character);
+    await world.updateRender(0.016);
+    expect(cast.elapsed).toBeCloseTo(1.7);
+    expect(cast.skipped(1)).toBe(true);
+    expect(cast.skipped(0)).toBe(false);
+  });
+});

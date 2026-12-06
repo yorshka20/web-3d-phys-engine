@@ -21,7 +21,8 @@ interface Playing {
  * goes on with it, leaving them ends the cast. A clip played by hand casts on the clip's
  * clock. A cast's clock never runs back: one that does (a looped clip wrapping, a seek back)
  * casts the skill again. A state a jump enters goes on with the cast from where it starts,
- * passing over the timeline between (SkillCastComponent.jump).
+ * passing over the timeline between (SkillCastComponent.jump); one that begins a cast passes
+ * over the timeline before it.
  */
 export class StateSkillSystem extends System {
   constructor() {
@@ -44,7 +45,10 @@ export class StateSkillSystem extends System {
         states.playedCast = now?.cast;
         if (goesOn && now.jumped) cast.jump(now.elapsed);
         else if (goesOn) cast.elapsed = now.elapsed;
-        else if (now) cast.begin(now.skill, now.elapsed);
+        else if (now?.jumped) {
+          cast.begin(now.skill);
+          cast.jump(now.elapsed);
+        } else if (now) cast.begin(now.skill, now.elapsed);
         else if (cast.skill !== undefined) cast.end();
       } else if (now && cast.skill !== undefined) {
         if (now.elapsed < cast.elapsed) cast.begin(now.skill, now.elapsed);

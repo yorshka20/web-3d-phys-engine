@@ -31,6 +31,7 @@ import {
   type HGRPSkillAction,
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
+import { HGRPEnums } from './effectActions';
 import { HGRP_ULTIMATE_STATES, type HGRPUltimateState } from './ultimateStates';
 
 // A character's attacks and skills as its skill data gives them (battle.json): every skill its
@@ -75,6 +76,8 @@ export interface HGRPCombatPlan {
   // The attack segments: the normal attack list, the open modes' lists, then the skills the
   // attack command reaches from them that the lists leave out (a branch)
   combo: string[];
+  // The attack lists the combo begins with: the normal attack list, then the open modes'
+  lists: string[][];
   // The skills each key may cast, with an animation: its own, then those changes and modes put
   // on it
   keys: Partial<Record<SkillKey, string[]>>;
@@ -119,45 +122,121 @@ function actionsOf<K extends HGRPSkillAction['kind']>(skill: HGRPSkill, kind: K)
   return skill.actions.filter((action): action is TimelineAction<K> => action.kind === kind);
 }
 
-// The frame from which the skill can be interrupted (Skill.canInterrupt): its exclusive time
-// passed, or a MarkCanInterrupt reached, whichever comes first
-function interruptFrame(skill: HGRPSkill): number {
+// The frame from which a cast of the skill that began at frame `from` can be interrupted
+// (Skill.canInterrupt): its exclusive time passed, or a MarkCanInterrupt reached, whichever
+// comes first
+function interruptFrame(skill: HGRPSkill, from = 0): number {
   return Math.min(
     skill.exclusiveFrame,
-    ...actionsOf(skill, 'canInterrupt').map((action) => action.start),
+    ...actionsOf(skill, 'canInterrupt')
+      .filter((action) => action.start >= from)
+      .map((action) => action.start),
   );
 }
 
-// An action that starts once the skill is over never plays
-const playedAnimations = (skill: HGRPSkill) =>
-  actionsOf(skill, 'animation')
-    .filter((action) => action.start < skill.durationFrame)
+// The blackboard key of the asked move direction's angle from the facing, degrees
+const MOVE_INPUT_ANGLE = 'move_input_angle';
+// The direction a cast is read with: straight ahead, the way the character faces as it attacks
+// (a dodge or an attack on the move turns it to the asked direction first)
+const CAST_INPUT_ANGLE = 0;
+
+// The jumps a skill's timeline takes at its first frame by the asked move direction (branches
+// on MOVE_INPUT_ANGLE): the destination for CAST_INPUT_ANGLE, and every destination one of
+// them has. Each destination begins a section of the timeline played on its own.
+function openingJumps(
+  battle: HGRPBattle,
+  skill: HGRPSkill,
+): { dest: number; dests: number[] } | undefined {
+  const enums = new HGRPEnums(battle);
+  const holds = (condition: { type: string } & Record<string, unknown>): boolean | undefined => {
+    if (condition.type !== 'CompareFloat+Data') return undefined;
+    const { valueA, valueB, compare } = condition as unknown as {
+      valueA: { useBlackboardKey: boolean; blackboardKey: string };
+      valueB: { useBlackboardKey: boolean; value: number };
+      compare: number;
+    };
+    if (!valueA.useBlackboardKey || valueA.blackboardKey !== MOVE_INPUT_ANGLE) return undefined;
+    if (valueB.useBlackboardKey) return undefined;
+    const [a, b] = [CAST_INPUT_ANGLE, valueB.value];
+    switch (enums.nameOf('CompareType', compare)) {
+      case 'LT':
+        return a < b;
+      case 'LE':
+        return a <= b;
+      case 'GT':
+        return a > b;
+      case 'GE':
+        return a >= b;
+      case 'Equals':
+        return a === b;
+      default:
+        return undefined;
+    }
+  };
+  const dests: number[] = [];
+  // The destination the actions take, collecting every one they may
+  const taken = (actions: readonly HGRPSkillAction[]): number | undefined => {
+    let dest: number | undefined;
+    for (const action of actions) {
+      if (action.start !== 0) continue;
+      if (action.kind === 'jump' && action.conditions.length === 0) {
+        dests.push(action.dest);
+        dest ??= action.dest;
+      } else if (action.kind === 'branch') {
+        const held = action.conditions.map(holds);
+        if (held.length === 0 || held.some((h) => h === undefined)) continue;
+        const then = taken(action.then);
+        const otherwise = taken(action.else);
+        dest ??= held.every(Boolean) ? then : otherwise;
+      }
+    }
+    return dest;
+  };
+  const dest = taken(skill.actions);
+  return dest === undefined ? undefined : { dest, dests };
+}
+
+// The stretch of a skill's timeline a cast plays, frames [from, to): all of it, or from where it
+// jumps at its start (openingJumps) to where the next section begins; and the animation actions
+// that start within it, in the order they play
+function playedTimeline(battle: HGRPBattle, skill: HGRPSkill) {
+  const jumps = openingJumps(battle, skill);
+  const from = jumps?.dest ?? 0;
+  const to = Math.min(skill.durationFrame, ...(jumps?.dests ?? []).filter((dest) => dest > from));
+  const animations = actionsOf(skill, 'animation')
+    .filter((action) => action.start >= from && action.start < to)
     .sort((a, b) => a.start - b.start);
+  return { from, to, animations };
+}
+
+const playedAnimations = (battle: HGRPBattle, skill: HGRPSkill) =>
+  playedTimeline(battle, skill).animations;
 
 // A skill's animation actions in the order they play, each one part of the action
 function animationsOf(battle: HGRPBattle, id: string): TimelineAction<'animation'>[] {
-  const animations = playedAnimations(skillOf(battle, id));
+  const animations = playedAnimations(battle, skillOf(battle, id));
   if (animations.length === 0) throw new Error(`[hgrp] skill ${id} plays no animation`);
   return animations;
 }
 
 const animated = (battle: HGRPBattle, id: string) => {
   const skill = battle.skills[id];
-  return skill !== undefined && playedAnimations(skill).length > 0;
+  return skill !== undefined && playedAnimations(battle, skill).length > 0;
 };
 
 // What each of a skill's animation actions plays: the single clip of its montage (undefined
 // for a sequence montage), and the clip seconds it plays — the next action takes over where it
-// starts, the last plays to its end or the skill's
+// starts, the last plays to its end or that of the stretch the cast plays
 function playedParts(battle: HGRPBattle, id: string) {
   const skill = skillOf(battle, id);
   const animations = animationsOf(battle, id);
+  const { to: end } = playedTimeline(battle, skill);
   return animations.map((action, k) => {
     const montage = battle.montages[action.montage];
     if (!montage) throw new Error(`[hgrp] skill ${id}: no montage ${action.montage}`);
     const clip = montage.kind === 'clip' ? montage.clips.main : undefined;
     const next = animations[k + 1];
-    const until = next ? next.start : Math.min(action.end, skill.durationFrame);
+    const until = next ? next.start : Math.min(action.end, end);
     const played = ((until - action.start) / skill.frameRate) * action.playbackSpeed;
     return { clip, action, from: action.startTime, to: action.startTime + played, until };
   });
@@ -223,6 +302,13 @@ function modeOf(mode: HGRPMode): CombatModeDef {
   return Object.keys(keys).length > 0 ? { ...def, keys } : def;
 }
 
+// The attacks of a mode in the order its attack command plays them: the one it starts with, then
+// its attack list on from there
+function modeAttackList(def: CombatModeDef, mode: HGRPMode): string[] {
+  const list = mode.overrideNormalAttackList ? mode.normalAttackList : [];
+  return [...new Set([...(def.attack ? [def.attack] : []), ...list])];
+}
+
 /**
  * The plan of a character's attacks and keys from `battle`, with the state its ultimate leaves
  * (HGRP_ULTIMATE_STATES; `state` stands in for the table's entry).
@@ -256,10 +342,7 @@ export function hgrpCombatPlan(
       const def = modeOf(mode);
       modes.push(def);
       opens.push({ skill: ultimate, mode: def.id, seconds: state.mode.seconds });
-      attackLists.push([
-        ...(def.attack ? [def.attack] : []),
-        ...(mode.overrideNormalAttackList ? mode.normalAttackList : []),
-      ]);
+      attackLists.push(modeAttackList(def, mode));
     }
   }
 
@@ -284,10 +367,7 @@ export function hgrpCombatPlan(
         })),
       );
       closes.push(...events.finishes.map((at) => ({ ...at, mode: id })));
-      attackLists.push([
-        ...(def.attack ? [def.attack] : []),
-        ...(mode.overrideNormalAttackList ? mode.normalAttackList : []),
-      ]);
+      attackLists.push(modeAttackList(def, mode));
     }
   }
 
@@ -430,6 +510,7 @@ export function hgrpCombatPlan(
     ...(plunge ? { plunge } : {}),
     slots: { base, changes, signals },
     modes: { modes, opens, closes },
+    lists: attackLists,
     jumps,
     moves,
     allows,
@@ -661,33 +742,49 @@ export function hgrpCombat(
       };
     });
 
+  // A segment's clock starts where its cast enters the timeline (playedTimeline): its windows
+  // are those of the stretch it plays, from there
   const timingOf = (id: string): AttackComboTiming => {
     const skill = skillOf(battle, id);
-    const seconds = (frame: number) => frame / skill.frameRate;
+    const { from, to } = playedTimeline(battle, skill);
+    const seconds = (frame: number) => (frame - from) / skill.frameRate;
+    const played = (action: HGRPSkillAction) => action.start >= from && action.start < to;
     const window = (action: HGRPSkillAction) => ({
       start: seconds(action.start),
       end: seconds(action.end),
     });
     const segment = (skillId: string) => plan.combo.indexOf(skillId);
-    return {
-      chains: actionsOf(skill, 'comboCache').flatMap((cache) =>
+    const chains = actionsOf(skill, 'comboCache')
+      .filter(played)
+      .flatMap((cache) =>
         cache.mappings
           .filter((mapping) => mapping.cmdType === ATTACK_COMMAND)
           .map((mapping) => ({ ...window(cache), next: segment(mapping.skillId) }))
           .filter((chain) => chain.next >= 0),
-      ),
-      exclusive: seconds(interruptFrame(skill)),
-      allows: actionsOf(skill, 'allowNext').flatMap((allow) => {
-        const next = allow.skills.map(segment).filter((index) => index >= 0);
-        return next.length > 0 ? [{ ...window(allow), next }] : [];
-      }),
+      );
+    // A skill of an attack list that caches no attack of its own goes on to the list's next
+    // skill on the next attack, however long after: the list counts attacks
+    if (chains.length === 0) {
+      const list = plan.lists.find((skills) => skills.includes(id));
+      const next = list ? segment(list[list.indexOf(id) + 1] ?? '') : -1;
+      if (next >= 0) chains.push({ start: 0, end: Infinity, next });
+    }
+    return {
+      chains,
+      exclusive: seconds(interruptFrame(skill, from)),
+      allows: actionsOf(skill, 'allowNext')
+        .filter(played)
+        .flatMap((allow) => {
+          const next = allow.skills.map(segment).filter((index) => index >= 0);
+          return next.length > 0 ? [{ ...window(allow), next }] : [];
+        }),
     };
   };
 
   const holds: Record<string, number> = {};
   for (const id of [...(plan.keys.ultimate ?? []), ...(plan.keys.comboSkill ?? [])]) {
     const skill = skillOf(battle, id);
-    const until = interruptFrame(skill);
+    const until = interruptFrame(skill, playedTimeline(battle, skill).from);
     const name = ACTION_STATES.cast(id);
     animationsOf(battle, id).forEach((action, k) => {
       const hold = (until - action.start) / skill.frameRate;
@@ -734,8 +831,15 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
   for (const skill of [...plan.skills, ...(plan.plunge ? [plan.plunge.skill] : [])]) {
     const { frameRate } = skillOf(battle, skill);
     const cast = ACTION_STATES.cast(skill);
+    // A cast that jumps at its start (playedTimeline) passes over the timeline before
+    const jumped = playedTimeline(battle, skillOf(battle, skill)).from > 0;
     animationsOf(battle, skill).forEach((action, k) => {
-      casts[ACTION_STATES.part(cast, k)] = { skill, cast, offset: action.start / frameRate };
+      casts[ACTION_STATES.part(cast, k)] = {
+        skill,
+        cast,
+        offset: action.start / frameRate,
+        ...(jumped && k === 0 ? { jumped } : {}),
+      };
     });
   }
   for (const jump of plan.jumps) {
@@ -769,7 +873,7 @@ export function hgrpClipCasts(
   const casts: Record<string, ClipSkill[]> = {};
   for (const id of order) {
     const skill = battle.skills[id];
-    if (!skill || playedAnimations(skill).length === 0) continue;
+    if (!skill || playedAnimations(battle, skill).length === 0) continue;
     for (const { clip, action, from, to } of playedParts(battle, id)) {
       const name = clip && clipName(clip);
       if (!name) continue;

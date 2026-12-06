@@ -422,6 +422,84 @@ describe('hgrpCombatPlan', () => {
   });
 });
 
+// Shaped after typhoea's floating attacks: each jumps at its start by the asked direction to a
+// section of its own timeline, one shot each, and the mode's attack list goes from one to the
+// next by the attacks counted, the last ending the mode
+describe('a timeline in sections', () => {
+  const angle = (compare: number, value: number) => ({
+    type: 'CompareFloat+Data',
+    valueA: { useBlackboardKey: true, value: 0, blackboardKey: 'move_input_angle' },
+    compare,
+    valueB: fixed(value),
+  });
+  // LT 0, GT 2 as the enum table numbers them
+  const sectioned = (name: string) =>
+    skill(120, 999, [
+      {
+        kind: 'branch',
+        start: 0,
+        end: 3,
+        conditions: [angle(2, -45), angle(0, 45)],
+        then: [{ kind: 'jump', start: 0, end: 3, dest: 30, conditions: [] }],
+        else: [{ kind: 'jump', start: 0, end: 3, dest: 60, conditions: [] }],
+      },
+      animation(0, 25, name),
+      animation(30, 55, name),
+      animation(60, 85, name),
+      { kind: 'canInterrupt', start: 10, end: 20 },
+      { kind: 'canInterrupt', start: 40, end: 50 },
+    ] as HGRPSkillAction[]);
+  const battle = {
+    ...BATTLE,
+    enums: { CompareType: { LT: 0, LE: 1, GT: 2, GE: 3, Equals: 4 } },
+    bundle: { ...BATTLE.bundle, normalAttackList: ['f1', 'f2'], allNormalAttackId: ['f1', 'f2'] },
+    skills: { ...BATTLE.skills, f1: sectioned('Attack01'), f2: sectioned('Attack02') },
+  } as unknown as HGRPBattle;
+
+  it('plays the section its start jumps to straight ahead, on the timeline’s clock', () => {
+    const { parts, timing, combo } = hgrpCombat(battle, (clip) => clip.clip, {});
+    expect(parts.f1).toHaveLength(1);
+    expect(parts.f1[0].to).toBeCloseTo(25 / 30 / 4);
+    const casts = hgrpCombatCasts(battle);
+    expect(casts.f1).toMatchObject({ offset: 1, jumped: true });
+    // Its windows start with the section: the canInterrupt at frame 40
+    const f1 = timing[combo.indexOf('f1')];
+    expect(f1.exclusive).toBeCloseTo(10 / 30);
+    // No combo cache of its own: the list's next attack, however long after
+    expect(f1.chains).toEqual([{ start: 0, end: Infinity, next: combo.indexOf('f2') }]);
+    expect(timing[combo.indexOf('f2')].chains).toEqual([]);
+  });
+
+  it('goes on along a mode’s attack list from the attack it starts with', () => {
+    const moded = {
+      ...battle,
+      bundle: { ...battle.bundle, normalAttackList: ['a1'], allNormalAttackId: ['a1', 'f1', 'f2'] },
+      modes: [
+        {
+          modeId: 'float',
+          modeLayer: 'float',
+          overrideNormalAttackList: true,
+          normalAttackList: ['f1', 'f2'],
+          overrideCmdMapping: true,
+          cmdMapping: { _keyData: [0], _valueData: ['f1'] },
+        },
+      ],
+      modeBuffs: { b: { modes: ['float'], lifeType: 1, duration: fixed(10) } },
+      skills: {
+        ...battle.skills,
+        sk: skill(60, 30, [
+          animation(0, 60, 'Skill01'),
+          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'] },
+        ]),
+      },
+    } as unknown as HGRPBattle;
+    const { timing, combo } = hgrpCombat(moded, (clip) => clip.clip, {});
+    expect(timing[combo.indexOf('f1')].chains).toEqual([
+      { start: 0, end: Infinity, next: combo.indexOf('f2') },
+    ]);
+  });
+});
+
 describe('the plunge', () => {
   const battle = {
     ...ULT_BATTLE,
