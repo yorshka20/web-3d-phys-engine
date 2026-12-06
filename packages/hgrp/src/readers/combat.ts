@@ -1,9 +1,6 @@
 import type { AttackComboTiming } from '@ecs/components/combat/AttackComboComponent';
-import type {
-  CombatModeClosing,
-  CombatModeDef,
-  CombatModeProps,
-} from '@ecs/components/combat/CombatModeComponent';
+import type { CastHook } from '@ecs/components/combat/CastHooksComponent';
+import type { CombatModeDef, CombatModeProps } from '@ecs/components/combat/CombatModeComponent';
 import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
@@ -88,6 +85,8 @@ export interface HGRPCombatPlan {
   plunge?: { skill: string; dive: SkillDive; end: string };
   slots: Omit<SkillSlotsProps, 'keys'>;
   modes: CombatModeProps;
+  // What the casts do as their timelines reach it: open and close modes, change the keys
+  hooks: CastHook[];
   jumps: ActionJump[];
   moves: Map<string, SkillMoveWindow[]>;
   // The skills each skill's cast lets the player cut it short with before its exclusive time,
@@ -325,13 +324,12 @@ export function hgrpCombatPlan(
   const ultimate = bundleSkillOf(battle, 'ultimate');
 
   const modes: CombatModeDef[] = [];
-  const opens: CombatModeProps['opens'][number][] = [];
+  const hooks: CastHook[] = [];
   const attackLists: string[][] = [list.map(String)];
 
   // A mode an endless buff switches is opened and closed where the character's timelines create
   // and finish the buff; the table's length for it is a cap
   const held = heldSkills(battle);
-  const closes: CombatModeClosing[] = [];
   for (const [buff, { modes: ids, lifeType }] of Object.entries(battle.modeBuffs)) {
     // A buff of its own length is the table's to time (its length is the creating cast's)
     if (lifeType !== HGRP_BUFF_INFINITY) continue;
@@ -343,14 +341,22 @@ export function hgrpCombatPlan(
       const def = modeOf(mode);
       modes.push(def);
       const cap = state?.mode?.id === id ? state.mode.seconds : undefined;
-      opens.push(
-        ...events.creates.map((at) => ({
-          ...at,
-          mode: id,
-          ...(cap === undefined ? {} : { seconds: cap }),
+      hooks.push(
+        ...events.creates.map(({ skill, at }) => ({
+          skill,
+          at,
+          action: {
+            kind: 'openMode' as const,
+            mode: id,
+            ...(cap === undefined ? {} : { seconds: cap }),
+          },
+        })),
+        ...events.finishes.map(({ skill, at }) => ({
+          skill,
+          at,
+          action: { kind: 'closeMode' as const, mode: id },
         })),
       );
-      closes.push(...events.finishes.map((at) => ({ ...at, mode: id })));
       attackLists.push(modeAttackList(def, mode));
     }
   }
@@ -365,7 +371,11 @@ export function hgrpCombatPlan(
     } else {
       const def = modeOf(mode);
       modes.push(def);
-      opens.push({ skill: ultimate, mode: def.id, seconds: state.mode.seconds });
+      hooks.push({
+        skill: ultimate,
+        at: 0,
+        action: { kind: 'openMode', mode: def.id, seconds: state.mode.seconds },
+      });
       attackLists.push(modeAttackList(def, mode));
     }
   }
@@ -377,7 +387,6 @@ export function hgrpCombatPlan(
     string[]
   >;
   const base: Partial<Record<SkillKey, string>> = {};
-  const changes = new Map<string, SkillSlotChange[]>();
   const signalSkills = new Set(Object.keys(state?.signals ?? {}));
   const reach = (key: SkillKey, id: string) => {
     if (keys[key].includes(id) || signalSkills.has(id)) return;
@@ -401,10 +410,14 @@ export function hgrpCombatPlan(
         notes.push(`${ultimate} has no blackboard ${seconds.blackboard}: ${key} not changed`);
         continue;
       }
-      changes.set(ultimate, [
-        ...(changes.get(ultimate) ?? []),
-        { at: 0, key, skill, lifetime: { kind: 'seconds', seconds: length } },
-      ]);
+      hooks.push({
+        skill: ultimate,
+        at: 0,
+        action: {
+          kind: 'changeKey',
+          change: { key, skill, lifetime: { kind: 'seconds', seconds: length } },
+        },
+      });
       reach(key, skill);
     }
   }
@@ -420,7 +433,7 @@ export function hgrpCombatPlan(
         notes.push(`${id}: ${read}`);
         continue;
       }
-      changes.set(id, [...(changes.get(id) ?? []), read]);
+      hooks.push({ skill: id, at: read.at, action: { kind: 'changeKey', change: read.change } });
       reach(key, change.skill);
     }
   };
@@ -507,8 +520,9 @@ export function hgrpCombatPlan(
     ),
     skills,
     ...(plunge ? { plunge } : {}),
-    slots: { base, changes, signals },
-    modes: { modes, opens, closes },
+    slots: { base, signals },
+    modes: { modes },
+    hooks,
     lists: attackLists,
     jumps,
     moves,
@@ -587,30 +601,36 @@ function plungeOf(battle: HGRPBattle, notes: string[]): HGRPCombatPlan['plunge']
   };
 }
 
-// A ChangeSkillAction as a key change, or why it cannot be had
+// A ChangeSkillAction as a key change and the cast seconds it is made at, or why it cannot be
+// had
 function slotChange(
   skill: HGRPSkill,
   change: TimelineAction<'changeSkill'>,
   key: SkillKey | undefined,
-): SkillSlotChange | string {
+): { at: number; change: SkillSlotChange } | string {
   if (!key) return `a change of slot ${change.slot}`;
   const at = change.start / skill.frameRate;
   const revertTo = change.revertTo ?? undefined;
   switch (change.lifeTime) {
     case 'infinite':
-      return { at, key, skill: change.skill, lifetime: { kind: 'permanent' } };
+      return { at, change: { key, skill: change.skill, lifetime: { kind: 'permanent' } } };
     case 'finishByAction':
       return {
         at,
-        key,
-        skill: change.skill,
-        lifetime: { kind: 'window', until: change.end / skill.frameRate },
-        revertTo,
+        change: {
+          key,
+          skill: change.skill,
+          lifetime: { kind: 'window', until: change.end / skill.frameRate },
+          revertTo,
+        },
       };
     case 'specificTime': {
       const seconds = valueOf(skill, change.duration);
       if (seconds === undefined) return 'a slot change lasting a value set at run time';
-      return { at, key, skill: change.skill, lifetime: { kind: 'seconds', seconds }, revertTo };
+      return {
+        at,
+        change: { key, skill: change.skill, lifetime: { kind: 'seconds', seconds }, revertTo },
+      };
     }
   }
 }

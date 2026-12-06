@@ -17,45 +17,21 @@ export interface CombatModeDef {
   locomotion?: string;
 }
 
-// A cast of `skill` opens `mode` when its timeline reaches `at` seconds (its start without),
-// for `seconds` — until a closing closes it without
-export interface CombatModeOpening {
-  skill: string;
-  mode: string;
-  at?: number;
-  seconds?: number;
-}
-
-// A cast of `skill` closes `mode` when its timeline reaches `at` seconds
-export interface CombatModeClosing {
-  skill: string;
-  mode: string;
-  at: number;
-}
-
 export interface CombatModeProps {
   modes: readonly CombatModeDef[];
-  opens: readonly CombatModeOpening[];
-  closes?: readonly CombatModeClosing[];
 }
 
 /**
- * The combat modes of a character and those on now (CombatModeSystem opens and closes them as
- * the casts' timelines reach their openings and closings, and closes them when their time is
- * up): a time range whose behaviour
- * branches, everything reverting when it ends.
+ * The combat modes of a character and those on now (the casts' hooks open and close them,
+ * CastHooksComponent; CombatModeSystem closes them when their time is up): a time range whose
+ * behaviour branches, everything reverting when it ends.
  */
 export class CombatModeComponent extends Component {
   static componentName = 'CombatMode';
 
   modes: ReadonlyMap<string, CombatModeDef> = new Map();
-  opens: readonly CombatModeOpening[] = [];
-  closes: readonly CombatModeClosing[] = [];
   // The modes on, oldest first, with their seconds left (Infinity until closed)
   active: { mode: CombatModeDef; remaining: number }[] = [];
-  // The cast whose openings and closings `reached` counts, and those its timeline has passed
-  seenCast = 0;
-  reached = new Set<CombatModeOpening | CombatModeClosing>();
 
   constructor(props: CombatModeProps) {
     super(CombatModeComponent.componentName);
@@ -97,16 +73,10 @@ export class CombatModeComponent extends Component {
   reset(): void {
     super.reset();
     this.modes = new Map();
-    this.opens = [];
-    this.closes = [];
     this.active = [];
-    this.seenCast = 0;
-    this.reached = new Set();
   }
 
   private assign(props: CombatModeProps): void {
     this.modes = new Map(props.modes.map((mode) => [mode.id, mode]));
-    this.opens = props.opens;
-    this.closes = props.closes ?? [];
   }
 }

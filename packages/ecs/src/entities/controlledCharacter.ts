@@ -14,6 +14,7 @@ import {
   AttackComboComponent,
   type AttackComboTiming,
 } from '../components/combat/AttackComboComponent';
+import { type CastHook, CastHooksComponent } from '../components/combat/CastHooksComponent';
 import {
   CombatModeComponent,
   type CombatModeProps,
@@ -62,13 +63,14 @@ export interface ControlledCharacterOptions {
   combo?: readonly AttackComboTiming[];
   // Graph states that hold the player off for their first seconds (LocomotionAnimComponent.holds)
   holds?: Readonly<Record<string, number>>;
-  // What its keys cast and how its casts change that (SkillSlotsComponent; the skills each key
-  // may cast are the set's), the combat modes its casts open (CombatModeComponent), and the
-  // windows of its skills it moves in and the skills that drop it from the air
-  // (SkillMovesComponent)
+  // What its keys cast (SkillSlotsComponent; the skills each key may cast are the set's), its
+  // combat modes (CombatModeComponent), what its casts do as their timelines reach it — open
+  // and close modes, change the keys (CastHooksComponent) — and the windows of its skills it
+  // moves in and the skills that drop it from the air (SkillMovesComponent)
   combat?: {
     slots: Omit<SkillSlotsProps, 'keys'>;
     modes?: CombatModeProps;
+    hooks?: readonly CastHook[];
     moves?: ReadonlyMap<string, readonly SkillMoveWindow[]>;
     dives?: ReadonlyMap<string, SkillDive>;
   };
@@ -92,6 +94,7 @@ const CONTROL_COMPONENTS = [
   AttackComboComponent,
   SkillSlotsComponent,
   CombatModeComponent,
+  CastHooksComponent,
   SkillMovesComponent,
   SquadFollowerComponent,
   SquadComponent,
@@ -191,6 +194,9 @@ export function takeCharacterControl(
       }),
     );
     if (combat.modes) entity.addComponent(world.createComponent(CombatModeComponent, combat.modes));
+    if (combat.hooks?.length) {
+      entity.addComponent(world.createComponent(CastHooksComponent, { hooks: combat.hooks }));
+    }
     if (combat.moves || combat.dives) {
       entity.addComponent(
         world.createComponent(SkillMovesComponent, {

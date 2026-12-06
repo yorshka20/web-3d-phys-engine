@@ -4,13 +4,11 @@ import { Component } from '../../core/ecs/Component';
 export type { SkillKey };
 
 /**
- * A change of the skill a key casts, made by a skill's cast once its timeline reaches `at`
- * (seconds): for `seconds`, until the cast reaches `until` (or ends first), or for good (the
- * key's own skill from then on). A change that runs out leaves the key to `revertTo` when it
- * names one, else to whatever cast before.
+ * A change of the skill a key casts, made by a cast (a CastHook): for `seconds`, until the cast
+ * reaches `until` (or ends first), or for good (the key's own skill from then on). A change
+ * that runs out leaves the key to `revertTo` when it names one, else to whatever cast before.
  */
 export interface SkillSlotChange {
-  at: number;
   key: SkillKey;
   skill: string;
   lifetime:
@@ -45,8 +43,6 @@ export interface SkillSlotsProps {
   // The skills the character's graph can cast on each key, in the order its KEY_CAST_PARAMS
   // count them
   keys: Partial<Record<SkillKey, readonly string[]>>;
-  // The changes each skill's cast makes, by skill
-  changes?: ReadonlyMap<string, readonly SkillSlotChange[]>;
   // The jumps each skill's cast takes on a signal, by skill
   signals?: ReadonlyMap<string, readonly SkillSignalJump[]>;
   // The skills each skill's cast lets in while it holds the player off, by skill
@@ -75,13 +71,9 @@ export class SkillSlotsComponent extends Component {
 
   base: Partial<Record<SkillKey, string>> = {};
   keys: Partial<Record<SkillKey, readonly string[]>> = {};
-  changes: ReadonlyMap<string, readonly SkillSlotChange[]> = new Map();
   signals: ReadonlyMap<string, readonly SkillSignalJump[]> = new Map();
   allows: ReadonlyMap<string, readonly SkillAllowWindow[]> = new Map();
   overrides: SkillSlotOverride[] = [];
-  // The cast last seen and the indices of its changes already made
-  seenCast: number | undefined = undefined;
-  made = new Set<number>();
   // The jump asked of the graph (its JUMP_PARAM value; 0 for none) and the graph's state when
   // it was asked: the ask holds until the state changes
   jumpAsked = 0;
@@ -152,12 +144,9 @@ export class SkillSlotsComponent extends Component {
     super.reset();
     this.base = {};
     this.keys = {};
-    this.changes = new Map();
     this.signals = new Map();
     this.allows = new Map();
     this.overrides = [];
-    this.seenCast = undefined;
-    this.made = new Set();
     this.jumpAsked = 0;
     this.jumpState = undefined;
   }
@@ -165,7 +154,6 @@ export class SkillSlotsComponent extends Component {
   private assign(props: SkillSlotsProps): void {
     this.base = { ...props.base };
     this.keys = props.keys;
-    this.changes = props.changes ?? new Map();
     this.signals = props.signals ?? new Map();
     this.allows = props.allows ?? new Map();
   }

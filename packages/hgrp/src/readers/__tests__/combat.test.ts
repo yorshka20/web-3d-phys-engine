@@ -105,6 +105,10 @@ const BATTLE = {
 
 const combat = () => hgrpCombat(BATTLE, (clip) => `${clip.folder}/${clip.clip}`);
 
+// The hooks of a plan that open and close modes
+const modeHooks = (plan: ReturnType<typeof hgrpCombatPlan>) =>
+  plan.hooks.filter((hook) => hook.action.kind !== 'changeKey');
+
 describe('hgrpCombat', () => {
   it('chains the attack list, then the skills its combo caches branch off to', () => {
     const { combo, parts, timing } = combat();
@@ -279,11 +283,17 @@ describe('hgrpCombatPlan', () => {
   });
 
   it('reads the key changes: for the ultimate blackboard’s seconds, the action, or for good', () => {
-    expect(plan.slots.changes?.get('ult')).toEqual([
+    const changes = (skill: string) =>
+      plan.hooks.flatMap((hook) =>
+        hook.skill === skill && hook.action.kind === 'changeKey'
+          ? [{ at: hook.at, ...hook.action.change }]
+          : [],
+      );
+    expect(changes('ult')).toEqual([
       { at: 0, key: 'ultimate', skill: 'ult2', lifetime: { kind: 'seconds', seconds: 60 } },
       { at: 1, key: 'skill', skill: 'sk_end', lifetime: { kind: 'window', until: 8 } },
     ]);
-    expect(plan.slots.changes?.get('ult2')).toEqual([
+    expect(changes('ult2')).toEqual([
       { at: 1 / 3, key: 'ultimate', skill: 'ult', lifetime: { kind: 'permanent' } },
     ]);
   });
@@ -323,14 +333,14 @@ describe('hgrpCombatPlan', () => {
       ],
     } as unknown as HGRPBattle;
     const closed = hgrpCombatPlan(withMode, { mode: { id: 'm' } });
-    expect(closed.modes).toEqual({ modes: [], opens: [], closes: [] });
+    expect(closed.modes).toEqual({ modes: [] });
+    expect(closed.hooks.filter((hook) => hook.action.kind !== 'changeKey')).toEqual([]);
     expect(closed.notes).toContain('mode m has no known length: not opened');
     const open = hgrpCombatPlan(withMode, { mode: { id: 'm', seconds: 10 } });
-    expect(open.modes).toEqual({
-      modes: [{ id: 'm', layer: 0, attack: 'a1' }],
-      opens: [{ skill: 'ult', mode: 'm', seconds: 10 }],
-      closes: [],
-    });
+    expect(open.modes).toEqual({ modes: [{ id: 'm', layer: 0, attack: 'a1' }] });
+    expect(modeHooks(open)).toEqual([
+      { skill: 'ult', at: 0, action: { kind: 'openMode', mode: 'm', seconds: 10 } },
+    ]);
   });
 
   // Shaped after laevat's ultimate: the endless buff of its mode is created by none of her
@@ -350,8 +360,8 @@ describe('hgrpCombatPlan', () => {
       ],
       modeBuffs: { ring: { modes: ['m'], lifeType: 1, duration: fixed(15) } },
     } as unknown as HGRPBattle;
-    expect(hgrpCombatPlan(ring, { mode: { id: 'm', seconds: 30 } }).modes.opens).toEqual([
-      { skill: 'ult', mode: 'm', seconds: 30 },
+    expect(modeHooks(hgrpCombatPlan(ring, { mode: { id: 'm', seconds: 30 } }))).toEqual([
+      { skill: 'ult', at: 0, action: { kind: 'openMode', mode: 'm', seconds: 30 } },
     ]);
   });
 
@@ -402,20 +412,26 @@ describe('hgrpCombatPlan', () => {
         ]),
       },
     } as unknown as HGRPBattle;
-    const { modes, combo } = hgrpCombatPlan(floating, {});
+    const floatPlan = hgrpCombatPlan(floating, {});
+    const { modes, combo } = floatPlan;
     expect(modes.modes).toEqual([{ id: 'float', layer: 'float', attack: 'fa' }]);
-    expect(modes.opens).toEqual(
+    expect(modeHooks(floatPlan)).toEqual(
       expect.arrayContaining([
-        { skill: 'sk', at: 0, mode: 'float' },
-        { skill: 'ult', at: 0, mode: 'float' },
+        { skill: 'sk', at: 0, action: { kind: 'openMode', mode: 'float' } },
+        { skill: 'ult', at: 0, action: { kind: 'openMode', mode: 'float' } },
+        { skill: 'fa', at: 0.5, action: { kind: 'closeMode', mode: 'float' } },
       ]),
     );
-    expect(modes.closes).toEqual([{ skill: 'fa', at: 0.5, mode: 'float' }]);
+    expect(modeHooks(floatPlan)).toHaveLength(3);
     expect(combo).toContain('fa');
     // The table's length caps each opening
-    const capped = hgrpCombatPlan(floating, { mode: { id: 'float', seconds: 30 } }).modes;
-    expect(capped.opens.every((opening) => opening.seconds === 30)).toBe(true);
-    expect(capped.opens).toHaveLength(2);
+    const opens = modeHooks(
+      hgrpCombatPlan(floating, { mode: { id: 'float', seconds: 30 } }),
+    ).filter((hook) => hook.action.kind === 'openMode');
+    expect(
+      opens.every((hook) => hook.action.kind === 'openMode' && hook.action.seconds === 30),
+    ).toBe(true);
+    expect(opens).toHaveLength(2);
 
     // A mode of its own stand and dashes stands and dodges in their clips
     const clip = (name: string) => ({

@@ -1,4 +1,5 @@
 export * from './AttackComboComponent';
+export * from './CastHooksComponent';
 export * from './CombatModeComponent';
 export * from './EntityBlackboardComponent';
 export * from './SkillCastComponent';

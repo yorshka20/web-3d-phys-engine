@@ -316,6 +316,7 @@ async function controlOptions(
     combat: combat && {
       slots: { ...combat.slots, allows: combat.allows },
       modes: combat.modes,
+      hooks: combat.hooks,
       moves: combat.moves,
       dives: combat.plunge && new Map([[combat.plunge.skill, combat.plunge.dive]]),
     },

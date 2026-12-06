@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { JUMP_PARAM, KEY_CAST_PARAMS } from '@animation/locomotion/graph';
 import type { AnimGraphInstance } from '@animation/graph/program';
+import { type CastHook, CastHooksComponent } from '../../../components/combat/CastHooksComponent';
 import { CombatModeComponent } from '../../../components/combat/CombatModeComponent';
 import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
-import {
-  type SkillSlotChange,
-  SkillSlotsComponent,
-} from '../../../components/combat/SkillSlotsComponent';
+import { SkillSlotsComponent } from '../../../components/combat/SkillSlotsComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
 import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { World } from '../../../core/ecs/World';
@@ -31,22 +29,40 @@ describe('CombatModeSystem', () => {
     slots = world.createComponent(SkillSlotsComponent, {
       base: { skill: 'sk', ultimate: 'ult' },
       keys: { skill: ['sk', 'sk_mode'], ultimate: ['ult', 'ult2'] },
-      changes: new Map<string, SkillSlotChange[]>([
-        [
-          'ult',
-          [
-            { at: 0, key: 'ultimate', skill: 'ult2', lifetime: { kind: 'seconds', seconds: 5 } },
-            { at: 1, key: 'skill', skill: 'sk_end', lifetime: { kind: 'window', until: 3 } },
-          ],
-        ],
-        ['ult2', [{ at: 0.5, key: 'ultimate', skill: 'ult', lifetime: { kind: 'permanent' } }]],
-      ]),
       signals: new Map([['ult', [{ on: 'sk_end', start: 1, end: 3, jump: 1 }]]]),
     }) as SkillSlotsComponent;
     const modes = world.createComponent(CombatModeComponent, {
       modes: [{ id: 'm', layer: '0', keys: { skill: 'sk_mode' } }],
-      opens: [{ skill: 'ult', mode: 'm', seconds: 2 }],
     }) as CombatModeComponent;
+    const hooks = world.createComponent(CastHooksComponent, {
+      hooks: [
+        { skill: 'ult', at: 0, action: { kind: 'openMode', mode: 'm', seconds: 2 } },
+        {
+          skill: 'ult',
+          at: 0,
+          action: {
+            kind: 'changeKey',
+            change: { key: 'ultimate', skill: 'ult2', lifetime: { kind: 'seconds', seconds: 5 } },
+          },
+        },
+        {
+          skill: 'ult',
+          at: 1,
+          action: {
+            kind: 'changeKey',
+            change: { key: 'skill', skill: 'sk_end', lifetime: { kind: 'window', until: 3 } },
+          },
+        },
+        {
+          skill: 'ult2',
+          at: 0.5,
+          action: {
+            kind: 'changeKey',
+            change: { key: 'ultimate', skill: 'ult', lifetime: { kind: 'permanent' } },
+          },
+        },
+      ],
+    }) as CastHooksComponent;
     cast = world.createComponent(SkillCastComponent, {}) as SkillCastComponent;
     intent = world.createComponent(MoveIntentComponent, {}) as MoveIntentComponent;
     const anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
@@ -58,9 +74,20 @@ describe('CombatModeSystem', () => {
         return graphState;
       },
     } as unknown as AnimGraphInstance;
-    for (const component of [slots, modes, cast, intent, anim]) character.addComponent(component);
+    for (const component of [slots, modes, hooks, cast, intent, anim]) {
+      character.addComponent(component);
+    }
     world.addEntity(character);
   });
+
+  // Replaces the character's modes and the hooks that open and close them
+  const replace = (modes: CombatModeComponent, hooks: readonly CastHook[]) => {
+    const [character] = world.getEntitiesWithComponents([CombatModeComponent]);
+    character.removeComponent(CombatModeComponent.componentName);
+    character.addComponent(modes);
+    character.removeComponent(CastHooksComponent.componentName);
+    character.addComponent(new CastHooksComponent({ hooks }));
+  };
 
   const frame = async (seconds = 0.1) => {
     if (cast.skill !== undefined) cast.elapsed += seconds;
@@ -113,14 +140,13 @@ describe('CombatModeSystem', () => {
   });
 
   it('opens an endless mode where a timeline reaches it, and closes it where another does', async () => {
-    const modes = new CombatModeComponent({
-      modes: [{ id: 'm', layer: '0', keys: { skill: 'sk_mode' } }],
-      opens: [{ skill: 'sk', at: 0.5, mode: 'm' }],
-      closes: [{ skill: 'ult2', at: 0.2, mode: 'm' }],
-    });
-    const [character] = world.getEntitiesWithComponents([CombatModeComponent]);
-    character.removeComponent(CombatModeComponent.componentName);
-    character.addComponent(modes);
+    replace(
+      new CombatModeComponent({ modes: [{ id: 'm', layer: '0', keys: { skill: 'sk_mode' } }] }),
+      [
+        { skill: 'sk', at: 0.5, action: { kind: 'openMode', mode: 'm' } },
+        { skill: 'ult2', at: 0.2, action: { kind: 'closeMode', mode: 'm' } },
+      ],
+    );
     cast.begin('sk');
     expect((await frame(0.3)).skill).toBe(0);
     expect((await frame(0.3)).skill).toBe(1);
@@ -132,13 +158,9 @@ describe('CombatModeSystem', () => {
   });
 
   it('raises a mode’s own locomotion while it is on, and takes no jump then', async () => {
-    const modes = new CombatModeComponent({
-      modes: [{ id: 'm', layer: '0', locomotion: 'mode:m' }],
-      opens: [{ skill: 'ult', mode: 'm', seconds: 2 }],
-    });
-    const [character] = world.getEntitiesWithComponents([CombatModeComponent]);
-    character.removeComponent(CombatModeComponent.componentName);
-    character.addComponent(modes);
+    replace(new CombatModeComponent({ modes: [{ id: 'm', layer: '0', locomotion: 'mode:m' }] }), [
+      { skill: 'ult', at: 0, action: { kind: 'openMode', mode: 'm', seconds: 2 } },
+    ]);
     intent.jump = true;
     await frame();
     expect(params.get('mode:m')).toBe(false);

@@ -1,10 +1,10 @@
 import { JUMP_PARAM, KEY_CAST_PARAMS, SKILL_KEYS } from '@animation/locomotion/graph';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
 import {
-  type CombatModeClosing,
-  CombatModeComponent,
-  type CombatModeOpening,
-} from '../../components/combat/CombatModeComponent';
+  type CastHookAction,
+  CastHooksComponent,
+} from '../../components/combat/CastHooksComponent';
+import { CombatModeComponent } from '../../components/combat/CombatModeComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
@@ -14,8 +14,8 @@ import { System } from '../../core/ecs/System';
 
 /**
  * Keeps what a character's keys cast, before its graph takes this frame's asks: the casts it
- * reported open and close their combat modes (CombatModeComponent) and make their key changes as
- * their timelines reach them (SkillSlotsComponent); modes and changes run out on their time. Each key
+ * reported run their hooks as their timelines reach them (CastHooksComponent: open and close
+ * combat modes, change the keys' skills); modes and changes run out on their time. Each key
  * then casts its skill under the changes and the modes on — the graph is told which by the
  * key's KEY_CAST_PARAMS parameter, the combo which segment a fresh attack plays. A key whose
  * skill has nothing to play is a signal: asked within a window of the cast under way that
@@ -39,32 +39,17 @@ export class CombatModeSystem extends System {
         modes.active = modes.active.filter((on) => (on.remaining -= deltaTime) > 0);
       }
       slots.expire(deltaTime, castNo, skill === undefined ? undefined : cast!.elapsed);
-      if (slots.seenCast !== castNo) {
-        slots.seenCast = castNo;
-        slots.made = new Set();
-      }
-      if (skill !== undefined && modes) {
-        if (modes.seenCast !== castNo) {
-          modes.seenCast = castNo;
-          modes.reached = new Set();
+      const hooks = entity.tryGetComponent(CastHooksComponent);
+      if (hooks) {
+        if (hooks.seenCast !== castNo) {
+          hooks.seenCast = castNo;
+          hooks.reached = new Set();
         }
-        const due = (event: CombatModeOpening | CombatModeClosing) => {
-          const at = event.at ?? 0;
-          if (event.skill !== skill || modes.reached.has(event) || at > cast!.elapsed) return false;
-          modes.reached.add(event);
-          return !cast!.skipped(at);
-        };
-        for (const opening of modes.opens) {
-          if (due(opening)) modes.open(opening.mode, opening.seconds);
+        for (const hook of skill === undefined ? [] : (hooks.bySkill.get(skill) ?? [])) {
+          if (hooks.reached.has(hook) || hook.at > cast!.elapsed) continue;
+          hooks.reached.add(hook);
+          if (!cast!.skipped(hook.at)) run(hook.action, modes, slots, castNo);
         }
-        for (const closing of modes.closes) if (due(closing)) modes.close(closing.mode);
-      }
-      if (skill !== undefined) {
-        (slots.changes.get(skill) ?? []).forEach((change, i) => {
-          if (slots.made.has(i) || change.at > cast!.elapsed || cast!.skipped(change.at)) return;
-          slots.made.add(i);
-          slots.make(change, castNo);
-        });
       }
 
       const mapped = modes?.keys;
@@ -106,5 +91,23 @@ export class CombatModeSystem extends System {
       }
       graph.set(JUMP_PARAM, slots.jumpAsked);
     }
+  }
+}
+
+function run(
+  action: CastHookAction,
+  modes: CombatModeComponent | undefined,
+  slots: SkillSlotsComponent,
+  cast: number,
+): void {
+  switch (action.kind) {
+    case 'openMode':
+      modes?.open(action.mode, action.seconds);
+      return;
+    case 'closeMode':
+      modes?.close(action.mode);
+      return;
+    case 'changeKey':
+      slots.make(action.change, cast);
   }
 }
