@@ -9,7 +9,7 @@ import type {
   SkillCameraTrack,
   SkillCameraYawInherit,
 } from '@ecs/components/rendering/camera/SkillCameraComponent';
-import type { HGRPBattle, HGRPSkillAction } from '../formats/battle';
+import type { HGRPBattle, HGRPSkillAction, HGRPTimelineAction } from '../formats/battle';
 import type { HGRPAssetSet } from '../assets/assetSet';
 
 export const HGRP_CAMERA_TRACK_SCHEMA_VERSION = 1;
@@ -31,6 +31,38 @@ export interface HGRPSkillCameras {
 }
 
 type CameraAction = Extract<HGRPSkillAction, { kind: 'camera' }>;
+
+// An IfElse condition as the skill cameras' caster meets it: the character under control, in a
+// scene with nothing for a camera's motion to run into. Undefined for one it cannot decide.
+function cameraConditionHolds(condition: { type: string }): boolean | undefined {
+  switch (condition.type) {
+    case 'CheckMainCharacterCondition+Data':
+    case 'CheckSkillCameraMotionFree+Data':
+      return true;
+    default:
+      return undefined;
+  }
+}
+
+// The camera actions a cast takes, through the sides of the branches it decides
+function cameraActions(
+  actions: readonly HGRPTimelineAction[],
+  skip: (reason: string) => void,
+): CameraAction[] {
+  return actions.flatMap((action): CameraAction[] => {
+    if (action.kind === 'camera') return [action];
+    if (action.kind !== 'branch') return [];
+    const held = action.conditions.map(cameraConditionHolds);
+    const undecided = action.conditions.find((_, i) => held[i] === undefined);
+    if (undecided) {
+      if (cameraActions([...action.then, ...action.else], () => {}).length > 0) {
+        skip(`branch on ${undecided.type}`);
+      }
+      return [];
+    }
+    return cameraActions(held.every(Boolean) ? action.then : action.else, skip);
+  });
+}
 
 // AnimatedCameraAction.horizontalInheritType (AnimatedCameraController._FitLevelCameraParam)
 function yawInherit(data: Record<string, unknown>): SkillCameraYawInherit | undefined {
@@ -97,9 +129,8 @@ export async function loadHGRPSkillCameras(
       const skill = battle.skills[skillId];
       if (!skill) return;
       const read = await Promise.all(
-        skill.actions
-          .filter((action): action is CameraAction & typeof action => action.kind === 'camera')
-          .map(async (action): Promise<SkillCameraAction | undefined> => {
+        cameraActions(skill.actions, skip).map(
+          async (action): Promise<SkillCameraAction | undefined> => {
             const camera = battle.cameras[action.key];
             if (!camera) return void skip(`camera key ${action.key} names no clip`);
             const yaw = yawInherit(action.data);
@@ -117,7 +148,8 @@ export async function loadHGRPSkillCameras(
               yaw,
               track,
             };
-          }),
+          },
+        ),
       );
       const actions = read.filter((action) => action !== undefined);
       if (actions.length > 0) bySkill.set(skillId, actions);
