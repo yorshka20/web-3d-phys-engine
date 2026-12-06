@@ -26,7 +26,7 @@ import type { HGRPCharacter } from './character';
 //
 // Of the states that share a clip (laevat's overview_to_weapon from the equip page or from the
 // overview), the effects of the state the character's Animator plays it as fire
-// (animatorStates.ts chooseHGRPClipState, or an exit-time transition entering it); the effects
+// (animator.ts chooseHGRPClipState, or an exit-time transition entering it); the effects
 // of every state are loaded with the clip, so a change swaps them in at once.
 
 // Frames the ready signal waits at most for the effects to catch up with their clips

@@ -134,11 +134,18 @@ Five source packages plus an asset submodule:
   CPU rayTracing subsystem.
 - `packages/hgrp` — the Arknights: Endfield asset set on the engine: the published set and its
   manifest (`assets/`: the file-kind table, `HGRPAssetSet` — the one way a cooked file is
-  located and read — and the roster), the cooked files' types (`formats/`), the pure readers
+  located and read — the character sources, the weapon library and the roster), what a set's
+  characters share (`content.ts`: `HGRPContent` — the set, the weapon library, `HGRPEffects`,
+  the battle and gameplay setting reads), the cooked files' types (`formats/`), the pure readers
   that translate them into engine vocabulary (`readers/`: combat, movement, squad, skill
-  timelines, effect actions, skill spawns and cameras, locomotion sets) and the Unity → engine
-  frame conventions (`frames.ts`: the x mirror, `Quaternion.Euler`, sRGB). Game data only; it
-  imports ecs / renderer / animation and none of them imports it.
+  timelines, effect actions, skill spawns and cameras, locomotion sets, Animator controllers),
+  the prefabs that assemble entities from that data (`prefabs/`: character, weapon, Animator
+  playback, clip / display / weapon effects, world weapons, light rig, skills — each takes the
+  `HGRPContent` and an `HGRPCharacter`, never stage state) and the Unity → engine frame
+  conventions (`frames.ts`: the x mirror, `Quaternion.Euler`, sRGB). Game data only; it imports
+  ecs / renderer / animation and none of them imports it. The web-client HGRP stage keeps only
+  the viewer: roster and layout (`HGRPStageCharacter extends HGRPCharacter`), loading
+  orchestration, modes, the light page, URL automation, looks.
 - `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 - `tools/hgrp-cook` — Rust crate, the HGRP converter's clip bake and KTX2 texture encoder

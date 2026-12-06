@@ -1630,7 +1630,7 @@ function hideOf(hideCurve) {
   return { hideCurve, hideHash: hideCurve === null ? null : zlib.crc32(hideCurve) };
 }
 
-// attachments.json (read by stages/hgrp/characters.ts): per grafted mount, where it sits and
+// attachments.json (read by packages/hgrp/src/prefabs/character.ts; type in formats/attachments.ts): per grafted mount, where it sits and
 // what hides it; and the weapon slot — the type, the default weapon and where each copy of it
 // mounts — which the engine fills with any weapon of that type from the library (_weapons/).
 function writeAttachmentLayout(outDir, layout, weaponBlock) {

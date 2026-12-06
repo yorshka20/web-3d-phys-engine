@@ -18,7 +18,7 @@ processing is not an engine concern; the engine only ever reads the outputs.
                            preset.json, the model the artists tuned materials and lights on — used
     <actor>_postmodel.fbx  the in-world model with its LOD chain; the only model of a few actors
     preset.json            the material set in the engine's schema (material ground truth)
-    lighting.json          the Character Info light rig (copied through; read by stages/hgrp/lightRig.ts)
+    lighting.json          the Character Info light rig (copied through; read by packages/hgrp/src/prefabs/lightRig.ts)
     textures/*.png         every texture the materials reference (real PNGs)
     clips/<clip>.fbx       one animation clip each: the character's node hierarchy and one
                            take, no meshes
@@ -194,7 +194,7 @@ tool tolerates exactly that and reports anything else.
    `attachments.json` records, per grafted mount, its node path, its kind and its hide
    parameter (name and `Animator.StringToHash` = CRC32, which the clips carry it under; a
    deco's is `Deco<n>Hide`, n its 1-based index among the decos that loaded, checked), plus the
-   weapon slot — what `stages/hgrp/characters.ts` (`resolveMounts`) shows and hides by.
+   weapon slot — what `packages/hgrp/src/prefabs/character.ts` (`resolveMounts`) shows and hides by.
    Then the **Animator state machines** (`animator-controller.mjs#readAnimators`:
    `<actor>/animator/<controller>.json`, one per Animator — the character's and each prop's).
    The client plays one state hash on the character's Animator and on every prop's, and each
@@ -268,7 +268,7 @@ packages/web-client/assets/hgrp/_global/roster.json     # roster.mjs: folder -> 
 packages/web-client/assets/hgrp/_global/roster/<charId>.png    # the head card texture, verbatim (roster.json carries its sprite crop)
 ```
 
-The GLB + preset.json are the hand-offs the engine reads: `stages/hgrp/characters.ts` derives
+The GLB + preset.json are the hand-offs the engine reads: `packages/hgrp/src/assets/sources.ts` derives
 the roster from the folders (`<actor>.glb` + `preset.json`) and the clip pool from every
 `clips/*.glb`; the preset feeds the HGRP material family. lighting.json and
 renderpipeline.json are carried for the stage-lighting and post-processing work to read.
