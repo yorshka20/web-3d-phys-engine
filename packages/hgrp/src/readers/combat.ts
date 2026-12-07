@@ -108,9 +108,9 @@ export interface HGRPCombat extends Omit<HGRPCombatPlan, 'plunge'> {
   // Each attack segment's chain windows, exclusive time and allow windows, seconds of its
   // timeline
   timing: AttackComboTiming[];
-  // The ultimate's and the combo skill's states that hold the player off, for the seconds of
-  // each state's clock until the skill can be interrupted (no movement or other skill is
-  // taken before it, but those `allows` lets in)
+  // The key skills' states that hold the player off, for the seconds of each state's clock
+  // until the skill can be interrupted (no movement, attack or other skill is taken before it,
+  // but those `allows` lets in)
   holds: Record<string, number>;
 }
 
@@ -524,6 +524,8 @@ export function hgrpCombatPlan(
         const jump = signalJump(battle, id, listen, state!.signals![signal]);
         if (!jump) continue;
         jumps.push(jump);
+        const ending = channelEnd(skill, id, keys, listen, signal);
+        if (ending) hooks.push(ending);
         signals.set(id, [
           ...(signals.get(id) ?? []),
           {
@@ -677,6 +679,37 @@ function slotChange(
       };
     }
   }
+}
+
+// A channel's end on its own key (ChannelingCastingAction, whose data the export leaves out):
+// while a listener of skill `id` waits for `signal` to jump to its end, and the cast lets the
+// signal in, the key that cast `id` casts the signal — pressed again, it ends the channel. Not
+// where the timeline puts the signal on a key itself (a changeSkill: liino's ultimate)
+function channelEnd(
+  skill: HGRPSkill,
+  id: string,
+  keys: Readonly<Record<SkillKey, readonly string[]>>,
+  listen: TimelineAction<'listen'>,
+  signal: string,
+): CombatHook | undefined {
+  if (actionsOf(skill, 'changeSkill').some((change) => change.skill === signal)) return undefined;
+  const lets = actionsOf(skill, 'allowNext').some(
+    (allow) =>
+      allow.skills.includes(signal) && allow.start <= listen.start && listen.start < allow.end,
+  );
+  const key = SKILL_KEYS.find((k) => keys[k].includes(id));
+  if (!lets || !key) return undefined;
+  return {
+    on: marker(id, listen.start / skill.frameRate),
+    action: {
+      kind: 'changeKey',
+      change: {
+        key,
+        skill: signal,
+        lifetime: { kind: 'window', until: listen.end / skill.frameRate },
+      },
+    },
+  };
 }
 
 // The jump `listen` takes in skill `id` when one of `buffs` is added: a listener on that
@@ -845,7 +878,7 @@ export function hgrpCombat(
   };
 
   const holds: Record<string, number> = {};
-  for (const id of [...(plan.keys.ultimate ?? []), ...(plan.keys.comboSkill ?? [])]) {
+  for (const id of SKILL_KEYS.flatMap((key) => plan.keys[key] ?? [])) {
     const skill = skillOf(battle, id);
     const until = interruptFrame(skill, playedTimeline(battle, skill).from);
     const name = ACTION_STATES.cast(id);

@@ -58,8 +58,13 @@ export const HGRP_ULTIMATE_STATES: Readonly<Record<string, HGRPUltimateState>> =
       },
     ],
   },
-  // The skill key's end skill ends the ultimate's loop early
+  // The skill key's end skill ends the ultimate's loop early, and the skill's own channel
   chr_0035_liino: {
-    signals: { chr_0035_liino_normal_skill_end: ['buff_chr_0035_liino_ultskill_end'] },
+    signals: {
+      chr_0035_liino_normal_skill_end: [
+        'buff_chr_0035_liino_ultskill_end',
+        'buff_chr_0035_liino_normalskill_end',
+      ],
+    },
   },
 };

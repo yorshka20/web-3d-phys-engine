@@ -316,6 +316,38 @@ describe('hgrpCombatPlan', () => {
     expect(plan.allows.get('ult')).toEqual([{ start: 1, end: 8, skills: ['sk_end'] }]);
   });
 
+  it('casts the signal on the key of a channel that listens for it, but not where a timeline puts it there', () => {
+    // The ultimate's loop as the skill key's own channel, the end skill on no key of its own
+    const ult = ULT_BATTLE.skills.ult as unknown as { actions: { kind: string }[] };
+    const channel = {
+      ...ULT_BATTLE,
+      skills: {
+        ...ULT_BATTLE.skills,
+        sk: { ...ult, actions: ult.actions.filter((action) => action.kind !== 'changeSkill') },
+      },
+    } as unknown as HGRPBattle;
+    const { hooks } = hgrpCombatPlan(channel, { signals: { sk_end: ['ends'] } });
+    const ends = hooks.filter(
+      ({ on, action }) =>
+        on.kind === 'marker' && action.kind === 'changeKey' && action.change.skill === 'sk_end',
+    );
+    expect(ends).toEqual([
+      expect.objectContaining({ on: { kind: 'marker', skill: 'ult', at: 1 } }),
+      {
+        on: { kind: 'marker', skill: 'sk', at: 1 },
+        action: {
+          kind: 'changeKey',
+          change: { key: 'skill', skill: 'sk_end', lifetime: { kind: 'window', until: 8 } },
+        },
+      },
+    ]);
+  });
+
+  it('holds the player off every key’s skill until it may be cut short', () => {
+    const { holds } = hgrpCombat(ULT_BATTLE, (clip) => clip.clip);
+    expect(holds).toMatchObject({ sk: 1, cs: 1, ult: 290 / 30 });
+  });
+
   it('casts the jumped part where the jump lands on the skill’s timeline', () => {
     const casts = hgrpCombatCasts(ULT_BATTLE);
     // Without the table entry, no jump: the template is not one the table knows
