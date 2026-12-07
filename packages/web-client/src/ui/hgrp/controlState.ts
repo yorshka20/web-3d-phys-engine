@@ -1,8 +1,8 @@
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import type { AnimParamType } from '@animation/graph/graph';
 import type { HGRPClipSource } from '@hgrp/assets/sources';
-import { hgrpControlled } from '../../stages/hgrp/control';
-import { controlledFrameSample } from './frameSample';
+import { hgrpControlled, onHGRPControlChange } from '../../stages/hgrp/control';
+import { frameSampleStore } from './frameSample';
 
 /** The controlled character's locomotion state machine as it plays this frame. */
 export interface ControlStateView {
@@ -51,7 +51,9 @@ function read(): ControlStateView | undefined {
   };
 }
 
-const sample = controlledFrameSample(read);
-
-export const subscribeControlState = sample.subscribe;
-export const getControlState = sample.get;
+// Ten samples a second: the panel is read by eye. The controlled character's components come
+// and go as control changes hands, between samples
+export const controlState = frameSampleStore(read, {
+  intervalMs: 100,
+  wakeOn: onHGRPControlChange,
+});

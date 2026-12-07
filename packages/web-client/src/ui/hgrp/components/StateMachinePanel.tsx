@@ -1,10 +1,10 @@
 import { Button, Slider } from '@radix-ui/themes';
 import { Pause, Play, Video } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
-import { getControlState, subscribeControlState } from '../controlState';
+import { useMemo } from 'react';
+import type { ControlStateView } from '../controlState';
 import { TIME_SCALES, setTimeScale, toggleFreeCamera, toggleTimeStop } from '../store';
 import { type Messages, useMessages } from './messages';
-import { useWorkbench } from './hooks';
+import { useControlState, useWorkbench } from './hooks';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
 // matches the first group whose prefix it starts with. A skill's states are named by its id
@@ -133,64 +133,108 @@ export function StateMachinePanel() {
   );
 }
 
+type View = ControlStateView | undefined;
+const selectControlled = (view: View) => view !== undefined;
+const selectCurrent = (view: View) => view?.current;
+const selectElapsed = (view: View) => view?.elapsed;
+const selectFading = (view: View) => view?.fading;
+const selectClip = (view: View) => view?.clip;
+const selectClipTime = (view: View) => view?.clipTime;
+const selectStates = (view: View) => view?.states;
+const selectParams = (view: View) => view?.params;
+
+// Each part below selects what it shows, so a sample wakes only the parts it moved: the clocks
+// every sample, the chips when the state or a crossfade changes, the params when one is set
 function StateMachineView() {
-  const view = useSyncExternalStore(subscribeControlState, getControlState);
-  const t = useMessages().stateMachine;
-  if (!view) return null;
-  const fading = view.fading;
+  if (!useControlState(selectControlled)) return null;
   return (
     <aside className="hgrp-statemachine hgrp-glass-panel">
-      <div className="hgrp-statemachine-now hgrp-mono">
-        <span className="hgrp-statemachine-current">{view.current}</span>
-        <span className="hgrp-statemachine-muted">{view.elapsed.toFixed(2)}s</span>
-        {fading && (
-          <span className="hgrp-statemachine-muted">
-            ← {fading.from ?? t.blend} {Math.round(fading.progress * 100)}%
-          </span>
-        )}
-      </div>
-      <div className="hgrp-statemachine-clip hgrp-mono hgrp-statemachine-muted" title={view.clip}>
-        {view.clip ?? '—'} @ {view.clipTime.toFixed(2)}s
-      </div>
-      {groupStates(view.states).map((group) => (
-        <div key={group.id} className="hgrp-statemachine-group">
-          <span className="hgrp-statemachine-group-title">{t.groups[group.id]}</span>
-          <div className="hgrp-statemachine-chips">
-            {group.states.map(({ name, label, parts }) => {
-              const current = parts.includes(view.current);
-              const fadingOut =
-                !current && fading?.from !== undefined && parts.includes(fading.from);
-              const part = current && parts.length > 1 ? parts.indexOf(view.current) : -1;
-              return (
-                <span
-                  key={name}
-                  className="hgrp-statemachine-chip hgrp-mono"
-                  data-current={current || undefined}
-                  data-fading={fadingOut || undefined}
-                  title={parts.join('\n')}
-                  style={fadingOut ? { opacity: 1 - 0.6 * fading.progress } : undefined}
-                >
-                  {label}
-                  {part > 0 && (
-                    <span className="hgrp-statemachine-muted">
-                      {' '}
-                      {view.current.slice(name.length + 1)}
-                    </span>
-                  )}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-      <div className="hgrp-statemachine-params hgrp-mono">
-        {view.params.map(({ name, type, value }) => (
-          <span key={name} className="hgrp-statemachine-param">
-            <span className="hgrp-statemachine-muted">{name}</span>
-            {formatParam(type, value, t)}
-          </span>
-        ))}
-      </div>
+      <NowLine />
+      <ClipLine />
+      <StateChips />
+      <ParamList />
     </aside>
+  );
+}
+
+function NowLine() {
+  const current = useControlState(selectCurrent);
+  const elapsed = useControlState(selectElapsed) ?? 0;
+  const fading = useControlState(selectFading);
+  const t = useMessages().stateMachine;
+  return (
+    <div className="hgrp-statemachine-now hgrp-mono">
+      <span className="hgrp-statemachine-current">{current}</span>
+      <span className="hgrp-statemachine-muted">{elapsed.toFixed(2)}s</span>
+      {fading && (
+        <span className="hgrp-statemachine-muted">
+          ← {fading.from ?? t.blend} {Math.round(fading.progress * 100)}%
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ClipLine() {
+  const clip = useControlState(selectClip);
+  const clipTime = useControlState(selectClipTime) ?? 0;
+  return (
+    <div className="hgrp-statemachine-clip hgrp-mono hgrp-statemachine-muted" title={clip}>
+      {clip ?? '—'} @ {clipTime.toFixed(2)}s
+    </div>
+  );
+}
+
+function StateChips() {
+  const states = useControlState(selectStates);
+  const currentState = useControlState(selectCurrent) ?? '';
+  const fading = useControlState(selectFading);
+  const t = useMessages().stateMachine;
+  const groups = useMemo(() => (states ? groupStates(states) : []), [states]);
+  return groups.map((group) => (
+    <div key={group.id} className="hgrp-statemachine-group">
+      <span className="hgrp-statemachine-group-title">{t.groups[group.id]}</span>
+      <div className="hgrp-statemachine-chips">
+        {group.states.map(({ name, label, parts }) => {
+          const current = parts.includes(currentState);
+          const fadingOut = !current && fading?.from !== undefined && parts.includes(fading.from);
+          const part = current && parts.length > 1 ? parts.indexOf(currentState) : -1;
+          return (
+            <span
+              key={name}
+              className="hgrp-statemachine-chip hgrp-mono"
+              data-current={current || undefined}
+              data-fading={fadingOut || undefined}
+              title={parts.join('\n')}
+              style={fadingOut ? { opacity: 1 - 0.6 * fading.progress } : undefined}
+            >
+              {label}
+              {part > 0 && (
+                <span className="hgrp-statemachine-muted">
+                  {' '}
+                  {currentState.slice(name.length + 1)}
+                </span>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  ));
+}
+
+function ParamList() {
+  const params = useControlState(selectParams);
+  const t = useMessages().stateMachine;
+  if (!params) return null;
+  return (
+    <div className="hgrp-statemachine-params hgrp-mono">
+      {params.map(({ name, type, value }) => (
+        <span key={name} className="hgrp-statemachine-param">
+          <span className="hgrp-statemachine-muted">{name}</span>
+          {formatParam(type, value, t)}
+        </span>
+      ))}
+    </div>
   );
 }

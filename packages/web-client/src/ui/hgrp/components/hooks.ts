@@ -5,7 +5,9 @@
 import { useStore } from 'zustand';
 import { localeStore } from '../../i18n/locale';
 import type { Locale, Text } from '../../i18n/text';
-import { workbench, type WorkbenchState } from '../store';
+import { type CombatStatusView, combatStatus } from '../combatStatus';
+import { type ControlStateView, controlState } from '../controlState';
+import { playhead, workbench, type WorkbenchState } from '../store';
 
 /** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
 export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
@@ -21,4 +23,23 @@ export function useLocale(): Locale {
 export function useText(): (value: Text) => string {
   const locale = useLocale();
   return (value) => value[locale];
+}
+
+// The frame samples change every frame: a component selects the one part it shows, and a selector
+// returns a part of the sample (kept by identity while unchanged) or a primitive, never a new
+// object or array, which would differ on every call and wake the component every sample.
+
+/** One part of the controlled character's state machine; undefined parts while nothing is controlled. */
+export function useControlState<T>(selector: (view: ControlStateView | undefined) => T): T {
+  return useStore(controlState, selector);
+}
+
+/** One part of the controlled character's combat status. */
+export function useCombatStatus<T>(selector: (view: CombatStatusView | undefined) => T): T {
+  return useStore(combatStatus, selector);
+}
+
+/** The playing clip's time, re-rendering the component every frame it moves. */
+export function usePlayheadTime(): number {
+  return useStore(playhead);
 }

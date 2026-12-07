@@ -3,8 +3,8 @@ import {
   CombatStatesComponent,
 } from '@ecs/components/combat/CombatStatesComponent';
 import { type SkillKey, SkillSlotsComponent } from '@ecs/components/combat/SkillSlotsComponent';
-import { hgrpControlled } from '../../stages/hgrp/control';
-import { controlledFrameSample } from './frameSample';
+import { hgrpControlled, onHGRPControlChange } from '../../stages/hgrp/control';
+import { frameSampleStore } from './frameSample';
 
 /** A combat state of the controlled character with a clock, as the status bar shows it. */
 export interface CombatStatusEntry {
@@ -57,7 +57,5 @@ function read(): CombatStatusView | undefined {
   };
 }
 
-const sample = controlledFrameSample(read);
-
-export const subscribeCombatStatus = sample.subscribe;
-export const getCombatStatus = sample.get;
+// Every frame: the bars run down smoothly
+export const combatStatus = frameSampleStore(read, { wakeOn: onHGRPControlChange });

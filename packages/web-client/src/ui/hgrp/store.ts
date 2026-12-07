@@ -114,6 +114,7 @@ import {
 } from '../../stages/hgrp/control';
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
+import { frameSampleStore } from './frameSample';
 import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
@@ -145,7 +146,7 @@ export interface WorkbenchClip {
 }
 
 // Time is not part of it: the playhead moves every frame and has its own subscription
-// (subscribePlayhead), so a playing clip re-renders the timeline, not the workbench
+// (`playhead`), so a playing clip re-renders the timeline, not the workbench
 export interface WorkbenchPlayback {
   clip: string;
   // The Animator states that share the clip with different effects, and the one it plays as;
@@ -531,44 +532,16 @@ function scheduleControlLoadRefresh(): void {
 
 // ---- Playhead ----
 
-const playheadListeners = new Set<() => void>();
-let playheadTime = 0;
-let playheadFrame = 0;
-
-function readPlayheadTime(): number {
+// The animation system owns the clock, sampled once per frame while something displays it. The
+// same sample notices playback the system changed on its own (a one-shot clip stopping at its
+// end, an entrance handing over to its idle), which no action reports.
+function samplePlayhead(): number {
+  patch({ playback: readPlayback() });
   const subject = subjectHGRPCharacter();
   return (subject && hgrpPlayingNow(subject)?.time) ?? 0;
 }
 
-// The animation system owns the clock; this samples it once per frame while something
-// displays it, and wakes subscribers only when it moved. The same sample notices state the
-// system changed on its own (a one-shot clip stopping at its end, an entrance handing over to
-// its idle), which no action reports.
-function samplePlayhead(): void {
-  playheadFrame = requestAnimationFrame(samplePlayhead);
-  const time = readPlayheadTime();
-  if (time !== playheadTime) {
-    playheadTime = time;
-    for (const listener of playheadListeners) listener();
-  }
-  patch({ playback: readPlayback() });
-}
-
-export function subscribePlayhead(listener: () => void): () => void {
-  playheadListeners.add(listener);
-  if (playheadListeners.size === 1) {
-    playheadTime = readPlayheadTime();
-    playheadFrame = requestAnimationFrame(samplePlayhead);
-  }
-  return () => {
-    playheadListeners.delete(listener);
-    if (playheadListeners.size === 0) cancelAnimationFrame(playheadFrame);
-  };
-}
-
-export function getPlayheadTime(): number {
-  return playheadTime;
-}
+export const playhead = frameSampleStore(samplePlayhead);
 
 export function notifyInspectorChange(): void {
   refreshStage();

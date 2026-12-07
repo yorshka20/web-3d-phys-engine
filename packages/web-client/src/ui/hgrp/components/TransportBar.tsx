@@ -1,10 +1,9 @@
 import { ToggleIconButton } from './ToggleIconButton';
 import { IconButton, Popover, SegmentedControl, Select, Slider, Tooltip } from '@radix-ui/themes';
 import { ChevronDown, ChevronUp, ChevronsUpDown, Film, Pause, Play, Repeat } from 'lucide-react';
-import { ReactNode, useRef, useState, useSyncExternalStore } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import { ClipBrowser } from './ClipBrowser';
 import {
-  getPlayheadTime,
   seekPlayback,
   selectClipState,
   selectSubjectClip,
@@ -12,10 +11,9 @@ import {
   setPlaybackPlaying,
   setPlaybackSpeed,
   setTransportOpen,
-  subscribePlayhead,
 } from '../store';
 import { useMessages } from './messages';
-import { useText, useWorkbench } from './hooks';
+import { usePlayheadTime, useText, useWorkbench } from './hooks';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
 
@@ -31,10 +29,32 @@ function formatClock(seconds: number): string {
   return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
 }
 
+// The playhead moves every playing frame; only these leaves read it, so the rest of the bar
+// re-renders when the playback itself changes
+function PlayheadClock() {
+  return <>{formatClock(usePlayheadTime())}</>;
+}
+
+const seekTo = ([time]: number[]) => seekPlayback(time);
+
+function PlayheadSlider({ duration, label }: { duration: number; label: string }) {
+  const time = usePlayheadTime();
+  return (
+    <Slider
+      size="1"
+      min={0}
+      max={duration}
+      step={0.001}
+      value={[Math.min(time, duration)]}
+      onValueChange={seekTo}
+      aria-label={label}
+    />
+  );
+}
+
 export function TransportBar() {
   const [clipMenuOpen, setClipMenuOpen] = useState(false);
   const resumeAfterScrubRef = useRef(false);
-  const time = useSyncExternalStore(subscribePlayhead, getPlayheadTime);
   const subjectId = useWorkbench((state) => state.subjectId);
   const subjectName = useWorkbench((state) => state.subjectName);
   const clips = useWorkbench((state) => state.clips);
@@ -101,7 +121,7 @@ export function TransportBar() {
           )}
 
           <span className="hgrp-mono" style={{ fontSize: 11, color: 'var(--hgrp-text-muted)' }}>
-            {formatClock(time)}
+            <PlayheadClock />
           </span>
 
           <Tooltip content={t.expand}>
@@ -224,19 +244,11 @@ export function TransportBar() {
               resumeAfterScrubRef.current = false;
             }}
           >
-            <Slider
-              size="1"
-              min={0}
-              max={maxDuration}
-              step={0.001}
-              value={[Math.min(time, maxDuration)]}
-              onValueChange={([next]) => seekPlayback(next)}
-              aria-label={t.timeline}
-            />
+            <PlayheadSlider duration={maxDuration} label={t.timeline} />
             <div className="hgrp-timeline-ticks" style={{ background: tickBackground }} />
           </div>
           <span className="hgrp-time-readout hgrp-mono">
-            {formatClock(time)} / {formatClock(playback.duration)}
+            <PlayheadClock /> / {formatClock(playback.duration)}
           </span>
         </div>
       </div>
