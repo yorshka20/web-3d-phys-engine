@@ -3,7 +3,7 @@ import type { VfxAnimation, VfxEffect } from '@renderer/assets/vfx/types';
 import { mat4 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 import { EffectPose } from '../effectPose';
-import { effect, run, simulate, system } from './fixtures';
+import { effect, IDENTITY, run, simulate, system } from './fixtures';
 
 // The root plus node 1 below it, which `animation` keys
 function animated(animation: Partial<VfxAnimation>, base: VfxEffect = effect()): VfxEffect {
@@ -119,6 +119,83 @@ describe('EffectPose', () => {
     expect(pose.enabledAt(1, true)).toBe(false);
     expect(pose.enabledAt(0, true)).toBe(true);
     expect(new EffectPose(animated({ tracks: [] })).canBeEnabled(1, false)).toBe(false);
+  });
+
+  describe('a clip sequence', () => {
+    // start: x 0 → 2 over 2 s; loop: x 10 → 11 → 10 every 2 s; end: x 20 → 21 over 1 s
+    function sequenced(phases: ('start' | 'loop' | 'end')[]): VfxEffect {
+      const clips: Record<string, Partial<VfxAnimation>> = {
+        start: { frames: 3, tracks: [{ node: 1, position: [0, 0, 0, 1, 0, 0, 2, 0, 0] }] },
+        loop: {
+          frames: 3,
+          loop: true,
+          tracks: [{ node: 1, position: [10, 0, 0, 11, 0, 0, 10, 0, 0] }],
+        },
+        end: { frames: 2, tracks: [{ node: 1, position: [20, 0, 0, 21, 0, 0] }] },
+      };
+      const fx = animated({});
+      fx.logic = { duration: 5, loop: true, delay: 1, fadeOut: 0 };
+      fx.animations = phases.map((phase) => ({
+        ...fx.animations![0],
+        ...clips[phase],
+        clip: phase,
+        sequence: { id: 0, phase },
+      }));
+      return fx;
+    }
+
+    function xAtStop(pose: EffectPose, time: number, stop: number): number {
+      const out = mat4.create();
+      pose.at(time, stop);
+      pose.nodeToRoot(1, out);
+      return out[12];
+    }
+
+    it('plays the start clip, then loops the loop clip once it is done', () => {
+      const pose = new EffectPose(sequenced(['start', 'loop', 'end']));
+      expect(xAtStop(pose, 0.5, Infinity)).toBe(0);
+      expect(xAtStop(pose, 2, Infinity)).toBeCloseTo(1, 6);
+      expect(xAtStop(pose, 3.5, Infinity)).toBeCloseTo(10.5, 6);
+      expect(xAtStop(pose, 6, Infinity)).toBeCloseTo(11, 6);
+    });
+
+    it('hands over to the end clip when the effect stops, and holds its last frame', () => {
+      const pose = new EffectPose(sequenced(['start', 'loop', 'end']));
+      expect(xAtStop(pose, 4.5, 4)).toBeCloseTo(20.5, 6);
+      expect(xAtStop(pose, 9, 4)).toBeCloseTo(21, 6);
+      // Stopped before the start clip is done, the end clip cuts it short
+      expect(xAtStop(pose, 1.5, 1.25)).toBeCloseTo(20.25, 6);
+      // Stopped during the delay, the end clip waits for it
+      expect(xAtStop(pose, 1.5, 0.5)).toBeCloseTo(20.5, 6);
+    });
+
+    it('loops from the delay without a start clip, and keeps looping without an end clip', () => {
+      expect(xAtStop(new EffectPose(sequenced(['loop', 'end'])), 2, Infinity)).toBeCloseTo(11, 6);
+      expect(xAtStop(new EffectPose(sequenced(['start', 'loop'])), 4, 3.5)).toBeCloseTo(11, 6);
+    });
+
+    it('settles once the end clip is done, never while the loop clip plays on', () => {
+      const pose = new EffectPose(sequenced(['start', 'loop', 'end']));
+      expect(pose.settled(100)).toBe(false);
+      expect(pose.settled(4.5, 4)).toBe(false);
+      expect(pose.settled(5, 4)).toBe(true);
+      expect(new EffectPose(sequenced(['start', 'loop'])).settled(100, 4)).toBe(false);
+      expect(new EffectPose(sequenced(['start'])).settled(3)).toBe(true);
+    });
+
+    it('stops the effect when its spawner says so, or when a non-looping duration is up', () => {
+      const out = mat4.create();
+      const stopped = simulate(sequenced(['start', 'loop', 'end']));
+      stopped.advance(4.5, IDENTITY, 4);
+      stopped.nodeToRoot(1, out);
+      expect(out[12]).toBeCloseTo(20.5, 6);
+      const timed = sequenced(['start', 'loop', 'end']);
+      timed.logic = { duration: 3, loop: false, delay: 1, fadeOut: 2 };
+      const sim = simulate(timed);
+      sim.advance(4.5, IDENTITY, undefined);
+      sim.nodeToRoot(1, out);
+      expect(out[12]).toBeCloseTo(20.5, 6);
+    });
   });
 });
 

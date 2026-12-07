@@ -300,7 +300,7 @@ export interface VfxEffect {
     autoFade?: { fadeIn: number; fadeOut: number };
   };
   // The clips the effect plays from the end of its delay, as node tracks: one entry per
-  // Animator (its default state) and per EffectAnimation (its start clip)
+  // Animator (its default state) and per clip of an EffectAnimation (VfxAnimation.sequence)
   animations?: VfxAnimation[];
   preset: string; // material preset file, relative to the _vfx root
   // What the cook dropped (modules, component types), for the conversion report
@@ -340,6 +340,21 @@ export interface VfxAnimation {
   loop: boolean;
   speed: number;
   tracks: VfxNodeTrack[];
+  sequence?: VfxClipSequence;
+}
+
+/**
+ * A clip's place in a sequence of clips one component plays (an EffectAnimation): the clips
+ * that share `id` take turns on its nodes. `start` plays once from the end of the effect's
+ * delay; `loop` takes over when `start` is done (from the delay when there is no `start`) and
+ * loops; `end` takes over when the effect stops — its spawner stops it, or the duration of an
+ * effect that does not loop is up — and holds its last frame. Only the latest clip of a
+ * sequence to have taken over writes its channels; a sequence clip that keys nothing drawn is
+ * kept (tracks empty), since it times the others.
+ */
+export interface VfxClipSequence {
+  id: number;
+  phase: 'start' | 'loop' | 'end';
 }
 
 export interface VfxNodeTrack {

@@ -197,7 +197,13 @@ export function mountCookedEffectFolder(
     },
   };
   folder.addButton({ title: 'Restart' }).on('click', () => {
+    const fx = effectComponent();
+    if (fx) fx.stopEmittingAt = undefined;
     clock.time = 0;
+  });
+  // Stops the effect as its spawner would: emission ends and its end clips play
+  folder.addButton({ title: 'Stop' }).on('click', () => {
+    effectComponent()?.stopEmitting();
   });
   const paused = folder.addBinding(clock, 'paused', { label: 'pause' });
   // The scrubber's range follows the playing effect, so it is rebuilt when the effect changes

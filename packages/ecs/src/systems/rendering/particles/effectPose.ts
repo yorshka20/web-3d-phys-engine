@@ -16,7 +16,16 @@ interface MaterialWrites extends RenderMaterialOverride {
 
 interface NodeTrack {
   animation: VfxAnimation;
+  // Index into VfxEffect.animations
+  slot: number;
   track: VfxNodeTrack;
+}
+
+// The animations of one clip sequence (VfxClipSequence), by index
+interface Sequence {
+  start?: number;
+  loop?: number;
+  end?: number;
 }
 
 /** A VFXSceneDark's fields at one time (VfxSceneDark). */
@@ -31,9 +40,12 @@ export interface SceneDarkState {
  * activity (VfxEffect.nodes) unless one of the effect's Animator clips (VfxEffect.animations)
  * keys it. A clip plays from the end of the effect's delay (EffectInstance keeps its Animators
  * culled and its EffectAnimation stopped until then, so the nodes rest) at its state's speed,
- * and one that does not loop holds its last frame. Between sampled frames positions and scales
+ * and one that does not loop holds its last frame. The clips of a sequence (VfxClipSequence)
+ * take turns instead: each plays from the moment it takes over, and only the latest to have
+ * taken over writes, so the pose at a time depends on the time the effect stops as well. Between sampled frames positions and scales
  * interpolate linearly, rotations spherically, and activity and renderer enabling keep the
- * earlier frame's value. Material properties (VfxNodeTrack.material) interpolate linearly.
+ * earlier frame's value. Material properties (VfxNodeTrack.material), emission rates
+ * (VfxNodeTrack.emission) and trail fields (VfxNodeTrack.trail) interpolate linearly.
  */
 export class EffectPose {
   private readonly effect: VfxEffect;
@@ -44,7 +56,12 @@ export class EffectPose {
   private readonly chainActive: Uint8Array;
   private readonly composed: Uint8Array;
   private readonly start: number;
+  private readonly animations: VfxAnimation[];
+  private readonly sequences = new Map<number, Sequence>();
+  // Seconds into each animation's clip at the posed time; NaN while it does not play
+  private readonly clipTimes: Float64Array;
   private time = Number.NaN;
+  private stop = Number.NaN;
   // Sampled frame of the posed time: frames i and j, u of the way from i to j
   private i = 0;
   private j = 0;
@@ -61,9 +78,18 @@ export class EffectPose {
     this.start = Math.max(0, effect.logic?.delay ?? 0);
     const count = effect.nodes.length;
     this.tracks = Array.from({ length: count }, () => []);
-    for (const animation of effect.animations ?? []) {
-      for (const track of animation.tracks) this.tracks[track.node]?.push({ animation, track });
-    }
+    this.animations = effect.animations ?? [];
+    this.clipTimes = new Float64Array(this.animations.length);
+    this.animations.forEach((animation, slot) => {
+      for (const track of animation.tracks) {
+        this.tracks[track.node]?.push({ animation, slot, track });
+      }
+      const sequence = animation.sequence;
+      if (!sequence) return;
+      const phases = this.sequences.get(sequence.id) ?? {};
+      phases[sequence.phase] ??= slot;
+      this.sequences.set(sequence.id, phases);
+    });
     this.locals = Array.from({ length: count }, () => mat4.create());
     this.toRoot = Array.from({ length: count }, () => mat4.create());
     this.localActive = new Uint8Array(count);
@@ -102,11 +128,12 @@ export class EffectPose {
    */
   materialAt(index: number): RenderMaterialOverride | undefined {
     let out: MaterialWrites | undefined;
-    for (const { animation, track } of this.tracks[index]) {
+    for (const { animation, slot, track } of this.tracks[index]) {
       const material = track.material;
-      if (!material || this.time < this.start) continue;
+      const clipTime = this.clipTimes[slot];
+      if (!material || Number.isNaN(clipTime)) continue;
       out ??= { keywords: [], floats: {}, vectors: {}, textures: {} };
-      this.frame(animation, this.time - this.start);
+      this.frame(animation, clipTime);
       const { i, j, u } = this;
       for (const [name, values] of Object.entries(material.floats ?? {})) {
         out.floats[name] = values[i] * (1 - u) + values[j] * u;
@@ -129,19 +156,18 @@ export class EffectPose {
     vec3.copy(out.color, sceneDark.color);
     out.saturation = sceneDark.saturation;
     let enabled = sceneDark.enabled;
-    if (this.time >= this.start) {
-      for (const { animation, track } of this.tracks[sceneDark.node] ?? []) {
-        const keyed = track.sceneDark;
-        if (!keyed || animation.frames < 1) continue;
-        this.frame(animation, this.time - this.start);
-        const { i, j, u } = this;
-        if (keyed.dark) out.dark = keyed.dark[i] * (1 - u) + keyed.dark[j] * u;
-        if (keyed.color) lerp3(out.color, keyed.color, i, j, u);
-        if (keyed.saturation && out.saturation !== null) {
-          out.saturation = keyed.saturation[i] * (1 - u) + keyed.saturation[j] * u;
-        }
-        if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
+    for (const { animation, slot, track } of this.tracks[sceneDark.node] ?? []) {
+      const keyed = track.sceneDark;
+      const clipTime = this.clipTimes[slot];
+      if (!keyed || animation.frames < 1 || Number.isNaN(clipTime)) continue;
+      this.frame(animation, clipTime);
+      const { i, j, u } = this;
+      if (keyed.dark) out.dark = keyed.dark[i] * (1 - u) + keyed.dark[j] * u;
+      if (keyed.color) lerp3(out.color, keyed.color, i, j, u);
+      if (keyed.saturation && out.saturation !== null) {
+        out.saturation = keyed.saturation[i] * (1 - u) + keyed.saturation[j] * u;
       }
+      if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
     }
     return this.compose(sceneDark.node, 0) && enabled;
   }
@@ -152,10 +178,10 @@ export class EffectPose {
    */
   enabledAt(index: number, rest: boolean): boolean {
     let enabled = rest;
-    if (this.time < this.start) return enabled;
-    for (const { animation, track } of this.tracks[index] ?? []) {
-      if (!track.enabled || animation.frames < 1) continue;
-      this.frame(animation, this.time - this.start);
+    for (const { animation, slot, track } of this.tracks[index] ?? []) {
+      const clipTime = this.clipTimes[slot];
+      if (!track.enabled || animation.frames < 1 || Number.isNaN(clipTime)) continue;
+      this.frame(animation, clipTime);
       enabled = track.enabled[this.i] !== 0;
     }
     return enabled;
@@ -168,29 +194,46 @@ export class EffectPose {
     );
   }
 
-  /** Whether every clip holds its last frame from effect time `time` on. */
-  settled(time: number): boolean {
-    return (this.effect.animations ?? []).every(
-      (animation) =>
-        !animation.loop &&
-        time >= this.start + Math.max(animation.frames - 1, 0) / (animation.rate * animation.speed),
-    );
+  /**
+   * Whether every clip holds its last frame from effect time `time` on, for an effect that
+   * stops at effect time `stop`.
+   */
+  settled(time: number, stop = Infinity): boolean {
+    const done = (slot: number, from: number): boolean => {
+      const animation = this.animations[slot];
+      return !animation.loop && time >= from + clipLength(animation);
+    };
+    for (const [slot, animation] of this.animations.entries()) {
+      if (!animation.sequence && !done(slot, this.start)) return false;
+    }
+    for (const sequence of this.sequences.values()) {
+      if (sequence.end !== undefined) {
+        if (!done(sequence.end, Math.max(stop, this.start))) return false;
+      } else if (sequence.loop !== undefined) {
+        return false;
+      } else if (sequence.start !== undefined && !done(sequence.start, this.start)) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  /** Poses the nodes at effect time `time`. */
-  at(time: number): void {
-    if (time === this.time) return;
+  /** Poses the nodes at effect time `time`, for an effect that stops at effect time `stop`. */
+  at(time: number, stop = Infinity): void {
+    if (time === this.time && stop === this.stop) return;
     this.time = time;
+    this.stop = stop;
+    this.clipTimes.fill(Number.NaN);
+    if (time >= this.start) this.timeClips(time, stop);
     this.composed.fill(0);
     this.effect.nodes.forEach((node, index) => {
       vec3.copy(this.position, node.position);
       quat.normalize(this.rotation, node.rotation);
       vec3.copy(this.scale, node.scale);
       let active = node.active;
-      if (time >= this.start) {
-        for (const { animation, track } of this.tracks[index]) {
-          active = this.sample(animation, track, time - this.start, active);
-        }
+      for (const { animation, slot, track } of this.tracks[index]) {
+        const clipTime = this.clipTimes[slot];
+        if (!Number.isNaN(clipTime)) active = this.sample(animation, track, clipTime, active);
       }
       mat4.fromRotationTranslationScale(
         this.locals[index],
@@ -210,6 +253,24 @@ export class EffectPose {
     const active = this.compose(index, 0);
     mat4.copy(out, this.toRoot[index]);
     return active;
+  }
+
+  // Seconds into each playing clip at effect time `time` (past the delay), into clipTimes
+  private timeClips(time: number, stop: number): void {
+    const since = time - this.start;
+    this.animations.forEach((animation, slot) => {
+      if (!animation.sequence) this.clipTimes[slot] = since;
+    });
+    for (const { start, loop, end } of this.sequences.values()) {
+      const ends = Math.max(stop, this.start);
+      if (end !== undefined && time >= ends) {
+        this.clipTimes[end] = time - ends;
+        continue;
+      }
+      const loops = this.start + (start === undefined ? 0 : clipLength(this.animations[start]));
+      if (loop !== undefined && time >= loops) this.clipTimes[loop] = time - loops;
+      else if (start !== undefined) this.clipTimes[start] = since;
+    }
   }
 
   private compose(index: number, depth: number): boolean {
@@ -260,6 +321,12 @@ export class EffectPose {
     }
     return track.active ? track.active[i] !== 0 : active;
   }
+}
+
+// Seconds a clip takes to reach its last frame
+function clipLength(animation: VfxAnimation): number {
+  const rate = animation.rate * animation.speed;
+  return rate > 0 ? Math.max(animation.frames - 1, 0) / rate : Infinity;
 }
 
 function lerp3(out: vec3, values: number[], i: number, j: number, u: number): void {

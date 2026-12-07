@@ -108,7 +108,9 @@ export function effectEnd(effect: VfxEffect): number {
  *
  * The effect's own Animator clips (VfxEffect.animations) move its nodes on the effect's time
  * (EffectPose): every step places a system at its node's pose of the step's time, and a frame
- * draws it at the frame's, hidden while its node chain is inactive.
+ * draws it at the frame's, hidden while its node chain is inactive. A clip sequence's end clip
+ * takes over when the effect stops: its spawner stops it, or a non-looping effect's duration is
+ * up.
  *
  * Sub-emitters (VfxParticleSystem.subEmitters) are dispatched after every step: a birth
  * sub-emitter rides each parent particle and runs the child's emission on the particle's age,
@@ -135,6 +137,10 @@ export class ParticleEffectSimulation {
   // Effect time the systems start at, and the effect's end (Infinity for a looping one)
   readonly delay: number;
   readonly end: number;
+  // The effect time a non-looping effect's duration is up (Infinity for a looping one)
+  private readonly durationEnd: number;
+  // The effect time the effect stops, as of the last advance (EffectPose's sequence cue)
+  private stop = Infinity;
   // Auto fade: the effect time its fade-out starts (and emission stops), and the fade lengths
   private readonly fadeStart: number;
   private readonly fadeIn: number;
@@ -171,8 +177,9 @@ export class ParticleEffectSimulation {
     const logic = effect.logic;
     this.delay = Math.max(0, logic?.delay ?? 0);
     this.end = effectEnd(effect);
+    this.durationEnd = logic && !logic.loop ? this.delay + logic.duration : Infinity;
     const autoFade = logic?.autoFade;
-    this.fadeStart = autoFade && !logic.loop ? this.delay + logic.duration : Infinity;
+    this.fadeStart = autoFade ? this.durationEnd : Infinity;
     this.fadeIn = autoFade?.fadeIn ?? 0;
     this.fadeOut = autoFade?.fadeOut ?? 0;
     this.skipped = {
@@ -401,6 +408,11 @@ export class ParticleEffectSimulation {
     return Math.min(stopEmittingAt ?? Infinity, this.fadeStart);
   }
 
+  // The effect stops when the spawner says so, or when a non-looping effect's duration is up
+  private stopsAt(stopEmittingAt: number | undefined): number {
+    return Math.min(stopEmittingAt ?? Infinity, this.durationEnd);
+  }
+
   reset(): void {
     this.steps = 0;
     this.remainder = 0;
@@ -420,6 +432,7 @@ export class ParticleEffectSimulation {
     poses?: EmitterPoses,
   ): void {
     this.effectTime = Math.max(0, target);
+    this.stop = this.stopsAt(stopEmittingAt);
     mat4.copy(this.frameRoot, root);
     this.lastRoot ??= mat4.create();
     if (!this.started) {
@@ -475,7 +488,7 @@ export class ParticleEffectSimulation {
   private poseNodes(time: number): void {
     const pose = this.pose;
     if (!pose) return;
-    pose.at(time);
+    pose.at(time, this.stop);
     for (const system of this.systems) {
       mat4.copy(system.nodeStart, system.nodeEnd);
       const active = pose.nodeToRoot(system.node, system.nodeEnd);
@@ -490,7 +503,7 @@ export class ParticleEffectSimulation {
    */
   nodeToRoot(index: number, out: mat4): boolean {
     if (this.pose) {
-      this.pose.at(this.effectTime);
+      this.pose.at(this.effectTime, this.stop);
       return this.pose.nodeToRoot(index, out);
     }
     return effectNodeToRoot(this.effect, index, out).active;
@@ -502,7 +515,7 @@ export class ParticleEffectSimulation {
    */
   enabledAt(index: number, rest: boolean): boolean {
     if (!this.pose) return rest;
-    this.pose.at(this.effectTime);
+    this.pose.at(this.effectTime, this.stop);
     return this.pose.enabledAt(index, rest);
   }
 
@@ -512,7 +525,7 @@ export class ParticleEffectSimulation {
    */
   materialAt(index: number): RenderMaterialOverride | undefined {
     if (!this.pose) return undefined;
-    this.pose.at(this.effectTime);
+    this.pose.at(this.effectTime, this.stop);
     return this.pose.materialAt(index);
   }
 
@@ -528,7 +541,7 @@ export class ParticleEffectSimulation {
     for (const sceneDark of this.effect.sceneDarks ?? []) {
       let on: boolean;
       if (this.pose) {
-        this.pose.at(this.effectTime);
+        this.pose.at(this.effectTime, this.stop);
         on = this.pose.sceneDarkAt(sceneDark, state);
       } else {
         on =
@@ -554,7 +567,8 @@ export class ParticleEffectSimulation {
     if (this.effect.sceneDarks?.length) return false;
     const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
     // A switched-off system is done once no clip can switch it on again
-    const settled = !this.pose || this.pose.settled(this.effectTime);
+    const stop = this.stopsAt(stopEmittingAt);
+    const settled = !this.pose || this.pose.settled(this.effectTime, stop);
     return this.systems.every((s) => (!s.active && settled) || s.simulation.finished(emitting));
   }
 
