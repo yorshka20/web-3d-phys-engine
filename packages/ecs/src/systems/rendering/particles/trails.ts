@@ -95,17 +95,21 @@ export class TrailPaths {
 }
 
 /**
- * Turns trail strips into TRAIL_SEGMENT records. A strip is begun, given its points head first
- * in world space, measured, styled per point by its u (0 at the head, 1 at the tail), and
- * written as one segment between each pair of consecutive points.
+ * Turns trail strips into TRAIL_SEGMENT records. A strip is begun, given its points in world
+ * space, measured, styled per point and written as one segment between each pair of
+ * consecutive points. A particle trail (`def`) gives its points head first and is styled by
+ * their u (0 at the head, 1 at the tail, stylePoint); a strip without a def is styled point by
+ * point (setPoint).
  */
 export class TrailWriter {
-  private readonly def: VfxTrails;
+  private readonly def: VfxTrails | undefined;
   private points = new Float32Array(0); // 3
   private widths = new Float32Array(0);
   private colors = new Float32Array(0); // 4
-  private distance = new Float32Array(0); // cumulative from the head
+  private distance = new Float32Array(0); // cumulative from the first point
   private tangents = new Float32Array(0); // 3
+  private us = new Float32Array(0);
+  private sides = new Float32Array(0); // 3
   private pointCount = 0;
   private capacity = 0;
   private length = 0;
@@ -115,7 +119,7 @@ export class TrailWriter {
   private view = new Float32Array(0);
   count = 0;
 
-  constructor(def: VfxTrails) {
+  constructor(def?: VfxTrails) {
     this.def = def;
   }
 
@@ -170,6 +174,11 @@ export class TrailWriter {
     return n;
   }
 
+  /** Point `k`'s distance along the strip from its first point; measured. */
+  distanceAt(k: number): number {
+    return this.distance[k];
+  }
+
   /** Point `k`'s position along the strip, 0 at the head and 1 at the tail. */
   along(k: number): number {
     return this.length > 0 ? this.distance[k] / this.length : 0;
@@ -189,6 +198,7 @@ export class TrailWriter {
     colorOffset: number,
   ): void {
     const def = this.def;
+    if (!def) return;
     const u = this.along(k);
     this.widths[k] = evalCurve(def.widthOverTrail, u, random) * (def.sizeAffectsWidth ? size : 1);
     const c = k * 4;
@@ -199,8 +209,26 @@ export class TrailWriter {
     }
   }
 
-  /** Writes the measured, styled strip as segments. */
-  write(): void {
+  /** Styles point `k` of a strip without a def: its full width, its color and its texture u. */
+  setPoint(k: number, width: number, color: ArrayLike<number>, u: number): void {
+    this.widths[k] = width;
+    for (let i = 0; i < 4; i++) this.colors[k * 4 + i] = color[i];
+    this.us[k] = u;
+  }
+
+  /** The direction point `k`'s width spans, for a strip written with an anchor. */
+  setSide(k: number, x: number, y: number, z: number): void {
+    this.sides[k * 3] = x;
+    this.sides[k * 3 + 1] = y;
+    this.sides[k * 3 + 2] = z;
+  }
+
+  /**
+   * Writes the measured, styled strip as segments. With an `anchor` the strip spans each
+   * point's side (setSide) instead of facing the camera, the point `anchor` of the way across
+   * (TRAIL_SEGMENT.anchor); the batch draws it with 'local' alignment.
+   */
+  write(anchor?: number): void {
     const n = this.pointCount;
     if (n < 2) return;
     this.computeTangents(n);
@@ -208,7 +236,7 @@ export class TrailWriter {
     const out = this.instances;
     const S = TRAIL_SEGMENT;
     const p = this.points;
-    const t = this.tangents;
+    const t = anchor === undefined ? this.tangents : this.sides;
     for (let k = 0; k < n - 1; k++) {
       const o = (this.count + k) * PARTICLE_INSTANCE_FLOATS;
       const a = k * 3;
@@ -221,6 +249,7 @@ export class TrailWriter {
       }
       out[o + S.width] = this.widths[k];
       out[o + S.width + 1] = this.widths[k + 1];
+      out[o + S.anchor] = anchor ?? 0.5;
       out[o + S.startU] = this.textureU(k, n);
       out[o + S.endU] = this.textureU(k + 1, n);
       for (let i = 0; i < 4; i++) {
@@ -232,6 +261,7 @@ export class TrailWriter {
   }
 
   private textureU(k: number, n: number): number {
+    if (!this.def) return this.us[k];
     switch (this.def.textureMode) {
       case 'tile':
         return this.distance[k];
@@ -274,6 +304,8 @@ export class TrailWriter {
     this.colors = grow(this.colors, 4);
     this.distance = grow(this.distance, 1);
     this.tangents = grow(this.tangents, 3);
+    this.us = grow(this.us, 1);
+    this.sides = grow(this.sides, 3);
     this.capacity = capacity;
   }
 

@@ -20,6 +20,7 @@ import {
   type SubEmitterInherit,
 } from './ParticleSystemSimulation';
 import { systemSeed } from './random';
+import { TrailRendererSimulation } from './trailRenderer';
 
 /** The fixed simulation step, in effect seconds. */
 export const PARTICLE_STEP = 1 / 60;
@@ -52,6 +53,16 @@ interface SimulatedSystem {
   batch: ParticleBatch | null;
   // The system's trails (VfxParticleSystem.trails), drawn with the renderer's trail material
   trailBatch: ParticleBatch | null;
+}
+
+// A VfxTrailRenderer and the batch it draws
+interface SimulatedTrail {
+  node: number;
+  simulation: TrailRendererSimulation;
+  batch: ParticleBatch;
+  // The node relative to the effect root at rest (no clip animates the effect)
+  nodeMatrix: mat4;
+  restActive: boolean;
 }
 
 // A parent system's sub-emitter: its child system emits from the parent's particles
@@ -121,10 +132,16 @@ export function effectEnd(effect: VfxEffect): number {
  *
  * A system with trails (VfxParticleSystem.trails) and a trail material draws a second batch,
  * mode 'trail', of the segments ParticleSystemSimulation wrote with its instances.
+ *
+ * A trail renderer (VfxEffect.trailRenderers) lays its node's world position every step
+ * (TrailRendererSimulation) and draws a 'trail' batch through them, its head at the node's
+ * position this frame. Once the effect has stopped, its trails hold it only for its
+ * `logic.fadeOut`.
  */
 export class ParticleEffectSimulation {
   readonly effect: VfxEffect;
   readonly systems: SimulatedSystem[] = [];
+  readonly trails: SimulatedTrail[] = [];
   readonly skipped: ParticleEffectSkipped;
   // Drawable systems' batches, in system order
   readonly batches: ParticleBatch[] = [];
@@ -141,6 +158,8 @@ export class ParticleEffectSimulation {
   private readonly durationEnd: number;
   // The effect time the effect stops, as of the last advance (EffectPose's sequence cue)
   private stop = Infinity;
+  // How long the effect outlives its stop
+  private readonly outlives: number;
   // Auto fade: the effect time its fade-out starts (and emission stops), and the fade lengths
   private readonly fadeStart: number;
   private readonly fadeIn: number;
@@ -178,6 +197,7 @@ export class ParticleEffectSimulation {
     this.delay = Math.max(0, logic?.delay ?? 0);
     this.end = effectEnd(effect);
     this.durationEnd = logic && !logic.loop ? this.delay + logic.duration : Infinity;
+    this.outlives = logic?.fadeOut ?? 0;
     const autoFade = logic?.autoFade;
     this.fadeStart = autoFade ? this.durationEnd : Infinity;
     this.fadeIn = autoFade?.fadeIn ?? 0;
@@ -225,6 +245,32 @@ export class ParticleEffectSimulation {
       });
     });
     this.linkSubEmitters();
+    for (const def of effect.trailRenderers ?? []) {
+      const nodeMatrix = mat4.create();
+      const { active } = effectNodeToRoot(effect, def.node, nodeMatrix);
+      if (!(this.pose ? this.pose.canBeActive(def.node) : active)) continue;
+      const material = def.material ? resources.materials[def.material] : undefined;
+      if (!material) {
+        this.skipped.unresolvedRenderers++;
+        continue;
+      }
+      const batch = ribbonBatch(
+        `${batchKeyPrefix}:trailRenderer:${this.trails.length}`,
+        this.entityId,
+        material,
+        def.blade ? 'local' : 'view',
+        def.sortingOrder,
+        0,
+      );
+      this.batches.push(batch);
+      this.trails.push({
+        node: def.node,
+        simulation: new TrailRendererSimulation(def),
+        batch,
+        nodeMatrix,
+        restActive: active,
+      });
+    }
   }
 
   private linkSubEmitters(): void {
@@ -345,26 +391,14 @@ export class ParticleEffectSimulation {
       this.skipped.unresolvedRenderers++;
       return null;
     }
-    return {
-      batchKey: `${batchKeyPrefix}:${index}:trail`,
-      entityId: this.entityId,
-      materialKey: material.materialKey,
-      material: material.material,
-      mode: 'trail',
-      alignment: 'view',
-      pivot: [0, 0, 0],
-      flip: [0, 0, 0],
-      lengthScale: 1,
-      velocityScale: 0,
-      sheetTiles: [1, 1],
-      vertexStreams: ['position', 'color', 'uv'],
-      count: 0,
-      instances: new Float32Array(0),
-      sortingOrder: def.renderer.sortingOrder,
-      sortingFudge: def.renderer.sortingFudge,
-      center: [0, 0, 0],
-      worldMatrix: mat4.create(),
-    };
+    return ribbonBatch(
+      `${batchKeyPrefix}:${index}:trail`,
+      this.entityId,
+      material,
+      'view',
+      def.renderer.sortingOrder,
+      def.renderer.sortingFudge,
+    );
   }
 
   /** Effect seconds simulated so far. */
@@ -417,6 +451,7 @@ export class ParticleEffectSimulation {
     this.steps = 0;
     this.remainder = 0;
     for (const system of this.systems) system.simulation.reset();
+    for (const trail of this.trails) trail.simulation.reset();
     for (const link of this.links) link.riders.clear();
   }
 
@@ -479,9 +514,22 @@ export class ParticleEffectSimulation {
       }
       this.steps = next;
       if (this.links.length) this.subEmit();
+      if (this.trails.length) this.layTrails(delay + next * PARTICLE_STEP);
     }
     this.remainder = this.steps === goal ? target - goal * PARTICLE_STEP : 0;
     mat4.copy(this.lastRoot, root);
+  }
+
+  // Lays every trail renderer's position at effect time `time`, the end of the step just
+  // simulated (the pose and rootEnd are there)
+  private layTrails(time: number): void {
+    for (const trail of this.trails) {
+      const active = this.pose
+        ? this.pose.nodeToRoot(trail.node, this.frameNode)
+        : (mat4.copy(this.frameNode, trail.nodeMatrix), trail.restActive);
+      mat4.multiply(this.systemMatrix, this.rootEnd, this.frameNode);
+      trail.simulation.step(time, this.systemMatrix, active);
+    }
   }
 
   // Moves every system's node pose on to effect time `time`: the end pose becomes the start
@@ -569,7 +617,13 @@ export class ParticleEffectSimulation {
     // A switched-off system is done once no clip can switch it on again
     const stop = this.stopsAt(stopEmittingAt);
     const settled = !this.pose || this.pose.settled(this.effectTime, stop);
-    return this.systems.every((s) => (!s.active && settled) || s.simulation.finished(emitting));
+    const trailsDone =
+      this.effectTime >= stop + this.outlives ||
+      this.trails.every((t) => t.simulation.idle(this.effectTime));
+    return (
+      trailsDone &&
+      this.systems.every((s) => (!s.active && settled) || s.simulation.finished(emitting))
+    );
   }
 
   /** Writes this frame's instances into the batches. */
@@ -613,6 +667,24 @@ export class ParticleEffectSimulation {
         this.place(trailBatch, simulation);
       }
     }
+    this.writeTrails(alpha);
+  }
+
+  private writeTrails(alpha: number): void {
+    for (const trail of this.trails) {
+      const { batch, simulation } = trail;
+      const shown = this.nodeToRoot(trail.node, this.frameNode);
+      const enabled = this.enabledAt(trail.node, simulation.def.enabled !== false);
+      if (!this.onStage || !shown || !enabled) {
+        batch.count = 0;
+        continue;
+      }
+      mat4.multiply(this.systemMatrix, this.frameRoot, this.frameNode);
+      batch.instances = simulation.write(this.effectTime, this.systemMatrix);
+      batch.count = simulation.count;
+      fade(batch.instances, batch.count, alpha, [TRAIL_SEGMENT.startColor, TRAIL_SEGMENT.endColor]);
+      vec3.copy(batch.center as vec3, simulation.head);
+    }
   }
 
   private place(batch: ParticleBatch, simulation: ParticleSystemSimulation): void {
@@ -629,6 +701,38 @@ function fade(instances: Float32Array, count: number, alpha: number, colors: num
   for (let i = 0; i < count; i++) {
     for (const c of colors) instances[i * PARTICLE_INSTANCE_FLOATS + c + 3] *= alpha;
   }
+}
+
+// A batch of trail segments (TRAIL_SEGMENT): a record carries its own geometry, so the
+// quad-shaping settings stay neutral, and the strip carries position, color and uv alone
+function ribbonBatch(
+  batchKey: string,
+  entityId: number,
+  material: ParticleEffectResources['materials'][string],
+  alignment: 'view' | 'local',
+  sortingOrder: number,
+  sortingFudge: number,
+): ParticleBatch {
+  return {
+    batchKey,
+    entityId,
+    materialKey: material.materialKey,
+    material: material.material,
+    mode: 'trail',
+    alignment,
+    pivot: [0, 0, 0],
+    flip: [0, 0, 0],
+    lengthScale: 1,
+    velocityScale: 0,
+    sheetTiles: [1, 1],
+    vertexStreams: ['position', 'color', 'uv'],
+    count: 0,
+    instances: new Float32Array(0),
+    sortingOrder,
+    sortingFudge,
+    center: [0, 0, 0],
+    worldMatrix: mat4.create(),
+  };
 }
 
 /**

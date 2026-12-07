@@ -22,6 +22,7 @@ const PARTICLE_MODE_VERTICAL: i32 = 3;
 const PARTICLE_MODE_MESH: i32 = 4;
 // A trail segment: the record is frame/types.ts TRAIL_SEGMENT, the quad's x picks the end
 // (-0.5 at A, +0.5 at B) and its y the side, the quad turned about the trail to face the camera
+// (view alignment) or spanning the record's width direction (local alignment)
 const PARTICLE_MODE_TRAIL: i32 = 5;
 
 const PARTICLE_ALIGN_VIEW: i32 = 0;
@@ -110,16 +111,21 @@ fn particle_expand(input: ParticleVertexInput) -> ParticleVertex {
     if (mode == PARTICLE_MODE_TRAIL) {
         let point = mix(input.inst_position, input.inst_velocity, trail_t);
         let chord = particle_safe_normalize(input.inst_velocity - input.inst_position, mvp.camera_up);
-        let tangent = particle_safe_normalize(
-            select(input.inst_rotation, input.inst_custom2.xyz, trail_t > 0.5),
-            chord,
-        );
-        let view = particle_safe_normalize(mvp.camera_pos - point, -mvp.camera_forward);
-        // Quad x along the trail, y across it, the face toward the camera
-        let side = particle_safe_normalize(cross(view, tangent), mvp.camera_up);
+        let end_direction = select(input.inst_rotation, input.inst_custom2.xyz, trail_t > 0.5);
         let width = mix(size.x, size.y, trail_t);
-        offset = point - input.inst_position + side * (input.position.y * width);
-        normal = cross(tangent, side);
+        if (alignment == PARTICLE_ALIGN_LOCAL) {
+            // Quad y across the given width direction, the trail point `anchor` of the way over
+            let side = particle_safe_normalize(end_direction, mvp.camera_up);
+            offset = point - input.inst_position + side * ((input.position.y + 0.5 - size.z) * width);
+            normal = particle_safe_normalize(cross(chord, side), -mvp.camera_forward);
+        } else {
+            let tangent = particle_safe_normalize(end_direction, chord);
+            let view = particle_safe_normalize(mvp.camera_pos - point, -mvp.camera_forward);
+            // Quad x along the trail, y across it, the face toward the camera
+            let side = particle_safe_normalize(cross(view, tangent), mvp.camera_up);
+            offset = point - input.inst_position + side * (input.position.y * width);
+            normal = cross(tangent, side);
+        }
     } else if (mode == PARTICLE_MODE_STRETCHED) {
         // Quad x runs along the velocity (Unity stretches the texture's horizontal axis), quad
         // y across it, turned about that axis to face the camera. Rotation does not apply.

@@ -279,12 +279,49 @@ export interface VfxMeshRenderer {
   enabled?: boolean;
 }
 
+/**
+ * A trail a node draws behind it as it moves: a ribbon through the world positions the node
+ * passed, sampled on the effect's clock from `delay` seconds after the node was switched on
+ * for `duration` seconds. A position stays for `timeLength` seconds times `timeLengthOverLife`
+ * (evaluated at the time since `delay` over `duration`; past `duration` it is 0, so the trail
+ * runs out), and only while the trail behind it is at most `maxDistance` long. Across the
+ * trail, from its oldest position (0) to its newest (1, the head), `width` gives the full width
+ * and `color` the vertex colour — the gradient's stored values, unconverted: the material reads
+ * a trail's vertex colour as it is. `textureMode` 'stretch' runs u from 0 at the oldest position
+ * to 1 at the head, evenly per position or, with `stretchUVByDistance`, by distance; 'tile' runs
+ * u in world units from the head back (`revertTextureU`: from the first position recorded on).
+ * Without `blade` the ribbon turns about its own line to face the camera; with it, it spans the
+ * node's `axis` (node frame) at each position, the position `anchor` of the way across (0.5:
+ * centred). `smoothTail`: the oldest position slides toward the next as it expires, rather
+ * than disappearing at once.
+ */
+export interface VfxTrailRenderer {
+  node: number; // index into VfxEffect.nodes
+  material: string | null;
+  // false: the component or its renderer is disabled
+  enabled?: boolean;
+  delay: number;
+  duration: number;
+  timeLength: number;
+  timeLengthOverLife: VfxCurve;
+  maxDistance: number;
+  width: VfxCurve;
+  color: VfxGradient;
+  textureMode: 'stretch' | 'tile';
+  stretchUVByDistance: boolean;
+  revertTextureU: boolean;
+  blade?: { axis: [number, number, number]; anchor: number };
+  smoothTail: boolean;
+  sortingOrder: number;
+}
+
 export interface VfxEffect {
   schemaVersion: 1;
   name: string;
   nodes: VfxNode[];
   systems: VfxParticleSystem[];
   meshRenderers: VfxMeshRenderer[];
+  trailRenderers?: VfxTrailRenderer[];
   sceneDarks?: VfxSceneDark[];
   // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
   entityVfx: string[];
