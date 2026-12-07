@@ -405,6 +405,20 @@ export interface VfxNodeTrack {
     floats?: Record<string, number[]>; // 1 per frame
     vectors?: Record<string, number[]>; // 4 per frame
   };
+  // The node's particle system emission rates the clip keys: a MinMaxCurve's scalar (the
+  // constant, the random range's top, or the curve's multiplier) and its minScalar (the random
+  // range's bottom), 1 per frame
+  emission?: {
+    rateOverTime?: number[];
+    rateOverTimeMin?: number[];
+    rateOverDistance?: number[];
+    rateOverDistanceMin?: number[];
+  };
+  // The node's VFXTrailRenderer fields the clip keys, 1 per frame
+  trail?: {
+    widthScale?: number[];
+    maxDistance?: number[];
+  };
   // The node's VFXSceneDark fields the clip keys
   sceneDark?: {
     dark?: number[]; // 1 per frame

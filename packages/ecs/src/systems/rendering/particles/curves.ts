@@ -31,6 +31,36 @@ export function evalCurve(curve: VfxCurve, t: number, r: number): number {
   }
 }
 
+/**
+ * `curve` with its scalar and minScalar replaced, as an animation clip keys a MinMaxCurve: the
+ * scalar is a constant's value, a random range's top or a curve's multiplier, the minScalar a
+ * random range's bottom. NaN keeps the authored value.
+ */
+export function evalKeyedCurve(
+  curve: VfxCurve,
+  t: number,
+  r: number,
+  scalar: number,
+  minScalar: number,
+): number {
+  const keyed = !Number.isNaN(scalar);
+  switch (curve.kind) {
+    case 'const':
+      return keyed ? scalar : curve.value;
+    case 'randomConst': {
+      const min = Number.isNaN(minScalar) ? curve.min : minScalar;
+      const max = keyed ? scalar : curve.max;
+      return min + (max - min) * r;
+    }
+    case 'curve':
+      return sample(curve.samples, t) * (keyed ? scalar : curve.scale);
+    case 'randomCurve': {
+      const a = sample(curve.min, t);
+      return (a + (sample(curve.max, t) - a) * r) * (keyed ? scalar : curve.scale);
+    }
+  }
+}
+
 /** Component `axis` (0 x, 1 y, 2 z) of a 3D curve; a non-separate curve is uniform. */
 export function evalCurve3(curve: VfxCurve3, axis: number, t: number, r: number): number {
   if (!curve.separate) return evalCurve(curve.x, t, r);

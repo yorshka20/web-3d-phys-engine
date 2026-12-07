@@ -1,7 +1,8 @@
 import type { VfxParticleSystem, VfxTrails } from '@renderer/assets/vfx/types';
 import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
-import { evalCurve, evalCurve3, evalGradient, isZeroCurve } from './curves';
+import { evalCurve, evalCurve3, evalGradient, evalKeyedCurve, isZeroCurve } from './curves';
+import type { EmissionKeys } from './effectPose';
 import { fractalNoise } from './noise';
 import { PARTICLE_RANDOMS, ParticleRandom, Salt } from './random';
 import type { ParticleShapeMesh } from '@renderer/assets/vfx/resources';
@@ -126,6 +127,14 @@ export class ParticleSystemSimulation {
   private time = 0; // system seconds since the effect started (simulationSpeed applied)
   private delay = 0;
   private readonly own: EmitterState = { rate: 0, distance: 0 };
+  // The emission rate scalars an animation clip keys now (EffectPose.emissionAt), written by
+  // the effect before each step; NaN keeps the authored curve's
+  readonly emissionKeys: EmissionKeys = {
+    rateOverTime: Number.NaN,
+    rateOverTimeMin: Number.NaN,
+    rateOverDistance: Number.NaN,
+    rateOverDistanceMin: Number.NaN,
+  };
   private prewarmPending = false;
   private stepDt = 0; // system seconds of the step being simulated
   // The emitter's world origin at the end of the step (the world-space orbit / radial center)
@@ -726,7 +735,14 @@ export class ParticleSystemSimulation {
 
     // Rate over time: a particle is born where the accumulator crosses an integer, so births
     // fall at the same emitter times whatever the step length
-    const rate = evalCurve(def.emission.rateOverTime, tn, this.random.next());
+    const keys = this.emissionKeys;
+    const rate = evalKeyedCurve(
+      def.emission.rateOverTime,
+      tn,
+      this.random.next(),
+      keys.rateOverTime,
+      keys.rateOverTimeMin,
+    );
     if (rate > 0) {
       const window = end - start;
       const before = state.rate;
@@ -739,7 +755,13 @@ export class ParticleSystemSimulation {
       }
     }
 
-    const perMetre = evalCurve(def.emission.rateOverDistance, tn, this.random.next());
+    const perMetre = evalKeyedCurve(
+      def.emission.rateOverDistance,
+      tn,
+      this.random.next(),
+      keys.rateOverDistance,
+      keys.rateOverDistanceMin,
+    );
     if (perMetre > 0) {
       const distance = Math.hypot(
         input.current[12] - input.previous[12],

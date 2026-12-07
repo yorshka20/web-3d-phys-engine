@@ -14,6 +14,14 @@ interface MaterialWrites extends RenderMaterialOverride {
   vectors: Record<string, Vec4>;
 }
 
+const EMISSION_FIELDS = [
+  'rateOverTime',
+  'rateOverTimeMin',
+  'rateOverDistance',
+  'rateOverDistanceMin',
+] as const;
+const TRAIL_FIELDS = ['widthScale', 'maxDistance'] as const;
+
 interface NodeTrack {
   animation: VfxAnimation;
   // Index into VfxEffect.animations
@@ -26,6 +34,23 @@ interface Sequence {
   start?: number;
   loop?: number;
   end?: number;
+}
+
+/**
+ * A particle system's emission rate scalars at one time (VfxNodeTrack.emission); NaN where no
+ * clip keys them.
+ */
+export interface EmissionKeys {
+  rateOverTime: number;
+  rateOverTimeMin: number;
+  rateOverDistance: number;
+  rateOverDistanceMin: number;
+}
+
+/** A VFXTrailRenderer's keyed fields at one time (VfxNodeTrack.trail); NaN where unkeyed. */
+export interface TrailKeys {
+  widthScale: number;
+  maxDistance: number;
 }
 
 /** A VFXSceneDark's fields at one time (VfxSceneDark). */
@@ -145,6 +170,48 @@ export class EffectPose {
       }
     }
     return out;
+  }
+
+  /** Whether a clip keys the emission of node `index`'s particle system. */
+  drivesEmission(index: number): boolean {
+    return this.tracks[index]?.some(({ track }) => track.emission) ?? false;
+  }
+
+  /** The emission rate scalars the clips key on node `index` at the posed time, into `out`. */
+  emissionAt(index: number, out: EmissionKeys): void {
+    this.keyedAt(index, (track) => track.emission, EMISSION_FIELDS, out);
+  }
+
+  /** Whether a clip keys the trail renderer on node `index`. */
+  drivesTrail(index: number): boolean {
+    return this.tracks[index]?.some(({ track }) => track.trail) ?? false;
+  }
+
+  /** The trail renderer fields the clips key on node `index` at the posed time, into `out`. */
+  trailAt(index: number, out: TrailKeys): void {
+    this.keyedAt(index, (track) => track.trail, TRAIL_FIELDS, out);
+  }
+
+  // The scalar channel `fields` of node `index` at the posed time, as the clips key it (`of`
+  // picks the channel group from a track), into `out`; NaN where no clip keys a field
+  private keyedAt<K extends string>(
+    index: number,
+    of: (track: VfxNodeTrack) => Partial<Record<K, number[]>> | undefined,
+    fields: readonly K[],
+    out: Record<K, number>,
+  ): void {
+    for (const field of fields) out[field] = Number.NaN;
+    for (const { animation, slot, track } of this.tracks[index] ?? []) {
+      const keyed = of(track);
+      const clipTime = this.clipTimes[slot];
+      if (!keyed || animation.frames < 1 || Number.isNaN(clipTime)) continue;
+      this.frame(animation, clipTime);
+      const { i, j, u } = this;
+      for (const field of fields) {
+        const values = keyed[field];
+        if (values) out[field] = values[i] * (1 - u) + values[j] * u;
+      }
+    }
   }
 
   /**

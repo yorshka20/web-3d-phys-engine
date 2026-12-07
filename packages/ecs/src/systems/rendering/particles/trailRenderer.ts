@@ -1,6 +1,7 @@
 import type { VfxTrailRenderer } from '@renderer/assets/vfx/types';
 import { mat3, mat4, vec3 } from 'gl-matrix';
-import { evalCurve, evalGradient } from './curves';
+import { evalCurve, evalGradient, evalKeyedCurve } from './curves';
+import type { TrailKeys } from './effectPose';
 import { TrailWriter } from './trails';
 
 // A move shorter than this lays no position: a trail standing still keeps its old ones
@@ -36,6 +37,9 @@ export class TrailRendererSimulation {
   count = 0;
   // The ribbon's head, world space, as last written
   readonly head = vec3.create();
+  // The fields an animation clip keys now (EffectPose.trailAt), written by the effect before
+  // each step; NaN keeps the authored value
+  readonly keys: TrailKeys = { widthScale: Number.NaN, maxDistance: Number.NaN };
 
   constructor(def: VfxTrailRenderer) {
     this.def = def;
@@ -138,7 +142,12 @@ export class TrailRendererSimulation {
       } else {
         u = def.revertTextureU ? d : total - d;
       }
-      writer.setPoint(k, evalCurve(def.width, along, 0), this.color, u);
+      writer.setPoint(
+        k,
+        evalKeyedCurve(def.width, along, 0, this.keys.widthScale, Number.NaN),
+        this.color,
+        u,
+      );
       if (def.blade) writer.setSide(k, sides[k * 3], sides[k * 3 + 1], sides[k * 3 + 2]);
     }
     writer.write(def.blade?.anchor);
@@ -181,10 +190,13 @@ export class TrailRendererSimulation {
   // newest
   private expire(time: number): void {
     const p = this.points;
+    const maxDistance = Number.isNaN(this.keys.maxDistance)
+      ? this.def.maxDistance
+      : this.keys.maxDistance;
     let k = 0;
     while (
       k < p.length &&
-      (p[k + 3] + this.lifetime < time || this.travelled - p[k + 4] > this.def.maxDistance)
+      (p[k + 3] + this.lifetime < time || this.travelled - p[k + 4] > maxDistance)
     ) {
       k += STRIDE;
     }

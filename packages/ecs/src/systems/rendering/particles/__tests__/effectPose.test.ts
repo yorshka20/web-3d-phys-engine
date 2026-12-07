@@ -90,6 +90,32 @@ describe('EffectPose', () => {
     expect(pose.materialAt(0)).toBeUndefined();
   });
 
+  it('keys emission rates and trail fields, interpolated, NaN where unkeyed', () => {
+    const pose = new EffectPose(
+      animated({
+        tracks: [
+          { node: 1, emission: { rateOverTime: [0, 10, 20] }, trail: { widthScale: [1, 3, 5] } },
+        ],
+      }),
+    );
+    expect(pose.drivesEmission(1)).toBe(true);
+    expect(pose.drivesTrail(0)).toBe(false);
+    pose.at(1.5);
+    const emission = {
+      rateOverTime: 0,
+      rateOverTimeMin: 0,
+      rateOverDistance: 0,
+      rateOverDistanceMin: 0,
+    };
+    pose.emissionAt(1, emission);
+    expect(emission.rateOverTime).toBeCloseTo(15, 6);
+    expect(emission.rateOverDistance).toBeNaN();
+    const trail = { widthScale: 0, maxDistance: 0 };
+    pose.trailAt(1, trail);
+    expect(trail.widthScale).toBeCloseTo(4, 6);
+    expect(trail.maxDistance).toBeNaN();
+  });
+
   it('switches a node on and off with its activity track', () => {
     const fx = animated({ tracks: [{ node: 1, active: [0, 1, 1] }] });
     fx.nodes[1].active = false;
@@ -270,6 +296,24 @@ describe('animated effect simulation', () => {
     expect(sim.batches[0].count).toBe(0);
     run(sim, 1.5, 60);
     expect(sim.batches[0].count).toBe(1);
+  });
+
+  it('emits at the rate over time a clip keys', () => {
+    const fx = animated(
+      { frames: 2, tracks: [{ node: 1, emission: { rateOverTime: [0, 0] } }] },
+      effect(
+        system({
+          simulationSpace: 'local',
+          emission: { ...burst, bursts: [], rateOverTime: { kind: 'const', value: 100 } },
+        }),
+      ),
+    );
+    fx.systems[0].node = 1;
+    expect(run(simulate(fx), 0.5, 60).batches[0].count).toBe(0);
+    fx.animations![0].tracks[0].emission!.rateOverTime = [10, 10];
+    const count = run(simulate(fx), 0.5, 60).batches[0].count;
+    expect(count).toBeGreaterThanOrEqual(4);
+    expect(count).toBeLessThanOrEqual(6);
   });
 
   it('plays a system from its start when its node is switched on, and clears it when off', () => {

@@ -1,6 +1,6 @@
 import type { VfxShape } from '@renderer/assets/vfx/types';
 import { describe, expect, it } from 'vitest';
-import { evalCurve, evalCurve3, evalGradient } from '../curves';
+import { evalCurve, evalCurve3, evalGradient, evalKeyedCurve } from '../curves';
 import { fractalNoise } from '../noise';
 import { PARTICLE_RANDOMS, ParticleRandom, systemSeed } from '../random';
 import { resolveShape, sampleShape } from '../shape';
@@ -9,6 +9,18 @@ const ramp = (from: number, to: number, n = 64) =>
   Array.from({ length: n }, (_, i) => from + ((to - from) * i) / (n - 1));
 
 describe('curve evaluation', () => {
+  it('replaces a keyed scalar and minScalar, and keeps the authored value where NaN', () => {
+    const N = Number.NaN;
+    expect(evalKeyedCurve({ kind: 'const', value: 3 }, 0, 0, 7, N)).toBe(7);
+    expect(evalKeyedCurve({ kind: 'const', value: 3 }, 0, 0, N, N)).toBe(3);
+    const range = { kind: 'randomConst' as const, min: 1, max: 2 };
+    expect(evalKeyedCurve(range, 0, 0.5, 6, 4)).toBe(5);
+    expect(evalKeyedCurve(range, 0, 0.5, 3, N)).toBe(2);
+    const curve = { kind: 'curve' as const, samples: ramp(0, 1), scale: 2 };
+    expect(evalKeyedCurve(curve, 0.5, 0, 10, N)).toBeCloseTo(5, 5);
+    expect(evalKeyedCurve(curve, 0.5, 0, N, N)).toBeCloseTo(1, 5);
+  });
+
   it('reads constants and random constants', () => {
     expect(evalCurve({ kind: 'const', value: 3 }, 0.7, 0.2)).toBe(3);
     expect(evalCurve({ kind: 'randomConst', min: 2, max: 4 }, 0.7, 0.25)).toBe(2.5);

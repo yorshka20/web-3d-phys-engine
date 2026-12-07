@@ -50,6 +50,8 @@ interface SimulatedSystem {
   // its system and clears its particles; switched on, the system plays from its start
   // (playOnAwake), as Unity's ParticleSystem does on OnDisable / OnEnable
   active: boolean;
+  // A clip keys its emission rates (VfxNodeTrack.emission)
+  keysEmission: boolean;
   batch: ParticleBatch | null;
   // The system's trails (VfxParticleSystem.trails), drawn with the renderer's trail material
   trailBatch: ParticleBatch | null;
@@ -63,6 +65,8 @@ interface SimulatedTrail {
   // The node relative to the effect root at rest (no clip animates the effect)
   nodeMatrix: mat4;
   restActive: boolean;
+  // A clip keys its fields (VfxNodeTrack.trail)
+  keysTrail: boolean;
 }
 
 // A parent system's sub-emitter: its child system emits from the parent's particles
@@ -240,6 +244,7 @@ export class ParticleEffectSimulation {
         nodeStart: this.pose ? mat4.clone(nodeMatrix) : nodeMatrix,
         nodeEnd: nodeMatrix,
         active: true,
+        keysEmission: this.pose?.drivesEmission(def.node) ?? false,
         batch,
         trailBatch,
       });
@@ -269,6 +274,7 @@ export class ParticleEffectSimulation {
         batch,
         nodeMatrix,
         restActive: active,
+        keysTrail: this.pose?.drivesTrail(def.node) ?? false,
       });
     }
   }
@@ -527,6 +533,7 @@ export class ParticleEffectSimulation {
       const active = this.pose
         ? this.pose.nodeToRoot(trail.node, this.frameNode)
         : (mat4.copy(this.frameNode, trail.nodeMatrix), trail.restActive);
+      if (trail.keysTrail) this.pose?.trailAt(trail.node, trail.simulation.keys);
       mat4.multiply(this.systemMatrix, this.rootEnd, this.frameNode);
       trail.simulation.step(time, this.systemMatrix, active);
     }
@@ -540,6 +547,7 @@ export class ParticleEffectSimulation {
     for (const system of this.systems) {
       mat4.copy(system.nodeStart, system.nodeEnd);
       const active = pose.nodeToRoot(system.node, system.nodeEnd);
+      if (system.keysEmission) pose.emissionAt(system.node, system.simulation.emissionKeys);
       if (system.active && !active) system.simulation.reset();
       system.active = active;
     }
