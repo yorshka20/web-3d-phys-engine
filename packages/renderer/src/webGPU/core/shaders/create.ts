@@ -621,8 +621,9 @@ function hgrpNprFamilyIncludes(
 //
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
-// call (VFXDecal's box takes the mesh one; it has no particle path here), and so do the lit
-// shaders that push their vertices (VFXWater, VFXDitherAlpha), each
+// call; VFXDecal's pair builds its box from the model matrix or the particle, each defining
+// where the decal's custom-data scrolls come from (hgrp_vfxdecal_custom); the lit
+// shaders that push their vertices (VFXWater, VFXDitherAlpha) share one pair, each
 // defining hgrp_lit_effect_vertex_offset; VFXIce and the entity VFX overlay shaders
 // (VFXCharacterOutline / Growing) have no particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
@@ -672,7 +673,10 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   },
   VFXCharacterOutline: { mesh: 'core/hgrp_vfxcharacteroutline_mesh_vertex.wgsl' },
   VFXCharacterGrowing: { mesh: 'core/hgrp_vfxcharactergrowing_mesh_vertex.wgsl' },
-  VFXDecal: { mesh: 'core/hgrp_effect_mesh_vertex.wgsl' },
+  VFXDecal: {
+    mesh: 'core/hgrp_vfxdecal_mesh_vertex.wgsl',
+    particle: 'core/hgrp_vfxdecal_particle_vertex.wgsl',
+  },
   Leaf: { mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl', lit: true },
 };
 

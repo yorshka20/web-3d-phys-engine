@@ -403,7 +403,7 @@ describe('HGRP material contract', () => {
       [15, '_DissolveTex'],
     ]);
     expect(hgrpAllTextureBindings('CharacterNPR_Eye').map((b) => b.binding)).toEqual([
-      3, 4, 5, 6, 7,
+      3, 4, 5, 6, 7, 8,
     ]);
     expect(hgrpAllTextureBindings('CharacterNPR_VFX').map((b) => b.slot)).toEqual([
       '_MainTex',
@@ -459,7 +459,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (131 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (133 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -576,6 +576,9 @@ describe('HGRP material contract', () => {
         '_UseSampleTex5',
         '_UseSoftBlend',
         '_UseFresnel',
+        '_UseEdgeColor',
+        '_UseSaturation',
+        '_EnableDetailMap',
         '_UsePolarUV',
         '_UseScreenUV',
         '_UseVertexOffset',
@@ -591,7 +594,6 @@ describe('HGRP material contract', () => {
         '_UseRGBOffset',
         '_EnableNormalMap',
         '_UseDisturb',
-        '_EnableEmissiveMap',
         '_EnableParallaxMap',
         '_UseCutOff',
       ].sort(),
@@ -716,6 +718,7 @@ describe('permutations', () => {
     expect(ids('CharacterNPR_Eye')).toEqual([
       'ramp',
       'shadowLut',
+      'emission',
       'eyeMatcap',
       'characterDissolve',
     ]);
@@ -730,6 +733,7 @@ describe('permutations', () => {
       'sampleTex5',
       'softBlend',
       'fresnel',
+      'edgeColor',
       'polarUv',
       'screenUv',
       'vertexOffset',
@@ -775,10 +779,31 @@ describe('permutations', () => {
     );
     expect(permutation.enabled).toEqual(['ramp', 'hairLines']);
     expect(dropped).toEqual([
-      // on hair the normal-map subsystem reads _SplitNormalMap, never _BumpMap
-      { subsystem: 'normal', gate: '_UseBumpMap', missing: ['_SplitNormalMap'] },
+      { subsystem: 'normal', gate: '_UseBumpMap', missing: ['_BumpMap'] },
       { subsystem: 'browThrough', gate: '_DrawUnderBrow', missing: ['_HairBrowMask'] },
     ]);
+  });
+
+  it('reads hair normals from _BumpMap, or from _SplitNormalMap once _SPECULAR_NORMALMAP supersedes it', () => {
+    const bumpOnly = hgrpResolvePermutation(
+      'CharacterNPR_Hair',
+      { _UseBumpMap: 1 },
+      { _BumpMap: 'n' },
+    );
+    expect(bumpOnly.permutation.enabled).toEqual(['normal']);
+    expect(hgrpTextureBindings(bumpOnly.permutation).map((tex) => tex.slot)).toContain('_BumpMap');
+
+    // The split map supersedes _BumpMap, present or not: neither bound nor reported missing
+    const split = hgrpResolvePermutation(
+      'CharacterNPR_Hair',
+      { _UseBumpMap: 1, _UseSpecBumpMap: 1 },
+      { _SplitNormalMap: 's' },
+    );
+    expect(split.permutation.enabled).toEqual(['hairSplitNormal']);
+    expect(split.dropped).toEqual([]);
+    const slots = hgrpTextureBindings(split.permutation).map((tex) => tex.slot);
+    expect(slots).toContain('_SplitNormalMap');
+    expect(slots).not.toContain('_BumpMap');
   });
 
   it('enables a keyword-only subsystem from the material keywords (VFX_CHARACTER_DISSOLVE)', () => {
@@ -811,8 +836,8 @@ describe('permutations', () => {
   it('ignores gates of subsystems the variant does not bind', () => {
     const { permutation } = hgrpResolvePermutation(
       'CharacterNPR_Eye',
-      { _UseEmission: 1, _UseSDFLightmap: 1, _UseMatcap: 1 },
-      { _EmissionMap: 'e', _SDFLightmap: 's', _SDFMask: 'm', _MatcapTex: 'm' },
+      { _UseBumpMap: 1, _UseSDFLightmap: 1, _UseMatcap: 1 },
+      { _BumpMap: 'n', _SDFLightmap: 's', _SDFMask: 'm', _MatcapTex: 'm' },
     );
     expect(permutation.enabled).toEqual(['eyeMatcap']);
   });
@@ -1424,6 +1449,7 @@ describe('VFXBaseV2 particle path', () => {
     expect(hgrpParticleVariantForShader('HGRP/Effect/VFXBaseV2')).toBe('VFXBaseV2');
     expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRefract')).toBe('VFXRefract');
     expect(hgrpParticleVariantForShader('HGRP/Effect/VFXRadialBlur')).toBe('VFXRadialBlur');
+    expect(hgrpParticleVariantForShader('HGRP/Effect/VFXDecal')).toBe('VFXDecal');
     expect(hgrpParticleVariantForShader('HGRP/Effect/VFXIce')).toBeUndefined();
     expect(hgrpParticleVariantForShader('HGRP/CharacterNPR')).toBeUndefined();
   });
@@ -1445,8 +1471,41 @@ describe('VFXBaseV2 particle path', () => {
       'center',
       'custom1X',
     ]);
-    expect(() => hgrpParticleTexcoordStreams(['uv', 'size', 'custom1'])).toThrow(/size/);
+    // Unity's Size stream is SizeXYZ, its three components
+    expect(hgrpParticleTexcoordStreams(['uv', 'size', 'custom1'])).toEqual([
+      'uv',
+      'size',
+      'custom1',
+    ]);
+    expect(() => hgrpParticleTexcoordStreams(['uv', 'rotation', 'custom1'])).toThrow(/rotation/);
     expect(() => hgrpParticleTexcoordStreams(['uv', 'vertexID'])).toThrow(/vertexID/);
+  });
+
+  it('reads a third TEXCOORD for the VFXDecal box: center, size xyz, custom1.xyz', () => {
+    const streams = ['position', 'normal', 'color', 'tangent', 'center', 'size', 'custom1XYZ'];
+    const id = hgrpParticleShaderId('hgrp_vfxdecal_shader', streams);
+    expect(id).toBe('hgrp_vfxdecal_particle_shader@center-size-custom1XYZ');
+    expect(hgrpParticleShaderForId(id)?.streams).toEqual(['center', 'size', 'custom1XYZ']);
+    // The same streams on a two-TEXCOORD variant stop once the eight components are reached
+    expect(hgrpParticleTexcoordStreams([...streams, 'uv'])).toEqual([
+      'center',
+      'size',
+      'custom1XYZ',
+    ]);
+    expect(hgrpParticleTexcoordStreams([...streams, 'uv'], 3)).toEqual([
+      'center',
+      'size',
+      'custom1XYZ',
+      'uv',
+    ]);
+    const fragment = hgrpGeneratedFragment(
+      hgrpParticleStreamsFragment(['center', 'size', 'custom1XYZ']),
+      () => undefined,
+    );
+    expect(fragment).toContain(
+      'out.texcoord0 = vec4<f32>(input.inst_position.x, input.inst_position.y, input.inst_position.z, input.inst_size.x);',
+    );
+    expect(fragment).toContain('out.texcoord2 = vec4<f32>(input.inst_custom1.z, 0.0, 0.0, 1.0);');
   });
 
   it('serializes the material permutation and the streams into one id and parses it back', () => {

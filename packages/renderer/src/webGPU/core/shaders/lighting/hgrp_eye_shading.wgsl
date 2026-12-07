@@ -8,7 +8,8 @@
 // gate — with the light flattened to the object's horizontal plane, the hemisphere read
 // through the horizontal normal and the cloth environment color. References the common HGRP
 // bindings, the shading core (hgrp_shade_blend, hgrp_light, hgrp_object_to_world) and the
-// permutation's hooks (hgrp_shadow_color, hgrp_ramp, hgrp_eye_matcap).
+// permutation's hooks (hgrp_shadow_color, hgrp_ramp, hgrp_eye_matcap, hgrp_emission — sampled
+// at the iris's parallax-shifted UV, as the base color is).
 
 fn hgrp_shade_eye(
     uv0: vec2<f32>,
@@ -36,7 +37,8 @@ fn hgrp_shade_eye(
     let n_shade = normalize(tbn * mix(vec3<f32>(0.125 * s * q, qz), vec3<f32>(0.0, 0.0, 1.0), outside));
 
     let matcap = hgrp_eye_matcap(view_tangent, r2, n_matcap);
-    let base = hgrp_base_color_sampled(uv0 - matcap.uv_offset, ramp_sampler);
+    let uv = uv0 - matcap.uv_offset;
+    let base = hgrp_base_color_sampled(uv, ramp_sampler);
     // The shadow color grades the base color; the HDR multipliers apply to the lit albedo only
     let shadow_color = hgrp_shadow_color(base.rgb);
     let gate = hgrp_material.eye_highlight;
@@ -62,7 +64,7 @@ fn hgrp_shade_eye(
     // The rig's lights reach the iris too; the eye has no GGX lobe of its own, so they add no
     // highlight (a zero specular color) and the matcap stays the only reflection.
     let lit = hgrp_punctual_lights(
-        hgrp_bright_saturation(color) + dissolve_edge,
+        hgrp_bright_saturation(color) + hgrp_emission(uv) + dissolve_edge,
         HGRPPunctualInputs(
             world_position,
             n_shade,

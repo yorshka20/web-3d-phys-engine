@@ -67,6 +67,8 @@ export interface ParticleDrawItem {
   sortPriority: number;
   /** View-space distance of the batch center plus its sortingFudge. */
   viewDepth: number;
+  /** As a mesh item's (DrawItem.stencilRef). */
+  stencilRef?: number;
   /** Resolved in the prepare phase (ParticleStage.prepare). */
   pipeline?: GPURenderPipeline;
   shape?: GeometryCacheItem;
@@ -244,7 +246,13 @@ function particleDraw(
     order: batch.sortingOrder,
     sortPriority: material?.floats._TransparentSortPriority ?? 0,
     viewDepth: -scratchBoundsCenter[2] + batch.sortingFudge,
+    stencilRef: drawStencilRef(material),
   };
+}
+
+/** The stencil reference of a draw of this material; undefined where it reads no stencil. */
+function drawStencilRef(material: HGRPMaterialDescriptor | undefined): number | undefined {
+  return material && hgrpStencilRole(material) !== 'none' ? hgrpStencilRef(material) : undefined;
 }
 
 /** The HGRP descriptor behind a renderable, or undefined for every other material family. */
@@ -383,8 +391,7 @@ function route(renderable: RenderData, lists: DrawLists, viewMatrix: Float32Arra
     renderable,
     pipelineKey: generateSemanticCacheKey(semanticKey),
     viewDepth: 0,
-    stencilRef:
-      material && hgrpStencilRole(material) !== 'none' ? hgrpStencilRef(material) : undefined,
+    stencilRef: drawStencilRef(material),
   };
 
   const phase = material ? hgrpRenderPhase(material) : 'main';

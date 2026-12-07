@@ -5,6 +5,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import {
   getOrCreateHGRPFrameBindGroupLayout,
   getOrCreateHGRPMaterialBindGroupLayout,
+  hgrpStencilState,
 } from '../../core/HGRPMaterialResources';
 import { ParticleBufferManager } from '../../core/ParticleBufferManager';
 import { gpuBlendStateFor } from '../../core/pipeline/blendStates';
@@ -121,6 +122,7 @@ export class ParticleStage {
         format: this.context.getDepthStencilFormat(),
         depthWriteEnabled: false,
         depthCompare: state.depthCompare,
+        ...hgrpStencilState(state.stencil),
       },
     };
   }

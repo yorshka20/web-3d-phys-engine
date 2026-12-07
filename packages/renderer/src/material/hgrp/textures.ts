@@ -97,6 +97,9 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // VFXDitherAlpha's second main map (color only); the Properties default is white
   _MainTex2: { srgb: true, unset: 'white' },
   _BlendTex: { srgb: true },
+  // VFXRefract's colour strip (_USE_SATURATION), read along u by the scene colour's luma; the
+  // Properties default is white
+  _ColorRamp: { srgb: true, unset: 'white' },
   _DisturbTex1: { srgb: false },
   _MaskTex: { srgb: false },
   // The character VFX layer (_EnableCharacterVFX): a pattern whose R doubles as coverage and a
@@ -144,6 +147,9 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // Properties default "black": no preset assigns it)
   _BaseColorMap: { srgb: true },
   _MROMap: { srgb: false },
+  // LitEffect's detail map: RG normal, B roughness or albedo-tint mask, A roughness or occlusion;
+  // the Properties default is "bump"
+  _DetailMap: { srgb: false, unset: 'bump' },
   _EmissiveMap: { srgb: true },
   _ParallaxMap: { srgb: false },
   _ParallaxNoiseMap: { srgb: false, unset: 'black' },
@@ -203,7 +209,10 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_DiffRampMap',
       '_SpecRampMap',
       '_MetallicGlossMap',
+      '_BumpMap',
       '_SplitNormalMap',
+      '_ShadowLutTex',
+      '_EmissionMap',
       '_HairBrowMask',
       '_LineMap',
       '_StylizedFresnelNoiseMap',
@@ -212,7 +221,14 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_VFXSpecialBlendTex',
       '_DissolveTex',
     ],
-    CharacterNPR_Eye: ['_BaseMap', '_DiffRampMap', '_MatcapTex', '_ShadowLutTex', '_DissolveTex'],
+    CharacterNPR_Eye: [
+      '_BaseMap',
+      '_DiffRampMap',
+      '_MatcapTex',
+      '_ShadowLutTex',
+      '_EmissionMap',
+      '_DissolveTex',
+    ],
     // Effect layers, each sampled on its own UV set with its own scroll, rotation and tiling:
     // _MainTex the base pattern (usually read as alpha only; absent on Laevatian's material ->
     // the white default leaves it a no-op), _BlendTex the emissive flow, _DisturbTex1 the noise
@@ -235,7 +251,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_OffsetMaskTex',
     ],
     VFXIce: ['_MainTex', '_NREMap', '_ParallaxTex', '_DissolveTex'],
-    VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex'],
+    VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex', '_ColorRamp'],
     VFXRadialBlur: ['_MaskTex'],
     VFXDitherAlpha: [
       '_MainTex',
@@ -264,6 +280,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_ParallaxMap',
       '_ParallaxNoiseMap',
       '_DissolveTex',
+      '_DetailMap',
     ],
     // The main map under the tint, and the layers of the features the entity effects use: the
     // mask (alpha), the blend (additive color flow) and the dissolve noise

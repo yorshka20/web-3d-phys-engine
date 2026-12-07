@@ -2,14 +2,18 @@
 // where they lie behind the opaque scene (Cull Front, ZTest Greater: material/hgrp/descriptor.ts
 // HGRP_FIXED_PASS_STATE), cover every scene pixel inside the box; each fragment reads the scene
 // depth back to the world position of that pixel and shades it in box-local coordinates. The
-// stencil keeps it off the characters (the 'decal' role, _StencilReadMask 32).
+// stencil keeps it off the characters (the 'decal' role, _StencilReadMask 32). On a particle
+// system (_USE_IN_PARTICLE) every particle is such a box — the DecalMesh cube placed by the
+// particle's center, rotation and 3D size — and its custom1 and color stand in for the
+// material's custom-data scrolls and tint the base color.
 //
 //   local     p = the scene point in the box's local frame, Unity's (x mirrored, frames.ts);
 //             inside when every |p_i| < 0.5. Layer UVs read p.xz + 0.5, or with _UsePolarUV the
 //             polar set ((atan2(p.x, p.z) + π) / 2π, 2·|p.xz|) where the layer switches to it
 //   layers    uv + speed.xy·t + speed.zw·custom, rotated about the centre, tiled; the disturb
 //             offset × each layer's use flag; the parallax march offsets the main map and the crack
-//   color     c = (DecalBaseColor.rgb, DecalBaseColor.a × TintColorAlpha) × main × mask;
+//   color     c = (B.rgb, B.a × TintColorAlpha) × main × mask, B = DecalBaseColor × the particle
+//             color (white on a mesh);
 //             rgb = lerp(c.rgb + blend + crack, DissolveEmissiveColor.rgb·e·DecalBaseColor.r, e)
 //   alpha     a = sat(c.a × dissolve × near fade × height fade × edge fades x, z) × inside × angle
 //   out       (clamp(rgb, 0, 1000) × exposure × a × a, a): the alpha twice, as authored, under
@@ -17,38 +21,73 @@
 //
 // The angle blend (_USE_NORMALBLEND) reads the scene normal from the GBuffer in the reference;
 // the forward renderer has none, so it is the reconstructed surface's own, from the screen
-// derivatives of its world position. Left out: the particle path (_USE_IN_PARTICLE), the screen
-// UV set and _DisturbTex2 (no exported decal reads them through a mesh renderer), fog, and the
+// derivatives of its world position. Left out: the screen UV set and _DisturbTex2, fog, and the
 // 3D texture and scene-effect grading that no exported decal enables.
 
+// The box rides in the varyings, flat: its axes (the columns of its world transform, engine
+// frame, each scaled by the box size) with the centre in w. A mesh renderer's box is its model
+// matrix; a particle's is its rotation, size and center (core/hgrp_vfxdecal_*_vertex.wgsl).
 struct HGRPEffectVaryings {
     @builtin(position) position: vec4<f32>,
     @location(0) world_position: vec3<f32>,
-    @location(1) texcoord0: vec4<f32>,
-    @location(2) texcoord1: vec4<f32>,
-    @location(3) color: vec4<f32>,
+    @location(1) @interpolate(flat) box_x: vec4<f32>,
+    @location(2) @interpolate(flat) box_y: vec4<f32>,
+    @location(3) @interpolate(flat) box_z: vec4<f32>,
+    // The particle's custom1.xyz (zero on a mesh): read through hgrp_vfxdecal_custom
+    @location(4) @interpolate(flat) custom: vec4<f32>,
+    // Multiplies _DecalBaseColor: the particle color, white on a mesh
+    @location(5) @interpolate(flat) tint: vec4<f32>,
 }
 
-// A decal layer's UV sources: the box xz (Unity's v-up UV space) and the box-local point the
-// polar set is built from
+// What scrolls each layer by its custom-data speed (_<Layer>UVSpeed.zw) and shifts the
+// dissolve schedule. On a mesh renderer: the material's _<Layer>CustomData; on a particle the
+// reference reads custom1 instead — x the main layer, y every other layer, z added to
+// _DissolveScheduleOffset. The vertex entry included with the material defines
+// hgrp_vfxdecal_custom, the one place the two differ.
+struct HGRPVfxDecalCustom {
+    main: f32,
+    mask: f32,
+    blend: f32,
+    disturb: f32,
+    dissolve: f32,
+    schedule: f32,
+}
+
+// A decal layer's UV sources: the box xz (Unity's v-up UV space), the box-local point the
+// polar set is built from, and the custom-data scrolls
 struct HGRPVfxDecalUv {
     mesh: vec2<f32>,
     local: vec3<f32>,
+    custom: HGRPVfxDecalCustom,
 }
 
-fn hgrp_effect_vertex(
+struct HGRPVfxDecalBox {
+    axes: mat3x3<f32>,
+    center: vec3<f32>,
+}
+
+fn hgrp_vfxdecal_vertex(
     world_position: vec3<f32>,
-    texcoord0: vec4<f32>,
-    texcoord1: vec4<f32>,
-    color: vec4<f32>,
+    box: HGRPVfxDecalBox,
+    custom: vec4<f32>,
+    tint: vec4<f32>,
 ) -> HGRPEffectVaryings {
     var out: HGRPEffectVaryings;
     out.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(world_position, 1.0);
     out.world_position = world_position;
-    out.texcoord0 = texcoord0;
-    out.texcoord1 = texcoord1;
-    out.color = color;
+    out.box_x = vec4<f32>(box.axes[0], box.center.x);
+    out.box_y = vec4<f32>(box.axes[1], box.center.y);
+    out.box_z = vec4<f32>(box.axes[2], box.center.z);
+    out.custom = custom;
+    out.tint = tint;
     return out;
+}
+
+fn hgrp_vfxdecal_box(input: HGRPEffectVaryings) -> HGRPVfxDecalBox {
+    return HGRPVfxDecalBox(
+        mat3x3<f32>(input.box_x.xyz, input.box_y.xyz, input.box_z.xyz),
+        vec3<f32>(input.box_x.w, input.box_y.w, input.box_z.w),
+    );
 }
 
 // The world position of the scene surface under a fragment, from the scene depth through the
@@ -71,8 +110,8 @@ fn hgrp_vfxdecal_scene_position(frag_position: vec4<f32>) -> vec3<f32> {
 
 // A world vector in the box's local frame, Unity's: each axis's coordinate is the projection on
 // that axis over its squared length (the inverse of a rotation and a scale), x mirrored
-fn hgrp_vfxdecal_box_vector(v: vec3<f32>) -> vec3<f32> {
-    let m = mvp.model_matrix;
+fn hgrp_vfxdecal_box_vector(box: HGRPVfxDecalBox, v: vec3<f32>) -> vec3<f32> {
+    let m = box.axes;
     return vec3<f32>(
         -dot(m[0].xyz, v) / dot(m[0].xyz, m[0].xyz),
         dot(m[1].xyz, v) / dot(m[1].xyz, m[1].xyz),
@@ -82,8 +121,8 @@ fn hgrp_vfxdecal_box_vector(v: vec3<f32>) -> vec3<f32> {
 
 // The view direction in the box's tangent frame (tangent = box x, bitangent = box z, normal =
 // box y), each axis unit length, Unity's frame
-fn hgrp_vfxdecal_view_tangent(world: vec3<f32>) -> vec3<f32> {
-    let m = mvp.model_matrix;
+fn hgrp_vfxdecal_view_tangent(box: HGRPVfxDecalBox, world: vec3<f32>) -> vec3<f32> {
+    let m = box.axes;
     let v = mvp.camera_pos - world;
     return normalize(vec3<f32>(
         -dot(normalize(m[0].xyz), v),
@@ -99,25 +138,28 @@ fn hgrp_vfxdecal_inside(p: vec3<f32>) -> f32 {
 @fragment
 fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxdecal;
+    let box = hgrp_vfxdecal_box(input);
     let world = hgrp_vfxdecal_scene_position(input.position);
-    let angle = hgrp_vfxdecal_normal_blend(world);
-    let local = hgrp_vfxdecal_box_vector(world - mvp.model_matrix[3].xyz);
-    let uv = HGRPVfxDecalUv(local.xz + vec2<f32>(0.5), local);
+    let angle = hgrp_vfxdecal_normal_blend(world, normalize(box.axes[1]));
+    let local = hgrp_vfxdecal_box_vector(box, world - box.center);
+    let custom = hgrp_vfxdecal_custom(input.custom);
+    let uv = HGRPVfxDecalUv(local.xz + vec2<f32>(0.5), local, custom);
     let weight = hgrp_vfxdecal_weight(uv);
     let disturb = hgrp_vfxdecal_disturb(uv, weight);
 
     let main_uv = hgrp_vfx_rotate(
         hgrp_vfxdecal_uv(uv, p.main_switch_uv) + p.main_uv_speed.xy * time_data.time +
-            p.main_uv_speed.zw * p.main_custom,
+            p.main_uv_speed.zw * custom.main,
         p.main_uv_rotate,
     ) * p.main_st.xy + p.main_st.zw;
-    let parallax = hgrp_vfxdecal_parallax(main_uv, hgrp_vfxdecal_view_tangent(world));
+    let parallax = hgrp_vfxdecal_parallax(main_uv, hgrp_vfxdecal_view_tangent(box, world));
     let main = textureSample(
         main_tex,
         main_tex_sampler,
         hgrp_unity_uv(main_uv + disturb * p.main_use_disturb + parallax),
     );
-    let base = vec4<f32>(p.base_color.rgb, p.base_color.a * p.tint_alpha)
+    let tinted = p.base_color * input.tint;
+    let base = vec4<f32>(tinted.rgb, tinted.a * p.tint_alpha)
         * hgrp_vfx_as_alpha(main, p.main_as_alpha)
         * hgrp_vfxdecal_mask(uv, disturb);
     let lit = hgrp_vfxdecal_blend(base, uv, disturb) +

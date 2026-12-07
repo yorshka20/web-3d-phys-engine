@@ -30,12 +30,14 @@
 //             α × sat(x·sharp); edge e = sat((EmissiveEdge − x)·sharp) blends in the edge color
 //   fresnel   f = pow(sat(V·N + bias), power), fres = lerp(1 − f, f, flip):
 //             rgb → lerp(rgb, FresnelColor, FresnelColor.a·fres); α → sat(α)·lerp(1, fres, affect)
+//   edge      e = EdgeColor.a·sat(EdgeDistance / max(sceneDepth − depth, 0.001) − Offset):
+//             additive col + (EdgeColor.rgb, TintAlpha)·e, multiply col × (EdgeColor.rgb, e)
 //   out       rgb += max(rgb − ExpThreshold, 0)·ExpIntensity, then ÷ exposure (IgnorePostExposure);
 //             α = sat(α × soft × nearFade), soft = sat((sceneDepth − depth + SoftBias) / SoftDistance);
 //             premultiplied (rgb·α, α·(1 − BlendMode)) — alpha blend at
 //             BlendMode 0, additive at 1; at 2 (multiply, DstColor / Zero) rgb = 1 − α + rgb·α
 //
-// Left out: fog and lighting (_USE_FOG / _USE_LIGHTING), the trail / VAT / edge-color / water /
+// Left out: fog and lighting (_USE_FOG / _USE_LIGHTING), the trail / VAT / water /
 // ink-wash / breathing variants, the motion-vector and responsive targets, the LOD cross-fade
 // dither, the scene-effect grading (_IsSceneEffect) and _PaintOnVFX's per-object opacity.
 // Engine globals the export does not carry are read as their neutral values: the effect clock
@@ -249,8 +251,10 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
         normalize(mvp.camera_pos - input.world_position),
         input.world_normal,
     );
-    rgb = rimmed.rgb;
-    alpha = rimmed.a;
+    let view_depth = hgrp_vfx_view_metres(input.world_position);
+    let edged = hgrp_vfxbase_edge_color(rimmed, input.position, view_depth);
+    rgb = edged.rgb;
+    alpha = edged.a;
 
     let exposure_scale = hgrp_vfx_exposure_scale(p.ignore_post_exposure);
     rgb = clamp(
@@ -259,7 +263,6 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
         vec3<f32>(1000.0),
     );
 
-    let view_depth = hgrp_vfx_view_metres(input.world_position);
     let near_fade = hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     alpha = clamp(alpha * hgrp_vfxbase_soft_blend(input.position, view_depth) * near_fade, 0.0, 1.0);
 

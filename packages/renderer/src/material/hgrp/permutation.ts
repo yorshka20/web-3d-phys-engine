@@ -156,7 +156,7 @@ export function hgrpSubsystemSwitchedOn(
 
 // Resolve a material's permutation from its preset values: a static subsystem that applies to
 // the variant is enabled when it is switched on and every texture it consumes is present or
-// has a declared stand-in.
+// has a declared stand-in, unless a subsystem that supersedes it on the variant is enabled.
 export function hgrpResolvePermutation(
   variant: HGRPShaderVariant,
   floats: Record<string, number>,
@@ -180,7 +180,14 @@ export function hgrpResolvePermutation(
       enabled.push(subsystem.id);
     }
   }
-  return { permutation: { variant, enabled }, dropped };
+  const superseded = (id: HGRPSubsystemId) => {
+    const by = hgrpSubsystem(id).variants?.[variant]?.supersededBy;
+    return by !== undefined && enabled.includes(by);
+  };
+  return {
+    permutation: { variant, enabled: enabled.filter((id) => !superseded(id)) },
+    dropped: dropped.filter((entry) => !superseded(entry.subsystem)),
+  };
 }
 
 export function hgrpPermutationSuffix(enabled: readonly HGRPSubsystemId[]): string {

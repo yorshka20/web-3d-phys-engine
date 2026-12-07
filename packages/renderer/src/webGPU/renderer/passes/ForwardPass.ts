@@ -469,6 +469,10 @@ export class ForwardPass {
     cache: EncodeStateCache,
   ): void {
     this.bindMaterial(renderPass, item.particle.materialKey, frame, cache);
+    if (item.stencilRef !== undefined && item.stencilRef !== cache.stencilRef) {
+      renderPass.setStencilReference(item.stencilRef);
+      cache.stencilRef = item.stencilRef;
+    }
     this.stages.particleStage.encode(renderPass, item);
     cache.pipelineKey = undefined;
     cache.geometryId = undefined;

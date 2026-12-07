@@ -11,15 +11,14 @@
 //             + speed.zw·c.x) × ST); h = r.x·(1 + Bi) − Bi; normal mode ((r.w·h, r.y)·2 − 1)·k·Dir,
 //             else Dir·h·k; × the dissolve coverage
 //   color     scene(screen uv + offset) → chromatic split (RBOFFSET) → × mask (rgba, scene a = 1)
-//             → × blend factor; clamped to 0..1000
+//             → saturation / color ramp (SATURATION) → × blend factor; clamped to 0..1000
 //   alpha     mask.a × blend.a × soft × near fade × lerp(1, dissolve, DissolveAffectBlend)
 //
 // The layer UVs run in Unity's v-up space (core/hgrp_uv.wgsl), the screen UV top-down (the
 // fragment position is top-left based too); the refract offset is added to both
 // unchanged. Rotations are the material's degrees packed as matrices
-// (params.ts). Left out: the saturation,
-// color-ramp, fresnel-mask, spread, trail and polar-UV variants (no shipped material enables
-// them), _DISABLE_OCCLUDED_REFRACT (none does either), and the stencil test (every material's
+// (params.ts). Left out: the fresnel-mask, spread, trail and polar-UV variants (no shipped
+// material enables them), _DISABLE_OCCLUDED_REFRACT (none does either), and the stencil test (every material's
 // _StencilComp is Always). Engine globals read as their neutral values: the effect clock is the
 // frame time, _GlobalMipBias 0, unity_LODFade.y 0, _DisableAnimateVert 0.
 
@@ -83,7 +82,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
 
     let masked = vec4<f32>(color, 1.0) * hgrp_vfxrefract_mask(uv, custom1.y, offset);
     let blend = hgrp_vfxrefract_blend(uv, custom1.y, offset);
-    let rgb = clamp(masked.rgb * blend.rgb, vec3<f32>(0.0), vec3<f32>(1000.0));
+    let rgb = clamp(hgrp_vfxrefract_saturation(masked.rgb) * blend.rgb, vec3<f32>(0.0), vec3<f32>(1000.0));
 
     let view_depth = hgrp_vfx_view_metres(input.world_position);
     let alpha = clamp(

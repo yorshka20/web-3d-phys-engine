@@ -56,7 +56,7 @@ export function validateHGRPContract(): void {
     for (const [variant, override] of Object.entries(subsystem.variants ?? {})) {
       const bound =
         HGRP_TEXTURE_SLOTS_BY_VARIANT[variant as keyof typeof HGRP_TEXTURE_SLOTS_BY_VARIANT];
-      for (const slot of override.textures) {
+      for (const slot of override.textures ?? []) {
         if (!bound.includes(slot)) {
           throw new Error(
             `HGRP contract: ${subsystem.id} on ${variant} reads ${slot}, which the variant does not bind`,
@@ -65,6 +65,14 @@ export function validateHGRPContract(): void {
       }
       if (override.include && !subsystem.wgsl) {
         throw new Error(`HGRP contract: ${subsystem.id} has a variant include but no hook`);
+      }
+      if (override.supersededBy) {
+        const by = HGRP_SUBSYSTEMS.find((candidate) => candidate.id === override.supersededBy);
+        if (!by || by.tier !== 'static') {
+          throw new Error(
+            `HGRP contract: ${subsystem.id} on ${variant} is superseded by ${override.supersededBy}, which is no static subsystem`,
+          );
+        }
       }
     }
   }

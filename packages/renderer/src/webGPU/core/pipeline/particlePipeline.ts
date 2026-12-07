@@ -2,6 +2,7 @@ import { ParticleBatch } from '../../../frame/types';
 import { GeometryData, VertexFormat } from '../../../geometry/GeometryFactory';
 import {
   HGRPMaterialDescriptor,
+  HGRPStencilRole,
   hgrpParticleShaderId,
   hgrpPermutationShaderId,
 } from '../../../material/hgrp';
@@ -61,9 +62,10 @@ export function particleShaderId(batch: ParticleBatch): string {
 
 /**
  * Everything that makes two particle pipelines differ. A particle never writes depth (it is
- * sorted, not depth-resolved) and always tests against the scene's. Blend, culling and the
- * depth comparison come from the material through the same derivation as a mesh draw's
- * (semantic key → GPU key), so a material means the same thing on a mesh and on particles.
+ * sorted, not depth-resolved) and always tests against the scene's. Blend, culling, the depth
+ * comparison and the stencil role (a VFXDecal box keeps off the characters) come from the
+ * material through the same derivation as a mesh draw's (semantic key → GPU key), so a
+ * material means the same thing on a mesh and on particles.
  * The render mode is not here: it is a uniform, and only changes the pipeline through the
  * shape it draws (the quad's vertex format vs a mesh's).
  */
@@ -74,6 +76,7 @@ export interface ParticlePipelineState {
   blendState: GpuBlendState;
   cullMode: GPUCullMode;
   depthCompare: GPUCompareFunction;
+  stencil: HGRPStencilRole;
 }
 
 export function particlePipelineState(batch: ParticleBatch): ParticlePipelineState {
@@ -86,6 +89,7 @@ export function particlePipelineState(batch: ParticleBatch): ParticlePipelineSta
     blendState: gpuKey.blendState,
     cullMode: gpuKey.cullMode,
     depthCompare: gpuKey.depthCompare,
+    stencil: gpuKey.stencil,
   };
 }
 
@@ -97,5 +101,6 @@ export function particlePipelineKey(state: ParticlePipelineState): string {
     state.blendState,
     state.cullMode,
     state.depthCompare,
+    state.stencil,
   ].join('|');
 }

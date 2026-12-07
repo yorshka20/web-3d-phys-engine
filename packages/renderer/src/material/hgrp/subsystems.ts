@@ -55,6 +55,7 @@ export type HGRPSubsystemId =
   | 'sampleTex5'
   | 'softBlend'
   | 'fresnel'
+  | 'edgeColor'
   | 'polarUv'
   | 'screenUv'
   | 'vertexOffset'
@@ -70,6 +71,7 @@ export type HGRPSubsystemId =
   | 'refractRbOffset'
   | 'refractRgbOffset'
   | 'refractSoftBlend'
+  | 'refractSaturation'
   | 'vfxRadialBlur'
   | 'radialBlurMask'
   | 'vfxDitherAlpha'
@@ -82,6 +84,9 @@ export type HGRPSubsystemId =
   | 'ditherVertexOffsetMask'
   | 'litEffect'
   | 'litEmissive'
+  | 'litTwoBaseMap'
+  | 'litEmissiveMask'
+  | 'litDetail'
   | 'litParallax'
   | 'litDissolve'
   | 'characterDissolve'
@@ -131,13 +136,16 @@ export interface HGRPSubsystemHook {
 }
 
 // A variant on which the subsystem consumes other slots, through another hook include, than
-// on the rest of the family: the hair shader's _NORMALMAP reads _SplitNormalMap.rg where every
-// other variant reads _BumpMap. The hook keeps its name and signature, so one off-stub serves
-// every variant; a slot may then have several consumers on that variant (both hair normals
-// read _SplitNormalMap), and it is bound while any of them is on.
+// on the rest of the family. The hook keeps its name and signature, so one off-stub serves
+// every variant; a slot may then have several consumers on that variant, and it is bound while
+// any of them is on. `supersededBy`: on this variant another subsystem's keyword replaces this
+// one's sampling — the hair shader's _SPECULAR_NORMALMAP reads both hair normals from
+// _SplitNormalMap and never samples _NORMALMAP's _BumpMap — so the subsystem stays off (its
+// off-stub stands in) while that one is enabled.
 export interface HGRPSubsystemVariantOverride {
-  textures: readonly string[];
+  textures?: readonly string[];
   include?: string;
+  supersededBy?: HGRPSubsystemId;
 }
 
 export interface HGRPSubsystem {
@@ -209,14 +217,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     gate: '_UseBumpMap',
     tier: 'static',
     textures: ['_BumpMap'],
-    // The hair shader's _NORMALMAP reads the diffuse half of _SplitNormalMap and never samples
-    // _BumpMap.
-    variants: {
-      CharacterNPR_Hair: {
-        textures: ['_SplitNormalMap'],
-        include: 'lighting/hgrp/hair_diffuse_normal.wgsl',
-      },
-    },
+    variants: { CharacterNPR_Hair: { supersededBy: 'hairSplitNormal' } },
     wgsl: {
       include: 'lighting/hgrp/normal.wgsl',
       hooks: [{ fn: 'hgrp_shading_normal', off: 'normalize(world_normal)' }],
@@ -457,7 +458,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     textures: ['_SplitNormalMap'],
     wgsl: {
       include: 'lighting/hgrp/hair_split_normal.wgsl',
-      hooks: [{ fn: 'hgrp_hair_spec_normal', off: 'normalize(world_normal)' }],
+      hooks: [
+        { fn: 'hgrp_hair_diffuse_normal', off: 'mapped' },
+        { fn: 'hgrp_hair_spec_normal', off: 'mapped' },
+      ],
     },
   },
   {
@@ -565,6 +569,20 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxbase_fresnel.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_fresnel', off: 'color' }],
+    },
+  },
+  // _USE_EDGECOLOR: a band where the sheet meets the opaque scene, by the view-depth gap to the
+  // depth prepass — added (_EdgeColorMode 1) or, at mode 0, the colour tinted and the opacity
+  // carried by the band alone. Off: the colour and opacity as they are.
+  {
+    id: 'edgeColor',
+    gate: '_UseEdgeColor',
+    keyword: '_USE_EDGECOLOR',
+    tier: 'static',
+    shaders: ['VFXBaseV2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxbase_edge_color.wgsl',
+      hooks: [{ fn: 'hgrp_vfxbase_edge_color', off: 'color' }],
     },
   },
   // The polar and screen UV sets a layer's uv weights .z / .w mix in. The authored shader compiles
@@ -686,6 +704,20 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxrefract_blend.wgsl',
       hooks: [{ fn: 'hgrp_vfxrefract_blend', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_SATURATION: the masked color desaturated toward its luma, then blended toward a
+  // _ColorRamp strip read at that luma. Off: the color as it is.
+  {
+    id: 'refractSaturation',
+    gate: '_UseSaturation',
+    keyword: '_USE_SATURATION',
+    tier: 'static',
+    shaders: ['VFXRefract'],
+    textures: ['_ColorRamp'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxrefract_saturation.wgsl',
+      hooks: [{ fn: 'hgrp_vfxrefract_saturation', off: 'rgb' }],
     },
   },
   // _USE_DISSOLVE: a coverage that scales the offset and, by _DissolveAffectBlend, the opacity.
@@ -862,16 +894,59 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     shaders: ['LitEffect'],
     textures: ['_BaseColorMap', '_NormalMap', '_MROMap'],
   },
-  // _EMISSIVE_MAP: emission from the map's four channels. Off: none.
+  // _TWO_BASEMAP: a two-map material, no MRO map — the normal map carries the roughness in B and
+  // the occlusion in A beside an RG normal, the base map's A the metallic. Off: the MRO map and
+  // the AG-packed normal.
+  {
+    id: 'litTwoBaseMap',
+    keyword: '_TWO_BASEMAP',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_two_base_map.wgsl',
+      hooks: [
+        { fn: 'hgrp_liteffect_maps', off: 'hgrp_liteffect_mro_maps(base, packed_normal, mro)' },
+      ],
+    },
+  },
+  // _EMISSIVE_MAP: emission from the map's four channels. Off: none. Selected by the keyword, not
+  // _EnableEmissiveMap: the material editor sets one of _EMISSIVE_MAP / _EMISSIVE_MASK /
+  // _EMISSIVE_NOMAP from _EmissiveMaskChannel, and _EnableEmissiveMap is 1 under each.
   {
     id: 'litEmissive',
-    gate: '_EnableEmissiveMap',
+    keyword: '_EMISSIVE_MAP',
     tier: 'static',
     shaders: ['LitEffect'],
     textures: ['_EmissiveMap'],
     wgsl: {
       include: 'lighting/hgrp/liteffect_emissive.wgsl',
       hooks: [{ fn: 'hgrp_liteffect_emissive', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // _EMISSIVE_MASK: _EmissiveColor masked by a channel of the surface maps (_EmissiveMaskChannel:
+  // base A, normal B, normal A or MRO A). Off: none.
+  {
+    id: 'litEmissiveMask',
+    keyword: '_EMISSIVE_MASK',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_emissive_mask.wgsl',
+      hooks: [{ fn: 'hgrp_liteffect_emissive_mask', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // _DETAIL_MAP: a detail normal reoriented onto the base one, and the detail map's roughness and
+  // albedo tint (or occlusion), by a mask and a view-depth falloff. Off: the base layer as is.
+  {
+    id: 'litDetail',
+    gate: '_EnableDetailMap',
+    keyword: '_DETAIL_MAP',
+    tier: 'static',
+    shaders: ['LitEffect'],
+    textures: ['_DetailMap'],
+    wgsl: {
+      include: 'lighting/hgrp/liteffect_detail.wgsl',
+      hooks: [{ fn: 'hgrp_liteffect_detail', off: 'layer' }],
     },
   },
   // _PARALLAX_MAP: a marched interior layer added to the emission. Off: none.

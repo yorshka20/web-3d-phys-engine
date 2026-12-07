@@ -55,19 +55,16 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'CharacterNPR', enabled: ['normal', 'metallicGloss'] },
   {
     variant: 'CharacterNPR_Hair',
-    enabled: [
-      'ramp',
-      'normal',
-      'spec',
-      'metallicGloss',
-      'hairLines',
-      'hairSplitNormal',
-      'browThrough',
-    ],
+    enabled: ['ramp', 'spec', 'metallicGloss', 'hairLines', 'hairSplitNormal', 'browThrough'],
   },
   {
     variant: 'CharacterNPR_Hair',
-    enabled: ['ramp', 'normal', 'spec', 'metallicGloss', 'hairLines', 'hairSplitNormal'],
+    enabled: ['ramp', 'spec', 'metallicGloss', 'hairLines', 'hairSplitNormal'],
+  },
+  // _NORMALMAP alone: both hair normals from _BumpMap (wulfa / ardelia hair_02)
+  {
+    variant: 'CharacterNPR_Hair',
+    enabled: ['ramp', 'shadowLut', 'normal', 'spec', 'metallicGloss', 'emission', 'hairLines'],
   },
   {
     variant: 'CharacterNPR_Skin',
@@ -78,6 +75,10 @@ const REAL_PERMUTATIONS: HGRPPermutation[] = [
   { variant: 'CharacterNPR_VFX', enabled: [] },
   // wpn_sword_0021_ink's ink trail quads (M_fx_endminf_shuimo_33 / _34)
   { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'sampleTex1', 'sampleTex2', 'softBlend'] },
+  // M_fx_zhuangfy_cyt_jz_20: the scene re-read pushed toward its colour strip
+  { variant: 'VFXRefract', enabled: ['refractMask', 'refractSaturation', 'refractSoftBlend'] },
+  // M_fx_liino_kv_130: the scene-edge band after the rim, on a soft sheet
+  { variant: 'VFXBaseV2', enabled: ['sampleTex0', 'softBlend', 'fresnel', 'edgeColor'] },
   // The entity effect overlays' VFXAdvance keyword sets
   { variant: 'VFXAdvance', enabled: [] },
   { variant: 'VFXAdvance', enabled: ['vfxAdvanceBlend', 'vfxAdvanceCutOff'] },
@@ -102,25 +103,42 @@ const PARTICLE_STREAM_LAYOUTS: string[][] = [
   ['position', 'color', 'uv', 'custom1XY', 'custom2XYZ'],
 ];
 
+// VFXDecal's particle box reads its own stream layout (center, size xyz, custom1.xyz)
+const DECAL_PARTICLE_STREAMS = [
+  'position',
+  'normal',
+  'color',
+  'tangent',
+  'center',
+  'size',
+  'custom1XYZ',
+];
+
 function particleShaderIds(): string[] {
-  return (
-    [
-      'CharacterNPR_VFX',
-      'VFXBaseV2',
-      'VFXRefract',
-      'VFXRadialBlur',
-      'VFXDitherAlpha',
-      'VFXDitherAlphaNoLighting',
-      'LitEffect',
-      'VFXWater',
-    ] as const
-  )
-    .flatMap((variant) => [allOff(variant), allOn(variant)])
-    .flatMap((permutation) =>
-      PARTICLE_STREAM_LAYOUTS.map((streams) =>
-        hgrpParticleShaderId(hgrpPermutationShaderId(permutation), streams),
+  const decal = [allOff('VFXDecal'), allOn('VFXDecal')].map((permutation) =>
+    hgrpParticleShaderId(hgrpPermutationShaderId(permutation), DECAL_PARTICLE_STREAMS),
+  );
+  return [
+    ...decal,
+    ...(
+      [
+        'CharacterNPR_VFX',
+        'VFXBaseV2',
+        'VFXRefract',
+        'VFXRadialBlur',
+        'VFXDitherAlpha',
+        'VFXDitherAlphaNoLighting',
+        'LitEffect',
+        'VFXWater',
+      ] as const
+    )
+      .flatMap((variant) => [allOff(variant), allOn(variant)])
+      .flatMap((permutation) =>
+        PARTICLE_STREAM_LAYOUTS.map((streams) =>
+          hgrpParticleShaderId(hgrpPermutationShaderId(permutation), streams),
+        ),
       ),
-    );
+  ];
 }
 
 // WGSL forbids two declarations of one name in the SAME scope (a nested scope may shadow).

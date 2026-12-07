@@ -1,7 +1,6 @@
 // The CharacterNPR_Hair shading, shared by the hair material (materials/HGRPHair.wgsl) and the
 // under-brow draw of the strands the brow shows through (passes/hgrp_hair_under_brow.wgsl):
-// shade blend under the NPR lighting multiplier through the diffuse half of _SplitNormalMap,
-// and the hair shader's Kajiya-Kay (1989) specular in a shifted multi-lobe form after
+// shade blend under the NPR lighting multiplier through the diffuse hair normal, and the hair shader's Kajiya-Kay (1989) specular in a shifted multi-lobe form after
 // Scheuermann 2004 (hgrp-shading-model.md §3): three lobes
 // around a strand tangent shifted along the specular normal — the primary band colored by the
 // spec ramp, a secondary band in _AnisotropyColor2 where the primary is weak, and a third lobe
@@ -37,19 +36,27 @@ fn hgrp_shade_hair(
         mvp.view_matrix,
         hgrp_object_origin(),
     );
-    // Both normals come from _SplitNormalMap: rg through the normal-map subsystem's hair
-    // include, ba through the hair specular-normal subsystem.
-    let n_dry = hgrp_shading_normal(
+    // _NORMALMAP alone: one _BumpMap normal for both. With _SPECULAR_NORMALMAP both come from
+    // _SplitNormalMap (lighting/hgrp/hair_split_normal.wgsl).
+    let mapped = hgrp_shading_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
         input.uv0,
+    );
+    let n_dry = hgrp_hair_diffuse_normal(
+        input.world_normal,
+        input.world_tangent,
+        input.world_bitangent,
+        input.uv0,
+        mapped,
     );
     let n_spec = hgrp_hair_spec_normal(
         input.world_normal,
         input.world_tangent,
         input.world_bitangent,
         input.uv0,
+        mapped,
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
@@ -146,7 +153,7 @@ fn hgrp_shade_hair(
     let color = hgrp_punctual_lights(
         hgrp_bright_saturation(
             hgrp_wet_bead_color(diffuse, spec, spec_light, hgrp_half_vector(view_dir), wet),
-        ) + fresnel.emission +
+        ) + hgrp_emission(input.uv0) + fresnel.emission +
             hgrp_vfx_special(input.uv0, input.uv1, normalize(input.world_normal), n, view_dir) +
             dissolve_edge,
         HGRPPunctualInputs(
