@@ -115,6 +115,21 @@ happened to a metal-shading fix: three commits for one bug that was still broken
 - **Shader/code comments likewise carry no attempt history.** See the comment-style section:
   a comment says why the code is the way it is, never which versions preceded it.
 
+### Commit in stages, don't split after the fact
+
+User rule, 2026-12-07 (“改动都应该阶段性提交 … 别浪费时间在拆分上”), after an afternoon
+went into carving one working tree into six per-problem commits.
+
+- **Commit as each piece of work is confirmed**, not in one batch at the end. When unsure how
+  fine a commit should be, mark the point with a lightweight `git tag` snapshot and keep
+  going; later `git reset --mixed <tag>` (the tree is kept) and commit from there.
+- **Never hand-split intertwined intermediate state.** If changes were not separated as they
+  were made, commit them together — no hunk-by-hunk staging, temp worktrees or reconstructed
+  in-between file versions.
+- **Only the last commit of a change has to build.** Intermediate commits need not typecheck
+  or pass tests; the final commit of each change must (the "Verifying a change" steps).
+- Snapshot tags are scratch: delete them once committed, never push them.
+
 ## High-Level Architecture
 
 ### Monorepo layout and module resolution (read this first)
