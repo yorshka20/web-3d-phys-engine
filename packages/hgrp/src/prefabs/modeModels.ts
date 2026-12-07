@@ -1,8 +1,8 @@
 // The models a character's combat modes draw it with (a mode's overrideModelKey: zhuangfy's
 // UltMode costume). A mode model is the character's rig in another costume (hgrp-cook convert
 // convertModeModels), so it plays nothing of its own: it is posed from the character's
-// skeleton (PoseSourceComponent) and carried at its origin, and ModeModelSystem shows it in
-// place of the character's body while its mode is on.
+// skeleton (PoseSourceComponent) and carried at its origin, and entering its mode shows it in
+// place of the character's body (CombatStatesComponent).
 import { mat4 } from 'gl-matrix';
 import { readJson } from '@renderer/assets/download';
 import type { GLTFModel } from '@renderer/assets/GltfModel';

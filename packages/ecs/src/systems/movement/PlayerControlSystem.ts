@@ -1,5 +1,4 @@
 import type { SkillKey } from '@animation/locomotion/graph';
-import { CombatModeComponent } from '../../components/combat/CombatModeComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { Input3DComponent, type Input3DPress } from '../../components/interaction/Input3DComponent';
@@ -152,8 +151,7 @@ function keysLetIn(entity: Entity): (key: SkillKey) => boolean {
   const cast = entity.tryGetComponent(SkillCastComponent);
   const skill = cast?.skill;
   if (!slots || skill === undefined) return () => false;
-  const mode = entity.tryGetComponent(CombatModeComponent)?.keys;
-  return (key) => slots.lets(skill, cast!.elapsed, key, mode);
+  return (key) => slots.lets(skill, cast!.elapsed, key);
 }
 
 // The character's graph plays the first seconds of a state that holds the player off

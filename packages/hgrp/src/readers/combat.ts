@@ -1,6 +1,9 @@
 import type { AttackComboTiming } from '@ecs/components/combat/AttackComboComponent';
-import type { CastHook } from '@ecs/components/combat/CastHooksComponent';
-import type { CombatModeDef, CombatModeProps } from '@ecs/components/combat/CombatModeComponent';
+import type {
+  CombatEvent,
+  CombatHook,
+  CombatModeDef,
+} from '@ecs/components/combat/CombatStatesComponent';
 import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
@@ -84,9 +87,9 @@ export interface HGRPCombatPlan {
   // plays in the air), how it drops, and the skill it ends in on landing
   plunge?: { skill: string; dive: SkillDive; end: string };
   slots: Omit<SkillSlotsProps, 'keys'>;
-  modes: CombatModeProps;
-  // What the casts do as their timelines reach it: open and close modes, change the keys
-  hooks: CastHook[];
+  modes: CombatModeDef[];
+  // What the casts do on their states and markers: open and close modes, change the keys
+  hooks: CombatHook[];
   jumps: ActionJump[];
   moves: Map<string, SkillMoveWindow[]>;
   // The skills each skill's cast lets the player cut it short with before its exclusive time,
@@ -324,7 +327,7 @@ export function hgrpCombatPlan(
   const ultimate = bundleSkillOf(battle, 'ultimate');
 
   const modes: CombatModeDef[] = [];
-  const hooks: CastHook[] = [];
+  const hooks: CombatHook[] = [];
   const attackLists: string[][] = [list.map(String)];
 
   // A mode an endless buff switches is opened and closed where the character's timelines create
@@ -343,17 +346,18 @@ export function hgrpCombatPlan(
       const cap = state?.mode?.id === id ? state.mode.seconds : undefined;
       hooks.push(
         ...events.creates.map(({ skill, at }) => ({
-          skill,
-          at,
+          on: marker(skill, at),
           action: {
             kind: 'openMode' as const,
             mode: id,
-            ...(cap === undefined ? {} : { seconds: cap }),
+            lifetime:
+              cap === undefined
+                ? { kind: 'endless' as const }
+                : { kind: 'seconds' as const, seconds: cap },
           },
         })),
         ...events.finishes.map(({ skill, at }) => ({
-          skill,
-          at,
+          on: marker(skill, at),
           action: { kind: 'closeMode' as const, mode: id },
         })),
       );
@@ -372,9 +376,12 @@ export function hgrpCombatPlan(
       const def = modeOf(mode);
       modes.push(def);
       hooks.push({
-        skill: ultimate,
-        at: 0,
-        action: { kind: 'openMode', mode: def.id, seconds: state.mode.seconds },
+        on: { kind: 'enter', state: 'cast', id: ultimate },
+        action: {
+          kind: 'openMode',
+          mode: def.id,
+          lifetime: { kind: 'seconds', seconds: state.mode.seconds },
+        },
       });
       attackLists.push(modeAttackList(def, mode));
     }
@@ -411,8 +418,7 @@ export function hgrpCombatPlan(
         continue;
       }
       hooks.push({
-        skill: ultimate,
-        at: 0,
+        on: { kind: 'enter', state: 'cast', id: ultimate },
         action: {
           kind: 'changeKey',
           change: { key, skill, lifetime: { kind: 'seconds', seconds: length } },
@@ -433,7 +439,7 @@ export function hgrpCombatPlan(
         notes.push(`${id}: ${read}`);
         continue;
       }
-      hooks.push({ skill: id, at: read.at, action: { kind: 'changeKey', change: read.change } });
+      hooks.push({ on: marker(id, read.at), action: { kind: 'changeKey', change: read.change } });
       reach(key, change.skill);
     }
   };
@@ -521,7 +527,7 @@ export function hgrpCombatPlan(
     skills,
     ...(plunge ? { plunge } : {}),
     slots: { base, signals },
-    modes: { modes },
+    modes,
     hooks,
     lists: attackLists,
     jumps,
@@ -529,6 +535,10 @@ export function hgrpCombatPlan(
     allows,
     notes,
   };
+}
+
+function marker(skill: string, at: number): CombatEvent {
+  return { kind: 'marker', skill, at };
 }
 
 // Where the timelines of the skills the character holds create `buff` and finish it, seconds of
@@ -817,7 +827,7 @@ export function hgrpCombat(
     }
   }
 
-  const stances = plan.modes.modes.flatMap((def): LocomotionMode[] => {
+  const stances = plan.modes.flatMap((def): LocomotionMode[] => {
     const own = battle.modes.find((mode) => mode.modeId === def.id)?.locomotion;
     if (!def.locomotion || !own) return [];
     const { f, b } = own.dashes;

@@ -1,4 +1,4 @@
-import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { type SkillCastEnd, SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { StateSkillsComponent } from '../../components/combat/StateSkillsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
@@ -18,7 +18,7 @@ interface Playing {
  * Reports the skill a character's animation graph casts (StateSkillsComponent) on its
  * SkillCastComponent, after the graph has played the frame: entering a state that casts a
  * skill begins a cast on the state's clock, a part of the same cast handing over to the next
- * goes on with it, leaving them ends the cast. A clip played by hand casts on the clip's
+ * goes on with it, leaving them ends the cast — run to its end when the state played out. A clip played by hand casts on the clip's
  * clock. A cast's clock never runs back: one that does (a looped clip wrapping, a seek back)
  * casts the skill again. A state a jump enters goes on with the cast from where it starts,
  * passing over the timeline between (SkillCastComponent.jump); one that begins a cast passes
@@ -45,17 +45,27 @@ export class StateSkillSystem extends System {
         states.playedCast = now?.cast;
         if (goesOn && now.jumped) cast.jump(now.elapsed);
         else if (goesOn) cast.elapsed = now.elapsed;
-        else if (now?.jumped) {
-          cast.begin(now.skill);
-          cast.jump(now.elapsed);
-        } else if (now) cast.begin(now.skill, now.elapsed);
-        else if (cast.skill !== undefined) cast.end();
+        else {
+          cast.end(endOf(anim));
+          if (now?.jumped) {
+            cast.begin(now.skill);
+            cast.jump(now.elapsed);
+          } else if (now) cast.begin(now.skill, now.elapsed);
+        }
       } else if (now && cast.skill !== undefined) {
-        if (now.elapsed < cast.elapsed) cast.begin(now.skill, now.elapsed);
-        else cast.elapsed = now.elapsed;
+        if (now.elapsed < cast.elapsed) {
+          cast.end('completed');
+          cast.begin(now.skill, now.elapsed);
+        } else cast.elapsed = now.elapsed;
       }
     }
   }
+}
+
+// How the cast the graph left ended: a clip played by hand runs on through its parts; a state
+// that handed over at its exit time played out, any other was cut short
+function endOf(anim: AnimGraphComponent): SkillCastEnd {
+  return anim.pick || anim.graph?.machine?.playedOut ? 'completed' : 'interrupted';
 }
 
 function statePlaying(states: StateSkillsComponent, anim: AnimGraphComponent): Playing | undefined {

@@ -69,6 +69,9 @@ export interface AnimMachineView {
   // The crossfade into the current state: the state it fades out of (undefined when the
   // crossfade cut into another, whose blend it fades from) and how far it is, 0 → 1
   fading: { from: string | undefined; progress: number } | undefined;
+  // Whether the state before the current one played out: it handed over at a transition's exit
+  // time, not on a condition alone or a cut (`enter`)
+  playedOut: boolean;
 }
 
 interface CompiledClip {
@@ -390,6 +393,7 @@ interface MachineState {
   // Seconds into the crossfade, of `duration`
   progress: number;
   duration: number;
+  playedOut: boolean;
 }
 
 /**
@@ -465,6 +469,7 @@ export class AnimGraphInstance {
       source: undefined,
       progress: 0,
       duration: 0,
+      playedOut: false,
     }));
   }
 
@@ -501,6 +506,7 @@ export class AnimGraphInstance {
         from: source.kind === 'live' ? root.names[source.state] : undefined,
         progress: machine.duration > 0 ? Math.min(machine.progress / machine.duration, 1) : 1,
       },
+      playedOut: machine.playedOut,
     };
   }
 
@@ -536,6 +542,7 @@ export class AnimGraphInstance {
     machine.phase = machine.phaseFrom = Number.NaN;
     machine.selected = 0;
     machine.source = undefined;
+    machine.playedOut = false;
     this.inertialization = 0;
   }
 
@@ -560,6 +567,7 @@ export class AnimGraphInstance {
     this.program.machines.forEach((machine, i) => {
       this.machines[i].current = machine.entry;
       this.machines[i].selected = 0;
+      this.machines[i].playedOut = false;
     });
     this.seek(0);
   }
@@ -786,6 +794,7 @@ export class AnimGraphInstance {
               selected: machine.selected,
             };
       machine.current = transition.to;
+      machine.playedOut = transition.exitTime !== undefined;
       machine.selected = entry.selected;
       machine.elapsedFrom = entry.elapsed ?? transition.offset * toLength;
       machine.elapsed = machine.elapsedFrom + overshoot;

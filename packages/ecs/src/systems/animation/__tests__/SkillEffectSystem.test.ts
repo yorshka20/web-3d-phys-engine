@@ -238,7 +238,7 @@ describe('StateSkillSystem', () => {
     world.addSystem(new StateSkillSystem());
     const character = world.createEntity('object');
     const anim = world.createComponent(AnimGraphComponent, {}) as AnimGraphComponent;
-    machine = { states: [], current: 'idle', elapsed: 0, fading: undefined };
+    machine = { states: [], current: 'idle', elapsed: 0, fading: undefined, playedOut: false };
     anim.graph = {
       get machine() {
         return machine;

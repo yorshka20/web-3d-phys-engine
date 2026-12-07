@@ -119,7 +119,7 @@ export class SkillSpawnSystem extends System {
     if (cast.skill !== undefined) {
       cast.elapsed += deltaTime;
       const duration = spawns.library.durations.get(cast.skill);
-      if (duration !== undefined && cast.elapsed >= duration) cast.end();
+      if (duration !== undefined && cast.elapsed >= duration) cast.end('completed');
     }
     if (
       spawned.age >= spawned.lifetime ||

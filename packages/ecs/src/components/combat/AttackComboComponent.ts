@@ -1,4 +1,5 @@
 import { Component } from '../../core/ecs/Component';
+import { Layers } from './layers';
 
 // A stretch of a segment's clock, seconds from the segment's start: [start, end)
 export interface AttackComboWindow {
@@ -48,8 +49,9 @@ export class AttackComboComponent extends Component {
   param = '';
   openParam = '';
   segments: readonly AttackComboSegment[] = [];
-  // The segment an attack starts the combo with (a combat mode may change it)
-  start = 0;
+  // The segment an attack starts the combo with, unless a combat mode lays another over it
+  base = 0;
+  starts = new Layers<number>();
   // The segment last begun, -1 for none, and the seconds since it began
   segment = -1;
   elapsed = 0;
@@ -59,6 +61,11 @@ export class AttackComboComponent extends Component {
   constructor(props: AttackComboProps) {
     super(AttackComboComponent.componentName);
     this.assign(props);
+  }
+
+  /** The segment an attack starts the combo with now. */
+  get start(): number {
+    return this.starts.top ?? this.base;
   }
 
   /** The segment an attack asked now plays. */
@@ -91,7 +98,8 @@ export class AttackComboComponent extends Component {
     this.param = '';
     this.openParam = '';
     this.segments = [];
-    this.start = 0;
+    this.base = 0;
+    this.starts.clear();
     this.breakChain();
     this.graphState = undefined;
   }
@@ -100,7 +108,7 @@ export class AttackComboComponent extends Component {
     this.param = props.param;
     this.openParam = props.openParam;
     this.segments = [...props.segments];
-    this.start = props.start ?? 0;
+    this.base = props.start ?? 0;
   }
 
   private within(window: AttackComboWindow): boolean {

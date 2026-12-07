@@ -15,14 +15,16 @@ export interface ModeModelsComponentProps {
 }
 
 /**
- * The models a character's combat modes draw it with (ModeModelSystem): while such a mode is
- * on, its model shows and the character's body hides.
+ * The models a character's combat modes draw it with: while such a mode is on, its model shows
+ * and the character's body hides (CombatStatesComponent: entering the mode does it).
  */
 export class ModeModelsComponent extends Component {
   static componentName = 'ModeModels';
 
   models: readonly ModeModel[];
   body: readonly number[];
+  // The mode models showing now
+  replacing = 0;
 
   constructor(props: ModeModelsComponentProps) {
     super(ModeModelsComponent.componentName);
@@ -40,5 +42,6 @@ export class ModeModelsComponent extends Component {
     super.reset();
     this.models = [];
     this.body = [];
+    this.replacing = 0;
   }
 }

@@ -1,0 +1,204 @@
+import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
+import {
+  type CombatAction,
+  type CombatExitReason,
+  type CombatLifetime,
+  type CombatModeDef,
+  type CombatState,
+  type CombatStateKind,
+  CombatStatesComponent,
+} from '../../components/combat/CombatStatesComponent';
+import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
+import { ModeModelsComponent } from '../../components/rendering/ModeModelsComponent';
+import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
+import type { Entity } from '../../core/ecs/Entity';
+import type { World } from '../../core/ecs/World';
+
+// The character a dispatch runs on
+interface Combatant {
+  world: World;
+  entity: Entity;
+  states: CombatStatesComponent;
+}
+
+/**
+ * Moves a character's combat states on by `deltaTime`: states whose time is up exit, the cast
+ * its SkillCastComponent reports enters (the one before exiting the way it ended), and the
+ * markers the cast's timeline reached run, but not those it jumped over.
+ */
+export function stepCombatStates(world: World, entity: Entity, deltaTime: number): void {
+  const states = entity.getComponent<CombatStatesComponent>(CombatStatesComponent.componentName);
+  const at: Combatant = { world, entity, states };
+  const cast = entity.tryGetComponent(SkillCastComponent);
+
+  for (const state of [...states.states]) {
+    if (!state.open) continue;
+    if (state.remaining !== Infinity && (state.remaining -= deltaTime) <= 0) {
+      exit(at, state, 'expired');
+    }
+  }
+
+  const on = states.cast;
+  if (on && (cast?.skill === undefined || cast.cast !== on.cast)) {
+    const ended = cast?.ended;
+    exit(
+      at,
+      on,
+      ended?.cast === on.cast && ended?.how === 'completed' ? 'completed' : 'interrupted',
+    );
+  }
+  if (!cast || cast.skill === undefined) return;
+  if (!states.cast) {
+    states.cast = enter(at, 'cast', cast.skill, undefined, Infinity);
+    states.cast.cast = cast.cast;
+    states.cast.marker = 0;
+  }
+  const playing = states.cast;
+  for (const state of states.states) {
+    if (state.open && state.owner === playing && state.until !== undefined) {
+      if (cast.elapsed >= state.until) exit(at, state, 'expired');
+    }
+  }
+  const markers = states.markers.get(playing.id) ?? [];
+  while (playing.open && playing.marker! < markers.length) {
+    const hook = markers[playing.marker!];
+    const time = hook.on.kind === 'marker' ? hook.on.at : 0;
+    if (time > cast.elapsed) break;
+    playing.marker!++;
+    if (!cast.skipped(time)) run(at, hook.action, playing);
+  }
+}
+
+/** Ends every combat state of the character, undoing what entering each did. */
+export function unloadCombatStates(entity: Entity): void {
+  entity.tryGetComponent(CombatStatesComponent)?.unload();
+}
+
+function enter(
+  at: Combatant,
+  kind: CombatStateKind,
+  id: string,
+  owner: CombatState | undefined,
+  remaining: number,
+  effects: (state: CombatState) => void = () => {},
+): CombatState {
+  const state: CombatState = {
+    kind,
+    id,
+    owner,
+    children: [],
+    undo: [],
+    remaining,
+    open: true,
+  };
+  at.states.states.push(state);
+  owner?.children.push(state);
+  effects(state);
+  for (const hook of at.states.hooksOf('enter', state)) run(at, hook.action, state);
+  return state;
+}
+
+// Ends `state`: the states it owns first, then what entering it did is undone, then its exit
+// hooks run
+function exit(at: Combatant, state: CombatState, reason: CombatExitReason): void {
+  if (!state.open) return;
+  state.open = false;
+  for (const child of [...state.children].reverse()) exit(at, child, reason);
+  for (const undo of [...state.undo].reverse()) undo(reason);
+  at.states.states = at.states.states.filter((other) => other !== state);
+  if (state.owner) state.owner.children = state.owner.children.filter((c) => c !== state);
+  if (at.states.cast === state) at.states.cast = undefined;
+  for (const hook of at.states.hooksOf('exit', state, reason)) run(at, hook.action, state);
+}
+
+// Runs `action` for an event of `source`. A state it opens for its owner's lifetime is owned by
+// `source` — by `source`'s own owner when `source` is the one exiting.
+function run(at: Combatant, action: CombatAction, source: CombatState): void {
+  switch (action.kind) {
+    case 'openMode': {
+      const def = at.states.modes.get(action.mode);
+      if (!def) throw new Error(`[combat] no mode ${action.mode}`);
+      for (const other of at.states.on('mode')) {
+        if (other.id === def.id || at.states.modes.get(other.id)?.layer === def.layer) {
+          exit(at, other, 'interrupted');
+        }
+      }
+      open(at, 'mode', def.id, action.lifetime, source, (state) => enterMode(at, def, state));
+      return;
+    }
+    case 'closeMode':
+      for (const state of at.states.on('mode', action.mode)) exit(at, state, 'released');
+      return;
+    case 'changeKey': {
+      const slots = at.entity.tryGetComponent(SkillSlotsComponent);
+      if (!slots) return;
+      const { key, skill, lifetime, revertTo } = action.change;
+      if (lifetime.kind === 'permanent') {
+        for (const state of at.states.on('key', key)) exit(at, state, 'released');
+        slots.setBase(key, skill);
+        return;
+      }
+      open(at, 'key', key, lifetime, source, (state) => {
+        state.undo.push(slots.change(key, skill, revertTo));
+      });
+    }
+  }
+}
+
+function open(
+  at: Combatant,
+  kind: CombatStateKind,
+  id: string,
+  lifetime: CombatLifetime,
+  source: CombatState,
+  effects: (state: CombatState) => void,
+): void {
+  const holder = source.open ? source : source.owner;
+  switch (lifetime.kind) {
+    case 'seconds':
+      enter(at, kind, id, undefined, lifetime.seconds, effects);
+      return;
+    case 'endless':
+      enter(at, kind, id, undefined, Infinity, effects);
+      return;
+    case 'owner':
+      enter(at, kind, id, holder, Infinity, effects);
+      return;
+    case 'window':
+      // Only a cast on has a timeline to reach the window's end on
+      if (!source.open || source.kind !== 'cast') return;
+      enter(at, kind, id, source, Infinity, effects).until = lifetime.until;
+  }
+}
+
+// What a mode does while it is on: the attack it starts the combo with, the keys it maps, its
+// own locomotion and the model it draws the character with
+function enterMode(at: Combatant, def: CombatModeDef, state: CombatState): void {
+  const { entity, world } = at;
+  const combo = entity.tryGetComponent(AttackComboComponent);
+  const start = def.attack ? (combo?.segments.findIndex((s) => s.skill === def.attack) ?? -1) : -1;
+  if (combo && start >= 0) state.undo.push(combo.starts.lay(start));
+  const slots = entity.tryGetComponent(SkillSlotsComponent);
+  if (slots && def.keys) state.undo.push(slots.modeKeys.lay(def.keys));
+  const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
+  const locomotion = def.locomotion;
+  if (graph && locomotion) {
+    graph.set(locomotion, true);
+    state.undo.push(() => graph.set(locomotion, false));
+  }
+  const looks = entity.tryGetComponent(ModeModelsComponent);
+  const model = looks?.models.find((row) => row.mode === def.id);
+  const render = model && world.getEntityById(model.entity)?.tryGetComponent(MeshRenderComponent);
+  const body = entity.tryGetComponent(MeshRenderComponent);
+  if (looks && render && body) {
+    const draw = (replaced: boolean) => {
+      render.visible = replaced;
+      looks.replacing += replaced ? 1 : -1;
+      for (const instance of looks.body) body.setInstanceVisible(instance, looks.replacing === 0);
+    };
+    draw(true);
+    state.undo.push(() => draw(false));
+  }
+}

@@ -14,11 +14,11 @@ import {
   AttackComboComponent,
   type AttackComboTiming,
 } from '../components/combat/AttackComboComponent';
-import { type CastHook, CastHooksComponent } from '../components/combat/CastHooksComponent';
 import {
-  CombatModeComponent,
-  type CombatModeProps,
-} from '../components/combat/CombatModeComponent';
+  type CombatHook,
+  type CombatModeDef,
+  CombatStatesComponent,
+} from '../components/combat/CombatStatesComponent';
 import {
   type SkillDive,
   SkillMovesComponent,
@@ -46,6 +46,7 @@ import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
+import { unloadCombatStates } from '../systems/combat/combatStates';
 
 export interface ControlledCharacterOptions {
   // The graph's name, for its errors
@@ -64,13 +65,13 @@ export interface ControlledCharacterOptions {
   // Graph states that hold the player off for their first seconds (LocomotionAnimComponent.holds)
   holds?: Readonly<Record<string, number>>;
   // What its keys cast (SkillSlotsComponent; the skills each key may cast are the set's), its
-  // combat modes (CombatModeComponent), what its casts do as their timelines reach it — open
-  // and close modes, change the keys (CastHooksComponent) — and the windows of its skills it
+  // combat modes and the hooks its skills and modes run on the states of its combat — open and
+  // close modes, change the keys (CombatStatesComponent) — and the windows of its skills it
   // moves in and the skills that drop it from the air (SkillMovesComponent)
   combat?: {
     slots: Omit<SkillSlotsProps, 'keys'>;
-    modes?: CombatModeProps;
-    hooks?: readonly CastHook[];
+    modes?: readonly CombatModeDef[];
+    hooks?: readonly CombatHook[];
     moves?: ReadonlyMap<string, readonly SkillMoveWindow[]>;
     dives?: ReadonlyMap<string, SkillDive>;
   };
@@ -93,8 +94,7 @@ const CONTROL_COMPONENTS = [
   RootMotionComponent,
   AttackComboComponent,
   SkillSlotsComponent,
-  CombatModeComponent,
-  CastHooksComponent,
+  CombatStatesComponent,
   SkillMovesComponent,
   SquadFollowerComponent,
   SquadComponent,
@@ -193,10 +193,9 @@ export function takeCharacterControl(
         keys: set.actions?.keys ?? {},
       }),
     );
-    if (combat.modes) entity.addComponent(world.createComponent(CombatModeComponent, combat.modes));
-    if (combat.hooks?.length) {
-      entity.addComponent(world.createComponent(CastHooksComponent, { hooks: combat.hooks }));
-    }
+    entity.addComponent(
+      world.createComponent(CombatStatesComponent, { modes: combat.modes, hooks: combat.hooks }),
+    );
     if (combat.moves || combat.dives) {
       entity.addComponent(
         world.createComponent(SkillMovesComponent, {
@@ -292,6 +291,8 @@ function setRole(world: World, entity: Entity, tuning: MovementTuning): void {
  * what it played before.
  */
 export function releaseCharacterControl(entity: Entity, previous: ControlledPlayback): void {
+  // Before the components its states changed go: what the states did is undone on them
+  unloadCombatStates(entity);
   for (const component of CONTROL_COMPONENTS) entity.removeComponent(component.componentName);
   Object.assign(
     entity.getComponent<AnimGraphComponent>(AnimGraphComponent.componentName),
