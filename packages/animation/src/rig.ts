@@ -1,4 +1,6 @@
+import { mat4 } from 'gl-matrix';
 import type { AnimationClip } from './clip/types';
+import type { ClothRig } from './cloth/cloth';
 import type { FacialRig } from './facial/facial';
 import type { HumanoidModelBinding } from './humanoid/binding';
 
@@ -19,6 +21,9 @@ export interface AnimatedModel {
   // The character's face rig bound to this hierarchy (attachFacialRig): the resting emotion,
   // the blink, and the ctrl offsets a face clip's weights drive.
   facial?: FacialRig;
+  // The character's bone cloth bound to this hierarchy (attachClothRig): the chains a solver
+  // moves over the animated pose, and the colliders they keep out of.
+  cloth?: ClothRig;
   meshes: readonly AnimatedMesh[];
   // The mesh-carrying nodes of the default scene, flattened
   instances: readonly AnimatedMeshInstance[];
@@ -44,6 +49,23 @@ export interface RigNode {
   rotation: [number, number, number, number]; // quaternion xyzw
   scale: [number, number, number];
   children: number[]; // child node indices
+}
+
+/** Every node's model-space matrix in the model's rest pose (its nodes' own TRS), 16 per node. */
+export function restWorldMatrices(model: AnimatedModel): Float32Array {
+  const nodes = model.nodes ?? [];
+  const out = new Float32Array(nodes.length * 16);
+  const local = mat4.create();
+  const visit = (index: number, parent: mat4 | undefined) => {
+    const n = nodes[index];
+    mat4.fromRotationTranslationScale(local, n.rotation, n.translation, n.scale);
+    const world = out.subarray(index * 16, index * 16 + 16) as unknown as mat4;
+    if (parent) mat4.multiply(world, parent, local);
+    else mat4.copy(world, local);
+    for (const child of n.children) visit(child, world);
+  };
+  for (const root of model.roots ?? []) visit(root, undefined);
+  return out;
 }
 
 // Path -> node index for every node below the model's scene roots ("Bip001/Bip001_Pelvis").

@@ -13,10 +13,7 @@ import {
   createParticleInstanceBufferLayout,
   createParticleShapeBufferLayout,
 } from '../../core/pipeline/vertexLayouts';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { ShaderManager } from '../../core/shaders/ShaderManager';
 import { MATERIAL_BIND_GROUP_LAYOUT_ID } from '../../core/standardMaterialLayout';
 import { WebGPUContext } from '../../core/WebGPUContext';

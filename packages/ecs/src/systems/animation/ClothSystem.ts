@@ -1,0 +1,149 @@
+import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { ClothComponent } from '../../components/rendering/ClothComponent';
+import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
+import { SystemPriorities } from '@ecs/constants/systemPriorities';
+import { Entity } from '@ecs/core/ecs/Entity';
+import { System } from '@ecs/core/ecs/System';
+import type { ClothRig } from '@animation/cloth/cloth';
+import { clothSkinEntries, poseClothColliders, poseClothParticles } from '@animation/cloth/cloth';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
+import type { ClothJob, ClothPalette } from '@renderer/frame/types';
+import { mat4, quat, vec3 } from 'gl-matrix';
+import { resolveGLTFModel } from './skeletonModel';
+
+const IDENTITY = quat.create();
+
+/**
+ * Hands each character's bone cloth (ClothComponent, `model.cloth`) its frame: the animated
+ * pose of the cloth bones and the colliders' nodes, how the character itself moved since the
+ * last frame, and how much of the simulation shows. The renderer's cloth stage simulates it on
+ * the GPU and writes the result into the skins' palettes, so nothing here reads it back: the
+ * CPU skeleton keeps the animated pose of the cloth bones.
+ *
+ * After every system that poses the skeleton or moves the character, so both are final.
+ *
+ * It runs on the presentation clock: while the world's time is stopped the pose and the
+ * character hold still, and the cloth keeps settling onto them at the frame's pace. Otherwise
+ * it steps with the world's time, scale included.
+ */
+export class ClothSystem extends System {
+  private readonly world4 = mat4.create();
+  private readonly inverse = mat4.create();
+  private readonly delta = mat4.create();
+  private readonly rotation = quat.create();
+  private readonly translation = vec3.create();
+
+  constructor() {
+    super('ClothSystem', SystemPriorities.CLOTH, 'render', { clock: 'presentation' });
+  }
+
+  update(frameDelta: number): void {
+    const step = this.world.simulationStep(frameDelta);
+    const deltaTime = step > 0 ? step : frameDelta;
+    const entities = this.world.getEntitiesWithComponents([
+      ClothComponent,
+      SkeletonComponent,
+      Transform3DComponent,
+    ]);
+    for (const entity of entities) {
+      const cloth = entity.getComponent<ClothComponent>(ClothComponent.componentName);
+      const skeleton = entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
+      const model = resolveGLTFModel(entity);
+      const rig = model?.cloth;
+      if (!cloth.enabled || !rig || !skeleton.initialized) {
+        // Stale once it resumes: the next frame restarts from the animated pose
+        cloth.hasPrevious = false;
+        continue;
+      }
+      const job = (cloth.job ??= this.createJob(entity, model, rig));
+      this.fill(job, entity, cloth, skeleton, deltaTime);
+    }
+  }
+
+  private createJob(entity: Entity, model: GLTFModel, rig: ClothRig): ClothJob {
+    const palettes: ClothPalette[] = [];
+    (model.skins ?? []).forEach((skin, skinIndex) => {
+      const entries = clothSkinEntries(rig, skin.joints);
+      if (entries.length === 0) return;
+      const inverseBinds = new Float32Array(entries.length * 8);
+      for (let i = 0; i < entries.length; i += 2) {
+        const joint = entries[i + 1];
+        inverseBinds.set(skin.inverseBindMatrices.subarray(joint * 16, joint * 16 + 16), i * 8);
+      }
+      palettes.push({
+        skinIndex,
+        skinKey: `gltf_${entity.id}_s${skinIndex}`,
+        matrices: new Float32Array(0),
+        entries,
+        inverseBinds,
+      });
+    });
+    return {
+      entityId: entity.numericId,
+      assetId: entity.getComponent<Mesh3DComponent>(Mesh3DComponent.componentName).descriptor
+        .assetId!,
+      rig,
+      anim: new Float32Array(rig.particleCount * 16),
+      colliders: new Float32Array(rig.colliders.count * 8),
+      previousColliders: new Float32Array(rig.colliders.count * 8),
+      inertiaRotation: new Float32Array([0, 0, 0, 1]),
+      inertiaTranslation: new Float32Array(3),
+      worldToModel: new Float32Array([0, 0, 0, 1]),
+      dt: 0,
+      weight: 1,
+      reset: true,
+      palettes,
+    };
+  }
+
+  private fill(
+    job: ClothJob,
+    entity: Entity,
+    cloth: ClothComponent,
+    skeleton: SkeletonComponent,
+    deltaTime: number,
+  ): void {
+    const { rig } = job;
+    const world = skeleton.worldMatrices!;
+    poseClothParticles(rig, world, job.anim);
+    [job.colliders, job.previousColliders] = [job.previousColliders, job.colliders];
+    poseClothColliders(rig, world, job.colliders);
+    for (const palette of job.palettes) palette.matrices = skeleton.palettes[palette.skinIndex];
+
+    const current = entity
+      .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+      .getWorldMatrix(this.world4);
+    mat4.invert(this.inverse, current);
+    mat4.getRotation(this.rotation, this.inverse);
+    job.worldToModel.set(this.rotation);
+
+    // Where a world-fixed point of last frame now sits in model space: last world, then this
+    // frame's inverse
+    let reset = !cloth.hasPrevious;
+    if (cloth.hasPrevious) {
+      mat4.multiply(this.delta, this.inverse, cloth.previousWorld);
+      mat4.getRotation(this.rotation, this.delta);
+      mat4.getTranslation(this.translation, this.delta);
+      job.inertiaRotation.set(this.rotation);
+      job.inertiaTranslation.set(this.translation);
+      reset =
+        vec3.length(this.translation) > rig.teleportDistance ||
+        quat.getAngle(this.rotation, IDENTITY) > rig.teleportRotation;
+    }
+    if (reset) {
+      job.inertiaRotation.set([0, 0, 0, 1]);
+      job.inertiaTranslation.fill(0);
+    }
+    mat4.copy(cloth.previousWorld, current);
+    cloth.hasPrevious = true;
+
+    const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
+    const weight = cloth.weightCurve === undefined ? 1 : (curves?.get(cloth.weightCurve) ?? 1);
+    job.weight = Math.min(Math.max(weight, 0), 1);
+    if (reset) job.previousColliders.set(job.colliders);
+    job.dt = deltaTime;
+    job.reset = reset;
+  }
+}

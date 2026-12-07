@@ -41,37 +41,6 @@ export interface PMXMaterialShaderModule extends ShaderModule {
 }
 
 /**
- * PMX Morph Compute Shader Module Definition
- */
-export interface PMXMorphComputeShaderModule extends ShaderModule {
-  id: 'pmx_morph_compute_shader';
-  name: 'PMX Morph Compute Shader';
-  description: 'PMX morph compute shader';
-  type: 'compute';
-  sourceCode: string;
-  includes: string[];
-  compilationOptions: {
-    vertexFormat: VertexFormat[];
-    defines?: {
-      ENABLE_PMX_MORPH_COMPUTE?: boolean;
-      ENABLE_MORPH_PROCESSING?: boolean;
-    };
-  };
-  runtimeParams: Record<string, never>;
-  renderState: {
-    blendMode: 'alpha-blend';
-    depthTest: true;
-    depthWrite: true;
-    cullMode: 'back';
-    frontFace: 'ccw';
-    sampleCount: 1;
-  };
-  version: string;
-  author: string;
-  tags: string[];
-}
-
-/**
  * Default parameter definitions for PMX Material
  */
 export const PMX_MATERIAL_DEFAULT_PARAMS = {

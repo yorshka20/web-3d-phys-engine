@@ -50,6 +50,7 @@ export enum SystemPriorities {
   LIGHT_GROUPS = 8019, // Step light group cross-fades into the member lights' weights
   FOLLOW_CAMERA = 8020, // Place follow cameras on their targets' final transforms
   SKILL_CAMERA = 8021, // Let a followed character's skill camera take over (or blend back to) the follow camera's view
+  CLOTH = 8022, // Hand the bone cloth the frame's final pose and transform (simulated on the GPU)
   RENDER = 9999, // Final rendering
 }
 

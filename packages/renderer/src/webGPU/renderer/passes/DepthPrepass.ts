@@ -16,10 +16,7 @@ import {
 import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';

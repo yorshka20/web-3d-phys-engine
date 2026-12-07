@@ -149,6 +149,17 @@ struct with an identity model) and the batch from group 1 binding 4
 Groups 2/3 are the material family's. Pipelines are built by the particle stage
 (`webGPU/renderer/particles/`), not through the semantic mesh pipeline key.
 
+### 6. Compute shaders
+
+A compute shader is a catalog module like any other (`type: 'compute'`, no render state), split
+the same way so every kernel can share its pieces: its structs in `core/` (`cloth_types.wgsl`,
+`collider_types.wgsl`, `palette_patch_types.wgsl`), its `@group(0)` declarations in `bindings/`
+(one file per pipeline layout), binding-free functions in `math/` (`quaternion.wgsl`,
+`collision.wgsl`), and only the entry point plus the helpers that read its bindings in
+`compute/`. A stage takes the compiled module from `ShaderManager.getShaderModule(id)`; the GPU
+tests compile the same catalog module through `composeShaderSource` (`compose.ts`), the one
+composition the compiler uses too. Design: kb `design/engine-architecture/compute-pass.md`.
+
 ## Directory Structure
 
 ```
@@ -161,12 +172,17 @@ shaders/
 │   ├── gltf_skinning.wgsl  # glTF linear-blend skinning (group-1 joint palette)
 │   ├── particle_instance.wgsl # Particle vertex input (shape + instance record), batch uniforms
 │   ├── particle_expand.wgsl   # particle_expand(): Shuriken's per-mode vertex expansion to world space
+│   ├── cloth_types.wgsl    # Bone cloth step, particle, chain and state structs
+│   ├── collider_types.wgsl # Sphere / capsule / plane collider
+│   ├── palette_patch_types.wgsl # Joint palette patch entries
 │   └── types.wgsl          # Type aliases
 ├── math/                   # Mathematical utilities
 │   ├── color.wgsl         # Color space conversions
 │   ├── geometry.wgsl      # Geometry calculations
 │   ├── vector.wgsl        # Vector operations
-│   └── noise.wgsl         # Noise functions
+│   ├── noise.wgsl         # Noise functions
+│   ├── quaternion.wgsl    # Quaternion rotate / multiply / scale / between / to-matrix
+│   └── collision.wgsl     # collide(): push a sphere out of a collider
 ├── lighting/               # Lighting models
 │   ├── phong.wgsl         # Phong lighting
 │   ├── pbr.wgsl           # Physically-based rendering
@@ -182,7 +198,9 @@ shaders/
 │   ├── water_bindings.wgsl # Water material bindings
 │   ├── fire_bindings.wgsl # Fire material bindings
 │   ├── simple_bindings.wgsl # Basic bindings
-│   └── particle_bindings.wgsl # Group-1 binding 4: the particle batch uniforms
+│   ├── particle_bindings.wgsl # Group-1 binding 4: the particle batch uniforms
+│   ├── cloth_simulate_bindings.wgsl # Group 0 of the cloth simulate kernel
+│   └── palette_patch_bindings.wgsl  # Group 0 of the palette patch kernel
 ├── materials/              # Complete material shaders
 │   ├── PMXMaterial.wgsl   # PMX model material
 │   ├── WaterMaterial.wgsl # Water animation material
@@ -198,6 +216,10 @@ shaders/
 │   ├── deferred.wgsl      # Deferred rendering
 │   ├── environment_bake.wgsl # Environment → IBL cubemap (GGX mips) + L1 SH probe (EnvironmentBakePass)
 │   └── shadow.wgsl        # Shadow mapping
+├── compute/                # Compute entry points
+│   ├── cloth_simulate.wgsl # Bone cloth: one workgroup per character
+│   └── palette_patch.wgsl  # Simulated joints into a skin's joint palette
+├── compose.ts             # composeShaderSource(): includes + runtimeParams + main file
 ├── types/                  # TypeScript definitions
 │   └── material.ts        # ShaderModule interfaces and factories
 ├── registry.ts            # Shader fragment registry

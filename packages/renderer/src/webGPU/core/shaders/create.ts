@@ -33,7 +33,6 @@ import {
   ParticleUnlitShaderModule,
   PMX_MATERIAL_DEFAULT_PARAMS,
   PMXMaterialShaderModule,
-  PMXMorphComputeShaderModule,
   PulsewaveShaderModule,
   WATER_MATERIAL_DEFAULT_PARAMS,
   WaterMaterialShaderModule,
@@ -82,45 +81,6 @@ export function createPMXMaterialShaderModule(): PMXMaterialShaderModule {
     version: '1.0.0',
     author: 'WebGPU 3D Physics Engine',
     tags: ['pmx', 'material', 'multi-texture', 'toon-shading'],
-  };
-}
-
-/**
- * Create PMX Morph Compute Shader Module
- */
-export function createPMXMorphComputeShaderModule(): PMXMorphComputeShaderModule {
-  return {
-    id: 'pmx_morph_compute_shader',
-    name: 'PMX Morph Compute Shader',
-    description: 'PMX morph compute shader',
-    type: 'compute',
-    fileName: 'compute/PMXMorphCompute.wgsl',
-    sourceCode: shaderFragmentRegistry.get('compute/PMXMorphCompute.wgsl') || '',
-    includes: [
-      'core/constants.wgsl',
-      'core/uniforms.wgsl',
-      'core/vertex_types.wgsl',
-      'bindings/pmx_morph_compute_bindings.wgsl',
-    ],
-    compilationOptions: {
-      vertexFormat: ['full'],
-      defines: {
-        ENABLE_PMX_MORPH_COMPUTE: true,
-        ENABLE_MORPH_PROCESSING: true,
-      },
-    },
-    runtimeParams: {},
-    renderState: {
-      blendMode: 'alpha-blend',
-      depthTest: true,
-      depthWrite: true,
-      cullMode: 'back',
-      frontFace: 'ccw',
-      sampleCount: 1,
-    },
-    version: '1.0.0',
-    author: 'WebGPU 3D Physics Engine',
-    tags: ['pmx', 'morph', 'compute'],
   };
 }
 
@@ -1026,6 +986,51 @@ export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
 // compiled. Adding a shader = one .wgsl file under shaders/ (auto-registered by the fragment
 // registry glob) + one factory entry here. HGRP material and pass shaders are not listed: they
 // are derived per permutation (createDerivedShaderModule).
+function createComputeShaderModule(
+  id: string,
+  fileName: string,
+  includes: string[],
+  description: string,
+): ShaderModule {
+  return {
+    id,
+    name: id,
+    description,
+    type: 'compute',
+    fileName,
+    sourceCode: shaderFragmentRegistry.get(fileName) || '',
+    includes,
+    compilationOptions: { vertexFormat: [] },
+  };
+}
+
+export const CLOTH_SIMULATE_SHADER = 'cloth_simulate';
+export const PALETTE_PATCH_SHADER = 'palette_patch';
+
+export function createClothSimulateShaderModule(): ShaderModule {
+  return createComputeShaderModule(
+    CLOTH_SIMULATE_SHADER,
+    'compute/cloth_simulate.wgsl',
+    [
+      'core/cloth_types.wgsl',
+      'core/collider_types.wgsl',
+      'bindings/cloth_simulate_bindings.wgsl',
+      'math/quaternion.wgsl',
+      'math/collision.wgsl',
+    ],
+    "Bone cloth: steps one character's chains per workgroup",
+  );
+}
+
+export function createPalettePatchShaderModule(): ShaderModule {
+  return createComputeShaderModule(
+    PALETTE_PATCH_SHADER,
+    'compute/palette_patch.wgsl',
+    ['core/palette_patch_types.wgsl', 'bindings/palette_patch_bindings.wgsl'],
+    "Writes simulated joints into a skin's joint palette",
+  );
+}
+
 export function createShaderModules(): ShaderModule[] {
   return [
     createDefaultShaderModule(),
@@ -1034,12 +1039,13 @@ export function createShaderModules(): ShaderModule[] {
     createEmissiveShaderModule(),
     createPulsewaveShaderModule(),
     createPMXMaterialShaderModule(),
-    createPMXMorphComputeShaderModule(),
     createWaterMaterialShaderModule(),
     createFireMaterialShaderModule(),
     createGLTFMaterialShaderModule(),
     createHGRPOutlineShaderModule(),
     createParticleUnlitShaderModule(),
     createHGRPOutlineShaderModule(true),
+    createClothSimulateShaderModule(),
+    createPalettePatchShaderModule(),
   ];
 }

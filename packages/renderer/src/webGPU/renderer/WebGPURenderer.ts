@@ -47,6 +47,8 @@ import { BlitPass } from './passes/BlitPass';
 import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
+import { ClothStage } from './compute/cloth/ClothStage';
+import { ComputePass } from './compute/ComputePass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
 import {
@@ -72,8 +74,6 @@ import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
 import { TonemapPass } from './passes/TonemapPass';
 import {
   BindGroup,
-  ComputePass,
-  ComputePassDescriptor,
   ContextConfig,
   IWebGPURenderer,
   RenderPass,
@@ -83,6 +83,7 @@ import {
 
 /** The frame's pass chain, in execution order. */
 interface FramePasses {
+  computePass: ComputePass;
   environmentBakePass: EnvironmentBakePass;
   sharpenPass: SharpenPass;
   characterShadowPass: CharacterShadowPass;
@@ -161,6 +162,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
   // frame orchestration (renderer-private, constructor-wired)
+  private readonly computePass: ComputePass;
   private readonly environmentBakePass: EnvironmentBakePass;
   private readonly sharpenPass: SharpenPass;
   private readonly characterShadowPass: CharacterShadowPass;
@@ -305,6 +307,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Seeded so the FXAA input is a real texture before the first frame rebinds it
 
     const passes = this.createPasses();
+    this.computePass = passes.computePass;
     this.environmentBakePass = passes.environmentBakePass;
     this.sharpenPass = passes.sharpenPass;
     this.characterShadowPass = passes.characterShadowPass;
@@ -350,13 +353,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   beginRenderPass(descriptor: RenderPassDescriptor): RenderPass {
     throw new Error('Method not implemented.');
   }
-  beginComputePass(descriptor?: ComputePassDescriptor): ComputePass {
-    throw new Error('Method not implemented.');
-  }
   setRenderPipeline(pipeline: RenderPipeline): void {
-    throw new Error('Method not implemented.');
-  }
-  setComputePipeline(pipeline: GPUComputePipeline): void {
     throw new Error('Method not implemented.');
   }
   setBindGroup(index: number, bindGroup: BindGroup): void {
@@ -474,6 +471,8 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     return {
+      // In dependency order: a stage reading another's output comes after it
+      computePass: new ComputePass([new ClothStage()]),
       environmentBakePass: new EnvironmentBakePass(),
       sharpenPass: new SharpenPass(),
       characterShadowPass,
@@ -976,6 +975,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     try {
       const frameData = await this.entityVfxResolver.resolve(sourceFrame, false);
       await Promise.all([
+        this.computePass.preload(frameData),
         this.characterShadowPass.preload(frameData),
         this.depthPrepass.preload(frameData),
         this.forwardPass.preload(frameData),
@@ -1009,11 +1009,6 @@ export class WebGPURenderer implements IWebGPURenderer {
     const commandEncoder = this.device.createCommandEncoder();
     this.gpuPassTimer.beginFrame(commandEncoder);
 
-    // do computePass before renderPass
-
-    // begin compute pass. used for morph type1 animation
-    // await this.computePass(commandEncoder, frameData);
-
     // pass sequence: depth prepass (sampleable scene depth for screen-space effects),
     // forward shading into the HDR scene-color target, bloom chain over it, tonemap
     // composite+resolve to encoded LDR, then the anti-aliasing stages the scene settings
@@ -1035,6 +1030,9 @@ export class WebGPURenderer implements IWebGPURenderer {
       (2 * jitterY) / canvas.height,
     );
 
+    // Compute first: its stages write buffers the passes below read, and must be the frame's
+    // first writer of those the passes upload too (ComputeStage)
+    this.computePass.prepare(frameData);
     // The light rig and the shadow volume first: the SceneLighting uniform carries the rig's
     // count and the shadow map's light camera to the shading.
     const lightCount = packSceneLights(this.punctualLightData, frameData.scene.lights);
@@ -1068,6 +1066,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       0,
       packHGRPDebugView(this.debugViewData),
     );
+    this.computePass.encode(commandEncoder);
     this.environmentBakePass.execute(commandEncoder);
     this.characterShadowPass.execute(commandEncoder, frameData);
     this.depthPrepass.execute(commandEncoder, frameData);
@@ -1301,160 +1300,6 @@ export class WebGPURenderer implements IWebGPURenderer {
     return this.sceneLightingBuffer;
   }
 
-  private async computePass(
-    commandEncoder: GPUCommandEncoder,
-    frameData: FrameData,
-  ): Promise<void> {
-    const computePassRenderables = frameData.renderables.filter(
-      (renderable) => renderable.computePass,
-    );
-    const modelCount = computePassRenderables.length;
-    if (modelCount === 0) {
-      return;
-    }
-
-    const computePass = commandEncoder.beginComputePass({
-      label: 'pmx morph compute pass',
-    });
-
-    // prepare bind group layout
-    const computeBindGroupLayout = this.pmxAnimationBufferManager.initAnimationBindGroupLayout();
-    const maxVertices = computePassRenderables
-      .map((e) => e.vertexCount || 0)
-      .reduce((a, b) => Math.max(a, b), 0);
-
-    // create batchVertexBuffer. this will contain all the vertices for all the renderables in the compute pass
-    const {
-      vertexBufferSize,
-      batchVertexBuffer,
-      batchMorphInfoBuffer,
-      batchMorphTargetBuffer,
-      batchMorphWeightBuffer,
-      batchOutputVertexBuffer,
-    } = this.pmxAnimationBufferManager.initializeMorphComputeBuffers(maxVertices, modelCount);
-    // write vertices and morph data to batchVertexBuffer
-    computePassRenderables.forEach((entity, index) => {
-      const offset = index * maxVertices * 17; // 17 floats per vertex
-      this.device.queue.writeBuffer(batchVertexBuffer, offset, entity.geometryData.vertices.buffer);
-
-      // const morphOffset = index * vertexBufferSize;
-      // this.device.queue.writeBuffer(batchVertexBuffer, morphOffset, entity.morphData.buffer);
-    });
-
-    const bindGroup = this.bindGroupManager.getBindGroup('pmx_morph_compute_bind_group');
-    if (!bindGroup) {
-      // Initialize animation buffers and bind group
-      this.pmxAnimationBufferManager.initAnimationBuffersAndBindGroup(
-        batchMorphInfoBuffer,
-        batchVertexBuffer,
-        batchMorphTargetBuffer,
-        batchMorphWeightBuffer,
-        batchOutputVertexBuffer,
-        computeBindGroupLayout,
-      );
-    }
-
-    const batchBuffers: GPUBuffer[] = [];
-    for (const renderable of computePassRenderables) {
-      const pmxAssetId = renderable.pmxAssetId;
-      if (!pmxAssetId) {
-        throw new Error('PMX asset not found');
-      }
-
-      const assetDescriptor = renderable.pmxComponent?.resolveAsset<'pmx_model'>();
-      if (!assetDescriptor) {
-        throw new Error('PMX asset not found');
-      }
-      const computeVertexBuffer =
-        this.gpuResourceCoordinator.createPMXGeometryVertexBufferForComputePass(assetDescriptor);
-      batchBuffers.push(computeVertexBuffer);
-    }
-
-    const computePipeline = await this.pipelineFactory.createCustomComputePipeline(
-      'pmx_morph_compute_shader',
-      {
-        purpose: 'custom',
-        workgroupSize: [64, 1, 1],
-        requiredBindGroups: [5], // COMPUTE_DATA. TODO: remove this field.
-      },
-    );
-
-    computePass.setPipeline(computePipeline);
-
-    // Get the pre-created compute bind group
-    const computeBindGroup = this.bindGroupManager.getBindGroup('pmx_morph_compute_bind_group');
-    if (computeBindGroup) {
-      computePass.setBindGroup(0, computeBindGroup);
-
-      // Calculate workgroup count based on vertex count
-      const workgroups = Math.ceil(maxVertices / 64);
-      computePass.dispatchWorkgroups(workgroups, computePassRenderables.length, 1);
-    }
-
-    computePass.end();
-  }
-
-  /**
-   * Update morph buffers with PMX model data
-   */
-  updateMorphBuffers(
-    pmxAssetId: string,
-    vertexCount: number,
-    maxMorphTargets: number,
-    morphTargets: Float32Array,
-    morphWeights: Float32Array,
-  ): void {
-    // Update morph info buffer
-    const morphInfo = new Uint32Array([vertexCount, maxMorphTargets]);
-    const morphInfoBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_info_buffer`);
-    if (morphInfoBuffer) {
-      this.device.queue.writeBuffer(morphInfoBuffer, 0, morphInfo);
-    }
-
-    // Update morph target buffer
-    const morphTargetBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_target_buffer`);
-    if (morphTargetBuffer) {
-      this.device.queue.writeBuffer(
-        morphTargetBuffer,
-        0,
-        morphTargets.buffer,
-        morphTargets.byteOffset,
-        morphTargets.byteLength,
-      );
-    }
-
-    // Update morph weight buffer
-    const morphWeightBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_weight_buffer`);
-    if (morphWeightBuffer) {
-      this.device.queue.writeBuffer(
-        morphWeightBuffer,
-        0,
-        morphWeights.buffer,
-        morphWeights.byteOffset,
-        morphWeights.byteLength,
-      );
-    }
-
-    console.log(
-      `[WebGPURenderer] Updated morph buffers: ${vertexCount} vertices, ${maxMorphTargets} morph targets`,
-    );
-  }
-
-  /**
-   * Update only morph weights (for animation updates)
-   */
-  updateMorphWeights(pmxAssetId: string, morphWeights: Float32Array): void {
-    const morphWeightBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_weight_buffer`);
-    if (morphWeightBuffer) {
-      this.device.queue.writeBuffer(
-        morphWeightBuffer,
-        0,
-        morphWeights.buffer,
-        morphWeights.byteOffset,
-        morphWeights.byteLength,
-      );
-    }
-  }
   getDevice(): GPUDevice {
     return this.device;
   }

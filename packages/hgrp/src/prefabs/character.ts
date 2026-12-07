@@ -5,6 +5,7 @@ import { WeatherExposureComponent } from '@ecs/components/environment/WeatherExp
 import { AnimCurvesComponent } from '@ecs/components/rendering/AnimCurvesComponent';
 import { AnimEventsComponent } from '@ecs/components/rendering/AnimEventsComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import { ClothComponent } from '@ecs/components/rendering/ClothComponent';
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { ParameterVisibilityComponent } from '@ecs/components/rendering/ParameterVisibilityComponent';
@@ -13,6 +14,8 @@ import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRender
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { preloadEntities } from '@ecs/systems/rendering/preload';
+import { attachClothRig } from '@animation/cloth/cloth';
+import { animatorHash } from '@animation/clip/parameters';
 import { attachFacialRig } from '@animation/facial/facial';
 import { attachHumanoidRig } from '@animation/humanoid/binding';
 import { nodePaths } from '@animation/rig';
@@ -246,6 +249,11 @@ function createCharacterEntity(
   );
   // The face layer (FacialSystem) runs only where the model carries a face rig
   entity.addComponent(world.createComponent(FacialComponent, {}));
+  // Bone cloth (ClothSystem) runs only where the model carries a cloth rig; the clips say how
+  // much of it shows
+  entity.addComponent(
+    world.createComponent(ClothComponent, { weightCurve: animatorHash('MagicaClothWeight') }),
+  );
 
   // No material: an HGRP primitive is drawn from the material joined onto it at load time.
   // Hidden until the load has everything it draws with ready: shown earlier, it would stand in
@@ -402,9 +410,12 @@ export async function loadHGRPCharacterModel(
       `[hgrp] ${character.label}: avatar.json and avatar.binding.json must both be present; humanoid clips will not move the body`,
     );
   }
-  const { facial, attachments } = character.source;
+  const { facial, cloth, attachments } = character.source;
   if (facial) {
     attachFacialRig(model, await readJson(facial));
+  }
+  if (cloth) {
+    attachClothRig(model, await readJson(cloth));
   }
   const layout = attachments ? await readJson<HGRPAttachmentLayout>(attachments) : undefined;
   character.mounts = resolveMounts(model, layout);

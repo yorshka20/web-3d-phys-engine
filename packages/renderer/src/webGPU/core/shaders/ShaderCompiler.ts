@@ -4,7 +4,7 @@
 import { Inject, Injectable } from '../decorators/inject';
 import { ServiceTokens } from '../decorators/DIContainer';
 import { resolveShaderFragment, shaderFragmentRegistry } from './registry';
-import { shaderParamsLayout, shaderParamsWGSL } from './params';
+import { composeShaderSource } from './compose';
 import {
   CompiledShader,
   ShaderCompilationResult,
@@ -22,8 +22,6 @@ import {
 export class ShaderCompiler {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
-
-  private includeCache: Map<string, string> = new Map();
 
   /**
    * Compile a shader module with comprehensive error handling and validation
@@ -147,102 +145,12 @@ export class ShaderCompiler {
    * This is the core method that handles the shader composition process
    */
   private composeShaderCode(module: ShaderModule): string {
-    const compositionLog: string[] = [];
-    let composedCode = '';
-
-    try {
-      // Add composition header comment
-      composedCode += `// Composed shader: ${module.id}\n`;
-      composedCode += `// Generated at: ${new Date().toISOString()}\n`;
-      composedCode += `// Includes: ${(module.includes || []).join(', ')}\n`;
-      composedCode += `// Main file: ${module.fileName}\n\n`;
-
-      // Load and compose include fragments in order
-      if (module.includes && module.includes.length > 0) {
-        compositionLog.push(`Loading ${module.includes.length} include fragments...`);
-
-        for (const [index, include] of module.includes.entries()) {
-          compositionLog.push(`[${index + 1}/${module.includes.length}] Loading: ${include}`);
-
-          try {
-            const includeCode = this.loadShaderFragment(include);
-            composedCode += `// === ${include} ===\n`;
-            composedCode += includeCode.trim() + '\n\n';
-            compositionLog.push(`✓ Successfully loaded: ${include}`);
-          } catch (error) {
-            const errorMsg = `Failed to load include fragment: ${include}`;
-            compositionLog.push(`✗ ${errorMsg}`);
-            throw new Error(
-              `${errorMsg}. Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            );
-          }
-        }
-      }
-
-      // The module's runtimeParams block, generated right before the main file so the shader
-      // can read `shader_params.<name>` without declaring the struct or its binding itself.
-      const paramsCode = shaderParamsWGSL(shaderParamsLayout(module.runtimeParams));
-      if (paramsCode) {
-        composedCode += `// === generated: ${module.id} runtimeParams ===\n`;
-        composedCode += paramsCode + '\n\n';
-        compositionLog.push('✓ Generated runtimeParams block');
-      }
-
-      // Load main shader file
-      compositionLog.push(`Loading main shader: ${module.fileName}`);
-      try {
-        const mainCode = module.sourceCode;
-        composedCode += `// === ${module.fileName} (main) ===\n`;
-        composedCode += mainCode.trim();
-        compositionLog.push(`✓ Successfully loaded main shader: ${module.fileName}`);
-      } catch (error) {
-        const errorMsg = `Failed to load main shader: ${module.fileName}`;
-        compositionLog.push(`✗ ${errorMsg}`);
-        throw new Error(
-          `${errorMsg}. Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        );
-      }
-
-      // Add composition footer
-      composedCode += `\n\n// === End of composed shader: ${module.id} ===`;
-
-      // Log composition success
-      console.debug(`Shader composition successful for ${module.id}:`, compositionLog.join('\n'));
-
-      return composedCode;
-    } catch (error) {
-      const errorMsg = `Shader composition failed for ${module.id}`;
-      console.error(errorMsg, {
-        error: error instanceof Error ? error.message : 'Unknown error',
-        compositionLog,
-        includes: module.includes,
-        sourceFile: module.fileName,
-      });
-      throw error;
-    }
-  }
-
-  /**
-   * Load shader fragment content from fragment registry
-   */
-  private loadShaderFragment(filePath: string): string {
-    // Check cache first
-    if (this.includeCache.has(filePath)) {
-      return this.includeCache.get(filePath)!;
-    }
-
-    // Look up in fragment registry (files and on-demand generated fragments)
-    const content = resolveShaderFragment(filePath);
-
-    if (!content) {
-      throw new Error(
-        `Shader fragment not found: ${filePath}. Available fragments: ${Array.from(shaderFragmentRegistry.keys()).join(', ')}`,
-      );
-    }
-
-    // Cache the content
-    this.includeCache.set(filePath, content);
-    return content;
+    return (
+      `// Composed shader: ${module.id}\n` +
+      `// Includes: ${(module.includes || []).join(', ')}\n` +
+      `// Main file: ${module.fileName}\n\n` +
+      composeShaderSource(module)
+    );
   }
 
   /**
@@ -360,13 +268,6 @@ export class ShaderCompiler {
       warnings,
       suggestions,
     };
-  }
-
-  /**
-   * Clear compilation cache
-   */
-  clearCache(): void {
-    this.includeCache.clear();
   }
 
   /**

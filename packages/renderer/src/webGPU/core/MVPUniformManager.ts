@@ -5,7 +5,7 @@ import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import { persistent, type OwnedKey, scoped } from './resourceGraph';
-import { instanceKey } from './drawOwnership';
+import { type DrawOwner, instanceKey } from './drawOwnership';
 import { BufferType } from './types';
 import { GeometryCacheItem } from './types/geometry';
 
@@ -301,13 +301,23 @@ export class MVPUniformManager {
     if (!skinKey || !boneMatrices) {
       return this.getIdentityJointBuffer();
     }
+    return this.jointPalette(renderable, skinKey, boneMatrices, frameData);
+  }
 
-    const buffer = this.getOrCreateJointBuffer(
-      instanceKey(renderable, skinKey),
-      boneMatrices.byteLength,
-    );
+  /**
+   * The joint palette buffer of `skinKey`, holding `matrices` from the frame's first call on.
+   * A compute stage that edits the palette asks here before anything draws: the later uploads
+   * of the frame are skipped, so the edit is what every pass reads.
+   */
+  jointPalette(
+    owner: DrawOwner,
+    skinKey: string,
+    matrices: Float32Array,
+    frameData: FrameData,
+  ): GPUBuffer {
+    const buffer = this.getOrCreateJointBuffer(instanceKey(owner, skinKey), matrices.byteLength);
     if (this.firstUpload(`palette:${skinKey}`, frameData)) {
-      this.device.queue.writeBuffer(buffer, 0, boneMatrices);
+      this.device.queue.writeBuffer(buffer, 0, matrices);
     }
     return buffer;
   }

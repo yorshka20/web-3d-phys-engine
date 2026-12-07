@@ -259,7 +259,7 @@ which extracts per-entity render data, assembles `FrameData`, and calls
   (`createRenderPipeline`) stalls the frame that first draws with it. `WebGPURenderer.preload`
   (driven by `WebGPURenderSystem.preload`) resolves hidden draws' geometry, bindings and every
   pass's pipelines off the frame (`createRenderPipelineAsync`; pass-private pipelines through
-  `core/pipeline/RenderPipelineCache`) — the HGRP stage keeps a character hidden until it is done.
+  `core/pipeline/PipelineCache`) — the HGRP stage keeps a character hidden until it is done.
 - **No render graph.** `WebGPURenderer.renderTick` is a single forward pass, encoded from
   sorted flat draw lists (opaque state-sorted, transparent back-to-front; async prepare, then
   fully synchronous encode). No grouping structure — state dedup comes from sort order.
@@ -393,9 +393,12 @@ Current state that is easy to misread as bugs or dead code — check here before
   `?stage=` (`gltfModel`, `hgrp`); the PMX/zzz stage branches and imports are commented out
   (intentional, commits `305753b`, `07028f8`). Touching PMX paths requires re-enabling a stage
   first.
-- **The compute pass is disabled**: `// await this.computePass(...)` in
-  `WebGPURenderer.renderTick`. The PMX morph-compute path (`PMXAnimationBufferManager`,
-  `compute/PMXMorphCompute.wgsl`) is dormant, part of stalled PMX morph animation work.
+- **Per-frame compute is `ComputePass`** (`webGPU/renderer/compute/`): one compute pass ahead of
+  every render pass, running `ComputeStage`s in dependency order (bone cloth, `ClothStage`, which
+  rewrites skin palettes after the CPU upload). Only work whose result the GPU alone reads this
+  frame goes there; IK stays on the CPU. Kernel tests are `*.gpu.test.ts`
+  (`pnpm --filter @web-3d-phys-engine/renderer test:gpu`, headless Chromium on SwiftShader; run
+  `pnpm exec playwright install chromium` once). The old PMX morph compute path was removed.
 - **2D-era code: the keep/delete decision is settled** (2026-08-31). Deleted, because a 3D
   counterpart supersedes them: `canvas2d/` + the ecs 2D `RenderSystem` (→ WebGPURenderSystem;
   canvas-element management survives in `renderer/src/base/CanvasLayer`), 2D `TransformSystem`

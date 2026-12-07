@@ -19,10 +19,7 @@ import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';

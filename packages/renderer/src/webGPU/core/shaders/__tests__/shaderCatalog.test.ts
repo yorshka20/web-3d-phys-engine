@@ -25,7 +25,7 @@ import {
 } from '../create';
 import { hgrpDissolveClipWgsl } from '../dissolveClip';
 import { resolveShaderFragment, shaderFragmentRegistry } from '../registry';
-import { shaderParamsLayout, shaderParamsWGSL } from '../params';
+import { composeShaderSource } from '../compose';
 import { ShaderModule } from '../types/shader';
 
 const VARIANTS = Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[];
@@ -151,18 +151,25 @@ function particleShaderIds(): string[] {
 // copy stays in a material file is declared twice in every module that composes both.
 function findRedeclarations(source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  const scopes: Set<string>[] = [new Set()];
+  // A for statement's initializer lives in a scope of its own that encloses the loop body, so
+  // sibling loops may each declare their counter
+  const scopes: { names: Set<string>; forStatement: boolean }[] = [
+    { names: new Set(), forStatement: false },
+  ];
   const clashes: string[] = [];
-  const token = /(\{)|(\})|\b(?:let|var|const|fn)\s+([A-Za-z_]\w*)/g;
+  const token = /(\bfor\s*\()|(\{)|(\})|\b(?:let|var|const|fn)\s+([A-Za-z_]\w*)/g;
   for (let m = token.exec(code); m !== null; m = token.exec(code)) {
     if (m[1]) {
-      scopes.push(new Set());
+      scopes.push({ names: new Set(), forStatement: true });
     } else if (m[2]) {
+      scopes.push({ names: new Set(), forStatement: false });
+    } else if (m[3]) {
       if (scopes.length > 1) scopes.pop();
+      if (scopes.length > 1 && scopes[scopes.length - 1].forStatement) scopes.pop();
     } else {
-      const scope = scopes[scopes.length - 1];
-      if (scope.has(m[3])) clashes.push(m[3]);
-      scope.add(m[3]);
+      const scope = scopes[scopes.length - 1].names;
+      if (scope.has(m[4])) clashes.push(m[4]);
+      scope.add(m[4]);
     }
   }
   return clashes;
@@ -183,21 +190,6 @@ function compose(module: ShaderModule): string {
       return source!;
     })
     .join('\n');
-}
-
-// As compose, plus the runtimeParams block ShaderCompiler generates ahead of the main file —
-// for the fixed modules that read shader_params.
-function composeWithParams(module: ShaderModule): string {
-  const fragment = (path: string) => {
-    const source = resolveShaderFragment(path);
-    expect(source, `${module.id}: fragment ${path} unresolved`).toBeDefined();
-    return source!;
-  };
-  return [
-    ...(module.includes ?? []).map(fragment),
-    shaderParamsWGSL(shaderParamsLayout(module.runtimeParams)),
-    fragment(module.fileName),
-  ].join('\n');
 }
 
 // Every sampled or loaded texture must be declared in the same composed source, as a binding
@@ -432,7 +424,10 @@ describe('HGRP derived shader modules', () => {
       }
       // The particle shaders: final once their runtimeParams block is spliced in
       const particle = createShaderModules().find((m) => m.id === 'particle_unlit_shader')!;
-      fs.writeFileSync(path.join(dir, `${particle.id}.wgsl`), composeWithParams(particle));
+      fs.writeFileSync(path.join(dir, `${particle.id}.wgsl`), composeShaderSource(particle));
+      for (const compute of createShaderModules().filter((m) => m.type === 'compute')) {
+        fs.writeFileSync(path.join(dir, `${compute.id}.wgsl`), composeShaderSource(compute));
+      }
     },
   );
 

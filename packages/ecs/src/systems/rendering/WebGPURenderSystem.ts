@@ -3,6 +3,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { PMXMeshComponent } from '../../components/physics/mesh/PMXMeshComponent';
 import { PMXBoneComponent } from '../../components/rendering/PMXBoneComponent';
 import { PMXMorphComponent } from '../../components/rendering/PMXMorphComponent';
+import { ClothComponent } from '../../components/rendering/ClothComponent';
 import { AfterImageGhostComponent } from '../../components/rendering/AfterImageGhostComponent';
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
@@ -24,6 +25,7 @@ import { GLTFModel } from '@renderer/assets/GltfModel';
 import { PMXModel } from '@renderer/assets/PMXModel';
 import {
   CameraData,
+  ClothJob,
   FrameData,
   LightData,
   ParticleBatch,
@@ -319,6 +321,7 @@ export class WebGPURenderSystem extends System {
       this.gatherParticles(),
       extractLights(this.world),
       this.sceneColorScale(),
+      this.gatherCloth(),
     );
 
     // call renderer update, passing the new RenderContext
@@ -335,7 +338,12 @@ export class WebGPURenderSystem extends System {
       ...request.entities.flatMap((entity) => this.extractEntityRenderData(entity, true)),
       ...(request.models ?? []).flatMap((assetId) => this.modelRenderData(assetId)),
     ];
-    return this.renderer.preload(this.frameDataOf(renderables, request.particles ?? [], []));
+    const cloth = request.entities.flatMap(
+      (entity) => entity.tryGetComponent(ClothComponent)?.job ?? [],
+    );
+    return this.renderer.preload(
+      this.frameDataOf(renderables, request.particles ?? [], [], undefined, cloth),
+    );
   }
 
   private frameDataOf(
@@ -343,6 +351,7 @@ export class WebGPURenderSystem extends System {
     particles: ParticleBatch[],
     lights: LightData[],
     colorScale: Vec3 = [1, 1, 1],
+    cloth: ClothJob[] = [],
   ): FrameData {
     const viewportData: ViewportData = {
       x: this.viewport[0],
@@ -362,6 +371,7 @@ export class WebGPURenderSystem extends System {
       },
       renderables, // all renderable entities
       particles,
+      cloth,
       config: {
         viewport: viewportData,
         renderMode: this.renderMode,
@@ -424,6 +434,18 @@ export class WebGPURenderSystem extends System {
   }
 
   // Drawn this frame: its own and its visibility parents' switches, and the camera's culling
+  // The bone cloth of the characters drawn this frame (ClothSystem filled their jobs)
+  private gatherCloth(): ClothJob[] {
+    const jobs: ClothJob[] = [];
+    for (const entity of this.world.getEntitiesWithComponents([ClothComponent])) {
+      const cloth = entity.getComponent<ClothComponent>(ClothComponent.componentName);
+      if (cloth.enabled && cloth.hasPrevious && cloth.job && this.shown(entity)) {
+        jobs.push(cloth.job);
+      }
+    }
+    return jobs;
+  }
+
   private shown(entity: Entity): boolean {
     return isDrawn(this.world, entity) && passesCulling(this.world, entity, this.casters);
   }
@@ -722,7 +744,6 @@ export class WebGPURenderSystem extends System {
         materialKey: `pmx_${pmxMeshComponent.assetId}_mat_${materialIndex}`,
         renderOrder: renderComponent.renderOrder,
         castShadow: renderComponent.castShadow,
-        computePass: true,
         // Add PMX-specific data
         pmxAssetId: pmxMeshComponent.assetId,
         pmxComponent: pmxMeshComponent,

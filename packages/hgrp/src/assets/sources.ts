@@ -45,6 +45,8 @@ export interface HGRPCharacterSource {
   avatarBinding?: ByteSource;
   // The face rig, resting emotion and blink (facial.json), for the characters with a face rig
   facial?: ByteSource;
+  // The bone cloth chains and their colliders (cloth.json), for the characters that have them
+  cloth?: ByteSource;
   // The Character Info light rig (prefabs/lightRig.ts); three characters have no Character Info
   // prefab in the asset set and therefore no rig
   lighting?: ByteSource;
@@ -197,6 +199,7 @@ export function readHGRPCharacterSources(
       avatar: fileIn(folder, 'avatar.json'),
       avatarBinding: fileIn(folder, 'avatar.binding.json'),
       facial: fileIn(folder, 'facial.json'),
+      cloth: fileIn(folder, 'cloth.json'),
       lighting: fileIn(folder, 'lighting.json'),
       lightingBinding: fileIn(folder, 'lighting.binding.json'),
       attachments: fileIn(folder, 'attachments.json'),

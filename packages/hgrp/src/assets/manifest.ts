@@ -45,6 +45,7 @@ export const HGRP_ASSET_KINDS = {
   avatar: inCharacter(String.raw`avatar\.json`),
   avatarBinding: inCharacter(String.raw`avatar\.binding\.json`),
   facial: inCharacter(String.raw`facial\.json`),
+  cloth: inCharacter(String.raw`cloth\.json`),
   lighting: inCharacter(String.raw`lighting\.json`),
   lightingBinding: inCharacter(String.raw`lighting\.binding\.json`),
   attachments: inCharacter(String.raw`attachments\.json`),

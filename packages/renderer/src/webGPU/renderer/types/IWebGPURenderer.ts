@@ -81,18 +81,8 @@ export interface RenderPassDescriptor {
   timestampWrites?: GPURenderPassTimestampWrites;
 }
 
-export interface ComputePassDescriptor {
-  label?: string;
-  timestampWrites?: GPUComputePassTimestampWrites;
-}
-
 export interface RenderPass {
   encoder: GPURenderPassEncoder;
-  end(): void;
-}
-
-export interface ComputePass {
-  encoder: GPUComputePassEncoder;
   end(): void;
 }
 
@@ -144,11 +134,9 @@ export interface IRenderer {
 export interface IRenderBackend {
   // Render pass management
   beginRenderPass(descriptor: RenderPassDescriptor): RenderPass;
-  beginComputePass(descriptor?: ComputePassDescriptor): ComputePass;
 
   // Pipeline and binding management
   setRenderPipeline(pipeline: RenderPipeline): void;
-  setComputePipeline(pipeline: GPUComputePipeline): void;
   setBindGroup(index: number, bindGroup: BindGroup): void;
 
   // Buffer operations
@@ -188,9 +176,7 @@ export abstract class IWebGPURenderer implements IRenderer, IRenderBackend {
 
   // ===== IRenderBackend Implementation =====
   abstract beginRenderPass(descriptor: RenderPassDescriptor): RenderPass;
-  abstract beginComputePass(descriptor?: ComputePassDescriptor): ComputePass;
   abstract setRenderPipeline(pipeline: RenderPipeline): void;
-  abstract setComputePipeline(pipeline: GPUComputePipeline): void;
   abstract setBindGroup(index: number, bindGroup: BindGroup): void;
   abstract setVertexBuffer(slot: number, buffer: GPUBuffer, offset?: number, size?: number): void;
   abstract setIndexBuffer(

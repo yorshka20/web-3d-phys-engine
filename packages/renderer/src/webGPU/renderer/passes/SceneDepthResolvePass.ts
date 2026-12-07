@@ -1,9 +1,6 @@
 import sceneDepthResolveShader from '../../core/shaders/passes/scene_depth_resolve.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { WebGPUContext } from '../../core/WebGPUContext';
 

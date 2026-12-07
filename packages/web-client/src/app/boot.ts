@@ -8,6 +8,7 @@ import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComp
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { type Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
+import { ClothSystem } from '@ecs/systems/animation/ClothSystem';
 import { FacialSystem } from '@ecs/systems/animation/FacialSystem';
 import { SkeletalAnimationSystem } from '@ecs/systems/animation/SkeletalAnimationSystem';
 import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
@@ -102,6 +103,7 @@ export async function bootApp({
   world.addSystem(new CharacterMovementSystem());
   world.addSystem(new FacialSystem());
   world.addSystem(new SkeletonPoseSystem());
+  world.addSystem(new ClothSystem());
   world.addSystem(new StateSkillSystem());
   world.addSystem(new SkillSpawnSystem());
   world.addSystem(new SkillWeaponSystem());

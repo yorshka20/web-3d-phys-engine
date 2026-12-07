@@ -60,8 +60,8 @@ export interface ShaderModule {
   // Runtime parameters that can be overridden
   runtimeParams?: Record<string, ShaderParamDefinition>;
 
-  // Render state requirements
-  renderState: RenderStateConfig;
+  // Render state requirements (render modules)
+  renderState?: RenderStateConfig;
 
   // Metadata
   version?: string;

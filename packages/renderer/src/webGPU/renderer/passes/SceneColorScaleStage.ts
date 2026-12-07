@@ -1,10 +1,7 @@
 import sceneColorScaleShader from '../../core/shaders/passes/scene_color_scale.wgsl';
 import { Vec3 } from '../../../types/base';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { WebGPUContext } from '../../core/WebGPUContext';
 
 // A component at or above this scales nothing visible (VFXSceneDark treats dark 0.99 as off)

@@ -8,10 +8,7 @@ import {
 import type { HGRPFrameGlobals } from './types';
 import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
-import {
-  RenderPipelineCache,
-  RenderPipelineRequest,
-} from '../../../core/pipeline/RenderPipelineCache';
+import { RenderPipelineCache, RenderPipelineRequest } from '../../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import {

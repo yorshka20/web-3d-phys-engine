@@ -1,3 +1,4 @@
+import type { ClothRig } from '@animation/cloth/cloth';
 import { mat4 } from 'gl-matrix';
 import { GLTFMaterial } from '../assets/GltfModel';
 import { VfxVertexStream } from '../assets/vfx/types';
@@ -131,8 +132,6 @@ export interface RenderData {
   // render control
   renderOrder: number; // render order
   castShadow: boolean;
-
-  computePass?: boolean;
 
   // PMX model specific (optional)
   pmxAssetId?: string;
@@ -326,11 +325,58 @@ export interface RenderConfig {
   maxDrawCalls: number;
 }
 
+/**
+ * One character's bone cloth for this frame: the rig, where its particles and colliders are
+ * animated to, and how the character itself moved. The renderer steps the simulation and writes
+ * the result over the cloth joints' entries of the character's joint palettes, after the CPU
+ * palettes are uploaded and before any pass draws with them.
+ */
+export interface ClothJob {
+  // The character entity's numeric id: its removal releases the simulation state
+  entityId: number;
+  // The model asset, owner of the rig's static GPU data
+  assetId: string;
+  // Static: its identity keys the rig's GPU copy
+  rig: ClothRig;
+  // Per particle (rig order), its animated model-space matrix this frame: 16 floats each
+  anim: Float32Array;
+  // Per collider (rig order), in model space this frame: a.xyz, radius at a, b.xyz, radius at b
+  // (a plane: its point, 0, its normal, 0). 8 floats each
+  colliders: Float32Array;
+  // The same, last frame (this frame's on a reset): each substep sweeps the colliders from
+  // there, as it sweeps the anchors, so a fast limb moves through the cloth in steps it can push
+  previousColliders: Float32Array;
+  // The model-space change taking where a world-fixed point was last frame to where it is now
+  inertiaRotation: Float32Array; // quaternion xyzw
+  inertiaTranslation: Float32Array;
+  // World -> model rotation, quaternion xyzw
+  worldToModel: Float32Array;
+  dt: number;
+  // How much of the simulation shows over the animation, 0..1
+  weight: number;
+  // Restart from the animated pose (first frame, teleport)
+  reset: boolean;
+  palettes: ClothPalette[];
+}
+
+/** The cloth joints of one skin of the model: the palette (RenderData.skinKey) they patch. */
+export interface ClothPalette {
+  skinIndex: number;
+  skinKey: string;
+  // The skin's palette as the skeleton posed it (RenderData.boneMatrices of its draws)
+  matrices: Float32Array;
+  // Pairs (particle, joint): the joint's palette entry is the particle's matrix × its inverse bind
+  entries: Uint32Array;
+  inverseBinds: Float32Array; // 16 floats per pair
+}
+
 // new renderContext interface
 export interface FrameData {
   scene: SceneData;
   renderables: RenderData[];
   particles: ParticleBatch[];
+  // Bone cloth to step on the GPU before anything draws (webGPU/renderer/compute/cloth)
+  cloth: ClothJob[];
   config: RenderConfig;
   globalUniforms: GlobalUniforms;
 }

@@ -7,6 +7,8 @@ import {
   HGRPStageCharacter,
 } from '../../../stages/hgrp/characters';
 import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
+import { ClothComponent } from '@ecs/components/rendering/ClothComponent';
+import { resolveGLTFModel } from '@ecs/systems/animation/skeletonModel';
 import { hgrpHasPotentialEffects } from '@hgrp/prefabs/displayEffects';
 import { hgrpWeaponsFor } from '@hgrp/prefabs/weapon';
 import {
@@ -185,6 +187,21 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               />
             );
           })}
+          {(() => {
+            const entity = character.entity;
+            const cloth = entity?.tryGetComponent(ClothComponent);
+            if (!entity || !cloth || !resolveGLTFModel(entity)?.cloth) return null;
+            return (
+              <SwitchField
+                label={t.cloth}
+                checked={cloth.enabled}
+                onCheckedChange={(next) => {
+                  cloth.enabled = next;
+                  bump();
+                }}
+              />
+            );
+          })()}
           {character.weapon &&
             hgrpContent().weapons.find((weapon) => weapon.id === character.weapon?.id)?.refined && (
               <SwitchField

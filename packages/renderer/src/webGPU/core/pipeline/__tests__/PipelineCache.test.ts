@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RenderPipelineCache } from '../RenderPipelineCache';
+import { RenderPipelineCache } from '../PipelineCache';
 
 function fakeDevice() {
   let resolveAsync: ((pipeline: GPURenderPipeline) => void) | undefined;

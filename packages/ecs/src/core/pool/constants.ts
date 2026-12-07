@@ -58,6 +58,7 @@ import { EntityRenderVfxComponent } from '../../components/rendering/EntityRende
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { PoseSourceComponent } from '../../components/rendering/PoseSourceComponent';
+import { ClothComponent } from '../../components/rendering/ClothComponent';
 import { ModeModelsComponent } from '../../components/rendering/ModeModelsComponent';
 import { ModelBoundsComponent } from '../../components/rendering/ModelBoundsComponent';
 import { UltimateShowComponent } from '../../components/rendering/UltimateShowComponent';
@@ -130,6 +131,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SkeletonComponent,
   SocketComponent,
   PoseSourceComponent,
+  ClothComponent,
   ModeModelsComponent,
   ModelBoundsComponent,
   VisibilityParentComponent,

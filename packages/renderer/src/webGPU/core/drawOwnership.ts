@@ -12,7 +12,7 @@ import {
 // A manager names a key through these when it creates the key's first resource, so a key's
 // owner is declared once, where its resources are made.
 
-type DrawOwner = { readonly entityId?: number; readonly assetId?: string };
+export type DrawOwner = { readonly entityId?: number; readonly assetId?: string };
 
 function entityOf(draw: DrawOwner): string | undefined {
   return draw.entityId !== undefined && draw.entityId >= 0 ? entityRoot(draw.entityId) : undefined;

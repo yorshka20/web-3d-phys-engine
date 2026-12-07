@@ -108,27 +108,6 @@ export class GPUResourceCoordinator {
   }
 
   /**
-   * Create PMX geometry using GeometryManager
-   */
-  createPMXGeometryVertexBufferForComputePass(assetDescriptor: AssetDescriptor<'pmx_model'>) {
-    const pmxData = assetDescriptor.rawData;
-    const assetId = assetDescriptor.id;
-
-    // Convert PMX data to geometry data format
-    const geometryData = this.convertPMXToGeometryData(persistent(assetId), pmxData);
-
-    // Use GeometryManager to create the actual GPU geometry
-    const computeBuffer = this.bufferManager.createStorageBuffer(
-      persistent(`${assetId}_pmx_output_vertex_buffer`),
-      {
-        data: geometryData.vertices.buffer as ArrayBuffer,
-      },
-    );
-
-    return computeBuffer;
-  }
-
-  /**
    * Create texture using TextureManager
    */
   private async createTexture(assetDescriptor: AssetDescriptor<'texture'>) {

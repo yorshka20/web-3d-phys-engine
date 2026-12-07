@@ -212,7 +212,6 @@ The system is designed to be extensible and can support:
 - Pipeline state validation
 - Automatic LOD pipeline selection
 - Multi-pass rendering support
-- Compute shader pipeline support
 - GPU-driven pipeline selection
 
 ## Conclusion
