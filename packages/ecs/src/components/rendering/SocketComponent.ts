@@ -16,6 +16,13 @@ export interface SocketFollow {
   offsetSpace?: 'socket' | 'host';
 }
 
+/** A socket the carried entity takes while its host plays a clip of `tags` (AnimationClip.tags). */
+export interface ClipSocket {
+  tags: readonly string[];
+  node: number | undefined;
+  local: ReadonlyMat4;
+}
+
 export interface SocketComponentProps {
   // Id of the entity whose skeleton carries this one
   host: string;
@@ -26,6 +33,8 @@ export interface SocketComponentProps {
   local: ReadonlyMat4;
   // Absent: the entity is carried rigidly, its model origin at the socket
   follow?: SocketFollow;
+  // Sockets by the host's clip, first match first; a clip none matches keeps node / local
+  byClip?: readonly ClipSocket[];
 }
 
 /**
@@ -42,6 +51,7 @@ export class SocketComponent extends Component implements EntityOwnerLink {
   node: number | undefined;
   local: Float32Array;
   follow: SocketFollow | undefined;
+  byClip: readonly ClipSocket[];
 
   constructor(props: SocketComponentProps) {
     super(SocketComponent.componentName);
@@ -49,6 +59,7 @@ export class SocketComponent extends Component implements EntityOwnerLink {
     this.node = props.node;
     this.local = Float32Array.from(props.local);
     this.follow = props.follow;
+    this.byClip = props.byClip ?? [];
   }
 
   get ownerEntityId(): string {
@@ -61,6 +72,7 @@ export class SocketComponent extends Component implements EntityOwnerLink {
     this.node = props.node;
     this.local = Float32Array.from(props.local);
     this.follow = props.follow;
+    this.byClip = props.byClip ?? [];
   }
 
   reset(): void {
@@ -69,5 +81,6 @@ export class SocketComponent extends Component implements EntityOwnerLink {
     this.node = undefined;
     this.local = new Float32Array(16);
     this.follow = undefined;
+    this.byClip = [];
   }
 }

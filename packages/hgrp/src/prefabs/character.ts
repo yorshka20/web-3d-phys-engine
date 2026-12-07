@@ -71,7 +71,12 @@ export interface HGRPWeaponSlot {
     local: Float32Array;
     // The mount whose prefab holds the socket (typhoea's bow), in HGRPCharacter.mounts
     host?: number;
+    // The world's idle / fight mounts of this copy (attachments.json), resolved on equip
+    mount?: NonNullable<HGRPAttachmentLayout['weapon']>['sockets'][number]['mount'];
+    scale: number;
   }[];
+  // Whether the world shows the weapon outside a fight and in one; absent without battle data
+  show?: { idle: boolean; fight: boolean };
   // The weapon mounted now, and the entities that draw it, one per socket
   id: string | undefined;
   // Whether the weapon shows its max-refinement variant, where it has one
@@ -306,7 +311,7 @@ function resolveWeaponSlot(
   const weapon = layout?.weapon;
   if (!weapon || !model.nodes || !model.roots) return undefined;
   const paths = nodePaths(model.nodes, model.roots);
-  const sockets = weapon.sockets.flatMap(({ path, socket }) => {
+  const sockets = weapon.sockets.flatMap(({ path, socket, mount, scale }) => {
     const node = paths.get(path);
     if (node === undefined) {
       console.warn(`[hgrp] weapon socket ${path}: not in the model`);
@@ -322,7 +327,7 @@ function resolveWeaponSlot(
         host = index;
       }
     });
-    return [{ node, local: Float32Array.from(socket), host }];
+    return [{ node, local: Float32Array.from(socket), host, mount, scale: scale ?? 1 }];
   });
   return {
     type: weapon.type,
@@ -330,6 +335,7 @@ function resolveWeaponSlot(
     signatureId: weapon.signature ?? undefined,
     hideCurve: weapon.hideCurve,
     hideHash: weapon.hideHash,
+    show: weapon.show,
     sockets,
     id: undefined,
     refined,

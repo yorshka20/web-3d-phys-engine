@@ -34,9 +34,10 @@ export type HGRPClipUse =
 
 /**
  * The clip families systems switch on, carried onto the clip itself (AnimationClip.tags):
- * `battle`, the fight state's clips; `team`, the formation screen's.
+ * `battle`, the fight state's clips; `world`, the open world's outside a fight (movement,
+ * interaction, performance); `team`, the formation screen's.
  */
-export type HGRPClipTag = 'battle' | 'team';
+export type HGRPClipTag = 'battle' | 'world' | 'team';
 
 export type HGRPClipCategory =
   | 'info'

@@ -1,7 +1,9 @@
 import { readJson } from '@renderer/assets/download';
 import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterToggleComponent';
 import type { World } from '@ecs/core/ecs/World';
+import type { ClipSocket } from '@ecs/components/rendering/SocketComponent';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
+import { mat4 } from 'gl-matrix';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -10,12 +12,56 @@ import { type HGRPWeaponSource, hgrpWeaponAssetId } from '../assets/sources';
 import type { HGRPContent } from '../content';
 import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPWeaponRefined } from '../formats/weapons';
+import { characterMounts } from '../readers/effectActions';
 import { type HGRPCharacter, HGRP_TEAM_CLIPS } from './character';
 import { attachHGRPWeaponVfx, playHGRPWeaponChangeEffects } from './displayEffects';
 import { removeHGRPWeaponEffects, spawnHGRPWeaponEffects } from './weaponEffects';
+import { hgrpWorldMount } from './worldWeapons';
 
-// The fight state's clips, or the team screen's
-const BATTLE_OR_TEAM_CLIPS: readonly HGRPClipTag[] = ['battle', 'team'];
+const FIGHT_CLIPS: readonly HGRPClipTag[] = ['battle'];
+const WORLD_CLIPS: readonly HGRPClipTag[] = ['world'];
+
+// Per copy of the weapon, where the world carries it: on its fight MountPoint in the battle
+// clips and its idle one in the open world's. The Character Info and team clips keep the
+// slot's socket, the display config's: endminf holds her sword in the left hand there, in the
+// right in battle and on her back in between. Empty where the battle data or a mount is missing.
+async function worldSockets(
+  content: HGRPContent,
+  character: HGRPCharacter,
+): Promise<{ fight?: ClipSocket; idle?: ClipSocket }[]> {
+  const slot = character.weapon!;
+  const none = slot.sockets.map(() => ({}));
+  if (!slot.sockets.some((socket) => socket.mount)) return none;
+  const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
+    | GLTFModel
+    | undefined;
+  let mounts;
+  try {
+    const battle = await content.battle(character.source.battlePath);
+    mounts = battle && model ? characterMounts(battle, model) : undefined;
+  } catch (error) {
+    console.error(`[hgrp] ${character.label}: battle.json failed to load`, error);
+  }
+  if (!mounts) return none;
+  return slot.sockets.map((socket) => {
+    const at = (state: 'idle' | 'fight', tags: readonly string[]): ClipSocket | undefined => {
+      const target = socket.mount?.[state];
+      if (!target) return undefined;
+      const mount = hgrpWorldMount(mounts, target);
+      if (typeof mount === 'string') {
+        console.warn(`[hgrp] ${character.label}: weapon ${state} ${mount}`);
+        return undefined;
+      }
+      const local = mat4.scale(new Float32Array(16), mount.local, [
+        socket.scale,
+        socket.scale,
+        socket.scale,
+      ]);
+      return { tags, node: mount.node, local };
+    };
+    return { fight: at('fight', FIGHT_CLIPS), idle: at('idle', WORLD_CLIPS) };
+  });
+}
 
 /** The weapons a character's slot accepts, rarest first. */
 export function hgrpWeaponsFor(content: HGRPContent, character: HGRPCharacter): HGRPWeaponSource[] {
@@ -76,9 +122,11 @@ export async function equipHGRPWeapon(
   const assetId = hgrpWeaponAssetId(weapon, refined);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   const previous = slot.id;
+  const carried = await worldSockets(content, character);
   removeHGRPWeaponEffects(world, slot);
   for (const entity of slot.entities) world.removeEntity(entity);
-  slot.entities = slot.sockets.map((socket) => {
+  slot.entities = slot.sockets.map((socket, i) => {
+    const { fight, idle } = carried[i];
     // Drawn with the character, and with the prop whose prefab holds its socket; a skinned
     // weapon (the funnels) is posed from its own skeleton, in its bind pose
     const entity = createSocketedModel(world, {
@@ -87,6 +135,7 @@ export async function equipHGRPWeapon(
       host: host.id,
       node: socket.node,
       local: socket.local,
+      byClip: [fight, idle].filter((entry): entry is ClipSocket => entry !== undefined),
       visibilityPart: socket.host,
       skinned: model?.nodes !== undefined,
     });
@@ -94,10 +143,10 @@ export async function equipHGRPWeapon(
     // (parameterToggle.ts): shown once the parameter falls to 0.01, and still drawn for the display
     // config's disappear duration after it rises, while its disappear effect plays
     // (attachHGRPWeaponVfx sets those). Its Character Info clips (`ui_*`, 813 of 863) all carry
-    // WeaponHide. A clip that does not drive it is the viewer's to decide: in a world clip the
-    // display config's showWhenFight puts it in the combat clips, and the relax and interaction
-    // clips play with empty hands (laevat's ice cream is eaten without the sword) — inferred from
-    // the clip set. The team screen shows the weapon (the display config's showWhenIdle) whatever
+    // WeaponHide. A clip that does not drive it shows it as the world's WeaponComponent does:
+    // in the battle clips by showWhenFight, in the open world's by showWhenIdle where the copy
+    // has an idle mount (on the back); without the battle data in the battle clips only. The
+    // team screen shows the weapon (the display config's showWhenIdle) whatever
     // WeaponHide its clips carry: every character's `uiteam_idle_*` holds WeaponHide at 1
     // throughout, a curve the Character Info clips share, while the hands grip as on the weapon
     // page and the user confirmed laevat holds her sword there. Inferred, not stated by the data:
@@ -108,7 +157,11 @@ export async function equipHGRPWeapon(
         parameter: slot.hideHash,
         shownAtMost: 0.01,
         ignoredIn: HGRP_TEAM_CLIPS,
-        shownUndrivenIn: BATTLE_OR_TEAM_CLIPS,
+        shownUndrivenIn: [
+          ...HGRP_TEAM_CLIPS,
+          ...((slot.show?.fight ?? true) ? FIGHT_CLIPS : []),
+          ...(slot.show?.idle && idle ? WORLD_CLIPS : []),
+        ],
         enabled: character.weaponVisible,
       }),
     );

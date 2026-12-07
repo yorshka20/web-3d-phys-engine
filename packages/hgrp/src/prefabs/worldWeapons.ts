@@ -26,7 +26,11 @@ import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
 import type { HGRPCharacter } from './character';
 import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
 import { animatorGraph, animatorParamWrite, modelController } from '../readers/animator';
-import { HGRP_WORLD_WEAPONS_SCHEMA_VERSION, type HGRPWorldWeaponFile } from '../formats/world';
+import {
+  HGRP_WORLD_WEAPONS_SCHEMA_VERSION,
+  type HGRPWorldWeaponFile,
+  type HGRPWorldWeaponMount,
+} from '../formats/world';
 
 // The world model's own weapons (`<actor>/world/`, hgrp-cook convert convertWorldWeapons):
 // models a character carries apart from the equipped weapon —
@@ -109,6 +113,22 @@ function weaponTimelines(
 }
 
 /**
+ * Where a world weapon mount stands on the character: its MountPoint, or a node of the world
+ * model only, carried below the model root at its prefab default. A string says why it has none.
+ */
+export function hgrpWorldMount(
+  mounts: HGRPMounts,
+  target: HGRPWorldWeaponMount,
+): SkillEffectMount | string {
+  return target.fromRoot
+    ? {
+        node: mounts.root.node,
+        local: mat4.multiply(new Float32Array(16), mounts.root.local, target.fromRoot),
+      }
+    : mounts.mount(target.mountPoint);
+}
+
+/**
  * Loads the world weapons of `character` that its skills `skillIds` or its idle / fight rule
  * show, resolved on its MountPoints. Never rejects: a weapon that fails is logged and left out.
  */
@@ -168,12 +188,7 @@ export async function loadHGRPWorldWeapons(
           }
           return undefined;
         }
-        const mount: SkillEffectMount | string = target.fromRoot
-          ? {
-              node: mounts.root.node,
-              local: mat4.multiply(new Float32Array(16), mounts.root.local, target.fromRoot),
-            }
-          : mounts.mount(target.mountPoint);
+        const mount = hgrpWorldMount(mounts, target);
         if (typeof mount === 'string') {
           if (row.show[state]) console.warn(`[hgrp] ${label}: ${state} ${mount}`);
           return undefined;
