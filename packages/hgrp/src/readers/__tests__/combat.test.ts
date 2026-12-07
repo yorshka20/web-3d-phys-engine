@@ -376,6 +376,42 @@ describe('hgrpCombatPlan', () => {
     ]);
   });
 
+  // Shaped after zhuangfy's ultimate: the buff switching her mode lasts its own time and is
+  // created as the transformation begins, partway into the ultimate
+  it('opens the table’s mode where the ultimate creates the buff switching it', () => {
+    const henshin = {
+      ...ULT_BATTLE,
+      bundle: { ...ULT_BATTLE.bundle, allActiveSkillId: ['ult'] },
+      modes: [
+        {
+          modeId: 'm',
+          modeLayer: 0,
+          overrideNormalAttackList: true,
+          normalAttackList: ['a1'],
+          overrideCmdMapping: false,
+          cmdMapping: { _keyData: [], _valueData: [] },
+        },
+      ],
+      modeBuffs: { base: { modes: ['m'], lifeType: 0, duration: fixed(10) } },
+      skills: {
+        ...ULT_BATTLE.skills,
+        ult: {
+          ...ULT_BATTLE.skills.ult,
+          actions: [
+            ...ULT_BATTLE.skills.ult.actions,
+            { kind: 'createBuff', start: 78, end: 81, buffs: ['base'] },
+          ],
+        },
+      },
+    } as unknown as HGRPBattle;
+    expect(modeHooks(hgrpCombatPlan(henshin, { mode: { id: 'm', seconds: 30 } }))).toEqual([
+      {
+        on: { kind: 'marker', skill: 'ult', at: 78 / ULT_BATTLE.skills.ult.frameRate },
+        action: { kind: 'openMode', mode: 'm', lifetime: { kind: 'seconds', seconds: 30 } },
+      },
+    ]);
+  });
+
   // Shaped after typhoea's floating: the skill key and the ultimate (when it is off) create a
   // buff of no end that switches the mode, an attack of the mode finishes it
   it('opens a mode where a timeline creates its endless buff, and closes it where one finishes it', () => {

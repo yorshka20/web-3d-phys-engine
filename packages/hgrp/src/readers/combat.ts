@@ -365,8 +365,10 @@ export function hgrpCombatPlan(
     }
   }
 
-  // The mode the ultimate opens by the table, for its length, where no timeline of the
-  // character opens it (its buff is created elsewhere: a spawned entity, a passive)
+  // The mode the table gives the ultimate, for the table's length: opened where a timeline of
+  // the character creates a buff switching it (zhuangfy's ult_base, created as the
+  // transformation begins), else as the ultimate begins (its buff is created elsewhere: a
+  // spawned entity, a passive)
   if (state?.mode && !modes.some((def) => def.id === state.mode!.id)) {
     const mode = battle.modes.find((m) => m.modeId === state.mode!.id);
     if (!mode) notes.push(`no mode ${state.mode.id}`);
@@ -375,14 +377,23 @@ export function hgrpCombatPlan(
     } else {
       const def = modeOf(mode);
       modes.push(def);
-      hooks.push({
-        on: { kind: 'enter', state: 'cast', id: ultimate },
-        action: {
-          kind: 'openMode',
-          mode: def.id,
-          lifetime: { kind: 'seconds', seconds: state.mode.seconds },
-        },
-      });
+      const creates = Object.entries(battle.modeBuffs)
+        .filter(([, buff]) => buff.modes.includes(def.id))
+        .flatMap(([buff]) => buffEvents(battle, held, buff).creates);
+      const on: CombatEvent[] =
+        creates.length > 0
+          ? creates.map(({ skill, at }) => marker(skill, at))
+          : [{ kind: 'enter', state: 'cast', id: ultimate }];
+      for (const event of on) {
+        hooks.push({
+          on: event,
+          action: {
+            kind: 'openMode',
+            mode: def.id,
+            lifetime: { kind: 'seconds', seconds: state.mode.seconds },
+          },
+        });
+      }
       attackLists.push(modeAttackList(def, mode));
     }
   }
