@@ -8,7 +8,6 @@ import { World } from '@ecs/core/ecs/World';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { ultimateShowSettings } from '@ecs/systems/rendering/visibility';
 import { AnimationClip } from '@animation/clip/types';
-import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
@@ -283,7 +282,7 @@ const NO_PLAYBACK: WorkbenchPlayback = {
 
 // Empty until connectHGRPWorkbench reads the stage: nothing is read at import time, when the
 // stage modules may not have been evaluated yet
-const workbench = createStore<WorkbenchState>()(() => ({
+export const workbench = createStore<WorkbenchState>()(() => ({
   characters: [],
   subjectId: undefined,
   subjectLabel: '',
@@ -311,11 +310,6 @@ const workbench = createStore<WorkbenchState>()(() => ({
   controlLoad: undefined,
   materialEdits: 0,
 }));
-
-/** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
-export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
-  return useStore(workbench, selector);
-}
 
 export function getWorkbenchState(): WorkbenchState {
   return workbench.getState();

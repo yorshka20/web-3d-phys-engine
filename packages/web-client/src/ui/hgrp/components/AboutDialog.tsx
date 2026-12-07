@@ -1,6 +1,6 @@
 import { Button, Dialog, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ReactNode } from 'react';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
 
 interface AboutDialogProps {
   open: boolean;

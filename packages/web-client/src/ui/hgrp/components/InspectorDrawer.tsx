@@ -1,11 +1,12 @@
 import { Button, IconButton, Tabs, Tooltip } from '@radix-ui/themes';
 import { Sliders, X } from 'lucide-react';
-import { InspectorTabId, setInspectorOpen, setInspectorTab, useWorkbench } from '../store';
+import { InspectorTabId, setInspectorOpen, setInspectorTab } from '../store';
 import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
 import { SceneTab } from './SceneTab';
 import { StageTab } from './StageTab';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useWorkbench } from './hooks';
 
 export function InspectorDrawer() {
   const open = useWorkbench((state) => state.layout.inspectorOpen);

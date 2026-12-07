@@ -1,9 +1,9 @@
 import { Loader2 } from 'lucide-react';
 import type { HGRPLoadProgress } from '@hgrp/prefabs/character';
 import type { HGRPControlLoad } from '../../../stages/hgrp/control';
-import { useWorkbench, WorkbenchLoad } from '../store';
-import { useText } from '../../i18n/locale';
-import { type Messages, useMessages } from '../messages';
+import { WorkbenchLoad } from '../store';
+import { type Messages, useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 export function useLoads(): readonly WorkbenchLoad[] {
   return useWorkbench((state) => state.loads);

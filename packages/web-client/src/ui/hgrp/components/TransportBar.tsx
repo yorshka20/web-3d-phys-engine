@@ -13,10 +13,9 @@ import {
   setPlaybackSpeed,
   setTransportOpen,
   subscribePlayhead,
-  useWorkbench,
 } from '../store';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
 

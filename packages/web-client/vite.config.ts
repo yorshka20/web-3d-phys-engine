@@ -18,6 +18,9 @@ const REACT_VENDOR =
 // it is used. Imports run one way only — ui → core, entity tab → core, never core → either —
 // so no chunk names another that names it back: a pair that does takes its file-name hashes
 // from each other and comes out of two builds of the same code under different names.
+// `core` imports no React either (the stores' React hooks live in `ui`'s components/): one
+// import of it there makes `core` import `react-vendor`, and the whole React stack, its CSS
+// included, loads with the engine instead of with the lazy UI.
 const HGRP_UI =
   /[\\/]web-client[\\/]src[\\/]ui[\\/]hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)/;
 const HGRP_ENTITY_TAB = /[\\/]web-client[\\/]src[\\/]ui[\\/](entityTab\.ts|inspector[\\/])/;

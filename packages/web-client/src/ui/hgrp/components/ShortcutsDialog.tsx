@@ -1,7 +1,7 @@
 import { Button, Dialog, Flex, Table } from '@radix-ui/themes';
-import { useText } from '../../i18n/locale';
 import { listShortcuts } from '../../shortcuts';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText } from './hooks';
 
 interface ShortcutsDialogProps {
   open: boolean;

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { SkillKey } from '@ecs/components/combat/SkillSlotsComponent';
 import { type CombatStatusEntry, getCombatStatus, subscribeCombatStatus } from '../combatStatus';
-import { type Messages, useMessages } from '../messages';
+import { type Messages, useMessages } from './messages';
 
 // A skill id without its character prefix (chr_<number>_<character>_)
 const SKILL_ID = /^chr_\d+_[^_]+_/;

@@ -10,7 +10,6 @@ import {
   getActiveCameraComponents,
   resetCameraView,
   setUltimateShowsSquad,
-  useWorkbench,
 } from '../store';
 import { CAMERA_VIEW_PRESETS } from '../../camera/views';
 import {
@@ -21,8 +20,8 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 export function CameraTab() {
   const controlMode = useWorkbench((state) => state.control);

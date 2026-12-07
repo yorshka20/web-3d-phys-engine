@@ -1,6 +1,6 @@
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { SliderField, SwitchField } from './ControlFields';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
 
 interface WeatherFieldsProps {
   weather: WeatherComponent;

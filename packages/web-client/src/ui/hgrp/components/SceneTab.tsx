@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getWorkbenchWorld } from '../store';
 import { LazyAccordion, SectionDefinition } from './ControlFields';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
 
 function EmbeddedEntityTab() {
   const hostRef = useRef<HTMLDivElement>(null);

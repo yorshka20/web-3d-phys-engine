@@ -1,7 +1,6 @@
 // The language the page shows: chosen once from the visitor's stored choice or browser languages,
 // switched from the UI, remembered in localStorage and mirrored on <html lang>.
 
-import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { type Locale, LOCALES, type Text } from './text';
 
@@ -24,7 +23,7 @@ function initialLocale(): Locale {
   return preferred.some((language) => language?.toLowerCase().startsWith('zh')) ? 'zh' : 'en';
 }
 
-const localeStore = createStore<{ locale: Locale }>()(() => ({ locale: initialLocale() }));
+export const localeStore = createStore<{ locale: Locale }>()(() => ({ locale: initialLocale() }));
 
 document.documentElement.lang = HTML_LANG[localeStore.getState().locale];
 
@@ -43,17 +42,6 @@ export function setLocale(locale: Locale): void {
   }
 }
 
-/** The current locale, re-rendering the component when it changes. */
-export function useLocale(): Locale {
-  return useStore(localeStore, (state) => state.locale);
-}
-
 export function text(value: Text, locale: Locale = getLocale()): string {
   return value[locale];
-}
-
-/** Reads a `Text` in the current locale, re-rendering the component when it changes. */
-export function useText(): (value: Text) => string {
-  const locale = useLocale();
-  return (value) => value[locale];
 }

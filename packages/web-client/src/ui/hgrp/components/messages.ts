@@ -2,8 +2,8 @@
 // message taking different arguments, fails to compile. Names that come with the data (clip and
 // state names, shader parameters, body types) are the data's own and are not translated here.
 
-import type { Locale } from '../i18n/text';
-import { useLocale } from '../i18n/locale';
+import type { Locale } from '../../i18n/text';
+import { useLocale } from './hooks';
 
 const en = {
   common: {

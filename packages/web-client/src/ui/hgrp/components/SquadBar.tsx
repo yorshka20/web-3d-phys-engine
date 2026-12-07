@@ -1,7 +1,7 @@
 import { Portrait } from './Portrait';
-import { switchControl, useWorkbench } from '../store';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { switchControl } from '../store';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 /**
  * The squad in control mode, in the usual squad-bar corner: one tile per member, numbered by the

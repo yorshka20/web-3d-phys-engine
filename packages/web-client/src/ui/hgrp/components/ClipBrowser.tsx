@@ -5,8 +5,8 @@ import { useMemo, useState } from 'react';
 import { CLIP_CATEGORIES, ClipCategory, ClipCategoryId, clipCategory } from '../clipCategories';
 import { WorkbenchClip } from '../store';
 import type { Text } from '../../i18n/text';
-import { useLocale } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useLocale } from './hooks';
 
 // cmdk mounts every item it is given, so a list longer than this is cut and asks for a
 // narrower category or a search instead

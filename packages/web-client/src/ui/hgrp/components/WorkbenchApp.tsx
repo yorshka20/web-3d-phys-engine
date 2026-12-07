@@ -1,5 +1,5 @@
 import { Theme } from '@radix-ui/themes';
-import { setAboutOpen, setShortcutsOpen, useWorkbench } from '../store';
+import { setAboutOpen, setShortcutsOpen } from '../store';
 import { AboutDialog } from './AboutDialog';
 import { CombatStatusBar } from './CombatStatusBar';
 import { EmptyStageHint } from './EmptyStageHint';
@@ -12,6 +12,7 @@ import { SquadBar } from './SquadBar';
 import { StateMachinePanel } from './StateMachinePanel';
 import { TopBar } from './TopBar';
 import { TransportBar } from './TransportBar';
+import { useWorkbench } from './hooks';
 
 export function WorkbenchApp() {
   const hidden = useWorkbench((state) => state.hidden);

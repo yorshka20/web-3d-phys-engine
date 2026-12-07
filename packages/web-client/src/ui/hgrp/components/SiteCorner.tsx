@@ -1,8 +1,8 @@
 import { IconButton, Select, Tooltip } from '@radix-ui/themes';
 import { Gamepad2, HelpCircle, Info, Languages, LogOut } from 'lucide-react';
-import { setLocale, useLocale, useText } from '../../i18n/locale';
+import { setLocale } from '../../i18n/locale';
 import { LOCALES, type Locale } from '../../i18n/text';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
 import {
   enterControl,
   exitControl,
@@ -10,8 +10,8 @@ import {
   setInspectorOpen,
   setInspectorTab,
   setShortcutsOpen,
-  useWorkbench,
 } from '../store';
+import { useLocale, useText, useWorkbench } from './hooks';
 
 /**
  * The page's own controls in the top-right corner, apart from the tools that act on the scene:

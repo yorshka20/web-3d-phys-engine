@@ -11,7 +11,6 @@ import {
   saveCurrentLook,
   selectLookPreset,
   setStageGlobalScale,
-  useWorkbench,
 } from '../store';
 import {
   ColorField,
@@ -23,8 +22,8 @@ import {
   Vec3Field,
 } from './ControlFields';
 import { WeatherFields } from './WeatherFields';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 export function StageTab() {
   const looks = useWorkbench((state) => state.looks);

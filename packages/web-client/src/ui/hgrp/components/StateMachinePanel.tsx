@@ -2,9 +2,9 @@ import { Button, Slider } from '@radix-ui/themes';
 import { Pause, Play, Video } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { getControlState, subscribeControlState } from '../controlState';
-import { useWorkbench } from '../store';
 import { TIME_SCALES, setTimeScale, toggleFreeCamera, toggleTimeStop } from '../store';
-import { type Messages, useMessages } from '../messages';
+import { type Messages, useMessages } from './messages';
+import { useWorkbench } from './hooks';
 
 // The locomotion's states by what they do, in the order a move goes through them; a state
 // matches the first group whose prefix it starts with. A skill's states are named by its id

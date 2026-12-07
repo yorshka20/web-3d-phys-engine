@@ -27,7 +27,6 @@ import {
   setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
-  useWorkbench,
 } from '../store';
 import {
   ColorField,
@@ -40,8 +39,8 @@ import {
 } from './ControlFields';
 import { hgrpGatedLayers } from '@renderer/material/hgrp/shadingState';
 import { gameText } from '../../i18n/text';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 // The character blackboard values the user switches, where a character holds them: values its
 // skills branch on that come from stats the asset set does not carry

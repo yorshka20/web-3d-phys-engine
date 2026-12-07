@@ -1,7 +1,8 @@
 import { Button } from '@radix-ui/themes';
 import { ArrowLeft, Users } from 'lucide-react';
-import { setRosterOpen, useWorkbench } from '../store';
-import { useMessages } from '../messages';
+import { setRosterOpen } from '../store';
+import { useMessages } from './messages';
+import { useWorkbench } from './hooks';
 
 // The stage opens empty; until a character is on stage (or on its way), the middle of the
 // screen says where they come from. It blocks nothing: the roster it points at stays usable.

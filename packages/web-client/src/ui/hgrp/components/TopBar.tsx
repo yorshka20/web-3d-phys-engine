@@ -26,11 +26,10 @@ import {
   resetCameraView,
   selectLookPreset,
   setTopBarOpen,
-  useWorkbench,
 } from '../store';
 import { CAMERA_VIEW_PRESETS } from '../../camera/views';
-import { useText } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useText, useWorkbench } from './hooks';
 
 export function TopBar() {
   const [viewKey, setViewKey] = useState<string>('');

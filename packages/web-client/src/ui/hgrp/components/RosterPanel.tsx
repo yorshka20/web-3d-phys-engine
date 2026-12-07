@@ -8,11 +8,10 @@ import {
   showCharacter,
   toggleCharacterOnStage,
   toggleCharacterWeapon,
-  useWorkbench,
 } from '../store';
 import { Portrait } from './Portrait';
-import { useLocale } from '../../i18n/locale';
-import { useMessages } from '../messages';
+import { useMessages } from './messages';
+import { useLocale, useWorkbench } from './hooks';
 
 export function RosterPanel() {
   const [query, setQuery] = useState('');
