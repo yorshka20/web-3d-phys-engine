@@ -51,6 +51,9 @@ export interface ClothChainJson {
   colliders: number[];
   resetTeleport?: { distance: number; rotation: number };
   blendWeight: number;
+  // How the chain takes the scene's wind: the share of the wind's velocity its air moves at, how
+  // far gusts vary that speed (0..1), and how much all its particles gust together (1: as one)
+  wind?: { influence: number; randomScale: number; synchronization: number };
 }
 
 export interface ClothChainSettings {
@@ -64,6 +67,9 @@ export interface ClothChainSettings {
   friction: number;
   averageRotation: boolean;
   blendWeight: number;
+  windInfluence: number; // 0 without wind data
+  windRandomScale: number;
+  windSynchronization: number;
   colliders: Uint32Array; // indices into ClothRig.colliders; empty without collision
 }
 
@@ -359,6 +365,9 @@ export function readClothRig(model: AnimatedModel, json: ClothJson): ClothRig {
       friction: chain.friction,
       averageRotation: chain.averageRotation,
       blendWeight: chain.blendWeight,
+      windInfluence: chain.wind?.influence ?? 0,
+      windRandomScale: chain.wind?.randomScale ?? 0,
+      windSynchronization: chain.wind?.synchronization ?? 0,
       colliders: Uint32Array.from(chain.collision ? chain.colliders : []),
     };
   });

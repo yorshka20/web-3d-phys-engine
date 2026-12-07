@@ -10,7 +10,7 @@ export const PARTICLE_BYTES = 64;
 export const CLOTH_BYTES = 64;
 export const COLLIDER_BYTES = 48;
 export const STATE_BYTES = 96;
-export const STEP_BYTES = 80;
+export const STEP_BYTES = 96;
 export const PATCH_BYTES = 80;
 export const MATRIX_BYTES = 64;
 
@@ -84,6 +84,9 @@ export function packClothRig(rig: ClothRig): PackedClothRig {
     cu[o + 10] = colliderStart;
     cu[o + 11] = cloth.colliders.length;
     cu[o + 12] = cloth.averageRotation ? 1 : 0;
+    cf[o + 13] = cloth.windInfluence;
+    cf[o + 14] = cloth.windRandomScale;
+    cf[o + 15] = cloth.windSynchronization;
     indices.set(cloth.colliders, collidersOffset + colliderStart);
     colliderStart += cloth.colliders.length;
   });
@@ -130,6 +133,7 @@ export function packClothStep(job: ClothJob, out: ArrayBuffer): void {
   u[17] = offsets.childrenOffset;
   u[18] = offsets.collidersOffset;
   u[19] = job.rig.colliders.count;
+  f.set(job.wind, 20);
 }
 
 export const PATCH_STEP_BYTES = 16;

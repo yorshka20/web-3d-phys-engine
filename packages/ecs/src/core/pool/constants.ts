@@ -37,6 +37,7 @@ import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesCompon
 import { AnimEventsComponent } from '../../components/rendering/AnimEventsComponent';
 import { WeatherComponent } from '../../components/environment/WeatherComponent';
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
+import { WindComponent } from '../../components/environment/WindComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
@@ -171,4 +172,5 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SquadMemberComponent,
   WeatherComponent,
   WeatherExposureComponent,
+  WindComponent,
 ];

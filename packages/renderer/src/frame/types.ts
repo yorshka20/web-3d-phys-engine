@@ -351,6 +351,8 @@ export interface ClothJob {
   inertiaTranslation: Float32Array;
   // World -> model rotation, quaternion xyzw
   worldToModel: Float32Array;
+  // The scene's wind: its world velocity (m/s) in xyz, the simulation time its gusts run on in w
+  wind: Float32Array;
   dt: number;
   // How much of the simulation shows over the animation, 0..1
   weight: number;

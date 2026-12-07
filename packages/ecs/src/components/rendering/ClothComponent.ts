@@ -12,8 +12,11 @@ export class ClothComponent extends Component {
   static componentName = 'Cloth';
 
   enabled = true;
-  // Animator curve (hash) scaling how much of the simulation shows; absent means fully
+  // Animator curve (hash) naming how much of the simulation shows: its magnitude is the target
+  // share, and zero (or no curve) releases it to the full simulation
   weightCurve?: number;
+  // The share shown now, eased toward the curve's target so a clip change never pops the cloth
+  weight = 1;
   job?: ClothJob;
   readonly previousWorld = mat4.create();
   hasPrevious = false;
@@ -33,6 +36,7 @@ export class ClothComponent extends Component {
     this.enabled = true;
     this.weightCurve = undefined;
     this.job = undefined;
+    this.weight = 1;
     this.hasPrevious = false;
   }
 }

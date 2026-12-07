@@ -117,6 +117,7 @@ function jobOf(rig: ClothRig, colliders: Float32Array, reset: boolean): ClothJob
     inertiaRotation: new Float32Array([0, 0, 0, 1]),
     inertiaTranslation: new Float32Array(3),
     worldToModel: new Float32Array([0, 0, 0, 1]),
+    wind: new Float32Array(4),
     dt: 1 / 60,
     weight: 1,
     reset,
@@ -421,6 +422,22 @@ describe('cloth_simulate.wgsl', () => {
     );
     expect(distance(position(world, 2), [0.2, 0, 0])).toBeLessThan(1e-4);
     expect(Math.max(...recorded.slice(100))).toBeLessThan(1e-6);
+  });
+
+  it('drifts a hanging chain downwind as far as the chain takes the wind, and not at all in still air', async () => {
+    const tipZ = async (influence: number, speed: number) => {
+      const json = chainJson({ wind: { influence, randomScale: 0, synchronization: 1 } });
+      const { rig, world } = await simulate(json, new Float32Array(0), 600, (job) => {
+        job.wind.set([0, 0, speed, 0]);
+      });
+      return position(world, rig.particleCount - 1)[2];
+    };
+    expect(Math.abs(await tipZ(1, 0))).toBeLessThan(1e-4);
+    expect(Math.abs(await tipZ(0, 10))).toBeLessThan(1e-4);
+    const half = await tipZ(0.5, 10);
+    const full = await tipZ(1, 10);
+    expect(half).toBeGreaterThan(0.01);
+    expect(full).toBeGreaterThan(half);
   });
 
   it('turns each bone to point at its simulated child', async () => {

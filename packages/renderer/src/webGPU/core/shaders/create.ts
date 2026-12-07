@@ -1017,6 +1017,7 @@ export function createClothSimulateShaderModule(): ShaderModule {
       'bindings/cloth_simulate_bindings.wgsl',
       'math/quaternion.wgsl',
       'math/collision.wgsl',
+      'math/noise.wgsl',
     ],
     "Bone cloth: steps one character's chains per workgroup",
   );

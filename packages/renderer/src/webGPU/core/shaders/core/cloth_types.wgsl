@@ -16,6 +16,8 @@ struct ClothStep {
   colliders_offset: u32,
   // colliders holds this frame's, then last frame's
   collider_count: u32,
+  // The scene wind's world velocity (m/s), and in w the simulation time its gusts run on
+  wind: vec4f,
 }
 
 struct ClothParticle {
@@ -50,9 +52,11 @@ struct Cloth {
   collider_start: u32,
   collider_count: u32,
   average_rotation: u32,
-  _pad0: u32,
-  _pad1: u32,
-  _pad2: u32,
+  // The share of the wind's speed the chain's air moves at, how far gusts vary it, and how much
+  // its particles gust together
+  wind_influence: f32,
+  wind_random_scale: f32,
+  wind_synchronization: f32,
 }
 
 struct ClothState {

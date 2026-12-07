@@ -1,4 +1,5 @@
 import { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
+import { WindComponent } from '@ecs/components/environment/WindComponent';
 import { World } from '@ecs/core/ecs/World';
 import {
   CHARACTER_RAIN_TEXTURE_LAYERS,
@@ -29,6 +30,13 @@ export function hgrpWeather(world: World): WeatherComponent | undefined {
     ?.getComponent<WeatherComponent>(WeatherComponent.componentName);
 }
 
+/** The scene's wind, on the weather entity: what the cloth chains drift in. */
+export function hgrpWind(world: World): WindComponent | undefined {
+  return world
+    .getEntitiesWithComponents([WindComponent])[0]
+    ?.getComponent<WindComponent>(WindComponent.componentName);
+}
+
 async function decodeTexture(texture: ByteSource): Promise<ImageBitmap> {
   // The maps are data (normals, masks, thresholds): no color conversion, no premultiply
   return createImageBitmap(new Blob([await texture.read()]), {
@@ -53,6 +61,7 @@ export function installHGRPWeather(world: World): void {
   entity.setLabel('weather');
   const weather = world.createComponent(WeatherComponent, {}) as WeatherComponent;
   entity.addComponent(weather);
+  entity.addComponent(world.createComponent(WindComponent, {}));
   world.addEntity(entity);
   loaded = loadWeather(weather);
 }

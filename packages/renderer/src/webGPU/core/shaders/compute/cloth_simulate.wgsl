@@ -12,6 +12,8 @@
 const WORKGROUP = 256u;
 // Stiffnesses and drags are given per 1/90 s step and converted to the substep length
 const REFERENCE_RATE = 90.0;
+// Gusts per second the wind's speed varies with
+const GUST_RATE = 0.8;
 
 fn anim_pos(i: u32) -> vec3f {
   return anim[i][3].xyz;
@@ -20,7 +22,7 @@ fn anim_pos(i: u32) -> vec3f {
 // Collider `index` `along` the frame (0: last frame, 1: this frame)
 fn collider_at(index: u32, along: f32) -> Collider {
   var c = colliders[index];
-  let previous = colliders[step.collider_count + index];
+  let previous = colliders[frame_step.collider_count + index];
   c.a = mix(previous.a, c.a, along);
   c.b = mix(previous.b, c.b, along);
   if c.shape == SHAPE_PLANE {
@@ -29,21 +31,35 @@ fn collider_at(index: u32, along: f32) -> Collider {
   return c;
 }
 
+// The air around particle i, in model space: the scene's wind scaled by the chain's influence,
+// its speed varied by gusts that the chain's particles share as far as it synchronizes them
+fn air_velocity(i: u32, cloth: Cloth) -> vec3f {
+  let wind = quat_rotate(frame_step.world_to_model, frame_step.wind.xyz) * cloth.wind_influence;
+  if dot(wind, wind) < 1e-12 {
+    return vec3f(0.0);
+  }
+  let t = frame_step.wind.w * GUST_RATE;
+  let shared_gust = noise_2d(vec2f(t, 0.0));
+  let own_gust = noise_2d(vec2f(t, 17.0 + f32(i) * 3.7));
+  let gust = mix(own_gust, shared_gust, cloth.wind_synchronization) * 2.0 - 1.0;
+  return wind * max(1.0 + cloth.wind_random_scale * gust, 0.0);
+}
+
 fn level_start(level: u32) -> u32 {
   return indices[level];
 }
 
 @compute @workgroup_size(WORKGROUP)
 fn simulate(@builtin(local_invocation_index) lid: u32) {
-  let n = step.particle_count;
-  let h = step.dt / f32(step.substeps);
+  let n = frame_step.particle_count;
+  let h = frame_step.dt / f32(frame_step.substeps);
   let rate = h * REFERENCE_RATE;
 
   // Carry along: a particle lags behind `world_move` of the character's movement (and
   // `world_rotation` of its turn), up to the chain's speed limits; the rest it moves with
   for (var i = lid; i < n; i += WORKGROUP) {
     let a = anim_pos(i);
-    if step.reset != 0u {
+    if frame_step.reset != 0u {
       state[i].pos = vec4f(a, 0.0);
       state[i].vel = vec4f(0.0);
       state[i].prev_anim = vec4f(a, 0.0);
@@ -51,14 +67,14 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
     }
     let p = particles[i];
     let cloth = cloths[p.cloth];
-    var q = step.inertia_rotation;
+    var q = frame_step.inertia_rotation;
     let angle = 2.0 * atan2(length(q.xyz), q.w);
-    let max_angle = cloth.max_rotation_speed * step.dt;
+    let max_angle = cloth.max_rotation_speed * frame_step.dt;
     if angle > max_angle {
       q = quat_scale(q, max_angle / angle);
     }
-    var t = step.inertia_translation;
-    let max_move = cloth.max_move_speed * step.dt;
+    var t = frame_step.inertia_translation;
+    let max_move = cloth.max_move_speed * frame_step.dt;
     let moved = length(t);
     if moved > max_move {
       t *= max_move / moved;
@@ -69,8 +85,8 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
   }
   storageBarrier();
 
-  for (var s = 0u; s < step.substeps; s++) {
-    let along = f32(s + 1u) / f32(step.substeps);
+  for (var s = 0u; s < frame_step.substeps; s++) {
+    let along = f32(s + 1u) / f32(frame_step.substeps);
 
     // Predict: anchors follow their animation across the frame, the rest fall and coast
     for (var i = lid; i < n; i += WORKGROUP) {
@@ -84,15 +100,17 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
         continue;
       }
       let cloth = cloths[p.cloth];
-      let gravity = quat_rotate(step.world_to_model, cloth.gravity_dir) * p.gravity;
+      let gravity = quat_rotate(frame_step.world_to_model, cloth.gravity_dir) * p.gravity;
       // The restore is a spring toward the animated shape; its critical damping takes the
       // deviation from the animated motion out instead of letting it ring
       let restore = 1.0 - pow(max(1.0 - p.restore, 0.0), rate);
       let damping = min(2.0 * sqrt(restore), 1.0);
-      let animated_velocity = (anim_pos(i) - state[i].prev_anim.xyz) / max(step.dt, 1e-6);
+      let animated_velocity = (anim_pos(i) - state[i].prev_anim.xyz) / max(frame_step.dt, 1e-6);
       var v = state[i].vel.xyz;
       v = mix(v, animated_velocity, damping);
-      v = (v + gravity * h) * pow(max(1.0 - p.drag, 0.0), rate);
+      // Drag relaxes the velocity toward the air's, still air or wind
+      let air = air_velocity(i, cloth);
+      v = air + (v + gravity * h - air) * pow(max(1.0 - p.drag, 0.0), rate);
       let speed = length(v);
       if speed > cloth.max_velocity {
         v *= cloth.max_velocity / speed;
@@ -102,7 +120,7 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
     storageBarrier();
 
     // Constrain, one level at a time
-    for (var level = 1u; level < step.level_count; level++) {
+    for (var level = 1u; level < frame_step.level_count; level++) {
       let first = level_start(level);
       let count = level_start(level + 1u) - first;
       for (var k = lid; k < count; k += WORKGROUP) {
@@ -156,7 +174,7 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
 
         var contact = 0.0;
         for (var c = 0u; c < cloth.collider_count; c++) {
-          let collider = collider_at(indices[step.colliders_offset + cloth.collider_start + c], along);
+          let collider = collider_at(indices[frame_step.colliders_offset + cloth.collider_start + c], along);
           // The overlap the garment is authored with is its shape, not a contact
           let slack = (p.slack_start + c) * 2u;
           let push = collide(pos, p.radius - collider_slack[slack], collider);
@@ -211,7 +229,7 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
     if count > 0u {
       var sum = vec4f(0.0);
       for (var c = 0u; c < count; c++) {
-        let child = indices[step.children_offset + p.child_start + c];
+        let child = indices[frame_step.children_offset + p.child_start + c];
         let animated = anim_pos(child) - anim_pos(i);
         let simulated = state[child].pos.xyz - state[i].pos.xyz;
         if dot(animated, animated) > 1e-12 && dot(simulated, simulated) > 1e-12 {
@@ -237,7 +255,7 @@ fn simulate(@builtin(local_invocation_index) lid: u32) {
     if p.child_count == 0u && p.parent >= 0 {
       delta = state[u32(p.parent)].delta;
     }
-    let share = step.weight * cloths[p.cloth].blend_weight;
+    let share = frame_step.weight * cloths[p.cloth].blend_weight;
     let turn = quat_scale(select(delta, -delta, delta.w < 0.0), share);
     let a = anim[i];
     let basis = quat_to_mat3(turn) * mat3x3f(a[0].xyz, a[1].xyz, a[2].xyz);

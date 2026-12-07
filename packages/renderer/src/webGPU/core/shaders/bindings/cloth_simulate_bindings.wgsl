@@ -1,6 +1,6 @@
 // Needs core/cloth_types.wgsl, core/collider_types.wgsl. Layout: ClothStage's simulate layout.
 
-@group(0) @binding(0) var<uniform> step: ClothStep;
+@group(0) @binding(0) var<uniform> frame_step: ClothStep;
 @group(0) @binding(1) var<storage, read> particles: array<ClothParticle>;
 // levels (level_count + 1 offsets), then the children lists, then each chain's collider list
 @group(0) @binding(2) var<storage, read> indices: array<u32>;

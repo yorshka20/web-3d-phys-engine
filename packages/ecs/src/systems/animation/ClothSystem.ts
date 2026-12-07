@@ -1,6 +1,7 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { WindComponent } from '../../components/environment/WindComponent';
 import { ClothComponent } from '../../components/rendering/ClothComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
@@ -14,6 +15,12 @@ import { mat4, quat, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
 
 const IDENTITY = quat.create();
+// Below this the weight curve says nothing, and the cloth returns to full simulation
+const WEIGHT_UNSET = 1e-6;
+// Per second, the share of the way to the curve's target the shown weight covers: fading the
+// simulation out is gentler than bringing it back
+const WEIGHT_RISE_RATE = 8;
+const WEIGHT_FALL_RATE = 6;
 
 /**
  * Hands each character's bone cloth (ClothComponent, `model.cloth`) its frame: the animated
@@ -42,6 +49,9 @@ export class ClothSystem extends System {
   update(frameDelta: number): void {
     const step = this.world.simulationStep(frameDelta);
     const deltaTime = step > 0 ? step : frameDelta;
+    const wind = this.world
+      .getEntitiesWithComponents([WindComponent])[0]
+      ?.getComponent<WindComponent>(WindComponent.componentName);
     const entities = this.world.getEntitiesWithComponents([
       ClothComponent,
       SkeletonComponent,
@@ -59,6 +69,12 @@ export class ClothSystem extends System {
       }
       const job = (cloth.job ??= this.createJob(entity, model, rig));
       this.fill(job, entity, cloth, skeleton, deltaTime);
+      const speed = wind?.speed ?? 0;
+      const direction = wind?.direction ?? [0, 0, 0];
+      job.wind[0] = direction[0] * speed;
+      job.wind[1] = direction[1] * speed;
+      job.wind[2] = direction[2] * speed;
+      job.wind[3] = this.world.simulationTime;
     }
   }
 
@@ -91,6 +107,7 @@ export class ClothSystem extends System {
       inertiaRotation: new Float32Array([0, 0, 0, 1]),
       inertiaTranslation: new Float32Array(3),
       worldToModel: new Float32Array([0, 0, 0, 1]),
+      wind: new Float32Array(4),
       dt: 0,
       weight: 1,
       reset: true,
@@ -140,8 +157,16 @@ export class ClothSystem extends System {
     cloth.hasPrevious = true;
 
     const curves = entity.tryGetComponent(AnimCurvesComponent)?.values;
-    const weight = cloth.weightCurve === undefined ? 1 : (curves?.get(cloth.weightCurve) ?? 1);
-    job.weight = Math.min(Math.max(weight, 0), 1);
+    const value =
+      cloth.weightCurve === undefined ? 0 : Math.abs(curves?.get(cloth.weightCurve) ?? 0);
+    const target = value < WEIGHT_UNSET ? 1 : Math.min(value, 1);
+    if (reset) {
+      cloth.weight = target;
+    } else {
+      const rate = target < cloth.weight ? WEIGHT_FALL_RATE : WEIGHT_RISE_RATE;
+      cloth.weight += (target - cloth.weight) * Math.min(rate * deltaTime, 1);
+    }
+    job.weight = cloth.weight;
     if (reset) job.previousColliders.set(job.colliders);
     job.dt = deltaTime;
     job.reset = reset;
