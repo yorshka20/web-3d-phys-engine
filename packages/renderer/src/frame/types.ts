@@ -259,6 +259,9 @@ export interface ParticleBatch {
   // Material identity, as RenderData.materialKey
   materialKey: string;
   material: WebGPUMaterialDescriptor | HGRPMaterialDescriptor;
+  // Material properties set on this batch alone this frame (an effect clip's material curves
+  // on the system's renderer); the renderer draws it with a material derived for the batch
+  override?: RenderMaterialOverride;
   mode: ParticleRenderMode;
   // mode === 'mesh': the particle mesh — its geometry identity (keys the GPU buffers, as
   // RenderData.geometryId) and its data, from which the renderer creates them on first use

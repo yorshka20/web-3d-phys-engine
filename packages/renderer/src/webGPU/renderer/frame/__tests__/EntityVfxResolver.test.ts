@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { FrameData, RenderData, RenderMaterialOverride } from '../../../../frame/types';
+import type {
+  FrameData,
+  ParticleBatch,
+  RenderData,
+  RenderMaterialOverride,
+} from '../../../../frame/types';
 import { createHGRPMaterialFromPreset, HGRPMaterialDescriptor } from '../../../../material/hgrp';
 import { ResourceGraph } from '../../../core/resourceGraph';
 import { EntityVfxResolver } from '../EntityVfxResolver';
@@ -51,9 +56,28 @@ function draw(partial: Partial<RenderData>): RenderData {
 
 const NO_TEXTURES = { has: () => false, load: async () => {} };
 
-const frame = (renderables: RenderData[]) => ({ renderables }) as unknown as FrameData;
+const frame = (renderables: RenderData[], particles: ParticleBatch[] = []) =>
+  ({ renderables, particles }) as unknown as FrameData;
 
 describe('EntityVfxResolver', () => {
+  it('gives a particle batch under an override a material of its own', async () => {
+    const plain = { batchKey: 'e:0', entityId: 3, material: sheet, materialKey: sheet.materialKey };
+    const curved = {
+      ...plain,
+      batchKey: 'e:1',
+      override: override({ floats: { _TintColorAlpha: 0.25 } }),
+    };
+    const input = frame([], [plain, curved] as unknown as ParticleBatch[]);
+    const { particles } = await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(
+      input,
+    );
+    expect(particles[0]).toBe(plain);
+    expect(particles[1].materialKey).toBe('hgrp_fx_sheet#vfx:e:1');
+    expect((particles[1].material as HGRPMaterialDescriptor).floats._TintColorAlpha).toBe(0.25);
+    expect(particles[1].override).toBeUndefined();
+    expect(sheet.floats._TintColorAlpha).toBeUndefined();
+  });
+
   it('leaves a frame without entity VFX as it is', async () => {
     const input = frame([draw({})]);
     expect(await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(input)).toBe(

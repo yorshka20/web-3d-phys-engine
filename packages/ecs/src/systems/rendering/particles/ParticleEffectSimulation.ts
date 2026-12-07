@@ -651,13 +651,17 @@ export class ParticleEffectSimulation {
         remainder: this.remainder,
         camera,
       });
+      // The clips' material curves on the system's renderer reach both its materials
+      const override = this.materialAt(system.node);
       if (batch) {
+        batch.override = override;
         batch.instances = instances;
         batch.count = simulation.count;
         fade(instances, batch.count, alpha, [PARTICLE_INSTANCE.color]);
         this.place(batch, simulation);
       }
       if (trailBatch) {
+        trailBatch.override = override;
         trailBatch.instances = simulation.trailInstances!;
         trailBatch.count = simulation.trailCount;
         fade(trailBatch.instances, trailBatch.count, alpha, [
@@ -680,6 +684,7 @@ export class ParticleEffectSimulation {
         continue;
       }
       mat4.multiply(this.systemMatrix, this.frameRoot, this.frameNode);
+      batch.override = this.materialAt(trail.node);
       batch.instances = simulation.write(this.effectTime, this.systemMatrix);
       batch.count = simulation.count;
       fade(batch.instances, batch.count, alpha, [TRAIL_SEGMENT.startColor, TRAIL_SEGMENT.endColor]);

@@ -259,9 +259,8 @@ export interface VfxParticleSystem {
   renderer: VfxRenderer;
 }
 
-// A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. Its material renders with its
-// authored values: the effect's Animator clips move and switch its node (VfxEffect.animations),
-// their material curves (fades, dissolves) are not applied.
+// A MeshRenderer / SkinnedMeshRenderer inside the effect prefab. The effect's Animator clips
+// move and switch its node and drive its material properties (VfxEffect.animations).
 export interface VfxSkin {
   bones: number[];
   bindPoses: number[];

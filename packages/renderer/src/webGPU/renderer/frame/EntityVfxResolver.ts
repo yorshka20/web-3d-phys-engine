@@ -1,5 +1,6 @@
 import {
   FrameData,
+  ParticleBatch,
   RenderData,
   RenderEntityVfx,
   RenderMaterialOverride,
@@ -31,6 +32,10 @@ export interface EntityVfxTextureSource {
  * buffer the binder rewrites each frame, the bind groups) follows. A bind group is built once
  * per key, with the textures the material named then, so a change of the override's texture
  * set moves the material to a fresh key rather than leaving the old textures bound.
+ *
+ * A particle batch under a material override (ParticleBatch.override) is resolved the same way:
+ * its material is derived under the batch's own key (the base key plus its batchKey), held by
+ * the batch's entity.
  *
  * Override textures are URLs. Each is loaded into the asset registry once, under its URL, and
  * the frame waits for the load: a bind group built before it would keep the fallback texture.
@@ -66,8 +71,11 @@ export class EntityVfxResolver {
    * effect a renderer may get to it at once.
    */
   async resolve(frameData: FrameData, report = true): Promise<FrameData> {
+    const particles = frameData.particles.some((batch) => batch.override)
+      ? frameData.particles.map((batch) => this.particleDraw(batch, report))
+      : frameData.particles;
     if (!frameData.renderables.some((renderable) => renderable.vfx)) {
-      return frameData;
+      return particles === frameData.particles ? frameData : { ...frameData, particles };
     }
     await this.loadTextures(frameData.renderables);
 
@@ -96,7 +104,19 @@ export class EntityVfxResolver {
         });
       });
     }
-    return { ...frameData, renderables };
+    return { ...frameData, renderables, particles };
+  }
+
+  private particleDraw(batch: ParticleBatch, report: boolean): ParticleBatch {
+    if (!batch.override || batch.material.materialType !== 'hgrp') return batch;
+    const material = this.derive(
+      batch.entityId,
+      batch.material as HGRPMaterialDescriptor,
+      batch.override,
+      `${batch.materialKey}#vfx:${batch.batchKey}`,
+      report,
+    );
+    return { ...batch, material, materialKey: material.materialKey, override: undefined };
   }
 
   private hostDraw(renderable: RenderData, vfx: RenderEntityVfx, report: boolean): RenderData {
