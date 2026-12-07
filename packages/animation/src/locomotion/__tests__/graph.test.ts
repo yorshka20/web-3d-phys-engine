@@ -143,11 +143,12 @@ describe('locomotionGraph', () => {
     expect(actions).toBe(true);
     expect(combo).toEqual([['attack_1'], ['attack_2']]);
     for (const [i, [state]] of combo.entries()) {
-      const sources = ['idle', 'move', 'land_idle_l', 'dodge_back', 'dash_l'];
+      // A skill is cut short by an attack as the locomotion is (how long it holds the player off
+      // is the caller's)
+      const sources = ['idle', 'move', 'land_idle_l', 'dodge_back', 'dash_l', 'skill', 'skill_2'];
       expect(into(state)).toEqual(expect.arrayContaining(sources));
       expect(into(state)).not.toContain('jump_idle_l');
       expect(into(state)).not.toContain('fall_l');
-      expect(into(state)).not.toContain('skill');
       for (const t of from('idle').filter((t) => t.to === state)) {
         expect(t.when).toContainEqual({ param: 'combo', op: '==', value: i });
       }
@@ -158,6 +159,7 @@ describe('locomotionGraph', () => {
     expect(from('attack_2').find((t) => t.to === 'attack_1')?.when).toContainEqual(open);
     expect(from('idle').find((t) => t.to === 'attack_1')?.when).not.toContainEqual(open);
     expect(from('dash_l').find((t) => t.to === 'attack_1')?.when).not.toContainEqual(open);
+    expect(from('skill').find((t) => t.to === 'attack_1')?.when).not.toContainEqual(open);
     expect(into('attack_1')).not.toContain('attack_1');
     expect(into('attack_2')).toContain('attack_1');
     expect(into('skill')).toEqual(expect.arrayContaining(['idle', 'attack_1', 'attack_2']));

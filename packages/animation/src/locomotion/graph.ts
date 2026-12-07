@@ -253,10 +253,10 @@ const JUMP_EXIT = 0.9;
  *   end, then goes into the cycle when moving or into the stand. An attack plays segment
  *   COMBO_PARAM of the combo; a skill key the skill its KEY_CAST_PARAMS parameter names.
  *   Anything asked cuts them short at once: another skill, a dodge, a jump, a direction
- *   pressed during them (into the cycle), or an attack (the segment asked, out of a dodge as
- *   from the locomotion; from an attack once COMBO_OPEN_PARAM lets it). JUMP_PARAM cuts a
- *   skill forward along its own timeline (**<skill>_<k>@jump**). How long the player is held
- *   off an action before anything is asked is the caller's (LocomotionAnimComponent.holds).
+ *   pressed during them (into the cycle), or an attack (the segment asked, out of a skill or
+ *   a dodge as from the locomotion; from an attack once COMBO_OPEN_PARAM lets it). JUMP_PARAM
+ *   cuts a skill forward along its own timeline (**<skill>_<k>@jump**). How long the player is
+ *   held off an action before anything is asked is the caller's (LocomotionAnimComponent.holds).
  * - **dodge_back** (asked from a stand), **dash_<foot>** (asked on the move, off the foot the
  *   source stands on) and **dodge_forward** (asked moving out of an attack or the skill) hand
  *   over to the cycle once they stop blocking, or settle into the stand at their end; out of
@@ -685,7 +685,8 @@ function actionStates(
   } else if (dashes.length > 0) {
     entries.push({ to: ACTION_STATES.dash(dashes[0].foot), when: onTheMove, from: acting });
   }
-  // Asked together with a dodge or a skill, an attack yields to them
+  // Asked together with a dodge or a skill, an attack yields to them. Out of a skill it plays as
+  // from the locomotion: how long a skill holds it off is the caller's, as for anything asked
   const segment = (i: number) => [
     asked(ACTION_PARAMS.attack),
     { param: COMBO_PARAM, op: '==', value: i } as const,
@@ -695,7 +696,7 @@ function actionStates(
       {
         to: state,
         when: segment(i),
-        from: (source) => source === 'locomotion' || source === 'dodge',
+        from: (source) => source === 'locomotion' || source === 'dodge' || isSkill(source),
       },
       {
         to: state,
