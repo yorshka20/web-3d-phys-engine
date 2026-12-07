@@ -121,7 +121,7 @@ interface SelectorData {
     rotationOffset: HGRPVector3 & { w: number };
     snapToNavmesh?: boolean | number;
   };
-  validatorData?: { $type: string }[];
+  validatorData?: { $type: string; query?: TagQuery }[];
   postProcessorData?: { $type: string }[];
 }
 
@@ -204,6 +204,17 @@ interface CheckEntityNumData {
 
 // ConvertToTargetContext.Data.OperationType.None: the targets are kept as they are
 const CONVERT_NONE = 0;
+
+// OwnerSpawnedEntityFinder's spawnedObjectType for ability entities
+const SPAWNED_ABILITY_ENTITY = 512;
+
+// A TagValidator's query. Its type enum is not exported; type 0 over one tag can only ask that
+// the entity carry it, whether it means any or all
+interface TagQuery {
+  queryType: number;
+  tags: { tagId: number }[];
+}
+const TAG_QUERY_ANY_OR_ALL = 0;
 
 interface SpawnData {
   bornAt: TargetSettings;
@@ -410,10 +421,10 @@ class SpawnReader {
       case 'projectile':
         return this.launch(action, start, host);
       case 'finishOwner': {
-        const owner = (action.data as { owner: TargetSettings }).owner.targetSource;
-        const name = this.enums.nameOf('TargetSource', owner);
-        if (name !== 'Owner') return this.skips.add(`finishes ${name}, not its owner`);
-        return { kind: 'finish', start };
+        const owner = (action.data as { owner: TargetSettings }).owner;
+        const name = this.enums.nameOf('TargetSource', owner.targetSource);
+        if (name !== 'Owner' && name !== 'Context') return this.skips.add(`finishes ${name}`);
+        return { kind: 'finish', start, of: targetSourceAnchor(name, owner.targetGroupKey)! };
       }
       case 'findTarget': {
         const data = action.data as unknown as FindTargetData;
@@ -506,7 +517,7 @@ class SpawnReader {
     return {
       kind: 'entity',
       start,
-      entity: { id: skill, lifetime: duration },
+      entity: { id: skill, lifetime: duration, tags: [] },
       skill,
       at: {
         anchor,
@@ -620,7 +631,11 @@ class SpawnReader {
   private counted(target: TargetSettings): Extract<SkillCondition, { of: unknown }>['of'] | string {
     const source = this.enums.nameOf('TargetSource', target.targetSource);
     if (source === 'InstantSearch') {
-      const finder = this.finder(target.selectorData);
+      const owner = actionTargetAnchor(
+        this.enums.nameOf('ActionTargetType', target.selectorOwner),
+        target.ownerContextKey,
+      );
+      const finder = this.finder(target.selectorData, owner);
       return typeof finder === 'string' ? finder : { kind: 'find', finder };
     }
     const anchor = targetSourceAnchor(source, target.targetGroupKey);
@@ -661,12 +676,12 @@ class SpawnReader {
   // FindTargetAction (and an InstantSearch kept by ConvertToTargetContext)
   private find(selector: Selector, start: number): SkillSpawnAction | undefined {
     if (selector.centerMount) return this.skips.add('find around a mount of its center');
-    const finder = this.finder(selector.data);
-    if (typeof finder === 'string') return this.skips.add(finder);
     const anchorOf = (value: number, key: string) =>
       actionTargetAnchor(this.enums.nameOf('ActionTargetType', value), key);
     const center = anchorOf(selector.center, selector.centerKey);
     const owner = anchorOf(selector.owner, selector.ownerKey);
+    const finder = this.finder(selector.data, owner);
+    if (typeof finder === 'string') return this.skips.add(finder);
     const target = anchorOf(selector.target, selector.targetKey);
     if (!center || !owner || !target) return this.skips.add('find on a current target');
     let direction: SkillSpawnDirection | string;
@@ -718,8 +733,11 @@ class SpawnReader {
   }
 
   // A selector's finder in SkillSpawnSystem's terms; validators and post-processors are kept
-  // only where they say what the finder is
-  private finder(selector: SelectorData | undefined): SkillTargetFinder | string {
+  // only where they say what the finder is. `owner` is the selector's owner.
+  private finder(
+    selector: SelectorData | undefined,
+    owner: SkillSpawnAnchor | undefined,
+  ): SkillTargetFinder | string {
     const type = selector?.finderData?.$type ?? '';
     const name = type.split(',')[0].split('+').slice(-2)[0];
     const validators = (selector?.validatorData ?? []).map(
@@ -755,6 +773,25 @@ class SpawnReader {
           .factionTarget;
         if (this.enums.nameOf('FactionTarget', faction) !== 'Anti') return 'allies in a hit box';
         return { kind: 'hostile' };
+      }
+      case 'OwnerSpawnedEntityFinder': {
+        const type = (selector!.finderData as unknown as { spawnedObjectType: number })
+          .spawnedObjectType;
+        if (type !== SPAWNED_ABILITY_ENTITY) return `spawned objects of type ${type}`;
+        if (selector?.postProcessorData?.length) return 'spawned entities, post-processed';
+        if (!owner) return 'entities spawned by a current target';
+        const tags: number[] = [];
+        for (const [index, validator] of (selector?.validatorData ?? []).entries()) {
+          const query = validator.query;
+          if (validators[index] !== 'TagValidator' || !query) {
+            return `spawned entities filtered by ${validators[index]}`;
+          }
+          if (query.queryType !== TAG_QUERY_ANY_OR_ALL || query.tags.length !== 1) {
+            return 'spawned entities by a tag query';
+          }
+          tags.push(query.tags[0].tagId);
+        }
+        return { kind: 'spawned', by: owner, tags };
       }
       default:
         return `a ${name || 'missing'} finder`;
@@ -858,7 +895,7 @@ class SpawnReader {
     return {
       kind: 'entity',
       start,
-      entity: { id: action.entity, lifetime, ...(follows ? { follows } : {}) },
+      entity: { id: action.entity, lifetime, tags: template.tags, ...(follows ? { follows } : {}) },
       skill,
       at,
       facing,

@@ -34,12 +34,15 @@ export type SkillContextTarget = { entity: string } | { point: vec3 };
  * How a find action picks its targets around its center, looking along its direction:
  * a point offset from the center in the look turned by `rotation` (FixedPointFinder); the main
  * character (the source of the chain); every hostile entity alive (`enemy` entities: the shape
- * a hit-box finder limits them to is not tested).
+ * a hit-box finder limits them to is not tested); the entities an anchor spawned, by their tags.
  */
 export type SkillTargetFinder =
   | { kind: 'point'; offset: ReadonlyVec3; rotation: ReadonlyQuat }
   | { kind: 'mainCharacter' }
-  | { kind: 'hostile' };
+  | { kind: 'hostile' }
+  // The ability entities `by` spawned that still live, carrying every one of `tags`
+  // (OwnerSpawnedEntityFinder, TagValidator)
+  | { kind: 'spawned'; by: SkillSpawnAnchor; tags: readonly number[] };
 
 /**
  * Whether a branch takes its `then` actions: how many entities `of` names, compared with `than`.
@@ -85,6 +88,8 @@ export interface SkillSpawnedEntity {
   id: string;
   // Seconds it lives unless finished first (Infinity: until finished)
   lifetime: number;
+  // The gameplay tags it is born with, by id
+  tags: readonly number[];
   follows?: SkillSpawnFollow;
 }
 
@@ -171,9 +176,11 @@ export type SkillSpawnAction =
       to: SkillSpawnPoint;
     }
   | {
-      // The host is finished (FinishOwnerAction on its owner)
+      // The spawned entities `of` names are finished: the host itself, or those kept under a
+      // name (FinishOwnerAction)
       kind: 'finish';
       start: number;
+      of: SkillSpawnAnchor;
     }
   | {
       // Keeps under `key` the targets `finder` picks around `center` (its root or point, put

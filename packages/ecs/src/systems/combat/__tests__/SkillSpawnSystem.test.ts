@@ -137,7 +137,7 @@ describe('SkillSpawnSystem', () => {
       {
         kind: 'entity',
         start: 2 * STEP,
-        entity: { id: 'field', lifetime: 0.5 },
+        entity: { id: 'field', lifetime: 0.5, tags: [] },
         skill: 'field',
         at: root({ offset: [0, 0, 1], offsetIn: { kind: 'mount' } }),
         facing: { kind: 'forward', of: 'source' },
@@ -194,7 +194,7 @@ describe('SkillSpawnSystem', () => {
       {
         kind: 'entity',
         start: 0,
-        entity: { id: 'field', lifetime: 1, follows: { mount: ROOT, rotation: true } },
+        entity: { id: 'field', lifetime: 1, tags: [], follows: { mount: ROOT, rotation: true } },
         skill: 'field',
         at: root({ offset: [0, 0, 1], offsetIn: { kind: 'mount' } }),
         facing: { kind: 'forward', of: 'source' },
@@ -228,7 +228,7 @@ describe('SkillSpawnSystem', () => {
         {
           kind: 'entity',
           start: 0,
-          entity: { id: 'field', lifetime: 1 },
+          entity: { id: 'field', lifetime: 1, tags: [] },
           skill: 'field',
           at: root(),
           facing: { kind: 'forward', of: 'source' },
@@ -297,7 +297,7 @@ describe('SkillSpawnSystem', () => {
         {
           kind: 'entity',
           start: 0,
-          entity: { id: 'field', lifetime: Infinity },
+          entity: { id: 'field', lifetime: Infinity, tags: [] },
           skill: 'field',
           at: root(),
           facing: { kind: 'world' },
@@ -305,7 +305,7 @@ describe('SkillSpawnSystem', () => {
           rotationOffset: quat.create(),
         },
       ],
-      { spawns: new Map([['field', [{ kind: 'finish', start: 0.25 }]]]) },
+      { spawns: new Map([['field', [{ kind: 'finish', start: 0.25, of: 'owner' }]]]) },
     );
     cast.begin('ult');
     await at(0);
@@ -317,11 +317,74 @@ describe('SkillSpawnSystem', () => {
     expect(spawned.finished).toBe(true);
   });
 
+  it('runs the finish action a long frame passes on its way past the timeline’s end', async () => {
+    setUp(
+      [
+        {
+          kind: 'entity',
+          start: 0,
+          entity: { id: 'field', lifetime: Infinity, tags: [] },
+          skill: 'field',
+          at: root(),
+          facing: { kind: 'world' },
+          clampToXZ: false,
+          rotationOffset: quat.create(),
+        },
+      ],
+      { spawns: new Map([['field', [{ kind: 'finish', start: 0.25, of: 'owner' }]]]) },
+    );
+    cast.begin('ult');
+    await at(0);
+    const [field] = hosts();
+    const spawned = field.getComponent<SpawnedHostComponent>(SpawnedHostComponent.componentName);
+    // One frame past both the finish (0.25 s) and the field skill's end (0.5 s)
+    cast.elapsed = 1;
+    await world.updateRender(1);
+    expect(spawned.finished).toBe(true);
+  });
+
+  it('finishes the entities it spawned that a later action finds by their tags', async () => {
+    const field = (tags: number[]): SkillSpawnAction => ({
+      kind: 'entity',
+      start: 0,
+      entity: { id: 'field', lifetime: Infinity, tags },
+      skill: 'field',
+      at: root(),
+      facing: { kind: 'world' },
+      clampToXZ: false,
+      rotationOffset: quat.create(),
+    });
+    setUp([
+      field([1, 7]),
+      field([1]),
+      {
+        kind: 'find',
+        start: 0.25,
+        key: 'Sheep',
+        center: 'owner',
+        grounded: false,
+        direction: { kind: 'world' },
+        finder: { kind: 'spawned', by: 'owner', tags: [7] },
+      },
+      { kind: 'finish', start: 0.25, of: { context: 'Sheep' } },
+    ]);
+    cast.begin('ult');
+    await at(0);
+    const finished = () =>
+      hosts().map(
+        (host) =>
+          host.getComponent<SpawnedHostComponent>(SpawnedHostComponent.componentName).finished,
+      );
+    expect(finished()).toEqual([false, false]);
+    await at(0.3);
+    expect(finished()).toEqual([true, false]);
+  });
+
   it('bears an entity on a point the cast found, taking the branch no hostile entity allows', async () => {
     const field = (at: SkillSpawnPoint): SkillSpawnAction => ({
       kind: 'entity',
       start: 0,
-      entity: { id: 'field', lifetime: 0.5 },
+      entity: { id: 'field', lifetime: 0.5, tags: [] },
       skill: 'field',
       at,
       facing: { kind: 'world' },
@@ -377,7 +440,7 @@ describe('SkillSpawnSystem', () => {
       {
         kind: 'entity',
         start: 0,
-        entity: { id: 'field', lifetime: 0.5 },
+        entity: { id: 'field', lifetime: 0.5, tags: [] },
         skill: 'field',
         at: root({ anchor: { context: 'pos' } }),
         facing: { kind: 'world' },

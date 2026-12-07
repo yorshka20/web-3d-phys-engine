@@ -71,10 +71,24 @@ export function playedHGRPSkill(skill: HGRPSkill): HGRPSkill {
   if (!skill.actions.some((action) => action.kind === 'jump')) return skill;
   const sections = sectionsOf(skill);
   const last = sections[sections.length - 1];
-  // The exclusive frame counts the time played, which a jump does not change
+  const durationFrame = last.at + last.to - last.from;
   return {
     ...skill,
-    durationFrame: last.at + last.to - last.from,
+    durationFrame,
+    exclusiveFrame: reachedFrame(sections, skill.exclusiveFrame, durationFrame),
     actions: retime(skill.actions, sections),
   };
+}
+
+// Where the played timeline reaches `frame` of the cooked one. The exclusive frame is a frame
+// of the cooked timeline like an action's, not a count of frames played: ardelia's skill holds
+// two copies of its timeline, 0–189 and 189–378, a jump plays the second, and its exclusive
+// frame 239 falls where the second copy repeats the first's interruption point (52). A frame
+// in a stretch a jump passes over is reached where the timeline goes on past it, and one past
+// the last section at the timeline's end.
+function reachedFrame(sections: Section[], frame: number, end: number): number {
+  const played = playedFrame(sections, frame);
+  if (played !== undefined) return played;
+  const after = sections.find(({ from }) => from > frame);
+  return after ? after.at : end;
 }

@@ -77,6 +77,18 @@ describe('playedHGRPSkill', () => {
     expect(played.actions).toEqual([animation(0, 10, 'a'), animation(15, 20, 'b')]);
   });
 
+  it('places the exclusive frame on the played timeline, as an action’s frame', () => {
+    // ardelia's skill: two copies of its timeline, a jump playing the second
+    const copies = skill(
+      [animation(0, 189, 'a'), jump(33, 189), animation(189, 378, 'a')],
+      378,
+      239,
+    );
+    expect(playedHGRPSkill(copies).exclusiveFrame).toBe(33 + 239 - 189);
+    // In a stretch the jump passes over: where the timeline goes on past it
+    expect(playedHGRPSkill({ ...copies, exclusiveFrame: 100 }).exclusiveFrame).toBe(33);
+  });
+
   it('leaves a timeline without jumps as it is', () => {
     const plain = skill([animation(0, 30, 'a')], 30);
     expect(playedHGRPSkill(plain)).toBe(plain);

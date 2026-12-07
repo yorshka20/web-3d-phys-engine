@@ -92,18 +92,20 @@ export class SkillSpawnSystem extends System {
       const spawns = host.getComponent<SkillSpawnsComponent>(SkillSpawnsComponent.componentName);
       const cast = host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
       const spawned = host.tryGetComponent(SpawnedHostComponent);
-      if (spawned) this.live(host, spawned, cast, spawns, deltaTime);
+      // Its clocks move on, the actions they reached run, and only then is its end decided: a
+      // frame that carries its timeline past its end still runs what lay before it
+      if (spawned) this.live(host, spawned, cast, deltaTime);
       this.play(host, spawned, spawns, cast);
+      if (spawned) this.settle(host, spawned, cast, spawns);
       if (spawned?.finished && this.effectsGone(host)) this.world.removeEntity(host);
     }
   }
 
-  // A spawned host's clock: its flight, its cast, its lifetime
+  // A spawned host's clocks: its flight, its cast, its age
   private live(
     host: Entity,
     spawned: SpawnedHostComponent,
     cast: SkillCastComponent,
-    spawns: SkillSpawnsComponent,
     deltaTime: number,
   ): void {
     if (spawned.finished) return;
@@ -116,8 +118,19 @@ export class SkillSpawnSystem extends System {
     // A model shows once its skeleton has a pose
     const render = host.tryGetComponent(MeshRenderComponent);
     if (render) render.visible = host.tryGetComponent(SkeletonComponent)?.initialized ?? true;
+    if (cast.skill !== undefined) cast.elapsed += deltaTime;
+  }
+
+  // A spawned host's end, once its frame's actions ran: its cast at the timeline's end, the host
+  // at its lifetime's or its flight's
+  private settle(
+    host: Entity,
+    spawned: SpawnedHostComponent,
+    cast: SkillCastComponent,
+    spawns: SkillSpawnsComponent,
+  ): void {
+    if (spawned.finished) return;
     if (cast.skill !== undefined) {
-      cast.elapsed += deltaTime;
       const duration = spawns.library.durations.get(cast.skill);
       if (duration !== undefined && cast.elapsed >= duration) cast.end('completed');
     }
@@ -204,9 +217,16 @@ export class SkillSpawnSystem extends System {
       case 'projectile':
         return this.launch(frame, spawns, action);
       case 'finish': {
-        const spawned = frame.host.tryGetComponent(SpawnedHostComponent);
-        const cast = frame.host.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
-        if (spawned && !spawned.finished) this.finish(frame.host, spawned, cast);
+        // Only a spawned entity is finished: a character named lives on
+        for (const entity of this.entitiesOf(frame, action.of)) {
+          const spawned = entity.tryGetComponent(SpawnedHostComponent);
+          if (!spawned || spawned.finished) continue;
+          this.finish(
+            entity,
+            spawned,
+            entity.getComponent<SkillCastComponent>(SkillCastComponent.componentName),
+          );
+        }
         return;
       }
       case 'find':
@@ -269,7 +289,34 @@ export class SkillSpawnSystem extends System {
           .getEntitiesByType('enemy')
           .filter((entity) => entity.active)
           .map((entity) => ({ entity: entity.id }));
+      case 'spawned': {
+        const by = this.resolve(frame, finder.by);
+        if (!by || 'point' in by) return [];
+        return this.world.getEntitiesWithComponents([SpawnedHostComponent]).flatMap((entity) => {
+          const spawned = entity.getComponent<SpawnedHostComponent>(
+            SpawnedHostComponent.componentName,
+          );
+          const picked =
+            spawned.owner === by.entity.id &&
+            !spawned.finished &&
+            !spawned.flight &&
+            finder.tags.every((tag) => spawned.tags.includes(tag));
+          return picked ? [{ entity: entity.id }] : [];
+        });
+      }
     }
+  }
+
+  // Every entity an anchor names: the context's entities for a context, else the one it stands on
+  private entitiesOf(frame: SpawnFrame, anchor: SkillSpawnAnchor): Entity[] {
+    if (typeof anchor === 'object') {
+      return (frame.context.get(anchor.context) ?? []).flatMap((target) => {
+        const entity = 'entity' in target ? this.world.getEntityById(target.entity) : undefined;
+        return entity ? [entity] : [];
+      });
+    }
+    const anchored = this.resolve(frame, anchor);
+    return anchored && 'entity' in anchored ? [anchored.entity] : [];
   }
 
   // CheckEntityNum: the entities named, compared
@@ -346,6 +393,8 @@ export class SkillSpawnSystem extends System {
       placed,
       {
         source: frame.source.id,
+        owner: frame.host.id,
+        tags: action.entity.tags,
         lifetime: action.entity.lifetime,
         unit: frame.unit,
         follows: follow,
@@ -374,6 +423,8 @@ export class SkillSpawnSystem extends System {
     mat4.fromRotationTranslationScale(placed, rotation, from, [frame.unit, frame.unit, frame.unit]);
     const entity = this.addHost(frame, spawns, template.id, placed, {
       source: frame.source.id,
+      owner: frame.host.id,
+      tags: [],
       lifetime: Infinity,
       unit: frame.unit,
       flight,

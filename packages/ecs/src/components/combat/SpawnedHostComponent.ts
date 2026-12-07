@@ -12,6 +12,10 @@ export interface SpawnedHostFollow extends SkillSpawnFollow {
 export interface SpawnedHostProps {
   // The character at the root of the chain of spawns
   source: string;
+  // The host whose action spawned it
+  owner: string;
+  // The gameplay tags it is born with, by id
+  tags: readonly number[];
   // Seconds it lives unless finished first (Infinity: until finished)
   lifetime: number;
   // World units per metre
@@ -30,6 +34,8 @@ export class SpawnedHostComponent extends Component {
   static componentName = 'SpawnedHost';
 
   source = '';
+  owner = '';
+  tags: readonly number[] = [];
   lifetime = Infinity;
   unit = 1;
   flight: ProjectileFlight | undefined = undefined;
@@ -51,6 +57,8 @@ export class SpawnedHostComponent extends Component {
   reset(): void {
     super.reset();
     this.source = '';
+    this.owner = '';
+    this.tags = [];
     this.lifetime = Infinity;
     this.unit = 1;
     this.flight = undefined;
@@ -61,6 +69,8 @@ export class SpawnedHostComponent extends Component {
 
   private assign(props: SpawnedHostProps): void {
     this.source = props.source;
+    this.owner = props.owner;
+    this.tags = props.tags;
     this.lifetime = props.lifetime;
     this.unit = props.unit;
     this.flight = props.flight;

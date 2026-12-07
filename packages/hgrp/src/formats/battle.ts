@@ -385,10 +385,16 @@ export interface HGRPBattle {
   // Montages named by skills of another character, which this AnimationConfig does not have
   missingMontages: string[];
   // AbilityEntityTemplateData by id: its own fields verbatim (`data`: lifeType, duration, moveType,
-  // hasModel, modelKey, ...), its AbilityEntityRootComponentData and its skills' ids
+  // hasModel, modelKey, ...), the gameplay tags it is born with (bornTag, by id), its
+  // AbilityEntityRootComponentData and its skills' ids
   abilityEntities: Record<
     string,
-    { data: Record<string, unknown>; root: Record<string, unknown> | null; skills: string[] }
+    {
+      data: Record<string, unknown>;
+      tags: number[];
+      root: Record<string, unknown> | null;
+      skills: string[];
+    }
   >;
   // ProjectileTemplateData by id: its mount points and its ProjectileComponentData verbatim
   // (move modes, finish rules, effect lists), minus the collider shapes
