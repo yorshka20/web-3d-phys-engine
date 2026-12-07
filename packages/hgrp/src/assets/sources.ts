@@ -63,6 +63,9 @@ export interface HGRPCharacterSource {
   propClips: Record<string, ByteSource>;
   // Its world weapons (prefabs/worldWeapons.ts), by path in the folder (`world/index.json`, ...)
   worldFiles: Record<string, ByteSource>;
+  // Its combat modes' models (prefabs/modeModels.ts), by path in the folder
+  // (`modes/<key>/<key>.glb`, `modes/<key>/preset.json`)
+  modeFiles: Record<string, ByteSource>;
 }
 
 // A weapon of the library (assets/hgrp/_weapons/), shared by every character that mounts it:
@@ -122,6 +125,9 @@ export function readHGRPCharacterSources(
     assets.file(`${folder}/${name}`) ? `${folder}/${name}` : undefined;
 
   const worldFilesByFolder = byFolder(assets.filesOf('worldWeapon'), (path, folder) =>
+    path.slice(folder.length + 1),
+  );
+  const modeFilesByFolder = byFolder(assets.filesOf('modeModel'), (path, folder) =>
     path.slice(folder.length + 1),
   );
   const propClipsByFolder = byFolder(assets.filesOf('propClip'), (path, folder) =>
@@ -199,6 +205,7 @@ export function readHGRPCharacterSources(
       battlePath: pathIn(folder, 'battle.json'),
       propClips: propClipsByFolder.get(folder) ?? {},
       worldFiles: worldFilesByFolder.get(folder) ?? {},
+      modeFiles: modeFilesByFolder.get(folder) ?? {},
     };
     return [{ folder, source }];
   });

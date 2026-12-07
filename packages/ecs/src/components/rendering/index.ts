@@ -23,6 +23,8 @@ export * from './FacialComponent';
 export * from './SkeletonComponent';
 export * from './SkillEffectsComponent';
 export * from './SocketComponent';
+export * from './PoseSourceComponent';
+export * from './ModeModelsComponent';
 export * from './UltimateShowComponent';
 export * from './VisibilityParentComponent';
 export * from './RootMotionComponent';

@@ -7,5 +7,6 @@ export * from './PMXBoneSystem';
 export * from './PMXMorphSystem';
 export * from './SkeletalAnimationSystem';
 export * from './SkeletonPoseSystem';
+export * from './ModeModelSystem';
 export * from './SkillEffectSystem';
 export * from './SocketSystem';

@@ -36,6 +36,7 @@ import type { HGRPLocomotionSlot } from '@hgrp/formats/clips';
 import type { HGRPMontageClip } from '@hgrp/formats/battle';
 import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
 import { hgrpMovementTuning } from '@hgrp/readers/movement';
+import { attachHGRPModeModels } from '@hgrp/prefabs/modeModels';
 import { attachHGRPSkillVfx, hasHGRPSkillVfx, setHGRPSkillCamera } from '@hgrp/prefabs/skills';
 import { hgrpSkillsOf } from './skills';
 import { ensureHGRPClip, hasHGRPAvatar, hgrpPoolClipName } from '@hgrp/prefabs/character';
@@ -390,6 +391,10 @@ export async function enterHGRPControl(
           progress: tracker.effects(index),
           compiling: () => tracker.set(index, { compiling: true }),
         }),
+        // The models its modes draw it with, hidden until a mode is on
+        hgrpContent()
+          .battle(member.source.battlePath)
+          .then((battle) => battle && attachHGRPModeModels(world, member, battle)),
       ]);
       const lookAt: [number, number, number] = [
         member.anchor[0],

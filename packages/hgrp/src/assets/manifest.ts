@@ -56,6 +56,9 @@ export const HGRP_ASSET_KINDS = {
   worldWeapon: inCharacter(
     String.raw`world/(?:index\.json|[^/]+/(?:[^/]+\.glb|preset\.json|clips/[^/]+\.glb))`,
   ),
+  // The models its combat modes draw it with (hgrp-cook convert convertModeModels,
+  // prefabs/modeModels.ts): per model its glb and preset; the textures are the character's
+  modeModel: inCharacter(String.raw`modes/[^/]+/(?:[^/]+\.glb|preset\.json)`),
   clip: new RegExp(String.raw`^(?:_common/[^/]+|${CHARACTER})/clips/[^/]+\.glb$`),
   weaponIndex: /^_weapons\/index\.json$/,
   weaponModel: /^_weapons\/[^/]+\/[^/]+\.glb$/,

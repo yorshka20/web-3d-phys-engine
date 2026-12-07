@@ -14,6 +14,7 @@ import { SkeletonPoseSystem } from '@ecs/systems/animation/SkeletonPoseSystem';
 import { SocketSystem } from '@ecs/systems/animation/SocketSystem';
 import { ClipEffectSystem } from '@ecs/systems/animation/ClipEffectSystem';
 import { SkillEffectSystem } from '@ecs/systems/animation/SkillEffectSystem';
+import { ModeModelSystem } from '@ecs/systems/animation/ModeModelSystem';
 import { ParameterToggleSystem } from '@ecs/systems/animation/ParameterToggleSystem';
 import { ParameterVisibilitySystem } from '@ecs/systems/animation/ParameterVisibilitySystem';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
@@ -109,6 +110,7 @@ export async function bootApp({
   world.addSystem(new SkillEffectSystem());
   world.addSystem(new ParameterVisibilitySystem());
   world.addSystem(new ParameterToggleSystem());
+  world.addSystem(new ModeModelSystem());
   world.addSystem(new WeatherExposureSystem());
   world.addSystem(new SocketSystem());
   world.addSystem(new ParticleSimulationSystem());

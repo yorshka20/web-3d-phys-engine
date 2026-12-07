@@ -1,0 +1,115 @@
+// The models a character's combat modes draw it with (a mode's overrideModelKey: zhuangfy's
+// UltMode costume). A mode model is the character's rig in another costume (hgrp-cook convert
+// convertModeModels), so it plays nothing of its own: it is posed from the character's
+// skeleton (PoseSourceComponent) and carried at its origin, and ModeModelSystem shows it in
+// place of the character's body while its mode is on.
+import { mat4 } from 'gl-matrix';
+import { readJson } from '@renderer/assets/download';
+import type { GLTFModel } from '@renderer/assets/GltfModel';
+import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { ModeModelsComponent } from '@ecs/components/rendering/ModeModelsComponent';
+import { PoseSourceComponent } from '@ecs/components/rendering/PoseSourceComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { SocketComponent } from '@ecs/components/rendering/SocketComponent';
+import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
+import type { Entity } from '@ecs/core/ecs/Entity';
+import type { World } from '@ecs/core/ecs/World';
+import { preloadEntities } from '@ecs/systems/rendering/preload';
+import type { HGRPBattle } from '../formats/battle';
+import { type HGRPCharacter, hgrpCharacterModel } from './character';
+
+/**
+ * Loads the models of `battle`'s modes that draw the character with one and stands each as an
+ * entity posed from it, hidden until its mode is on; their GPU resources are built before this
+ * returns. Once per character: a character that has them keeps them. A model missing from the
+ * asset set, or failing to load, is left out with a warning.
+ */
+export async function attachHGRPModeModels(
+  world: World,
+  character: HGRPCharacter,
+  battle: HGRPBattle,
+): Promise<void> {
+  const host = character.entity;
+  const model = hgrpCharacterModel(character);
+  if (!host || !model || host.tryGetComponent(ModeModelsComponent)) return;
+  const keys = new Map<string, string[]>();
+  for (const mode of battle.modes) {
+    if (!mode.overrideModelKey || typeof mode.modelKey !== 'string' || !mode.modelKey) continue;
+    keys.set(mode.modelKey, [...(keys.get(mode.modelKey) ?? []), mode.modeId]);
+  }
+  if (keys.size === 0) return;
+
+  const loaded = await Promise.all(
+    [...keys].map(async ([key, modes]) => {
+      const files = character.source.modeFiles;
+      const modelFile = files[`modes/${key}/${key}.glb`];
+      const presetFile = files[`modes/${key}/preset.json`];
+      const label = `${character.label}/modes/${key}`;
+      if (!modelFile || !presetFile) {
+        console.warn(`[hgrp] ${label}: not in the asset set; its modes keep the character's model`);
+        return undefined;
+      }
+      const assetId = `${character.assetId}/modes/${key}`;
+      try {
+        await AssetLoader.loadHGRPCharacter({
+          model: modelFile,
+          assetId,
+          preset: await readJson<HGRPPreset>(presetFile),
+          textures: character.source.textures,
+          flags: { maxPotential: character.maxPotential },
+        });
+      } catch (error) {
+        console.error(`[hgrp] ${label} failed to load`, error);
+        return undefined;
+      }
+      return { modes, entity: modeModelEntity(world, host, label, assetId) };
+    }),
+  );
+  const models = loaded.filter((row) => row !== undefined);
+  if (models.length === 0) return;
+  await preloadEntities(models.map((row) => row.entity));
+  host.addComponent(
+    world.createComponent(ModeModelsComponent, {
+      models: models.flatMap(({ modes, entity }) =>
+        modes.map((mode) => ({ mode, entity: entity.id })),
+      ),
+      body: bodyInstances(model, character),
+    }),
+  );
+}
+
+function modeModelEntity(world: World, host: Entity, label: string, assetId: string): Entity {
+  const entity = world.createEntity('object');
+  entity.setLabel(label);
+  entity.addComponent(
+    world.createComponent(Mesh3DComponent, {
+      descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
+    }),
+  );
+  entity.addComponent(
+    world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }),
+  );
+  entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  entity.addComponent(world.createComponent(PoseSourceComponent, { source: host.id }));
+  entity.addComponent(
+    world.createComponent(SocketComponent, { host: host.id, local: mat4.create() }),
+  );
+  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
+  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
+  world.addEntity(entity);
+  return entity;
+}
+
+// The character's own mesh instances, the props mounted on it left out: those stay with it
+function bodyInstances(model: GLTFModel, character: HGRPCharacter): number[] {
+  const mounted = new Set(character.mounts.flatMap((mount) => mount.instances));
+  return model.instances.flatMap((_, index) => (mounted.has(index) ? [] : [index]));
+}

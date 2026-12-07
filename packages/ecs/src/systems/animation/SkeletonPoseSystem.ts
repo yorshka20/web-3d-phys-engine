@@ -1,10 +1,12 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
+import { PoseSourceComponent } from '../../components/rendering/PoseSourceComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { RigNode } from '@animation/rig';
 import { mat4, quat, vec3 } from 'gl-matrix';
+import { nodesByName, poseFromSource } from './poseFromSource';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
@@ -19,6 +21,8 @@ export class SkeletonPoseSystem extends System {
   private readonly scratchTranslation = vec3.create();
   private readonly scratchRotation = quat.create();
   private readonly scratchScale = vec3.create();
+  // A posed model's nodes by its source model's (nodesByName), per pair of models
+  private readonly nodeMaps = new WeakMap<GLTFModel, WeakMap<GLTFModel, Int32Array>>();
 
   constructor() {
     super('SkeletonPoseSystem', SystemPriorities.SKELETON_POSE, 'render');
@@ -32,9 +36,38 @@ export class SkeletonPoseSystem extends System {
       if (!skeleton?.initialized || !model?.nodes || !model.roots) {
         continue;
       }
+      const poseSource = entity.tryGetComponent(PoseSourceComponent);
+      if (poseSource) this.takePose(poseSource, skeleton, model);
       this.composeWorldMatrices(skeleton, model.nodes, model.roots);
       this.composePalettes(skeleton, model);
     }
+  }
+
+  // The local pose its source entity's skeleton holds this frame, final by now (the layers ran)
+  private takePose(poseSource: PoseSourceComponent, skeleton: SkeletonComponent, model: GLTFModel) {
+    const entity = this.world.getEntityById(poseSource.source);
+    const sourceSkeleton = entity?.tryGetComponent(SkeletonComponent);
+    const sourceModel = entity && resolveGLTFModel(entity);
+    if (!sourceSkeleton?.initialized || !sourceModel?.nodes) return;
+    let maps = this.nodeMaps.get(model);
+    if (!maps) this.nodeMaps.set(model, (maps = new WeakMap()));
+    let map = maps.get(sourceModel);
+    if (!map) maps.set(sourceModel, (map = nodesByName(model.nodes!, sourceModel.nodes)));
+    poseFromSource(
+      {
+        translations: skeleton.translations!,
+        rotations: skeleton.rotations!,
+        scales: skeleton.scales!,
+      },
+      model.nodes!,
+      {
+        translations: sourceSkeleton.translations!,
+        rotations: sourceSkeleton.rotations!,
+        scales: sourceSkeleton.scales!,
+      },
+      sourceModel.nodes,
+      map,
+    );
   }
 
   /**
