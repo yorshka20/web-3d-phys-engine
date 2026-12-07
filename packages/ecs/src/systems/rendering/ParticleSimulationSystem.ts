@@ -45,7 +45,12 @@ export class ParticleSimulationSystem extends System {
         ParticleRenderComponent.componentName,
       );
       if (!fx.simulation) {
-        fx.simulation = new ParticleEffectSimulation(fx.effect, fx.resources, entity.id);
+        fx.simulation = new ParticleEffectSimulation(
+          fx.effect,
+          fx.resources,
+          entity.id,
+          entity.numericId,
+        );
       }
       render.batches = fx.simulation.batches;
 

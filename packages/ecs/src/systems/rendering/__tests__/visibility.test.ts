@@ -46,10 +46,16 @@ describe('isDrawn', () => {
     expect(isDrawn(world, add(false, 'particles', host))).toBe(false);
   });
 
-  it('hides an entity whose parent is gone', () => {
+  it('hides an entity whose parent is not in the world', () => {
+    const host = world.createEntity('object');
+    const effect = add(true, 'particles', host);
+    expect(isDrawn(world, effect)).toBe(false);
+  });
+
+  it('takes the entities drawn with a removed parent off the world with it', () => {
     const host = add(true, 'mesh');
     const effect = add(true, 'particles', host);
     world.removeEntity(host);
-    expect(isDrawn(world, effect)).toBe(false);
+    expect(world.getEntityById(effect.id)).toBeUndefined();
   });
 });

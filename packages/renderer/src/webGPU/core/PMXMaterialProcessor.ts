@@ -10,6 +10,7 @@ import { PMXAssetDescriptor } from './PMXAssetDescriptor';
 import { ShadingParamsManager } from './ShadingParamsManager';
 import { TextureManager } from './TextureManager';
 import { BufferType } from './types';
+import { persistent } from './resourceGraph';
 
 // PMX material texture slot definitions
 export const MaterialTextureSlots = {
@@ -353,7 +354,7 @@ export class PMXMaterialProcessor {
     }
 
     // create 1D toon lookup texture
-    const texture = this.textureManager.createTexture(`builtin_toon_${toonIndex}`, {
+    const texture = this.textureManager.createTexture(persistent(`builtin_toon_${toonIndex}`), {
       id: `builtin_toon_${toonIndex}`,
       width,
       height,
@@ -404,7 +405,7 @@ export class PMXMaterialProcessor {
         if (textureData instanceof HTMLImageElement) {
           // if HTMLImageElement, convert to ImageBitmap and create texture
           const imageBitmap = await createImageBitmap(textureData);
-          gpuTexture = this.textureManager.createTexture(texturePath, {
+          gpuTexture = this.textureManager.createTexture(persistent(texturePath), {
             id: texturePath,
             width: imageBitmap.width,
             height: imageBitmap.height,
@@ -417,7 +418,7 @@ export class PMXMaterialProcessor {
           });
         } else if (textureData instanceof ImageBitmap) {
           // if already ImageBitmap, create texture
-          gpuTexture = this.textureManager.createTexture(texturePath, {
+          gpuTexture = this.textureManager.createTexture(persistent(texturePath), {
             id: texturePath,
             width: textureData.width,
             height: textureData.height,
@@ -442,7 +443,7 @@ export class PMXMaterialProcessor {
       // get or create sampler
       const sampler =
         this.textureManager.getSampler('linear') ||
-        this.textureManager.createSampler('linear', {
+        this.textureManager.createSampler(persistent('linear'), {
           id: 'linear',
           addressMode: 'clamp-to-edge',
           magFilter: 'linear',
@@ -554,7 +555,7 @@ export class PMXMaterialProcessor {
     }
 
     // create 1x1 texture
-    const texture = this.textureManager.createTexture(`default_texture_slot_${slot}`, {
+    const texture = this.textureManager.createTexture(persistent(`default_texture_slot_${slot}`), {
       id: `default_texture_slot_${slot}`,
       width: 1,
       height: 1,
@@ -583,11 +584,14 @@ export class PMXMaterialProcessor {
     // but GPU requires 16 bytes alignment, so use 96 bytes
     const bufferSize = 96;
 
-    const buffer = this.bufferManager.createCustomBuffer(`pmx_material_uniform_${material.name}`, {
-      type: BufferType.UNIFORM,
-      size: bufferSize,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    const buffer = this.bufferManager.createCustomBuffer(
+      persistent(`pmx_material_uniform_${material.name}`),
+      {
+        type: BufferType.UNIFORM,
+        size: bufferSize,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      },
+    );
 
     const uniformData = new Float32Array(24); // 96 bytes / 4 = 24 floats
     let offset = 0;
@@ -650,12 +654,15 @@ export class PMXMaterialProcessor {
     const { assetDescriptor, materialIndex } = descriptor;
 
     // Use GPUResourceCoordinator to create materials
-    const materials = await this.gpuResourceCoordinator.createGPUResource<'pmx_material'>(label, {
-      assetDescriptor: {
-        ...assetDescriptor,
-        type: 'pmx_material',
+    const materials = await this.gpuResourceCoordinator.createGPUResource<'pmx_material'>(
+      persistent(label),
+      {
+        assetDescriptor: {
+          ...assetDescriptor,
+          type: 'pmx_material',
+        },
       },
-    });
+    );
 
     if (!materials || materials.length === 0) {
       throw new Error('Failed to create PMX materials');
@@ -679,7 +686,7 @@ export class PMXMaterialProcessor {
    * create PMX material bind group layout - use unique PMX layout ID
    */
   createMaterialBindGroupLayout(): GPUBindGroupLayout {
-    return this.bindGroupManager.createBindGroupLayout('pmxMaterialBindGroupLayout', {
+    return this.bindGroupManager.createBindGroupLayout(persistent('pmxMaterialBindGroupLayout'), {
       entries: [
         // binding: 0 - Material Uniform Buffer
         {
@@ -840,11 +847,14 @@ export class PMXMaterialProcessor {
       throw new Error('PMX Material bind group layout not found');
     }
 
-    return this.bindGroupManager.createBindGroup(`pmx_material_bind_group_${materialId}`, {
-      layout: bindGroupLayout,
-      entries,
-      label: `pmx_material_bind_group_${materialId}`,
-    });
+    return this.bindGroupManager.createBindGroup(
+      persistent(`pmx_material_bind_group_${materialId}`),
+      {
+        layout: bindGroupLayout,
+        entries,
+        label: `pmx_material_bind_group_${materialId}`,
+      },
+    );
   }
 
   /**

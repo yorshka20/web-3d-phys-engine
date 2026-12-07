@@ -157,7 +157,16 @@ export class ParticleEffectSimulation {
   private readonly frameNode = mat4.create();
   private readonly sceneDark: SceneDarkState = { dark: 1, color: vec3.create(), saturation: null };
 
-  constructor(effect: VfxEffect, resources: ParticleEffectResources, batchKeyPrefix: string) {
+  /**
+   * `batchKeyPrefix` names this effect instance in its batches' keys; `entityId` is the effect
+   * entity's numeric id (negative for none), whose removal releases the batches' GPU resources.
+   */
+  constructor(
+    effect: VfxEffect,
+    resources: ParticleEffectResources,
+    batchKeyPrefix: string,
+    private readonly entityId: number,
+  ) {
     this.effect = effect;
     const logic = effect.logic;
     this.delay = Math.max(0, logic?.delay ?? 0);
@@ -290,6 +299,7 @@ export class ParticleEffectSimulation {
     const sheet = def.textureSheet;
     return {
       batchKey: `${batchKeyPrefix}:${index}`,
+      entityId: this.entityId,
       materialKey: material.materialKey,
       material: material.material,
       mode: renderer.mode,
@@ -330,6 +340,7 @@ export class ParticleEffectSimulation {
     }
     return {
       batchKey: `${batchKeyPrefix}:${index}:trail`,
+      entityId: this.entityId,
       materialKey: material.materialKey,
       material: material.material,
       mode: 'trail',
@@ -615,7 +626,7 @@ export function effectRenderPreload(
   resources: ParticleEffectResources,
 ): { particles: ParticleBatch[]; models: string[] } {
   return {
-    particles: new ParticleEffectSimulation(effect, resources, 'preload').batches,
+    particles: new ParticleEffectSimulation(effect, resources, 'preload', -1).batches,
     models: (resources.meshRenderers ?? []).map(({ assetId }) => assetId),
   };
 }

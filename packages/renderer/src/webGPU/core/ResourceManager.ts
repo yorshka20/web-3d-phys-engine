@@ -1,5 +1,6 @@
 import { ServiceTokens } from './decorators/DIContainer';
 import { Injectable } from './decorators/inject';
+import { ResourceGraph } from './resourceGraph';
 import { ResourceState, ResourceType } from './types/constant';
 import { ResourceDescriptor } from './types/descriptor';
 import {
@@ -34,11 +35,16 @@ export interface ResourceMetadata {
 export class WebGPUResourceManager {
   private static instance: WebGPUResourceManager;
   private resources: Map<string, WebGPUResource> = new Map();
-  private resourceGraph: Map<string, Set<string>> = new Map();
   private resourceMetadata: Map<string, ResourceMetadata> = new Map();
   private pendingResources: Set<string> = new Set();
   private creatingResources: Set<string> = new Set();
   private enableLogging: boolean = false;
+
+  /**
+   * Who keeps which resource alive (resourceGraph.ts). Resources created under a key are
+   * filed here, never in `resources`: everything in `resources` lives as long as the renderer.
+   */
+  readonly graph = new ResourceGraph();
 
   constructor() {
     if (WebGPUResourceManager.instance) {
@@ -282,16 +288,6 @@ export class WebGPUResourceManager {
 
     this.resourceMetadata.set(descriptor.id, metadata);
     this.pendingResources.add(descriptor.id);
-
-    // Build dependency graph
-    if (descriptor.dependencies) {
-      descriptor.dependencies.forEach((depId) => {
-        if (!this.resourceGraph.has(depId)) {
-          this.resourceGraph.set(depId, new Set());
-        }
-        this.resourceGraph.get(depId)!.add(descriptor.id);
-      });
-    }
   }
 
   /**
@@ -307,6 +303,13 @@ export class WebGPUResourceManager {
         this.pendingResources.delete(id);
       }
     }
+  }
+
+  /** Drops a released resource's registration; its object is destroyed by whoever released it. */
+  forgetResource(id: string): void {
+    this.resources.delete(id);
+    this.resourceMetadata.delete(id);
+    this.pendingResources.delete(id);
   }
 
   /**
@@ -331,7 +334,6 @@ export class WebGPUResourceManager {
     });
     this.resources.clear();
     this.resourceMetadata.clear();
-    this.resourceGraph.clear();
     this.pendingResources.clear();
     this.creatingResources.clear();
     this.log('All WebGPU resources cleared.');

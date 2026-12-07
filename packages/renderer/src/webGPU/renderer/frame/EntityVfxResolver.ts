@@ -5,6 +5,7 @@ import {
   RenderMaterialOverride,
 } from '../../../frame/types';
 import { hgrpApplyMaterialOverride, HGRPMaterialDescriptor } from '../../../material/hgrp';
+import { entityRoot, type ResourceGraph } from '../../core/resourceGraph';
 
 /** Where override textures come from: the asset registry, keyed by the texture's URL. */
 export interface EntityVfxTextureSource {
@@ -34,6 +35,12 @@ export interface EntityVfxTextureSource {
  * Override textures are URLs. Each is loaded into the asset registry once, under its URL, and
  * the frame waits for the load: a bind group built before it would keep the fallback texture.
  * Renderer-private, constructor-wired — same rules as the passes.
+ *
+ * A derived materialKey belongs to the entity whose draw derived it (its vfx.key names that
+ * entity): the resolver declares the entity's root its holder, so the material's GPU
+ * resources and the texture-set record kept here go when the entity does (resourceGraph.ts).
+ * A derived draw carries no assetId for the same reason: what the binder creates for it is
+ * the entity's (drawOwnership.ts), never the asset's.
  */
 export class EntityVfxResolver {
   // Per derived material (by base key + vfx key): its texture set and the generation that
@@ -44,8 +51,14 @@ export class EntityVfxResolver {
   >();
   private readonly loads = new Map<string, Promise<boolean>>();
   private readonly reported = new Set<string>();
+  private readonly generationOwner = {
+    forget: (id: string) => this.textureGenerations.delete(id),
+  };
 
-  constructor(private readonly textures: EntityVfxTextureSource) {}
+  constructor(
+    private readonly textures: EntityVfxTextureSource,
+    private readonly graph: ResourceGraph,
+  ) {}
 
   /**
    * `report`: whether what does not apply (an override on a non-HGRP material, a property the
@@ -68,6 +81,7 @@ export class EntityVfxResolver {
       renderables.push(this.hostDraw(renderable, vfx, report));
       vfx.overlays.forEach((overlay, index) => {
         const material = this.derive(
+          renderable.entityId,
           overlay.material,
           overlay.override,
           `${overlay.materialKey}#vfx:${vfx.key}/${index}`,
@@ -75,6 +89,7 @@ export class EntityVfxResolver {
         );
         renderables.push({
           ...renderable,
+          assetId: undefined,
           material,
           materialKey: material.materialKey,
           vfx: undefined,
@@ -97,15 +112,23 @@ export class EntityVfxResolver {
       return { ...renderable, vfx: undefined };
     }
     const material = this.derive(
+      renderable.entityId,
       renderable.material as HGRPMaterialDescriptor,
       vfx.override,
       `${renderable.materialKey}#vfx:${vfx.key}`,
       report,
     );
-    return { ...renderable, material, materialKey: material.materialKey, vfx: undefined };
+    return {
+      ...renderable,
+      assetId: undefined,
+      material,
+      materialKey: material.materialKey,
+      vfx: undefined,
+    };
   }
 
   private derive(
+    entityId: number,
     base: HGRPMaterialDescriptor,
     override: RenderMaterialOverride,
     key: string,
@@ -115,15 +138,18 @@ export class EntityVfxResolver {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([slot, url]) => `${slot}=${url}`)
       .join('|');
+    this.graph.hold(key, entityRoot(entityId));
     let entry = this.textureGenerations.get(key);
     if (!entry) {
       entry = { signature, generation: 0 };
       this.textureGenerations.set(key, entry);
+      this.graph.track(key, entry, this.generationOwner);
     } else if (entry.signature !== signature) {
       entry.signature = signature;
       entry.generation++;
     }
     const materialKey = entry.generation === 0 ? key : `${key}~${entry.generation}`;
+    if (materialKey !== key) this.graph.hold(materialKey, key);
 
     const { material, unknown, dropped } = hgrpApplyMaterialOverride(
       base,

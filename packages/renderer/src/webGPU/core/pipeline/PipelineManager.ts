@@ -26,6 +26,7 @@ import {
   generateGpuCacheKey,
   generateSemanticCacheKey,
 } from './types';
+import { persistent } from '../resourceGraph';
 
 // Simple cache entry for dual-layer cache
 interface SimpleCacheEntry {
@@ -568,7 +569,7 @@ export class PipelineManager {
 
     // Create GLTF PBR Material bind group layout
     // Group 2: PBR Material uniforms and textures (based on gltf_bindings.wgsl)
-    const layout = this.bindGroupManager.createBindGroupLayout(layoutId, {
+    const layout = this.bindGroupManager.createBindGroupLayout(persistent(layoutId), {
       entries: [
         // Material uniforms
         {
@@ -827,7 +828,7 @@ export class PipelineManager {
         return null;
     }
 
-    const layout = this.bindGroupManager.createBindGroupLayout(layoutId, {
+    const layout = this.bindGroupManager.createBindGroupLayout(persistent(layoutId), {
       entries,
       label: layoutId,
     });
@@ -1067,38 +1068,41 @@ export class PipelineManager {
     const bindGroupLayouts: GPUBindGroupLayout[] = [];
 
     if (computeKey.customShaderId === 'pmx_morph_compute_shader') {
-      const layout = this.bindGroupManager.createBindGroupLayout('pmxMorphComputeBindGroupLayout', {
-        entries: [
-          {
-            binding: 0,
-            visibility: GPUShaderStage.COMPUTE,
-            buffer: { type: 'uniform' },
-          },
-          {
-            binding: 1,
-            visibility: GPUShaderStage.COMPUTE,
-            buffer: { type: 'read-only-storage' },
-          },
+      const layout = this.bindGroupManager.createBindGroupLayout(
+        persistent('pmxMorphComputeBindGroupLayout'),
+        {
+          entries: [
+            {
+              binding: 0,
+              visibility: GPUShaderStage.COMPUTE,
+              buffer: { type: 'uniform' },
+            },
+            {
+              binding: 1,
+              visibility: GPUShaderStage.COMPUTE,
+              buffer: { type: 'read-only-storage' },
+            },
 
-          {
-            binding: 2,
-            visibility: GPUShaderStage.COMPUTE,
-            buffer: { type: 'read-only-storage' },
-          },
+            {
+              binding: 2,
+              visibility: GPUShaderStage.COMPUTE,
+              buffer: { type: 'read-only-storage' },
+            },
 
-          {
-            binding: 3,
-            visibility: GPUShaderStage.COMPUTE,
-            buffer: { type: 'read-only-storage' },
-          },
+            {
+              binding: 3,
+              visibility: GPUShaderStage.COMPUTE,
+              buffer: { type: 'read-only-storage' },
+            },
 
-          {
-            binding: 4,
-            visibility: GPUShaderStage.COMPUTE,
-            buffer: { type: 'storage' },
-          },
-        ],
-      });
+            {
+              binding: 4,
+              visibility: GPUShaderStage.COMPUTE,
+              buffer: { type: 'storage' },
+            },
+          ],
+        },
+      );
 
       return this.device.createPipelineLayout({
         bindGroupLayouts: [layout],

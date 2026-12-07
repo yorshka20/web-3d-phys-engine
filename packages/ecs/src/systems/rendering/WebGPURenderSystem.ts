@@ -142,12 +142,20 @@ export class WebGPURenderSystem extends System {
     // system's async init — the renderer has no half-built state to hand out earlier.
     const renderer = await createWebGPURenderer(this.rootElement, 'webgpu-renderer', this.canvas);
     this.setRenderer(renderer);
+    this.world.onEntityRemoved.subscribe(this.releaseEntity);
 
     // @ts-expect-error - Adding renderer to window for debugging
     window.renderer = renderer;
   }
 
+  // A removed entity's GPU resources (its transform slots, palettes, derived materials,
+  // particle batches) go with it
+  private readonly releaseEntity = (entity: Entity): void => {
+    this.renderer.releaseEntity(entity.numericId);
+  };
+
   onDestroy(): void {
+    this.world.onEntityRemoved.unsubscribe(this.releaseEntity);
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.onWindowResize);
     this.renderer.destroy();
@@ -372,6 +380,7 @@ export class WebGPURenderSystem extends System {
       model.meshes[instance.meshIndex].primitives.map((primitive, primitiveIndex): RenderData => ({
         entityId: -1,
         type: 'gltf',
+        assetId,
         geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
         geometryData: primitive.geometry,
         uniformKey: `preload_${assetId}_i${instanceIndex}`,
@@ -546,6 +555,7 @@ export class WebGPURenderSystem extends System {
         const draw: RenderData = {
           entityId: entity.numericId,
           type: 'gltf',
+          assetId,
           geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
           geometryData: primitive.geometry,
           uniformKey,
@@ -694,6 +704,7 @@ export class WebGPURenderSystem extends System {
       renderDataList.push({
         entityId: entity.numericId,
         type: 'pmx',
+        assetId: pmxMeshComponent.assetId,
         geometryId,
         geometryData,
         uniformKey: `pmx_${entity.id}`,

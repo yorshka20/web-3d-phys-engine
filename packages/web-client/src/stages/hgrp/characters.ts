@@ -17,20 +17,13 @@ import { type HGRPContent, openHGRPContent } from '@hgrp/content';
 import { type HGRPCharacterIdentity, loadHGRPRoster } from '@hgrp/assets/roster';
 import { hgrpPageRequest } from './sceneRequest';
 import {
-  hgrpEntranceClips,
   playHGRPAnimatorEntrance,
   playHGRPClip,
   setHGRPPlaying,
   stopHGRPPlayback,
 } from '@hgrp/prefabs/animator';
-import {
-  ensureHGRPClip,
-  type HGRPCharacter,
-  type HGRPLoadProgress,
-  loadHGRPCharacterModel,
-  preloadHGRPCharacter,
-  setHGRPMaxPotential as setMaxPotential,
-} from '@hgrp/prefabs/character';
+import { HGRPCharacter, setHGRPMaxPotential as setMaxPotential } from '@hgrp/prefabs/character';
+import { loadHGRPCharacter, unloadHGRPCharacter } from '@hgrp/prefabs/lifecycle';
 import { equipHGRPWeapon } from '@hgrp/prefabs/weapon';
 import { hgrpLightRig } from './lightPage';
 import { setHGRPWeatherSource } from './weather';
@@ -66,21 +59,22 @@ export function hgrpCharacterName(character: HGRPStageCharacter): Text {
 }
 
 /** A character of the roster as the stage shows it: where it stands, and whether it does. */
-export interface HGRPStageCharacter extends HGRPCharacter {
+export class HGRPStageCharacter extends HGRPCharacter {
   // What the data calls it and its head card (roster.ts); undefined for a folder the data does not
   // name
-  identity: HGRPCharacterIdentity | undefined;
-  visible: boolean;
-  // Model-space point placed on the slot's ground point; known once the model is loaded
-  anchor: readonly [number, number, number];
-  // Footprint along X, what the row layout spaces the characters by
-  width: number;
+  identity: HGRPCharacterIdentity | undefined = undefined;
+  visible = false;
   // Layout-space ground point of the slot (y is always 0), assigned by the row layout
-  slot: readonly [number, number, number];
+  slot: readonly [number, number, number] = [0, 0, 0];
   // Calibration-panel adjustments, in layout metres / degrees / a multiplier on globalScale
-  offset: { x: number; y: number; z: number };
-  rotation: { x: number; y: number; z: number };
-  scale: number;
+  offset = { x: 0, y: 0, z: 0 };
+  rotation = { x: 0, y: 0, z: 0 };
+  scale = 1;
+
+  // Footprint along X, what the row layout spaces the characters by
+  get width(): number {
+    return this.bounds ? this.bounds.max[0] - this.bounds.min[0] : 0;
+  }
 }
 
 export const hgrpStage = {
@@ -122,27 +116,12 @@ function readRoster(assets: HGRPAssetSet): HGRPStageCharacter[] {
   for (const { folder, source } of readHGRPCharacterSources(assets)) {
     roster.push({
       folder,
-      character: {
+      character: new HGRPStageCharacter({
         assetId: `hgrp_${folder}`,
         label: folder,
-        identity: undefined,
         source,
-        entity: undefined,
-        visible: false,
-        anchor: [0, 0, 0],
-        width: 0,
-        slot: [0, 0, 0],
-        offset: { x: 0, y: 0, z: 0 },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: 1,
-        weaponVisible: true,
         maxPotential: characterFlags().maxPotential ?? false,
-        mounts: [],
-        weapon: undefined,
-        displayEffects: undefined,
-        worldWeapons: [],
-        headJoint: undefined,
-      },
+      }),
     });
   }
   // The leading characters come first, in the order they are declared, so switching them on
@@ -270,23 +249,12 @@ export async function setHGRPWeaponRefined(
   else emitStageChange();
 }
 
-// Concurrent switch-ons of the same character (a double click, or the stage's own default
-// load racing the panel) must share one load, or the second run registers the asset twice.
-const loading = new Map<string, Promise<void>>();
-
 // Progress changes per received chunk, so it has its own channel: a stage-change listener
 // rebuilds whole panels and must not run at download rate
-const loadProgress = new Map<string, HGRPLoadProgress>();
 const progressListeners = new Set<() => void>();
 
-function setLoadProgress(assetId: string, progress: HGRPLoadProgress | undefined): void {
-  if (progress) loadProgress.set(assetId, progress);
-  else loadProgress.delete(assetId);
+function notifyLoadProgress(): void {
   for (const listener of progressListeners) listener();
-}
-
-export function hgrpLoadProgress(assetId: string): HGRPLoadProgress | undefined {
-  return loadProgress.get(assetId);
 }
 
 export function onHGRPLoadProgress(listener: () => void): () => void {
@@ -333,83 +301,25 @@ function playHGRPEntrance(character: HGRPStageCharacter): void {
   }
 }
 
-export function loadHGRPCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
-  const inFlight = loading.get(character.assetId);
-  if (inFlight) {
-    return inFlight;
-  }
-  const { assetId } = character;
-  const load = (async () => {
-    const content = hgrpContent();
-    const { model, anchor, bounds, lights } = await loadHGRPCharacterModel(
-      world,
-      content,
-      character,
-      {
-        flags: characterFlags(),
-        refined: refinedFromUrl(),
-        lightScreen: hgrpLightRig.page,
-        onProgress: (progress) => setLoadProgress(assetId, progress),
-      },
-    );
-    character.anchor = anchor;
-    character.width = bounds.max[0] - bounds.min[0];
-    hgrpLightRig.loaded += lights;
-    const own = character.source.clips.filter((clip) => clip.own);
-    // The stage clips come with the model so the character moves as soon as it is on stage:
-    // a requested clip, or its Character Info entrance and the states it runs on into
-    const requested = requestedClipOf(character);
-    const stageClips = requested ? [requested.name] : hgrpEntranceClips(character);
-    await Promise.all(stageClips.map((clip) => ensureHGRPClip(content, character, clip)));
-    const { weapon } = character;
-    if (weapon) {
-      // Character Info shows the signature weapon (专武) where the character has one
-      const first = weapon.signatureId ?? weapon.defaultId;
-      if (hgrpContent().weapons.some((candidate) => candidate.id === first)) {
-        await equipHGRPWeapon(world, content, character, first, characterFlags());
-      } else {
-        console.warn(`[hgrp] ${character.label}: weapon ${first} is not in the library`);
-      }
-    }
-
-    await preloadHGRPCharacter(world, content, character);
-
-    console.log(
-      `[hgrp] ${character.label}: ${own.length} own clips, ${character.source.clips.length} in the pool` +
-        (stageClips.length > 0 ? `, entering with ${stageClips.join(' -> ')}` : ', bind pose') +
-        (model.humanoid ? `, Avatar ${model.humanoid.rig.name}` : '') +
-        (character.mounts.length > 0
-          ? `, mounts ${character.mounts.map((mount) => mount.name).join(', ')}`
-          : ''),
-    );
-  })()
-    .catch((error: unknown) => {
-      // A failed load must not stay memoised, or the character can never be switched on again
-      loading.delete(assetId);
-      throw error;
-    })
-    .finally(() => {
-      loadsInFlight.delete(assetId);
-      setLoadProgress(assetId, undefined);
-    });
-  loadsInFlight.add(assetId);
-  loading.set(character.assetId, load);
-  return load;
+function loadStageCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
+  return loadHGRPCharacter(world, hgrpContent(), character, {
+    flags: characterFlags(),
+    refined: refinedFromUrl(),
+    lightScreen: hgrpLightRig.page,
+    clip: requestedClipOf(character)?.name,
+    onProgress: notifyLoadProgress,
+  });
 }
 
 // The entity exists from early in the load on (the rest of the load hangs its clips, effects
 // and weapon on it), so it does not tell whether the load is done
-const loadsInFlight = new Set<string>();
-
 export function isHGRPCharacterLoading(character: HGRPStageCharacter): boolean {
-  return loadsInFlight.has(character.assetId);
+  return character.loading !== undefined;
 }
 
 /** Whether the character stands on stage: switched on, and its load finished. */
 export function hgrpOnStage(character: HGRPStageCharacter): boolean {
-  return (
-    character.visible && character.entity !== undefined && !loadsInFlight.has(character.assetId)
-  );
+  return character.visible && character.entity !== undefined && !character.loading;
 }
 
 export async function setHGRPCharacterVisible(
@@ -419,7 +329,7 @@ export async function setHGRPCharacterVisible(
 ): Promise<void> {
   character.visible = visible;
   if (visible && !character.entity) {
-    const load = loadHGRPCharacter(world, character);
+    const load = loadStageCharacter(world, character);
     // Listeners see the in-flight load (isHGRPCharacterLoading) before its result
     emitStageChange();
     try {
@@ -429,13 +339,18 @@ export async function setHGRPCharacterVisible(
       emitStageChange();
       throw error;
     }
+  } else if (!visible && character.loading) {
+    // A load is not cut short: what it builds goes once it is done
+    await character.loading.catch(() => undefined);
   }
-  // The character may have been switched off again while it loaded
-  const shown = character.visible;
-  const render = character.entity?.tryGetComponent(MeshRenderComponent);
-  if (render) render.visible = shown;
-  if (shown) {
+  // The character may have been switched on or off again while it loaded. Switched off, it is
+  // unloaded; hiding it while keeping it loaded is the inspector's render switch.
+  if (character.visible) {
+    const render = character.entity?.tryGetComponent(MeshRenderComponent);
+    if (render) render.visible = true;
     playHGRPEntrance(character);
+  } else if (character.entity) {
+    unloadHGRPCharacter(world, character);
   }
   relayoutHGRPStage();
   emitStageChange();

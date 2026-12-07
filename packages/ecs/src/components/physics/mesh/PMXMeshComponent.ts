@@ -1,4 +1,5 @@
 import { Component } from '@ecs/core/ecs/Component';
+import type { IEntity } from '@ecs/core/ecs/types';
 import { AssetDescriptor, assetRegistry, AssetType } from '@renderer/webGPU/core/AssetRegistry';
 import { PMXModel } from '@renderer/assets/PMXModel';
 
@@ -29,21 +30,26 @@ export class PMXMeshComponent extends Component {
       this.assetDescriptor = assetRegistry.getAssetDescriptor(
         this.assetId,
       ) as AssetDescriptor<T> | null;
-      if (this.assetDescriptor) {
-        assetRegistry.addRef(this.assetId);
-      }
     }
     return this.assetDescriptor as AssetDescriptor<T> | null;
   }
 
+  // Attached, the component is one of its asset's users (AssetRegistry)
+  onAttach(entity: IEntity): void {
+    super.onAttach(entity);
+    assetRegistry.acquire(this.assetId);
+  }
+
+  onDetach(): void {
+    assetRegistry.release(this.assetId);
+    super.onDetach();
+  }
+
   /**
-   * Release asset reference
+   * Forget the resolved descriptor
    */
   releaseAsset(): void {
-    if (this.assetDescriptor) {
-      assetRegistry.releaseRef(this.assetId);
-      this.assetDescriptor = null;
-    }
+    this.assetDescriptor = null;
   }
 
   /**

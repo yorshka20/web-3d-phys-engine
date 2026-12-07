@@ -32,7 +32,6 @@ export {
   ResourceFactory,
   SmartResource,
   type ResourceFactoryOptions,
-  type ResourceLifecycle,
   type SmartResourceOptions,
 } from './smartResource';
 export { type ResourceEntry, type ResourceRegistryHost } from './resourceStore';

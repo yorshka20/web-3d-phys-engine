@@ -51,6 +51,31 @@ Key formats by extract path (`WebGPURenderSystem`):
 - Skinned glTF/HGRP: `skinKey = gltf_{entityId}_s{skinIndex}` (PMX drives its bones through its
   own group-3 animation bind group and sets no `skinKey`).
 
+## Ownership: which root releases what a key keys
+
+Two more `RenderData` fields say who owns the resources a draw keys: `entityId` (the drawing
+entity, negative for a preload's stand-in draws) and the optional `assetId` (the registered model
+the draw comes from; absent for a procedural mesh and for a draw derived by an entity VFX, whose
+material is that entity's alone). Ownership is declared once, where a resource is created:
+`webGPU/core/drawOwnership.ts` turns a draw's key into an owned key, and the cache creates the
+resource under the id `scoped(ownedKey, part)`, which the renderer's `ResourceGraph`
+(`core/resourceGraph.ts`) records as held by the key and the key as held by its owner root:
+
+| Key | Owned by |
+| --- | --- |
+| `uniformKey`, `skinKey` (`instanceKey`) | `entity:<entityId>` (a preload draw: `asset:<assetId>`) |
+| `geometryId`, `materialKey` (`dataKey`) | `asset:<assetId>` (no asset: `entity:<entityId>`) |
+| particle `batchKey` (`batchKey`) | `entity:<ParticleBatch.entityId>` |
+
+A bind group also needs every buffer and texture in its entries. Releasing a root — an entity
+leaving the world (`renderer.releaseEntity`), a model evicted from the `AssetRegistry` — releases
+the keys only it held and everything under them, destroyed at the next point where no frame or
+preload is encoding. A key with no owner (particle materials and shapes, shared by the effect
+library) is never released, and resources created under `persistent(id)` (layouts, samplers,
+default textures) live as long as the renderer. Every creating call names one of the two:
+a cache method takes a typed `ResourceId`, never a bare string. Design and the full release
+chain: the knowledge base's `design/engine-architecture/resource-lifetime.md`.
+
 ## Particle batches (`FrameData.particles`)
 
 A particle system's live particles reach the renderer as one `ParticleBatch` (written each

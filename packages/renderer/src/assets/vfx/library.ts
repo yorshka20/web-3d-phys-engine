@@ -345,6 +345,7 @@ async function resolveMeshRenderers(
         assetRegistry.register<'gltf'>(assetId, rendererModel, {
           type: 'gltf',
           dependencies: [vfxMeshAssetId(def.mesh)],
+          lifecycle: 'persistent',
         });
       }
       return { renderer, assetId };
@@ -466,7 +467,8 @@ function vfxStandInMaterial(
   };
 }
 
-// Meshes are registered assets, global to the page: loaded once whichever effect asks first
+// Meshes are registered assets, global to the page: loaded once whichever effect asks first,
+// and kept (persistent) since this cache hands them out again after their last user goes
 const loadedMeshes = new Map<string, Promise<GLTFModel>>();
 
 function vfxMeshAssetId(file: string): string {
@@ -478,6 +480,7 @@ function loadVfxMesh(library: VfxLibrary, file: string): Promise<GLTFModel> {
   if (!loading) {
     const assetId = vfxMeshAssetId(file);
     loading = AssetLoader.loadGLB(vfxFile(library, file), assetId).then(() => {
+      assetRegistry.persist(assetId);
       const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
         | GLTFModel
         | undefined;

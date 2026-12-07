@@ -1,6 +1,7 @@
 import { BufferManager } from './BufferManager';
 import { SHADER_PARAMS_BINDING, shaderParamsLayout } from './shaders/params';
 import { BufferType } from './types';
+import { persistent } from './resourceGraph';
 
 export const MATERIAL_BIND_GROUP_LAYOUT_ID = 'materialBindGroupLayout';
 
@@ -31,7 +32,7 @@ const EMPTY_SHADER_PARAMS_BUFFER_ID = 'empty_shader_params_buffer';
 // Stands in at binding 1 for every material whose shader declares no params. One buffer for the
 // whole renderer: a uniform binding cannot be left unset, and its contents are never read.
 export function createEmptyShaderParamsBuffer(bufferManager: BufferManager): GPUBuffer {
-  return bufferManager.createCustomBuffer(EMPTY_SHADER_PARAMS_BUFFER_ID, {
+  return bufferManager.createCustomBuffer(persistent(EMPTY_SHADER_PARAMS_BUFFER_ID), {
     type: BufferType.UNIFORM,
     size: shaderParamsLayout(undefined).byteSize,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

@@ -22,7 +22,7 @@ import { ACTION_STATES } from '@animation/locomotion/graph';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPBattle } from '../formats/battle';
 import type { HGRPContent } from '../content';
-import { type HGRPCharacter, hgrpPoolClipName } from './character';
+import { type HGRPCharacter, hgrpCharacterModel, hgrpPoolClipName } from './character';
 import { hgrpClipCasts, hgrpCombatCasts } from '../readers/combat';
 import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCamera';
 import { characterMounts, EffectActionReader, SELF_SOURCES } from '../readers/effectActions';
@@ -81,6 +81,40 @@ function skillsByState(battle: HGRPBattle): Record<string, StateSkill> {
     for (const state of dodges) byState[state] = { skill: dodge, cast: state, offset: 0 };
   }
   return byState;
+}
+
+/**
+ * `character`'s skill effects, loaded and compiled (so the first cast of each does not stall).
+ * They load once per load of the character (reset() forgets them), the first time something
+ * asks; every caller shares that set. `progress` and `compiling` hear the load that does the
+ * work, not a later call that shares it.
+ */
+export function hgrpCharacterSkills(
+  content: HGRPContent,
+  character: HGRPCharacter,
+  hooks: {
+    progress?: { add(count: number): void; done(): void };
+    compiling?: () => void;
+  } = {},
+): Promise<HGRPSkillVfx | undefined> {
+  if (!character.skills) {
+    const load = loadHGRPSkillVfx(
+      content,
+      character,
+      hgrpCharacterModel(character),
+      hooks.progress,
+    ).then(async (skills) => {
+      hooks.compiling?.();
+      if (skills) await preloadHGRPSkillVfx(skills);
+      return skills;
+    });
+    // A failed load must not stay memoised, or the character never gets its effects
+    load.catch(() => {
+      if (character.skills === load) character.skills = undefined;
+    });
+    character.skills = load;
+  }
+  return character.skills;
 }
 
 /**

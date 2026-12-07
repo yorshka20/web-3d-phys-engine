@@ -85,6 +85,8 @@ async function loadEntityModel(
       posed: clips.length > 0,
     });
     await AssetLoader.loadGLTFClips(assetId, clips);
+    // The library hands the model out again after its last spawned entity goes
+    assetRegistry.persist(assetId);
   }
   const loaded = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
     | GLTFModel

@@ -22,6 +22,7 @@ import {
 } from '../../core/pipeline/RenderPipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
+import { drawGeometryId } from '../../core/drawOwnership';
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
 export interface DepthPrepassTargets {
@@ -71,7 +72,7 @@ export class DepthPrepass {
     for (const renderable of this.items(frameData)) {
       const dissolve = isDissolving(renderable);
       compiling.push(this.pipelines.compile(this.pipelineRequest(dissolve)));
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (dissolve) await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable);
@@ -137,7 +138,7 @@ export class DepthPrepass {
           renderPass.setBindGroup(HGRP_DISSOLVE_CLIP_GROUP, dissolve);
           boundDissolve = dissolve;
         }
-        const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+        const geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
           geometryData: renderable.geometryData,
         });
         const mvpKey = mvpBindingKey(renderable, geometry);

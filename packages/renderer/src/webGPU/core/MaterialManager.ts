@@ -3,8 +3,11 @@ import { Inject, Injectable, SmartResource } from './decorators';
 import { ServiceTokens } from './decorators/DIContainer';
 import { WebGPUResourceManager } from './ResourceManager';
 import { SHADER_PARAMS_BINDING } from './shaders/params';
+import { BindGroupManager } from './BindGroupManager';
+import { BufferManager } from './BufferManager';
+import { type ResourceId, type OwnedKey, scoped, persistent } from './resourceGraph';
 import { TextureManager } from './TextureManager';
-import { ResourceType } from './types';
+import { BufferType, ResourceType } from './types';
 
 export interface Color {
   r: number;
@@ -35,10 +38,15 @@ export class MaterialManager {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
 
+  @Inject(ServiceTokens.BUFFER_MANAGER)
+  private accessor bufferManager!: BufferManager;
+
+  @Inject(ServiceTokens.BIND_GROUP_MANAGER)
+  private accessor bindGroupManager!: BindGroupManager;
+
   private materials: Map<string, WebGPUMaterialDescriptor> = new Map();
   private materialDescriptors: Map<string, WebGPUMaterialDescriptor> = new Map();
   private uniformBuffers: Map<string, GPUBuffer> = new Map();
-  private materialBindGroups: Map<string, GPUBindGroup> = new Map();
 
   // Material uniform buffer size calculation
   // Based on your shader: albedo(16) + metallic(4) + roughness(4) + padding(8) + emissive(16) + emissiveIntensity(4) + padding(12) = 64 bytes
@@ -50,7 +58,7 @@ export class MaterialManager {
 
   async init(): Promise<void> {
     // Create default material
-    this.createMaterial('default', {
+    this.createMaterial(persistent('default'), {
       albedo: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
       metallic: 0.0,
       roughness: 0.5,
@@ -77,10 +85,13 @@ export class MaterialManager {
   }
 
   @SmartResource(ResourceType.BUFFER, {
-    lifecycle: 'persistent',
     cache: true,
   })
-  createMaterial(id: string, material: WebGPUMaterialDescriptor): WebGPUMaterialDescriptor {
+  createMaterial(
+    resourceId: ResourceId,
+    material: WebGPUMaterialDescriptor,
+  ): WebGPUMaterialDescriptor {
+    const id = resourceId.id;
     // Check if material already exists
     if (this.materials.has(id)) {
       return this.materialDescriptors.get(id)!;
@@ -193,80 +204,41 @@ export class MaterialManager {
   }
 
   /**
-   * Create or get material bind group for rendering
+   * Create or get material bind group for rendering. Created under the material's key
+   * (resourceGraph.ts) through the buffer and bind group managers, so it lives as long as the
+   * frame says that key is held, and needs the params buffer it binds.
    * @param materialId Material ID
    * @param material Material data
    * @param bindGroupLayout Bind group layout
    * @returns Material bind group
    */
   createMaterialBindGroup(
-    materialId: string,
+    materialId: OwnedKey,
     material: WebGPUMaterialDescriptor,
     bindGroupLayout: GPUBindGroupLayout,
     shaderParamsBuffer: GPUBuffer,
   ): GPUBindGroup {
-    const bindGroupId = `material_${materialId}_bindgroup`;
-
-    // Check if bind group already exists
-    if (this.materialBindGroups.has(bindGroupId)) {
-      return this.materialBindGroups.get(bindGroupId)!;
-    }
-
-    // Ensure material is registered first
-    if (!this.materials.has(materialId)) {
-      this.materials.set(materialId, material);
-    }
-
-    // Get or create uniform buffer for this material
-    let uniformBuffer = this.uniformBuffers.get(materialId);
-    if (!uniformBuffer) {
-      // Create uniform buffer if it doesn't exist
-      const bufferSize = this.MATERIAL_UNIFORM_SIZE;
-
-      if (bufferSize === undefined || bufferSize === null || isNaN(bufferSize)) {
-        throw new Error(`Invalid buffer size: ${bufferSize} for material ${materialId}`);
-      }
-
-      uniformBuffer = this.device.createBuffer({
-        size: bufferSize,
+    const id = scoped(materialId, 'material');
+    return this.bindGroupManager.ensureBindGroup(id, () => {
+      const uniformBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'uniform'), {
+        type: BufferType.UNIFORM,
+        size: this.MATERIAL_UNIFORM_SIZE,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        label: `material_${materialId}_uniform`,
       });
-      this.uniformBuffers.set(materialId, uniformBuffer);
-    }
-
-    // Update uniform buffer with current material data
-    this.updateMaterialUniform(materialId);
-
-    // Create bind group
-    const bindGroup = this.device.createBindGroup({
-      layout: bindGroupLayout,
-      entries: [
-        {
-          binding: 0,
-          resource: { buffer: uniformBuffer },
-        },
-        {
-          binding: SHADER_PARAMS_BINDING,
-          resource: { buffer: shaderParamsBuffer },
-        },
-      ],
-      label: bindGroupId,
+      this.device.queue.writeBuffer(
+        uniformBuffer,
+        0,
+        this.createMaterialUniformData(material).buffer,
+      );
+      return {
+        layout: bindGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: uniformBuffer } },
+          { binding: SHADER_PARAMS_BINDING, resource: { buffer: shaderParamsBuffer } },
+        ],
+        label: id.id,
+      };
     });
-
-    this.materialBindGroups.set(bindGroupId, bindGroup);
-
-    return bindGroup;
-  }
-
-  /**
-   * Get material bind group by ID
-   * @param materialId Material ID
-   * @returns Material bind group or undefined
-   */
-  getMaterialBindGroup(materialId: string): GPUBindGroup | undefined {
-    const bindGroupId = `material_${materialId}_bindgroup`;
-    return this.materialBindGroups.get(bindGroupId);
   }
 
   deleteMaterial(id: string): void {
@@ -275,14 +247,6 @@ export class MaterialManager {
     if (uniformBuffer) {
       uniformBuffer.destroy();
       this.uniformBuffers.delete(id);
-    }
-
-    // Clean up bind group
-    const bindGroupId = `material_${id}_bindgroup`;
-    const bindGroup = this.materialBindGroups.get(bindGroupId);
-    if (bindGroup) {
-      // GPUBindGroup doesn't have destroy method, just remove from map
-      this.materialBindGroups.delete(bindGroupId);
     }
 
     // Remove from maps
@@ -331,7 +295,7 @@ export class MaterialManager {
     memoryUsage: number;
   } {
     const totalUniformBuffers = this.uniformBuffers.size;
-    const totalBindGroups = this.materialBindGroups.size;
+    const totalBindGroups = 0;
     const memoryUsage = totalUniformBuffers * this.MATERIAL_UNIFORM_SIZE;
 
     return {
@@ -352,6 +316,5 @@ export class MaterialManager {
     this.materials.clear();
     this.materialDescriptors.clear();
     this.uniformBuffers.clear();
-    this.materialBindGroups.clear();
   }
 }

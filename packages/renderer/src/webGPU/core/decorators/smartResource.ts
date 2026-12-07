@@ -1,23 +1,18 @@
 import { ResourceType } from '../types/constant';
+import { type ResourceId } from '../resourceGraph';
 import {
-  enforceStorageLimit,
+  fileResource,
   registerResource,
   resourceIdFor,
   ResourceRegistryHost,
   storeOf,
 } from './resourceStore';
 
-/** How long a resource is expected to live. Carried into the registration metadata. */
-export type ResourceLifecycle = 'frame' | 'scene' | 'persistent';
-
 export interface SmartResourceOptions {
-  lifecycle?: ResourceLifecycle;
   /** Return the existing resource for a repeated id. */
   cache?: boolean;
   /** Hand out the existing resource only while nothing else holds it. */
   pool?: boolean;
-  maxCacheSize?: number;
-  strictValidation?: boolean;
 }
 
 export interface ResourceFactoryOptions {
@@ -35,17 +30,23 @@ export interface ResourceFactoryOptions {
  * TextureManager.createSampler, neither of which a decorator can re-type faithfully. The price
  * is one cast on the way out, which is why it lives here and not at 19 call sites.
  */
-type ResourceCreator = (...args: never[]) => unknown;
+type ResourceCreator = (id: ResourceId, ...args: never[]) => unknown;
 
 /**
  * Caches (or pools) the GPU resource a creation method returns, keyed by the method's FIRST
  * ARGUMENT alone — later arguments never enter the key, so a label must be unique iff the
  * underlying data is unique (docs/renderer-frame-contract.md builds on this).
+ *
+ * The first argument is the resource's id: a plain string for a resource that lives as long
+ * as the renderer, or `keyed(key, part)` for one that lives as long as the identity key or
+ * root it is created under (resourceGraph.ts). How long a resource lives is decided there, by
+ * the id it is created with, and nowhere else.
  */
 export function SmartResource<T extends ResourceType>(type: T, options: SmartResourceOptions = {}) {
   return function <M extends ResourceCreator>(target: M, _context: ClassMethodDecoratorContext): M {
     const wrapped = function (this: ResourceRegistryHost, ...args: unknown[]): unknown {
-      const resourceId = String(args[0]);
+      const id = args[0] as ResourceId;
+      const resourceId = id.id;
       const store = storeOf(this);
       const existingEntry = store.get(resourceId);
 
@@ -80,8 +81,7 @@ export function SmartResource<T extends ResourceType>(type: T, options: SmartRes
           inUse: true,
           destroyed: false,
         });
-        enforceStorageLimit(store, options.maxCacheSize ?? 500);
-        registerResource(this, resourceId, resource, type, options as Record<string, unknown>);
+        fileResource(this, id, resource, type, options as Record<string, unknown>);
       }
 
       return resource;

@@ -11,6 +11,7 @@ import {
   IComponent,
   ISystem,
   IWorld,
+  isEntityOwnerLink,
 } from './types';
 
 /**
@@ -102,7 +103,32 @@ export class World implements IWorld {
     this.entitiesByType.set(entity.type, [...(this.entitiesByType.get(entity.type) ?? []), entity]);
   }
 
+  /**
+   * Removes `entity`, then every entity tied to it by an EntityOwnerLink (an effect drawn with
+   * it, a weapon carried on it), down the chain. Removing an entity already gone does nothing,
+   * so an owner and its dependents may be removed in any order.
+   */
   removeEntity(entity: Entity): void {
+    if (!this.entities.has(entity)) return;
+    const id = entity.id;
+    this.detachEntity(entity);
+    for (const dependent of this.dependentsOf(id)) this.removeEntity(dependent);
+  }
+
+  private dependentsOf(ownerId: string): Entity[] {
+    const dependents: Entity[] = [];
+    for (const candidate of this.entities) {
+      for (const component of candidate.components.values()) {
+        if (isEntityOwnerLink(component) && component.ownerEntityId === ownerId) {
+          dependents.push(candidate);
+          break;
+        }
+      }
+    }
+    return dependents;
+  }
+
+  private detachEntity(entity: Entity): void {
     // Notify all subscribers that the entity is being removed
     entity.notifyRemoved();
 

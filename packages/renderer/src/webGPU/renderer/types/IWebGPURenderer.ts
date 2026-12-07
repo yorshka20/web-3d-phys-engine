@@ -173,6 +173,8 @@ export abstract class IWebGPURenderer implements IRenderer, IRenderBackend {
   // can hold a reference to it (see WebGPURenderer.create).
   abstract destroy(): void;
   abstract onResize(): void;
+  /** Releases what the renderer holds for an entity removed from the world. */
+  abstract releaseEntity(entityId: number): void;
   abstract updateContextConfig(config: ContextConfig): void;
 
   // ===== WebGPU Device Access =====

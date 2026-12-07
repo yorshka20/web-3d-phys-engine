@@ -38,7 +38,7 @@ import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
 import { hgrpMovementTuning } from '@hgrp/readers/movement';
 import { attachHGRPModeModels } from '@hgrp/prefabs/modeModels';
 import { attachHGRPSkillVfx, hasHGRPSkillVfx, setHGRPSkillCamera } from '@hgrp/prefabs/skills';
-import { hgrpSkillsOf } from './skills';
+import { hgrpCharacterSkills } from '@hgrp/prefabs/skills';
 import { ensureHGRPClip, hasHGRPAvatar, hgrpPoolClipName } from '@hgrp/prefabs/character';
 import { hgrpFollowSpeeds, hgrpSquadSetting } from '@hgrp/readers/squad';
 
@@ -387,7 +387,7 @@ export async function enterHGRPControl(
       const memberBodyType = leads ? bodyType : await bodyTypeOf(member, undefined, bodyType);
       const [options, skills] = await Promise.all([
         controlOptions(member, memberBodyType, leads ? undefined : entity, tracker.clips(index)),
-        hgrpSkillsOf(member, {
+        hgrpCharacterSkills(hgrpContent(), member, {
           progress: tracker.effects(index),
           compiling: () => tracker.set(index, { compiling: true }),
         }),
@@ -551,7 +551,7 @@ export async function previewHGRPSkills(
   world: World,
   character: HGRPStageCharacter,
 ): Promise<void> {
-  const skills = await hgrpSkillsOf(character);
+  const skills = await hgrpCharacterSkills(hgrpContent(), character);
   if (!hasHGRPSkillVfx(character)) attachHGRPSkillVfx(world, character, skills);
 }
 

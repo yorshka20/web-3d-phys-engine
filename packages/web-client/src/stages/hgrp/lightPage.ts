@@ -14,12 +14,15 @@ export const HGRP_LIGHT_PAGES = [
 export type HGRPLightPage = (typeof HGRP_LIGHT_PAGES)[number];
 
 export const hgrpLightRig = {
-  // What the panel reports: how many lights the loaded rigs hold in total
-  loaded: 0,
   // The page every character's rig is lit for; Character Info opens on the overview, which
   // the formation screens share
   page: 'overview' as HGRPLightPage,
 };
+
+/** How many lights the loaded characters' rigs hold in total. */
+export function hgrpLoadedLightCount(): number {
+  return hgrpStage.characters.reduce((sum, character) => sum + character.lights, 0);
+}
 
 /**
  * Light every rig for `page`. With `fade` the groups cross-fade over the tween, as a page change

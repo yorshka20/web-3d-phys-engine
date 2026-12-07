@@ -8,6 +8,7 @@ import {
   hgrpTextureBindings,
 } from '../../material/hgrp';
 import { BindGroupManager } from './BindGroupManager';
+import { persistent } from './resourceGraph';
 
 /**
  * Bind group layouts for the HGRP material family. The group-2 entries derive from the
@@ -30,7 +31,7 @@ export function getOrCreateHGRPFrameBindGroupLayout(
     return existing;
   }
 
-  return bindGroupManager.createBindGroupLayout(HGRP_FRAME_BIND_GROUP_LAYOUT_ID, {
+  return bindGroupManager.createBindGroupLayout(persistent(HGRP_FRAME_BIND_GROUP_LAYOUT_ID), {
     entries: [
       {
         binding: 0,
@@ -162,7 +163,7 @@ export function getOrCreateHGRPOutlineBindGroupLayout(
     return existing;
   }
 
-  return bindGroupManager.createBindGroupLayout(HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID, {
+  return bindGroupManager.createBindGroupLayout(persistent(HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID), {
     entries: [...HGRP_OUTLINE_BIND_GROUP_ENTRIES],
     label: HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID,
   });
@@ -178,7 +179,7 @@ export function getOrCreateHGRPShadowCutoutBindGroupLayout(
 ): GPUBindGroupLayout {
   return (
     bindGroupManager.getBindGroupLayout(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID, {
+    bindGroupManager.createBindGroupLayout(persistent(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID), {
       entries: [
         { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
@@ -270,7 +271,7 @@ export function getOrCreateHGRPMaterialBindGroupLayout(
     },
   ];
 
-  return bindGroupManager.createBindGroupLayout(layoutId, {
+  return bindGroupManager.createBindGroupLayout(persistent(layoutId), {
     entries,
     label: layoutId,
   });

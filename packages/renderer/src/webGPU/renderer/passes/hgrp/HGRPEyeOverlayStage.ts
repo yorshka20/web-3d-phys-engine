@@ -20,6 +20,7 @@ import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
 import { HGRPFrameGlobals } from './types';
+import { drawGeometryId } from '../../../core/drawOwnership';
 
 /**
  * HGRP Eye Overlay Stage
@@ -62,7 +63,7 @@ export class HGRPEyeOverlayStage {
     for (const { renderable } of items) {
       const material = renderable.material as HGRPMaterialDescriptor;
       compiling.push(this.pipelines.compile(this.pipelineRequest(material)));
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!bound.has(renderable.materialKey)) {
@@ -81,7 +82,7 @@ export class HGRPEyeOverlayStage {
       item.pipeline = this.pipelines.get(
         this.pipelineRequest(renderable.material as HGRPMaterialDescriptor),
       );
-      item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      item.geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!this.frameBindings.has(renderable.materialKey)) {

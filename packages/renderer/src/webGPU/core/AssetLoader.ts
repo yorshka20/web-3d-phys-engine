@@ -21,6 +21,7 @@ import {
   GLTF_DEFAULT_MATERIAL,
   GLTFPrimitive,
   GLTFPrimitiveMaterial,
+  gltfModelTextureIds,
 } from '../../assets/GltfModel';
 import {
   createDefaultHGRPMaterial,
@@ -305,7 +306,6 @@ export class AssetLoader {
     try {
       const root = doc.getRoot();
       const scene = root.getDefaultScene() ?? root.listScenes()[0];
-      const dependencies: string[] = [];
       const meshes: GLTFMesh[] = [];
       const instances: GLTFMeshInstance[] = [];
       const meshIndices = new Map<Mesh, number>();
@@ -386,17 +386,14 @@ export class AssetLoader {
         console.warn(`[AssetLoader] GLTF model has no renderable scene nodes: ${assetId}`);
       }
 
-      // Register GLTF model as a CPU asset
+      const model: GLTFModel = { meshes, instances, ...rig };
+      // The textures its materials sample are registered by now; whoever holds the model
+      // holds them (AssetRegistry.hold)
       const metadata: AssetMetadata = {
         type: 'gltf',
-        dependencies,
+        dependencies: [...gltfModelTextureIds(model)],
       };
-
-      const model: GLTFModel = { meshes, instances, ...rig };
       assetRegistry.register(assetId, model, metadata);
-
-      // Load textures referenced by the model (best-effort)
-      await this.loadTexturesForGLTF(dependencies);
 
       console.log(`[AssetLoader] Successfully loaded GLTF model: ${assetId}`);
     } catch (error) {
@@ -889,21 +886,6 @@ export class AssetLoader {
       }
     });
     return { count: targets.length, deltas };
-  }
-
-  /**
-   * Load textures referenced by a GLTF model URIs.
-   */
-  private static async loadTexturesForGLTF(textureUris: string[]): Promise<void> {
-    const unique = Array.from(new Set(textureUris));
-    const tasks = unique.map(async (uri) => {
-      try {
-        await this.loadTextureFromURL(uri, uri);
-      } catch (e) {
-        console.warn('[AssetLoader] Failed to load GLTF texture:', uri, e);
-      }
-    });
-    await Promise.all(tasks);
   }
 
   /**

@@ -1,5 +1,7 @@
 import { Inject, Injectable, SmartResource } from './decorators';
 import { ServiceTokens } from './decorators/DIContainer';
+import { storedResource, storeOf } from './decorators/resourceStore';
+import { type ResourceId, type ResourceRef, persistent } from './resourceGraph';
 import { WebGPUResourceManager } from './ResourceManager';
 import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 
@@ -32,8 +34,6 @@ export class TextureManager {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
 
-  private textures: Map<string, GPUTexture> = new Map();
-  private samplers: Map<SamplerId, GPUSampler> = new Map();
   private unitySamplers: Map<string, GPUSampler> = new Map();
 
   // Mip generation: one pipeline per texture format, sharing a layout and a clamp sampler
@@ -50,41 +50,32 @@ export class TextureManager {
   // the back of a gloved hand) otherwise drops to the mip its SHORT footprint axis needs, and
   // fine surface detail — leather grain, weave — blurs away well before the surface is far.
   private createSamplers() {
-    this.samplers.set(
-      'linear',
-      this.createSampler('linear', {
-        id: 'linear_sampler',
-        magFilter: 'linear',
-        minFilter: 'linear',
-        mipmapFilter: 'linear',
-        addressMode: 'repeat',
-        maxAnisotropy: SURFACE_MAX_ANISOTROPY,
-      }),
-    );
-    this.samplers.set(
-      'nearest',
-      this.createSampler('nearest', {
-        id: 'nearest_sampler',
-        magFilter: 'nearest',
-        minFilter: 'nearest',
-        addressMode: 'clamp-to-edge',
-      }),
-    );
-    this.samplers.set(
-      'clamp',
-      this.createSampler('clamp', {
-        id: 'clamp_sampler',
-        magFilter: 'linear',
-        minFilter: 'linear',
-        mipmapFilter: 'linear',
-        addressMode: 'clamp-to-edge',
-        maxAnisotropy: SURFACE_MAX_ANISOTROPY,
-      }),
-    );
+    this.createSampler(persistent('linear'), {
+      id: 'linear_sampler',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressMode: 'repeat',
+      maxAnisotropy: SURFACE_MAX_ANISOTROPY,
+    });
+    this.createSampler(persistent('nearest'), {
+      id: 'nearest_sampler',
+      magFilter: 'nearest',
+      minFilter: 'nearest',
+      addressMode: 'clamp-to-edge',
+    });
+    this.createSampler(persistent('clamp'), {
+      id: 'clamp_sampler',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressMode: 'clamp-to-edge',
+      maxAnisotropy: SURFACE_MAX_ANISOTROPY,
+    });
   }
 
   getSampler(id: SamplerId): GPUSampler {
-    return this.samplers.get(id)!;
+    return storedResource<GPUSampler>(this, id)!;
   }
 
   // A sampler for a texture's Unity import settings, one per distinct state. Unity's bilinear
@@ -112,19 +103,22 @@ export class TextureManager {
     return sampler;
   }
 
-  getTexture(id: string): GPUTexture {
-    return this.textures.get(id)!;
+  getTexture(id: ResourceRef): GPUTexture | undefined {
+    return storedResource<GPUTexture>(this, id);
+  }
+
+  /** A view of `texture` that a bind group needing it records as needing the texture. */
+  viewOf(texture: GPUTexture): GPUTextureView {
+    const view = texture.createView();
+    const id = this.resourceManager.graph.idOf(texture);
+    if (id !== undefined) this.resourceManager.graph.alias(view, id);
+    return view;
   }
 
   @SmartResource(ResourceType.SAMPLER, {
-    lifecycle: 'persistent',
     cache: true,
   })
-  createSampler(id: SamplerId, descriptor: SamplerDescriptor): GPUSampler {
-    if (this.samplers.has(id)) {
-      return this.samplers.get(id)!;
-    }
-
+  createSampler(id: ResourceId, descriptor: SamplerDescriptor): GPUSampler {
     const sampler = this.device.createSampler({
       addressModeU: descriptor.addressMode,
       addressModeV: descriptor.addressMode,
@@ -133,14 +127,14 @@ export class TextureManager {
       minFilter: descriptor.minFilter,
       mipmapFilter: descriptor.mipmapFilter ?? 'nearest',
       maxAnisotropy: descriptor.maxAnisotropy ?? 1,
-      label: id,
+      label: id.id,
     });
-    this.samplers.set(id, sampler);
     return sampler;
   }
 
   updateTexture(id: string, data: ImageData | Uint8Array, width: number, height: number): void {
     const texture = this.getTexture(id);
+    if (!texture) throw new Error(`TextureManager: no texture ${id} to update`);
     if (data instanceof ImageData) {
       this.device.queue.copyExternalImageToTexture(
         { source: data },
@@ -159,10 +153,9 @@ export class TextureManager {
   }
 
   @SmartResource(ResourceType.TEXTURE, {
-    lifecycle: 'persistent',
     cache: true,
   })
-  createTexture(id: string, descriptor: TextureDescriptor): GPUTexture {
+  createTexture(id: ResourceId, descriptor: TextureDescriptor): GPUTexture {
     // A sampled texture gets its whole mip chain: without it every material map is minified
     // by point-picking texels, which on a 2k weave or normal map is the moire that crawls
     // while a character moves (TAA hides it only while nothing moves). The chain is filled
@@ -175,7 +168,7 @@ export class TextureManager {
       usage:
         mipLevelCount > 1 ? descriptor.usage | GPUTextureUsage.RENDER_ATTACHMENT : descriptor.usage,
       mipLevelCount,
-      label: id,
+      label: id.id,
     });
 
     if (descriptor.initialData) {
@@ -187,7 +180,6 @@ export class TextureManager {
       this.generateMipmaps(texture);
     }
 
-    this.textures.set(id, texture);
     return texture;
   }
 
@@ -196,13 +188,16 @@ export class TextureManager {
    * so nothing is rendered into it. A level smaller than a block is still one whole block in
    * the data, which is the extent WebGPU copies for it (its physical size).
    */
-  createCompressedTexture(id: string, source: CompressedTexture, srgb: boolean): GPUTexture {
+  @SmartResource(ResourceType.TEXTURE, {
+    cache: true,
+  })
+  createCompressedTexture(id: ResourceId, source: CompressedTexture, srgb: boolean): GPUTexture {
     const texture = this.device.createTexture({
       size: { width: source.width, height: source.height },
       format: compressedTextureFormat(source.target, srgb),
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       mipLevelCount: source.levels.length,
-      label: id,
+      label: id.id,
     });
     source.levels.forEach((data, level) => {
       const blocksWide = Math.ceil(Math.max(1, source.width >> level) / 4);
@@ -214,7 +209,6 @@ export class TextureManager {
         { width: blocksWide * 4, height: blocksHigh * 4 },
       );
     });
-    this.textures.set(id, texture);
     return texture;
   }
 
@@ -353,7 +347,7 @@ export class TextureManager {
       );
 
       // Create texture with correct dimensions
-      const texture = this.createTexture(textureId, {
+      const texture = this.createTexture(persistent(textureId), {
         id: textureId,
         width: imageBitmap.width,
         height: imageBitmap.height,
@@ -370,7 +364,7 @@ export class TextureManager {
     } catch (error) {
       console.error(`[TextureManager] Failed to load texture from ${url}:`, error);
       // Create a fallback 1x1 white texture if loading fails
-      return this.createTexture(textureId, {
+      return this.createTexture(persistent(textureId), {
         id: textureId,
         width: 1,
         height: 1,
@@ -385,8 +379,7 @@ export class TextureManager {
   }
 
   onDestroy(): void {
-    this.textures.clear();
-    this.samplers.clear();
+    storeOf(this).clear();
   }
 }
 

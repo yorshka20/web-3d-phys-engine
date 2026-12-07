@@ -4,6 +4,8 @@ import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
+import { persistent, type OwnedKey, scoped } from './resourceGraph';
+import { instanceKey } from './drawOwnership';
 import { BufferType } from './types';
 import { GeometryCacheItem } from './types/geometry';
 
@@ -29,23 +31,20 @@ export class MVPUniformManager {
   @Inject(ServiceTokens.BIND_GROUP_MANAGER)
   private accessor bindGroupManager!: BindGroupManager;
 
-  // Cache for MVP buffers and bind groups, keyed by RenderData.uniformKey (one per draw
-  // instance — never share a buffer across draws with different matrices: every
-  // queue.writeBuffer lands before the frame's submit, so sharing is last-write-wins)
-  private mvpBuffers = new Map<string, GPUBuffer>();
-  private mvpBindGroups = new Map<string, GPUBindGroup>();
-
-  // Joint palettes, keyed by RenderData.skinKey (one skeleton, many draws) plus the frame in
-  // which each was last uploaded, so a character's primitives share a single writeBuffer.
-  private jointBuffers = new Map<string, GPUBuffer>();
-  private jointUploadFrames = new Map<string, number>();
+  // Every per-draw resource here is created under the draw's identity key (resourceGraph.ts)
+  // and found again through the buffer / bind group managers' caches:
+  // - the MVP buffer and its bind group under RenderData.uniformKey (one per draw instance —
+  //   never share a buffer across draws with different matrices: every queue.writeBuffer
+  //   lands before the frame's submit, so sharing is last-write-wins);
+  // - the joint palette under RenderData.skinKey (one skeleton, many draws);
+  // - the morph weights under uniformKey (glTF weights belong to the mesh instance, which
+  //   every primitive of it shares). The deltas themselves are per geometry
+  //   (GeometryCacheItem.morphBuffer).
+  // Palettes and weights upload at most once per frame, so a character's primitives share a
+  // single writeBuffer: these are the keys uploaded in `uploadFrame`.
+  private uploadFrame = -1;
+  private readonly uploaded = new Set<string>();
   private identityJointBuffer?: GPUBuffer;
-
-  // Morph weights, keyed by RenderData.uniformKey (glTF weights belong to the mesh instance,
-  // which every primitive of it shares), uploaded at most once per frame like the palette.
-  // The deltas themselves are per geometry (GeometryCacheItem.morphBuffer).
-  private morphWeightBuffers = new Map<string, GPUBuffer>();
-  private morphUploadFrames = new Map<string, number>();
   private noMorphTargetsBuffer?: GPUBuffer;
   private noMorphWeightsBuffer?: GPUBuffer;
 
@@ -75,7 +74,7 @@ export class MVPUniformManager {
    * Initialize the MVP bind group layout
    */
   private initializeBindGroupLayout(): void {
-    this.bindGroupManager.createBindGroupLayout('mvpBindGroupLayout', {
+    this.bindGroupManager.createBindGroupLayout(persistent('mvpBindGroupLayout'), {
       entries: [
         {
           binding: 0,
@@ -117,11 +116,14 @@ export class MVPUniformManager {
    */
   private getIdentityJointBuffer(): GPUBuffer {
     if (!this.identityJointBuffer) {
-      this.identityJointBuffer = this.bufferManager.createCustomBuffer('Joint_Palette_Identity', {
-        type: BufferType.STORAGE,
-        size: 64,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      });
+      this.identityJointBuffer = this.bufferManager.createCustomBuffer(
+        persistent('Joint_Palette_Identity'),
+        {
+          type: BufferType.STORAGE,
+          size: 64,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        },
+      );
       this.device.queue.writeBuffer(this.identityJointBuffer, 0, new Float32Array(mat4.create()));
     }
     return this.identityJointBuffer;
@@ -131,22 +133,28 @@ export class MVPUniformManager {
   // minimum size asks for
   private getNoMorphTargetsBuffer(): GPUBuffer {
     if (!this.noMorphTargetsBuffer) {
-      this.noMorphTargetsBuffer = this.bufferManager.createCustomBuffer('Morph_Targets_None', {
-        type: BufferType.STORAGE,
-        size: 32,
-        usage: GPUBufferUsage.STORAGE,
-      });
+      this.noMorphTargetsBuffer = this.bufferManager.createCustomBuffer(
+        persistent('Morph_Targets_None'),
+        {
+          type: BufferType.STORAGE,
+          size: 32,
+          usage: GPUBufferUsage.STORAGE,
+        },
+      );
     }
     return this.noMorphTargetsBuffer;
   }
 
   private getNoMorphWeightsBuffer(): GPUBuffer {
     if (!this.noMorphWeightsBuffer) {
-      this.noMorphWeightsBuffer = this.bufferManager.createCustomBuffer('Morph_Weights_None', {
-        type: BufferType.STORAGE,
-        size: 16,
-        usage: GPUBufferUsage.STORAGE,
-      });
+      this.noMorphWeightsBuffer = this.bufferManager.createCustomBuffer(
+        persistent('Morph_Weights_None'),
+        {
+          type: BufferType.STORAGE,
+          size: 16,
+          usage: GPUBufferUsage.STORAGE,
+        },
+      );
     }
     return this.noMorphWeightsBuffer;
   }
@@ -155,35 +163,35 @@ export class MVPUniformManager {
    * Get or create the joint palette buffer for a skin instance. Sized from the first upload:
    * a skeleton's joint count is fixed by its asset, so growth would mean a different skin.
    */
-  private getOrCreateJointBuffer(skinKey: string, byteLength: number): GPUBuffer {
-    let buffer = this.jointBuffers.get(skinKey);
-    if (!buffer) {
-      buffer = this.bufferManager.createCustomBuffer(`Joint_Palette_${skinKey}`, {
-        type: BufferType.STORAGE,
-        size: byteLength,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      });
-      this.jointBuffers.set(skinKey, buffer);
-    }
-    return buffer;
+  private getOrCreateJointBuffer(skinKey: OwnedKey, byteLength: number): GPUBuffer {
+    return this.bufferManager.createCustomBuffer(scoped(skinKey, 'palette'), {
+      type: BufferType.STORAGE,
+      size: byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
   }
 
   /**
    * Get or create MVP buffer for a draw instance
    */
-  getOrCreateMVPBuffer(uniformKey: string): GPUBuffer {
-    const bufferLabel = `MVP_Buffer_${uniformKey}`;
+  private getOrCreateMVPBuffer(uniformKey: OwnedKey): GPUBuffer {
+    return this.bufferManager.createCustomBuffer(scoped(uniformKey, 'mvp'), {
+      type: BufferType.UNIFORM,
+      size: Number(this.MVP_BUFFER_SIZE),
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+  }
 
-    if (!this.mvpBuffers.has(uniformKey)) {
-      const buffer = this.bufferManager.createCustomBuffer(bufferLabel, {
-        type: BufferType.UNIFORM,
-        size: Number(this.MVP_BUFFER_SIZE),
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      this.mvpBuffers.set(uniformKey, buffer);
+  // Whether `key` is not uploaded yet in this frame; marks it uploaded
+  private firstUpload(key: string, frameData: FrameData): boolean {
+    const frame = frameData.globalUniforms.frameCount;
+    if (frame !== this.uploadFrame) {
+      this.uploadFrame = frame;
+      this.uploaded.clear();
     }
-
-    return this.mvpBuffers.get(uniformKey)!;
+    if (this.uploaded.has(key)) return false;
+    this.uploaded.add(key);
+    return true;
   }
 
   /**
@@ -197,18 +205,16 @@ export class MVPUniformManager {
     jointBuffer: GPUBuffer,
     morphWeightBuffer: GPUBuffer,
   ): GPUBindGroup {
-    const uniformKey = renderable.uniformKey;
+    const uniformKey = instanceKey(renderable, renderable.uniformKey);
     const cacheKey = `${mvpBindingKey(renderable, geometry)}|${renderable.skinKey ?? ''}`;
-    if (!this.mvpBindGroups.has(cacheKey)) {
+    const id = scoped(uniformKey, `bind:${cacheKey}`);
+    return this.bindGroupManager.ensureBindGroup(id, () => {
       const mvpBuffer = this.getOrCreateMVPBuffer(uniformKey);
-      const bindGroupLabel = `MVP_BindGroup_${cacheKey}`;
-
       const mvpBindGroupLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
       if (!mvpBindGroupLayout) {
         throw new Error('MVP bind group layout not found');
       }
-
-      const bindGroup = this.bindGroupManager.createBindGroup(bindGroupLabel, {
+      return {
         layout: mvpBindGroupLayout,
         entries: [
           {
@@ -228,13 +234,9 @@ export class MVPUniformManager {
             resource: { buffer: morphWeightBuffer },
           },
         ],
-        label: bindGroupLabel,
-      });
-
-      this.mvpBindGroups.set(cacheKey, bindGroup);
-    }
-
-    return this.mvpBindGroups.get(cacheKey)!;
+        label: id.id,
+      };
+    });
   }
 
   setProjectionJitter(ndcX: number, ndcY: number): void {
@@ -264,7 +266,7 @@ export class MVPUniformManager {
     geometry: GeometryCacheItem,
     frameData: FrameData,
   ): GPUBindGroup {
-    const mvpBuffer = this.getOrCreateMVPBuffer(renderable.uniformKey);
+    const mvpBuffer = this.getOrCreateMVPBuffer(instanceKey(renderable, renderable.uniformKey));
     const jointBuffer = this.updateJointPalette(renderable, frameData);
     const morphWeightBuffer = this.updateMorphWeights(renderable, geometry, frameData);
     const mvpBindGroup = this.getOrCreateMVPBindGroup(
@@ -298,11 +300,12 @@ export class MVPUniformManager {
       return this.getIdentityJointBuffer();
     }
 
-    const buffer = this.getOrCreateJointBuffer(skinKey, boneMatrices.byteLength);
-    const frame = frameData.globalUniforms.frameCount;
-    if (this.jointUploadFrames.get(skinKey) !== frame) {
+    const buffer = this.getOrCreateJointBuffer(
+      instanceKey(renderable, skinKey),
+      boneMatrices.byteLength,
+    );
+    if (this.firstUpload(`palette:${skinKey}`, frameData)) {
       this.device.queue.writeBuffer(buffer, 0, boneMatrices);
-      this.jointUploadFrames.set(skinKey, frame);
     }
     return buffer;
   }
@@ -321,19 +324,14 @@ export class MVPUniformManager {
     if (!geometry.morphBuffer || !morphWeights) {
       return this.getNoMorphWeightsBuffer();
     }
-    let buffer = this.morphWeightBuffers.get(uniformKey);
-    if (!buffer) {
-      buffer = this.bufferManager.createCustomBuffer(`Morph_Weights_${uniformKey}`, {
-        type: BufferType.STORAGE,
-        size: Math.max(16, morphWeights.byteLength),
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      });
-      this.morphWeightBuffers.set(uniformKey, buffer);
-    }
-    const frame = frameData.globalUniforms.frameCount;
-    if (this.morphUploadFrames.get(uniformKey) !== frame) {
+    const weightsId = scoped(instanceKey(renderable, uniformKey), 'morphWeights');
+    const buffer = this.bufferManager.createCustomBuffer(weightsId, {
+      type: BufferType.STORAGE,
+      size: Math.max(16, morphWeights.byteLength),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    if (this.firstUpload(`morph:${uniformKey}`, frameData)) {
       this.device.queue.writeBuffer(buffer, 0, morphWeights);
-      this.morphUploadFrames.set(uniformKey, frame);
     }
     return buffer;
   }
@@ -345,11 +343,14 @@ export class MVPUniformManager {
    */
   updateWorldSpaceUniforms(frameData: FrameData): GPUBuffer {
     if (!this.worldSpaceBuffer) {
-      this.worldSpaceBuffer = this.bufferManager.createCustomBuffer('MVP_Buffer_world_space', {
-        type: BufferType.UNIFORM,
-        size: this.MVP_BUFFER_SIZE,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
+      this.worldSpaceBuffer = this.bufferManager.createCustomBuffer(
+        persistent('MVP_Buffer_world_space'),
+        {
+          type: BufferType.UNIFORM,
+          size: this.MVP_BUFFER_SIZE,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        },
+      );
     }
     const frame = frameData.globalUniforms.frameCount;
     if (this.worldSpaceUploadFrame !== frame) {
@@ -435,50 +436,6 @@ export class MVPUniformManager {
     }
 
     return uniformData;
-  }
-
-  /**
-   * Clear cached buffers and bind groups for a specific draw instance
-   */
-  clearInstance(uniformKey: string): void {
-    this.mvpBuffers.delete(uniformKey);
-    this.morphWeightBuffers.delete(uniformKey);
-    this.morphUploadFrames.delete(uniformKey);
-    // Bind groups are keyed by draw instance, skin and morphed geometry, so one instance may
-    // hold several
-    const prefix = `${uniformKey}|`;
-    for (const key of this.mvpBindGroups.keys()) {
-      if (key.startsWith(prefix)) {
-        this.mvpBindGroups.delete(key);
-      }
-    }
-  }
-
-  /**
-   * Clear all cached buffers and bind groups
-   */
-  clearAll(): void {
-    this.mvpBuffers.clear();
-    this.mvpBindGroups.clear();
-    this.jointBuffers.clear();
-    this.jointUploadFrames.clear();
-    this.morphWeightBuffers.clear();
-    this.morphUploadFrames.clear();
-  }
-
-  /**
-   * Get statistics about MVP uniform usage
-   */
-  getStats(): {
-    bufferCount: number;
-    bindGroupCount: number;
-    totalMemoryUsage: number;
-  } {
-    return {
-      bufferCount: this.mvpBuffers.size,
-      bindGroupCount: this.mvpBindGroups.size,
-      totalMemoryUsage: this.mvpBuffers.size * this.MVP_BUFFER_SIZE,
-    };
   }
 }
 

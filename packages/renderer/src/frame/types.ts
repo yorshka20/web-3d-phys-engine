@@ -100,6 +100,11 @@ export interface RenderData {
 
   type: 'gltf' | 'pmx' | 'mesh';
 
+  // The registered asset the draw's geometry and material come from (absent for a procedural
+  // mesh). The GPU copies keyed by geometryId and materialKey live as long as that asset is
+  // registered; those of a draw without one, as long as its entity (resourceGraph.ts).
+  assetId?: string;
+
   // Geometry information
   // Identifies the geometry DATA: renderables drawing the same vertex/index data share one
   // geometryId so GPU buffers are created once (SmartResource caches by this key).
@@ -244,6 +249,9 @@ export type ParticleRenderMode =
 export interface ParticleBatch {
   // Instance-buffer cache identity: one per (effect instance, system)
   batchKey: string;
+  // The effect entity's numeric id, whose removal releases what batchKey keys; negative for a
+  // preload's batches, which nothing releases
+  entityId: number;
   // Material identity, as RenderData.materialKey
   materialKey: string;
   material: WebGPUMaterialDescriptor | HGRPMaterialDescriptor;

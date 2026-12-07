@@ -2,6 +2,16 @@
  * Asset Registry - Centralized CPU resource management
  * Manages loaded assets in CPU memory and their references
  * This follows the design principle of separating asset loading from GPU resource creation
+ *
+ * How long an asset stays (its lifecycle):
+ * - 'persistent': for the page's lifetime (the effect library, shared entity models).
+ * - 'scene' (default): while anything uses it. Its users are counted, never declared by
+ *   hand: a mesh component using it acquires it on attach and releases it on detach, and a
+ *   registered asset acquires its dependencies (a model its textures) until it is evicted.
+ *   A count that drops to zero only makes the asset a candidate; `collect`, run by the
+ *   renderer while no frame is encoding, evicts the candidates still unused, then tells
+ *   `onEvicted` listeners so the GPU copies go too. An asset no one has used yet is no
+ *   candidate, so one loaded ahead of the entity that will use it stays.
  */
 
 import { GeometryData } from '@renderer/geometry/GeometryFactory';
@@ -10,12 +20,14 @@ import { PMXModel } from '@renderer/assets/PMXModel';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 import type { CompressedTexture } from '../../assets/ktx2/types';
 
+export type AssetLifecycle = 'scene' | 'persistent';
+
 export interface AssetDescriptor<T extends AssetType = AssetType> {
   id: string;
   type: T;
   rawData: RawDataType<T>; // Raw parsed data
   gpuHandle: unknown | null; // GPU resource handle (created lazily)
-  refCount: number; // ECS component reference count
+  lifecycle: AssetLifecycle;
   lastAccess: number; // LRU management
   memorySize: number; // CPU memory usage
   dependencies: string[]; // Asset dependencies
@@ -49,8 +61,10 @@ export type AssetType =
 
 export interface AssetMetadata {
   type: AssetType;
+  // Registered assets this one uses (a model's textures): held while this one is registered
   dependencies: string[];
   memorySize?: number;
+  lifecycle?: AssetLifecycle;
 }
 
 /**
@@ -58,8 +72,11 @@ export interface AssetMetadata {
  */
 export class AssetRegistry {
   private assets: Map<string, AssetDescriptor<AssetType>> = new Map();
-  private dependencyGraph: Map<string, string[]> = new Map();
   private memoryUsage: number = 0;
+  // Users per asset id; kept apart from the descriptors so a use may begin before the load ends
+  private readonly users = new Map<string, number>();
+  private readonly candidates = new Set<string>();
+  private readonly evictionListeners = new Set<(assetId: string) => void>();
 
   /**
    * Register a loaded asset
@@ -70,13 +87,17 @@ export class AssetRegistry {
     metadata: AssetMetadata,
   ): AssetDescriptor<T> {
     const memorySize = metadata.memorySize || this.calculateSize(parsedData);
+    // Registered again: the new data replaces the old, which may still be the same object
+    const previous = this.assets.get(assetId);
+    if (previous) this.drop(previous, previous.rawData !== parsedData);
 
     const descriptor: AssetDescriptor<T> = {
       id: assetId,
       type: metadata.type as T,
       rawData: parsedData,
       gpuHandle: null,
-      refCount: 0,
+      lifecycle:
+        previous?.lifecycle === 'persistent' ? 'persistent' : (metadata.lifecycle ?? 'scene'),
       lastAccess: Date.now(),
       memorySize,
       dependencies: metadata.dependencies || [],
@@ -84,7 +105,7 @@ export class AssetRegistry {
     };
 
     this.assets.set(assetId, descriptor);
-    this.updateDependencies(assetId, metadata.dependencies || []);
+    for (const dependency of descriptor.dependencies) this.acquire(dependency);
     this.memoryUsage += memorySize;
 
     console.log(`[AssetRegistry] Registered asset: ${assetId} (${metadata.type})`);
@@ -110,38 +131,62 @@ export class AssetRegistry {
     return descriptor?.rawData;
   }
 
-  /**
-   * Add reference to asset (when ECS component uses it)
-   */
-  addRef(assetId: string): boolean {
-    const descriptor = this.assets.get(assetId);
-    if (!descriptor) {
-      return false;
-    }
+  /** One more user of `assetId`. Called by what uses the asset (a mesh component), only. */
+  acquire(assetId: string): void {
+    this.users.set(assetId, (this.users.get(assetId) ?? 0) + 1);
+    this.candidates.delete(assetId);
+  }
 
-    descriptor.refCount++;
-    descriptor.lastAccess = Date.now();
-    return true;
+  /** One user fewer; the last one makes the asset a candidate for the next `collect`. */
+  release(assetId: string): void {
+    const users = (this.users.get(assetId) ?? 0) - 1;
+    if (users > 0) {
+      this.users.set(assetId, users);
+      return;
+    }
+    this.users.delete(assetId);
+    this.candidates.add(assetId);
+  }
+
+  /** Keeps `assetId` for the page's lifetime, whoever uses it. */
+  persist(assetId: string): void {
+    const descriptor = this.assets.get(assetId);
+    if (!descriptor) throw new Error(`[AssetRegistry] persist: ${assetId} is not registered`);
+    descriptor.lifecycle = 'persistent';
+  }
+
+  /** Called with the id of every evicted asset; returns the unsubscribe. */
+  onEvicted(listener: (assetId: string) => void): () => void {
+    this.evictionListeners.add(listener);
+    return () => this.evictionListeners.delete(listener);
   }
 
   /**
-   * Remove reference from asset
+   * Evicts the scene assets whose last user went and that no one took up since, and those
+   * their eviction leaves unused in turn (a model's textures).
    */
-  releaseRef(assetId: string): boolean {
-    const descriptor = this.assets.get(assetId);
-    if (!descriptor) {
-      return false;
+  collect(): void {
+    while (this.candidates.size > 0) {
+      const [assetId] = this.candidates;
+      this.candidates.delete(assetId);
+      const descriptor = this.assets.get(assetId);
+      if (!descriptor || descriptor.lifecycle === 'persistent' || this.users.has(assetId)) {
+        continue;
+      }
+      this.drop(descriptor);
+      console.log(`[AssetRegistry] Evicted asset: ${assetId}`);
+      for (const listener of this.evictionListeners) listener(assetId);
     }
+  }
 
-    descriptor.refCount--;
-    descriptor.lastAccess = Date.now();
-
-    // If no more references, schedule for cleanup
-    if (descriptor.refCount <= 0) {
-      this.scheduleCleanup(assetId);
+  // Removes a descriptor and gives back what it held
+  private drop(descriptor: AssetDescriptor<AssetType>, closeData = true): void {
+    this.assets.delete(descriptor.id);
+    this.memoryUsage -= descriptor.memorySize;
+    if (closeData && descriptor.type === 'texture') {
+      (descriptor.rawData as { close?: () => void }).close?.();
     }
-
-    return true;
+    for (const dependency of descriptor.dependencies) this.release(dependency);
   }
 
   /**
@@ -190,9 +235,7 @@ export class AssetRegistry {
       return false;
     }
 
-    this.memoryUsage -= descriptor.memorySize;
-    this.assets.delete(assetId);
-    this.dependencyGraph.delete(assetId);
+    this.drop(descriptor);
 
     console.log(`[AssetRegistry] Removed asset: ${assetId}`);
     return true;
@@ -203,7 +246,8 @@ export class AssetRegistry {
    */
   clearAssets(): void {
     this.assets.clear();
-    this.dependencyGraph.clear();
+    this.users.clear();
+    this.candidates.clear();
     this.memoryUsage = 0;
     console.log('[AssetRegistry] Cleared all assets');
   }
@@ -227,13 +271,6 @@ export class AssetRegistry {
       assetCount: this.assets.size,
       byType,
     };
-  }
-
-  /**
-   * Update dependency graph
-   */
-  private updateDependencies(assetId: string, dependencies: string[]): void {
-    this.dependencyGraph.set(assetId, dependencies);
   }
 
   /**
@@ -273,15 +310,6 @@ export class AssetRegistry {
       }
     }
     return bytes;
-  }
-
-  /**
-   * Schedule asset for cleanup (when refCount reaches 0)
-   */
-  private scheduleCleanup(assetId: string): void {
-    // In a real implementation, this would schedule cleanup
-    // For now, we just log it
-    console.log(`[AssetRegistry] Asset ${assetId} scheduled for cleanup`);
   }
 }
 

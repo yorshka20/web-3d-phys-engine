@@ -1,5 +1,7 @@
 import { Inject, Injectable, SmartResource } from './decorators';
 import { ServiceTokens } from './decorators/DIContainer';
+import { storedResource, storeOf } from './decorators/resourceStore';
+import { type ResourceId, type ResourceRef, persistent } from './resourceGraph';
 import { WebGPUResourceManager } from './ResourceManager';
 import { BindGroupDescriptor, BindGroupLayoutDescriptor, BindGroupLayoutVisibility } from './types';
 import {
@@ -20,18 +22,6 @@ export class BindGroupManager {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
 
-  // Cache for bind group layouts
-  private bindGroupLayouts: Map<string, GPUBindGroupLayout> = new Map();
-
-  // Cache for bind groups
-  private bindGroups: Map<string, GPUBindGroup> = new Map();
-
-  // Cache statistics
-  private layoutCacheHitCount = 0;
-  private layoutCacheMissCount = 0;
-  private groupCacheHitCount = 0;
-  private groupCacheMissCount = 0;
-
   /**
    * Create bind group layout with automatic resource registration
    * @param id Layout ID
@@ -39,25 +29,13 @@ export class BindGroupManager {
    * @returns Created bind group layout
    */
   @SmartResource(ResourceType.BIND_GROUP_LAYOUT, {
-    lifecycle: 'persistent',
     cache: true,
   })
-  createBindGroupLayout(id: string, descriptor: BindGroupLayoutDescriptor): GPUBindGroupLayout {
-    // Check cache first
-    if (this.bindGroupLayouts.has(id)) {
-      return this.bindGroupLayouts.get(id)!;
-    }
-
-    // Create bind group layout
-    const bindGroupLayout = this.device.createBindGroupLayout({
+  createBindGroupLayout(id: ResourceId, descriptor: BindGroupLayoutDescriptor): GPUBindGroupLayout {
+    return this.device.createBindGroupLayout({
       entries: descriptor.entries,
-      label: descriptor.label || id,
+      label: descriptor.label || id.id,
     });
-
-    // Cache bind group layout
-    this.bindGroupLayouts.set(id, bindGroupLayout);
-
-    return bindGroupLayout;
   }
 
   /**
@@ -66,13 +44,7 @@ export class BindGroupManager {
    * @returns Bind group layout or undefined
    */
   getBindGroupLayout(id: string): GPUBindGroupLayout | undefined {
-    const layout = this.bindGroupLayouts.get(id);
-    if (layout) {
-      this.layoutCacheHitCount++;
-    } else {
-      this.layoutCacheMissCount++;
-    }
-    return layout;
+    return storedResource<GPUBindGroupLayout>(this, id);
   }
 
   /**
@@ -82,46 +54,44 @@ export class BindGroupManager {
    * @returns Existing or newly created bind group layout
    */
   safeGetBindGroupLayout(id: string, descriptor?: BindGroupLayoutDescriptor): GPUBindGroupLayout {
-    // Fast path: try to get existing resource from both caches
-    const existing = this.bindGroupLayouts.get(id);
+    const existing = this.getBindGroupLayout(id);
     if (existing) {
       return existing;
     }
 
     // Slow path: create new resource if descriptor provided
     if (descriptor) {
-      return this.createBindGroupLayout(id, descriptor);
+      return this.createBindGroupLayout(persistent(id), descriptor);
     }
 
     throw new Error(`Bind group layout '${id}' not found and no descriptor provided for creation`);
   }
 
   /**
-   * Create bind group with automatic resource registration
-   * @param id Bind group ID
+   * Create bind group with automatic resource registration. The bind group needs every
+   * registered resource its entries reference (a buffer, a texture through
+   * TextureManager.viewOf): releasing any of them releases the bind group too, so a bind group
+   * never outlives what it binds.
+   * @param id Bind group ID: `keyed(...)` to live as long as that key (resourceGraph.ts)
    * @param descriptor Bind group descriptor
    * @returns Created bind group
    */
   @SmartResource(ResourceType.BIND_GROUP, {
-    lifecycle: 'scene',
     cache: true,
   })
-  createBindGroup(id: string, descriptor: BindGroupDescriptor): GPUBindGroup {
-    // Check cache first
-    if (this.bindGroups.has(id)) {
-      return this.bindGroups.get(id)!;
-    }
-
-    // Create bind group
+  createBindGroup(id: ResourceId, descriptor: BindGroupDescriptor): GPUBindGroup {
+    const bindGroupId = id.id;
     const bindGroup = this.device.createBindGroup({
       layout: descriptor.layout,
       entries: descriptor.entries,
-      label: descriptor.label || id,
+      label: descriptor.label || bindGroupId,
     });
-
-    // Cache bind group
-    this.bindGroups.set(id, bindGroup);
-
+    const graph = this.resourceManager.graph;
+    for (const { resource } of descriptor.entries) {
+      const object = 'buffer' in resource ? resource.buffer : resource;
+      const needed = graph.idOf(object);
+      if (needed !== undefined) graph.need(bindGroupId, needed);
+    }
     return bindGroup;
   }
 
@@ -130,11 +100,8 @@ export class BindGroupManager {
    * descriptor resolves textures and creates views, and the cache keys on `id` alone, so the
    * descriptor is built only when it will be used.
    */
-  async ensureBindGroup(
-    id: string,
-    describe: () => BindGroupDescriptor | Promise<BindGroupDescriptor>,
-  ): Promise<GPUBindGroup> {
-    return this.bindGroups.get(id) ?? this.createBindGroup(id, await describe());
+  ensureBindGroup(id: ResourceId, describe: () => BindGroupDescriptor): GPUBindGroup {
+    return this.getBindGroup(id) ?? this.createBindGroup(id, describe());
   }
 
   /**
@@ -142,14 +109,8 @@ export class BindGroupManager {
    * @param id Bind group ID
    * @returns Bind group or undefined
    */
-  getBindGroup(id: string): GPUBindGroup | undefined {
-    const group = this.bindGroups.get(id);
-    if (group) {
-      this.groupCacheHitCount++;
-    } else {
-      this.groupCacheMissCount++;
-    }
-    return group;
+  getBindGroup(id: ResourceRef): GPUBindGroup | undefined {
+    return storedResource<GPUBindGroup>(this, id);
   }
 
   /**
@@ -158,19 +119,17 @@ export class BindGroupManager {
    * @param descriptor Bind group descriptor (required if not found)
    * @returns Existing or newly created bind group
    */
-  safeGetBindGroup(id: string, descriptor?: BindGroupDescriptor): GPUBindGroup {
-    // Fast path: try to get existing resource from both caches
-    const existing = this.bindGroups.get(id);
+  safeGetBindGroup(id: ResourceId, descriptor?: BindGroupDescriptor): GPUBindGroup {
+    const existing = this.getBindGroup(id);
     if (existing) {
       return existing;
     }
 
-    // Slow path: create new resource if descriptor provided
     if (descriptor) {
       return this.createBindGroup(id, descriptor);
     }
 
-    throw new Error(`Bind group '${id}' not found and no descriptor provided for creation`);
+    throw new Error(`Bind group '${id.id}' not found and no descriptor provided for creation`);
   }
 
   /**
@@ -182,7 +141,7 @@ export class BindGroupManager {
     // Time uniforms layout
     layouts.set(
       'timeBindGroupLayout',
-      this.createBindGroupLayout('timeBindGroupLayout', {
+      this.createBindGroupLayout(persistent('timeBindGroupLayout'), {
         entries: [
           {
             binding: 0,
@@ -197,7 +156,7 @@ export class BindGroupManager {
     // MVP uniforms layout
     layouts.set(
       'mvpBindGroupLayout',
-      this.createBindGroupLayout('mvpBindGroupLayout', {
+      this.createBindGroupLayout(persistent('mvpBindGroupLayout'), {
         entries: [
           {
             binding: 0,
@@ -212,7 +171,7 @@ export class BindGroupManager {
     // Texture layout
     layouts.set(
       'textureBindGroupLayout',
-      this.createBindGroupLayout('textureBindGroupLayout', {
+      this.createBindGroupLayout(persistent('textureBindGroupLayout'), {
         entries: [
           {
             binding: 0,
@@ -232,7 +191,7 @@ export class BindGroupManager {
     // Material uniforms layout
     layouts.set(
       MATERIAL_BIND_GROUP_LAYOUT_ID,
-      this.createBindGroupLayout(MATERIAL_BIND_GROUP_LAYOUT_ID, {
+      this.createBindGroupLayout(persistent(MATERIAL_BIND_GROUP_LAYOUT_ID), {
         entries: MATERIAL_BIND_GROUP_LAYOUT_ENTRIES,
         label: 'Material Bind Group Layout',
       }),
@@ -260,65 +219,9 @@ export class BindGroupManager {
   }
 
   /**
-   * Get cache statistics
-   */
-  getCacheStats(): {
-    bindGroupLayouts: number;
-    bindGroups: number;
-    layoutCacheHits: number;
-    layoutCacheMisses: number;
-    groupCacheHits: number;
-    groupCacheMisses: number;
-  } {
-    return {
-      bindGroupLayouts: this.bindGroupLayouts.size,
-      bindGroups: this.bindGroups.size,
-      layoutCacheHits: this.layoutCacheHitCount,
-      layoutCacheMisses: this.layoutCacheMissCount,
-      groupCacheHits: this.groupCacheHitCount,
-      groupCacheMisses: this.groupCacheMissCount,
-    };
-  }
-
-  /**
-   * Clear bind group layout cache
-   */
-  clearBindGroupLayoutCache(): void {
-    this.bindGroupLayouts.clear();
-    this.layoutCacheHitCount = 0;
-    this.layoutCacheMissCount = 0;
-  }
-
-  /**
-   * Clear bind group cache
-   */
-  clearBindGroupCache(): void {
-    this.bindGroups.clear();
-    this.groupCacheHitCount = 0;
-    this.groupCacheMissCount = 0;
-  }
-
-  /**
-   * Clear all caches
-   */
-  clearAllCaches(): void {
-    this.clearBindGroupLayoutCache();
-    this.clearBindGroupCache();
-  }
-
-  /**
    * Cleanup resources
    */
   onDestroy(): void {
-    this.clearAllCaches();
-  }
-
-  /**
-   * Cleanup frame resources (bind groups are typically frame-level)
-   */
-  cleanupFrameResources(): void {
-    // Note: Bind groups are typically frame-level resources
-    // This can be called at the end of each frame to clean up temporary bind groups
-    // For now, we keep them cached for reuse across frames
+    storeOf(this).clear();
   }
 }

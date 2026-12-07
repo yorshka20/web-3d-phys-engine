@@ -56,6 +56,7 @@ import {
 } from './sceneWeather';
 import { DepthPrepass } from './passes/DepthPrepass';
 import { EntityVfxResolver } from './frame/EntityVfxResolver';
+import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { AssetLoader } from '../core/AssetLoader';
 import { assetRegistry } from '../core/AssetRegistry';
 import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
@@ -161,10 +162,11 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly sharpenPass: SharpenPass;
   private readonly characterShadowPass: CharacterShadowPass;
   private readonly depthPrepass: DepthPrepass;
-  private readonly entityVfxResolver = new EntityVfxResolver({
-    has: (url) => !!assetRegistry.getAssetDescriptor(url)?.rawData,
-    load: (url) => AssetLoader.loadTextureFromURL(url, url),
-  });
+  private readonly entityVfxResolver: EntityVfxResolver;
+  // Frames and preloads encoding now: GPU resources are released only while there are none,
+  // since any of them may hold one (render is not awaited by its caller, so frames overlap)
+  private encoding = 0;
+  private readonly stopAssetEvictions: () => void;
   private readonly forwardPass: ForwardPass;
   private readonly bloomPass: BloomPass;
   private readonly tonemapPass: TonemapPass;
@@ -283,6 +285,18 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.renderBatches = new Map<string, RenderBatch>();
     this.instanceManager = new InstanceManager();
 
+    this.entityVfxResolver = new EntityVfxResolver(
+      {
+        has: (url) => !!assetRegistry.getAssetDescriptor(url)?.rawData,
+        load: (url) => AssetLoader.loadTextureFromURL(url, url),
+      },
+      this.resourceManager.graph,
+    );
+    // An evicted asset's GPU copies go with it
+    this.stopAssetEvictions = assetRegistry.onEvicted((assetId) =>
+      this.resourceManager.graph.release(assetRoot(assetId)),
+    );
+
     this.ensureEssentialResources();
     this.sizedTextures = this.createSizedTextures();
     // Seeded so the FXAA input is a real texture before the first frame rebinds it
@@ -302,6 +316,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   }
 
   destroy(): void {
+    this.stopAssetEvictions();
     // Clean up all managers
     if (this.diContainer) {
       this.diContainer.clear();
@@ -323,18 +338,8 @@ export class WebGPURenderer implements IWebGPURenderer {
   beginFrame(frame: GlobalUniforms): void {
     // Update time manager
     this.timeManager.updateTime(frame, sceneSettings.shaderClock);
-
-    // Begin frame for buffer manager
-    this.bufferManager.beginFrame();
-
-    // Clean up frame resources - DISABLED to prevent premature destruction
-    // this.bufferManager.cleanupFrameResources();
-    // this.shaderManager.cleanupFrameResources();
   }
   endFrame(): void {
-    // End frame for buffer manager
-    this.bufferManager.endFrame();
-
     // Increment frame counter
     this.frameCount++;
   }
@@ -370,17 +375,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     triangles: number;
     memoryUsage: { buffers: number; textures: number; total: number };
   } {
-    const bufferStats = this.bufferManager.getMemoryUsage();
-    const shaderStats = this.shaderManager.getShaderStats();
+    const buffers = this.bufferManager.getMemoryUsage().active;
 
     return {
       frameTime: 0, // TODO: implement frame time tracking
       drawCalls: 0,
       triangles: 0,
       memoryUsage: {
-        buffers: Object.values(bufferStats).reduce((a, b) => a + b, 0),
+        buffers,
         textures: 0, // TODO: implement texture memory tracking
-        total: Object.values(bufferStats).reduce((a, b) => a + b, 0),
+        total: buffers,
       },
     };
   }
@@ -560,18 +564,21 @@ export class WebGPURenderer implements IWebGPURenderer {
    */
   private ensureEssentialResources(): void {
     // Create TimeBindGroup layout using shader manager
-    const timeBindGroupLayout = this.bindGroupManager.createBindGroupLayout('timeBindGroupLayout', {
-      entries: [
-        {
-          binding: 0,
-          visibility: BindGroupLayoutVisibility.VERTEX_FRAGMENT,
-          buffer: { type: 'uniform' },
-        },
-      ],
-      label: 'TimeBindGroup Layout',
-    });
+    const timeBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
+      persistent('timeBindGroupLayout'),
+      {
+        entries: [
+          {
+            binding: 0,
+            visibility: BindGroupLayoutVisibility.VERTEX_FRAGMENT,
+            buffer: { type: 'uniform' },
+          },
+        ],
+        label: 'TimeBindGroup Layout',
+      },
+    );
 
-    this.bindGroupManager.createBindGroup('timeBindGroup', {
+    this.bindGroupManager.createBindGroup(persistent('timeBindGroup'), {
       layout: timeBindGroupLayout,
       entries: [
         {
@@ -585,20 +592,20 @@ export class WebGPURenderer implements IWebGPURenderer {
     // MVP bind group layout is now handled by MVPUniformManager
 
     // Ensure material bind group layout exists for texture support
-    this.bindGroupManager.createBindGroupLayout(MATERIAL_BIND_GROUP_LAYOUT_ID, {
+    this.bindGroupManager.createBindGroupLayout(persistent(MATERIAL_BIND_GROUP_LAYOUT_ID), {
       entries: MATERIAL_BIND_GROUP_LAYOUT_ENTRIES,
       label: 'MaterialBindGroup Layout',
     });
     console.log('[WebGPURenderer] Created material bind group layout for PipelineManager');
 
-    const texture = this.textureManager.createTexture('default_white_texture', {
+    const texture = this.textureManager.createTexture(persistent('default_white_texture'), {
       id: 'default_white_texture',
       width: 1,
       height: 1,
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    const sampler = this.textureManager.createSampler('clamp', {
+    const sampler = this.textureManager.createSampler(persistent('clamp'), {
       id: 'default_white_sampler',
       addressMode: 'clamp-to-edge',
       magFilter: 'linear',
@@ -607,7 +614,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     console.log('[WebGPURenderer] Created default white texture');
 
     const textureBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
-      'textureBindGroupLayout',
+      persistent('textureBindGroupLayout'),
       {
         entries: [
           { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
@@ -616,7 +623,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         label: 'TextureBindGroup Layout',
       },
     );
-    this.bindGroupManager.createBindGroup('textureBindGroup', {
+    this.bindGroupManager.createBindGroup(persistent('textureBindGroup'), {
       layout: textureBindGroupLayout,
       entries: [
         { binding: 0, resource: texture.createView() },
@@ -626,11 +633,14 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     console.log('[WebGPURenderer] Created texture bind group');
 
-    const materialBuffer = this.bufferManager.createCustomBuffer('default_material_buffer', {
-      type: BufferType.UNIFORM,
-      size: 32,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    const materialBuffer = this.bufferManager.createCustomBuffer(
+      persistent('default_material_buffer'),
+      {
+        type: BufferType.UNIFORM,
+        size: 32,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      },
+    );
     const emptyShaderParams = createEmptyShaderParamsBuffer(this.bufferManager);
 
     // Get the existing material bind group layout (created earlier)
@@ -641,7 +651,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       throw new Error('Material bind group layout not found');
     }
 
-    this.bindGroupManager.createBindGroup('materialBindGroup', {
+    this.bindGroupManager.createBindGroup(persistent('materialBindGroup'), {
       layout: materialBindGroupLayout,
       entries: [
         { binding: 0, resource: { buffer: materialBuffer } }, // material buffer
@@ -653,7 +663,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     // Create lighting bind group layout and bind group
     const lightingBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
-      'lightingBindGroupLayout',
+      persistent('lightingBindGroupLayout'),
       {
         entries: [
           {
@@ -667,13 +677,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     );
 
     // Create a default lighting buffer (can be expanded later for actual lighting data)
-    const lightingBuffer = this.bufferManager.createCustomBuffer('default_lighting_buffer', {
-      type: BufferType.UNIFORM,
-      size: 64, // Space for basic lighting data (direction, color, etc.)
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    const lightingBuffer = this.bufferManager.createCustomBuffer(
+      persistent('default_lighting_buffer'),
+      {
+        type: BufferType.UNIFORM,
+        size: 64, // Space for basic lighting data (direction, color, etc.)
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      },
+    );
 
-    this.bindGroupManager.createBindGroup('lightingBindGroup', {
+    this.bindGroupManager.createBindGroup(persistent('lightingBindGroup'), {
       layout: lightingBindGroupLayout,
       entries: [
         {
@@ -686,7 +699,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     console.log('[WebGPURenderer] Created lighting bind group');
 
     // Create GLTF PBR material bind group layout
-    this.bindGroupManager.createBindGroupLayout('gltfPbrMaterialBindGroupLayout', {
+    this.bindGroupManager.createBindGroupLayout(persistent('gltfPbrMaterialBindGroupLayout'), {
       entries: [
         // Material uniforms
         {
@@ -763,7 +776,7 @@ export class WebGPURenderer implements IWebGPURenderer {
    */
   private createDefaultGLTFTextures(): void {
     // Create default white texture for base color
-    this.textureManager.createTexture('gltf_default_white', {
+    this.textureManager.createTexture(persistent('gltf_default_white'), {
       id: 'gltf_default_white',
       width: 1,
       height: 1,
@@ -772,7 +785,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     // Create default black texture (a mask slot left empty: no coverage)
-    this.textureManager.createTexture('gltf_default_black', {
+    this.textureManager.createTexture(persistent('gltf_default_black'), {
       id: 'gltf_default_black',
       width: 1,
       height: 1,
@@ -781,7 +794,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     // Create default normal texture (neutral normal: 0.5, 0.5, 1.0)
-    this.textureManager.createTexture('gltf_default_normal', {
+    this.textureManager.createTexture(persistent('gltf_default_normal'), {
       id: 'gltf_default_normal',
       width: 1,
       height: 1,
@@ -791,7 +804,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     // Unity's built-in "bump" (0.5, 0.5, 1, 0.5): the Properties default of an HGRP data slot
     // whose alpha is part of the formula (the fur direction map's strand length)
-    this.textureManager.createTexture('gltf_default_bump', {
+    this.textureManager.createTexture(persistent('gltf_default_bump'), {
       id: 'gltf_default_bump',
       width: 1,
       height: 1,
@@ -800,7 +813,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     // Create default metallic roughness texture (white = no metallic, no roughness)
-    this.textureManager.createTexture('gltf_default_metallic_roughness', {
+    this.textureManager.createTexture(persistent('gltf_default_metallic_roughness'), {
       id: 'gltf_default_metallic_roughness',
       width: 1,
       height: 1,
@@ -809,7 +822,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     // Create default occlusion texture (white = no occlusion)
-    this.textureManager.createTexture('gltf_default_occlusion', {
+    this.textureManager.createTexture(persistent('gltf_default_occlusion'), {
       id: 'gltf_default_occlusion',
       width: 1,
       height: 1,
@@ -818,7 +831,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
 
     // Create default emissive texture (black = no emission)
-    this.textureManager.createTexture('gltf_default_emissive', {
+    this.textureManager.createTexture(persistent('gltf_default_emissive'), {
       id: 'gltf_default_emissive',
       width: 1,
       height: 1,
@@ -932,6 +945,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       return;
     }
 
+    this.encoding++;
     try {
       // Begin frame
       this.beginFrame(frameData.globalUniforms);
@@ -945,16 +959,40 @@ export class WebGPURenderer implements IWebGPURenderer {
       notifyFramePresented();
     } catch (error) {
       console.error('Render loop error:', error);
+    } finally {
+      this.encodingDone();
     }
   }
 
   async preload(sourceFrame: FrameData): Promise<void> {
-    const frameData = await this.entityVfxResolver.resolve(sourceFrame, false);
-    await Promise.all([
-      this.characterShadowPass.preload(frameData),
-      this.depthPrepass.preload(frameData),
-      this.forwardPass.preload(frameData),
-    ]);
+    this.encoding++;
+    try {
+      const frameData = await this.entityVfxResolver.resolve(sourceFrame, false);
+      await Promise.all([
+        this.characterShadowPass.preload(frameData),
+        this.depthPrepass.preload(frameData),
+        this.forwardPass.preload(frameData),
+      ]);
+    } finally {
+      this.encodingDone();
+    }
+  }
+
+  /**
+   * Releases the GPU resources of a removed entity (resourceGraph.ts): its transform slots,
+   * palettes, derived materials and particle batches, at the next point no frame is encoding.
+   */
+  releaseEntity(entityId: number): void {
+    this.resourceManager.graph.release(entityRoot(entityId));
+  }
+
+  // Assets whose last user went evict first, so their GPU copies are released in the same pass
+  private encodingDone(): void {
+    if (--this.encoding > 0) return;
+    assetRegistry.collect();
+    for (const object of this.resourceManager.graph.collect()) {
+      (object as { destroy?: () => void }).destroy?.();
+    }
   }
 
   private async renderTick(deltaTime: number, sourceFrame: FrameData): Promise<void> {
@@ -1361,17 +1399,13 @@ export class WebGPURenderer implements IWebGPURenderer {
   ): void {
     // Update morph info buffer
     const morphInfo = new Uint32Array([vertexCount, maxMorphTargets]);
-    const morphInfoBuffer = this.bufferManager.getBufferByLabel(
-      `${pmxAssetId}_pmx_morph_info_buffer`,
-    );
+    const morphInfoBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_info_buffer`);
     if (morphInfoBuffer) {
       this.device.queue.writeBuffer(morphInfoBuffer, 0, morphInfo);
     }
 
     // Update morph target buffer
-    const morphTargetBuffer = this.bufferManager.getBufferByLabel(
-      `${pmxAssetId}_pmx_morph_target_buffer`,
-    );
+    const morphTargetBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_target_buffer`);
     if (morphTargetBuffer) {
       this.device.queue.writeBuffer(
         morphTargetBuffer,
@@ -1383,9 +1417,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
 
     // Update morph weight buffer
-    const morphWeightBuffer = this.bufferManager.getBufferByLabel(
-      `${pmxAssetId}_pmx_morph_weight_buffer`,
-    );
+    const morphWeightBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_weight_buffer`);
     if (morphWeightBuffer) {
       this.device.queue.writeBuffer(
         morphWeightBuffer,
@@ -1405,9 +1437,7 @@ export class WebGPURenderer implements IWebGPURenderer {
    * Update only morph weights (for animation updates)
    */
   updateMorphWeights(pmxAssetId: string, morphWeights: Float32Array): void {
-    const morphWeightBuffer = this.bufferManager.getBufferByLabel(
-      `${pmxAssetId}_pmx_morph_weight_buffer`,
-    );
+    const morphWeightBuffer = this.bufferManager.getBuffer(`${pmxAssetId}_pmx_morph_weight_buffer`);
     if (morphWeightBuffer) {
       this.device.queue.writeBuffer(
         morphWeightBuffer,

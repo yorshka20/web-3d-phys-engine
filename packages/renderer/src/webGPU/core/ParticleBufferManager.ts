@@ -12,6 +12,8 @@ import { Inject, Injectable } from './decorators/inject';
 import { GeometryManager } from './GeometryManager';
 import { MVPUniformManager } from './MVPUniformManager';
 import { particleShape } from './pipeline/particlePipeline';
+import { batchKey } from './drawOwnership';
+import { ownedKey, scoped, persistent } from './resourceGraph';
 import { BufferType } from './types';
 import { GeometryCacheItem } from './types/geometry';
 
@@ -38,11 +40,6 @@ const ALIGNMENT_CODE: Record<ParticleBatch['alignment'], number> = {
   velocity: 4,
 };
 
-interface InstanceSlot {
-  buffer: GPUBuffer;
-  capacity: number; // in instances
-}
-
 /**
  * Particle Buffer Manager
  *
@@ -50,7 +47,9 @@ interface InstanceSlot {
  * buffer and the group-1 bind group of a batch by its `batchKey`, the shape geometry by its
  * geometry id (the shared unit quad, or the batch's `meshGeometryId`). Every resource here is
  * rewritten each frame from the batch, so a key's data may change freely between frames;
- * within a frame, batchKey must be unique (last write wins, as for uniformKey).
+ * within a frame, batchKey must be unique (last write wins, as for uniformKey). A batch's
+ * resources are created under its batchKey, which the frame declares held by the batch's
+ * entity (resourceGraph.ts): they go when the effect does.
  */
 @Injectable(ServiceTokens.PARTICLE_BUFFER_MANAGER)
 export class ParticleBufferManager {
@@ -60,8 +59,6 @@ export class ParticleBufferManager {
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
 
-  private instanceSlots = new Map<string, InstanceSlot>();
-  private batchUniformBuffers = new Map<string, GPUBuffer>();
   private readonly batchUniformData = new Float32Array(BATCH_UNIFORM_FLOATS);
 
   /**
@@ -72,28 +69,34 @@ export class ParticleBufferManager {
   getTransformBindGroupLayout(): GPUBindGroupLayout {
     return (
       this.bindGroupManager.getBindGroupLayout(PARTICLE_TRANSFORM_BIND_GROUP_LAYOUT_ID) ??
-      this.bindGroupManager.createBindGroupLayout(PARTICLE_TRANSFORM_BIND_GROUP_LAYOUT_ID, {
-        entries: [
-          {
-            binding: 0,
-            visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-            buffer: { type: 'uniform' },
-          },
-          {
-            binding: 4,
-            visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-            buffer: { type: 'uniform' },
-          },
-        ],
-        label: 'Particle Transform Bind Group Layout',
-      })
+      this.bindGroupManager.createBindGroupLayout(
+        persistent(PARTICLE_TRANSFORM_BIND_GROUP_LAYOUT_ID),
+        {
+          entries: [
+            {
+              binding: 0,
+              visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+              buffer: { type: 'uniform' },
+            },
+            {
+              binding: 4,
+              visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+              buffer: { type: 'uniform' },
+            },
+          ],
+          label: 'Particle Transform Bind Group Layout',
+        },
+      )
     );
   }
 
   /** The per-vertex shape of a batch (buffer 0 and the index buffer). */
   getShape(batch: ParticleBatch): GeometryCacheItem {
     const { geometryId, data } = particleShape(batch);
-    return this.geometryManager.createGeometryFromData(geometryId, { geometryData: data });
+    // A shape is the unit quad or an effect's mesh, shared by every instance of every effect
+    return this.geometryManager.createGeometryFromData(scoped(ownedKey(geometryId)), {
+      geometryData: data,
+    });
   }
 
   /**
@@ -102,48 +105,38 @@ export class ParticleBufferManager {
    * peak would churn GPU memory for nothing.
    */
   uploadInstances(batch: ParticleBatch): GPUBuffer {
-    const slot = this.instanceSlots.get(batch.batchKey);
-    let buffer = slot?.buffer;
-    if (!slot || slot.capacity < batch.count) {
+    const id = scoped(batchKey(batch), 'instances');
+    const bytes = batch.count * PARTICLE_INSTANCE_FLOATS * 4;
+    let buffer = this.bufferManager.getBuffer(id);
+    if (!buffer || buffer.size < bytes) {
+      if (buffer) this.bufferManager.retireBuffer(id);
       const capacity = Math.max(64, nextPowerOfTwo(batch.count));
-      // A fresh label per capacity: buffers are cached by label (SmartResource)
-      buffer = this.bufferManager.createCustomBuffer(
-        `Particle_Instances_${batch.batchKey}_${capacity}`,
-        {
-          type: BufferType.VERTEX,
-          size: capacity * PARTICLE_INSTANCE_FLOATS * 4,
-          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-        },
-      );
-      if (slot) {
-        this.bufferManager.destroyBuffer(slot.buffer);
-      }
-      this.instanceSlots.set(batch.batchKey, { buffer, capacity });
+      buffer = this.bufferManager.createCustomBuffer(id, {
+        type: BufferType.VERTEX,
+        size: capacity * PARTICLE_INSTANCE_FLOATS * 4,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      });
     }
     this.device.queue.writeBuffer(
-      buffer!,
+      buffer,
       0,
       batch.instances.buffer,
       batch.instances.byteOffset,
-      batch.count * PARTICLE_INSTANCE_FLOATS * 4,
+      bytes,
     );
-    return buffer!;
+    return buffer;
   }
 
   /** Write the batch uniforms and return the batch's group-1 bind group. */
   updateTransformBindGroup(batch: ParticleBatch, frameData: FrameData): GPUBindGroup {
-    let uniforms = this.batchUniformBuffers.get(batch.batchKey);
-    if (!uniforms) {
-      uniforms = this.bufferManager.createCustomBuffer(`Particle_Batch_${batch.batchKey}`, {
-        type: BufferType.UNIFORM,
-        size: BATCH_UNIFORM_FLOATS * 4,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      this.batchUniformBuffers.set(batch.batchKey, uniforms);
-    }
+    const uniforms = this.bufferManager.createCustomBuffer(scoped(batchKey(batch), 'uniforms'), {
+      type: BufferType.UNIFORM,
+      size: BATCH_UNIFORM_FLOATS * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
     this.device.queue.writeBuffer(uniforms, 0, packBatchUniforms(batch, this.batchUniformData));
 
-    const id = `particle_group1_${batch.batchKey}`;
+    const id = scoped(batchKey(batch), 'group1');
     return this.bindGroupManager.createBindGroup(id, {
       layout: this.getTransformBindGroupLayout(),
       entries: [
@@ -153,7 +146,7 @@ export class ParticleBufferManager {
         },
         { binding: 4, resource: { buffer: uniforms } },
       ],
-      label: id,
+      label: id.id,
     });
   }
 }

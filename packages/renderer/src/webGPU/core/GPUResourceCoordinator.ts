@@ -13,6 +13,7 @@ import { TextureManager } from './TextureManager';
 import { ResourceType } from './types/constant';
 import { GeometryCacheItem } from './types/geometry';
 import { isCompressedTexture } from '../../assets/ktx2/types';
+import { persistent, scoped, ownedKey, assetRoot, type ResourceId } from './resourceGraph';
 
 // GPU resource return types based on asset type
 type GPUResourceType<T extends AssetType> = T extends 'pmx_model'
@@ -66,10 +67,9 @@ export class GPUResourceCoordinator {
    */
   @SmartResource(ResourceType.GPU_RESOURCE, {
     cache: true,
-    lifecycle: 'persistent',
   })
   async createGPUResource<T extends AssetType>(
-    label: string,
+    id: ResourceId,
     descriptor: GPUResourceDescriptor<T>,
   ): Promise<GPUResourceType<T> | null> {
     const { assetDescriptor, urgency = 'normal' } = descriptor;
@@ -102,9 +102,9 @@ export class GPUResourceCoordinator {
     const pmxData = assetDescriptor.rawData;
     const assetId = assetDescriptor.id;
 
-    const geometryData = this.convertPMXToGeometryData(assetId, pmxData);
+    const geometryData = this.convertPMXToGeometryData(persistent(assetId), pmxData);
 
-    return this.geometryManager.createGeometryFromData(assetId, { geometryData });
+    return this.geometryManager.createGeometryFromData(persistent(assetId), { geometryData });
   }
 
   /**
@@ -115,11 +115,11 @@ export class GPUResourceCoordinator {
     const assetId = assetDescriptor.id;
 
     // Convert PMX data to geometry data format
-    const geometryData = this.convertPMXToGeometryData(assetId, pmxData);
+    const geometryData = this.convertPMXToGeometryData(persistent(assetId), pmxData);
 
     // Use GeometryManager to create the actual GPU geometry
     const computeBuffer = this.bufferManager.createStorageBuffer(
-      `${assetId}_pmx_output_vertex_buffer`,
+      persistent(`${assetId}_pmx_output_vertex_buffer`),
       {
         data: geometryData.vertices.buffer as ArrayBuffer,
       },
@@ -135,11 +135,15 @@ export class GPUResourceCoordinator {
     const image = assetDescriptor.rawData;
     const assetId = assetDescriptor.id;
     if (isCompressedTexture(image)) {
-      return this.textureManager.createCompressedTexture(assetId, image, false);
+      return this.textureManager.createCompressedTexture(
+        scoped(ownedKey(assetRoot(assetId)), 'raw'),
+        image,
+        false,
+      );
     }
 
     // Use TextureManager to create the actual GPU texture
-    return this.textureManager.createTexture(assetId, {
+    return this.textureManager.createTexture(scoped(ownedKey(assetRoot(assetId)), 'raw'), {
       id: assetId,
       width: image.width,
       height: image.height,
@@ -156,7 +160,7 @@ export class GPUResourceCoordinator {
     const assetId = assetDescriptor.id;
     const materialData = assetDescriptor.rawData;
 
-    return this.materialManager.createMaterial(assetId, materialData);
+    return this.materialManager.createMaterial(persistent(assetId), materialData);
   }
 
   /**
@@ -203,10 +207,9 @@ export class GPUResourceCoordinator {
    */
   @SmartResource(ResourceType.GEOMETRY, {
     cache: true,
-    lifecycle: 'persistent',
   })
   private convertPMXToGeometryData(
-    label: string, // for caching
+    id: ResourceId,
     pmxModel: PMXModel,
   ): {
     vertices: Float32Array;

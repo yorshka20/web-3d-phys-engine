@@ -2,6 +2,7 @@ import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import { BufferType } from './types';
+import { persistent } from './resourceGraph';
 
 export interface ShadingParamDef {
   key: string;
@@ -83,7 +84,7 @@ export class ShadingParamsManager {
 
   getBuffer(): GPUBuffer {
     if (!this.buffer) {
-      this.buffer = this.bufferManager.createCustomBuffer('pmx_shading_params', {
+      this.buffer = this.bufferManager.createCustomBuffer(persistent('pmx_shading_params'), {
         type: BufferType.UNIFORM,
         size: FLOAT_COUNT * 4,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

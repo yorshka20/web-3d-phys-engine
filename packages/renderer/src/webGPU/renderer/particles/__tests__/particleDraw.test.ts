@@ -30,6 +30,7 @@ const material: WebGPUMaterialDescriptor = {
 function batch(key: string, z: number, sortingOrder = 0, sortingFudge = 0): ParticleBatch {
   return {
     batchKey: key,
+    entityId: -1,
     materialKey: `mat_${key}`,
     material,
     mode: 'billboard',

@@ -3,6 +3,7 @@ import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import type { GlobalUniforms } from '../types';
 import { BufferType } from './types';
+import { persistent } from './resourceGraph';
 
 @Injectable(ServiceTokens.TIME_MANAGER)
 export class TimeManager {
@@ -13,9 +14,9 @@ export class TimeManager {
   private accessor bufferManager!: BufferManager;
 
   getBuffer() {
-    let buffer = this.bufferManager.getBufferByLabel('time_buffer');
+    let buffer = this.bufferManager.getBuffer('time_buffer');
     if (!buffer) {
-      buffer = this.bufferManager.createCustomBuffer('time_buffer', {
+      buffer = this.bufferManager.createCustomBuffer(persistent('time_buffer'), {
         type: BufferType.UNIFORM,
         size: 16,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

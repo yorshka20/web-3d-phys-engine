@@ -1,4 +1,5 @@
 import { Component } from '@ecs/core/ecs/Component';
+import type { IEntity } from '@ecs/core/ecs/types';
 import { Vec3 } from '@ecs/types/types';
 import { AssetDescriptor, assetRegistry, AssetType } from '@renderer/webGPU/core/AssetRegistry';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
@@ -29,6 +30,8 @@ export class Mesh3DComponent extends Component {
   assetId: string = '';
 
   private dirty: boolean = true;
+  // The asset this component counts as a user of while it is attached (AssetRegistry)
+  private using: string | undefined;
 
   constructor(props: Mesh3DProps) {
     super('Mesh3D');
@@ -75,11 +78,24 @@ export class Mesh3DComponent extends Component {
   resolveAsset<T extends AssetType>(): AssetDescriptor<T> | undefined {
     if (!this.assetDescriptor) {
       this.assetDescriptor = assetRegistry.getAssetDescriptor<T>(this.assetId);
-      if (this.assetDescriptor) {
-        assetRegistry.addRef(this.assetId);
-      }
     }
     return this.assetDescriptor as AssetDescriptor<T> | undefined;
+  }
+
+  // An entity drawing an asset is what keeps it loaded: attached, the component is one of its
+  // users; detached (its entity removed), it no longer is
+  onAttach(entity: IEntity): void {
+    super.onAttach(entity);
+    if (this.assetId) {
+      assetRegistry.acquire(this.assetId);
+      this.using = this.assetId;
+    }
+  }
+
+  onDetach(): void {
+    if (this.using !== undefined) assetRegistry.release(this.using);
+    this.using = undefined;
+    super.onDetach();
   }
 
   /**
@@ -178,7 +194,6 @@ export class Mesh3DComponent extends Component {
 
   reset(): void {
     super.reset();
-    if (this.assetDescriptor) assetRegistry.releaseRef(this.assetId);
     this.assetDescriptor = undefined;
     this.assetId = '';
     this.vertices = [];

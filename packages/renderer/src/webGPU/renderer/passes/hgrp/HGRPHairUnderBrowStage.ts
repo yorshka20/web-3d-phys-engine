@@ -25,6 +25,7 @@ import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
 import { sceneSettings } from '../../sceneSettings';
 import { HGRPFrameGlobals } from './types';
+import { drawGeometryId } from '../../../core/drawOwnership';
 
 /**
  * HGRP Hair Under-Brow Stage
@@ -78,7 +79,7 @@ export class HGRPHairUnderBrowStage {
         this.pipelines.compile(this.pipelineRequest(material, 'yield')),
         this.pipelines.compile(this.pipelineRequest(material, 'over')),
       );
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!bound.has(renderable.materialKey)) {
@@ -98,7 +99,7 @@ export class HGRPHairUnderBrowStage {
       const material = renderable.material as HGRPMaterialDescriptor;
       item.pipeline = this.pipelines.get(this.pipelineRequest(material, 'yield'));
       this.overPipelines.set(item, this.pipelines.get(this.pipelineRequest(material, 'over')));
-      item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      item.geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!this.frameBindings.has(renderable.materialKey)) {

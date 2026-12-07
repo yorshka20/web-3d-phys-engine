@@ -27,6 +27,7 @@ import {
 import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
+import { drawGeometryId } from '../../../core/drawOwnership';
 
 /**
  * Depth comparison of one material's outline hull, from `_OutlineZTest`.
@@ -125,7 +126,7 @@ export class HGRPOutlineStage {
       compiling.push(
         this.pipelines.compile(this.pipelineRequestFor(hgrpMaterialOf(renderable.material))),
       );
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!bound.has(renderable.materialKey)) {
@@ -145,7 +146,7 @@ export class HGRPOutlineStage {
       const { renderable } = item;
       const material = hgrpMaterialOf(renderable.material);
       item.pipeline = this.pipelines.get(this.pipelineRequestFor(material));
-      item.geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      item.geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (!this.frameBindings.has(renderable.materialKey)) {

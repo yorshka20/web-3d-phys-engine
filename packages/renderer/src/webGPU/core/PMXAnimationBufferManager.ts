@@ -9,6 +9,7 @@ import { Inject, Injectable } from './decorators';
 import { ServiceTokens } from './decorators/DIContainer';
 import { WebGPUResourceManager } from './ResourceManager';
 import { BufferType } from './types';
+import { persistent } from './resourceGraph';
 
 export interface PMXAnimationBuffers {
   boneMatricesBuffer: GPUBuffer;
@@ -60,7 +61,7 @@ export class PMXAnimationBufferManager {
     batchOutputVertexBuffer: GPUBuffer,
     computeBindGroupLayout: GPUBindGroupLayout,
   ) {
-    this.bindGroupManager.createBindGroup(`pmx_morph_compute_bind_group`, {
+    this.bindGroupManager.createBindGroup(persistent(`pmx_morph_compute_bind_group`), {
       layout: computeBindGroupLayout,
       entries: [
         {
@@ -92,41 +93,44 @@ export class PMXAnimationBufferManager {
 
   initAnimationBindGroupLayout() {
     // Create compute bind group layout for PMX morph compute
-    return this.bindGroupManager.createBindGroupLayout(`pmx_morph_compute_bind_group_layout`, {
-      entries: [
-        // morph info
-        {
-          binding: 0,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'uniform' },
-        },
-        // base vertices. it's geometryData.vertexBuffer
-        {
-          binding: 1,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'read-only-storage' },
-        },
-        // morph targets
-        {
-          binding: 2,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'read-only-storage' },
-        },
-        // morph weights
-        {
-          binding: 3,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'read-only-storage' },
-        },
-        // output vertices
-        {
-          binding: 4,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'storage' },
-        },
-      ],
-      label: `PMXMorphComputeBindGroup Layout`,
-    });
+    return this.bindGroupManager.createBindGroupLayout(
+      persistent(`pmx_morph_compute_bind_group_layout`),
+      {
+        entries: [
+          // morph info
+          {
+            binding: 0,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: 'uniform' },
+          },
+          // base vertices. it's geometryData.vertexBuffer
+          {
+            binding: 1,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: 'read-only-storage' },
+          },
+          // morph targets
+          {
+            binding: 2,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: 'read-only-storage' },
+          },
+          // morph weights
+          {
+            binding: 3,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: 'read-only-storage' },
+          },
+          // output vertices
+          {
+            binding: 4,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: 'storage' },
+          },
+        ],
+        label: `PMXMorphComputeBindGroup Layout`,
+      },
+    );
   }
 
   /**
@@ -147,7 +151,7 @@ export class PMXAnimationBufferManager {
 
     // Initialize morph info buffer (vertex count and morph count)
     const batchMorphInfoBuffer = this.bufferManager.createCustomBuffer(
-      `${maxVertices}x${modelCount}_pmx_morph_info_buffer`,
+      persistent(`${maxVertices}x${modelCount}_pmx_morph_info_buffer`),
       {
         type: BufferType.UNIFORM,
         size: 16, // ✅ MorphInfo struct: 2×u32 + padding = 16 bytes
@@ -157,7 +161,7 @@ export class PMXAnimationBufferManager {
 
     // Initialize base vertex buffer
     const batchVertexBuffer = this.bufferManager.createCustomBuffer(
-      `${maxVertices}x${modelCount}_pmx_output_vertex_buffer`,
+      persistent(`${maxVertices}x${modelCount}_pmx_output_vertex_buffer`),
       {
         type: BufferType.STORAGE,
         size: vertexBufferSize, // 17 floats per vertex
@@ -167,7 +171,7 @@ export class PMXAnimationBufferManager {
 
     // Initialize morph target buffer - according to actual needs
     const batchMorphTargetBuffer = this.bufferManager.createStorageBuffer(
-      `${maxVertices}x${modelCount}_pmx_morph_target_buffer`,
+      persistent(`${maxVertices}x${modelCount}_pmx_morph_target_buffer`),
       {
         data: new ArrayBuffer(morphTargetBufferSize), // ✅ maxMorphTargets × vertexBufferSize
       },
@@ -175,7 +179,7 @@ export class PMXAnimationBufferManager {
 
     // Initialize morph weight buffer - support more morph
     const batchMorphWeightBuffer = this.bufferManager.createCustomBuffer(
-      `${maxVertices}x${modelCount}_pmx_morph_weight_buffer`,
+      persistent(`${maxVertices}x${modelCount}_pmx_morph_weight_buffer`),
       {
         type: BufferType.STORAGE,
         size: maxMorphTargets * 4, // ✅ at least 256 bytes, support more morph
@@ -185,7 +189,7 @@ export class PMXAnimationBufferManager {
 
     // Initialize output vertex buffer
     const batchOutputVertexBuffer = this.bufferManager.createCustomBuffer(
-      `${maxVertices}x${modelCount}_pmx_output_vertex_buffer`,
+      persistent(`${maxVertices}x${modelCount}_pmx_output_vertex_buffer`),
       {
         type: BufferType.STORAGE,
         size: vertexBufferSize, // ✅ same as input size
@@ -263,7 +267,7 @@ export class PMXAnimationBufferManager {
 
     // 1. Create bone matrices buffer (4x4 matrices)
     const boneMatricesBuffer = this.bufferManager.createCustomBuffer(
-      `${pmxAssetId}_pmx_bone_matrices_buffer`,
+      persistent(`${pmxAssetId}_pmx_bone_matrices_buffer`),
       {
         type: BufferType.STORAGE,
         size: boneCount * 16 * 4, // 16 floats per matrix * 4 bytes per float
@@ -285,7 +289,7 @@ export class PMXAnimationBufferManager {
 
     // 2. Create morph weights buffer (uniform array)
     const morphWeightsBuffer = this.bufferManager.createCustomBuffer(
-      `${pmxAssetId}_pmx_morph_weights_buffer`,
+      persistent(`${pmxAssetId}_pmx_morph_weights_buffer`),
       {
         type: BufferType.UNIFORM,
         size: actualMorphCount * 4 * 16, // 4 bytes per float
@@ -297,7 +301,7 @@ export class PMXAnimationBufferManager {
     // Layout: [vertex0_morph0_offset(3), vertex0_morph1_offset(3), ..., vertex1_morph0_offset(3), ...]
     // Size: vertexCount * morphCount * 3 floats * 4 bytes per float
     const morphDataBuffer = this.bufferManager.createCustomBuffer(
-      `${pmxAssetId}_pmx_morph_data_buffer`,
+      persistent(`${pmxAssetId}_pmx_morph_data_buffer`),
       {
         type: BufferType.STORAGE,
         size: vertexCount * this.maxMorphs * 3 * 4, // Use maxMorphs for fixed size
@@ -307,7 +311,7 @@ export class PMXAnimationBufferManager {
 
     // 4. Create morph info buffer (vertex count and morph count)
     const morphInfoBuffer = this.bufferManager.createCustomBuffer(
-      `${pmxAssetId}_pmx_morph_info_buffer`,
+      persistent(`${pmxAssetId}_pmx_morph_info_buffer`),
       {
         type: BufferType.UNIFORM,
         size: 16, // MorphInfo struct: 2×u32 + padding = 16 bytes
@@ -321,7 +325,7 @@ export class PMXAnimationBufferManager {
 
     // 5. Create morphed vertices buffer. reuse from compute shader.
     const morphedVerticesBuffer = this.bufferManager.createCustomBuffer(
-      `${pmxAssetId}_pmx_output_vertex_buffer`,
+      persistent(`${pmxAssetId}_pmx_output_vertex_buffer`),
       {
         type: BufferType.STORAGE,
         size: vertexCount * 17 * 4, // 17 floats per vertex, 4 bytes per float
@@ -361,7 +365,7 @@ export class PMXAnimationBufferManager {
    * Create animation bind group layout
    */
   private createAnimationBindGroupLayout(): void {
-    this.bindGroupManager.createBindGroupLayout('pmxAnimationBindGroupLayout', {
+    this.bindGroupManager.createBindGroupLayout(persistent('pmxAnimationBindGroupLayout'), {
       entries: [
         // Binding 0: Bone matrices (storage buffer)
         {
@@ -419,32 +423,35 @@ export class PMXAnimationBufferManager {
       throw new Error('PMX Animation bind group layout not found');
     }
 
-    return this.bindGroupManager.createBindGroup(`pmx_animation_bind_group_${modelId}`, {
-      layout: bindGroupLayout,
-      entries: [
-        {
-          binding: 0,
-          resource: { buffer: boneMatricesBuffer },
-        },
-        {
-          binding: 1,
-          resource: { buffer: morphWeightsBuffer },
-        },
-        {
-          binding: 2,
-          resource: { buffer: morphDataBuffer },
-        },
-        {
-          binding: 3,
-          resource: { buffer: morphInfoBuffer },
-        },
-        {
-          binding: 4,
-          resource: { buffer: morphedVerticesBuffer },
-        },
-      ],
-      label: `pmx_animation_bind_group_${modelId}`,
-    });
+    return this.bindGroupManager.createBindGroup(
+      persistent(`pmx_animation_bind_group_${modelId}`),
+      {
+        layout: bindGroupLayout,
+        entries: [
+          {
+            binding: 0,
+            resource: { buffer: boneMatricesBuffer },
+          },
+          {
+            binding: 1,
+            resource: { buffer: morphWeightsBuffer },
+          },
+          {
+            binding: 2,
+            resource: { buffer: morphDataBuffer },
+          },
+          {
+            binding: 3,
+            resource: { buffer: morphInfoBuffer },
+          },
+          {
+            binding: 4,
+            resource: { buffer: morphedVerticesBuffer },
+          },
+        ],
+        label: `pmx_animation_bind_group_${modelId}`,
+      },
+    );
   }
 
   /**

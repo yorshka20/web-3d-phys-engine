@@ -36,6 +36,7 @@ import {
   setHGRPPotentialEffects,
 } from './displayEffects';
 import { loadHGRPLightRig } from './lightRig';
+import type { HGRPSkillVfx } from './skills';
 
 /** The formation / team screen's clips. */
 export const HGRP_TEAM_CLIPS: readonly HGRPClipTag[] = ['team'];
@@ -80,34 +81,81 @@ export interface HGRPWeaponSlot {
   effects: string[][];
 }
 
-/**
- * A character of the asset set as its prefabs build it: what it is loaded from, its entity
- * and what hangs on it. The prefabs fill it in as they load; whoever shows it on a stage
- * extends it with where it stands.
- */
-export interface HGRPCharacter {
+export interface HGRPCharacterProps {
   assetId: string;
-  // The character folder (`laevat`): the id URLs, logs and the asset set use
   label: string;
   source: HGRPCharacterSource;
-  // Undefined until the character is loaded (assets fetched, entity created)
-  entity: Entity | undefined;
+  maxPotential: boolean;
+}
+
+/**
+ * A character of the asset set as its prefabs build it: who it is (assetId, label, source),
+ * what the user chose for it (weaponVisible, maxPotential), and what loading it built (the
+ * rest), which the prefabs fill in as they load. reset() takes that last group back to before
+ * loadHGRPCharacterModel, so a character reloads from scratch. Whoever shows it on a stage
+ * extends it with where it stands.
+ */
+export class HGRPCharacter {
+  readonly assetId: string;
+  // The character folder (`laevat`): the id URLs, logs and the asset set use
+  readonly label: string;
+  readonly source: HGRPCharacterSource;
   // Whether the weapon mounts are drawn, as far as the user is concerned: a clip's WeaponHide
   // parameter hides them on top of this (ParameterToggleComponent), per clip; the photo mode's own rule has no counterpart here.
-  weaponVisible: boolean;
+  weaponVisible = true;
   // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
   // are on
   maxPotential: boolean;
+  // Undefined until the character is loaded (assets fetched, entity created)
+  entity: Entity | undefined = undefined;
   // The props mounted on the character; known once the model is loaded
-  mounts: readonly HGRPMount[];
+  mounts: readonly HGRPMount[] = [];
   // Known once the model is loaded; absent for a character without a weapon
-  weapon: HGRPWeaponSlot | undefined;
+  weapon: HGRPWeaponSlot | undefined = undefined;
   // The display config's effects (displayEffects.ts); known once the model is loaded
-  displayEffects: HGRPCharacterDisplayEffects | undefined;
+  displayEffects: HGRPCharacterDisplayEffects | undefined = undefined;
   // The entities the world weapons stand as (worldWeapons.ts), while the skills are attached
-  worldWeapons: Entity[];
+  worldWeapons: Entity[] = [];
   // The rig's head joint by node name (the preset's); known once the model is loaded
-  headJoint: string | undefined;
+  headJoint: string | undefined = undefined;
+  // The model's bind-pose bounds, its mounted weapons and props left out; known once the model
+  // is loaded
+  bounds: ModelBounds | undefined = undefined;
+  // The model-space point that stands on the ground: the bounds' centre x/z at their lowest y
+  // (the feet), whatever offset the exported bind pose sits at
+  anchor: readonly [number, number, number] = [0, 0, 0];
+  // Lights its rig holds
+  lights = 0;
+  // Its skill effects, loaded the first time something asks (hgrpCharacterSkills)
+  skills: Promise<HGRPSkillVfx | undefined> | undefined = undefined;
+  // The load under way, shared by every caller that asks while it runs; undefined once it
+  // settles (the entity then says whether it succeeded). The load sets and clears it itself.
+  loading: Promise<void> | undefined = undefined;
+  loadProgress: HGRPLoadProgress | undefined = undefined;
+
+  constructor(props: HGRPCharacterProps) {
+    this.assetId = props.assetId;
+    this.label = props.label;
+    this.source = props.source;
+    this.maxPotential = props.maxPotential;
+  }
+
+  /**
+   * Forgets what loading built. The entities it names must be off the world first
+   * (unloadHGRPCharacter, lifecycle.ts), or they are left there unreachable.
+   */
+  reset(): void {
+    this.entity = undefined;
+    this.mounts = [];
+    this.weapon = undefined;
+    this.displayEffects = undefined;
+    this.worldWeapons = [];
+    this.headJoint = undefined;
+    this.bounds = undefined;
+    this.anchor = [0, 0, 0];
+    this.lights = 0;
+    this.skills = undefined;
+  }
 }
 
 /** The character's registered model; undefined until it is loaded. */
@@ -295,7 +343,7 @@ export interface HGRPLoadProgress extends Omit<AssetLoadProgress, 'phase'> {
   phase: AssetLoadProgress['phase'] | 'setup';
 }
 
-export interface HGRPCharacterLoadOptions {
+export interface HGRPCharacterModelOptions {
   // The optional material layers the model is loaded with
   flags: HGRPCharacterFlags;
   // Whether the weapon slot starts in the max-refinement variant
@@ -303,17 +351,6 @@ export interface HGRPCharacterLoadOptions {
   // The light rig's screen it is lit for at once (lighting.json `states`)
   lightScreen: string;
   onProgress?: (progress: HGRPLoadProgress) => void;
-}
-
-export interface HGRPLoadedCharacter {
-  model: GLTFModel;
-  // The model's bind-pose bounds, its mounted weapons and props left out
-  bounds: ModelBounds;
-  // The model-space point that stands on the ground: the bounds' centre x/z at their lowest y
-  // (the feet), whatever offset the exported bind pose sits at
-  anchor: readonly [number, number, number];
-  // Lights its rig added
-  lights: number;
 }
 
 /**
@@ -325,8 +362,8 @@ export async function loadHGRPCharacterModel(
   world: World,
   content: HGRPContent,
   character: HGRPCharacter,
-  options: HGRPCharacterLoadOptions,
-): Promise<HGRPLoadedCharacter> {
+  options: HGRPCharacterModelOptions,
+): Promise<GLTFModel> {
   const { onProgress } = options;
   onProgress?.({ phase: 'download', loaded: 0, total: 0, files: 0, filesDone: 0 });
   const preset = await readJson<HGRPPreset>(character.source.preset);
@@ -374,16 +411,18 @@ export async function loadHGRPCharacterModel(
   const bounds = modelBounds(model, new Set(character.mounts.flatMap((m) => m.instances)));
   const { min, max } = bounds;
   const anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2] as const;
+  character.bounds = bounds;
+  character.anchor = anchor;
   character.entity = createCharacterEntity(world, character, bounds);
   // The rig's ground origin goes on the model's feet
-  const lights = await loadHGRPLightRig(world, character, model, {
+  character.lights = await loadHGRPLightRig(world, character, model, {
     groundOrigin: anchor,
     screen: options.lightScreen,
   });
   await attachHGRPAnimator(world, character);
   await attachHGRPClipEffects(world, content, character, model);
   await attachHGRPDisplayEffects(world, content, character, model);
-  return { model, bounds, anchor, lights };
+  return model;
 }
 
 /**

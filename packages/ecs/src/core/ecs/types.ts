@@ -69,6 +69,20 @@ export interface IComponent<T = ComponentData> extends IPoolable {
 }
 
 /**
+ * A component that ties its entity's life to another entity's: removing the owner removes
+ * every entity holding a link to it (World.removeEntity), and so on down the chain.
+ */
+export interface EntityOwnerLink {
+  readonly ownerEntityId: string;
+}
+
+export function isEntityOwnerLink(
+  component: IComponent,
+): component is IComponent & EntityOwnerLink {
+  return typeof (component as Partial<EntityOwnerLink>).ownerEntityId === 'string';
+}
+
+/**
  * System interface
  */
 

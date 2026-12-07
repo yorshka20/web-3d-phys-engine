@@ -89,6 +89,37 @@ export interface GLTFMaterial extends BaseMaterial {
   materialKey: string;
 }
 
+// Every renderable drawing a glTF asset's primitive shares its GPU geometry under this id
+export function gltfGeometryId(assetId: string, meshIndex: number, primitiveIndex: number): string {
+  return `gltf_${assetId}_m${meshIndex}_p${primitiveIndex}`;
+}
+
+const GLTF_TEXTURE_SLOTS = [
+  'baseColorTexture',
+  'metallicRoughnessTexture',
+  'normalTexture',
+  'occlusionTexture',
+  'emissiveTexture',
+] as const;
+
+/** The registered texture ids the model's materials sample. */
+export function gltfModelTextureIds(model: GLTFModel): Set<string> {
+  const ids = new Set<string>();
+  for (const mesh of model.meshes) {
+    for (const { material } of mesh.primitives) {
+      if (material.materialType === 'hgrp') {
+        for (const id of Object.values(material.textures)) ids.add(id);
+      } else {
+        for (const slot of GLTF_TEXTURE_SLOTS) {
+          const id = material[slot];
+          if (id) ids.add(id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
 export interface GLTFModel extends AnimatedModel {
   meshes: GLTFMesh[];
   instances: GLTFMeshInstance[]; // flattened default-scene nodes that carry a mesh

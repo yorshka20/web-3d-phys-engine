@@ -322,6 +322,7 @@ class Emitter {
     this.rng = mulberry32(seed);
     this.batch = {
       batchKey: `particles_demo:${spec.name}`,
+      entityId: -1,
       materialKey: `particles_demo_mat_${spec.name}`,
       material: spec.material,
       mode: spec.mode,

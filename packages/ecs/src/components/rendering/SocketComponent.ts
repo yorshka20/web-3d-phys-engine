@@ -1,5 +1,6 @@
 import type { ReadonlyMat4 } from 'gl-matrix';
-import { Component } from '@ecs/core/ecs/Component';
+import { Component } from '../../core/ecs/Component';
+import type { EntityOwnerLink } from '../../core/ecs/types';
 
 /**
  * How a carried root follows its socket, the way an effect instance follows its mount transform:
@@ -31,9 +32,10 @@ export interface SocketComponentProps {
  * Carries an entity on a node of another entity's posed skeleton — a weapon in a hand — while
  * the carried entity keeps its own model, materials and skeleton. SocketSystem places it every
  * frame through Transform3DComponent.parentMatrix, so the entity's own position / rotation /
- * scale remain an offset in the socket's frame.
+ * scale remain an offset in the socket's frame. The carried entity belongs to its host: removing
+ * the host removes it.
  */
-export class SocketComponent extends Component {
+export class SocketComponent extends Component implements EntityOwnerLink {
   static componentName = 'Socket';
 
   host: string;
@@ -47,6 +49,10 @@ export class SocketComponent extends Component {
     this.node = props.node;
     this.local = Float32Array.from(props.local);
     this.follow = props.follow;
+  }
+
+  get ownerEntityId(): string {
+    return this.host;
   }
 
   recreate(props: SocketComponentProps): void {

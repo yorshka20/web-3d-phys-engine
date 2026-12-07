@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameData, RenderData, RenderMaterialOverride } from '../../../../frame/types';
 import { createHGRPMaterialFromPreset, HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import { ResourceGraph } from '../../../core/resourceGraph';
 import { EntityVfxResolver } from '../EntityVfxResolver';
 
 function override(partial: Partial<RenderMaterialOverride>): RenderMaterialOverride {
@@ -55,7 +56,9 @@ const frame = (renderables: RenderData[]) => ({ renderables }) as unknown as Fra
 describe('EntityVfxResolver', () => {
   it('leaves a frame without entity VFX as it is', async () => {
     const input = frame([draw({})]);
-    expect(await new EntityVfxResolver(NO_TEXTURES).resolve(input)).toBe(input);
+    expect(await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(input)).toBe(
+      input,
+    );
   });
 
   it('gives an overridden draw its own material and draws the overlays after it on its geometry', async () => {
@@ -77,7 +80,9 @@ describe('EntityVfxResolver', () => {
       }),
       other,
     ]);
-    const { renderables } = await new EntityVfxResolver(NO_TEXTURES).resolve(input);
+    const { renderables } = await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(
+      input,
+    );
 
     expect(renderables.map((r) => r.materialKey)).toEqual([
       'hgrp_c_cloth#vfx:e1',
@@ -103,5 +108,28 @@ describe('EntityVfxResolver', () => {
     // The shared base materials are never written
     expect(cloth.customShaderId).toBe('hgrp_npr_shader');
     expect(sheet.floats._TintColorAlpha).toBeUndefined();
+  });
+
+  it("releases a derived material's record with the entity that derived it", async () => {
+    const graph = new ResourceGraph();
+    const textures = { has: () => true, load: async () => {} };
+    const resolver = new EntityVfxResolver(textures, graph);
+    const dissolving = (textures: Record<string, string>) =>
+      frame([draw({ vfx: { key: 'e1', override: override({ textures }), overlays: [] } })]);
+    const keyOf = async (input: FrameData) => (await resolver.resolve(input)).renderables[0];
+
+    await keyOf(dissolving({ _DissolveTex: 'a.png' }));
+    const changed = await keyOf(dissolving({ _DissolveTex: 'b.png' }));
+    expect(changed.materialKey).toBe('hgrp_c_cloth#vfx:e1~1');
+    expect(graph.has('hgrp_c_cloth#vfx:e1~1')).toBe(true);
+
+    graph.release('entity:1');
+    graph.collect();
+    expect(graph.has('hgrp_c_cloth#vfx:e1')).toBe(false);
+    expect(graph.has('hgrp_c_cloth#vfx:e1~1')).toBe(false);
+    // A later entity starts the key's texture-set history afresh
+    expect((await keyOf(dissolving({ _DissolveTex: 'c.png' }))).materialKey).toBe(
+      'hgrp_c_cloth#vfx:e1',
+    );
   });
 });

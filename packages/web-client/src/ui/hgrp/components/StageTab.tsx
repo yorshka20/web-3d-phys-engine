@@ -49,6 +49,7 @@ export function StageTab() {
     sharpenSettings,
     sceneLights,
     hgrpLightRig,
+    loadedLightCount,
     lightPages,
     setHGRPLightPage,
     floorSettings,
@@ -322,7 +323,7 @@ export function StageTab() {
     {
       id: 'light-rig',
       title: t.lightRig,
-      badge: `${activeSceneLightCount()} / ${hgrpLightRig.loaded}`,
+      badge: `${activeSceneLightCount()} / ${loadedLightCount()}`,
       render: () => (
         <div className="hgrp-field-list">
           <SwitchField

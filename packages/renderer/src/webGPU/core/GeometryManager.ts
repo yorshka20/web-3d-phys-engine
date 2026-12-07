@@ -5,6 +5,8 @@ import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
 import { SmartResource } from './decorators/smartResource';
 import { GPUResourceCoordinator } from './GPUResourceCoordinator';
+import { type ResourceId, under } from './resourceGraph';
+import { WebGPUResourceManager } from './ResourceManager';
 import { BufferType, ResourceType } from './types/constant';
 import {
   GeometryCacheItem,
@@ -25,6 +27,11 @@ export class GeometryManager {
   @Inject(ServiceTokens.GPU_RESOURCE_COORDINATOR)
   private accessor gpuResourceCoordinator!: GPUResourceCoordinator;
 
+  // Files the geometries (SmartResource): a geometry's buffers are created under its id, so
+  // they live as long as the geometry does
+  @Inject(ServiceTokens.RESOURCE_MANAGER)
+  private accessor resourceManager!: WebGPUResourceManager;
+
   /**
    * Create geometry from type and parameters
    * @param label Geometry label
@@ -33,17 +40,16 @@ export class GeometryManager {
    */
   @SmartResource(ResourceType.GEOMETRY, {
     cache: true,
-    lifecycle: 'persistent',
   })
   createGeometry<T extends GeometryType>(
-    label: string,
+    id: ResourceId,
     descriptor: GeometryDescriptor<T>,
   ): GeometryCacheItem {
     const { type, params = {} as GeometryParams<T> } = descriptor;
 
     // Create geometry data
     const geometry = this.createGeometryData(type, params);
-    return this.createCacheItem(label, geometry);
+    return this.createCacheItem(id, geometry);
   }
 
   /**
@@ -54,19 +60,17 @@ export class GeometryManager {
    */
   @SmartResource(ResourceType.GEOMETRY, {
     cache: true,
-    lifecycle: 'persistent',
   })
-  createGeometryFromData(label: string, descriptor: GeometryDataDescriptor): GeometryCacheItem {
+  createGeometryFromData(id: ResourceId, descriptor: GeometryDataDescriptor): GeometryCacheItem {
     const { geometryData } = descriptor;
-    return this.createCacheItem(label, geometryData);
+    return this.createCacheItem(id, geometryData);
   }
 
   @SmartResource(ResourceType.GEOMETRY, {
     cache: true,
-    lifecycle: 'persistent',
   })
   createPMXGeometry(
-    geometryId: string,
+    geometryId: ResourceId,
     pmxModel: PMXModel,
     materialIndex: number,
   ): GeometryCacheItem {
@@ -209,10 +213,10 @@ export class GeometryManager {
 
   // struct GLTFMorphTargets in core/gltf_morphing.wgsl: vertex_count, target_count, two words
   // of padding up to the 16-byte alignment of the vec4 delta array
-  private createMorphBuffer(label: string, geometry: GeometryData): GPUBuffer | undefined {
+  private createMorphBuffer(id: ResourceId, geometry: GeometryData): GPUBuffer | undefined {
     const morph = geometry.morphTargets;
     if (!morph) return undefined;
-    const buffer = this.bufferManager.createCustomBuffer(`${label}_morph`, {
+    const buffer = this.bufferManager.createCustomBuffer(under(id, 'morph'), {
       type: BufferType.STORAGE,
       size: 16 + morph.deltas.byteLength,
       usage: GPUBufferUsage.STORAGE,
@@ -231,30 +235,30 @@ export class GeometryManager {
    * @param geometry Geometry data
    * @returns Geometry cache item
    */
-  private createCacheItem(label: string, geometry: GeometryData): GeometryCacheItem {
+  private createCacheItem(id: ResourceId, geometry: GeometryData): GeometryCacheItem {
     // Create vertex buffer
-    const vertexBuffer = this.bufferManager.createVertexBuffer(`${label}_vertices`, {
+    const vertexBuffer = this.bufferManager.createVertexBuffer(under(id, 'vertices'), {
       data: geometry.vertices.buffer as ArrayBuffer,
     });
 
     if (!vertexBuffer) {
-      throw new Error(`Failed to create vertex buffer for ${label}`);
+      throw new Error(`Failed to create vertex buffer for ${id.id}`);
     }
 
     // Create index buffer
-    const indexBuffer = this.bufferManager.createIndexBuffer(`${label}_indices`, {
+    const indexBuffer = this.bufferManager.createIndexBuffer(under(id, 'indices'), {
       data: geometry.indices.buffer as ArrayBuffer,
     });
 
     if (!indexBuffer) {
-      throw new Error(`Failed to create index buffer for ${label}`);
+      throw new Error(`Failed to create index buffer for ${id.id}`);
     }
 
     return {
       geometry,
       vertexBuffer,
       indexBuffer,
-      morphBuffer: this.createMorphBuffer(label, geometry),
+      morphBuffer: this.createMorphBuffer(id, geometry),
       vertexCount: geometry.vertexCount,
       indexCount: geometry.indexCount,
       indexFormat: geometry.indices instanceof Uint32Array ? 'uint32' : 'uint16',

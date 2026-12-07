@@ -141,11 +141,12 @@ Five source packages plus an asset submodule:
   timelines, effect actions, skill spawns and cameras, locomotion sets, Animator controllers),
   the prefabs that assemble entities from that data (`prefabs/`: character, weapon, Animator
   playback, clip / display / weapon effects, world weapons, light rig, skills — each takes the
-  `HGRPContent` and an `HGRPCharacter`, never stage state) and the Unity → engine frame
+  `HGRPContent` and an `HGRPCharacter`, never stage state; `lifecycle.ts` loads and unloads a
+  character, and `HGRPCharacter.reset()` forgets what loading built) and the Unity → engine frame
   conventions (`frames.ts`: the x mirror, `Quaternion.Euler`, sRGB). Game data only; it imports
   ecs / renderer / animation and none of them imports it. The web-client HGRP stage keeps only
-  the viewer: roster and layout (`HGRPStageCharacter extends HGRPCharacter`), loading
-  orchestration, modes, the light page, URL automation, looks.
+  the viewer: roster and layout (`HGRPStageCharacter extends HGRPCharacter`), when a character
+  shows and what it enters with, modes, the light page, URL automation, looks.
 - `packages/web-client` — Vite app: entry point, demo stages, the HGRP React workbench.
 - `packages/gltf-samples` — git submodule of Khronos glTF sample assets (no package.json).
 - The asset converter (export → the formats `packages/hgrp` reads, clip bake, KTX2 encoding)

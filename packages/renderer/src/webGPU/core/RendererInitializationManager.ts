@@ -9,6 +9,7 @@ import { ShaderManager } from './shaders/ShaderManager';
 import { TextureManager } from './TextureManager';
 import { TimeManager } from './TimeManager';
 import { WebGPUContext } from './WebGPUContext';
+import { persistent } from './resourceGraph';
 
 /**
  * Renderer Initialization Manager
@@ -182,7 +183,7 @@ export class RendererInitializationManager {
     // MVP bind group layout
     const mvpLayout = this.resourceManager.getBindGroupLayoutResource('mvpBindGroupLayout');
     if (!mvpLayout) {
-      this.bindGroupManager.createBindGroupLayout('mvpBindGroupLayout', {
+      this.bindGroupManager.createBindGroupLayout(persistent('mvpBindGroupLayout'), {
         entries: [
           {
             binding: 0,
@@ -199,7 +200,7 @@ export class RendererInitializationManager {
     const materialLayout =
       this.resourceManager.getBindGroupLayoutResource('materialBindGroupLayout');
     if (!materialLayout) {
-      this.bindGroupManager.createBindGroupLayout('materialBindGroupLayout', {
+      this.bindGroupManager.createBindGroupLayout(persistent('materialBindGroupLayout'), {
         entries: [
           {
             binding: 0,
@@ -226,7 +227,7 @@ export class RendererInitializationManager {
     const lightingLayout =
       this.resourceManager.getBindGroupLayoutResource('lightingBindGroupLayout');
     if (!lightingLayout) {
-      this.bindGroupManager.createBindGroupLayout('lightingBindGroupLayout', {
+      this.bindGroupManager.createBindGroupLayout(persistent('lightingBindGroupLayout'), {
         entries: [
           {
             binding: 0,

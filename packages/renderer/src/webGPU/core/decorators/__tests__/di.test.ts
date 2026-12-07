@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Inject } from '../inject';
 import { SmartResource } from '../smartResource';
 import { ResourceType } from '../../types/constant';
+import { ownedKey, persistent, type ResourceId, ResourceGraph, scoped } from '../../resourceGraph';
 import { DIContainer, globalContainer, validateDependencies } from '../DIContainer';
 import type { Token } from '../DIContainer';
 
@@ -111,23 +112,24 @@ describe('@SmartResource', () => {
     let calls = 0;
     class Manager {
       @SmartResource(ResourceType.BUFFER, { cache: true })
-      create(id: string, size: number) {
+      create(id: ResourceId, size: number) {
         calls++;
         return { id, size };
       }
     }
     const m = new Manager();
-    const first = m.create('a', 1);
+    const first = m.create(persistent('a'), 1);
     // Same label, different second argument: the cache key is the label, so this is a hit.
-    expect(m.create('a', 999)).toBe(first);
+    expect(m.create(persistent('a'), 999)).toBe(first);
     expect(calls).toBe(1);
-    expect(m.create('b', 1)).not.toBe(first);
+    expect(m.create(persistent('b'), 1)).not.toBe(first);
     expect(calls).toBe(2);
   });
 
   it('files the resource with the host resource manager when it has one', () => {
     const created: string[] = [];
     const resourceManager = {
+      graph: new ResourceGraph(),
       createResource: (d: { id: string }) => {
         created.push(d.id);
         return Promise.resolve();
@@ -136,21 +138,49 @@ describe('@SmartResource', () => {
     class WithManager {
       resourceManager = resourceManager as never;
       @SmartResource(ResourceType.BIND_GROUP, { cache: true })
-      create(id: string) {
+      create(id: ResourceId) {
         return { id };
       }
     }
-    new WithManager().create('timeBindGroup');
+    new WithManager().create(persistent('timeBindGroup'));
     expect(created).toEqual(['timeBindGroup']);
+  });
+
+  it('files a scoped resource in the ownership graph alone, held through its key by the key owner, and creates it anew once released', () => {
+    const created: string[] = [];
+    const resourceManager = {
+      graph: new ResourceGraph(),
+      createResource: (d: { id: string }) => {
+        created.push(d.id);
+        return Promise.resolve();
+      },
+      forgetResource: () => {},
+    };
+    class WithManager {
+      resourceManager = resourceManager as never;
+      @SmartResource(ResourceType.BUFFER, { cache: true })
+      create(id: ResourceId) {
+        return { id };
+      }
+    }
+    const host = new WithManager();
+    const id = scoped(ownedKey('gltf_1_i0', 'entity:1'), 'mvp');
+    const first = host.create(id);
+    expect(created).toEqual([]);
+    expect(host.create(id)).toBe(first);
+
+    resourceManager.graph.release('entity:1');
+    expect(resourceManager.graph.collect()).toEqual([first]);
+    expect(host.create(id)).not.toBe(first);
   });
 
   it('skips registration for a host without one', () => {
     class WithoutManager {
       @SmartResource(ResourceType.BIND_GROUP, { cache: true })
-      create(id: string) {
+      create(id: ResourceId) {
         return { id };
       }
     }
-    expect(() => new WithoutManager().create('x')).not.toThrow();
+    expect(() => new WithoutManager().create(persistent('x'))).not.toThrow();
   });
 });

@@ -1,4 +1,5 @@
 import type { WebGPUResourceManager } from '../ResourceManager';
+import { type ResourceId, type ResourceOwner, type ResourceRef, refId } from '../resourceGraph';
 import { ResourceState, ResourceType } from '../types/constant';
 import {
   BindGroupLayoutResource,
@@ -45,9 +46,12 @@ export interface ResourceEntry {
  */
 export interface ResourceRegistryHost {
   readonly resourceManager?: WebGPUResourceManager;
+  /** Told when a resource it created is released, before the resource is destroyed. */
+  resourceForgotten?(resource: object): void;
 }
 
 const resourceStores = new WeakMap<object, Map<string, ResourceEntry>>();
+const storeOwners = new WeakMap<object, ResourceOwner>();
 
 export function storeOf(host: object): Map<string, ResourceEntry> {
   let store = resourceStores.get(host);
@@ -58,6 +62,56 @@ export function storeOf(host: object): Map<string, ResourceEntry> {
   return store;
 }
 
+/** The resource the host created under `id`, if it still has it. */
+export function storedResource<T extends object>(host: object, id: ResourceRef): T | undefined {
+  return resourceStores.get(host)?.get(refId(id))?.resource as T | undefined;
+}
+
+function storeOwner(host: ResourceRegistryHost): ResourceOwner {
+  let owner = storeOwners.get(host);
+  if (!owner) {
+    owner = {
+      forget: (id) => {
+        const store = storeOf(host);
+        const entry = store.get(id);
+        if (entry) host.resourceForgotten?.(entry.resource);
+        store.delete(id);
+        host.resourceManager?.forgetResource(id);
+      },
+    };
+    storeOwners.set(host, owner);
+  }
+  return owner;
+}
+
+/**
+ * Files a created resource in the ownership graph, so a bind group can need it and a release
+ * can reach it. A scoped one is held by its key, and its key by the key's owner; a persistent
+ * one is also filed in the resource manager's long-lived registry.
+ */
+export function fileResource(
+  host: ResourceRegistryHost,
+  id: ResourceId,
+  resource: object,
+  type: ResourceType,
+  metadata: Readonly<Record<string, unknown>>,
+): void {
+  const resourceManager = host.resourceManager;
+  if (id.lifecycle === 'scoped') {
+    if (!resourceManager) {
+      throw new Error(
+        `[SmartResource] ${id.id} is scoped to ${id.key.key}, but its host has no resource manager to file it with`,
+      );
+    }
+    const { graph } = resourceManager;
+    graph.track(id.id, resource, storeOwner(host), id.key.key);
+    if (id.key.owner !== undefined) graph.hold(id.key.key, id.key.owner);
+    return;
+  }
+  resourceManager?.graph.track(id.id, resource, storeOwner(host));
+  registerResource(host, id.id, resource, type, metadata);
+}
+
 /**
  * The id a resource is filed under: the first string argument (conventionally the label), or
  * the method name plus a timestamp when there is none.
@@ -65,25 +119,6 @@ export function storeOf(host: object): Map<string, ResourceEntry> {
 export function resourceIdFor(methodName: string, args: readonly unknown[]): string {
   const labelArg = args.find((arg) => typeof arg === 'string');
   return typeof labelArg === 'string' ? labelArg : `${methodName}_${Date.now()}`;
-}
-
-/** Destroy the least recently used entries that nothing holds, down to `maxSize`. */
-export function enforceStorageLimit(store: Map<string, ResourceEntry>, maxSize: number): void {
-  if (store.size <= maxSize) {
-    return;
-  }
-
-  const reusable = Array.from(store.entries())
-    .filter(([, entry]) => !entry.inUse)
-    .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
-
-  const toRemove = store.size - maxSize;
-  for (let i = 0; i < toRemove && i < reusable.length; i++) {
-    const [resourceId, entry] = reusable[i];
-    // Not every GPU object is destroyable (a bind group is not), hence the optional call.
-    (entry.resource as { destroy?: () => void }).destroy?.();
-    store.delete(resourceId);
-  }
 }
 
 /** Wrap a raw GPU object in the descriptor shape WebGPUResourceManager stores. */

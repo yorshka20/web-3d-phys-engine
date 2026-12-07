@@ -31,6 +31,8 @@ import { BufferType } from '../../core/types';
 import { BufferManager } from '../../core/BufferManager';
 import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
+import { persistent } from '../../core/resourceGraph';
+import { drawGeometryId } from '../../core/drawOwnership';
 
 /**
  * Character self-shadow pass
@@ -113,7 +115,7 @@ export class CharacterShadowPass {
       const cutout = isCutout(renderable);
       const dissolve = isDissolving(renderable);
       compiling.push(this.pipelines.compile(this.pipelineRequest(cutout, dissolve)));
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       if (cutout) await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable);
@@ -257,7 +259,7 @@ export class CharacterShadowPass {
         renderPass.setBindGroup(HGRP_DISSOLVE_CLIP_GROUP, dissolve);
         boundDissolve = dissolve;
       }
-      const geometry = this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      const geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       const mvpKey = mvpBindingKey(renderable, geometry);
@@ -290,7 +292,7 @@ export class CharacterShadowPass {
   }
 
   private cameraBuffer(): GPUBuffer {
-    return this.bufferManager.createCustomBuffer('character_shadow_camera', {
+    return this.bufferManager.createCustomBuffer(persistent('character_shadow_camera'), {
       type: BufferType.UNIFORM,
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -309,10 +311,13 @@ export class CharacterShadowPass {
   }
 
   private cameraLayout(): GPUBindGroupLayout {
-    return this.bindGroupManager.createBindGroupLayout('character_shadow_camera_layout', {
-      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }],
-      label: 'character_shadow_camera_layout',
-    });
+    return this.bindGroupManager.createBindGroupLayout(
+      persistent('character_shadow_camera_layout'),
+      {
+        entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }],
+        label: 'character_shadow_camera_layout',
+      },
+    );
   }
 
   private pipelineRequest(cutout: boolean, dissolve: boolean): RenderPipelineRequest {

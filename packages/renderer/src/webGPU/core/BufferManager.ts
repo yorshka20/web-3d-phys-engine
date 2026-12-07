@@ -1,7 +1,9 @@
 import { Inject, Injectable, SmartResource } from './decorators';
 import { ServiceTokens } from './decorators/DIContainer';
+import { type ResourceId, type ResourceRef } from './resourceGraph';
 import { WebGPUResourceManager } from './ResourceManager';
-import { BufferDescriptor, BufferPoolItem, BufferType } from './types';
+import { storedResource, storeOf } from './decorators/resourceStore';
+import { BufferDescriptor, BufferType } from './types';
 import { ResourceType } from './types/constant';
 
 /**
@@ -16,32 +18,15 @@ export class BufferManager {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
 
-  private bufferPools: Map<BufferType, BufferPoolItem[]> = new Map();
-  private activeBuffers: Set<GPUBuffer> = new Set();
-  private bufferLabels: Map<GPUBuffer, string> = new Map();
-
   //  statistics
   private totalAllocated: number = 0;
   private totalActive: number = 0;
-
-  constructor() {
-    this.initializeBufferPools();
-  }
 
   /**
    * Get resource manager
    */
   getResourceManager(): WebGPUResourceManager | undefined {
     return this.resourceManager;
-  }
-
-  /**
-   * initialize buffer pool
-   */
-  private initializeBufferPools(): void {
-    Object.values(BufferType).forEach((type) => {
-      this.bufferPools.set(type, []);
-    });
   }
 
   /**
@@ -53,9 +38,8 @@ export class BufferManager {
    */
   @SmartResource(ResourceType.BUFFER, {
     cache: true,
-    lifecycle: 'persistent',
   })
-  createCustomBuffer(label: string, descriptor: BufferDescriptor): GPUBuffer {
+  createCustomBuffer(label: ResourceId, descriptor: BufferDescriptor): GPUBuffer {
     return this.createBuffer(label, descriptor);
   }
 
@@ -66,7 +50,8 @@ export class BufferManager {
    * @param descriptor buffer descriptor
    * @returns created GPU buffer
    */
-  private createBuffer(label: string, descriptor: BufferDescriptor): GPUBuffer {
+  private createBuffer(id: ResourceId, descriptor: BufferDescriptor): GPUBuffer {
+    const label = id.id;
     // WebGPU requires buffer sizes to be aligned to 4-byte boundaries
     const alignedSize = Math.ceil(descriptor.size / 4) * 4;
 
@@ -77,21 +62,8 @@ export class BufferManager {
       label,
     });
 
-    // record buffer information
-    this.activeBuffers.add(buffer);
-    this.bufferLabels.set(buffer, label);
     this.totalAllocated += alignedSize;
     this.totalActive += alignedSize;
-
-    // add to the corresponding pool
-    const pool = this.bufferPools.get(descriptor.type) || [];
-    pool.push({
-      buffer,
-      size: alignedSize,
-      inUse: true,
-      lastUsed: Date.now(),
-    });
-    this.bufferPools.set(descriptor.type, pool);
 
     return buffer;
   }
@@ -104,9 +76,8 @@ export class BufferManager {
    */
   @SmartResource(ResourceType.BUFFER, {
     cache: true,
-    lifecycle: 'frame',
   })
-  createVertexBuffer(label: string, descriptor: { data: ArrayBuffer }): GPUBuffer {
+  createVertexBuffer(label: ResourceId, descriptor: { data: ArrayBuffer }): GPUBuffer {
     // Ensure buffer size is multiple of 4 bytes for WebGPU alignment requirement
     const alignedSize = Math.ceil(descriptor.data.byteLength / 4) * 4;
 
@@ -138,9 +109,8 @@ export class BufferManager {
    */
   @SmartResource(ResourceType.BUFFER, {
     cache: true,
-    lifecycle: 'frame',
   })
-  createIndexBuffer(label: string, descriptor: { data: ArrayBuffer }): GPUBuffer {
+  createIndexBuffer(label: ResourceId, descriptor: { data: ArrayBuffer }): GPUBuffer {
     // Ensure buffer size is multiple of 4 bytes for WebGPU alignment requirement
     const alignedSize = Math.ceil(descriptor.data.byteLength / 4) * 4;
 
@@ -172,9 +142,8 @@ export class BufferManager {
    */
   @SmartResource(ResourceType.BUFFER, {
     cache: true,
-    lifecycle: 'frame',
   })
-  createUniformBuffer(label: string, descriptor: { data: ArrayBuffer }): GPUBuffer {
+  createUniformBuffer(label: ResourceId, descriptor: { data: ArrayBuffer }): GPUBuffer {
     const buffer = this.createBuffer(label, {
       type: BufferType.UNIFORM,
       size: descriptor.data.byteLength,
@@ -191,10 +160,8 @@ export class BufferManager {
    * @param descriptor storage buffer descriptor
    * @returns storage buffer
    */
-  @SmartResource(ResourceType.BUFFER, {
-    lifecycle: 'persistent',
-  })
-  createStorageBuffer(label: string, descriptor: { data: ArrayBuffer }): GPUBuffer {
+  @SmartResource(ResourceType.BUFFER, {})
+  createStorageBuffer(label: ResourceId, descriptor: { data: ArrayBuffer }): GPUBuffer {
     const buffer = this.createBuffer(label, {
       type: BufferType.STORAGE,
       size: descriptor.data.byteLength,
@@ -213,9 +180,8 @@ export class BufferManager {
    */
   @SmartResource(ResourceType.BUFFER, {
     pool: true,
-    lifecycle: 'frame',
   })
-  createStagingBuffer(label: string, descriptor: { size: number }): GPUBuffer {
+  createStagingBuffer(label: ResourceId, descriptor: { size: number }): GPUBuffer {
     return this.createBuffer(label, {
       type: BufferType.STAGING,
       size: descriptor.size,
@@ -324,230 +290,34 @@ export class BufferManager {
     this.device.queue.submit([commandEncoder.finish()]);
   }
 
-  /**
-   * destroy buffer
-   * @param buffer buffer to destroy
-   */
-  destroyBuffer(buffer: GPUBuffer): void {
-    if (this.activeBuffers.has(buffer)) {
-      this.activeBuffers.delete(buffer);
-      this.totalActive -= buffer.size;
-
-      // Remove from tracking
-      this.bufferLabels.delete(buffer);
-      buffer.destroy();
-    }
+  /** The buffer created under `id`, while it exists. */
+  getBuffer(id: ResourceRef): GPUBuffer | undefined {
+    return storedResource<GPUBuffer>(this, id);
   }
 
   /**
-   * get buffer from pool
-   * @param type buffer type
-   * @param size size
-   * @returns available buffer or null
+   * Takes the buffer created under `id` out of the cache now and destroys it once no frame can
+   * still be using it: for a buffer replaced by a larger one under the same id.
    */
-  getBufferFromPool(type: BufferType, size: number): GPUBuffer | null {
-    const pool = this.bufferPools.get(type) || [];
-
-    // find suitable unused buffer
-    for (const item of pool) {
-      if (!item.inUse && item.size >= size) {
-        item.inUse = true;
-        item.lastUsed = Date.now();
-        return item.buffer;
-      }
-    }
-
-    return null;
+  retireBuffer(id: ResourceId): void {
+    this.resourceManager.graph.retire(id.id);
   }
 
-  /**
-   * return buffer to pool
-   * @param buffer buffer to return
-   */
-  returnBufferToPool(buffer: GPUBuffer): void {
-    const pool = this.bufferPools.get(BufferType.STORAGE) || [];
-
-    for (const item of pool) {
-      if (item.buffer === buffer) {
-        item.inUse = false;
-        item.lastUsed = Date.now();
-        break;
-      }
-    }
+  /** Bytes of every buffer created here, and of those not released since. */
+  getMemoryUsage(): { allocated: number; active: number } {
+    return { allocated: this.totalAllocated, active: this.totalActive };
   }
 
-  /**
-   * clean up unused buffers
-   * @param maxAge max age (milliseconds)
-   */
-  cleanupUnusedBuffers(maxAge: number = 60000): void {
-    const now = Date.now();
-    for (const [type, pool] of this.bufferPools) {
-      const remainingBuffers = pool.filter((item) => {
-        // Only destroy buffers that are not in use AND have been unused for a long time
-        // Use a much longer maxAge to prevent premature destruction
-        if (!item.inUse && now - item.lastUsed > maxAge) {
-          // Double-check that the buffer is not currently being used
-          if (this.activeBuffers.has(item.buffer)) {
-            return true;
-          }
-          this.destroyBuffer(item.buffer);
-          return false;
-        }
-        return true;
-      });
-      this.bufferPools.set(type, remainingBuffers);
-    }
+  resourceForgotten(resource: object): void {
+    this.totalActive -= (resource as GPUBuffer).size;
   }
 
-  /**
-   * start new frame
-   */
-  beginFrame(): void {
-    // can add frame level buffer management logic here
-  }
-
-  /**
-   * end frame
-   */
-  endFrame(): void {
-    // clean up unused buffers - DISABLED to prevent premature destruction warnings
-    // this.cleanupUnusedBuffers();
-  }
-
-  /**
-   * get memory usage statistics
-   */
-  getMemoryUsage(): Record<BufferType, number> {
-    const poolSizes: Record<BufferType, number> = {
-      [BufferType.VERTEX]: 0,
-      [BufferType.INDEX]: 0,
-      [BufferType.UNIFORM]: 0,
-      [BufferType.STORAGE]: 0,
-      [BufferType.STAGING]: 0,
-      [BufferType.COPY_SRC]: 0,
-      [BufferType.COPY_DST]: 0,
-    };
-
-    for (const [type, pool] of Object.entries(this.bufferPools)) {
-      poolSizes[type as BufferType] = pool.length;
-    }
-
-    return poolSizes;
-  }
-
-  /**
-   * get buffer label
-   */
-  getBufferLabel(buffer: GPUBuffer): string {
-    return this.bufferLabels.get(buffer) || 'unknown';
-  }
-
-  /**
-   * get buffer by label
-   * @param label label
-   * @returns buffer or undefined
-   */
-  getBufferByLabel(label: string): GPUBuffer | undefined {
-    // Look up buffer by label
-    for (const [buffer, bufferLabel] of this.bufferLabels) {
-      if (bufferLabel === label && this.activeBuffers.has(buffer)) {
-        return buffer;
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * get vertex buffer by label
-   * @param label label
-   * @returns vertex buffer or undefined
-   */
-  getVertexBuffer(label: string): GPUBuffer | undefined {
-    const buffer = this.getBufferByLabel(label);
-    if (buffer && this.activeBuffers.has(buffer)) {
-      return buffer;
-    }
-    return undefined;
-  }
-
-  /**
-   * get uniform buffer by label
-   * @param label label
-   * @returns uniform buffer or undefined
-   */
-  getUniformBuffer(label: string): GPUBuffer | undefined {
-    const buffer = this.getBufferByLabel(label);
-    if (buffer && this.activeBuffers.has(buffer)) {
-      return buffer;
-    }
-    return undefined;
-  }
-
-  /**
-   * get index buffer by label
-   * @param label label
-   * @returns index buffer or undefined
-   */
-  getIndexBuffer(label: string): GPUBuffer | undefined {
-    const buffer = this.getBufferByLabel(label);
-    if (buffer && this.activeBuffers.has(buffer)) {
-      return buffer;
-    }
-    return undefined;
-  }
-
-  /**
-   * get storage buffer by label
-   * @param label label
-   * @returns storage buffer or undefined
-   */
-  getStorageBuffer(label: string): GPUBuffer | undefined {
-    const buffer = this.getBufferByLabel(label);
-    if (buffer && this.activeBuffers.has(buffer)) {
-      return buffer;
-    }
-    return undefined;
-  }
-
-  /**
-   * register external created buffer
-   * @param buffer GPU buffer
-   * @param label label
-   */
-  registerBuffer(buffer: GPUBuffer, label: string): void {
-    // record buffer information
-    this.activeBuffers.add(buffer);
-    this.bufferLabels.set(buffer, label);
-
-    // add to the corresponding pool
-    const pool = this.bufferPools.get(BufferType.STORAGE) || [];
-    pool.push({
-      buffer,
-      size: buffer.size,
-      inUse: true,
-      lastUsed: Date.now(),
-    });
-    this.bufferPools.set(BufferType.STORAGE, pool);
-  }
-
-  /**
-   * destroy all buffers
-   */
   onDestroy(): void {
-    for (const buffer of this.activeBuffers) {
-      buffer.destroy();
+    for (const { resource } of storeOf(this).values()) {
+      (resource as GPUBuffer).destroy();
     }
-
-    this.activeBuffers.clear();
-    this.bufferLabels.clear();
-    this.bufferPools.clear();
+    storeOf(this).clear();
     this.totalAllocated = 0;
     this.totalActive = 0;
-  }
-
-  cleanupFrameResources(): void {
-    // clean up unused buffers - DISABLED to prevent premature destruction warnings
-    // this.cleanupUnusedBuffers();
   }
 }

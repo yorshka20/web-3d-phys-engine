@@ -1,5 +1,6 @@
 import { BindGroupManager } from './BindGroupManager';
 import { HGRP_OUTLINE_BIND_GROUP_ENTRIES } from './HGRPMaterialResources';
+import { persistent } from './resourceGraph';
 
 // GPU layouts of the character dissolve (material/hgrp subsystems.ts `characterDissolve`) in the
 // passes that draw a material without its own group 2: the outline hull, the depth prepass and
@@ -15,7 +16,7 @@ export function getOrCreateHGRPOutlineDissolveBindGroupLayout(
 ): GPUBindGroupLayout {
   return (
     bindGroupManager.getBindGroupLayout(HGRP_OUTLINE_DISSOLVE_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(HGRP_OUTLINE_DISSOLVE_BIND_GROUP_LAYOUT_ID, {
+    bindGroupManager.createBindGroupLayout(persistent(HGRP_OUTLINE_DISSOLVE_BIND_GROUP_LAYOUT_ID), {
       entries: [
         ...HGRP_OUTLINE_BIND_GROUP_ENTRIES,
         { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
@@ -35,7 +36,7 @@ export function getOrCreateHGRPDissolveClipBindGroupLayout(
 ): GPUBindGroupLayout {
   return (
     bindGroupManager.getBindGroupLayout(HGRP_DISSOLVE_CLIP_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(HGRP_DISSOLVE_CLIP_BIND_GROUP_LAYOUT_ID, {
+    bindGroupManager.createBindGroupLayout(persistent(HGRP_DISSOLVE_CLIP_BIND_GROUP_LAYOUT_ID), {
       entries: [
         { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
@@ -55,7 +56,7 @@ export function getOrCreateEmptyBindGroupLayout(
 ): GPUBindGroupLayout {
   return (
     bindGroupManager.getBindGroupLayout(EMPTY_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(EMPTY_BIND_GROUP_LAYOUT_ID, {
+    bindGroupManager.createBindGroupLayout(persistent(EMPTY_BIND_GROUP_LAYOUT_ID), {
       entries: [],
       label: EMPTY_BIND_GROUP_LAYOUT_ID,
     })
@@ -63,7 +64,7 @@ export function getOrCreateEmptyBindGroupLayout(
 }
 
 export function getOrCreateEmptyBindGroup(bindGroupManager: BindGroupManager): GPUBindGroup {
-  return bindGroupManager.createBindGroup('emptyBindGroup', {
+  return bindGroupManager.createBindGroup(persistent('emptyBindGroup'), {
     layout: getOrCreateEmptyBindGroupLayout(bindGroupManager),
     entries: [],
     label: 'emptyBindGroup',

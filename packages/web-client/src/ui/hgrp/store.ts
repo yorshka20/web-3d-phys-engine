@@ -41,7 +41,6 @@ import {
   applyAllHGRPPlacements,
   setHGRPStageScale,
   applyHGRPPlacement,
-  hgrpLoadProgress,
   hgrpStage,
   HGRPStageCharacter,
   isHGRPCharacterLoading,
@@ -66,7 +65,12 @@ import {
   onHGRPFocusChange,
 } from '../../stages/hgrp/focus';
 import { applyFloorSettings, floorSettings } from '../../stages/backdrop';
-import { HGRP_LIGHT_PAGES, hgrpLightRig, setHGRPLightPage } from '../../stages/hgrp/lightPage';
+import {
+  HGRP_LIGHT_PAGES,
+  hgrpLightRig,
+  hgrpLoadedLightCount,
+  setHGRPLightPage,
+} from '../../stages/hgrp/lightPage';
 import {
   applyLookPreset,
   exportLook,
@@ -503,7 +507,7 @@ function scheduleLoadRefresh(): void {
     loadFrame = 0;
     patch({
       loads: hgrpStage.characters.flatMap((character) => {
-        const progress = hgrpLoadProgress(character.assetId);
+        const progress = character.loadProgress;
         return progress
           ? [{ assetId: character.assetId, name: hgrpCharacterName(character), progress }]
           : [];
@@ -971,6 +975,7 @@ export function getStageDebugOptions() {
     activeSceneLightCount: () =>
       countSceneLights(connectedWorld ? extractLights(connectedWorld) : []),
     hgrpLightRig,
+    loadedLightCount: hgrpLoadedLightCount,
     lightPages: HGRP_LIGHT_PAGES,
     setHGRPLightPage,
     floorSettings,

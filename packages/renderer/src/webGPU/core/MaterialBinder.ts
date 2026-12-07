@@ -36,6 +36,8 @@ import {
   getOrCreateHGRPShadowCutoutBindGroupLayout,
 } from './HGRPMaterialResources';
 import { MaterialManager } from './MaterialManager';
+import { dataKey } from './drawOwnership';
+import { assetRoot, type OwnedKey, ownedKey, persistent, scoped } from './resourceGraph';
 import { WebGPUResourceManager } from './ResourceManager';
 import { packShaderParams, shaderParamsLayout } from './shaders/params';
 import { ShaderManager } from './shaders/ShaderManager';
@@ -54,7 +56,11 @@ export interface MaterialBindings {
 
 // What material resolution reads off a draw: the material and its identity key. A mesh
 // RenderData and a ParticleBatch both carry it.
-export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'>;
+// What a material's bindings are built from: the material, its key, and the draw's owners its
+// resources go with (drawOwnership.ts). A source without owners (a library effect's particle
+// batch) leaves them to the renderer.
+export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'> &
+  Partial<Pick<RenderData, 'entityId' | 'assetId'>>;
 
 /**
  * Material Binder
@@ -87,17 +93,19 @@ export class MaterialBinder {
   private accessor shaderManager!: ShaderManager;
 
   /**
-   * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame)
+   * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
+   * Everything a material creates is created under its materialKey (resourceGraph.ts), so it
+   * lives exactly as long as whoever the frame says holds that key.
    */
-  async ensureMaterialBindings(renderable: MaterialSource): Promise<MaterialBindings> {
+  ensureMaterialBindings(renderable: MaterialSource): MaterialBindings {
     if (renderable.material.materialType === 'gltf') {
-      return { group2: await this.ensureGLTFMaterialBindGroup(renderable) };
+      return { group2: this.ensureGLTFMaterialBindGroup(renderable) };
     }
     if (renderable.material.materialType === 'hgrp') {
-      return { group2: await this.ensureHGRPMaterialBindGroup(renderable) };
+      return { group2: this.ensureHGRPMaterialBindGroup(renderable) };
     }
     return {
-      group2: await this.ensureTextureBindGroup(renderable),
+      group2: this.ensureTextureBindGroup(renderable),
       group3: this.ensureRegularMaterialBindGroup(renderable) ?? undefined,
     };
   }
@@ -116,43 +124,39 @@ export class MaterialBinder {
    * (_BaseMap on the default-fill materials, the VFX layers): an enabled subsystem has every
    * texture it samples by construction (hgrpResolvePermutation).
    */
-  private async ensureHGRPMaterialBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  private ensureHGRPMaterialBindGroup(renderable: MaterialSource): GPUBindGroup {
     const material = renderable.material as HGRPMaterialDescriptor;
     const layout = getOrCreateHGRPMaterialBindGroupLayout(
       this.bindGroupManager,
       material.permutation,
     );
-    const materialId = renderable.materialKey;
-    const bindGroupId = `${materialId}@${material.customShaderId}`;
+    const materialId = dataKey(renderable, renderable.materialKey);
+    const bindGroupId = scoped(materialId, `bind@${material.customShaderId}`);
 
     const paramsLayout = hgrpParamsLayoutForVariant(material.variant);
-    const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
+    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
       type: BufferType.UNIFORM,
       size: paramsLayout.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
-    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
-      const textureEntries: GPUBindGroupEntry[] = (
-        await Promise.all(
-          hgrpTextureBindings(material.permutation).map(
-            async ({ binding, slot, srgb, unset, sampler }): Promise<GPUBindGroupEntry[]> => {
-              const texture = await this.resolveTexture(
-                material.textures[slot],
-                HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
-                srgb,
-              );
-              const view = { binding, resource: texture.createView() };
-              if (!sampler) return [view];
-              const state = material.samplers[slot] ?? HGRP_DEFAULT_SAMPLER_STATE;
-              return [
-                view,
-                { binding: sampler.binding, resource: this.textureManager.getUnitySampler(state) },
-              ];
-            },
-          ),
-        )
-      ).flat();
+    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
+      const textureEntries: GPUBindGroupEntry[] = hgrpTextureBindings(material.permutation).flatMap(
+        ({ binding, slot, srgb, unset, sampler }): GPUBindGroupEntry[] => {
+          const texture = this.resolveTexture(
+            material.textures[slot],
+            HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
+            srgb,
+          );
+          const view = { binding, resource: this.textureManager.viewOf(texture) };
+          if (!sampler) return [view];
+          const state = material.samplers[slot] ?? HGRP_DEFAULT_SAMPLER_STATE;
+          return [
+            view,
+            { binding: sampler.binding, resource: this.textureManager.getUnitySampler(state) },
+          ];
+        },
+      );
       return {
         layout,
         entries: [
@@ -167,7 +171,7 @@ export class MaterialBinder {
             resource: this.textureManager.getSampler('clamp'),
           },
         ],
-        label: bindGroupId,
+        label: bindGroupId.id,
       };
     });
 
@@ -182,45 +186,38 @@ export class MaterialBinder {
    * label) plus the base map that drives the outline color. A dissolving material's hull also
    * binds the dissolve noise (HGRPDissolveResources.ts).
    */
-  async ensureHGRPOutlineBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  ensureHGRPOutlineBindGroup(renderable: MaterialSource): GPUBindGroup {
     const material = renderable.material as HGRPMaterialDescriptor;
     const dissolve = hgrpPermutationEnables(material.permutation, 'characterDissolve');
     const layout = dissolve
       ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
       : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
-    const materialId = renderable.materialKey;
-    const bindGroupId = dissolve ? `${materialId}_outline_dissolve` : `${materialId}_outline`;
+    const materialId = dataKey(renderable, renderable.materialKey);
+    const bindGroupId = scoped(materialId, dissolve ? 'outline_dissolve' : 'outline');
 
-    const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
+    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
       type: BufferType.UNIFORM,
       size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    return this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
-      const baseMap = await this.resolveTexture(
-        material.textures._BaseMap,
-        'gltf_default_white',
-        true,
-      );
+    return this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
+      const baseMap = this.resolveTexture(material.textures._BaseMap, 'gltf_default_white', true);
       // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
-      const outlineMask = await this.resolveTexture(
-        material.textures._OutlineMask,
-        'gltf_default_white',
-      );
+      const outlineMask = this.resolveTexture(material.textures._OutlineMask, 'gltf_default_white');
 
       const entries: GPUBindGroupEntry[] = [
         { binding: 0, resource: { buffer: materialBuffer } },
-        { binding: 1, resource: baseMap.createView() },
+        { binding: 1, resource: this.textureManager.viewOf(baseMap) },
         { binding: 2, resource: this.textureManager.getSampler('linear') },
-        { binding: 3, resource: outlineMask.createView() },
+        { binding: 3, resource: this.textureManager.viewOf(outlineMask) },
       ];
       if (dissolve) {
         entries.push({
           binding: 4,
-          resource: (await this.resolveDissolveTexture(material)).createView(),
+          resource: this.textureManager.viewOf(this.resolveDissolveTexture(material)),
         });
       }
-      return { layout, entries, label: bindGroupId };
+      return { layout, entries, label: bindGroupId.id };
     });
   }
 
@@ -231,23 +228,26 @@ export class MaterialBinder {
    * writes the frame's uniform, so the uniform is packed and written here too — a dissolve's
    * params change every frame, and a stale buffer would cut the shadow a frame behind.
    */
-  async ensureHGRPDissolveClipBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  ensureHGRPDissolveClipBindGroup(renderable: MaterialSource): GPUBindGroup {
     const material = renderable.material as HGRPMaterialDescriptor;
-    const materialId = renderable.materialKey;
-    const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
+    const materialId = dataKey(renderable, renderable.materialKey);
+    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
       type: BufferType.UNIFORM,
       size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const bindGroupId = `${materialId}_dissolve_clip`;
-    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => ({
+    const bindGroupId = scoped(materialId, 'dissolve_clip');
+    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => ({
       layout: getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
       entries: [
         { binding: 0, resource: { buffer: materialBuffer } },
-        { binding: 1, resource: (await this.resolveDissolveTexture(material)).createView() },
+        {
+          binding: 1,
+          resource: this.textureManager.viewOf(this.resolveDissolveTexture(material)),
+        },
         { binding: 2, resource: this.textureManager.getSampler('linear') },
       ],
-      label: bindGroupId,
+      label: bindGroupId.id,
     }));
     this.device.queue.writeBuffer(
       materialBuffer,
@@ -257,7 +257,7 @@ export class MaterialBinder {
     return bindGroup;
   }
 
-  private resolveDissolveTexture(material: HGRPMaterialDescriptor): Promise<GPUTexture> {
+  private resolveDissolveTexture(material: HGRPMaterialDescriptor): GPUTexture {
     const slot = hgrpTextureBindings(material.permutation).find(
       (binding) => binding.slot === '_DissolveTex',
     );
@@ -277,18 +277,18 @@ export class MaterialBinder {
    * threshold dialled in the calibration GUI reaches the shadow on the next frame as it reaches
    * the surface. The cache id carries the cutout slot, which a permutation change can switch.
    */
-  async ensureHGRPShadowCutoutBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  ensureHGRPShadowCutoutBindGroup(renderable: MaterialSource): GPUBindGroup {
     const material = renderable.material as HGRPMaterialDescriptor;
     const cutout = hgrpShadowCutout(material);
-    const materialId = renderable.materialKey;
-    const buffer = this.bufferManager.createCustomBuffer(`${materialId}_shadow_cutout_buffer`, {
+    const materialId = dataKey(renderable, renderable.materialKey);
+    const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'shadow_cutout'), {
       type: BufferType.UNIFORM,
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const bindGroupId = `${materialId}_shadow_cutout@${cutout.slot}`;
-    const bindGroup = await this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
-      const texture = await this.resolveTexture(
+    const bindGroupId = scoped(materialId, `shadow_cutout@${cutout.slot}`);
+    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
+      const texture = this.resolveTexture(
         material.textures[cutout.slot],
         'gltf_default_white',
         cutout.srgb,
@@ -297,10 +297,10 @@ export class MaterialBinder {
         layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
         entries: [
           { binding: 0, resource: { buffer } },
-          { binding: 1, resource: texture.createView() },
+          { binding: 1, resource: this.textureManager.viewOf(texture) },
           { binding: 2, resource: this.textureManager.getSampler('linear') },
         ],
-        label: bindGroupId,
+        label: bindGroupId.id,
       };
     });
     this.device.queue.writeBuffer(
@@ -320,7 +320,7 @@ export class MaterialBinder {
   /**
    * Get or create the GLTF PBR material bind group (group 2) and write its factor data
    */
-  private async ensureGLTFMaterialBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  private ensureGLTFMaterialBindGroup(renderable: MaterialSource): GPUBindGroup {
     // Get GLTF PBR material bind group layout
     const gltfMaterialLayout = this.bindGroupManager.getBindGroupLayout(
       'gltfPbrMaterialBindGroupLayout',
@@ -330,10 +330,10 @@ export class MaterialBinder {
     }
 
     // Create GLTF material bind group with PBR data and textures, cached by material identity
-    const materialId = renderable.materialKey;
+    const materialId = dataKey(renderable, renderable.materialKey);
 
     // Create material uniform buffer for GLTF PBR material
-    const materialBuffer = this.bufferManager.createCustomBuffer(`${materialId}_material_buffer`, {
+    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
       type: BufferType.UNIFORM,
       size: 64, // Size for GLTFPBRMaterial struct
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -342,29 +342,29 @@ export class MaterialBinder {
     // Get GLTF material from renderable
     const gltfMaterial = renderable.material as GLTFMaterial;
 
-    const gltfMaterialBindGroup = await this.bindGroupManager.ensureBindGroup(
-      materialId,
-      async () => {
+    const gltfMaterialBindGroup = this.bindGroupManager.ensureBindGroup(
+      scoped(materialId, 'bind'),
+      () => {
         // Get textures from material properties, fallback to defaults if not found
         // Color-space classification per glTF 2.0: baseColor/emissive are sRGB, the rest are data
-        const baseColorTexture = await this.resolveTexture(
+        const baseColorTexture = this.resolveTexture(
           gltfMaterial.baseColorTexture,
           'gltf_default_white',
           true,
         );
-        const metallicRoughnessTexture = await this.resolveTexture(
+        const metallicRoughnessTexture = this.resolveTexture(
           gltfMaterial.metallicRoughnessTexture,
           'gltf_default_metallic_roughness',
         );
-        const normalTexture = await this.resolveTexture(
+        const normalTexture = this.resolveTexture(
           gltfMaterial.normalTexture,
           'gltf_default_normal',
         );
-        const occlusionTexture = await this.resolveTexture(
+        const occlusionTexture = this.resolveTexture(
           gltfMaterial.occlusionTexture,
           'gltf_default_occlusion',
         );
-        const emissiveTexture = await this.resolveTexture(
+        const emissiveTexture = this.resolveTexture(
           gltfMaterial.emissiveTexture,
           'gltf_default_emissive',
           true,
@@ -390,27 +390,27 @@ export class MaterialBinder {
             // Material uniforms (binding 0)
             { binding: 0, resource: { buffer: materialBuffer } },
             // Base color texture (binding 1)
-            { binding: 1, resource: baseColorTexture.createView() },
+            { binding: 1, resource: this.textureManager.viewOf(baseColorTexture) },
             // Base color sampler (binding 2)
             { binding: 2, resource: gltfSampler },
             // Metallic roughness texture (binding 3)
-            { binding: 3, resource: metallicRoughnessTexture.createView() },
+            { binding: 3, resource: this.textureManager.viewOf(metallicRoughnessTexture) },
             // Metallic roughness sampler (binding 4)
             { binding: 4, resource: gltfSampler },
             // Normal texture (binding 5)
-            { binding: 5, resource: normalTexture.createView() },
+            { binding: 5, resource: this.textureManager.viewOf(normalTexture) },
             // Normal sampler (binding 6)
             { binding: 6, resource: gltfSampler },
             // Occlusion texture (binding 7)
-            { binding: 7, resource: occlusionTexture.createView() },
+            { binding: 7, resource: this.textureManager.viewOf(occlusionTexture) },
             // Occlusion sampler (binding 8)
             { binding: 8, resource: gltfSampler },
             // Emissive texture (binding 9)
-            { binding: 9, resource: emissiveTexture.createView() },
+            { binding: 9, resource: this.textureManager.viewOf(emissiveTexture) },
             // Emissive sampler (binding 10)
             { binding: 10, resource: gltfSampler },
           ],
-          label: materialId,
+          label: `${materialId.key}/bind`,
         };
       },
     );
@@ -465,55 +465,43 @@ export class MaterialBinder {
    * never decoded — density/mask alphas keep their raw values). Data textures (normals,
    * masks, ramps) stay raw. The GPU texture is cached by id and the first creation fixes the
    * format, so one image must not be used in both roles.
+   *
+   * The GPU copy of a registered texture is created under the texture's asset root: it lives
+   * as long as the decoded image does in the AssetRegistry, and goes when that is evicted.
    */
-  private async resolveTexture(
+  private resolveTexture(
     textureId: string | undefined,
     defaultTextureId: string,
     srgb = false,
-  ): Promise<GPUTexture> {
+  ): GPUTexture {
     const format: GPUTextureFormat = srgb ? 'rgba8unorm-srgb' : 'rgba8unorm';
     if (textureId) {
       // A GPU texture's format is fixed when it is created, and the exported materials do assign
       // one image to a color slot on one material and a data slot on another (Typhoea's
       // cloth_06 _E map). So the GPU cache id carries the role while the decoded ImageBitmap in
       // the AssetRegistry stays shared: one upload per role, each sampled as its slot means it.
-      const gpuId = srgb ? `${textureId}:srgb` : textureId;
-      let texture = this.textureManager.getTexture(gpuId);
-      if (texture) {
-        return texture;
+      const gpuId = scoped(ownedKey(assetRoot(textureId)), srgb ? 'srgb' : 'raw');
+      const cached = this.textureManager.getTexture(gpuId);
+      if (cached) {
+        return cached;
       }
 
-      // Check if texture data exists in AssetRegistry
-      const textureAsset = assetRegistry.getAssetDescriptor(textureId);
-      if (textureAsset && textureAsset.rawData) {
-        try {
-          // Create GPU texture from AssetRegistry data
-          const textureData = textureAsset.rawData;
-          if (isCompressedTexture(textureData)) {
-            return this.textureManager.createCompressedTexture(gpuId, textureData, srgb);
-          }
-          if (textureData instanceof ImageBitmap) {
-            texture = this.textureManager.createTexture(gpuId, {
-              id: gpuId,
-              width: textureData.width,
-              height: textureData.height,
-              format,
-              usage:
-                GPUTextureUsage.TEXTURE_BINDING |
-                GPUTextureUsage.COPY_DST |
-                GPUTextureUsage.RENDER_ATTACHMENT,
-              initialData: textureData,
-            });
-
-            console.log(`[MaterialBinder] Created GPU texture from AssetRegistry: ${gpuId}`);
-            return texture;
-          }
-        } catch (error) {
-          console.warn(
-            `[MaterialBinder] Failed to create GPU texture from AssetRegistry: ${textureId}`,
-            error,
-          );
-        }
+      const textureData = assetRegistry.getAssetDescriptor(textureId)?.rawData;
+      if (textureData && isCompressedTexture(textureData)) {
+        return this.textureManager.createCompressedTexture(gpuId, textureData, srgb);
+      }
+      if (textureData instanceof ImageBitmap) {
+        return this.textureManager.createTexture(gpuId, {
+          id: gpuId.id,
+          width: textureData.width,
+          height: textureData.height,
+          format,
+          usage:
+            GPUTextureUsage.TEXTURE_BINDING |
+            GPUTextureUsage.COPY_DST |
+            GPUTextureUsage.RENDER_ATTACHMENT,
+          initialData: textureData,
+        });
       }
 
       console.warn(
@@ -532,16 +520,18 @@ export class MaterialBinder {
   /**
    * Get or create the texture bind group (group 2) for a regular material
    */
-  private async ensureTextureBindGroup(renderable: MaterialSource): Promise<GPUBindGroup> {
+  private ensureTextureBindGroup(renderable: MaterialSource): GPUBindGroup {
     const regularMaterial = renderable.material as WebGPUMaterialDescriptor;
     const textureId = regularMaterial.albedoTextureId || regularMaterial.albedoTexture;
 
     // Create texture bind group
-    const bindGroupId = textureId ? `${textureId}_textureBindGroup` : 'default_textureBindGroup';
-    return this.bindGroupManager.ensureBindGroup(bindGroupId, async () => {
+    const bindGroupId = textureId
+      ? scoped(ownedKey(assetRoot(textureId)), 'textureBindGroup')
+      : persistent('default_textureBindGroup');
+    return this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
       // Always provide a texture bind group for regular materials, even if no specific texture.
       // A named texture is any image registered with the AssetRegistry, uploaded on first use.
-      const texture = await this.resolveTexture(textureId, 'default_white_texture');
+      const texture = this.resolveTexture(textureId, 'default_white_texture');
 
       // Get sampler and bind group layout
       const sampler = this.textureManager.getSampler('linear');
@@ -553,10 +543,10 @@ export class MaterialBinder {
       return {
         layout: textureBindGroupLayout,
         entries: [
-          { binding: 0, resource: texture.createView() },
+          { binding: 0, resource: this.textureManager.viewOf(texture) },
           { binding: 1, resource: sampler },
         ],
-        label: bindGroupId,
+        label: typeof bindGroupId === 'string' ? bindGroupId : bindGroupId.id,
       };
     });
   }
@@ -583,10 +573,10 @@ export class MaterialBinder {
     // Create or get material bind group using the material identity computed at extract time
     return (
       this.materialManager.createMaterialBindGroup(
-        renderable.materialKey,
+        dataKey(renderable, renderable.materialKey),
         regularMaterial,
         materialBindGroupLayout,
-        this.ensureShaderParamsBuffer(renderable.materialKey, regularMaterial),
+        this.ensureShaderParamsBuffer(dataKey(renderable, renderable.materialKey), regularMaterial),
       ) ?? null
     );
   }
@@ -598,7 +588,7 @@ export class MaterialBinder {
    * itself is cached by label, so nothing is reallocated.
    */
   private ensureShaderParamsBuffer(
-    materialKey: string,
+    materialKey: OwnedKey,
     material: WebGPUMaterialDescriptor,
   ): GPUBuffer {
     const declared = this.shaderManager.getRuntimeParams(material.customShaderId);
@@ -607,7 +597,7 @@ export class MaterialBinder {
     }
 
     const layout = shaderParamsLayout(declared);
-    const buffer = this.bufferManager.createCustomBuffer(`${materialKey}_shader_params`, {
+    const buffer = this.bufferManager.createCustomBuffer(scoped(materialKey, 'shader_params'), {
       type: BufferType.UNIFORM,
       size: layout.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

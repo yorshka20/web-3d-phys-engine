@@ -1,6 +1,6 @@
 import { PMXModel } from '../../../assets/PMXModel';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import { FrameData, RenderData } from '../../../frame/types';
+import { FrameData, ParticleBatch, RenderData } from '../../../frame/types';
 import { GeometryManager } from '../../core/GeometryManager';
 import { MaterialBinder, MaterialBindings, MaterialSource } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
@@ -24,6 +24,8 @@ import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
 import { SceneColorScaleStage } from './SceneColorScaleStage';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
+import { drawGeometryId } from '../../core/drawOwnership';
+import { persistent } from '../../core/resourceGraph';
 
 // GPU resources resolved once per frame during prepare, consumed by the synchronous encode.
 interface FrameResources {
@@ -119,7 +121,7 @@ export class ForwardPass {
     ]) {
       if (isParticleDraw(item)) {
         compiling.push(this.stages.particleStage.preload(item));
-        await bind(item.particle);
+        await bind(particleMaterial(item.particle));
         continue;
       }
       const { renderable } = item;
@@ -132,7 +134,7 @@ export class ForwardPass {
           'async',
         ),
       );
-      this.geometryManager.createGeometryFromData(renderable.geometryId, {
+      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
       await bind(renderable);
@@ -290,7 +292,7 @@ export class ForwardPass {
     for (const item of items) {
       if (isParticleDraw(item)) {
         this.stages.particleStage.prepare(item, frameData);
-        await this.prepareMaterial(item.particle, frame);
+        await this.prepareMaterial(particleMaterial(item.particle), frame);
         continue;
       }
       const { renderable } = item;
@@ -336,10 +338,9 @@ export class ForwardPass {
           });
         }
       } else {
-        item.geometry = this.geometryManager.createGeometryFromData(
-          renderable.geometryId || 'render_geometry',
-          { geometryData: renderable.geometryData },
-        );
+        item.geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
+          geometryData: renderable.geometryData,
+        });
 
         await this.prepareMaterial(renderable, frame);
       }
@@ -482,7 +483,11 @@ export class ForwardPass {
     }
 
     // Create geometry for this specific material
-    const geometry = this.geometryManager.createPMXGeometry(geometryId, pmxModel, materialIndex);
+    const geometry = this.geometryManager.createPMXGeometry(
+      persistent(geometryId),
+      pmxModel,
+      materialIndex,
+    );
 
     if (!geometry) {
       throw new Error('Failed to create PMX geometry for material');
@@ -547,4 +552,10 @@ export class ForwardPass {
     //   this.pmxAnimationBufferManager.updateMorphData(pmxAssetId, morphData);
     // }
   }
+}
+
+// A batch's material is an effect library material, shared by every instance of the effect:
+// it belongs to no one batch's entity, so the source names no owner (MaterialSource)
+function particleMaterial(batch: ParticleBatch): MaterialSource {
+  return { material: batch.material, materialKey: batch.materialKey };
 }

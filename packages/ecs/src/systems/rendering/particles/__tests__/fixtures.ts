@@ -75,7 +75,7 @@ export function effect(...systems: VfxParticleSystem[]): VfxEffect {
 }
 
 export function simulate(fx: VfxEffect): ParticleEffectSimulation {
-  return new ParticleEffectSimulation(fx, resources, 'e');
+  return new ParticleEffectSimulation(fx, resources, 'e', -1);
 }
 
 export const IDENTITY = mat4.create();
