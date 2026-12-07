@@ -26,9 +26,9 @@ const STANDING_SHARE = 0.1;
 /**
  * The player's keys as a move intent for the entities they control (PlayerControlComponent):
  * W/S along the active camera's view over the ground, A/D across it, a press of Ctrl to toggle
- * walking, Space to jump, a left click to attack, E for the skill, Q for the ultimate and R
- * for the combo skill. A press of Shift dodges (on the move a dash); held, the move goes on as
- * a sprint. From a stand, a tap of the direction keys turns the character on the spot toward
+ * walking, Space to jump, a left click to attack (held with the cursor locked, attacking on),
+ * E for the skill, Q for the ultimate and R for the combo skill. A press of Shift dodges (on
+ * the move a dash); held, the move goes on as a sprint. From a stand, a tap of the direction keys turns the character on the spot toward
  * the tapped direction (MoveIntentComponent.face) and a hold moves it. While its graph holds
  * the player off (the start of a skill a key casts), the character is asked nothing
  * but, within a skill's move window (skillMoveOf), the way to move, and the keys whose skills
@@ -100,7 +100,10 @@ export class PlayerControlSystem extends System {
     const skill = pressed('skill');
     const ultimate = pressed('ultimate');
     const comboSkill = pressed('comboSkill');
-    const attack = pressed('click');
+    // The left button held with the cursor locked attacks on: each attack asked is taken where
+    // the segment under way lets the next cut it short (AttackComboComponent.open), as a press
+    // made during the segment is
+    const attack = pressed('click') || (!!input?.isMouseLocked && input.mouseButtons.has(0));
     // The player's one character decides whether it stands: the first controlled one
     const movement = controlled[0].tryGetComponent(CharacterMovementComponent);
     const standing =

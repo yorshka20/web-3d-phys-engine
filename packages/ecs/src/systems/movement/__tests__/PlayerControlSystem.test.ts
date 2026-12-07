@@ -119,4 +119,20 @@ describe('PlayerControlSystem', () => {
     expect(intent.direction).not.toEqual([0, 0]);
     expect(intent.steer).toBe(false);
   });
+
+  it('attacks on while the left button is held with the cursor locked, but not with it free', async () => {
+    keys.setState({ mouseButtons: new Set([0]) });
+    await world.updateRender(1 / 60);
+    expect(intent.attack).toBe(false);
+    keys.setState({ isMouseLocked: true });
+    await world.updateRender(1 / 60);
+    expect(intent.attack).toBe(true);
+    intent.attack = false;
+    await world.updateRender(1 / 60);
+    expect(intent.attack).toBe(true);
+    keys.setState({ mouseButtons: new Set() });
+    intent.attack = false;
+    await world.updateRender(1 / 60);
+    expect(intent.attack).toBe(false);
+  });
 });

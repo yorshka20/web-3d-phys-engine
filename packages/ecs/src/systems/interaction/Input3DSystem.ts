@@ -199,7 +199,10 @@ export class Input3DSystem extends System {
       this.requestLock();
       return;
     }
-    if (event.button === 0) this.pressedAt = [event.clientX, event.clientY];
+    if (event.button === 0) {
+      if (this.isPointerLocked) this.addPress('click');
+      else this.pressedAt = [event.clientX, event.clientY];
+    }
     this.mouseButtons.add(event.button);
     this.updateMouseButtons();
 

@@ -2,7 +2,8 @@ import { Component } from '@ecs/core/ecs/Component';
 
 /**
  * What a press is counted for: a key of the state above, or `click`, a left-button press on
- * the scene released about where it went down (as opposed to a drag of the camera).
+ * the scene: as it goes down while the cursor is locked (no drag of the camera is possible
+ * then), else released about where it went down (as opposed to a drag of the camera).
  */
 export type Input3DPress =
   | 'forward'
