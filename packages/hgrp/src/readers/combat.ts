@@ -110,7 +110,7 @@ export interface HGRPCombat extends Omit<HGRPCombatPlan, 'plunge'> {
   timing: AttackComboTiming[];
   // The key skills' states that hold the player off, for the seconds of each state's clock
   // until the skill can be interrupted (no movement, attack or other skill is taken before it,
-  // but those `allows` lets in)
+  // but those `allows` lets in; 0 for a state past it, where a held direction cuts it short)
   holds: Record<string, number>;
 }
 
@@ -883,14 +883,15 @@ export function hgrpCombat(
     const until = interruptFrame(skill, playedTimeline(battle, skill).from);
     const name = ACTION_STATES.cast(id);
     animationsOf(battle, id).forEach((action, k) => {
-      const hold = (until - action.start) / skill.frameRate;
-      if (hold > 0) holds[ACTION_STATES.part(name, k)] = hold;
+      holds[ACTION_STATES.part(name, k)] = Math.max(0, (until - action.start) / skill.frameRate);
     });
     for (const jump of plan.jumps) {
       if (jump.skill !== id) continue;
       const action = animationsOf(battle, id)[jump.to];
-      const hold = (until - action.start) / skill.frameRate;
-      if (hold > 0) holds[ACTION_STATES.jumped(name, jump.to)] = hold;
+      holds[ACTION_STATES.jumped(name, jump.to)] = Math.max(
+        0,
+        (until - action.start) / skill.frameRate,
+      );
     }
   }
 

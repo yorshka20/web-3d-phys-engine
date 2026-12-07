@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Input3DComponent } from '../../../components/interaction/Input3DComponent';
+import { LocomotionAnimComponent } from '../../../components/movement/LocomotionAnimComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
 import { PlayerControlComponent } from '../../../components/movement/PlayerControlComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { AnimGraphComponent } from '../../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../../components/rendering/camera/Camera3DComponent';
+import type { AnimGraphInstance } from '@animation/graph/program';
 import { World } from '../../../core/ecs/World';
 import { PlayerControlSystem } from '../PlayerControlSystem';
 
@@ -19,8 +22,11 @@ describe('PlayerControlSystem', () => {
     world.addSystem(new PlayerControlSystem());
     const camera = world.createEntity('camera');
     keys = world.createComponent(Input3DComponent, {}) as Input3DComponent;
+    // The constructor takes no target: the view looks along +z once set
+    const view = world.createComponent(Camera3DComponent, {}) as Camera3DComponent;
+    view.setTarget([0, 0, 1]);
     for (const component of [
-      world.createComponent(Camera3DComponent, { target: [0, 0, 1] }),
+      view,
       world.createComponent(Transform3DComponent, { position: [0, 0, 0] }),
       world.createComponent(ActiveCameraTag, {}),
       keys,
@@ -80,5 +86,37 @@ describe('PlayerControlSystem', () => {
     world.addEntity(character);
     await world.updateRender(1 / 60);
     expect(intent.attack).toBe(false);
+  });
+
+  it('asks to leave a held state for a direction held through its start, once it lets go', async () => {
+    const [character] = world.getEntitiesWithComponents([PlayerControlComponent]);
+    const machine = { current: 'skill', elapsed: 0 };
+    const anim = new AnimGraphComponent({});
+    anim.graph = { machine } as unknown as AnimGraphInstance;
+    character.addComponent(anim);
+    character.addComponent(new LocomotionAnimComponent({ params: {}, holds: { skill: 1 } }));
+    keys.setState({ forward: true });
+    keys.addPress('forward');
+    // Past the tap window: the direction is a move
+    await world.updateRender(0.2);
+    await world.updateRender(1 / 60);
+    expect(intent.steer).toBe(false);
+    expect(intent.direction).toEqual([0, 0]);
+    machine.elapsed = 1;
+    await world.updateRender(1 / 60);
+    expect(intent.steer).toBe(true);
+  });
+
+  it('asks nothing for a direction held into a state that holds no one', async () => {
+    const [character] = world.getEntitiesWithComponents([PlayerControlComponent]);
+    const anim = new AnimGraphComponent({});
+    anim.graph = { machine: { current: 'attack', elapsed: 5 } } as unknown as AnimGraphInstance;
+    character.addComponent(anim);
+    character.addComponent(new LocomotionAnimComponent({ params: {}, holds: { skill: 1 } }));
+    keys.setState({ forward: true });
+    await world.updateRender(0.2);
+    await world.updateRender(1 / 60);
+    expect(intent.direction).not.toEqual([0, 0]);
+    expect(intent.steer).toBe(false);
   });
 });

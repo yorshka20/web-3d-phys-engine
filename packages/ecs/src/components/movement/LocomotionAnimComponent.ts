@@ -59,7 +59,8 @@ export interface LocomotionAnimProps {
   // that state: moving into one goes on with the action, so it neither takes nor drops an ask
   continues?: Readonly<Record<string, string>>;
   // Seconds into a graph state, on its clock, before the player's keys reach the character
-  // again (an action that may not be cut short at first: an ultimate's exclusive time)
+  // again (an action that may not be cut short at first: a key skill's exclusive time); past
+  // them a direction held asks to leave the state as a press does
   holds?: Readonly<Record<string, number>>;
 }
 

@@ -30,10 +30,12 @@ const STANDING_SHARE = 0.1;
  * for the combo skill. A press of Shift dodges (on the move a dash); held, the move goes on as
  * a sprint. From a stand, a tap of the direction keys turns the character on the spot toward
  * the tapped direction (MoveIntentComponent.face) and a hold moves it. While its graph holds
- * the player off (the start of an ultimate or a combo skill), the character is asked nothing
+ * the player off (the start of a skill a key casts), the character is asked nothing
  * but, within a skill's move window (skillMoveOf), the way to move, and the keys whose skills
  * the cast allows then; a direction pressed in such a window moves the character without
- * cutting the skill short.
+ * cutting the skill short. Once a held state lets the player go, a direction still held asks
+ * to move as a press would: it was pressed while the player was held off, or is held on through
+ * the state's start, and either way asks to leave the state.
  * The keys arrive on the camera's Input3DComponent, where Input3DSystem writes them.
  */
 export class PlayerControlSystem extends System {
@@ -109,7 +111,8 @@ export class PlayerControlSystem extends System {
     for (const entity of controlled) {
       const intent = entity.getComponent<MoveIntentComponent>(MoveIntentComponent.componentName);
       const skillMove = skillMoveOf(entity) !== undefined;
-      if (heldOff(entity)) {
+      const hold = holdOf(entity);
+      if (hold === 'on') {
         const lets = keysLetIn(entity);
         intent.direction[0] = skillMove ? move[0] : 0;
         intent.direction[1] = skillMove ? move[1] : 0;
@@ -131,7 +134,8 @@ export class PlayerControlSystem extends System {
       intent.ultimate = ultimate;
       intent.comboSkill = comboSkill;
       intent.dodge = dodge;
-      intent.steer = steer && !skillMove;
+      const held = hold === 'over' && (move[0] !== 0 || move[1] !== 0);
+      intent.steer = (steer || held) && !skillMove;
       // A tap sets the way to face; moving off drops it, the move's own direction leads
       if (tap) {
         intent.face[0] = tap[0];
@@ -154,11 +158,12 @@ function keysLetIn(entity: Entity): (key: SkillKey) => boolean {
   return (key) => slots.lets(skill, cast!.elapsed, key);
 }
 
-// The character's graph plays the first seconds of a state that holds the player off
-// (LocomotionAnimComponent.holds)
-function heldOff(entity: Entity): boolean {
+// Whether the character's graph plays a state that holds the player off for its first seconds
+// (LocomotionAnimComponent.holds), and whether those are `on` or `over`
+function holdOf(entity: Entity): 'on' | 'over' | undefined {
   const machine = entity.tryGetComponent(AnimGraphComponent)?.graph?.machine;
-  if (!machine) return false;
+  if (!machine) return undefined;
   const hold = entity.tryGetComponent(LocomotionAnimComponent)?.holds[machine.current];
-  return hold !== undefined && machine.elapsed < hold;
+  if (hold === undefined) return undefined;
+  return machine.elapsed < hold ? 'on' : 'over';
 }
