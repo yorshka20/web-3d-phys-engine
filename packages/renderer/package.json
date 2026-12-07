@@ -11,6 +11,7 @@
   "dependencies": {
     "@gltf-transform/core": "4.2.1",
     "@gltf-transform/extensions": "4.2.1",
+    "comlink": "^4.4.2",
     "gl-matrix": "3.4.4",
     "meshoptimizer": "0.22.0",
     "mmd-parser": "1.0.4",

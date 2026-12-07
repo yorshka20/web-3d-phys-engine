@@ -144,18 +144,16 @@ function documentNodePaths(doc: Document): Map<Node, string> {
   return paths;
 }
 
-// Append a clip document's animations to a rigged model, channels re-addressed to the model's
-// nodes by path. Returns what was attached and how many channels named a node the model lacks.
-export function attachGLTFClips(
-  model: GLTFModel,
+/**
+ * A clip document's animations, channels re-addressed by node path to the model whose paths
+ * are given (nodePaths of its hierarchy). Reports how many channels named a node it lacks.
+ */
+export function convertGLTFClipDocument(
   clipDoc: Document,
-): { attached: AnimationClip[]; droppedChannels: number } {
-  if (!model.nodes || !model.roots) {
-    throw new Error('attachGLTFClips: the model carries no node hierarchy to join clips onto');
-  }
-  const modelPaths = nodePaths(model.nodes, model.roots);
+  modelPaths: ReadonlyMap<string, number>,
+): { animations: AnimationClip[]; droppedChannels: number } {
   const clipPaths = documentNodePaths(clipDoc);
-  const { animations, droppedChannels } = convertGLTFAnimations(
+  return convertGLTFAnimations(
     clipDoc.getRoot().listAnimations(),
     (node) => {
       const path = clipPaths.get(node);
@@ -163,6 +161,23 @@ export function attachGLTFClips(
     },
     (path) => modelPaths.get(path),
   );
+}
+
+/** The node paths a clip document is joined onto the model by. */
+export function modelNodePaths(model: GLTFModel): Map<string, number> {
+  if (!model.nodes || !model.roots) {
+    throw new Error('the model carries no node hierarchy to join clips onto');
+  }
+  return nodePaths(model.nodes, model.roots);
+}
+
+// Append a clip document's animations to a rigged model, channels re-addressed to the model's
+// nodes by path. Returns what was attached and how many channels named a node the model lacks.
+export function attachGLTFClips(
+  model: GLTFModel,
+  clipDoc: Document,
+): { attached: AnimationClip[]; droppedChannels: number } {
+  const { animations, droppedChannels } = convertGLTFClipDocument(clipDoc, modelNodePaths(model));
   model.animations = [...(model.animations ?? []), ...animations];
   return { attached: animations, droppedChannels };
 }

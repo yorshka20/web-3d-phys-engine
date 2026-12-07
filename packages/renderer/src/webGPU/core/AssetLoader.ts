@@ -1,4 +1,3 @@
-import { GeometryData, GeometryMorphTargets, VertexFormat } from '../../geometry/GeometryFactory';
 import {
   type ByteReport,
   type ByteSource,
@@ -9,18 +8,18 @@ import {
 } from '../../assets/download';
 import { compressedTextureBytes, type CompressedTextureTarget } from '../../assets/ktx2/types';
 import { isKTX2 } from '../../assets/ktx2/file';
-import { readAccessorFloats } from '../../assets/accessor';
-import { applyGLTFDocumentEdits, type GLTFDocumentEdits } from '../../assets/gltfEdits';
-import { withGLTFCodecs } from '../../assets/gltfIO';
-import { attachGLTFClips, extractGLTFRig } from '../../assets/gltfAnimations';
+import type { GLTFDocumentEdits } from '../../assets/gltfEdits';
+import { modelNodePaths } from '../../assets/gltfAnimations';
+import type { ParsedGLTFMaterial, ParsedGLTFModel } from '../../assets/gltfParse';
+import { AssetWorkerPool } from '../../assets/worker/pool';
+import { ownedBuffer } from '../../assets/worker/transfer';
 import {
   GLTFMaterial,
   GLTFMesh,
-  GLTFMeshInstance,
   GLTFModel,
   GLTF_DEFAULT_MATERIAL,
-  GLTFPrimitive,
   GLTFPrimitiveMaterial,
+  GLTF_TEXTURE_SLOTS,
   gltfModelTextureIds,
 } from '../../assets/GltfModel';
 import {
@@ -30,9 +29,6 @@ import {
   hgrpResolveObjectFrame,
   HGRPPreset,
 } from '../../material/hgrp';
-import { AlphaMode } from '../../material/types';
-import { Accessor, Document, Material, Mesh, Node, Primitive, WebIO } from '@gltf-transform/core';
-import { mat4 } from 'gl-matrix';
 import {
   AssetDescriptor,
   AssetMetadata,
@@ -74,6 +70,14 @@ export interface HGRPCharacterLoad {
   priority?: 'low' | 'normal' | 'high';
   onProgress?: (progress: AssetLoadProgress) => void;
 }
+
+// Builds a document material into a renderable one: a material family that joins external data
+// onto glb materials (HGRP presets by material name) replaces the default PBR conversion here
+// instead of maintaining a second glTF ingestion path.
+export type GLTFMaterialResolver = (
+  material: ParsedGLTFMaterial,
+  materialIndex: number,
+) => Promise<GLTFPrimitiveMaterial>;
 
 export interface ClipSource {
   name: string;
@@ -147,13 +151,7 @@ export class AssetLoader {
     if (!target) {
       throw new Error(`${assetId} is KTX2, but the device has neither BC nor ASTC enabled`);
     }
-    // Loaded on demand: the transcoder's worker and wasm are fetched only once one is needed
-    const { transcodeKTX2 } = await import('../../assets/ktx2/transcoder');
-    const owned =
-      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-        ? (bytes.buffer as ArrayBuffer)
-        : (bytes.slice().buffer as ArrayBuffer);
-    const texture = await transcodeKTX2(owned, target);
+    const texture = await this.assetWorkers().run('ktx2', { bytes: ownedBuffer(bytes), target });
     assetRegistry.register(assetId, texture, {
       type: 'texture',
       dependencies: [],
@@ -261,109 +259,73 @@ export class AssetLoader {
     // Optional per-document material conversion hook: material families that join external
     // data onto glb materials (HGRP presets by material name) replace the default PBR
     // extraction here instead of maintaining a second glTF ingestion path.
-    materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
+    materialResolver?: GLTFMaterialResolver,
   ): Promise<void> {
     console.log(`[AssetLoader] Loading GLTF model from URL: ${url}`);
-    let doc: Document;
+    let parsed: ParsedGLTFModel;
     try {
       // A .gltf references its buffers and images by URIs relative to the document, which
-      // WebIO resolves; a binary glTF is self-contained, read as bytes whatever its URL's
-      // extension (WebIO would pick the format by it).
-      const io = await this.createGLTFIO();
-      doc = /\.gltf(?:[?#]|$)/i.test(url)
-        ? await io.read(url)
-        : await io.readBinary(await fetchBytes(url));
+      // the worker resolves against its absolute URL; a binary glTF is self-contained, read
+      // as bytes whatever its URL's extension (WebIO would pick the format by it).
+      parsed = await this.assetWorkers().run('gltf', {
+        source: /\.gltf(?:[?#]|$)/i.test(url)
+          ? { url: new URL(url, location.href).href }
+          : { bytes: ownedBuffer(await fetchBytes(url)) },
+      });
     } catch (error) {
       console.error(`[AssetLoader] Failed to load GLTF model ${assetId}:`, error);
       throw error;
     }
-    await this.registerGLTFDocument(doc, assetId, materialResolver);
+    await this.registerGLTFModel(parsed, assetId, materialResolver);
   }
 
   /** A binary glTF from any byte source, registered like loadGLTFModelFromURL's. */
   static async loadGLB(source: ByteSource, assetId: string): Promise<void> {
-    const io = await this.createGLTFIO();
-    await this.registerGLTFDocument(await io.readBinary(await source.read()), assetId);
+    const bytes = ownedBuffer(await source.read());
+    await this.registerGLTFModel(
+      await this.assetWorkers().run('gltf', { source: { bytes } }),
+      assetId,
+    );
   }
 
-  private static createGLTFIO(): Promise<WebIO> {
-    // Register extensions to support texture transforms
-    return withGLTFCodecs(new WebIO());
+  private static workers: AssetWorkerPool | undefined;
+
+  // Started on the first asset that needs one: decoding a glTF or a KTX2 file
+  private static assetWorkers(): AssetWorkerPool {
+    this.workers ??= new AssetWorkerPool(
+      Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency ?? 4) / 2))),
+    );
+    return this.workers;
   }
 
   /**
-   * Convert a parsed glTF document into CPU-side GeometryData arrays and register it. This
-   * does not create any GPU resources.
+   * Resolve a parsed glTF model's materials and register it. This does not create any GPU
+   * resources.
    */
-  private static async registerGLTFDocument(
-    doc: Document,
+  private static async registerGLTFModel(
+    parsed: ParsedGLTFModel,
     assetId: string,
-    materialResolver?: (mat: Material, materialIndex: number) => Promise<GLTFPrimitiveMaterial>,
+    materialResolver?: GLTFMaterialResolver,
     // The joint the HGRP materials shading in the head's frame take as their object frame
     headJoint?: string,
-    posed = false,
   ): Promise<void> {
     try {
-      const root = doc.getRoot();
-      const scene = root.getDefaultScene() ?? root.listScenes()[0];
-      const meshes: GLTFMesh[] = [];
-      const instances: GLTFMeshInstance[] = [];
-      const meshIndices = new Map<Mesh, number>();
-
-      const meshNodes: Node[] = [];
-      scene?.traverse((node) => {
-        if (node.getMesh()) meshNodes.push(node);
-      });
-
-      // glTF materials are document-level and shared across primitives: convert each source
-      // material once and let sharing primitives reference the same GLTFMaterial (and its
-      // textures), instead of duplicating per primitive.
-      const materials = new Map<Material, GLTFPrimitiveMaterial>();
+      const { materials: sourceMaterials, meshes: parsedMeshes, ...rig } = parsed;
       const resolveMaterial =
         materialResolver ??
-        ((mat: Material, materialIndex: number) =>
-          this.extractMaterial(mat, assetId, materialIndex));
-
-      for (const node of meshNodes) {
-        const mesh = node.getMesh()!;
-        let meshIndex = meshIndices.get(mesh);
-        if (meshIndex === undefined) {
-          const primitives: GLTFPrimitive[] = [];
-          for (const primitive of mesh.listPrimitives()) {
-            const geometry = this.convertGLTFPrimitiveToGeometry(primitive);
-            // Extract material and load textures
-            const mat = primitive.getMaterial();
-            let material: GLTFPrimitiveMaterial = GLTF_DEFAULT_MATERIAL;
-            if (mat) {
-              const converted = materials.get(mat);
-              if (converted) {
-                material = converted;
-              } else {
-                material = await resolveMaterial(mat, materials.size);
-                materials.set(mat, material);
-              }
-            }
-
-            primitives.push({ geometry, material });
-          }
-          meshIndex = meshes.length;
-          meshes.push({
-            name: mesh.getName(),
-            primitives,
-            ...AssetLoader.readMorphWeights(mesh, primitives),
-          });
-          meshIndices.set(mesh, meshIndex);
-        }
-
-        // A skinned mesh is positioned by its joints alone — glTF 2.0 §3.7.3.2 requires
-        // ignoring the transform of the node that references the skinned mesh.
-        const skin = node.getSkin();
-        const worldMatrix = skin ? mat4.create() : mat4.clone(node.getWorldMatrix());
-        const skinIndex = skin ? root.listSkins().indexOf(skin) : undefined;
-        instances.push({ meshIndex, worldMatrix, skinIndex, node: root.listNodes().indexOf(node) });
-      }
-
-      const rig = extractGLTFRig(doc, posed);
+        ((material: ParsedGLTFMaterial, materialIndex: number) =>
+          this.extractMaterial(material, assetId, materialIndex));
+      // glTF materials are document-level and shared across primitives: each is converted
+      // once and the primitives sharing it reference the same GLTFMaterial (and its textures)
+      const materials = await Promise.all(sourceMaterials.map(resolveMaterial));
+      const meshes: GLTFMesh[] = parsedMeshes.map((mesh) => ({
+        ...mesh,
+        primitives: mesh.primitives.map(({ geometry, material }) => ({
+          geometry,
+          material: material === undefined ? GLTF_DEFAULT_MATERIAL : materials[material],
+        })),
+      }));
+      const instances = rig.instances;
 
       // Materials that shade in a joint's frame (the HGRP face shader, in the head's) learn
       // their joint from the skin they are drawn with.
@@ -386,7 +348,7 @@ export class AssetLoader {
         console.warn(`[AssetLoader] GLTF model has no renderable scene nodes: ${assetId}`);
       }
 
-      const model: GLTFModel = { meshes, instances, ...rig };
+      const model: GLTFModel = { ...rig, meshes };
       // The textures its materials sample are registered by now; whoever holds the model
       // holds them (AssetRegistry.hold)
       const metadata: AssetMetadata = {
@@ -440,10 +402,15 @@ export class AssetLoader {
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
     // The model downloads alongside the textures: every file's size is then known from the
     // first responses, and the glb is not left waiting on the last texture to start
-    const modelBytes = model.read(tally.track());
+    // Parsed on a worker as soon as its bytes are in, while the textures still load
+    const parsed = model
+      .read(tally.track())
+      .then((bytes) =>
+        this.assetWorkers().run('gltf', { source: { bytes: ownedBuffer(bytes) }, edits, posed }),
+      );
     // Awaited only after the textures; mark it handled so a texture failure does not also
     // surface the model's rejection as unhandled
-    modelBytes.catch(() => undefined);
+    parsed.catch(() => undefined);
     const character = preset.character;
 
     const filenames = new Set<string>();
@@ -468,14 +435,12 @@ export class AssetLoader {
     );
 
     const textureId = (filename: string) => textures[filename]?.id;
-    const doc = await (await this.createGLTFIO()).readBinary(await modelBytes);
-    if (edits) applyGLTFDocumentEdits(doc, edits);
+    const parsedModel = await parsed;
     onProgress({ phase: 'processing', ...tally.progress() });
-    await this.registerGLTFDocument(
-      doc,
+    await this.registerGLTFModel(
+      parsedModel,
       assetId,
-      async (mat) => {
-        const materialName = mat.getName();
+      async ({ name: materialName }) => {
         const presetMaterial = preset.materials[materialName];
         if (!presetMaterial) {
           console.warn(
@@ -492,7 +457,6 @@ export class AssetLoader {
         );
       },
       preset.headJoint,
-      posed,
     );
   }
 
@@ -541,10 +505,13 @@ export class AssetLoader {
     model: GLTFModel,
     entry: ClipSource,
   ): Promise<void> {
-    const io = await this.createGLTFIO();
     // Through its byte source like the model, so a published clip decodes the same way
-    const doc = await io.readBinary(await entry.source.read());
-    const { attached, droppedChannels } = attachGLTFClips(model, doc);
+    const bytes = ownedBuffer(await entry.source.read());
+    const { animations: attached, droppedChannels } = await this.assetWorkers().run('clip', {
+      bytes,
+      modelPaths: modelNodePaths(model),
+    });
+    model.animations = [...(model.animations ?? []), ...attached];
     attached.forEach((clip, i) => {
       clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
       if (entry.tags?.length) clip.tags = new Set(entry.tags);
@@ -564,52 +531,29 @@ export class AssetLoader {
    * Extract one document-level GLTF material and load its embedded textures
    */
   private static async extractMaterial(
-    mat: Material,
+    source: ParsedGLTFMaterial,
     assetId: string,
     materialIndex: number,
   ): Promise<GLTFMaterial> {
     const material: GLTFMaterial = {
-      baseColorFactor: mat.getBaseColorFactor() as [number, number, number, number],
-      metallicFactor: mat.getMetallicFactor(),
-      roughnessFactor: mat.getRoughnessFactor(),
-      emissiveFactor: mat.getEmissiveFactor() as [number, number, number],
-      alphaMode: mat.getAlphaMode().toLowerCase() as AlphaMode,
-      alphaCutoff: mat.getAlphaCutoff(),
-      doubleSided: mat.getDoubleSided(),
-      normalScale: mat.getNormalScale(),
-      occlusionStrength: mat.getOcclusionStrength(),
+      ...source.factors,
       materialType: 'gltf',
       customShaderId: 'gltf_material_shader',
       materialKey: `gltf_${assetId}_mat_${materialIndex}`,
     };
 
-    // Process all texture types
-    const textures = [
-      { tex: mat.getBaseColorTexture(), key: 'baseColorTexture' as const },
-      { tex: mat.getMetallicRoughnessTexture(), key: 'metallicRoughnessTexture' as const },
-      { tex: mat.getNormalTexture(), key: 'normalTexture' as const },
-      { tex: mat.getOcclusionTexture(), key: 'occlusionTexture' as const },
-      { tex: mat.getEmissiveTexture(), key: 'emissiveTexture' as const },
-    ];
-
-    for (const { tex, key } of textures) {
-      if (tex) {
-        const imageData = tex.getImage();
-        const mimeType = tex.getMimeType();
-        const textureId = `${assetId}_${key}_mat${materialIndex}`;
-
-        if (!imageData) continue;
-
-        try {
-          // Load texture from embedded binary data
-          await this.loadTextureFromBlob(
-            new Blob([imageData.buffer as ArrayBuffer], { type: mimeType }),
-            textureId,
-          );
-          material[key] = textureId;
-        } catch (error) {
-          console.warn(`[AssetLoader] Failed to load texture ${key} for ${assetId}:`, error);
-        }
+    for (const key of GLTF_TEXTURE_SLOTS) {
+      const image = source.images[key];
+      if (!image) continue;
+      const textureId = `${assetId}_${key}_mat${materialIndex}`;
+      try {
+        await this.loadTextureFromBlob(
+          new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }),
+          textureId,
+        );
+        material[key] = textureId;
+      } catch (error) {
+        console.warn(`[AssetLoader] Failed to load texture ${key} for ${assetId}:`, error);
       }
     }
 
@@ -636,256 +580,6 @@ export class AssetLoader {
       console.error(`[AssetLoader] Failed to load texture from blob:`, error);
       throw error;
     }
-  }
-
-  // A mesh's morph targets are shared by its primitives (glTF 2.0 §3.7.2.2: every primitive of
-  // a morphed mesh has the same number of targets); targetNames is the de-facto extras
-  // convention the exporters (Blender, three.js) agree on.
-  private static readMorphWeights(
-    mesh: Mesh,
-    primitives: GLTFPrimitive[],
-  ): Pick<GLTFMesh, 'weights' | 'targetNames'> {
-    const count = primitives[0]?.geometry.morphTargets?.count ?? 0;
-    if (count === 0) return {};
-    const defaults = mesh.getWeights();
-    const weights = Float32Array.from({ length: count }, (_, t) => defaults[t] ?? 0);
-    const names = (mesh.getExtras() as { targetNames?: unknown }).targetNames;
-    const targetNames =
-      Array.isArray(names) && names.length === count ? names.map(String) : undefined;
-    return { weights, targetNames };
-  }
-
-  /**
-   * Convert a glTF primitive to our interleaved GeometryData (pos+normal+uv) format.
-   */
-  private static convertGLTFPrimitiveToGeometry(primitive: Primitive): GeometryData {
-    const position = primitive.getAttribute('POSITION');
-    if (!position) {
-      throw new Error('GLTF primitive missing POSITION attribute');
-    }
-
-    const normal = primitive.getAttribute('NORMAL');
-    const uv0 = primitive.getAttribute('TEXCOORD_0');
-    const uv1 = primitive.getAttribute('TEXCOORD_1');
-    const color = primitive.getAttribute('COLOR_0');
-    const joints = primitive.getAttribute('JOINTS_0');
-    const weights = primitive.getAttribute('WEIGHTS_0');
-    const tangent = primitive.getAttribute('TANGENT');
-    const indices = primitive.getIndices();
-
-    // Get arrays
-    // Float attributes may be stored as normalized integers (COLOR_0 in u8/u16 from Blender's
-    // exporter, KHR_mesh_quantization's normals, UVs and weights); getArray() would hand back
-    // the raw integers, so every one is read through readAccessorFloats. The HGRP converter
-    // bakes the outline's smooth normal into COLOR_0.
-    const posArr = readAccessorFloats(position);
-    const normalArr = normal ? readAccessorFloats(normal) : null;
-    const uv0Arr = uv0 ? readAccessorFloats(uv0) : null;
-    const uv1Arr = uv1 ? readAccessorFloats(uv1) : null;
-    const colorArr = color ? readAccessorFloats(color) : null;
-    const jointsArr = joints ? new Uint32Array(joints.getArray() as ArrayLike<number>) : null;
-    const weightsArr = weights ? readAccessorFloats(weights) : null;
-    const tangentArr = tangent ? readAccessorFloats(tangent) : null;
-    const vertexCount = posArr.length / 3;
-
-    // A primitive without indices is valid glTF (vertices are consumed sequentially, spec
-    // 3.7.2.1); synthesize 0..n-1 so the renderer's indexed-only draw path still covers it.
-    // Index width follows the source accessor: u32 stays u32, u8 widens to u16 (WebGPU has
-    // no uint8 index format). The draw-time format is derived from the array type.
-    const srcIndices = indices?.getArray();
-    let indexArr: Uint16Array | Uint32Array;
-    if (!srcIndices) {
-      indexArr =
-        vertexCount > 0x10000
-          ? Uint32Array.from({ length: vertexCount }, (_, i) => i)
-          : Uint16Array.from({ length: vertexCount }, (_, i) => i);
-    } else if (srcIndices instanceof Uint32Array) {
-      indexArr = new Uint32Array(srcIndices);
-    } else {
-      indexArr = new Uint16Array(srcIndices as ArrayLike<number>);
-    }
-
-    // Calculate vertex stride for GLTF format
-    // GLTF vertex layout: pos(3) + normal(3) + uv0(2) + uv1(2) + color(4) + joints(4) + weights(4) + tangent(4)
-    // All attributes must be present with default values if not provided
-    const stride = 3 + 3 + 2 + 2 + 4 + 4 + 4 + 4; // Total: 26 floats per vertex
-
-    const vertices = new Float32Array(vertexCount * stride);
-    // JOINTS_0 is declared uint32x4 in the vertex layout, so its four slots must carry the
-    // integer BIT PATTERN, not a float conversion — writing 5 through the Float32Array view
-    // stores 0x40A00000 and the shader reads joint 1084227584. Same buffer, integer view.
-    const verticesAsU32 = new Uint32Array(vertices.buffer);
-
-    for (let i = 0; i < vertexCount; i++) {
-      const pi = i * 3;
-      const ui = i * 2;
-      const ci = i * 4;
-      let vi = i * stride;
-
-      // Position (3 floats) - always present
-      vertices[vi++] = posArr[pi];
-      vertices[vi++] = posArr[pi + 1];
-      vertices[vi++] = posArr[pi + 2];
-
-      // Normal (3 floats) - use actual data or default (0, 1, 0)
-      if (normalArr) {
-        vertices[vi++] = normalArr[pi];
-        vertices[vi++] = normalArr[pi + 1];
-        vertices[vi++] = normalArr[pi + 2];
-      } else {
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 0.0;
-      }
-
-      // UV0 (2 floats) - use actual data or default (0, 0)
-      if (uv0Arr) {
-        vertices[vi++] = uv0Arr[ui];
-        vertices[vi++] = uv0Arr[ui + 1];
-      } else {
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 0.0;
-      }
-
-      // UV1 (2 floats) - use actual data or default (0, 0)
-      if (uv1Arr) {
-        vertices[vi++] = uv1Arr[ui];
-        vertices[vi++] = uv1Arr[ui + 1];
-      } else {
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 0.0;
-      }
-
-      // Color (4 floats) - use actual data or default (1, 1, 1, 1)
-      if (colorArr) {
-        const colorStride = colorArr.length / vertexCount;
-        if (colorStride === 3) {
-          vertices[vi++] = colorArr[ci];
-          vertices[vi++] = colorArr[ci + 1];
-          vertices[vi++] = colorArr[ci + 2];
-          vertices[vi++] = 1.0; // default alpha
-        } else if (colorStride === 4) {
-          vertices[vi++] = colorArr[ci];
-          vertices[vi++] = colorArr[ci + 1];
-          vertices[vi++] = colorArr[ci + 2];
-          vertices[vi++] = colorArr[ci + 3];
-        } else {
-          vertices[vi++] = 1.0;
-          vertices[vi++] = 1.0;
-          vertices[vi++] = 1.0;
-          vertices[vi++] = 1.0;
-        }
-      } else {
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 1.0;
-      }
-
-      // Joints (4 uints, written through the integer view - see verticesAsU32 above)
-      if (jointsArr) {
-        verticesAsU32[vi++] = jointsArr[ci];
-        verticesAsU32[vi++] = jointsArr[ci + 1];
-        verticesAsU32[vi++] = jointsArr[ci + 2];
-        verticesAsU32[vi++] = jointsArr[ci + 3];
-      } else {
-        verticesAsU32[vi++] = 0;
-        verticesAsU32[vi++] = 0;
-        verticesAsU32[vi++] = 0;
-        verticesAsU32[vi++] = 0;
-      }
-
-      // Weights (4 floats) - use actual data or default (1, 0, 0, 0)
-      if (weightsArr) {
-        vertices[vi++] = weightsArr[ci] || 0;
-        vertices[vi++] = weightsArr[ci + 1] || 0;
-        vertices[vi++] = weightsArr[ci + 2] || 0;
-        vertices[vi++] = weightsArr[ci + 3] || 0;
-      } else {
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 0.0;
-      }
-
-      // Tangent (4 floats) - use actual data or default (1, 0, 0, 1)
-      if (tangentArr) {
-        vertices[vi++] = tangentArr[ci] || 1;
-        vertices[vi++] = tangentArr[ci + 1] || 0;
-        vertices[vi++] = tangentArr[ci + 2] || 0;
-        vertices[vi++] = tangentArr[ci + 3] || 1; // handedness
-      } else {
-        vertices[vi++] = 1.0;
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 0.0;
-        vertices[vi++] = 1.0;
-      }
-    }
-
-    // Calculate bounds
-    let minX = Infinity,
-      minY = Infinity,
-      minZ = Infinity;
-    let maxX = -Infinity,
-      maxY = -Infinity,
-      maxZ = -Infinity;
-    for (let i = 0; i < posArr.length; i += 3) {
-      const x = posArr[i];
-      const y = posArr[i + 1];
-      const z = posArr[i + 2];
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      minZ = Math.min(minZ, z);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-      maxZ = Math.max(maxZ, z);
-    }
-
-    // Determine vertex format based on available attributes
-    // GLTF models should use 'gltf' format to support all GLTF vertex attributes
-    const vertexFormat: VertexFormat = 'gltf';
-
-    // GLTF format always includes all vertex attributes (with defaults if not provided)
-    // Set all GLTF vertex attribute flags
-    const vertexAttributes = 0x01 | 0x02 | 0x04 | 0x40 | 0x08 | 0x10 | 0x80; // All GLTF attributes
-
-    const geometry: GeometryData = {
-      vertices,
-      indices: indexArr,
-      vertexCount,
-      indexCount: indexArr.length,
-      vertexFormat,
-      primitiveType: 'triangle-list',
-      bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
-      // Add vertex attributes for pipeline creation
-      vertexAttributes,
-      morphTargets: AssetLoader.readMorphTargets(primitive, vertexCount),
-    };
-
-    return geometry;
-  }
-
-  // TANGENT deltas (glTF allows them) are not read: the tangent frame of a morphed vertex keeps
-  // its rest orientation, which the small offsets of a face morph do not visibly disturb.
-  private static readMorphTargets(
-    primitive: Primitive,
-    vertexCount: number,
-  ): GeometryMorphTargets | undefined {
-    const targets = primitive.listTargets();
-    if (targets.length === 0) return undefined;
-    const deltas = new Float32Array(targets.length * vertexCount * 8);
-    targets.forEach((target, t) => {
-      const position = target.getAttribute('POSITION');
-      const normal = target.getAttribute('NORMAL');
-      const positionArr = position ? readAccessorFloats(position) : null;
-      const normalArr = normal ? readAccessorFloats(normal) : null;
-      for (let i = 0; i < vertexCount; i++) {
-        const o = (t * vertexCount + i) * 8;
-        if (positionArr) deltas.set(positionArr.subarray(i * 3, i * 3 + 3), o);
-        if (normalArr) deltas.set(normalArr.subarray(i * 3, i * 3 + 3), o + 4);
-      }
-    });
-    return { count: targets.length, deltas };
   }
 
   /**

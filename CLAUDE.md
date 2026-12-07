@@ -232,7 +232,8 @@ which extracts per-entity render data, assembles `FrameData`, and calls
   back is the cycle described under Domain Notes.
 - Specialized managers under `webGPU/core/`: Buffer/BindGroup/Texture/Geometry/Material/
   MVPUniform/Time managers, `ResourceManager` (registry + metadata), `GPUResourceCoordinator`
-  (cross-cutting cache/lifecycle), `AssetLoader` (static; PMX + glTF via `@gltf-transform` WebIO)
+  (cross-cutting cache/lifecycle), `AssetLoader` (static; PMX, and glTF read on the asset worker
+  pool `assets/worker/` — glb and clip parsing, KTX2 transcoding — so `@gltf-transform` stays off the main thread)
   vs `AssetRegistry` (CPU-side registry, deliberately separate from GPU resource creation).
 - **Pipelines are cached by a semantic key** (`generateSemanticPipelineKey`: renderPass,
   alphaMode, doubleSided, textures, primitive, vertexFormat, customShaderId) in

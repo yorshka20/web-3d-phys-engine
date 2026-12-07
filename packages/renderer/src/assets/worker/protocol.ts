@@ -1,0 +1,32 @@
+// The jobs an asset worker (asset.worker.ts) runs for the pool (pool.ts): each one's input and
+// result, the one place both sides take their types from.
+
+import type { AnimationClip } from '@animation/clip/types';
+import type { GLTFDocumentEdits } from '../gltfEdits';
+import type { ParsedGLTFModel } from '../gltfParse';
+import type { CompressedTexture, CompressedTextureTarget } from '../ktx2/types';
+
+export interface AssetJobs {
+  // A KTX2 file's UASTC blocks transcoded to the device's block format
+  ktx2: {
+    input: { bytes: ArrayBuffer; target: CompressedTextureTarget };
+    output: CompressedTexture;
+  };
+  // A glTF document read into plain data: a binary glTF's bytes, or the URL of a .gltf whose
+  // buffers and images resolve relative to it
+  gltf: {
+    input: {
+      source: { bytes: ArrayBuffer } | { url: string };
+      edits?: GLTFDocumentEdits;
+      posed?: boolean;
+    };
+    output: ParsedGLTFModel;
+  };
+  // A clip file's animations, addressed to the nodes of the model it is joined onto
+  clip: {
+    input: { bytes: ArrayBuffer; modelPaths: ReadonlyMap<string, number> };
+    output: { animations: AnimationClip[]; droppedChannels: number };
+  };
+}
+
+export type AssetJobKind = keyof AssetJobs;

@@ -94,7 +94,7 @@ export function gltfGeometryId(assetId: string, meshIndex: number, primitiveInde
   return `gltf_${assetId}_m${meshIndex}_p${primitiveIndex}`;
 }
 
-const GLTF_TEXTURE_SLOTS = [
+export const GLTF_TEXTURE_SLOTS = [
   'baseColorTexture',
   'metallicRoughnessTexture',
   'normalTexture',
