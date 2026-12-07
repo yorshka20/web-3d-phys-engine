@@ -9,8 +9,16 @@ import type { SkillKey } from '@animation/locomotion/graph';
 export interface HGRPUltimateState {
   // The mode (the character's `modes`) the ultimate opens and its seconds; a mode without a
   // known length stays closed. For a mode the data opens and closes itself (a buff of no end
-  // switches it), the seconds cap each opening
-  mode?: { id: string; seconds?: number };
+  // switches it), the seconds cap each opening. `keys` maps keys while it is on beyond the
+  // mode's own mapping (a variant the data selects by a condition it does not carry); a buff of
+  // `pausedBy` stops its clock for the length of the action creating the buff (the buff's own
+  // length is not in the data)
+  mode?: {
+    id: string;
+    seconds?: number;
+    keys?: Partial<Record<SkillKey, string>>;
+    pausedBy?: readonly string[];
+  };
   // Keys the ultimate maps to another skill, for the seconds the ultimate's blackboard entry
   // `seconds` holds
   keys?: { key: SkillKey; skill: string; seconds: { blackboard: string } }[];
@@ -20,8 +28,16 @@ export interface HGRPUltimateState {
 }
 
 export const HGRP_ULTIMATE_STATES: Readonly<Record<string, HGRPUltimateState>> = {
-  // Provisional: the buff that opens the mode has no limited lifetime in the data
-  chr_0016_laevat: { mode: { id: 'ult', seconds: 30 } },
+  // Provisional: the buff that opens the mode has no limited lifetime in the data. The skill key
+  // casts its variant while the mode is on, which pauses the mode
+  chr_0016_laevat: {
+    mode: {
+      id: 'ult',
+      seconds: 30,
+      keys: { skill: 'chr_0016_laevat_normal_skill_during_ult' },
+      pausedBy: ['buff_chr_0016_laevat_pause_ult'],
+    },
+  },
   // The ultimate's own blackboard `duration`, which the buff opening the mode takes
   chr_0017_yvonne: { mode: { id: 'ult', seconds: 12 } },
   chr_0027_tangtang: { mode: { id: 'ult', seconds: 15 } },

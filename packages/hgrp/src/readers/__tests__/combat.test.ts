@@ -376,6 +376,41 @@ describe('hgrpCombatPlan', () => {
     ]);
   });
 
+  // Shaped after laevat's ultimate: while its mode is on the skill key casts a variant, whose
+  // timeline creates a buff that stops the mode's clock
+  it('maps the table’s keys while its mode is on, and pauses it where a timeline creates its pause buff', () => {
+    const ring = {
+      ...ULT_BATTLE,
+      bundle: { ...ULT_BATTLE.bundle, allActiveSkillId: ['sk', 'sk_ult', 'ult'] },
+      modes: [
+        {
+          modeId: 'm',
+          modeLayer: 0,
+          overrideNormalAttackList: false,
+          normalAttackList: [],
+          overrideCmdMapping: false,
+          cmdMapping: { _keyData: [], _valueData: [] },
+        },
+      ],
+      skills: {
+        ...ULT_BATTLE.skills,
+        sk_ult: skill(60, 30, [
+          animation(0, 60, 'Skill01'),
+          { kind: 'createBuff', start: 0, end: 45, buffs: ['pause'] },
+        ]),
+      },
+    } as unknown as HGRPBattle;
+    const plan = hgrpCombatPlan(ring, {
+      mode: { id: 'm', seconds: 30, keys: { skill: 'sk_ult' }, pausedBy: ['pause'] },
+    });
+    expect(plan.modes).toEqual([{ id: 'm', layer: 0, keys: { skill: 'sk_ult' } }]);
+    expect(plan.keys.skill).toEqual(['sk', 'sk_ult']);
+    expect(plan.hooks).toContainEqual({
+      on: { kind: 'marker', skill: 'sk_ult', at: 0 },
+      action: { kind: 'pauseMode', mode: 'm', lifetime: { kind: 'seconds', seconds: 1.5 } },
+    });
+  });
+
   // Shaped after zhuangfy's ultimate: the buff switching her mode lasts its own time and is
   // created as the transformation begins, partway into the ultimate
   it('opens the table’s mode where the ultimate creates the buff switching it', () => {

@@ -285,4 +285,31 @@ describe('CombatModeSystem', () => {
     // The mode is over mid-chain: the next attack starts the normal combo
     expect(combo.next).toBe(0);
   });
+
+  it('stops a mode’s clock while a pause of it lasts', async () => {
+    const states = replace(
+      [{ id: 'm', layer: '0' }],
+      [
+        {
+          on: { kind: 'enter', state: 'cast', id: 'ult' },
+          action: { kind: 'openMode', mode: 'm', lifetime: { kind: 'seconds', seconds: 2 } },
+        },
+        {
+          on: { kind: 'marker', skill: 'sk', at: 0 },
+          action: { kind: 'pauseMode', mode: 'm', lifetime: { kind: 'seconds', seconds: 1 } },
+        },
+      ],
+    );
+    cast.begin('ult');
+    await frame(0.5);
+    cast.begin('sk');
+    await frame(0.1);
+    const [mode] = states.on('mode');
+    const left = mode.remaining;
+    await frame(0.5);
+    expect(mode.remaining).toBe(left);
+    await frame(0.6);
+    await frame(0.1);
+    expect(mode.remaining).toBeLessThan(left);
+  });
 });

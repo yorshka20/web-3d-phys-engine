@@ -35,7 +35,8 @@ export function stepCombatStates(world: World, entity: Entity, deltaTime: number
 
   for (const state of [...states.states]) {
     if (!state.open) continue;
-    if (state.remaining !== Infinity && (state.remaining -= deltaTime) <= 0) {
+    if (state.paused > 0 || state.remaining === Infinity) continue;
+    if ((state.remaining -= deltaTime) <= 0) {
       exit(at, state, 'expired');
     }
   }
@@ -91,6 +92,7 @@ function enter(
     children: [],
     undo: [],
     remaining,
+    paused: 0,
     open: true,
   };
   at.states.states.push(state);
@@ -130,6 +132,14 @@ function run(at: Combatant, action: CombatAction, source: CombatState): void {
     }
     case 'closeMode':
       for (const state of at.states.on('mode', action.mode)) exit(at, state, 'released');
+      return;
+    case 'pauseMode':
+      open(at, 'pause', action.mode, action.lifetime, source, (state) => {
+        for (const mode of at.states.on('mode', action.mode)) {
+          mode.paused++;
+          state.undo.push(() => void mode.paused--);
+        }
+      });
       return;
     case 'changeKey': {
       const slots = at.entity.tryGetComponent(SkillSlotsComponent);

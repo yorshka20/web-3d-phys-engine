@@ -304,6 +304,12 @@ function modeOf(mode: HGRPMode): CombatModeDef {
   return Object.keys(keys).length > 0 ? { ...def, keys } : def;
 }
 
+// `def` with what the ultimate's table adds to it: keys it maps beyond its own mapping
+function withTable(def: CombatModeDef, state: HGRPUltimateState | undefined): CombatModeDef {
+  const keys = state?.mode?.id === def.id ? state.mode.keys : undefined;
+  return keys ? { ...def, keys: { ...def.keys, ...keys } } : def;
+}
+
 // The attacks of a mode in the order its attack command plays them: the one it starts with, then
 // its attack list on from there
 function modeAttackList(def: CombatModeDef, mode: HGRPMode): string[] {
@@ -341,7 +347,7 @@ export function hgrpCombatPlan(
       if (!mode || modes.some((def) => def.id === id)) continue;
       const events = buffEvents(battle, held, buff);
       if (events.creates.length === 0) continue;
-      const def = modeOf(mode);
+      const def = withTable(modeOf(mode), state);
       modes.push(def);
       const cap = state?.mode?.id === id ? state.mode.seconds : undefined;
       hooks.push(
@@ -375,7 +381,7 @@ export function hgrpCombatPlan(
     else if (state.mode.seconds === undefined || !ultimate) {
       notes.push(`mode ${mode.modeId} has no known length: not opened`);
     } else {
-      const def = modeOf(mode);
+      const def = withTable(modeOf(mode), state);
       modes.push(def);
       const creates = Object.entries(battle.modeBuffs)
         .filter(([, buff]) => buff.modes.includes(def.id))
@@ -395,6 +401,18 @@ export function hgrpCombatPlan(
         });
       }
       attackLists.push(modeAttackList(def, mode));
+    }
+  }
+
+  // A buff stopping the table's mode's clock, for the length of the action creating it
+  const paused =
+    state?.mode && modes.some((def) => def.id === state.mode!.id) ? state.mode : undefined;
+  for (const buff of paused?.pausedBy ?? []) {
+    for (const { skill, at, seconds } of buffEvents(battle, held, buff).creates) {
+      hooks.push({
+        on: marker(skill, at),
+        action: { kind: 'pauseMode', mode: paused!.id, lifetime: { kind: 'seconds', seconds } },
+      });
     }
   }
 
@@ -557,21 +575,26 @@ function marker(skill: string, at: number): CombatEvent {
 // with the buff on, the mode it switches is on all the same. Any other branch the cook could
 // not decide is left out.
 function buffEvents(battle: HGRPBattle, held: ReadonlySet<string>, buff: string) {
-  const creates: { skill: string; at: number }[] = [];
+  // A create's `seconds`: the length of the action creating the buff
+  const creates: { skill: string; at: number; seconds: number }[] = [];
   const finishes: { skill: string; at: number }[] = [];
   for (const id of held) {
     const skill = battle.skills[id];
     if (!skill) continue;
-    const at = (frame: number) => ({ skill: id, at: frame / skill.frameRate });
+    const at = (frame: number, end = frame) => ({
+      skill: id,
+      at: frame / skill.frameRate,
+      seconds: (end - frame) / skill.frameRate,
+    });
     for (const action of skill.actions) {
       if (action.kind === 'createBuff' && action.buffs.includes(buff))
-        creates.push(at(action.start));
+        creates.push(at(action.start, action.end));
       if (action.kind === 'finishBuff' && action.buffs.includes(buff))
         finishes.push(at(action.start));
       if (action.kind === 'branch' && asksWithout(action.conditions, buff)) {
         for (const inner of action.then) {
           if (inner.kind === 'createBuff' && inner.buffs.includes(buff))
-            creates.push(at(inner.start));
+            creates.push(at(inner.start, inner.end));
         }
       }
     }

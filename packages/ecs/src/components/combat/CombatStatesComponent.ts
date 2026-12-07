@@ -20,9 +20,10 @@ export interface CombatModeDef {
 
 /**
  * What a character's combat is in: a cast of a skill (id: the skill), a combat mode (id: the
- * mode) or a change of the skill a key casts (id: the key).
+ * mode), a change of the skill a key casts (id: the key) or a pause of a mode's clock (id: the
+ * mode).
  */
-export type CombatStateKind = 'cast' | 'mode' | 'key';
+export type CombatStateKind = 'cast' | 'mode' | 'key' | 'pause';
 
 /**
  * Why a state ended: it ran its course (`completed`: a cast played out), something cut it
@@ -57,6 +58,8 @@ export type CombatEvent =
 export type CombatAction =
   | { kind: 'openMode'; mode: string; lifetime: CombatLifetime }
   | { kind: 'closeMode'; mode: string }
+  // Stops the clock of the mode on while it lasts
+  | { kind: 'pauseMode'; mode: string; lifetime: CombatLifetime }
   // Changes the skill a key casts (SkillSlotsComponent): for good, or as a key state of the
   // change's lifetime
   | { kind: 'changeKey'; change: SkillSlotChange };
@@ -75,8 +78,9 @@ export interface CombatState {
   children: CombatState[];
   // Undoes what entering it did, newest last; told why it ended
   undo: ((reason: CombatExitReason) => void)[];
-  // Seconds left (Infinity for none)
+  // Seconds left (Infinity for none); the clock stands while `paused` is above 0
   remaining: number;
+  paused: number;
   // A key state's end on its owning cast's timeline
   until?: number;
   // A cast state's SkillCastComponent.cast, and the index of its next marker
