@@ -55,6 +55,9 @@ export class AttackComboComponent extends Component {
   // The segment last begun, -1 for none, and the seconds since it began
   segment = -1;
   elapsed = 0;
+  // Whether the segment last begun still chains on (a combat mode ending cuts the chain through
+  // its own attacks: the next attack starts afresh)
+  chained = true;
   // The graph's state when last seen
   graphState: string | undefined = undefined;
 
@@ -71,7 +74,8 @@ export class AttackComboComponent extends Component {
   /** The segment an attack asked now plays. */
   get next(): number {
     const segment = this.segments[this.segment];
-    return segment?.chains.find((window) => this.within(window))?.next ?? this.start;
+    const chain = this.chained ? segment?.chains.find((window) => this.within(window)) : undefined;
+    return chain?.next ?? this.start;
   }
 
   /** Whether an attack asked now may cut the segment begun last short. */
@@ -82,10 +86,23 @@ export class AttackComboComponent extends Component {
     return segment.allows.some((window) => this.within(window) && window.next.includes(next));
   }
 
+  /** Begins `segment`, on its own clock. */
+  begin(segment: number): void {
+    this.segment = segment;
+    this.elapsed = 0;
+    this.chained = true;
+  }
+
   /** Ends the chain: the next attack starts the combo over. */
   breakChain(): void {
     this.segment = -1;
     this.elapsed = 0;
+    this.chained = true;
+  }
+
+  /** Keeps the segment under way but ends its chain: the next attack starts afresh. */
+  cutChain(): void {
+    this.chained = false;
   }
 
   recreate(props: AttackComboProps): void {

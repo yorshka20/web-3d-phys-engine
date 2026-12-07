@@ -27,8 +27,7 @@ export class AttackComboSystem extends System {
         combo.graphState = graph.state;
         const begun = combo.segments.findIndex((segment) => segment.states[0] === graph.state);
         if (begun >= 0) {
-          combo.segment = begun;
-          combo.elapsed = 0;
+          combo.begin(begun);
         }
       }
       if (entity.tryGetComponent(CharacterMovementComponent)?.jumping) combo.breakChain();

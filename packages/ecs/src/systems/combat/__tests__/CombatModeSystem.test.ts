@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AttackComboComponent } from '../../../components/combat/AttackComboComponent';
 import { JUMP_PARAM, KEY_CAST_PARAMS } from '@animation/locomotion/graph';
 import type { AnimGraphInstance } from '@animation/graph/program';
 import {
@@ -251,5 +252,37 @@ describe('CombatModeSystem', () => {
     character.getComponent<CombatStatesComponent>(CombatStatesComponent.componentName).unload();
     expect(slots.skillFor('skill')).toBe('sk');
     expect(slots.skillFor('ultimate')).toBe('ult');
+  });
+
+  it('starts the combo with the mode’s attack, and ends the chain through its attacks with it', async () => {
+    const [character] = world.getEntitiesWithComponents([CombatStatesComponent]);
+    const window = { start: 0, end: 10 };
+    const combo = new AttackComboComponent({
+      param: 'combo',
+      openParam: 'open',
+      segments: [
+        { skill: 'a1', states: ['a1'], chains: [{ ...window, next: 0 }], exclusive: 0, allows: [] },
+        { skill: 'u1', states: ['u1'], chains: [{ ...window, next: 2 }], exclusive: 0, allows: [] },
+        { skill: 'u2', states: ['u2'], chains: [{ ...window, next: 1 }], exclusive: 0, allows: [] },
+      ],
+    });
+    character.addComponent(combo);
+    replace(
+      [{ id: 'm', layer: '0', attack: 'u1' }],
+      [
+        {
+          on: { kind: 'enter', state: 'cast', id: 'ult' },
+          action: { kind: 'openMode', mode: 'm', lifetime: { kind: 'seconds', seconds: 1 } },
+        },
+      ],
+    );
+    cast.begin('ult');
+    await frame();
+    expect(combo.next).toBe(1);
+    combo.begin(2);
+    expect(combo.next).toBe(1);
+    await frame(1);
+    // The mode is over mid-chain: the next attack starts the normal combo
+    expect(combo.next).toBe(0);
   });
 });

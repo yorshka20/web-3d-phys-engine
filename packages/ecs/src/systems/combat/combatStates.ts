@@ -179,7 +179,15 @@ function enterMode(at: Combatant, def: CombatModeDef, state: CombatState): void 
   const { entity, world } = at;
   const combo = entity.tryGetComponent(AttackComboComponent);
   const start = def.attack ? (combo?.segments.findIndex((s) => s.skill === def.attack) ?? -1) : -1;
-  if (combo && start >= 0) state.undo.push(combo.starts.lay(start));
+  if (combo && start >= 0) {
+    const lift = combo.starts.lay(start);
+    const own = chainedFrom(combo, start);
+    // The mode's attacks chain into one another only while it is on
+    state.undo.push(() => {
+      lift();
+      if (own.has(combo.segment)) combo.cutChain();
+    });
+  }
   const slots = entity.tryGetComponent(SkillSlotsComponent);
   if (slots && def.keys) state.undo.push(slots.modeKeys.lay(def.keys));
   const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
@@ -201,4 +209,16 @@ function enterMode(at: Combatant, def: CombatModeDef, state: CombatState): void 
     draw(true);
     state.undo.push(() => draw(false));
   }
+}
+
+// The segments an attack begun at `start` chains through
+function chainedFrom(combo: AttackComboComponent, start: number): Set<number> {
+  const reached = new Set<number>();
+  const visit = (index: number) => {
+    if (reached.has(index) || !combo.segments[index]) return;
+    reached.add(index);
+    for (const chain of combo.segments[index].chains) visit(chain.next);
+  };
+  visit(start);
+  return reached;
 }
