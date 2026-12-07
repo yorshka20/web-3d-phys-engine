@@ -44,7 +44,12 @@ describe('CharacterMovementSystem', () => {
   });
 
   // Where the pivot is drawn
-  const feet = () => vec3.transformMat4(vec3.create(), movement.pivot, transform.getWorldMatrix());
+  const feet = () =>
+    vec3.transformMat4(
+      vec3.create(),
+      movement.pivot,
+      transform.getWorldMatrix(new Float32Array(16)),
+    );
 
   it('speeds up to the gait and travels along its facing, at its drawn scale', async () => {
     intent.direction[1] = 1;

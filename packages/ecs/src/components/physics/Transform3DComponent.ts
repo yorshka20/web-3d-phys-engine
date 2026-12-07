@@ -2,6 +2,8 @@ import { Component } from '@ecs/core/ecs/Component';
 import { Vec3 } from '@ecs/types/types';
 import { mat4, quat } from 'gl-matrix';
 
+const scratchRotation = quat.create();
+
 interface Transform3DProps {
   position: Vec3;
   rotation?: Vec3; // Euler angles in radians [x, y, z]
@@ -135,13 +137,12 @@ export class Transform3DComponent extends Component {
     this.rotationVelocity[2] += delta[2];
   }
 
-  getWorldMatrix(): Float32Array {
-    const worldMatrix = mat4.create();
-
+  /** Writes the entity's world matrix into `out`: its TRS under parentMatrix. */
+  getWorldMatrix<T extends mat4>(out: T): T {
     mat4.fromRotationTranslationScale(
-      worldMatrix,
+      out,
       quat.fromEuler(
-        quat.create(),
+        scratchRotation,
         (this.rotation[0] * 180) / Math.PI,
         (this.rotation[1] * 180) / Math.PI,
         (this.rotation[2] * 180) / Math.PI,
@@ -150,10 +151,9 @@ export class Transform3DComponent extends Component {
       this.scale,
     );
     if (this.parentMatrix) {
-      mat4.multiply(worldMatrix, this.parentMatrix, worldMatrix);
+      mat4.multiply(out, this.parentMatrix, out);
     }
-
-    return new Float32Array(worldMatrix);
+    return out;
   }
 
   reset(): void {

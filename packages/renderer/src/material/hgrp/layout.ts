@@ -17,7 +17,7 @@ import {
   HGRP_LEAF_PARAMS,
   hgrpParamsStructForVariant,
 } from './params';
-import { HGRPParamsStruct, HGRPUniformField, readHGRPParam } from './primitives';
+import { HGRPParamsStruct, HGRPUniformField, writeHGRPColorParam } from './primitives';
 
 // Byte layouts of the uniform structs and the packer that fills them from a descriptor.
 // Offsets come from the WGSL alignment rules applied to the field tables (uniformStruct.ts),
@@ -133,15 +133,24 @@ export function hgrpParamsLayoutForVariant(variant: HGRPShaderVariant): HGRPPara
 }
 
 // Pack a material's params into the struct's byte layout (the buffer the shader reads at
-// group 2 binding 0). Bytes not covered by a field are alignment padding and stay zero.
+// group 2 binding 0), the first byteSize / 4 floats of `out`. Bytes not covered by a field are
+// alignment padding and are zero.
 export function packHGRPParams(
   layout: HGRPParamsLayout,
   material: HGRPMaterialDescriptor,
+  out = new Float32Array(layout.byteSize / 4),
 ): Float32Array {
-  const out = new Float32Array(layout.byteSize / 4);
+  out.fill(0, 0, layout.byteSize / 4);
   for (const field of layout.fields) {
-    const value = field.pack ? field.pack(material) : readHGRPParam(material, field.params[0]);
     const index = field.offset / 4;
+    const param = field.params[0];
+    if (!field.pack) {
+      // readHGRPParam, written in place
+      if (param.kind === 'float') out[index] = material.floats[param.key] ?? param.default;
+      else writeHGRPColorParam(out, index, param, material.colors[param.key] ?? param.default);
+      continue;
+    }
+    const value = field.pack(material);
     if (typeof value === 'number') {
       out[index] = value;
     } else {

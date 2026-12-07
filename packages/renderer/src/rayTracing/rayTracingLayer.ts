@@ -550,7 +550,7 @@ export class RayTracingLayer extends CanvasLayer {
         Transform3DComponent.componentName,
       );
       if (!light?.enabled || !transform) continue;
-      const world = transform.getWorldMatrix();
+      const world = transform.getWorldMatrix(new Float32Array(16));
 
       lights.push({
         position: [world[12], world[13]],

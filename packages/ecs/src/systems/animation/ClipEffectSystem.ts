@@ -64,6 +64,7 @@ export class ClipEffectSystem extends System {
   private readonly parent = mat4.create();
   private readonly node = mat4.create();
   private readonly placed = mat4.create();
+  private readonly hostWorld = mat4.create();
   private readonly poses = new ClipPoseSampler();
 
   constructor() {
@@ -203,7 +204,11 @@ export class ClipEffectSystem extends System {
       this.poses.nodeMatrix(model, stationaryOn, 0, trigger.node, this.node);
       placeOnSocket(this.placed, this.node, trigger.local, STATIONARY_PLACEMENT);
       mat4.scale(this.placed, this.placed, trigger.animatorScale);
-      mat4.multiply(this.parent, hostTransform?.getWorldMatrix() ?? mat4.create(), this.placed);
+      mat4.multiply(
+        this.parent,
+        hostTransform?.getWorldMatrix(this.hostWorld) ?? mat4.identity(this.hostWorld),
+        this.placed,
+      );
       parentMatrix = Float32Array.from(this.parent);
     }
     return addEffectEntity(this.world, {

@@ -17,7 +17,7 @@ import {
   takeoffVelocity,
 } from './motion';
 import { animatorHash } from '@animation/clip/parameters';
-import { quat, vec3 } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 
 const ROOT_MOTION_WEIGHT = animatorHash('RootMotionWeight');
 const ROOT_MOTION_ROTATION_WEIGHT = animatorHash('RootMotionRotationWeight');
@@ -76,7 +76,7 @@ export class CharacterMovementSystem extends System {
         const ground = vec3.transformMat4(
           vec3.create(),
           movement.pivot,
-          transform.getWorldMatrix(),
+          transform.getWorldMatrix(mat4.create()),
         );
         movement.ground = [ground[0], ground[1], ground[2]];
         movement.yaw = transform.rotation[1];

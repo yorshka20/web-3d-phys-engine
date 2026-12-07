@@ -11,10 +11,11 @@ export interface WorldSphere {
 
 const scratchPoint = vec3.create();
 const scratchMatrix = mat4.create();
+const scratchWorld = mat4.create();
 
 /** The world scale of the entity's model space: its world matrix's x axis length. */
 export function entityWorldScale(entity: Entity): number | undefined {
-  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix();
+  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix(scratchWorld);
   return world ? Math.hypot(world[0], world[1], world[2]) : undefined;
 }
 
@@ -24,7 +25,7 @@ export function entityWorldScale(entity: Entity): number | undefined {
  */
 export function entityWorldSphere(entity: Entity): WorldSphere | undefined {
   const bounds = entity.tryGetComponent(ModelBoundsComponent);
-  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix();
+  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix(scratchWorld);
   if (!bounds || !world) return undefined;
   const { min, max } = bounds;
   vec3.set(scratchPoint, (min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
@@ -42,7 +43,7 @@ export function jointWorldPosition(
   entity: Entity,
   node: number,
 ): [number, number, number] | undefined {
-  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix();
+  const world = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix(scratchWorld);
   const matrices = entity.tryGetComponent(SkeletonComponent)?.worldMatrices;
   if (!world || !matrices || node < 0 || (node + 1) * 16 > matrices.length) return undefined;
   mat4.multiply(scratchMatrix, world, matrices.subarray(node * 16, node * 16 + 16) as mat4);

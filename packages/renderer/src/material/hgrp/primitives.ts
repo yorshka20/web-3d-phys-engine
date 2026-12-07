@@ -114,12 +114,22 @@ export function hgrpColorParamValue(param: HGRPColorParam, stored: HGRPVec4): HG
   if (param.space === 'linear') {
     return stored;
   }
-  return [
-    unityGammaToLinear(stored[0]),
-    unityGammaToLinear(stored[1]),
-    unityGammaToLinear(stored[2]),
-    stored[3],
-  ];
+  return writeHGRPColorParam([0, 0, 0, 0], 0, param, stored);
+}
+
+/** hgrpColorParamValue written into `out` at `offset`: alpha is never converted. */
+export function writeHGRPColorParam<T extends { [index: number]: number }>(
+  out: T,
+  offset: number,
+  param: HGRPColorParam,
+  stored: HGRPVec4,
+): T {
+  const linear = param.space === 'linear';
+  out[offset] = linear ? stored[0] : unityGammaToLinear(stored[0]);
+  out[offset + 1] = linear ? stored[1] : unityGammaToLinear(stored[1]);
+  out[offset + 2] = linear ? stored[2] : unityGammaToLinear(stored[2]);
+  out[offset + 3] = stored[3];
+  return out;
 }
 
 export function f32(

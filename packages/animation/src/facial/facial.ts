@@ -2,6 +2,7 @@ import { mat3, quat, vec3 } from 'gl-matrix';
 import type { AnimationSampler } from '../clip/types';
 import type { AnimatedModel } from '../rig';
 import { sampleAnimationSampler } from '../clip/sampler';
+import { copyAt, quatAt } from '../math';
 
 /**
  * The data's facial layer (kb learnings animation-pipeline「脸部层数据：格式与求值规则」): face bones driven by
@@ -357,6 +358,8 @@ const baseT = vec3.create();
 const baseS = vec3.create();
 const clipQ = quat.create();
 const frameT = vec3.create();
+const framePreQ = quat.create();
+const framePostQ = quat.create();
 let accum = new Float32Array(0);
 
 /**
@@ -388,21 +391,28 @@ function rigBoneLocal(
     return;
   }
   // t' = preT + preQ · (t + q · (s ∘ postT)), q' = preQ · q · postQ
-  const postT = rig.postT.subarray(b * 3, b * 3 + 3);
-  vec3.set(frameT, src[a + 6] * postT[0], src[a + 7] * postT[1], src[a + 8] * postT[2]);
+  const postT = b * 3;
+  vec3.set(
+    frameT,
+    src[a + 6] * rig.postT[postT],
+    src[a + 7] * rig.postT[postT + 1],
+    src[a + 8] * rig.postT[postT + 2],
+  );
   vec3.transformQuat(frameT, frameT, outQ);
   vec3.set(outT, src[a], src[a + 1], src[a + 2]);
   vec3.add(outT, outT, frameT);
-  const preQ = rig.preQ.subarray(b * 4, b * 4 + 4);
+  const preQ = quatAt(framePreQ, rig.preQ, b * 4);
   vec3.transformQuat(outT, outT, preQ);
   for (let k = 0; k < 3; k++) outT[k] += rig.preT[b * 3 + k];
   quat.multiply(outQ, preQ, outQ);
-  quat.multiply(outQ, outQ, rig.postQ.subarray(b * 4, b * 4 + 4));
+  quat.multiply(outQ, outQ, quatAt(framePostQ, rig.postQ, b * 4));
   // The scale in the frame's axes: diag(Rᵀ · S · R), R the frame's rotation
-  const postS = rig.postS.subarray(b * 9, b * 9 + 9);
+  const postS = b * 9;
   for (let i = 0; i < 3; i++) {
     outS[i] =
-      postS[i * 3] * src[a + 6] + postS[i * 3 + 1] * src[a + 7] + postS[i * 3 + 2] * src[a + 8];
+      rig.postS[postS + i * 3] * src[a + 6] +
+      rig.postS[postS + i * 3 + 1] * src[a + 7] +
+      rig.postS[postS + i * 3 + 2] * src[a + 8];
   }
 }
 
@@ -428,7 +438,7 @@ export function applyFacialPose(
   if (applyWeight <= 0) return;
   const boneCount = rig.nodes.length;
   if (accum.length < boneCount * 9) accum = new Float32Array(boneCount * 9);
-  accum.set(rig.rest.subarray(0, boneCount * 9));
+  copyAt(accum, 0, rig.rest, 0, boneCount * 9);
   for (let c = 0; c < weights.length; c++) {
     const w = weights[c];
     if (w === 0) continue;

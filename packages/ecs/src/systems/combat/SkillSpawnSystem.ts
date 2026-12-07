@@ -574,7 +574,7 @@ export class SkillSpawnSystem extends System {
 function worldOf(entity: Entity): ReadonlyMat4 {
   return entity
     .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-    .getWorldMatrix();
+    .getWorldMatrix(mat4.create());
 }
 
 function scaleOf(world: ReadonlyMat4): number {

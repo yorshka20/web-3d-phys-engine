@@ -20,6 +20,10 @@ export class Entity implements IEntity {
 
   private label = '';
 
+  // Set by the world while the entity is in it: a component added or removed changes which
+  // queries the entity matches (World.getEntitiesWithComponents)
+  onStructureChanged?: () => void;
+
   // onRemove will be called when the entity is removed from the world
   private onRemovedCallbacks: ((id: string) => void)[] = [];
   // onDestroyed will be called when the entity is removed except by lifecycleSystem
@@ -40,6 +44,7 @@ export class Entity implements IEntity {
 
     this.components.set(component.name, component);
     component.onAttach(this);
+    this.onStructureChanged?.();
   }
 
   removeComponent(componentName: string): void {
@@ -47,6 +52,7 @@ export class Entity implements IEntity {
     if (component) {
       component.onDetach();
       this.components.delete(componentName);
+      this.onStructureChanged?.();
     }
   }
 

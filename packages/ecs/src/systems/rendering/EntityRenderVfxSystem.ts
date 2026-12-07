@@ -140,6 +140,8 @@ interface WantedGhost {
  * (AfterImageGhostComponent), which this system keeps in step with the captures alive.
  */
 export class EntityRenderVfxSystem extends System {
+  private readonly entityWorld = mat4.create();
+
   constructor() {
     super('EntityRenderVfxSystem', SystemPriorities.ENTITY_VFX, 'render');
   }
@@ -175,7 +177,7 @@ export class EntityRenderVfxSystem extends System {
     const model = resolveGLTFModel(entity);
     const transform = entity.tryGetComponent(Transform3DComponent);
     if (playing.length === 0 || !model || !transform) return [];
-    const world = transform.getWorldMatrix();
+    const world = transform.getWorldMatrix(this.entityWorld);
 
     const out: EntityRenderVfxContribution[] = [];
     for (const { helper, playback } of playing) {
@@ -308,7 +310,7 @@ export class EntityRenderVfxSystem extends System {
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
     }) as Transform3DComponent;
-    transform.parentMatrix = hostTransform.getWorldMatrix();
+    transform.parentMatrix = hostTransform.getWorldMatrix(new Float32Array(16));
     ghost.addComponent(transform);
     if (hostSkeleton) {
       ghost.addComponent(this.world.createComponent(SkeletonComponent, {}));

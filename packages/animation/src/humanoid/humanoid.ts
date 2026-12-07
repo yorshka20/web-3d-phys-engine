@@ -1,4 +1,5 @@
 import { mat3, mat4, quat, vec3 } from 'gl-matrix';
+import { mat4At, quatAt, vec3At } from '../math';
 
 /**
  * Unity Humanoid (Mecanim) retargeting: an Avatar's human skeleton plus the muscle-space
@@ -432,6 +433,11 @@ export function applyMuscles(
 }
 
 const scratchLocal = mat4.create();
+const scratchComposeT = new Float64Array(3);
+const scratchComposeQ = new Float64Array(4);
+const scratchComposeS = new Float64Array(3);
+const scratchComposeParent = new Float64Array(16);
+const scratchComposeWorld = new Float64Array(16);
 
 /** Compose the pose's local TRS down the rig's hierarchy; `out` holds 16 floats per node. */
 export function composeRigWorld(
@@ -442,14 +448,21 @@ export function composeRigWorld(
   for (let i = 0; i < rig.nodes.length; i++) {
     mat4.fromRotationTranslationScale(
       scratchLocal,
-      pose.rotations.subarray(i * 4, i * 4 + 4),
-      pose.translations.subarray(i * 3, i * 3 + 3),
-      pose.scales.subarray(i * 3, i * 3 + 3),
+      quatAt(scratchComposeQ, pose.rotations, i * 4),
+      vec3At(scratchComposeT, pose.translations, i * 3),
+      vec3At(scratchComposeS, pose.scales, i * 3),
     );
-    const world = out.subarray(i * 16, i * 16 + 16);
     const parent = rig.nodes[i].parent;
-    if (parent < 0) mat4.copy(world, scratchLocal);
-    else mat4.multiply(world, out.subarray(parent * 16, parent * 16 + 16), scratchLocal);
+    if (parent < 0) {
+      out.set(scratchLocal, i * 16);
+    } else {
+      mat4.multiply(
+        scratchComposeWorld,
+        mat4At(scratchComposeParent, out, parent * 16),
+        scratchLocal,
+      );
+      out.set(scratchComposeWorld, i * 16);
+    }
   }
   return out;
 }

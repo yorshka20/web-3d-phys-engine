@@ -5,6 +5,7 @@ import {
   HGRP_MATERIAL_PARAMS_LAYOUT,
   HGRP_SAMPLER_BINDINGS,
   HGRPMaterialDescriptor,
+  type HGRPParamsLayout,
   hgrpParamsLayoutForVariant,
   hgrpPermutationEnables,
   hgrpShadowCutout,
@@ -92,6 +93,9 @@ export class MaterialBinder {
   @Inject(ServiceTokens.SHADER_MANAGER)
   private accessor shaderManager!: ShaderManager;
 
+  // Every material's params are packed here in turn; writeBuffer copies them out at once
+  private paramsScratch = new Float32Array(0);
+
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
    * Everything a material creates is created under its materialKey (resourceGraph.ts), so it
@@ -175,9 +179,20 @@ export class MaterialBinder {
       };
     });
 
-    this.device.queue.writeBuffer(materialBuffer, 0, packHGRPParams(paramsLayout, material));
+    this.writeHGRPParams(materialBuffer, paramsLayout, material);
 
     return bindGroup;
+  }
+
+  private writeHGRPParams(
+    buffer: GPUBuffer,
+    layout: HGRPParamsLayout,
+    material: HGRPMaterialDescriptor,
+  ): void {
+    const floats = layout.byteSize / 4;
+    if (this.paramsScratch.length < floats) this.paramsScratch = new Float32Array(floats);
+    packHGRPParams(layout, material, this.paramsScratch);
+    this.device.queue.writeBuffer(buffer, 0, this.paramsScratch, 0, floats);
   }
 
   /**
@@ -249,11 +264,7 @@ export class MaterialBinder {
       ],
       label: bindGroupId.id,
     }));
-    this.device.queue.writeBuffer(
-      materialBuffer,
-      0,
-      packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material),
-    );
+    this.writeHGRPParams(materialBuffer, HGRP_MATERIAL_PARAMS_LAYOUT, material);
     return bindGroup;
   }
 

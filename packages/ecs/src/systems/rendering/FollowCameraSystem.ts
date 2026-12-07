@@ -6,7 +6,7 @@ import { CameraControlComponent } from '../../components/rendering/camera/Camera
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { System } from '../../core/ecs/System';
 import { isSceneSurfaceEvent } from '../../utils/sceneSurface';
-import { vec3 } from 'gl-matrix';
+import { mat4, vec3 } from 'gl-matrix';
 
 /**
  * Third-person cameras (CameraControlComponent in 'follow' mode): the camera looks at a point
@@ -20,6 +20,7 @@ import { vec3 } from 'gl-matrix';
  */
 export class FollowCameraSystem extends System {
   private readonly point = vec3.create();
+  private readonly followedWorld = mat4.create();
 
   constructor() {
     super('FollowCameraSystem', SystemPriorities.FOLLOW_CAMERA, 'render', {
@@ -68,7 +69,7 @@ export class FollowCameraSystem extends System {
         }
       }
 
-      vec3.transformMat4(this.point, config.offset, followed.getWorldMatrix());
+      vec3.transformMat4(this.point, config.offset, followed.getWorldMatrix(this.followedWorld));
       if (!state.point) {
         state.point = [this.point[0], this.point[1], this.point[2]];
       } else {

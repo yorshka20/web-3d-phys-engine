@@ -22,6 +22,8 @@ import { ParticleEffectSimulation } from './particles/ParticleEffectSimulation';
 export class ParticleSimulationSystem extends System {
   private readonly camera = vec3.create();
   private readonly identity = mat4.create();
+  private readonly root = mat4.create();
+  private readonly emitterHostWorld = mat4.create();
   private readonly poses = new HostEmitterPoses();
 
   constructor() {
@@ -65,7 +67,8 @@ export class ParticleSimulationSystem extends System {
         target = playing ? playing.elapsed - fx.startTime : fx.simulation.time;
       }
 
-      const root = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
+      const root =
+        entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix(this.root) ?? this.identity;
       fx.simulation.advance(target, root, fx.stopEmittingAt, this.emitterPoses(fx));
       fx.simulation.write(camera);
       fx.finished = fx.simulation.finished(fx.stopEmittingAt);
@@ -81,7 +84,9 @@ export class ParticleSimulationSystem extends System {
     const host = this.world.getEntityById(emitter.host);
     const model = host && resolveGLTFModel(host);
     if (!host || !model) return undefined;
-    const world = host.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
+    const world =
+      host.tryGetComponent(Transform3DComponent)?.getWorldMatrix(this.emitterHostWorld) ??
+      this.identity;
     return this.poses.bind(emitter, model, world) ? this.poses : undefined;
   }
 

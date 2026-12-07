@@ -14,6 +14,12 @@ import {
   isEntityOwnerLink,
 } from './types';
 
+interface QueryNode {
+  children: Map<string, QueryNode>;
+  entities?: readonly Entity[];
+  version?: number;
+}
+
 /**
  * World class that manages all entities and systems
  */
@@ -29,6 +35,14 @@ export class World implements IWorld {
   logicSystems: ISystem[] = [];
 
   private eventEmitter: EventEmitter = new EventEmitter();
+
+  // Query results by component-name path, valid while their version is the structure's:
+  // a frame that adds or removes no entity and no component queries without allocating
+  private structureVersion = 0;
+  private readonly queries: QueryNode = { children: new Map() };
+  private readonly structureChanged = (): void => {
+    this.structureVersion++;
+  };
 
   private timeStopped = false;
   private timeScale = 1;
@@ -97,6 +111,8 @@ export class World implements IWorld {
 
   addEntity(entity: Entity): void {
     this.entities.add(entity);
+    entity.onStructureChanged = this.structureChanged;
+    this.structureVersion++;
     this.entitiesById.set(entity.id, entity);
     this.eventEmitter.emit('entityAdded', entity);
 
@@ -150,6 +166,8 @@ export class World implements IWorld {
     entity.reset();
 
     this.entities.delete(entity);
+    entity.onStructureChanged = undefined;
+    this.structureVersion++;
     this.entitiesById.delete(entity.id);
     this.eventEmitter.emit('entityRemoved', entity);
     // Return entity to pool
@@ -268,10 +286,27 @@ export class World implements IWorld {
   }
 
   // todo: use lru cache
-  getEntitiesWithComponents(componentTypes: { componentName: string }[]): Entity[] {
-    return Array.from(this.entities).filter((entity) =>
-      componentTypes.every((ComponentType) => entity.hasComponent(ComponentType.componentName)),
-    );
+  /**
+   * The entities carrying every one of `componentTypes`. The array is shared by every caller
+   * of the same query until the world's structure changes, and is never mutated afterwards:
+   * removing an entity while iterating it is safe, and it must not be modified.
+   */
+  getEntitiesWithComponents(
+    componentTypes: readonly { componentName: string }[],
+  ): readonly Entity[] {
+    let node = this.queries;
+    for (const { componentName } of componentTypes) {
+      let child = node.children.get(componentName);
+      if (!child) node.children.set(componentName, (child = { children: new Map() }));
+      node = child;
+    }
+    if (node.entities === undefined || node.version !== this.structureVersion) {
+      node.entities = Array.from(this.entities).filter((entity) =>
+        componentTypes.every((ComponentType) => entity.hasComponent(ComponentType.componentName)),
+      );
+      node.version = this.structureVersion;
+    }
+    return node.entities;
   }
 
   getEntitiesByType(type: EntityType): Entity[] {

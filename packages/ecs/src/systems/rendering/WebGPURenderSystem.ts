@@ -150,6 +150,10 @@ export class WebGPURenderSystem extends System {
 
   // A removed entity's GPU resources (its transform slots, palettes, derived materials,
   // particle batches) go with it
+  private readonly entityWorld = mat4.create();
+  private readonly scratchMat3 = mat3.create();
+  private readonly scratchNormal3 = mat3.create();
+
   private readonly releaseEntity = (entity: Entity): void => {
     this.renderer.releaseEntity(entity.numericId);
   };
@@ -500,7 +504,7 @@ export class WebGPURenderSystem extends System {
       return [];
     }
     const gltfModel = assetResolver.rawData as GLTFModel;
-    const entityWorldMatrix = transformComponent.getWorldMatrix();
+    const entityWorldMatrix = transformComponent.getWorldMatrix(this.entityWorld);
     // Palettes are posed by SkeletalAnimationSystem earlier in this same render tick. A rigid
     // model (a sword carried on a socket) has no skeleton of its own.
     const skeleton = entity.tryGetComponent(SkeletonComponent);
@@ -528,12 +532,12 @@ export class WebGPURenderSystem extends System {
         if (skeleton && !skeleton.isNodeActive(instance.node)) return;
       }
       const worldMatrix = gltfInstanceWorldMatrix(
-        mat4.create(),
+        new Float32Array(16),
         entityWorldMatrix,
         instance,
         skeleton,
       );
-      const normalMatrix = this.calculateNormalMatrix(worldMatrix as Float32Array);
+      const normalMatrix = this.calculateNormalMatrix(worldMatrix);
       const uniformKey = `gltf_${entity.id}_i${instanceIndex}`;
       // One palette per (entity, skin): every primitive of a character shares the upload
       const boneMatrices =
@@ -559,7 +563,7 @@ export class WebGPURenderSystem extends System {
           geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
           geometryData: primitive.geometry,
           uniformKey,
-          worldMatrix: new Float32Array(worldMatrix),
+          worldMatrix,
           normalMatrix,
           material: ghost?.material ?? primitive.material,
           materialKey: ghost?.materialKey ?? primitive.material.materialKey,
@@ -609,7 +613,7 @@ export class WebGPURenderSystem extends System {
     const geometryId = this.generateGeometryId(meshComponent, entity);
 
     // Get world matrix from transform
-    const worldMatrix = transformComponent.getWorldMatrix();
+    const worldMatrix = transformComponent.getWorldMatrix(new Float32Array(16));
 
     // Calculate normal matrix (inverse transpose of upper 3x3 world matrix)
     const normalMatrix = this.calculateNormalMatrix(worldMatrix);
@@ -629,7 +633,7 @@ export class WebGPURenderSystem extends System {
         geometryId,
         geometryData: meshComponent.geometryData,
         uniformKey: `mesh_${entity.id}`,
-        worldMatrix: new Float32Array(worldMatrix),
+        worldMatrix,
         normalMatrix,
         material,
         materialKey: material.bindGroupId || material.uniformBufferId || `mesh_mat_${entity.id}`,
@@ -664,7 +668,7 @@ export class WebGPURenderSystem extends System {
     }
 
     // Get world matrix from transform
-    const worldMatrix = transformComponent.getWorldMatrix();
+    const worldMatrix = transformComponent.getWorldMatrix(new Float32Array(16));
 
     // Calculate normal matrix (inverse transpose of upper 3x3 world matrix)
     const normalMatrix = this.calculateNormalMatrix(worldMatrix);
@@ -800,38 +804,24 @@ export class WebGPURenderSystem extends System {
    * Calculate normal matrix from world matrix
    * Returns mat4 format for WGSL compatibility
    */
-  private calculateNormalMatrix(worldMatrix: Float32Array): Float32Array {
+  private calculateNormalMatrix(worldMatrix: mat4): Float32Array {
     // Extract upper 3x3 matrix
-    const matrix3x3 = mat3.create();
-    mat3.fromMat4(matrix3x3, worldMatrix);
+    const matrix3x3 = mat3.fromMat4(this.scratchMat3, worldMatrix);
 
-    // Calculate inverse transpose for normal transformation
-    const normalMatrix3 = mat3.create();
+    // Calculate inverse transpose for normal transformation; a singular matrix keeps identity
+    const normalMatrix3 = mat3.identity(this.scratchNormal3);
     mat3.invert(normalMatrix3, matrix3x3);
     mat3.transpose(normalMatrix3, normalMatrix3);
 
-    // Convert mat3 to mat4 for WGSL compatibility in a more optimized way
-    // Fill the top-left 3x3 of the mat4 with the mat3, rest is identity
-    const normalMatrix4 = new Float32Array([
-      normalMatrix3[0],
-      normalMatrix3[1],
-      normalMatrix3[2],
-      0.0,
-      normalMatrix3[3],
-      normalMatrix3[4],
-      normalMatrix3[5],
-      0.0,
-      normalMatrix3[6],
-      normalMatrix3[7],
-      normalMatrix3[8],
-      0.0,
-      0.0,
-      0.0,
-      0.0,
-      1.0,
-    ]);
-
-    return new Float32Array(normalMatrix4);
+    // Fill the top-left 3x3 of the mat4 with the mat3, rest is identity (WGSL takes a mat4)
+    const normalMatrix4 = new Float32Array(16);
+    for (let column = 0; column < 3; column++) {
+      for (let row = 0; row < 3; row++) {
+        normalMatrix4[column * 4 + row] = normalMatrix3[column * 3 + row];
+      }
+    }
+    normalMatrix4[15] = 1;
+    return normalMatrix4;
   }
 
   /**

@@ -21,6 +21,7 @@ export class SocketSystem extends System {
   }
 
   private readonly placed = mat4.create();
+  private readonly hostWorld = mat4.create();
 
   update(): void {
     for (const entity of this.world.getEntitiesWithComponents([
@@ -43,7 +44,7 @@ export class SocketSystem extends System {
       }
       const parent = (transform.parentMatrix ??= new Float32Array(16));
       placeOnSocket(this.placed, node, socket.local, socket.follow);
-      mat4.multiply(parent, hostTransform.getWorldMatrix(), this.placed);
+      mat4.multiply(parent, hostTransform.getWorldMatrix(this.hostWorld), this.placed);
     }
   }
 }

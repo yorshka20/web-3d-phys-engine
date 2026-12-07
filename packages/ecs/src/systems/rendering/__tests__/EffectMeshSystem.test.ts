@@ -83,7 +83,7 @@ describe('EffectMeshSystem', () => {
     return entity;
   }
 
-  function meshes(): Entity[] {
+  function meshes(): readonly Entity[] {
     return world.getEntitiesWithComponents([EffectMeshComponent]);
   }
 
@@ -97,7 +97,7 @@ describe('EffectMeshSystem', () => {
     ).toMatchObject({ type: 'gltf', assetId: 'stick_model' });
     const placed = stick
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix();
+      .getWorldMatrix(new Float32Array(16));
     // effect root (1, 2, 3) x holder (0, 0.5, 0) x stick (0.25, 0, 0) scaled 2
     expect([placed[12], placed[13], placed[14]]).toEqual([1.25, 2.5, 3]);
     expect(placed[0]).toBe(2);
@@ -116,7 +116,7 @@ describe('EffectMeshSystem', () => {
     const [stick] = meshes();
     const matrix = stick
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix();
+      .getWorldMatrix(new Float32Array(16));
     expect(matrix[12]).toBe(11.25);
     expect(isDrawn(world, stick)).toBe(false);
   });
@@ -169,7 +169,7 @@ describe('EffectMeshSystem', () => {
     const [ribbon] = meshes();
     const placed = ribbon
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix();
+      .getWorldMatrix(new Float32Array(16));
     expect([placed[12], placed[13], placed[14]]).toEqual([1, 2, 3]);
     const palette = ribbon.getComponent<EffectMeshComponent>(
       EffectMeshComponent.componentName,

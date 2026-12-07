@@ -9,6 +9,7 @@ import { writeHumanoidPose } from '../humanoid/binding';
 import { sampleHumanoidClip, sampleHumanoidRoot } from '../humanoid/clip';
 import { MUSCLE_COUNT, solveHumanoidPose, type HumanoidRoot } from '../humanoid/humanoid';
 import type { AnimOverlaySample } from './program';
+import { copyAt, quatAt } from '../math';
 
 /** Everything a frame of animation writes on a skinned model. */
 export interface AnimPoseTarget {
@@ -319,7 +320,7 @@ export class PoseAccumulator {
         quat.normalize(accumulated, accumulated);
         rotations.set(accumulated, r);
       } else {
-        rotations.set(defaults.rotations.subarray(r, r + 4), r);
+        copyAt(rotations, r, defaults.rotations, r, 4);
       }
       if (this.added[node]) this.applyAdded(node, translations, rotations, scales);
     }
@@ -437,7 +438,7 @@ export class PoseAccumulator {
         quat.slerp(accumulated, accumulated, incoming, weight / (covered + weight));
         this.accR.set(accumulated, r);
       } else {
-        this.accR.set(this.sample.rotations.subarray(r, r + 4), r);
+        copyAt(this.accR, r, this.sample.rotations, r, 4);
       }
       return;
     }
@@ -478,8 +479,4 @@ export class PoseAccumulator {
       for (let k = 0; k < sum.length; k++) sum[k] += weight * sample[k];
     });
   }
-}
-
-function quatAt(out: quat, values: Float32Array, offset: number): quat {
-  return quat.set(out, values[offset], values[offset + 1], values[offset + 2], values[offset + 3]);
 }

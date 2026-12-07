@@ -294,7 +294,7 @@ export class CameraModeManager {
   /**
    * Get all camera entities in the world
    */
-  static getCameraEntities(world: World): Entity[] {
+  static getCameraEntities(world: World): readonly Entity[] {
     return world.getEntitiesWithComponents([Camera3DComponent, ActiveCameraTag]);
   }
 

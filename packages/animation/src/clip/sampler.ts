@@ -1,4 +1,5 @@
 import { quat } from 'gl-matrix';
+import { copyAt } from '../math';
 import type { AnimationSampler } from './types';
 
 // ---- sampling ---------------------------------------------------------------------------------
@@ -30,12 +31,12 @@ export function sampleAnimationSampler(
   const valueOffset = interpolation === 'CUBICSPLINE' ? stride : 0;
 
   if (keyCount === 1 || time <= input[0]) {
-    out.set(output.subarray(valueOffset, valueOffset + stride), outOffset);
+    copyAt(out, outOffset, output, valueOffset, stride);
     return;
   }
   if (time >= input[keyCount - 1]) {
     const base = (keyCount - 1) * valueStride + valueOffset;
-    out.set(output.subarray(base, base + stride), outOffset);
+    copyAt(out, outOffset, output, base, stride);
     return;
   }
 
@@ -48,7 +49,7 @@ export function sampleAnimationSampler(
   const b = next * valueStride + valueOffset;
 
   if (interpolation === 'STEP') {
-    out.set(output.subarray(a, a + stride), outOffset);
+    copyAt(out, outOffset, output, a, stride);
     return;
   }
 
@@ -122,7 +123,8 @@ function normalizeQuaternion(out: Float32Array, offset: number): void {
   const y = out[offset + 1];
   const z = out[offset + 2];
   const w = out[offset + 3];
-  const length = Math.hypot(x, y, z, w);
+  // Not Math.hypot: V8 allocates its argument list
+  const length = Math.sqrt(x * x + y * y + z * z + w * w);
   if (length > 0) {
     out[offset] = x / length;
     out[offset + 1] = y / length;

@@ -1,4 +1,5 @@
-import { quat } from 'gl-matrix';
+import { quat, vec3 } from 'gl-matrix';
+import { quatAt, vec3At } from '../math';
 import type { LocalPose } from '../clip/pose';
 
 // Per node and channel: x0, v0, a0, A, B, C, t1
@@ -11,6 +12,8 @@ const offset = quat.create();
 const older = quat.create();
 const inverse = quat.create();
 const rotated = quat.create();
+const scratchAxis = vec3.create();
+const scratchRotation = quat.create();
 
 /**
  * Inertialization (Bollo, "Inertialization: High-Performance Animation Transitions in Gears of
@@ -171,10 +174,9 @@ export class PoseInertializer {
       const angle = this.at(this.rotationCurves, i, t);
       if (angle !== 0) {
         const r = i * 4;
-        quat.setAxisAngle(offset, this.rotationAxes.subarray(v, v + 3), angle);
-        const rotation = pose.rotations.subarray(r, r + 4);
-        quat.multiply(rotated, offset, rotation);
-        rotation.set(rotated);
+        quat.setAxisAngle(offset, vec3At(scratchAxis, this.rotationAxes, v), angle);
+        quat.multiply(rotated, offset, quatAt(scratchRotation, pose.rotations, r));
+        pose.rotations.set(rotated, r);
       }
     }
   }

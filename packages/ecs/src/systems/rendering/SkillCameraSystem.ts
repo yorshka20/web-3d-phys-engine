@@ -168,7 +168,7 @@ export class SkillCameraSystem extends System {
     if (!transform) return false;
     const skeleton = host.tryGetComponent(SkeletonComponent);
     if (skeleton && !skeleton.worldMatrices) return false;
-    mat4.copy(out, transform.getWorldMatrix());
+    transform.getWorldMatrix(out);
     if (skeleton?.worldMatrices) {
       const { node } = skills.mount;
       mat4.multiply(out, out, skeleton.worldMatrices.subarray(node * 16, node * 16 + 16));

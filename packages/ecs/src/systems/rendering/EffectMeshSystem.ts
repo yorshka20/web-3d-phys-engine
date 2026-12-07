@@ -28,6 +28,7 @@ import { EffectPose } from './particles/effectPose';
  */
 export class EffectMeshSystem extends System {
   private readonly identity = mat4.create();
+  private readonly root = mat4.create();
   private readonly bone = mat4.create();
 
   constructor() {
@@ -46,7 +47,8 @@ export class EffectMeshSystem extends System {
       }
       if (fx.meshes.entities.length === 0) continue;
 
-      const root = entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix() ?? this.identity;
+      const root =
+        entity.tryGetComponent(Transform3DComponent)?.getWorldMatrix(this.root) ?? this.identity;
       const onStage = fx.simulation?.onStage ?? true;
       const pose = fx.simulation?.pose ? fx.simulation : undefined;
       for (const id of fx.meshes.entities) {

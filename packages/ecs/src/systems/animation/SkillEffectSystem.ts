@@ -75,7 +75,7 @@ export class SkillEffectSystem extends System {
       if (skeleton && !skeleton.worldMatrices) continue;
       const world = host
         .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-        .getWorldMatrix();
+        .getWorldMatrix(mat4.create());
       const at: HostFrame = {
         host,
         world,

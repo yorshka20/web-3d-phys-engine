@@ -4,6 +4,7 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { GLTFMeshInstance, GLTFModel } from '@renderer/assets/GltfModel';
 import { type Box, jointBoxes } from '@renderer/assets/skinBounds';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
+import { mat4At } from '@animation/math';
 import { mat4, vec3 } from 'gl-matrix';
 
 /** The glTF model an entity's mesh resolves to, once its asset is loaded. */
@@ -28,11 +29,12 @@ export function gltfInstanceWorldMatrix(
 ): mat4 {
   const posedNode =
     instance.skinIndex === undefined && skeleton?.worldMatrices
-      ? skeleton.worldMatrices.subarray(instance.node * 16, instance.node * 16 + 16)
+      ? mat4At(scratchNode, skeleton.worldMatrices, instance.node * 16)
       : undefined;
   return mat4.multiply(out, entityWorld, posedNode ?? instance.worldMatrix);
 }
 
+const scratchNode = mat4.create();
 const scratchMatrix = mat4.create();
 const scratchCorner = vec3.create();
 
@@ -69,8 +71,7 @@ export function growByInstanceBounds(
     return;
   }
   for (const [joint, box] of jointBoxes(geometry) as ReadonlyMap<number, Box>) {
-    const jointMatrix = palette.subarray(joint * 16, joint * 16 + 16);
-    mat4.multiply(scratchMatrix, entityWorld, jointMatrix);
+    mat4.multiply(scratchMatrix, entityWorld, mat4At(scratchNode, palette, joint * 16));
     growByBox(min, max, scratchMatrix, box);
   }
 }

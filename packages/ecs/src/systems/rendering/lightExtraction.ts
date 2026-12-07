@@ -7,6 +7,7 @@ import type { World } from '../../core/ecs/World';
 import { isDrawn } from './visibility';
 
 const rotation = mat3.create();
+const scratchWorld = mat4.create();
 
 /**
  * The frame's lights: every enabled light entity that is on (weight above 0) and drawn, its
@@ -23,7 +24,7 @@ export function extractLights(world: World): LightData[] {
     if (!isDrawn(world, entity)) continue;
     const matrix = entity
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix();
+      .getWorldMatrix(scratchWorld);
     const hgrp = entity.tryGetComponent(HGRPLightComponent);
     const base = {
       color: light.color,

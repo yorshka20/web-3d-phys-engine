@@ -60,6 +60,8 @@ export class MVPUniformManager {
 
   // Constants for uniform buffer layout
   private readonly MVP_BUFFER_SIZE = 416; // 104 floats × 4 bytes
+  private readonly uniformData = new Float32Array(this.MVP_BUFFER_SIZE / 4);
+  private readonly scratchMVP = mat4.create();
   private readonly FLOATS_PER_MATRIX = 16;
   private readonly FLOATS_PER_VECTOR = 4;
 
@@ -375,11 +377,12 @@ export class MVPUniformManager {
     const viewMatrix = camera.viewMatrix;
 
     // Calculate MVP matrix: Projection × View × Model
-    const mvpMatrix = mat4.create();
+    const mvpMatrix = this.scratchMVP;
     mat4.multiply(mvpMatrix, viewMatrix, modelMatrix);
     mat4.multiply(mvpMatrix, projectionMatrix, mvpMatrix);
 
-    const uniformData = new Float32Array(this.MVP_BUFFER_SIZE / 4);
+    // Shared by every draw: writeBuffer copies it before the next draw refills it
+    const uniformData = this.uniformData;
     let offset = 0;
 
     // MVP matrix (16 floats)
@@ -433,6 +436,8 @@ export class MVPUniformManager {
       uniformData[offset + 2] = environmentEffect.wetGlobal;
       uniformData[offset + 3] = environmentEffect.snow;
       uniformData[offset + 4] = environmentEffect.waterlineY;
+    } else {
+      uniformData.fill(0, offset);
     }
 
     return uniformData;

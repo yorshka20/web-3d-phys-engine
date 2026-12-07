@@ -4,6 +4,7 @@ import { SkeletonComponent } from '../../components/rendering/SkeletonComponent'
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFModel } from '@renderer/assets/GltfModel';
+import { mat4At } from '@animation/math';
 import { RigNode } from '@animation/rig';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { nodesByName, poseFromSource } from './poseFromSource';
@@ -21,6 +22,12 @@ export class SkeletonPoseSystem extends System {
   private readonly scratchTranslation = vec3.create();
   private readonly scratchRotation = quat.create();
   private readonly scratchScale = vec3.create();
+  private readonly scratchParent = mat4.create();
+  private readonly scratchWorld = mat4.create();
+  private readonly scratchJointWorld = mat4.create();
+  private readonly scratchInverseBind = mat4.create();
+  private readonly stack: number[] = [];
+  private readonly parents: number[] = [];
   // A posed model's nodes by its source model's (nodesByName), per pair of models
   private readonly nodeMaps = new WeakMap<GLTFModel, WeakMap<GLTFModel, Int32Array>>();
 
@@ -81,8 +88,11 @@ export class SkeletonPoseSystem extends System {
     roots: number[],
   ): void {
     const world = skeleton.worldMatrices!;
-    const stack: number[] = [...roots];
-    const parents: (number | -1)[] = roots.map(() => -1);
+    const { stack, parents } = this;
+    for (const root of roots) {
+      stack.push(root);
+      parents.push(-1);
+    }
 
     while (stack.length > 0) {
       const index = stack.pop()!;
@@ -114,11 +124,15 @@ export class SkeletonPoseSystem extends System {
         this.scratchScale,
       );
 
-      const target = world.subarray(index * 16, index * 16 + 16);
       if (parent < 0) {
-        target.set(this.scratchLocal);
+        world.set(this.scratchLocal, index * 16);
       } else {
-        mat4.multiply(target, world.subarray(parent * 16, parent * 16 + 16), this.scratchLocal);
+        mat4.multiply(
+          this.scratchWorld,
+          mat4At(this.scratchParent, world, parent * 16),
+          this.scratchLocal,
+        );
+        world.set(this.scratchWorld, index * 16);
       }
 
       for (const child of nodes[index].children) {
@@ -135,10 +149,11 @@ export class SkeletonPoseSystem extends System {
       const palette = skeleton.palettes[s];
       for (let j = 0; j < skin.joints.length; j++) {
         mat4.multiply(
-          palette.subarray(j * 16, j * 16 + 16),
-          skeleton.worldMatrices!.subarray(skin.joints[j] * 16, skin.joints[j] * 16 + 16),
-          skin.inverseBindMatrices.subarray(j * 16, j * 16 + 16),
+          this.scratchWorld,
+          mat4At(this.scratchJointWorld, skeleton.worldMatrices!, skin.joints[j] * 16),
+          mat4At(this.scratchInverseBind, skin.inverseBindMatrices, j * 16),
         );
+        palette.set(this.scratchWorld, j * 16);
       }
     }
   }
