@@ -14,6 +14,7 @@ import {
   toggleFreeCamera,
   toggleInspector,
   toggleShortcuts,
+  toggleStateMachine,
   stepTimeScale,
   toggleTimeStop,
 } from './store';
@@ -81,6 +82,17 @@ export function mountHGRPWorkbench(world: World): () => void {
     when: isTimeStopped,
   });
 
+  const offStateMachine = registerShortcut({
+    code: 'KeyM',
+    key: 'M',
+    description: {
+      en: 'Fold or unfold the state machine panel (control mode)',
+      zh: '折叠或展开状态机面板（操控模式）',
+    },
+    handler: toggleStateMachine,
+    when: isControlling,
+  });
+
   const offSlower = registerShortcut({
     code: 'BracketLeft',
     key: '[',
@@ -106,6 +118,7 @@ export function mountHGRPWorkbench(world: World): () => void {
   return () => {
     offInspector();
     offTimeStop();
+    offStateMachine();
     offSlower();
     offFaster();
     offFreeCamera();

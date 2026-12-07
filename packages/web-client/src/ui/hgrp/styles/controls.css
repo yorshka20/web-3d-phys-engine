@@ -516,3 +516,58 @@
 .hgrp-toggle-off:not(:hover) {
   background-color: transparent;
 }
+
+/* ---- Axis gizmo (view gizmo, wind compass) ---- */
+
+.hgrp-axis-gizmo {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.hgrp-axis-gizmo:active {
+  cursor: grabbing;
+}
+
+.hgrp-axis-gizmo-backdrop {
+  fill: rgba(255, 255, 255, 0.06);
+  stroke: transparent;
+  transition: fill 120ms;
+}
+
+.hgrp-axis-gizmo:hover .hgrp-axis-gizmo-backdrop {
+  fill: rgba(255, 255, 255, 0.14);
+}
+
+.hgrp-axis-gizmo-label {
+  fill: #111;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.hgrp-wind-compass {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hgrp-wind-arrow {
+  pointer-events: none;
+}
+
+.hgrp-wind-arrow line {
+  stroke: var(--hgrp-text);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.hgrp-wind-arrow circle {
+  fill: var(--hgrp-text);
+}
+
+.hgrp-field-value,
+.hgrp-field-hint {
+  font-size: 11px;
+  color: var(--hgrp-text-muted);
+}

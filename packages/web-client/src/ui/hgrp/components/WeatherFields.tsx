@@ -1,16 +1,19 @@
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
+import type { WindComponent } from '@ecs/components/environment/WindComponent';
 import { SliderField, SwitchField } from './ControlFields';
 import { useMessages } from './messages';
+import { WindCompass } from './WindCompass';
 
 interface WeatherFieldsProps {
   weather: WeatherComponent;
+  wind: WindComponent | undefined;
   onChange: () => void;
 }
 
 // The rain and the snow on the characters, as the weather drives them (they soak and dry, the snow
 // builds up and melts, over time), and the preview that shows every character at fixed intensities
 // instead
-export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
+export function WeatherFields({ weather, wind, onChange }: WeatherFieldsProps) {
   const t = useMessages().weather;
   const preview = weather.preview;
   const setPreview = (patch: Partial<NonNullable<typeof preview>>) => {
@@ -61,6 +64,22 @@ export function WeatherFields({ weather, onChange }: WeatherFieldsProps) {
           onChange();
         }}
       />
+      {wind && (
+        <>
+          <SliderField
+            label={t.windSpeed}
+            value={wind.speed}
+            min={0}
+            max={20}
+            step={0.1}
+            onChange={(v) => {
+              wind.speed = v;
+              onChange();
+            }}
+          />
+          <WindCompass wind={wind} onChange={onChange} />
+        </>
+      )}
       <SwitchField
         label={t.preview}
         checked={preview !== undefined}

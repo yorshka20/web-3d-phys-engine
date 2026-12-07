@@ -12,6 +12,7 @@ import { SquadBar } from './SquadBar';
 import { StateMachinePanel } from './StateMachinePanel';
 import { TopBar } from './TopBar';
 import { TransportBar } from './TransportBar';
+import { ViewportCorner } from './ViewportCorner';
 import { useWorkbench } from './hooks';
 
 export function WorkbenchApp() {
@@ -34,6 +35,7 @@ export function WorkbenchApp() {
         <EmptyStageHint />
         <RosterPanel />
         <SiteCorner />
+        <ViewportCorner />
         <InspectorDrawer />
         {/* Under control the graph plays what the keys ask for: the transport has nothing to
             drive, the state machine is what there is to see */}

@@ -57,6 +57,7 @@ export function StageTab() {
     activeSceneLightCount,
   } = opts;
   const weather = opts.weather();
+  const wind = opts.wind();
   const currentLook = looks.find((entry) => entry.id === activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
 
@@ -427,7 +428,7 @@ export function StageTab() {
                 : weather.snowing
                   ? t.weatherBadges.snowing
                   : undefined,
-            render: () => <WeatherFields weather={weather} onChange={bump} />,
+            render: () => <WeatherFields weather={weather} wind={wind} onChange={bump} />,
           },
         ]
       : []),

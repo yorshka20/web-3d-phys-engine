@@ -1,8 +1,14 @@
-import { Button, Slider } from '@radix-ui/themes';
-import { Pause, Play, Video } from 'lucide-react';
+import { Button, IconButton, Slider, Tooltip } from '@radix-ui/themes';
+import { ChevronDown, ChevronUp, Pause, Play, Video } from 'lucide-react';
 import { useMemo } from 'react';
 import type { ControlStateView } from '../controlState';
-import { TIME_SCALES, setTimeScale, toggleFreeCamera, toggleTimeStop } from '../store';
+import {
+  TIME_SCALES,
+  toggleStateMachine,
+  setTimeScale,
+  toggleFreeCamera,
+  toggleTimeStop,
+} from '../store';
 import { type Messages, useMessages } from './messages';
 import { useControlState, useWorkbench } from './hooks';
 
@@ -144,15 +150,36 @@ const selectStates = (view: View) => view?.states;
 const selectParams = (view: View) => view?.params;
 
 // Each part below selects what it shows, so a sample wakes only the parts it moved: the clocks
-// every sample, the chips when the state or a crossfade changes, the params when one is set
+// every sample, the chips when the state or a crossfade changes, the params when one is set.
+// Folded, only the line with the playing state stays
 function StateMachineView() {
+  const open = useWorkbench((state) => state.layout.stateMachineOpen);
+  const t = useMessages().stateMachine;
   if (!useControlState(selectControlled)) return null;
   return (
     <aside className="hgrp-statemachine hgrp-glass-panel">
-      <NowLine />
-      <ClipLine />
-      <StateChips />
-      <ParamList />
+      <div className="hgrp-statemachine-head">
+        <NowLine />
+        <Tooltip content={open ? t.collapse : t.expand}>
+          <IconButton
+            size="1"
+            variant="ghost"
+            color="gray"
+            onClick={toggleStateMachine}
+            aria-label={open ? t.collapse : t.expand}
+            aria-expanded={open}
+          >
+            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </IconButton>
+        </Tooltip>
+      </div>
+      {open && (
+        <>
+          <ClipLine />
+          <StateChips />
+          <ParamList />
+        </>
+      )}
     </aside>
   );
 }

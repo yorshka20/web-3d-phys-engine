@@ -5,6 +5,8 @@ import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComp
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
+import { SystemPriorities } from '@ecs/constants/systemPriorities';
+import type { PerformanceSystem } from '@ecs/systems/core/PerformanceSystem';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { ultimateShowSettings } from '@ecs/systems/rendering/visibility';
 import { AnimationClip } from '@animation/clip/types';
@@ -27,7 +29,7 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
-import { hgrpWeather } from '../../stages/hgrp/weather';
+import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import {
   AntiAliasingMode,
@@ -190,6 +192,8 @@ export interface WorkbenchLayoutState {
   transportOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
+  fpsVisible: boolean;
+  stateMachineOpen: boolean;
 }
 
 const LAYOUT_STORAGE_KEY = 'hgrp-workbench-layout-v2';
@@ -201,6 +205,8 @@ function readLayoutMemory(): WorkbenchLayoutState {
     transportOpen: true,
     inspectorOpen: false,
     inspectorTab: 'stage',
+    fpsVisible: true,
+    stateMachineOpen: true,
   };
   try {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
@@ -220,6 +226,11 @@ function readLayoutMemory(): WorkbenchLayoutState {
         parsed.inspectorTab === 'scene'
           ? parsed.inspectorTab
           : defaults.inspectorTab,
+      fpsVisible: typeof parsed.fpsVisible === 'boolean' ? parsed.fpsVisible : defaults.fpsVisible,
+      stateMachineOpen:
+        typeof parsed.stateMachineOpen === 'boolean'
+          ? parsed.stateMachineOpen
+          : defaults.stateMachineOpen,
     };
   } catch {
     return defaults;
@@ -543,6 +554,68 @@ function samplePlayhead(): number {
 
 export const playhead = frameSampleStore(samplePlayhead);
 
+// ---- View orientation ----
+
+/** The active camera's screen axes in world space (unit): right, and up. */
+export interface ViewBasis {
+  right: [number, number, number];
+  up: [number, number, number];
+}
+
+const FRONT_VIEW: ViewBasis = { right: [1, 0, 0], up: [0, 1, 0] };
+
+// Rounded so a camera at rest, or turning by less than the gizmo can show, stores no new sample
+const roundAxis = (m: Float32Array, i: number): [number, number, number] => [
+  Math.round(m[i] * 1000) / 1000,
+  Math.round(m[i + 4] * 1000) / 1000,
+  Math.round(m[i + 8] * 1000) / 1000,
+];
+
+function sampleViewBasis(): ViewBasis {
+  const view = getActiveCameraComponents()?.camera.getViewMatrix();
+  // The view matrix's rows are the camera's axes: row 0 right, row 1 up
+  return view ? { right: roundAxis(view, 0), up: roundAxis(view, 1) } : FRONT_VIEW;
+}
+
+export const viewBasis = frameSampleStore(sampleViewBasis);
+
+// ---- Frame rate ----
+
+// The performance system counts presented frames per second; a sample twice a second shows each
+// count it makes
+export const frameRate = frameSampleStore(
+  () =>
+    connectedWorld
+      ?.getSystem<PerformanceSystem>('PerformanceSystem', SystemPriorities.PERFORMANCE)
+      ?.getFPS() ?? 0,
+  { intervalMs: 500 },
+);
+
+/** Looks at the subject from the end of a world axis: the camera moves out along it. */
+export function viewFromAxis(direction: [number, number, number]): void {
+  const views = cameraViews();
+  if (!views.isOrbiting()) return;
+  if (direction[1] !== 0) {
+    views.setPose({ elevation: (Math.sign(direction[1]) * Math.PI) / 2 });
+  } else {
+    views.setPose({ azimuth: Math.atan2(direction[0], direction[2]), elevation: 0 });
+  }
+}
+
+// Radians per px a drag across the view gizmo turns the camera
+const GIZMO_ORBIT_RATE = 0.01;
+
+/** Turns the orbit camera as a drag across the canvas would. */
+export function orbitCameraBy(dx: number, dy: number): void {
+  const views = cameraViews();
+  const goal = views.current();
+  if (!goal || !views.isOrbiting()) return;
+  views.setPose({
+    azimuth: goal.azimuth - dx * GIZMO_ORBIT_RATE,
+    elevation: goal.elevation + dy * GIZMO_ORBIT_RATE,
+  });
+}
+
 export function notifyInspectorChange(): void {
   refreshStage();
 }
@@ -565,6 +638,18 @@ export function setRosterOpen(open: boolean): void {
 
 export function setTransportOpen(open: boolean): void {
   setLayout({ transportOpen: open });
+}
+
+export function setStateMachineOpen(open: boolean): void {
+  setLayout({ stateMachineOpen: open });
+}
+
+export function toggleStateMachine(): void {
+  setStateMachineOpen(!workbench.getState().layout.stateMachineOpen);
+}
+
+export function setFpsVisible(visible: boolean): void {
+  setLayout({ fpsVisible: visible });
 }
 
 export function setInspectorOpen(open: boolean): void {
@@ -955,6 +1040,7 @@ export function getStageDebugOptions() {
     applyFloorSettings,
     requestFrameHold,
     weather: () => (connectedWorld ? hgrpWeather(connectedWorld) : undefined),
+    wind: () => (connectedWorld ? hgrpWind(connectedWorld) : undefined),
   };
 }
 

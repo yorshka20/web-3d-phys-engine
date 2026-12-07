@@ -7,7 +7,14 @@ import { localeStore } from '../../i18n/locale';
 import type { Locale, Text } from '../../i18n/text';
 import { type CombatStatusView, combatStatus } from '../combatStatus';
 import { type ControlStateView, controlState } from '../controlState';
-import { playhead, workbench, type WorkbenchState } from '../store';
+import {
+  frameRate,
+  playhead,
+  type ViewBasis,
+  viewBasis,
+  workbench,
+  type WorkbenchState,
+} from '../store';
 
 /** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
 export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
@@ -42,4 +49,14 @@ export function useCombatStatus<T>(selector: (view: CombatStatusView | undefined
 /** The playing clip's time, re-rendering the component every frame it moves. */
 export function usePlayheadTime(): number {
   return useStore(playhead);
+}
+
+/** The active camera's orientation, re-rendering the component whenever the view turns. */
+export function useViewBasis(): ViewBasis {
+  return useStore(viewBasis);
+}
+
+/** Frames presented per second, as the performance system last counted them. */
+export function useFrameRate(): number {
+  return useStore(frameRate);
 }

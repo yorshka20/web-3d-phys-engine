@@ -1,5 +1,5 @@
 import { IconButton, Select, Tooltip } from '@radix-ui/themes';
-import { Gamepad2, HelpCircle, Info, Languages, LogOut } from 'lucide-react';
+import { Gamepad2, Gauge, HelpCircle, Info, Languages, LogOut } from 'lucide-react';
 import { setLocale } from '../../i18n/locale';
 import { LOCALES, type Locale } from '../../i18n/text';
 import { useMessages } from './messages';
@@ -7,11 +7,13 @@ import {
   enterControl,
   exitControl,
   setAboutOpen,
+  setFpsVisible,
   setInspectorOpen,
   setInspectorTab,
   setShortcutsOpen,
 } from '../store';
 import { useLocale, useText, useWorkbench } from './hooks';
+import { ToggleIconButton } from './ToggleIconButton';
 
 /**
  * The page's own controls in the top-right corner, apart from the tools that act on the scene:
@@ -24,6 +26,7 @@ export function SiteCorner() {
   const t = m.corner;
   const tx = useText();
   const control = useWorkbench((state) => state.control);
+  const fpsVisible = useWorkbench((state) => state.layout.fpsVisible);
   const subjectName = useWorkbench((state) => state.subjectName);
   const controlLabel = control.controlled
     ? m.camera.exitControl
@@ -40,16 +43,15 @@ export function SiteCorner() {
   return (
     <nav className="hgrp-site-corner hgrp-corner-pill hgrp-glass-panel" aria-label={t.ariaLabel}>
       <Tooltip content={controlLabel}>
-        <IconButton
+        <ToggleIconButton
           size="1"
-          variant={control.controlled ? 'soft' : 'ghost'}
-          color={control.controlled ? undefined : 'gray'}
+          pressed={control.controlled !== undefined}
           disabled={!control.controlled && !control.available}
           onClick={toggleControl}
           aria-label={controlLabel}
         >
           {control.controlled ? <LogOut size={13} /> : <Gamepad2 size={13} />}
-        </IconButton>
+        </ToggleIconButton>
       </Tooltip>
       <span className="hgrp-divider-v" />
       <Tooltip content={m.common.language}>
@@ -70,6 +72,16 @@ export function SiteCorner() {
         </Select.Content>
       </Select.Root>
       <span className="hgrp-divider-v" />
+      <Tooltip content={t.fps}>
+        <ToggleIconButton
+          size="1"
+          pressed={fpsVisible}
+          onClick={() => setFpsVisible(!fpsVisible)}
+          aria-label={t.fps}
+        >
+          <Gauge size={13} />
+        </ToggleIconButton>
+      </Tooltip>
       <Tooltip content={t.shortcuts}>
         <IconButton
           size="1"
