@@ -52,7 +52,7 @@ export function stepCombatStates(world: World, entity: Entity, deltaTime: number
   }
   if (!cast || cast.skill === undefined) return;
   if (!states.cast) {
-    states.cast = enter(at, 'cast', cast.skill, undefined, Infinity);
+    states.cast = enter(at, 'cast', cast.skill, undefined, Infinity, cast.skill);
     states.cast.cast = cast.cast;
     states.cast.marker = 0;
   }
@@ -83,6 +83,7 @@ function enter(
   id: string,
   owner: CombatState | undefined,
   remaining: number,
+  cause: string | undefined,
   effects: (state: CombatState) => void = () => {},
 ): CombatState {
   const state: CombatState = {
@@ -92,7 +93,9 @@ function enter(
     children: [],
     undo: [],
     remaining,
+    duration: remaining,
     paused: 0,
+    cause,
     open: true,
   };
   at.states.states.push(state);
@@ -166,20 +169,21 @@ function open(
   effects: (state: CombatState) => void,
 ): void {
   const holder = source.open ? source : source.owner;
+  const cause = source.cause;
   switch (lifetime.kind) {
     case 'seconds':
-      enter(at, kind, id, undefined, lifetime.seconds, effects);
+      enter(at, kind, id, undefined, lifetime.seconds, cause, effects);
       return;
     case 'endless':
-      enter(at, kind, id, undefined, Infinity, effects);
+      enter(at, kind, id, undefined, Infinity, cause, effects);
       return;
     case 'owner':
-      enter(at, kind, id, holder, Infinity, effects);
+      enter(at, kind, id, holder, Infinity, cause, effects);
       return;
     case 'window':
       // Only a cast on has a timeline to reach the window's end on
       if (!source.open || source.kind !== 'cast') return;
-      enter(at, kind, id, source, Infinity, effects).until = lifetime.until;
+      enter(at, kind, id, source, Infinity, cause, effects).until = lifetime.until;
   }
 }
 

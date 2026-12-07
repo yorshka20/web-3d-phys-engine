@@ -78,9 +78,13 @@ export interface CombatState {
   children: CombatState[];
   // Undoes what entering it did, newest last; told why it ended
   undo: ((reason: CombatExitReason) => void)[];
-  // Seconds left (Infinity for none); the clock stands while `paused` is above 0
+  // Seconds left (Infinity for none), of `duration`; the clock stands while `paused` is above 0
   remaining: number;
+  duration: number;
   paused: number;
+  // The skill whose cast led to it: the cast itself, or the cast whose event opened it or its
+  // opener
+  cause: string | undefined;
   // A key state's end on its owning cast's timeline
   until?: number;
   // A cast state's SkillCastComponent.cast, and the index of its next marker

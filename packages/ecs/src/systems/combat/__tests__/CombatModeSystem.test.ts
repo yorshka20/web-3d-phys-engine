@@ -311,5 +311,6 @@ describe('CombatModeSystem', () => {
     await frame(0.6);
     await frame(0.1);
     expect(mode.remaining).toBeLessThan(left);
+    expect(mode.cause).toBe('ult');
   });
 });

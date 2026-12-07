@@ -1,7 +1,8 @@
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import type { AnimParamType } from '@animation/graph/graph';
 import type { HGRPClipSource } from '@hgrp/assets/sources';
-import { hgrpControlled, onHGRPControlChange } from '../../stages/hgrp/control';
+import { hgrpControlled } from '../../stages/hgrp/control';
+import { controlledFrameSample } from './frameSample';
 
 /** The controlled character's locomotion state machine as it plays this frame. */
 export interface ControlStateView {
@@ -28,10 +29,6 @@ function clipLabels(pool: readonly HGRPClipSource[]): Map<string, string> {
   return labels;
 }
 
-const listeners = new Set<() => void>();
-let view: ControlStateView | undefined;
-let frame = 0;
-
 function read(): ControlStateView | undefined {
   const controlled = hgrpControlled();
   const anim = controlled?.character.entity?.tryGetComponent(AnimGraphComponent);
@@ -54,36 +51,7 @@ function read(): ControlStateView | undefined {
   };
 }
 
-// The graph advances every frame on its own; this samples it once per frame while something
-// displays it
-function sample(): void {
-  frame = requestAnimationFrame(sample);
-  view = read();
-  for (const listener of listeners) listener();
-}
+const sample = controlledFrameSample(read);
 
-let releaseControl: (() => void) | undefined;
-
-export function subscribeControlState(listener: () => void): () => void {
-  listeners.add(listener);
-  if (listeners.size === 1) {
-    view = read();
-    frame = requestAnimationFrame(sample);
-    releaseControl = onHGRPControlChange(() => {
-      view = read();
-      for (const each of listeners) each();
-    });
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) {
-      cancelAnimationFrame(frame);
-      releaseControl?.();
-      releaseControl = undefined;
-    }
-  };
-}
-
-export function getControlState(): ControlStateView | undefined {
-  return view;
-}
+export const subscribeControlState = sample.subscribe;
+export const getControlState = sample.get;

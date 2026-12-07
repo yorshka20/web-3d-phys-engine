@@ -839,3 +839,99 @@
   gap: 6px;
   white-space: nowrap;
 }
+
+/* ---- Combat status of the controlled character (bottom middle, control mode) ---- */
+
+.hgrp-status {
+  position: fixed;
+  left: 50%;
+  bottom: var(--hgrp-edge);
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 2 * var(--hgrp-edge)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 915;
+  pointer-events: none;
+}
+
+.hgrp-status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.hgrp-status-chip {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.hgrp-status-chip-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--hgrp-text-muted);
+}
+
+.hgrp-status-ultimate {
+  width: 100%;
+  padding: 8px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hgrp-status-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hgrp-status-title {
+  font-weight: 600;
+  color: var(--hgrp-accent);
+}
+
+.hgrp-status-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-status-time {
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.hgrp-status-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.hgrp-status-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hgrp-accent);
+  box-shadow: 0 0 8px rgba(242, 194, 27, 0.6);
+}
+
+.hgrp-status-ultimate.paused .hgrp-status-fill,
+.hgrp-status-chip.paused .hgrp-status-chip-fill {
+  background: var(--hgrp-text-muted);
+  box-shadow: none;
+}

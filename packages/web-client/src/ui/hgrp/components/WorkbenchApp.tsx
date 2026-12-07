@@ -1,6 +1,7 @@
 import { Theme } from '@radix-ui/themes';
 import { setAboutOpen, setShortcutsOpen, useWorkbench } from '../store';
 import { AboutDialog } from './AboutDialog';
+import { CombatStatusBar } from './CombatStatusBar';
 import { EmptyStageHint } from './EmptyStageHint';
 import { InspectorDrawer } from './InspectorDrawer';
 import { LoadToast } from './LoadProgress';
@@ -36,6 +37,7 @@ export function WorkbenchApp() {
         {/* Under control the graph plays what the keys ask for: the transport has nothing to
             drive, the state machine is what there is to see */}
         {controlling ? <StateMachinePanel /> : <TransportBar />}
+        {controlling && <CombatStatusBar />}
         <SquadBar />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />

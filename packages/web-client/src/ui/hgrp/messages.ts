@@ -125,6 +125,13 @@ const en = {
     humanoid: 'humanoid',
     more: (count: number) => `${count} more — pick a category or search to narrow the list`,
   },
+  combatStatus: {
+    ariaLabel: 'Combat status',
+    ultimate: 'Ultimate',
+    paused: 'Paused',
+    kinds: { mode: 'Mode', key: 'Key', pause: 'Pause' },
+    keys: { skill: 'Skill', ultimate: 'Ultimate', comboSkill: 'Combo skill' },
+  },
   stateMachine: {
     resume: 'Resume',
     timeStop: 'Time stop',
@@ -460,6 +467,13 @@ const zh: Messages = {
     noAvatarHint: '人形动作，但这个角色没有 Avatar：只有辅助骨会动',
     humanoid: '人形',
     more: (count) => `还有 ${count} 条 —— 选个分类或搜索来缩小列表`,
+  },
+  combatStatus: {
+    ariaLabel: '战斗状态',
+    ultimate: '终结技',
+    paused: '暂停',
+    kinds: { mode: '模式', key: '换键', pause: '暂停' },
+    keys: { skill: '战技', ultimate: '终结技', comboSkill: '连携技' },
   },
   stateMachine: {
     resume: '继续',
