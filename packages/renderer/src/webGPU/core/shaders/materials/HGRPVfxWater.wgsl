@@ -56,19 +56,27 @@ fn hgrp_vfxwater_lighting(
     return indirect + direct;
 }
 
+// The push the vertex entries add (core/hgrp_offset_lit_effect_mesh_vertex.wgsl)
+fn hgrp_lit_effect_vertex_offset(normal_dir: vec3<f32>, texcoord0: vec4<f32>, texcoord1: vec4<f32>) -> vec3<f32> {
+    return hgrp_vfxwater_vertex_offset(normal_dir, texcoord0, texcoord1);
+}
+
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxwater;
     // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
-    let uv_a = hgrp_unity_uv(input.texcoord0.xy);
-    let uv_b = hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
+    let uv0 = hgrp_unity_uv(input.texcoord0.xy);
+    let sets = HGRPVfxUvSets(
+        uv0,
+        hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
+        vec2<f32>(0.0),
+    );
     let custom1 = input.texcoord1 * p.in_particle;
 
     let origin = mvp.model_matrix[3].xyz;
     let random = p.water_random_uv * fract(origin.x + origin.y + origin.z);
     var main_uv = hgrp_vfx_layer_uv(
-        uv_a,
-        uv_b,
+        sets,
         p.main_uv_weights,
         p.main_uv_speed,
         custom1.x,
@@ -76,7 +84,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.main_st,
     );
     main_uv.y = main_uv.y * (1.0 + min(random, 0.5));
-    let disturb = hgrp_vfxwater_disturb(uv_a, uv_b, custom1.y);
+    let disturb = hgrp_vfxwater_disturb(sets, custom1.y);
     let main = hgrp_vfx_as_alpha(
         textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + vec2<f32>(random) + disturb)),
         p.main_as_alpha,

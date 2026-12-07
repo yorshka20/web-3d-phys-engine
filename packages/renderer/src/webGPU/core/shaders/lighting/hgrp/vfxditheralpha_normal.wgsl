@@ -5,15 +5,14 @@
 fn hgrp_vfxditheralpha_normal(
     normal: vec3<f32>,
     tangent: vec4<f32>,
-    uv_a: vec2<f32>,
-    uv_b: vec2<f32>,
+    sets: HGRPVfxUvSets,
     custom: f32,
 ) -> vec3<f32> {
     let p = hgrp_vfxditheralpha;
     let texel = textureSample(
         normal_map,
         normal_map_sampler,
-        hgrp_unity_uv(hgrp_vfx_layer_uv(uv_a, uv_b, p.normal_uv_weights, p.normal_uv_speed, custom, p.normal_uv_rotate, p.normal_st)),
+        hgrp_unity_uv(hgrp_vfx_layer_uv(sets, p.normal_uv_weights, p.normal_uv_speed, custom, p.normal_uv_rotate, p.normal_st)),
     );
     let xy = vec2<f32>(texel.a * texel.r, texel.g) * 2.0 - vec2<f32>(1.0);
     let z = max(1e-16, sqrt(1.0 - clamp(dot(xy, xy), 0.0, 1.0)));

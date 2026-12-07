@@ -76,6 +76,10 @@ export type HGRPSubsystemId =
   | 'ditherNormalMap'
   | 'ditherDisturb'
   | 'ditherMask'
+  | 'ditherDissolve'
+  | 'ditherMain2'
+  | 'ditherVertexOffset'
+  | 'ditherVertexOffsetMask'
   | 'litEffect'
   | 'litEmissive'
   | 'litParallax'
@@ -556,12 +560,14 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   },
   // The polar and screen UV sets a layer's uv weights .z / .w mix in. The authored shader compiles
   // both under one keyword pair (_USE_POLARUV _USE_SCREENUV, on when either toggle is) and branches
-  // on each toggle inside, so each is its own gate here. Off: the set reads zero.
+  // on each toggle inside, so each is its own gate here. Off: the set reads zero. VFXDitherAlpha
+  // builds no screen set: its layers weight it on a single exported material, and the set needs
+  // the target size, which its opaque pass does not bind.
   {
     id: 'polarUv',
     gate: '_UsePolarUV',
     tier: 'static',
-    shaders: ['VFXBaseV2', 'VFXAdvance'],
+    shaders: ['VFXBaseV2', 'VFXAdvance', 'VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
     wgsl: {
       include: 'lighting/hgrp/vfxbase_polar_uv.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_polar_uv', off: 'vec2<f32>(0.0)' }],
@@ -776,17 +782,68 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_vfxditheralpha_disturb', off: 'vec2<f32>(0.0)' }],
     },
   },
-  // _USE_MASK (NoLighting only; the shader labels it alpha-only): a coverage factor from the
-  // mask's red or alpha. Off: 1.
+  // _USE_MASK (the shader labels it alpha-only): a coverage factor from the mask's red or alpha.
+  // Off: 1.
   {
     id: 'ditherMask',
     gate: '_UseMask',
     tier: 'static',
-    shaders: ['VFXDitherAlphaNoLighting'],
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
     textures: ['_MaskTex'],
     wgsl: {
       include: 'lighting/hgrp/vfxditheralpha_mask.wgsl',
       hooks: [{ fn: 'hgrp_vfxditheralpha_mask', off: '1.0' }],
+    },
+  },
+  // _USE_DISSOLVE: a noise threshold that eats the coverage and lights its edge. Off: nothing
+  // eaten, no edge.
+  {
+    id: 'ditherDissolve',
+    gate: '_UseDissolve',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_dissolve', off: 'vec2<f32>(1.0, 0.0)' }],
+    },
+  },
+  // _USE_MAIN2 (the shader labels it color-only): a second map multiplied into or added to the
+  // main color. Off: the main color.
+  {
+    id: 'ditherMain2',
+    gate: '_UseMain2',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
+    textures: ['_MainTex2'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_main2.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_main2', off: 'base' }],
+    },
+  },
+  // _USE_VERTOFFSET: the vertex pushed along an axis or its normal by _OffsetTex.r (core/
+  // hgrp_offset_lit_effect_mesh_vertex.wgsl). Off: no push.
+  {
+    id: 'ditherVertexOffset',
+    gate: '_UseVertexOffset',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
+    textures: ['_OffsetTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_vertex_offset.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_vertex_offset', off: 'vec3<f32>(0.0)' }],
+    },
+  },
+  // _USE_VERTOFFSETMASK: _OffsetMaskTex.r scales the push. Off: 1.
+  {
+    id: 'ditherVertexOffsetMask',
+    gate: '_UseVertexOffsetMask',
+    tier: 'static',
+    shaders: ['VFXDitherAlpha', 'VFXDitherAlphaNoLighting'],
+    textures: ['_OffsetMaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxditheralpha_vertex_offset_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxditheralpha_vertex_offset_mask', off: '1.0' }],
     },
   },
   // HGRP/LitEffect (materials/HGRPLitEffect.wgsl): an opaque metallic-roughness surface lit by

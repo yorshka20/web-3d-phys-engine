@@ -459,7 +459,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (128 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (129 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -581,6 +581,7 @@ describe('HGRP material contract', () => {
         '_UseVertexOffset',
         '_UseVertexOffsetMask',
         '_DissolveTexChannel',
+        '_UseMain2',
         '_UseMask',
         '_UseBlend',
         '_UseDissolve',

@@ -1653,9 +1653,9 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
   header:
     'Uniform block for HGRP/Effect/VFXDitherAlpha (materials/HGRPVfxDitherAlpha.wgsl,\n' +
     'its vfxditheralpha DepthOnly and HGBuffer passes): the tinted main map, the\n' +
-    'dithered alpha cut, the surface the Default Lit model shades, the normal and disturb maps.\n' +
-    'VFXDitherAlphaNoLighting (materials/HGRPVfxDitherAlphaNoLighting.wgsl) reads the same block\n' +
-    'unlit, plus the mask.',
+    'dithered alpha cut, the surface the Default Lit model shades, the normal, disturb, mask,\n' +
+    'dissolve and second main maps, the vertex push. VFXDitherAlphaNoLighting\n' +
+    '(materials/HGRPVfxDitherAlphaNoLighting.wgsl) reads the same block unlit.',
   fields: [
     vec4('tint_color', 'vfxDitherAlpha', color('_TintColor', WHITE)),
     ...effectLayerFields('main', 'vfxDitherAlpha', {
@@ -1720,6 +1720,62 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
     }),
     f32('mask_as_alpha', 'ditherMask', float('_UseMaskTexAsAlpha', 1), 'alpha from the mask red'),
     f32('mask_use_disturb', 'ditherMask', float('_MaskTexUseDisturb', 1)),
+    ...effectLayerFields('dissolve', 'ditherDissolve', {
+      weights: '_DissolveUVWeights',
+      speed: '_DissolveUVSpeed',
+      rotate: '_DissolveUVRotateMat',
+      st: '_DissolveTex_ST',
+    }),
+    vec4(
+      'dissolve_emissive_color',
+      'ditherDissolve',
+      color('_DissolveEmissiveColor', ZERO4),
+      'HDR color of the dissolve edge',
+    ),
+    f32('dissolve_use_disturb', 'ditherDissolve', float('_DissolveTexUseDisturb', 1)),
+    f32(
+      'dissolve_schedule_offset',
+      'ditherDissolve',
+      float('_DissolveScheduleOffset', 0),
+      'dissolve progress, added to custom1.z',
+    ),
+    f32('dissolve_edge_sharp', 'ditherDissolve', float('_DissolveEdgeSharp', 1)),
+    f32('dissolve_emissive_edge', 'ditherDissolve', float('_DissolveEmissiveEdge', 0)),
+    ...effectLayerFields('main2', 'ditherMain2', {
+      weights: '_MainTex2UVWeights',
+      speed: '_MainTex2UVSpeed',
+      rotate: '_MainTex2UVRotateMat',
+      st: '_MainTex2_ST',
+    }),
+    vec4('main2_color', 'ditherMain2', color('_MainTex2Color', WHITE)),
+    f32('main2_as_alpha', 'ditherMain2', float('_UseMainTex2AsAlpha', 1), 'the layer reads white'),
+    f32('main2_use_disturb', 'ditherMain2', float('_MainTex2UseDisturb', 1)),
+    f32('main2_blend_mode', 'ditherMain2', float('_MainTex2BlendMode', 0), '0 multiply, 1 add'),
+    vec4(
+      'offset_dir',
+      'ditherVertexOffset',
+      vector('_OffsetDir', ZERO4),
+      'xyz the axis, w the push per unit of custom1.y',
+    ),
+    vec4(
+      'offset_speed',
+      'ditherVertexOffset',
+      vector('_OffsetSpeed', ZERO4),
+      'xy per second, zw per unit of custom1.y',
+    ),
+    vec4('offset_tex_st', 'ditherVertexOffset', vector('_OffsetTex_ST', IDENTITY_ST)),
+    f32('offset_intensity', 'ditherVertexOffset', float('_OffsetIntensity', 0)),
+    f32(
+      'offset_switch_dir',
+      'ditherVertexOffset',
+      float('_OffsetSwitchDir', 0),
+      '0 object axis, 1 world axis, 2 normal',
+    ),
+    f32('offset_uv_set', 'ditherVertexOffset', float('_OffsetUVSet', 0), '0 uv0, 1 uv1'),
+    f32('bi_offset', 'ditherVertexOffset', float('_Bi_Offset', 0), 'the map read as signed'),
+    vec4('offset_mask_speed', 'ditherVertexOffsetMask', vector('_OffsetMaskSpeed', ZERO4)),
+    vec4('offset_mask_st', 'ditherVertexOffsetMask', vector('_OffsetMaskTex_ST', IDENTITY_ST)),
+    f32('offset_mask_power', 'ditherVertexOffsetMask', float('_OffsetMaskPower', 0)),
   ],
 };
 

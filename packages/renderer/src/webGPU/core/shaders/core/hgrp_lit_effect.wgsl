@@ -1,8 +1,8 @@
 // Varyings of the effect shaders that shade through the Default Lit model
 // (materials/HGRPVfxDitherAlpha.wgsl, HGRPLitEffect.wgsl): the world frame the normal map and
 // the lighting read, TEXCOORD0/1 as the effect shaders read them (float4) and the vertex color.
-// Neither shader moves the vertex: VFXDitherAlpha's camera offset (_VertCameraOffset) is no
-// material property, so 0.
+// VFXDitherAlpha moves the vertex only by its own push (_USE_VERTOFFSET): its camera offset
+// (_VertCameraOffset) is no material property, so 0.
 
 struct HGRPLitEffectVaryings {
     @builtin(position) position: vec4<f32>,

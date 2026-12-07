@@ -617,8 +617,9 @@ function hgrpNprFamilyIncludes(
 //
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
-// call; VFXIce and the entity VFX overlay shaders (VFXCharacterOutline / Growing) have no
-// particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
+// call, and so do the lit shaders that push their vertices (VFXWater, VFXDitherAlpha), each
+// defining hgrp_lit_effect_vertex_offset; VFXIce and the entity VFX overlay shaders
+// (VFXCharacterOutline / Growing) have no particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
 // GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
 // and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
 // varyings struct
@@ -645,13 +646,13 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     particle: 'core/hgrp_effect_particle_vertex.wgsl',
   },
   VFXDitherAlpha: {
-    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
-    particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    mesh: 'core/hgrp_offset_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_offset_lit_effect_particle_vertex.wgsl',
     lit: true,
   },
   VFXDitherAlphaNoLighting: {
-    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
-    particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
+    mesh: 'core/hgrp_offset_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_offset_lit_effect_particle_vertex.wgsl',
     lit: 'varyings',
   },
   LitEffect: {
@@ -660,8 +661,8 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     lit: true,
   },
   VFXWater: {
-    mesh: 'core/hgrp_vfxwater_mesh_vertex.wgsl',
-    particle: 'core/hgrp_vfxwater_particle_vertex.wgsl',
+    mesh: 'core/hgrp_offset_lit_effect_mesh_vertex.wgsl',
+    particle: 'core/hgrp_offset_lit_effect_particle_vertex.wgsl',
     lit: true,
   },
   VFXCharacterOutline: { mesh: 'core/hgrp_vfxcharacteroutline_mesh_vertex.wgsl' },

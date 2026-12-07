@@ -94,6 +94,8 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _MatcapTex: { srgb: true },
   _OutlineMask: { srgb: false },
   _MainTex: { srgb: true },
+  // VFXDitherAlpha's second main map (color only); the Properties default is white
+  _MainTex2: { srgb: true, unset: 'white' },
   _BlendTex: { srgb: true },
   _DisturbTex1: { srgb: false },
   _MaskTex: { srgb: false },
@@ -124,7 +126,8 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _SampleTex3: { srgb: false, unset: 'white' },
   _SampleTex4: { srgb: false, unset: 'white' },
   _SampleTex5: { srgb: false, unset: 'white' },
-  // VFXBaseV2's vertex push (.r) and its mask (.r); white by default
+  // The vertex push (.r) of VFXBaseV2, VFXWater and VFXDitherAlpha, and its mask (.r); white by
+  // default
   _OffsetTex: { srgb: false, unset: 'white' },
   _OffsetMaskTex: { srgb: false, unset: 'white' },
   // VFXIce: normal xy, roughness z (unread), emissive mask w; Properties default "bump"
@@ -228,8 +231,25 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXIce: ['_MainTex', '_NREMap', '_ParallaxTex', '_DissolveTex'],
     VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex'],
     VFXRadialBlur: ['_MaskTex'],
-    VFXDitherAlpha: ['_MainTex', '_NormalMap', '_DisturbTex1'],
-    VFXDitherAlphaNoLighting: ['_MainTex', '_DisturbTex1', '_MaskTex'],
+    VFXDitherAlpha: [
+      '_MainTex',
+      '_NormalMap',
+      '_DisturbTex1',
+      '_MaskTex',
+      '_DissolveTex',
+      '_MainTex2',
+      '_OffsetTex',
+      '_OffsetMaskTex',
+    ],
+    VFXDitherAlphaNoLighting: [
+      '_MainTex',
+      '_DisturbTex1',
+      '_MaskTex',
+      '_DissolveTex',
+      '_MainTex2',
+      '_OffsetTex',
+      '_OffsetMaskTex',
+    ],
     LitEffect: [
       '_BaseColorMap',
       '_NormalMap',

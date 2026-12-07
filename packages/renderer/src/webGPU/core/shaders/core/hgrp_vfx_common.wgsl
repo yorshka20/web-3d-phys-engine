@@ -22,19 +22,28 @@ fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(c.x * m.x + c.y * m.z, c.x * m.y + c.y * m.w) + vec2<f32>(0.5);
 }
 
-// A layer's UV as VFXDitherAlpha and VFXWater build it: two UV sets weighted (x, y), scrolled by
+// The UV sets a VFXDitherAlpha or VFXWater layer weights: uv0, uv1 (TEXCOORD0.zw on a particle)
+// and the polar set (zero unless the material enables it), in Unity's v-up UV space
+// (core/hgrp_uv.wgsl). The screen set (weight w) is not built for these shaders.
+struct HGRPVfxUvSets {
+    a: vec2<f32>,
+    b: vec2<f32>,
+    polar: vec2<f32>,
+}
+
+// A layer's UV as VFXDitherAlpha and VFXWater build it: the sets weighted (x, y, z), scrolled by
 // time (speed.xy) and by a custom-data channel (speed.zw), rotated about the centre, tiled. In
-// and out in Unity's v-up UV space (core/hgrp_uv.wgsl).
+// and out in Unity's v-up UV space.
 fn hgrp_vfx_layer_uv(
-    uv_a: vec2<f32>,
-    uv_b: vec2<f32>,
+    sets: HGRPVfxUvSets,
     weights: vec4<f32>,
     speed: vec4<f32>,
     custom: f32,
     rotate: vec4<f32>,
     st: vec4<f32>,
 ) -> vec2<f32> {
-    let uv = uv_a * weights.x + uv_b * weights.y + speed.xy * time_data.time + speed.zw * custom;
+    let uv = sets.a * weights.x + sets.b * weights.y + sets.polar * weights.z +
+        speed.xy * time_data.time + speed.zw * custom;
     return hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw;
 }
 
@@ -87,6 +96,24 @@ fn hgrp_vfx_screen_uv(
     let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2] / units;
     let origin_depth = hgrp_vfx_view_metres(origin.xyz);
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
+}
+
+// The direction of an effect's vertex push (_USE_VERTOFFSET of VFXBaseV2, VFXWater and
+// VFXDitherAlpha): _OffsetDir.xyz in object space (switch 0), in world space (1, engine units),
+// or `normal_dir` (2), the object normal through the model's 3x3, scale kept, not renormalized.
+fn hgrp_vfx_offset_dir(normal_dir: vec3<f32>, offset_dir: vec4<f32>, switch_dir: f32) -> vec3<f32> {
+    let axis_dir = (mvp.model_matrix * vec4<f32>(offset_dir.xyz, 0.0)).xyz;
+    let dir = select(axis_dir, normal_dir, switch_dir == 2.0);
+    return select(dir, offset_dir.xyz * hgrp_vfx_units_per_metre(), switch_dir == 1.0);
+}
+
+// Where an offset map or its mask is sampled: uv × ST, scrolled by time (speed.xy) and by a
+// custom-data channel (speed.zw), unrotated — computed in Unity's v-up UV space, returned in the
+// engine's for the sample.
+fn hgrp_vfx_offset_uv(uv: vec2<f32>, st: vec4<f32>, speed: vec4<f32>, custom: f32) -> vec2<f32> {
+    return hgrp_unity_uv(
+        hgrp_unity_uv(uv) * st.xy + st.zw + speed.xy * time_data.time + speed.zw * custom,
+    );
 }
 
 // A layer texel as the effect shaders read it: as is, or its red channel as the alpha of white
