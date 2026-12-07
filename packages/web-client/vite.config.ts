@@ -4,10 +4,23 @@ import { execSync } from 'child_process';
 import fs from 'fs-extra';
 import { resolve } from 'path';
 import { defineConfig } from 'vite';
-import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders';
-import { hgrpAssetManifestDevPlugin } from './hgrpAssets';
+import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders.ts';
+import { lowerDecorators } from '../../scripts/vite-decorators.ts';
+import { hgrpAssetManifestDevPlugin } from './hgrpAssets.ts';
 
-const packageJson = fs.readJSONSync(resolve(__dirname, '../../package.json'));
+const packageJson = fs.readJSONSync(resolve(import.meta.dirname, '../../package.json'));
+
+// Builds drop the diagnostic logging; warnings and errors stay, the one trace a deployed page
+// leaves when something fails
+const dropDiagnosticLogs = {
+  manualPureFunctions: [
+    'console.log',
+    'console.info',
+    'console.debug',
+    'console.trace',
+    'console.table',
+  ],
+};
 
 const REACT_VENDOR =
   /[\\/]node_modules[\\/](react|react-dom|scheduler|@radix-ui|@floating-ui|cmdk|lucide-react|use-sync-external-store|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|detect-node-es|tslib|classnames|radix-ui)[\\/]/;
@@ -40,11 +53,11 @@ function hgrpChunk(id: string): string | undefined {
 const plainHttp = process.env.DEV_HTTP === '1';
 const devCert =
   !plainHttp &&
-  fs.existsSync(resolve(__dirname, '.certs/dev.crt')) &&
-  fs.existsSync(resolve(__dirname, '.certs/dev.key'))
+  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.crt')) &&
+  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.key'))
     ? {
-        cert: fs.readFileSync(resolve(__dirname, '.certs/dev.crt')),
-        key: fs.readFileSync(resolve(__dirname, '.certs/dev.key')),
+        cert: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.crt')),
+        key: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.key')),
       }
     : undefined;
 
@@ -57,58 +70,59 @@ export default defineConfig(({ mode, command }) => {
     // below), else a self-signed one that only works on localhost-class origins
     plugins: [
       react(),
+      lowerDecorators(),
       wgslLoader(),
       gltfLoader(),
       hgrpAssetManifestDevPlugin(),
       ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
     ],
     worker: {
-      plugins: () => [wgslLoader(), gltfLoader()],
-    },
-    esbuild: {
-      target: 'es2022',
-      keepNames: true,
-      // Builds drop the diagnostic logging; warnings and errors stay, the one trace a deployed
-      // page leaves when something fails
-      pure:
-        command === 'build'
-          ? ['console.log', 'console.info', 'console.debug', 'console.trace', 'console.table']
-          : [],
+      plugins: () => [lowerDecorators(), wgslLoader(), gltfLoader()],
+      rolldownOptions: { treeshake: dropDiagnosticLogs },
     },
     publicDir: 'public',
     build: {
-      outDir: resolve(__dirname, './dist'),
+      outDir: resolve(import.meta.dirname, './dist'),
       emptyOutDir: true,
       assetsDir: 'assets',
-      rollupOptions: {
+      rolldownOptions: {
+        treeshake: dropDiagnosticLogs,
         // `--mode hgrp` builds the HGRP-only page alone (the published site); every other
         // build is the development entry with all stages
-        input: resolve(__dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
+        input: resolve(import.meta.dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
         output: {
+          keepNames: true,
           // The React UI stack changes only with a dependency bump, so it gets a chunk of its
           // own and a deployment that touches the app leaves its cached copy valid. Only
           // third-party code goes here: it never imports the app, so the split cannot form a
           // chunk cycle (the reason ecs and renderer stay unsplit).
-          manualChunks(id) {
-            if (REACT_VENDOR.test(id)) return 'react-vendor';
-            return mode === 'hgrp' ? hgrpChunk(id) : undefined;
+          codeSplitting: {
+            groups: [
+              {
+                debugName: 'app-chunks',
+                name(id) {
+                  if (REACT_VENDOR.test(id)) return 'react-vendor';
+                  return (mode === 'hgrp' && hgrpChunk(id)) || null;
+                },
+              },
+            ],
           },
         },
       },
     },
     resolve: {
       alias: {
-        '@ecs': resolve(__dirname, '../ecs/src'),
-        '@ecs/core': resolve(__dirname, '../ecs/src/core'),
-        '@ecs/components': resolve(__dirname, '../ecs/src/components'),
-        '@ecs/systems': resolve(__dirname, '../ecs/src/systems'),
-        '@ecs/entities': resolve(__dirname, '../ecs/src/entities'),
-        '@ecs/constants': resolve(__dirname, '../ecs/src/constants'),
-        '@ecs/types': resolve(__dirname, '../ecs/src/types'),
-        '@renderer': resolve(__dirname, '../renderer/src'),
-        '@renderer/*': resolve(__dirname, '../renderer/src'),
-        '@animation': resolve(__dirname, '../animation/src'),
-        '@hgrp': resolve(__dirname, '../hgrp/src'),
+        '@ecs': resolve(import.meta.dirname, '../ecs/src'),
+        '@ecs/core': resolve(import.meta.dirname, '../ecs/src/core'),
+        '@ecs/components': resolve(import.meta.dirname, '../ecs/src/components'),
+        '@ecs/systems': resolve(import.meta.dirname, '../ecs/src/systems'),
+        '@ecs/entities': resolve(import.meta.dirname, '../ecs/src/entities'),
+        '@ecs/constants': resolve(import.meta.dirname, '../ecs/src/constants'),
+        '@ecs/types': resolve(import.meta.dirname, '../ecs/src/types'),
+        '@renderer': resolve(import.meta.dirname, '../renderer/src'),
+        '@renderer/*': resolve(import.meta.dirname, '../renderer/src'),
+        '@animation': resolve(import.meta.dirname, '../animation/src'),
+        '@hgrp': resolve(import.meta.dirname, '../hgrp/src'),
       },
     },
     optimizeDeps: {

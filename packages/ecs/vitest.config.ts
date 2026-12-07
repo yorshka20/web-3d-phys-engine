@@ -1,9 +1,10 @@
 import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
-import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders';
+import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders.ts';
+import { lowerDecorators } from '../../scripts/vite-decorators.ts';
 
 export default defineConfig({
-  plugins: [wgslLoader(), gltfLoader()],
+  plugins: [lowerDecorators(), wgslLoader(), gltfLoader()],
   test: {
     environment: 'jsdom',
     globals: true,
@@ -30,12 +31,12 @@ export default defineConfig({
 
   resolve: {
     alias: [
-      { find: /^@ecs\/(.*)/, replacement: resolve(__dirname, 'src/$1') },
-      { find: /^@ecs$/, replacement: resolve(__dirname, 'src') },
-      { find: /^@renderer\/(.*)/, replacement: resolve(__dirname, '../renderer/src/$1') },
-      { find: /^@renderer$/, replacement: resolve(__dirname, '../renderer/src') },
-      { find: /^@animation\/(.*)/, replacement: resolve(__dirname, '../animation/src/$1') },
-      { find: /^@animation$/, replacement: resolve(__dirname, '../animation/src') },
+      { find: /^@ecs\/(.*)/, replacement: resolve(import.meta.dirname, 'src/$1') },
+      { find: /^@ecs$/, replacement: resolve(import.meta.dirname, 'src') },
+      { find: /^@renderer\/(.*)/, replacement: resolve(import.meta.dirname, '../renderer/src/$1') },
+      { find: /^@renderer$/, replacement: resolve(import.meta.dirname, '../renderer/src') },
+      { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, '../animation/src/$1') },
+      { find: /^@animation$/, replacement: resolve(import.meta.dirname, '../animation/src') },
     ],
   },
 });

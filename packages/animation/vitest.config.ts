@@ -14,8 +14,8 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@animation\/(.*)/, replacement: resolve(__dirname, 'src/$1') },
-      { find: /^@animation$/, replacement: resolve(__dirname, 'src') },
+      { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, 'src/$1') },
+      { find: /^@animation$/, replacement: resolve(import.meta.dirname, 'src') },
     ],
   },
 });

@@ -63,10 +63,11 @@ the animation package must not import it.
 
 Test infrastructure caveats:
 
-- Vitest and its tooling (`vitest`, `@vitest/*`, `jsdom`) are root devDependencies; the package
+- Vitest and its tooling (`vitest`, `@vitest/*`, `jsdom`; the SWC decorator lowering) are root
+  devDependencies, Vitest on the same Vite as the app (no second Vite in the lockfile); the package
   configs and test files resolve them from there.
 - Any vitest config that loads renderer/ecs source needs the shared `wgslLoader`/`gltfLoader`
-  plugins from `scripts/vite-asset-loaders.ts` (ecs's config uses them; web-client's vite config
+  plugins from `scripts/vite-asset-loaders.ts` and `lowerDecorators` from `scripts/vite-decorators.ts` (ecs's config uses them; web-client's vite config
   imports the same module — don't fork a second copy).
 - Several directories named `test/` contain manual console-logging harnesses, not real tests
   (`renderer/src/webGPU/core/pipeline/test/`, `renderer/src/webGPU/core/shaders/test/`). The
@@ -420,6 +421,9 @@ Current state that is easy to misread as bugs or dead code — check here before
   imports are being converted as files are touched.
 - **Native decorators only** (TC39 stage 3). Never turn `experimentalDecorators` back on; new
   renderer services follow the `@Injectable`/`@Inject` + `ServiceTokens` pattern.
+  Vite 8's transformer (Oxc) does not lower them and neither browsers nor Node run them, so
+  `scripts/vite-decorators.ts` (`lowerDecorators`, SWC) lowers them: web-client's vite config
+  (app and worker builds) and every vitest config that loads decorated source include it.
 - **Formatting**: oxfmt + oxlint (root scripts) — see `docs/toolchain.md` for what replaced
   ESLint/Prettier and how the rule set was chosen. Comments in **English**.
 - **Never delete existing comments** when editing code (from `.cursorrules`), and do not break
@@ -635,7 +639,7 @@ Non-obvious specifics that are easy to get wrong:
   independent.
 - **`ObjectPool.return()` deliberately does not reset** — reset happens on `get()`. Its
   `initialSize` parameter is currently accepted but ignored (no prefill).
-- **No `manualChunks` split between ecs and renderer.** The two packages import each other, so
+- **No manual chunk split (`codeSplitting` groups) between ecs and renderer.** The two packages import each other, so
   one chunk each makes a chunk cycle, and whichever evaluates first can run top-level code
   against the other's uninitialized bindings (seen as `Z is not a constructor`: renderer's
   module-scope `vec3.create()` before gl-matrix, placed in the ecs chunk, had initialized).

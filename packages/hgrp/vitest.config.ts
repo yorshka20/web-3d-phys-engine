@@ -1,13 +1,14 @@
 import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
-import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders';
+import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders.ts';
+import { lowerDecorators } from '../../scripts/vite-decorators.ts';
 
 // hgrp sits above ecs, renderer and animation, so it resolves all of their aliases (also
 // declared in the root tsconfig and web-client's vite and vitest configs) and loads their
 // shader / glTF imports with the shared asset loaders. Node environment: anything that needs a
 // GPUDevice or the page is checked in the browser.
 export default defineConfig({
-  plugins: [wgslLoader(), gltfLoader()],
+  plugins: [lowerDecorators(), wgslLoader(), gltfLoader()],
   test: {
     environment: 'node',
     globals: true,
@@ -17,14 +18,14 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@ecs\/(.*)/, replacement: resolve(__dirname, '../ecs/src/$1') },
-      { find: /^@ecs$/, replacement: resolve(__dirname, '../ecs/src') },
-      { find: /^@renderer\/(.*)/, replacement: resolve(__dirname, '../renderer/src/$1') },
-      { find: /^@renderer$/, replacement: resolve(__dirname, '../renderer/src') },
-      { find: /^@animation\/(.*)/, replacement: resolve(__dirname, '../animation/src/$1') },
-      { find: /^@animation$/, replacement: resolve(__dirname, '../animation/src') },
-      { find: /^@hgrp\/(.*)/, replacement: resolve(__dirname, 'src/$1') },
-      { find: /^@hgrp$/, replacement: resolve(__dirname, 'src') },
+      { find: /^@ecs\/(.*)/, replacement: resolve(import.meta.dirname, '../ecs/src/$1') },
+      { find: /^@ecs$/, replacement: resolve(import.meta.dirname, '../ecs/src') },
+      { find: /^@renderer\/(.*)/, replacement: resolve(import.meta.dirname, '../renderer/src/$1') },
+      { find: /^@renderer$/, replacement: resolve(import.meta.dirname, '../renderer/src') },
+      { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, '../animation/src/$1') },
+      { find: /^@animation$/, replacement: resolve(import.meta.dirname, '../animation/src') },
+      { find: /^@hgrp\/(.*)/, replacement: resolve(import.meta.dirname, 'src/$1') },
+      { find: /^@hgrp$/, replacement: resolve(import.meta.dirname, 'src') },
     ],
   },
 });

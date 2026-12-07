@@ -7,7 +7,7 @@ import {
   hgrpAssetKind,
   type HGRPAssetManifest,
   type HGRPClipIndex,
-} from '../hgrp/src/assets/manifest';
+} from '../hgrp/src/assets/manifest.ts';
 
 export const HGRP_ASSET_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

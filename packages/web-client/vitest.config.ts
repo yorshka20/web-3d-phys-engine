@@ -1,13 +1,14 @@
 import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
-import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders';
+import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders.ts';
+import { lowerDecorators } from '../../scripts/vite-decorators.ts';
 
 // The stage modules' pure parts (data resolution, rules) are tested here; anything that needs
 // the page, a GPUDevice or the asset server is checked in the browser. Same shared asset
 // loaders and alias set as the renderer's config (the aliases are also declared in the root
 // tsconfig and this package's vite config). Node environment.
 export default defineConfig({
-  plugins: [wgslLoader(), gltfLoader()],
+  plugins: [lowerDecorators(), wgslLoader(), gltfLoader()],
   test: {
     environment: 'node',
     globals: true,
@@ -17,14 +18,14 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^@ecs\/(.*)/, replacement: resolve(__dirname, '../ecs/src/$1') },
-      { find: /^@ecs$/, replacement: resolve(__dirname, '../ecs/src') },
-      { find: /^@renderer\/(.*)/, replacement: resolve(__dirname, '../renderer/src/$1') },
-      { find: /^@renderer$/, replacement: resolve(__dirname, '../renderer/src') },
-      { find: /^@animation\/(.*)/, replacement: resolve(__dirname, '../animation/src/$1') },
-      { find: /^@animation$/, replacement: resolve(__dirname, '../animation/src') },
-      { find: /^@hgrp\/(.*)/, replacement: resolve(__dirname, '../hgrp/src/$1') },
-      { find: /^@hgrp$/, replacement: resolve(__dirname, '../hgrp/src') },
+      { find: /^@ecs\/(.*)/, replacement: resolve(import.meta.dirname, '../ecs/src/$1') },
+      { find: /^@ecs$/, replacement: resolve(import.meta.dirname, '../ecs/src') },
+      { find: /^@renderer\/(.*)/, replacement: resolve(import.meta.dirname, '../renderer/src/$1') },
+      { find: /^@renderer$/, replacement: resolve(import.meta.dirname, '../renderer/src') },
+      { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, '../animation/src/$1') },
+      { find: /^@animation$/, replacement: resolve(import.meta.dirname, '../animation/src') },
+      { find: /^@hgrp\/(.*)/, replacement: resolve(import.meta.dirname, '../hgrp/src/$1') },
+      { find: /^@hgrp$/, replacement: resolve(import.meta.dirname, '../hgrp/src') },
     ],
   },
 });
