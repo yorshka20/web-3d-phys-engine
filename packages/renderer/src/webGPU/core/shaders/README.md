@@ -34,7 +34,8 @@ const shaderModule: ShaderModule = {
 
 All shader fragments are managed through `registry.ts`: `shaderFragmentRegistry` globs every
 `.wgsl` under this directory (`import.meta.glob`, inlined as strings by the Vite
-`wgsl-loader`) and keys it by its path relative to `shaders/` — `core/uniforms.wgsl`,
+`wgsl-loader`, which strips every comment on the way in — line numbers kept — so the strings
+that reach `createShaderModule` and the bundle carry no comment text) and keys it by its path relative to `shaders/` — `core/uniforms.wgsl`,
 `materials/HGRPNpr.wgsl`. Dropping a file into the tree is its registration. Lookups go through
 `resolveShaderFragment(path)`, which falls back to fragments a family **generates on demand**
 under `generated/` and memoizes them (struct declarations, per-permutation `@group(2)` bindings,
