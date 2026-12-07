@@ -622,7 +622,9 @@ function hgrpNprFamilyIncludes(
 // The vertex entries of the effect variants: on a mesh renderer and on a particle system. The
 // distortion shaders share one pair, each material file defining the hgrp_effect_vertex they
 // call; VFXDecal's pair builds its box from the model matrix or the particle, each defining
-// where the decal's custom-data scrolls come from (hgrp_vfxdecal_custom); the lit
+// where the decal's custom-data scrolls come from (hgrp_vfxdecal_custom). `shared` is a variant's
+// own core fragment, included ahead of either entry: its varyings and the helpers both build
+// them with (core/hgrp_vfxdecal.wgsl). The lit
 // shaders that push their vertices (VFXWater, VFXDitherAlpha) share one pair, each
 // defining hgrp_lit_effect_vertex_offset; VFXIce and the entity VFX overlay shaders
 // (VFXCharacterOutline / Growing) have no particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
@@ -632,7 +634,10 @@ function hgrpNprFamilyIncludes(
 // (core/hgrp_lit_effect.wgsl). `'varyings'` takes that struct without the lighting: an unlit
 // shader on the lit-effect vertex entries (VFXDitherAlphaNoLighting).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
-  Record<HGRPShaderVariant, { mesh: string; particle?: string; lit?: true | 'varyings' }>
+  Record<
+    HGRPShaderVariant,
+    { mesh: string; particle?: string; shared?: string; lit?: true | 'varyings' }
+  >
 > = {
   CharacterNPR_VFX: {
     mesh: 'core/hgrp_vfx_mesh_vertex.wgsl',
@@ -676,6 +681,7 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   VFXDecal: {
     mesh: 'core/hgrp_vfxdecal_mesh_vertex.wgsl',
     particle: 'core/hgrp_vfxdecal_particle_vertex.wgsl',
+    shared: 'core/hgrp_vfxdecal.wgsl',
   },
   Leaf: { mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl', lit: true },
 };
@@ -717,6 +723,7 @@ function hgrpVfxBaseIncludes(
     'bindings/hgrp_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     ...lit,
+    ...(entries.shared ? [entries.shared] : []),
     ...vertex,
     'core/hgrp_vfx_common.wgsl',
     ...hgrpSubsystemIncludes(permutation),
