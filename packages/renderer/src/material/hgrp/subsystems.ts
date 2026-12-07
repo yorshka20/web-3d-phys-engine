@@ -95,6 +95,15 @@ export type HGRPSubsystemId =
   | 'waterVertexOffset'
   | 'vfxCharacterOutline'
   | 'vfxCharacterGrowing'
+  | 'vfxDecal'
+  | 'decalPolarUv'
+  | 'decalWeight'
+  | 'decalDisturb'
+  | 'decalMask'
+  | 'decalParallax'
+  | 'decalBlend'
+  | 'decalDissolve'
+  | 'decalNormalBlend'
   | 'leaf'
   | 'leafNormalMap';
 
@@ -1014,6 +1023,111 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // HGRP/Effect/VFXCharacterGrowing (materials/HGRPVfxCharacterGrowing.wgsl): the surface below
   // a cut-off plane, opaque only in a band at the plane.
   { id: 'vfxCharacterGrowing', shaders: ['VFXCharacterGrowing'], textures: [] },
+  // HGRP/Effect/VFXDecal (materials/HGRPVfxDecal.wgsl): the box's back faces shade the opaque
+  // scene inside it, read back from the scene depth; every layer samples the box-local xz.
+  { id: 'vfxDecal', shaders: ['VFXDecal'], textures: ['_MainTex'] },
+  // The polar set (_UsePolarUV, which compiles _USE_POLARUV and _USE_SCREENUV together): each
+  // layer's _<Layer>SwitchUV 2 reads it. Off: every layer reads the box xz. No exported decal
+  // selects the screen set (switch 1).
+  {
+    id: 'decalPolarUv',
+    gate: '_UsePolarUV',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_polar_uv.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_uv', off: 'uv.mesh' }],
+    },
+  },
+  // _USE_WEIGHT: a ramp scaling the disturb (_DisturbUseWeight) and the dissolve threshold
+  // (_DissolveUseWeight). Off: 1.
+  {
+    id: 'decalWeight',
+    gate: '_UseWeightTex',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_WeightTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_weight.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_weight', off: '1.0' }],
+    },
+  },
+  // _USE_DISTURB: the UV offset the layers take × their _<Layer>TexUseDisturb. Off: none.
+  {
+    id: 'decalDisturb',
+    gate: '_UseDisturb',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_DisturbTex1'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_disturb.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_disturb', off: 'vec2<f32>(0.0)' }],
+    },
+  },
+  // _USE_MASK: multiplied into the base color. Off: white.
+  {
+    id: 'decalMask',
+    gate: '_UseMask',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_mask', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_PARALLAX: a height-field march offsetting the main map, and the crack it lights. Off: no
+  // offset, no crack.
+  {
+    id: 'decalParallax',
+    gate: '_UseParallax',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_DepthTex', '_CrackMask', '_CrackNoiseTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_parallax.wgsl',
+      hooks: [
+        { fn: 'hgrp_vfxdecal_parallax', off: 'vec2<f32>(0.0)' },
+        { fn: 'hgrp_vfxdecal_crack', off: 'vec3<f32>(0.0)' },
+      ],
+    },
+  },
+  // _USE_BLEND: a color flow added over the base. Off: the base.
+  {
+    id: 'decalBlend',
+    gate: '_UseBlend',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_BlendTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_blend', off: 'color.rgb' }],
+    },
+  },
+  // _USE_DISSOLVE: a noise threshold eating the coverage, its edge lit. Off: (coverage 1, edge 0).
+  {
+    id: 'decalDissolve',
+    gate: '_UseDissolve',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_dissolve', off: 'vec2<f32>(1.0, 0.0)' }],
+    },
+  },
+  // _USE_NORMALBLEND: fades the decal where the scene surface turns away from the box's up axis.
+  // Off: no fade.
+  {
+    id: 'decalNormalBlend',
+    gate: '_UseNormalBlend',
+    tier: 'static',
+    shaders: ['VFXDecal'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxdecal_normal_blend.wgsl',
+      hooks: [{ fn: 'hgrp_vfxdecal_normal_blend', off: '1.0' }],
+    },
+  },
   // HGRP/Foliage/Leaf (materials/HGRPLeaf.wgsl): the alpha-tested base map under the "Two
   // sided foliage" lighting.
   { id: 'leaf', shaders: ['Leaf'], textures: ['_BaseColorMap'] },

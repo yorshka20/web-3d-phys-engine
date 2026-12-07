@@ -14,10 +14,10 @@
 @group(1) @binding(2) var<storage, read> morph_targets: GLTFMorphTargets;
 @group(1) @binding(3) var<storage, read> morph_weights: array<f32>;
 
-// Group 3: per-frame globals — the depth-prepass texture (cleared to the far plane where
-// nothing was drawn; the hair variant's engine rim is a screen-space depth rim, off in the
-// captured frame, so no material shader reads it yet), the scene lighting block and the
-// material debug view.
+// Group 3: per-frame globals — the scene depth (cleared to the far plane where nothing was
+// drawn): the depth prepass's characters during the opaque walk, the whole opaque scene from
+// the transparent walk on (renderer/passes/SceneDepthResolvePass.ts) — the scene lighting block
+// and the material debug view.
 @group(3) @binding(0) var scene_depth: texture_depth_2d;
 @group(3) @binding(1) var<uniform> scene_lighting: SceneLighting;
 @group(3) @binding(2) var<uniform> hgrp_debug: HGRPDebugView;

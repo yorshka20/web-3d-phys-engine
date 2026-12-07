@@ -23,6 +23,7 @@ import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
 import { SceneColorScaleStage } from './SceneColorScaleStage';
+import { SceneDepthResolvePass } from './SceneDepthResolvePass';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
 import { persistent } from '../../core/resourceGraph';
@@ -67,6 +68,7 @@ export interface ForwardPassStages {
   hairUnderBrowStage: HGRPHairUnderBrowStage;
   particleStage: ParticleStage;
   sceneColorScaleStage: SceneColorScaleStage;
+  sceneDepthResolve: SceneDepthResolvePass;
 }
 
 /**
@@ -145,6 +147,7 @@ export class ForwardPass {
       this.stages.eyeOverlayStage.preload(lists.eyeOverlay),
       this.stages.hairUnderBrowStage.preload(lists.hairUnderBrow),
       this.stages.sceneColorScaleStage.preload(),
+      this.stages.sceneDepthResolve.preload(),
     );
     await Promise.all(compiling);
   }
@@ -209,7 +212,8 @@ export class ForwardPass {
     // DrawLists.opaque), then the hair strands inside the brow cut-out with the stencil yield
     // that lets the brow show through them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
     // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
-    // they yielded, then transparent (back-to-front, the particle batches sorted in among the
+    // they yielded, then — in a second pass, once the scene depth holds the opaque depth —
+    // transparent (back-to-front, the particle batches sorted in among the
     // blend meshes and drawn by the particle stage) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
     // earlier walks left. Between the two, the effects' scene darkening scales what is there,
@@ -222,17 +226,35 @@ export class ForwardPass {
     this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);
     this.stages.hairUnderBrowStage.encodeOverBrow(renderPass, hairUnderBrow, frameData);
     this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
-    this.encode(renderPass, transparent, frameData, frame, {});
+    renderPass.end();
+
+    // The scene depth takes the whole opaque depth here, for the transparents that read it: a
+    // decal reconstructs the surface it projects onto, a soft fade measures its gap to it.
+    this.stages.sceneDepthResolve.encode(commandEncoder);
+    const transparentPass = commandEncoder.beginRenderPass({
+      label: 'transparent_render_pass',
+      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'transparent'),
+      colorAttachments: [{ view: this.targets.getColorView(), loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: {
+        view: this.targets.getDepthView(),
+        depthLoadOp: 'load',
+        depthStoreOp: 'store',
+        stencilLoadOp: 'load',
+        stencilStoreOp: 'store',
+      },
+    });
+    this.setFrameBindGroups(transparentPass);
+    this.encode(transparentPass, transparent, frameData, frame, {});
     // A blend material's hull comes last: it needs that material's own depth in the buffer
     // to be rejected outside the silhouette ring (see DrawLists.transparentOutline).
-    this.stages.outlineStage.encode(renderPass, transparentOutline, frameData);
+    this.stages.outlineStage.encode(transparentPass, transparentOutline, frameData);
 
     if (distortion.length === 0) {
-      this.encode(renderPass, afterDistortion, frameData, frame, {});
-      renderPass.end();
+      this.encode(transparentPass, afterDistortion, frameData, frame, {});
+      transparentPass.end();
       return;
     }
-    renderPass.end();
+    transparentPass.end();
 
     // The distortion pass: scene color copied once (_SceneColorTexture), then the
     // distortion objects draw over the live target while sampling the copy — so they never see

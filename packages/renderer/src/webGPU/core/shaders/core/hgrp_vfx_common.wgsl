@@ -1,6 +1,6 @@
 // Helpers shared by the HGRP effect shaders (materials/HGRPVfx*.wgsl): their layer UVs rotate
 // about the UV centre and take the screen UV set the same way, and their soft fade reads the
-// depth prepass the same way. Needs the group-1 `mvp` binding and the group-3 `scene_depth`
+// scene depth the same way. Needs the group-1 `mvp` binding and the group-3 `scene_depth`
 // and `scene_lighting`.
 
 // The effect parameters that are lengths (near-camera fade, soft fade, screen-UV depth, the pull

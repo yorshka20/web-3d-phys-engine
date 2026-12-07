@@ -2287,6 +2287,130 @@ export const HGRP_LEAF_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPVfxDecalParams — HGRP/Effect/VFXDecal
+// ---------------------------------------------------------------------------------------
+
+// A decal layer's UV: the box xz or the polar set (`_<Layer>SwitchUV`), scrolled by time and by
+// the layer's custom-data float, rotated about the centre, tiled.
+function decalLayerFields(
+  prefix: string,
+  subsystem: HGRPSubsystemId,
+  keys: { speed?: string; rotate?: string; st: string; custom?: string; switchUv: string },
+): HGRPUniformField[] {
+  return [
+    ...(keys.speed
+      ? [
+          vec4(
+            `${prefix}_uv_speed`,
+            subsystem,
+            vector(keys.speed, ZERO4),
+            'xy scroll per second, zw per unit of the custom data',
+          ),
+        ]
+      : []),
+    ...(keys.rotate ? [rotationField(`${prefix}_uv_rotate`, subsystem, keys.rotate)] : []),
+    vec4(`${prefix}_st`, subsystem, vector(keys.st, IDENTITY_ST)),
+    ...(keys.custom ? [f32(`${prefix}_custom`, subsystem, float(keys.custom, 0))] : []),
+    f32(`${prefix}_switch_uv`, subsystem, float(keys.switchUv, 0), '0 box xz, 2 polar'),
+  ];
+}
+
+export const HGRP_VFXDECAL_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxDecalParams',
+  uniformVar: 'hgrp_vfxdecal',
+  variants: ['VFXDecal'],
+  header:
+    'Uniform block for HGRP/Effect/VFXDecal (materials/HGRPVfxDecal.wgsl, its VFXDecal\n' +
+    'pass): the box fades, the main map and its layers.',
+  fields: [
+    vec4('base_color', 'vfxDecal', color('_DecalBaseColor', WHITE)),
+    f32('tint_alpha', 'vfxDecal', float('_TintColorAlpha', 1)),
+    f32('height_fade', 'vfxDecal', float('_HeightFade', 0), 'box-local y over which it fades'),
+    f32('height_fade_offset', 'vfxDecal', float('_HeightFadeOffset', 0)),
+    f32('edge_fade_x', 'vfxDecal', float('_EdgeFadeX', 0)),
+    f32('edge_fade_z', 'vfxDecal', float('_EdgeFadeZ', 0)),
+    f32('edge_fade_intensity', 'vfxDecal', float('_EdgeFadeIntensity', 0.001)),
+    f32('ignore_post_exposure', 'vfxDecal', float('_IgnorePostExposure', 1)),
+    nearFadeField('vfxDecal'),
+    f32('use_near_fade', 'vfxDecal', float('_UseNearCameraFade', 0)),
+    ...decalLayerFields('main', 'vfxDecal', {
+      speed: '_MainTexUVSpeed',
+      rotate: '_MainTexUVRotate',
+      st: '_MainTex_ST',
+      custom: '_MainCustomData',
+      switchUv: '_MainSwitchUV',
+    }),
+    f32('main_use_disturb', 'vfxDecal', float('_MainTexUseDisturb', 1)),
+    f32('main_as_alpha', 'vfxDecal', float('_UseMainTexAsAlpha', 1)),
+    ...decalLayerFields('weight', 'decalWeight', {
+      st: '_WeightTex_ST',
+      switchUv: '_WeightSwitchUV',
+    }),
+    f32('weight_intensity', 'decalWeight', float('_WeightTexIntensity', 1)),
+    ...decalLayerFields('disturb', 'decalDisturb', {
+      speed: '_DisturbUVSpeed1',
+      st: '_DisturbTex1_ST',
+      custom: '_DisturbCustomData',
+      switchUv: '_DisturbSwitchUV',
+    }),
+    f32('bi_disturb', 'decalDisturb', float('_Bi_Disturb', 0), 'the map read as signed'),
+    f32('disturb_u', 'decalDisturb', float('_DisturbUIntensity1', 0)),
+    f32('disturb_v', 'decalDisturb', float('_DisturbVIntensity1', 0)),
+    f32('disturb_use_weight', 'decalDisturb', float('_DisturbUseWeight', 1)),
+    ...decalLayerFields('mask', 'decalMask', {
+      speed: '_MaskTexUVSpeed',
+      rotate: '_MaskTexUVRotate',
+      st: '_MaskTex_ST',
+      custom: '_MaskCustomData',
+      switchUv: '_MaskSwitchUV',
+    }),
+    f32('mask_use_disturb', 'decalMask', float('_MaskTexUseDisturb', 0)),
+    f32('mask_as_alpha', 'decalMask', float('_UseMaskTexAsAlpha', 1)),
+    f32('parallax_scale', 'decalParallax', float('_ParallaxScale', 0.2)),
+    vec4('crack_color', 'decalParallax', color('_CrackColor', ZERO4)),
+    vec4('crack_noise_color', 'decalParallax', color('_CrackNoiseColor', ZERO4)),
+    f32('crack_noise_intensity', 'decalParallax', float('_CrackNoiseIntensity', 1)),
+    vec4('crack_noise_st', 'decalParallax', vector('_CrackNoiseTex_ST', IDENTITY_ST)),
+    vec4('crack_noise_speed', 'decalParallax', vector('_CrackNoiseSpeed', ZERO4), 'xy per second'),
+    f32('crack_noise_use_disturb', 'decalParallax', float('_ParallaxUseDisturb', 0)),
+    f32(
+      'crack_noise_switch_uv',
+      'decalParallax',
+      float('_ParallaxSwitchUV', 0),
+      '0 box xz, 2 polar',
+    ),
+    vec4('blend_tint', 'decalBlend', color('_BlendTint', WHITE)),
+    ...decalLayerFields('blend', 'decalBlend', {
+      speed: '_BlendTexUVSpeed',
+      rotate: '_BlendTexUVRotate',
+      st: '_BlendTex_ST',
+      custom: '_BlendCustomData',
+      switchUv: '_BlendSwitchUV',
+    }),
+    f32('blend_use_disturb', 'decalBlend', float('_BlendTexUseDisturb', 0)),
+    ...decalLayerFields('dissolve', 'decalDissolve', {
+      speed: '_DissolveUVSpeed',
+      rotate: '_DissolveUVRotate',
+      st: '_DissolveTex_ST',
+      switchUv: '_DissolveSwitchUV',
+    }),
+    vec4(
+      'dissolve_custom',
+      'decalDissolve',
+      vector('_DissolveCustomData', ZERO4),
+      'z scrolls the noise by its uv speed zw',
+    ),
+    f32('dissolve_use_disturb', 'decalDissolve', float('_DissolveTexUseDisturb', 0)),
+    f32('dissolve_use_weight', 'decalDissolve', float('_DissolveUseWeight', 0)),
+    f32('dissolve_schedule_offset', 'decalDissolve', float('_DissolveScheduleOffset', 0)),
+    f32('dissolve_edge_sharp', 'decalDissolve', float('_DissolveEdgeSharp', 1)),
+    f32('dissolve_emissive_edge', 'decalDissolve', float('_DissolveEmissiveEdge', 0)),
+    vec4('dissolve_emissive_color', 'decalDissolve', color('_DissolveEmissiveColor', ZERO4)),
+    f32('angle_falloff', 'decalNormalBlend', float('_AngleBlendFallOff', 1)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2301,6 +2425,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXADVANCE_PARAMS,
   HGRP_VFXCHARACTEROUTLINE_PARAMS,
   HGRP_VFXCHARACTERGROWING_PARAMS,
+  HGRP_VFXDECAL_PARAMS,
   HGRP_LEAF_PARAMS,
 ];
 

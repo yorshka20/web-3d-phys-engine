@@ -1,5 +1,6 @@
 import {
   HGRP_SAMPLER_BINDINGS,
+  HGRP_STENCIL_CHARACTER_BIT,
   HGRP_STENCIL_EYE_BIT,
   HGRP_STENCIL_GATE_MASK,
   HGRPPermutation,
@@ -213,6 +214,15 @@ export function hgrpStencilState(role: HGRPStencilRole): Partial<GPUDepthStencil
     case 'gate': {
       const face: GPUStencilFaceState = { compare: 'equal' };
       return { stencilFront: face, stencilBack: face, stencilReadMask: HGRP_STENCIL_GATE_MASK };
+    }
+    case 'decal': {
+      const face: GPUStencilFaceState = { compare: 'equal' };
+      return {
+        stencilFront: face,
+        stencilBack: face,
+        stencilReadMask: HGRP_STENCIL_CHARACTER_BIT,
+        stencilWriteMask: 0,
+      };
     }
     default:
       return {};

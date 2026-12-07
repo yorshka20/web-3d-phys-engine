@@ -39,6 +39,7 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   VFXCaptureMesh: 'hgrp_vfxcapturemesh_shader',
   VFXCharacterOutline: 'hgrp_vfxcharacteroutline_shader',
   VFXCharacterGrowing: 'hgrp_vfxcharactergrowing_shader',
+  VFXDecal: 'hgrp_vfxdecal_shader',
   Leaf: 'hgrp_leaf_shader',
 } as const satisfies Record<HGRPShaderVariant, string>;
 

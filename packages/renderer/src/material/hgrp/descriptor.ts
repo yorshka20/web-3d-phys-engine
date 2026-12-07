@@ -46,6 +46,9 @@ export type HGRPShaderVariant =
   // on a character's meshes — a tinted inverted hull, and a lit band at a moving cut-off plane
   | 'VFXCharacterOutline'
   | 'VFXCharacterGrowing'
+  // HGRP/Effect/VFXDecal: a box projector that colors the opaque scene inside it, from the scene
+  // depth (ground cracks and marks)
+  | 'VFXDecal'
   // HGRP/Foliage/Leaf: alpha-tested two-sided leaves (the scene foliage, and the flowers some
   // effects hold), drawn through the deferred "Two sided foliage" model
   | 'Leaf';
@@ -109,6 +112,23 @@ const HGRP_DEPTH_WRITE_PROPERTY: Partial<Record<HGRPShaderVariant, string>> = {
 
 export function hgrpDepthWriteProperty(variant: HGRPShaderVariant): string {
   return HGRP_DEPTH_WRITE_PROPERTY[variant] ?? '_ZWrite';
+}
+
+// Pass state a variant's shader fixes rather than reading from a property. VFXDecal draws its
+// box's back faces where they lie behind the opaque scene (`Cull Front`, `ZTest Greater`), so a
+// decal shades every scene pixel inside its box, the camera inside it included.
+interface HGRPFixedPassState {
+  cullMode: FaceCulling;
+  depthCompare: GPUCompareFunction;
+}
+
+const HGRP_FIXED_PASS_STATE: Partial<Record<HGRPShaderVariant, HGRPFixedPassState>> = {
+  VFXDecal: { cullMode: 'front', depthCompare: 'greater' },
+};
+
+// The depth test a variant's shader fixes, undefined where the material's state decides.
+export function hgrpFixedDepthCompare(variant: HGRPShaderVariant): GPUCompareFunction | undefined {
+  return HGRP_FIXED_PASS_STATE[variant]?.depthCompare;
 }
 
 // The variants whose authored shader has a SHADOWCASTER pass: the character shaders. No effect
@@ -224,6 +244,10 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
 ]);
 
 function hgrpFaceCulling(variant: HGRPShaderVariant, floats: Record<string, number>): FaceCulling {
+  const fixed = HGRP_FIXED_PASS_STATE[variant]?.cullMode;
+  if (fixed) {
+    return fixed;
+  }
   return unityFaceCulling(HGRP_CULL_MODE_VARIANTS.has(variant) ? floats._CullMode : floats._Cull);
 }
 
@@ -237,12 +261,16 @@ function hgrpFaceCulling(variant: HGRPShaderVariant, floats: Record<string, numb
 // yield off) draw only where bit 16 is clear, so the brow shows through the bangs but never
 // through the face, and never through hair the mask leaves white. 'gate': the overlay-shadow
 // shells read the result — _ShadowOverIris 20 draws only over eye pixels (bits 16 + 4), 4 only
-// over the rest of the character. 'none': the pass default (blend materials, the outline hulls
-// of non-hair materials).
-export type HGRPStencilRole = 'none' | 'stamp' | 'hairYield' | 'gate';
+// over the rest of the character. 'decal': a VFXDecal that reads the character bit
+// (_StencilReadMask 32, Comp Equal against _StencilRef 0) draws only off the characters.
+// 'none': the pass default (blend materials, the outline hulls of non-hair materials, a decal
+// that reads no stencil bit).
+export type HGRPStencilRole = 'none' | 'stamp' | 'hairYield' | 'gate' | 'decal';
 
 export const HGRP_STENCIL_EYE_BIT = 16;
 export const HGRP_STENCIL_GATE_MASK = 20;
+// The bit every character stamp carries (36 = 32 + 4, 52 = 32 + 16 + 4), the one the decals read
+export const HGRP_STENCIL_CHARACTER_BIT = 32;
 const HGRP_STENCIL_BODY_REF = 36;
 const HGRP_STENCIL_SHELL_OVER_BODY = 4;
 
@@ -251,6 +279,9 @@ const HGRP_STENCIL_SHELL_OVER_BODY = 4;
 export function hgrpStencilRole(material: HGRPMaterialDescriptor): HGRPStencilRole {
   if (material.variant === 'CharacterNPR_OverlayShadow') {
     return 'gate';
+  }
+  if (material.variant === 'VFXDecal') {
+    return hgrpDecalReadsStencil(material.floats) ? 'decal' : 'none';
   }
   return material.alphaMode === 'blend' ? 'none' : 'stamp';
 }
@@ -262,9 +293,21 @@ export function hgrpStencilRef(material: HGRPMaterialDescriptor): number {
       return material.floats._ShadowOverIris ?? HGRP_STENCIL_SHELL_OVER_BODY;
     case 'stamp':
       return material.floats._PreZStencilRefOption ?? HGRP_STENCIL_BODY_REF;
+    case 'decal':
+      return material.floats._StencilRef ?? 0;
     default:
       return 0;
   }
+}
+
+// The exported decals read either the character bit or nothing (_StencilReadMask 32 or 0); a
+// mask is pipeline state, so any other one would need a role of its own.
+function hgrpDecalReadsStencil(floats: Record<string, number>): boolean {
+  const mask = floats._StencilReadMask ?? 0;
+  if (mask !== 0 && mask !== HGRP_STENCIL_CHARACTER_BIT) {
+    throw new Error(`HGRP VFXDecal: _StencilReadMask ${mask} has no stencil role`);
+  }
+  return mask !== 0;
 }
 
 // The reference of the hair's under-brow draw ('hairYield'): with bit 16 clear (36) the test
@@ -453,15 +496,18 @@ export function createHGRPMaterialFromPreset(
   // is 0). The glb's own alphaMode/doubleSided are export artifacts of the FBX->glTF
   // conversion — the preset is authoritative. The overlay-shadow shells are the exception:
   // their shader fixes Blend Zero SrcColor and the transparent queue itself, so a shell
-  // material carries neither _SurfaceType nor blend factors.
+  // material carries neither _SurfaceType nor blend factors. So is VFXDecal: its one pass
+  // blends with _SrcBlend / _DstBlend whatever _SurfaceType says (which only feeds its
+  // responsive-transparency output), and every exported decal sits in the transparent queue.
   const overlayShadow = variant === 'CharacterNPR_OverlayShadow';
-  const alphaMode: AlphaMode = overlayShadow
-    ? 'blend'
-    : floats._SurfaceType === 1
+  const alphaMode: AlphaMode =
+    overlayShadow || variant === 'VFXDecal'
       ? 'blend'
-      : floats._AlphaClip === 1 || floats._EnableAlphaTest === 1
-        ? 'mask'
-        : 'opaque';
+      : floats._SurfaceType === 1
+        ? 'blend'
+        : floats._AlphaClip === 1 || floats._EnableAlphaTest === 1
+          ? 'mask'
+          : 'opaque';
 
   const material: HGRPMaterialDescriptor = {
     materialType: 'hgrp',

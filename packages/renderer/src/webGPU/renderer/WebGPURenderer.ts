@@ -60,6 +60,7 @@ import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { AssetLoader } from '../core/AssetLoader';
 import { assetRegistry } from '../core/AssetRegistry';
 import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
+import { SceneDepthResolvePass } from './passes/SceneDepthResolvePass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
 import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
@@ -103,8 +104,10 @@ const CHARACTER_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
 /** The render targets whose size follows the canvas; recreated as a set on resize. */
 interface SizedTextures {
   depth: GPUTexture;
-  /** Sampleable depth written by the depth prepass, read by screen-space effects (HGRP rim) */
-  prepassDepth: GPUTexture;
+  /** The HGRP frame group's `scene_depth`: the depth prepass's (the characters' opaque surfaces,
+   *  read by their rim and outline) until the forward pass replaces it with the whole opaque
+   *  depth before its transparent walk (SceneDepthResolvePass) */
+  sceneDepth: GPUTexture;
   /** Encoded LDR tonemap output, consumed by the FXAA pass */
   ldr: GPUTexture;
   /** HDR scene-color target: the forward pass renders here, the tonemap pass resolves it to
@@ -174,7 +177,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly fxaaPass: FXAAPass;
   private readonly debugViewPass: DebugViewPass;
   private readonly blitPass: BlitPass;
-  // Per-frame HGRP globals (group 3): rebuilt when the prepass depth texture is recreated
+  // Per-frame HGRP globals (group 3): rebuilt when the scene depth texture is recreated
   private hgrpFrameBindGroup?: GPUBindGroup;
   private hgrpFrameBindGroupTargets?: SizedTextures;
   private hgrpFrameBindGroupWeather?: readonly [GPUTexture, GPUTexture];
@@ -423,6 +426,10 @@ export class WebGPURenderer implements IWebGPURenderer {
         hairUnderBrowStage,
         particleStage: new ParticleStage(),
         sceneColorScaleStage: new SceneColorScaleStage(),
+        sceneDepthResolve: new SceneDepthResolvePass({
+          getForwardDepthTexture: () => this.sizedTextures.depth,
+          getSceneDepthView: () => this.sizedTextures.sceneDepth.createView(),
+        }),
       },
       {
         getColorView: () => this.sizedTextures.sceneColor.createView(),
@@ -433,7 +440,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       },
     );
     const depthPrepass = new DepthPrepass({
-      getDepthView: () => this.sizedTextures.prepassDepth.createView(),
+      getDepthView: () => this.sizedTextures.sceneDepth.createView(),
     });
     // Not a sized target: the shadow map's resolution is the volume's, not the canvas's
     const characterShadowPass = new CharacterShadowPass({
@@ -494,24 +501,24 @@ export class WebGPURenderer implements IWebGPURenderer {
         height: canvas.height,
       },
       format: this.context.getDepthStencilFormat(),
-      // TEXTURE_BINDING: the TAA pass reads the depth aspect for reprojection, the bloom
-      // prefilter the stencil aspect for the character mask
+      // TEXTURE_BINDING: the TAA pass reads the depth aspect for reprojection, the scene depth
+      // resolve copies it, the bloom prefilter reads the stencil aspect for the character mask
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       label: 'Depth Texture',
     });
     console.log('[WebGPURenderer] Created depth texture');
 
-    // create the prepass depth texture (sampleable; same lifetime rules as the depth texture)
-    const prepassDepth = this.device.createTexture({
+    // create the scene depth texture (sampleable; same lifetime rules as the depth texture)
+    const sceneDepth = this.device.createTexture({
       size: {
         width: canvas.width,
         height: canvas.height,
       },
       format: this.context.getPrepassDepthFormat(),
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      label: 'Prepass Depth Texture',
+      label: 'Scene Depth Texture',
     });
-    console.log('[WebGPURenderer] Created prepass depth texture');
+    console.log('[WebGPURenderer] Created scene depth texture');
 
     // create the encoded-LDR tonemap target consumed by FXAA (same lifetime rules)
     const ldr = this.device.createTexture({
@@ -555,7 +562,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       label: 'Scene Color Copy Texture',
     });
 
-    return { depth, prepassDepth, ldr, sceneColor, sceneColorCopy };
+    return { depth, sceneDepth, ldr, sceneColor, sceneColorCopy };
   }
 
   /**
@@ -1107,8 +1114,8 @@ export class WebGPURenderer implements IWebGPURenderer {
   }
 
   /**
-   * Group 3 for HGRP pipelines: per-frame globals (the prepass depth view). Rebuilt only
-   * when the prepass texture is recreated (resize) — deliberately NOT cached by label in
+   * Group 3 for HGRP pipelines: per-frame globals (the scene depth view). Rebuilt only
+   * when the scene depth texture is recreated (resize) — deliberately NOT cached by label in
    * BindGroupManager, which would go stale then.
    */
   private getHGRPFrameBindGroup(): GPUBindGroup {
@@ -1124,7 +1131,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         label: 'hgrpFrameBindGroup',
         layout: getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
         entries: [
-          { binding: 0, resource: this.sizedTextures.prepassDepth.createView() },
+          { binding: 0, resource: this.sizedTextures.sceneDepth.createView() },
           { binding: 1, resource: { buffer: this.getSceneLightingBuffer() } },
           { binding: 2, resource: { buffer: this.getDebugViewBuffer() } },
           { binding: 3, resource: { buffer: this.getPunctualLightBuffer() } },

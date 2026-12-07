@@ -147,6 +147,12 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _EmissiveMap: { srgb: true },
   _ParallaxMap: { srgb: false },
   _ParallaxNoiseMap: { srgb: false, unset: 'black' },
+  // VFXDecal: the weight ramp (.r) scaling its disturb and dissolve, the parallax height field
+  // (.r), the crack mask (.r) and the crack noise; each is data, white by default
+  _WeightTex: { srgb: false, unset: 'white' },
+  _DepthTex: { srgb: false, unset: 'white' },
+  _CrackMask: { srgb: false, unset: 'white' },
+  _CrackNoiseTex: { srgb: false, unset: 'white' },
 };
 
 // Slots each variant can bind, in binding order (3..): the texture slots the exported presets
@@ -266,6 +272,17 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXWater: ['_MainTex', '_DisturbTex1', '_OffsetTex'],
     VFXCharacterOutline: [],
     VFXCharacterGrowing: [],
+    VFXDecal: [
+      '_MainTex',
+      '_MaskTex',
+      '_BlendTex',
+      '_DisturbTex1',
+      '_DissolveTex',
+      '_WeightTex',
+      '_DepthTex',
+      '_CrackMask',
+      '_CrackNoiseTex',
+    ],
     Leaf: ['_BaseColorMap', '_NormalMap'],
   };
 
@@ -282,6 +299,13 @@ const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   VFXAdvance: { _BlendTex: { unset: 'black' }, _MaskTex: { unset: 'white' } },
   // VFXCaptureMesh's Properties default: _MaskTex = "white"
   VFXCaptureMesh: { _MaskTex: { unset: 'white' } },
+  // VFXDecal's Properties defaults: every map "white" but _BlendTex "black"
+  VFXDecal: {
+    _MainTex: { unset: 'white' },
+    _MaskTex: { unset: 'white' },
+    _BlendTex: { unset: 'black' },
+    _DisturbTex1: { unset: 'white' },
+  },
 };
 
 export function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPTextureSlot {
@@ -360,6 +384,7 @@ export const HGRP_TEXTURE_SAMPLED_VARIANTS: ReadonlySet<HGRPShaderVariant> = new
   'VFXAdvance',
   'VFXCaptureMesh',
   'VFXWater',
+  'VFXDecal',
   'Leaf',
 ]);
 

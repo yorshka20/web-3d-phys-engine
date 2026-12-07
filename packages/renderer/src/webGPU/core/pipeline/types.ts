@@ -10,6 +10,7 @@ import {
   hgrpDepthWriteProperty,
   HGRPMaterialDescriptor,
   HGRPStencilRole,
+  hgrpFixedDepthCompare,
   hgrpStencilRole,
 } from '../../../material/hgrp/descriptor';
 import { hgrpFurPrepass } from '../../../material/hgrp/params';
@@ -530,6 +531,13 @@ function determineDepthWrite(material: MaterialPipelineFacts): boolean {
 }
 
 function determineDepthCompare(material: MaterialPipelineFacts): GPUCompareFunction {
+  const fixed =
+    material.materialType === 'hgrp'
+      ? hgrpFixedDepthCompare((material as HGRPMaterialDescriptor).variant)
+      : undefined;
+  if (fixed) {
+    return fixed;
+  }
   if (material.alphaMode === 'blend') {
     return unityCompareFunction(materialFloat(material, '_ZTest'));
   }

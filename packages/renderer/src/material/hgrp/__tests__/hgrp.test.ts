@@ -459,7 +459,7 @@ describe('HGRP material contract', () => {
     expect(new Set(Object.values(names)).size).toBe(Object.keys(names).length);
   });
 
-  it('exposes the calibration GUI schema (129 floats, 6 colors)', () => {
+  it('exposes the calibration GUI schema (131 floats, 6 colors)', () => {
     expect(HGRP_TUNABLE_FLOATS.map((d) => d.key).sort()).toEqual(
       [
         '_UseGrayAsAlpha',
@@ -580,6 +580,8 @@ describe('HGRP material contract', () => {
         '_UseScreenUV',
         '_UseVertexOffset',
         '_UseVertexOffsetMask',
+        '_UseWeightTex',
+        '_UseNormalBlend',
         '_DissolveTexChannel',
         '_UseMain2',
         '_UseMask',
@@ -1197,7 +1199,7 @@ describe('packHGRPParams', () => {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
           const isVector =
-            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed)$|Direction$/.test(
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed|CrackNoiseSpeed|DissolveCustomData)$|Direction$/.test(
               param.key,
             );
           // The character dissolve's edge color is [HDR] only (CharacterNPR and

@@ -15,6 +15,7 @@ import {
   HGRP_VFXCHARACTEROUTLINE_PARAMS,
   HGRP_VFXCHARACTERGROWING_PARAMS,
   HGRP_LEAF_PARAMS,
+  HGRP_VFXDECAL_PARAMS,
   hgrpParamsStructForVariant,
 } from './params';
 import { HGRPParamsStruct, HGRPUniformField, writeHGRPColorParam } from './primitives';
@@ -102,6 +103,11 @@ export const HGRP_VFXCHARACTERGROWING_PARAMS_LAYOUT = layoutParams(
   'generated/hgrp_vfxcharactergrowing_params.wgsl',
 );
 
+export const HGRP_VFXDECAL_PARAMS_LAYOUT = layoutParams(
+  HGRP_VFXDECAL_PARAMS,
+  'generated/hgrp_vfxdecal_params.wgsl',
+);
+
 export const HGRP_LEAF_PARAMS_LAYOUT = layoutParams(
   HGRP_LEAF_PARAMS,
   'generated/hgrp_leaf_params.wgsl',
@@ -121,6 +127,7 @@ const LAYOUT_BY_STRUCT = new Map<HGRPParamsStruct, HGRPParamsLayout>([
   [HGRP_VFXADVANCE_PARAMS, HGRP_VFXADVANCE_PARAMS_LAYOUT],
   [HGRP_VFXCHARACTEROUTLINE_PARAMS, HGRP_VFXCHARACTEROUTLINE_PARAMS_LAYOUT],
   [HGRP_VFXCHARACTERGROWING_PARAMS, HGRP_VFXCHARACTERGROWING_PARAMS_LAYOUT],
+  [HGRP_VFXDECAL_PARAMS, HGRP_VFXDECAL_PARAMS_LAYOUT],
   [HGRP_LEAF_PARAMS, HGRP_LEAF_PARAMS_LAYOUT],
 ]);
 
