@@ -1,5 +1,5 @@
 import { cellKey, type Dir, DIR_X, DIR_Z } from './grid';
-import type { FactoryLayout, PlacedBelt, PlacedBuilding } from './layout';
+import type { FactoryLayout, Layer, PlacedBelt, PlacedBuilding } from './layout';
 import { compilePowerGrids, type PowerGrids } from './power';
 import type { FactoryRules, ItemId, ItemStack } from './rules';
 
@@ -23,28 +23,39 @@ export const NODE_DEPOT_DOOR = 5;
 export const NODE_INERT = 6;
 export const NODE_GENERATOR = 7;
 
+/** What a link may carry: anything (a line's own items, a transfer, the depot's), solids, fluids. */
+export const LINK_ANY = 0;
+export const LINK_SOLID = 1;
+export const LINK_FLUID = 2;
+
 /**
  * A layout compiled into flat arrays: the one input of a tick, on the CPU and (uploaded as is)
- * on the GPU. Nodes are the belt lines first (`[0, lineCount)`), then the buildings, then the
- * depot. The depot's links are the ports of the depot doors, one in from every building with a
+ * on the GPU. Nodes are the lines first (`[0, lineCount)`: belts, then pipes), then the
+ * buildings, then the depot. The depot's links are the ports of the depot doors, one in from every building with a
  * `transfer` (its transfer link) and one out to every miner that consumes an item, so the shared
  * inventory has one writer.
  *
- * A line is a maximal run of belts where each belt feeds the next; it is stored tail to head.
- * A link joins one output port of a node (a line's head, a building output) to one input port
- * of another (a line's tail, a building input). Every port has at most one link, so a link's
- * offer has exactly one reader and one writer.
+ * A line is a maximal run of belts (or of pipes) where each cell feeds the next; it is stored
+ * tail to head. A link joins one output port of a node (a line's head, a building output) to one
+ * input port of another (a line's tail, a building input) of the same layer. Every port has at
+ * most one link, so a link's offer has exactly one reader and one writer.
  */
 export interface FactoryGraph extends PowerGrids {
   readonly tickMs: number;
   /** Units a belt item moves per tick. */
   readonly beltSpeed: number;
+  /** Units an item moves per tick on each line: the belt's or the pipe's speed. */
+  readonly lineSpeed: Int32Array;
+  /** Per line: 1 for a pipe. */
+  readonly linePipe: Uint8Array;
   /** Units between two items on a belt. */
   readonly beltSpacing: number;
 
   readonly items: readonly ItemId[];
   readonly itemIndex: ReadonlyMap<ItemId, number>;
   readonly stackLimit: Int32Array;
+  /** Per item: 1 when it rides belts, 0 for a fluid. */
+  readonly itemSolid: Uint8Array;
 
   readonly nodeCount: number;
   readonly lineCount: number;
@@ -71,6 +82,8 @@ export interface FactoryGraph extends PowerGrids {
   readonly outSlotCount: Int32Array;
   /** Initial slot items: fixed for crafters and miners, -1 (free) for storage. */
   readonly slotItemInit: Int32Array;
+  /** The most a storage slot holds, 0 for the item's stack limit. */
+  readonly slotLimit: Int32Array;
   readonly slotTotal: number;
   readonly recipeListStart: Int32Array;
   readonly recipeListCount: Int32Array;
@@ -105,6 +118,8 @@ export interface FactoryGraph extends PowerGrids {
   readonly linkDstNode: Int32Array;
   /** The item a link out of the depot carries, -1 for none (and on every other link). */
   readonly linkItem: Int32Array;
+  /** What a link out of a building may carry (`LINK_*`). */
+  readonly linkPhase: Uint8Array;
   /** Links by source node and by destination node, each in port order. */
   readonly outLinkStart: Int32Array;
   readonly outLinkCount: Int32Array;
@@ -142,8 +157,9 @@ export function compileGraph(
     return index;
   };
   const stackLimit = Int32Array.from(items, (id) => rules.items.get(id)!.stackLimit);
+  const itemSolid = Uint8Array.from(items, (id) => (rules.items.get(id)!.solid ? 1 : 0));
 
-  const lines = traceLines(layout);
+  const lines = [...traceLines(layout, 'belt'), ...traceLines(layout, 'pipe')];
   const lineCount = lines.length;
   const buildings = [...layout.buildings.values()];
   const nodeCount = lineCount + buildings.length + 1;
@@ -161,6 +177,12 @@ export function compileGraph(
   const lineLength = new Int32Array(lineCount);
   const lineCapacity = new Int32Array(lineCount);
   const lineItemStart = new Int32Array(lineCount);
+  const lineSpeed = new Int32Array(lineCount);
+  const linePipe = new Uint8Array(lineCount);
+  const speedOf = (def: { msPerCell: number }) =>
+    Math.floor((CELL * tickMs * speed.belt) / def.msPerCell);
+  const beltSpeed = speedOf(rules.belt);
+  const pipeSpeed = speedOf(rules.pipe);
   let cell = 0;
   let pool = 0;
   lines.forEach((line, l) => {
@@ -170,6 +192,8 @@ export function compileGraph(
     lineLength[l] = line.length * CELL;
     lineCapacity[l] = line.length;
     lineItemStart[l] = pool;
+    linePipe[l] = line[0].layer === 'pipe' ? 1 : 0;
+    lineSpeed[l] = linePipe[l] ? pipeSpeed : beltSpeed;
     pool += line.length;
     for (const belt of line) {
       cellXZ[cell * 2] = belt.x;
@@ -224,6 +248,7 @@ export function compileGraph(
   const minerYield = new Int32Array(b);
   const minerConsume = new Int32Array(b);
   const transferMs = new Int32Array(b);
+  const slotLimit = new Int32Array(b);
   const fuelStart = new Int32Array(b);
   const fuelCount = new Int32Array(b);
   const fuelPower: number[] = [];
@@ -279,13 +304,14 @@ export function compileGraph(
       nodeKind[lineCount + i] = NODE_STORAGE;
       for (let s = 0; s < role.slots; s++) slotItems.push(-1);
       inSlotCount[i] = role.slots;
+      slotLimit[i] = role.slotLimit ?? 0;
     }
     recipeListCount[i] = recipeList.length - recipeListStart[i];
   });
 
   // Links, found from the source side: a line's head and every building output.
-  const lineByTailCell = new Map<number, number>();
-  lines.forEach((line, l) => lineByTailCell.set(cellKey(line[0].x, line[0].z), l));
+  const lineByTail = new Map<number, number>();
+  lines.forEach((line, l) => lineByTail.set(layerKey(line[0].x, line[0].z, line[0].layer), l));
   const buildingNode = new Map(buildings.map((building, i) => [building.handle, lineCount + i]));
   // The depot's ports are numbered in building order, then the transfer and consume links
   let depotIn = 0;
@@ -294,38 +320,48 @@ export function compileGraph(
   for (const building of buildings) {
     const door = building.def.role?.kind === 'depot';
     for (const port of layout.inputPorts(building)) {
-      inputPortAt.set(portKey(port.x, port.z, port.dir), {
+      inputPortAt.set(portKey(port.x, port.z, port.dir, port.layer), {
         node: door ? depotNode : buildingNode.get(building.handle)!,
         port: door ? depotIn++ : port.index,
       });
     }
   }
-  type Link = { src: number; srcPort: number; dst: number; dstPort: number; item: number };
+  type Link = {
+    src: number;
+    srcPort: number;
+    dst: number;
+    dstPort: number;
+    item: number;
+    phase: number;
+  };
   const links: Link[] = [];
-  /** The receiver of an item leaving cell (x, z) moving `dir`. */
+  /** The receiver of an item leaving cell (x, z) moving `dir` on `layer`. */
   const receiverOf = (
     x: number,
     z: number,
     dir: Dir,
+    layer: Layer,
   ): { node: number; port: number } | undefined => {
     const tx = x + DIR_X[dir];
     const tz = z + DIR_Z[dir];
-    const line = lineByTailCell.get(cellKey(tx, tz));
+    const line = lineByTail.get(layerKey(tx, tz, layer));
     if (line !== undefined && lines[line][0].inDir === dir) return { node: line, port: 0 };
-    return inputPortAt.get(portKey(tx, tz, dir));
+    return inputPortAt.get(portKey(tx, tz, dir, layer));
   };
   lines.forEach((line, l) => {
     const head = line[line.length - 1];
-    const receiver = receiverOf(head.x, head.z, head.outDir);
-    if (receiver)
-      links.push({ src: l, srcPort: 0, dst: receiver.node, dstPort: receiver.port, item: -1 });
+    const receiver = receiverOf(head.x, head.z, head.outDir, head.layer);
+    if (receiver) {
+      const { node: dst, port: dstPort } = receiver;
+      links.push({ src: l, srcPort: 0, dst, dstPort, item: -1, phase: LINK_ANY });
+    }
   });
   for (const building of buildings) {
     const door = building.def.role?.kind === 'depot';
     const node = door ? depotNode : buildingNode.get(building.handle)!;
     for (const port of layout.outputPorts(building)) {
       const srcPort = door ? depotOut++ : port.index;
-      const receiver = receiverOf(port.x, port.z, port.dir);
+      const receiver = receiverOf(port.x, port.z, port.dir, port.layer);
       if (!receiver) continue;
       const item = door ? layout.outputItem(building, port.index) : null;
       links.push({
@@ -334,6 +370,7 @@ export function compileGraph(
         dst: receiver.node,
         dstPort: receiver.port,
         item: item === null ? -1 : itemOf(item),
+        phase: port.layer === 'pipe' ? LINK_FLUID : LINK_SOLID,
       });
     }
   }
@@ -343,13 +380,28 @@ export function compileGraph(
     if (transferMs[i] > 0) {
       transferLink[i] = links.length;
       const srcPort = building.def.outputs.length;
-      links.push({ src: node, srcPort, dst: depotNode, dstPort: depotIn++, item: -1 });
+      links.push({
+        src: node,
+        srcPort,
+        dst: depotNode,
+        dstPort: depotIn++,
+        item: -1,
+        phase: LINK_ANY,
+      });
     }
     if (building.def.role?.kind !== 'miner') return;
     const consume = layout.minedYield(building).consume;
     if (consume) {
       const item = itemOf(consume.item);
-      links.push({ src: depotNode, srcPort: depotOut++, dst: node, dstPort: 0, item });
+      const dstPort = building.def.inputs.length;
+      links.push({
+        src: depotNode,
+        srcPort: depotOut++,
+        dst: node,
+        dstPort,
+        item,
+        phase: LINK_ANY,
+      });
     }
   });
   const byOut = links
@@ -371,14 +423,16 @@ export function compileGraph(
   const out = csr(byOut, (link) => link.src);
   const into = csr(byIn, (link) => link.dst);
 
-  const beltSpeed = Math.floor((CELL * tickMs * speed.belt) / rules.belt.msPerCell);
   return {
     tickMs,
     beltSpeed,
+    lineSpeed,
+    linePipe,
     beltSpacing: CELL,
     items,
     itemIndex,
     stackLimit,
+    itemSolid,
     nodeCount,
     lineCount,
     nodeKind,
@@ -399,6 +453,7 @@ export function compileGraph(
     outSlotCount,
     slotItemInit: Int32Array.from(slotItems),
     slotTotal: slotItems.length,
+    slotLimit,
     recipeListStart,
     recipeListCount,
     recipeList: Int32Array.from(recipeList),
@@ -425,6 +480,7 @@ export function compileGraph(
     linkSrcNode: Int32Array.from(links, (link) => link.src),
     linkDstNode: Int32Array.from(links, (link) => link.dst),
     linkItem: Int32Array.from(links, (link) => link.item),
+    linkPhase: Uint8Array.from(links, (link) => link.phase),
     outLinkStart: out.start,
     outLinkCount: out.count,
     outLinks: out.list,
@@ -434,24 +490,27 @@ export function compileGraph(
   };
 }
 
-function portKey(x: number, z: number, dir: Dir): number {
-  return cellKey(x, z) * 4 + dir;
+function layerKey(x: number, z: number, layer: Layer): number {
+  return cellKey(x, z) * 2 + (layer === 'pipe' ? 1 : 0);
+}
+
+function portKey(x: number, z: number, dir: Dir, layer: Layer): number {
+  return layerKey(x, z, layer) * 4 + dir;
 }
 
 /**
- * Splits the belts into lines, each tail to head. A belt's successor is the belt its items move
- * into when that belt takes them from this side; a belt has at most one predecessor, so lines are
- * simple paths, or cycles, which are cut at their first belt in map order.
+ * Splits the belts (or pipes) into lines, each tail to head. A cell's successor is the cell its
+ * items move into when that cell takes them from this side; a cell has at most one predecessor,
+ * so lines are simple paths, or cycles, which are cut at their first cell in map order.
  */
-function traceLines(layout: FactoryLayout): PlacedBelt[][] {
+function traceLines(layout: FactoryLayout, layer: Layer): PlacedBelt[][] {
+  const cells = layout.cells(layer);
   const next = (belt: PlacedBelt): PlacedBelt | undefined => {
-    const successor = layout.belts.get(
-      cellKey(belt.x + DIR_X[belt.outDir], belt.z + DIR_Z[belt.outDir]),
-    );
+    const successor = cells.get(cellKey(belt.x + DIR_X[belt.outDir], belt.z + DIR_Z[belt.outDir]));
     return successor && successor.inDir === belt.outDir ? successor : undefined;
   };
   const hasPredecessor = new Set<PlacedBelt>();
-  for (const belt of layout.belts.values()) {
+  for (const belt of cells.values()) {
     const successor = next(belt);
     if (successor) hasPredecessor.add(successor);
   }
@@ -465,7 +524,7 @@ function traceLines(layout: FactoryLayout): PlacedBelt[][] {
     }
     lines.push(line);
   };
-  for (const belt of layout.belts.values()) if (!hasPredecessor.has(belt)) walk(belt);
-  for (const belt of layout.belts.values()) if (!visited.has(belt)) walk(belt);
+  for (const belt of cells.values()) if (!hasPredecessor.has(belt)) walk(belt);
+  for (const belt of cells.values()) if (!visited.has(belt)) walk(belt);
   return lines;
 }

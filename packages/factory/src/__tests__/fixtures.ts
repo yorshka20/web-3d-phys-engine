@@ -4,6 +4,9 @@ import type { BuildingDef, FactoryRules, ItemDef, RecipeDef } from '../rules';
 // inputs on their back row and three outputs on their front row, flowing toward -z.
 const back = [0, 1, 2].map((x) => ({ cell: [x, 2] as const, dir: 2 as const }));
 const front = [0, 1, 2].map((x) => ({ cell: [x, 0] as const, dir: 2 as const }));
+// Pipe ports: the middle of the back and front rows
+const pipeIn = { cell: [1, 2] as const, dir: 2 as const, pipe: true };
+const pipeOut = { cell: [1, 0] as const, dir: 2 as const, pipe: true };
 
 const buildings: BuildingDef[] = [
   {
@@ -20,6 +23,30 @@ const buildings: BuildingDef[] = [
     outputs: [],
     role: { kind: 'miner', periodMs: 1000, yields: [{ item: 'water', count: 2 }] },
     transfer: { periodMs: 1000 },
+  },
+  {
+    id: 'well',
+    footprint: [3, 3],
+    inputs: [],
+    outputs: [pipeOut],
+    role: { kind: 'miner', periodMs: 1000, yields: [{ item: 'water', count: 1 }] },
+    transfer: { periodMs: 1000 },
+  },
+  {
+    id: 'tank',
+    footprint: [3, 3],
+    inputs: [pipeIn],
+    outputs: [pipeOut],
+    role: { kind: 'storage', slots: 1, slotLimit: 30 },
+  },
+  {
+    // Ore on the belt port at the back's left, water through the pipe; clay out on the belt
+    // port at the front's left, sewage through the pipe
+    id: 'mixer',
+    footprint: [3, 3],
+    inputs: [back[0], pipeIn],
+    outputs: [front[0], pipeOut],
+    role: { kind: 'crafter', recipes: ['wash'] },
   },
   {
     id: 'washer',
@@ -139,11 +166,24 @@ const recipes: RecipeDef[] = [
     outputs: [{ item: 'plate', count: 1 }],
     durationMs: 2000,
   },
+  {
+    id: 'wash',
+    inputs: [
+      { item: 'ore', count: 1 },
+      { item: 'water', count: 2 },
+    ],
+    outputs: [
+      { item: 'clay', count: 1 },
+      { item: 'sewage', count: 1 },
+    ],
+    durationMs: 1000,
+  },
 ];
 
 const items: ItemDef[] = [
   ...['ore', 'ingot', 'clay', 'brick', 'plate'].map((id) => ({ id, stackLimit: 10, solid: true })),
   { id: 'water', stackLimit: 50, solid: false },
+  { id: 'sewage', stackLimit: 50, solid: false },
 ];
 
 export const rules: FactoryRules = {
@@ -151,5 +191,6 @@ export const rules: FactoryRules = {
   recipes: new Map(recipes.map((r) => [r.id, r])),
   items: new Map(items.map((i) => [i.id, i])),
   belt: { msPerCell: 1000 },
+  pipe: { msPerCell: 500 },
   depotLimit: 100,
 };

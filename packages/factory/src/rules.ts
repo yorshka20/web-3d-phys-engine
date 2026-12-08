@@ -2,10 +2,14 @@ import type { Dir } from './grid';
 
 export type ItemId = string;
 
-/** An item port of a building, in its unrotated footprint. `dir` is the way items flow through it. */
+/**
+ * An item port of a building, in its unrotated footprint. `dir` is the way items flow through it.
+ * A pipe port links only to pipes and carries fluids; any other port, only to belts and solids.
+ */
 export interface PortDef {
   readonly cell: readonly [x: number, z: number];
   readonly dir: Dir;
+  readonly pipe?: boolean;
 }
 
 export interface ItemStack {
@@ -26,8 +30,11 @@ export type BuildingRole =
    * yield's `consume` from the depot first. Its output goes to its output ports.
    */
   | { readonly kind: 'miner'; readonly periodMs: number; readonly yields: readonly MinerYield[] }
-  /** Holds any items in `slots` stacks; takes from every input and gives to every output. */
-  | { readonly kind: 'storage'; readonly slots: number }
+  /**
+   * Holds any items in `slots` stacks of at most `slotLimit` each (default: the item's stack
+   * limit); takes from every input and gives to every output.
+   */
+  | { readonly kind: 'storage'; readonly slots: number; readonly slotLimit?: number }
   /**
    * A door of the depot, the factory's one shared inventory: its inputs put items in, each of its
    * outputs gives the item the player chose for it.
@@ -94,14 +101,15 @@ export interface RecipeDef {
 
 export interface ItemDef {
   readonly id: ItemId;
-  /** Whether the item rides belts (fluids live only in buildings and the depot). */
+  /** Whether the item rides belts; a fluid flows through pipes. */
   readonly solid: boolean;
   /** The most of this item a building keeps in one buffer slot. */
   readonly stackLimit: number;
 }
 
+/** A belt or a pipe: one item (one unit of fluid) per cell. */
 export interface BeltDef {
-  /** Time an item takes to cross one cell. Belts carry one item per cell. */
+  /** Time an item takes to cross one cell. */
   readonly msPerCell: number;
 }
 
@@ -111,6 +119,7 @@ export interface FactoryRules {
   readonly recipes: ReadonlyMap<string, RecipeDef>;
   readonly items: ReadonlyMap<ItemId, ItemDef>;
   readonly belt: BeltDef;
+  readonly pipe: BeltDef;
   /** The most of one item the depot holds. */
   readonly depotLimit: number;
 }

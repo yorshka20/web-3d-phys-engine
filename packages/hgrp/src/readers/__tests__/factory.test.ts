@@ -30,7 +30,20 @@ const catalog: HGRPFactoryCatalog = {
     furnace: machine('furnace'),
     chest: { ...machine('chest'), outputs: [] },
     lamp: machine('lamp'),
-    pump: { ...machine('pump'), inputs: [], outputs: [] },
+    pump: {
+      ...machine('pump'),
+      inputs: [],
+      outputs: [],
+      pipeOutputs: [{ cell: [1, 0], dir: 2 }],
+    },
+    washer: { ...machine('washer'), pipeInputs: [{ cell: [2, 1], dir: 3 }] },
+    tank: {
+      ...machine('tank'),
+      inputs: [],
+      outputs: [],
+      pipeInputs: [{ cell: [1, 2], dir: 2 }],
+      pipeOutputs: [{ cell: [1, 0], dir: 2 }],
+    },
     hub: { ...machine('hub'), type: 1, power: 0, inputs: [], outputs: [] },
     pole: { ...machine('pole'), type: 23, footprint: [1, 1], power: 0, inputs: [], outputs: [] },
     station: { ...machine('station'), type: 3, power: 0, outputs: [] },
@@ -49,6 +62,7 @@ const catalog: HGRPFactoryCatalog = {
         { mode: 'liquid', group: 'g_furnace_wet' },
       ],
     },
+    washer: { modes: [{ mode: 'liquid', group: 'g_furnace_wet' }] },
   },
   recipes: {
     smelt_b: {
@@ -91,7 +105,9 @@ const catalog: HGRPFactoryCatalog = {
     hubs: { hub: { generate: 200 } },
   },
   storages: { chest: { capacity: 6, msTransfer: 10000 } },
+  tanks: { tank: { capacity: 500 } },
   belt: { msPerRound: 2000, pieces: { straight: 'b', left: 'l', right: 'r', inside: 'i' } },
+  pipe: { msPerRound: 500, volume: 1, height: 3, pieces: { straight: 's', support: 'p' } },
   cargo: 'cube',
   items: {
     ore: { name: 'ore', stackLimit: 50, phase: 1 },
@@ -113,7 +129,9 @@ describe('readFactoryRules', () => {
       'pole',
       'pump',
       'station',
+      'tank',
       'unloader',
+      'washer',
     ]);
     expect(rules.buildings.get('unloader')!.role).toEqual({ kind: 'depot' });
     expect(rules.buildings.get('chest')!.role).toEqual({ kind: 'storage', slots: 6 });
@@ -149,6 +167,20 @@ describe('readFactoryRules', () => {
     expect(furnace.role).toEqual({ kind: 'crafter', recipes: ['smelt_a', 'smelt_b'] });
     expect(rules.recipes.get('smelt_b')!.durationMs).toBe(2000);
     expect(rules.items.get('water')!.solid).toBe(false);
+  });
+
+  it('gives fluids pipe ports: pump outputs, fluid recipes, tanks of one slot', () => {
+    expect(rules.buildings.get('pump')!.outputs).toEqual([{ cell: [1, 0], dir: 2, pipe: true }]);
+    const washer = rules.buildings.get('washer')!;
+    expect(washer.role).toEqual({ kind: 'crafter', recipes: ['wash'] });
+    expect(washer.inputs.filter((p) => p.pipe)).toEqual([{ cell: [2, 1], dir: 3, pipe: true }]);
+    expect(rules.buildings.get('tank')!.role).toEqual({
+      kind: 'storage',
+      slots: 1,
+      slotLimit: 500,
+    });
+    expect(rules.buildings.get('tank')!.transfer).toBeUndefined();
+    expect(rules.pipe).toEqual({ msPerCell: 500 });
   });
 
   it('leaves power out unless asked: no station or pole, nothing draws or gives', () => {

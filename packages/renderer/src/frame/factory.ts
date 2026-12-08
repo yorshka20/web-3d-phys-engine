@@ -11,7 +11,6 @@ export type FactoryTable = Int32Array | Uint8Array;
 
 export const FACTORY_GRAPH_SCALARS = [
   'tickMs',
-  'beltSpeed',
   'beltSpacing',
   'nodeCount',
   'lineCount',
@@ -23,6 +22,7 @@ export const FACTORY_GRAPH_SCALARS = [
 
 export const FACTORY_GRAPH_TABLES = [
   'stackLimit',
+  'itemSolid',
   'nodeKind',
   'cellXZ',
   'cellInDir',
@@ -32,9 +32,12 @@ export const FACTORY_GRAPH_TABLES = [
   'lineCapacity',
   'lineLength',
   'lineItemStart',
+  'lineSpeed',
+  'linePipe',
   'slotStart',
   'inSlotCount',
   'outSlotCount',
+  'slotLimit',
   'recipeListStart',
   'recipeListCount',
   'recipeList',
@@ -67,6 +70,7 @@ export const FACTORY_GRAPH_TABLES = [
   'inLinkCount',
   'inLinks',
   'linkItem',
+  'linkPhase',
   'linkDstNode',
 ] as const;
 

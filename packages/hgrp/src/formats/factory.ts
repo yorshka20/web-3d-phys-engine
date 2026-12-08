@@ -146,9 +146,22 @@ export interface HGRPFactoryCatalog {
   };
   /** Storages: `capacity` stacks, sent into the depot every `msTransfer`. */
   storages: Record<string, { capacity: number; msTransfer: number }>;
+  /** Fluid containers: one fluid, `capacity` units. */
+  tanks: Record<string, { capacity: number }>;
   belt: {
     msPerRound: number;
     pieces: { straight: string; left: string; right: string; inside: string };
+  };
+  /**
+   * Pipes: `volume` units per cell, crossing a cell in `msPerRound`, at the pipe ports' `height`.
+   * `straight` is one cell of tube along z centred on its origin, `support` stands from the
+   * ground under it.
+   */
+  pipe: {
+    msPerRound: number;
+    volume: number;
+    height: number;
+    pieces: { straight: string; support: string };
   };
   cargo: string;
   items: Record<string, HGRPFactoryItem>;

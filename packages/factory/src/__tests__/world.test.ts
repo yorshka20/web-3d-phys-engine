@@ -298,6 +298,89 @@ describe('FactoryWorld', () => {
     expect(world.contents(box).get('ore') ?? 0).toBeLessThanOrEqual(6);
   });
 
+  it('never turns a belt cell back on itself at its ends', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    // Moving +x, an exit toward -x and an entry from +x would reverse the end cells
+    const belts = world.layout.planBelt(
+      [
+        { x: 0, z: 0 },
+        { x: 1, z: 0 },
+      ],
+      { start: 3, end: 3 },
+    )!;
+    expect(belts.map((b) => [b.inDir, b.outDir])).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
+    const single = world.layout.planBelt([{ x: 0, z: 0 }], { start: 1, end: 3 })!;
+    expect([single[0].inDir, single[0].outDir]).toEqual([1, 1]);
+  });
+
+  describe('fluids', () => {
+    /** Well at z 10..12 → pipe down x=1 → tank at z 0..2. */
+    function waterLine(): { world: FactoryWorld; well: number; tank: number } {
+      const world = new FactoryWorld(rules, { tickMs: TICK });
+      const well = world.layout.place('well', { x: 0, z: 10 }, 0);
+      world.layout.placeBelt(column(1, 9, 3), {}, 'pipe');
+      const tank = world.layout.place('tank', { x: 0, z: 0 }, 0);
+      return { world, well, tank };
+    }
+
+    it('pumps water through a pipe into a tank at the pump rate', () => {
+      const { world, tank } = waterLine();
+      world.sync();
+      expect(world.graph.lineCount).toBe(1);
+      expect(world.graph.linePipe[0]).toBe(1);
+      seconds(world, 20);
+      // One unit a second, 3.5 s down the pipe; the pipe takes it before the transfer is due
+      const water = world.contents(tank).get('water')!;
+      expect(water).toBeGreaterThanOrEqual(15);
+      expect(water).toBeLessThanOrEqual(18);
+      expect(world.depotContents().get('water')).toBeUndefined();
+    });
+
+    it('fills a tank to its slot limit, then the pump transfers into the depot', () => {
+      const { world, tank } = waterLine();
+      seconds(world, 120);
+      expect(world.contents(tank).get('water')).toBe(30);
+      expect(world.depotContents().get('water')).toBeGreaterThan(0);
+    });
+
+    it('keeps belts and pipes apart', () => {
+      const world = new FactoryWorld(rules, { tickMs: TICK });
+      world.layout.place('tank', { x: 0, z: 0 }, 0);
+      // A belt onto the tank's pipe port links to nothing, and a pipe cannot share its cells
+      expect(world.layout.placeBelt(column(1, 9, 3))).toBe(true);
+      expect(world.layout.placeBelt(column(1, 5, 3), {}, 'pipe')).toBe(false);
+      world.sync();
+      expect(world.graph.linkCount).toBe(0);
+      expect(world.layout.exitFrom({ x: 1, z: 3 }, 'pipe')).toBe(2);
+      expect(world.layout.exitFrom({ x: 1, z: 20 })).toBeUndefined();
+    });
+
+    it('crafts with fluids through its pipe ports and solids through its belt ports', () => {
+      const world = new FactoryWorld(rules, { tickMs: TICK });
+      const { layout } = world;
+      layout.place('miner', { x: -2, z: 10 }, 0);
+      layout.placeBelt(column(0, 9, 3));
+      layout.place('well', { x: 1, z: 14 }, 0);
+      layout.placeBelt([...column(2, 13, 4), { x: 1, z: 4 }, { x: 1, z: 3 }], {}, 'pipe');
+      layout.place('mixer', { x: 0, z: 0 }, 0);
+      layout.placeBelt(column(0, -1, -7));
+      const chest = layout.place('chest', { x: -1, z: -10 }, 0);
+      const sewer = [...column(1, -1, -4), { x: 2, z: -4 }, { x: 3, z: -4 }, { x: 4, z: -4 }];
+      layout.placeBelt([...sewer, ...column(5, -4, -7)], {}, 'pipe');
+      const tank = layout.place('tank', { x: 4, z: -10 }, 0);
+      seconds(world, 60);
+      // Two water and one ore a wash: the miner's ore every 2 s limits it
+      const clay = world.contents(chest).get('clay')!;
+      expect(clay).toBeGreaterThan(10);
+      expect(world.contents(chest).get('sewage')).toBeUndefined();
+      expect(world.contents(tank).get('sewage')).toBeGreaterThanOrEqual(clay - 1);
+      expect(world.contents(tank).get('clay')).toBeUndefined();
+    });
+  });
+
   describe('power', () => {
     /** Miner → belt → smelter (draws 10) → belt → chest, as in smeltLine. */
     function poweredLine(): { world: FactoryWorld; smelter: number; chest: number } {

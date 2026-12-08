@@ -7,7 +7,9 @@ import {
   type Cell,
   DIR_X,
   DIR_Z,
+  type FactoryLayout,
   type FactorySpeed,
+  type Layer,
   footprintSize,
   type PlaceCheck,
   type PlacedBelt,
@@ -28,6 +30,7 @@ export type FactoryTool =
   | { readonly kind: 'select' }
   | { readonly kind: 'build'; readonly building: string }
   | { readonly kind: 'belt' }
+  | { readonly kind: 'pipe' }
   | { readonly kind: 'erase' };
 
 export interface FactoryStack {
@@ -320,14 +323,15 @@ export class FactorySession {
         }
         break;
       }
-      case 'belt': {
-        // The first click starts the belt, the second lays it up to there
+      case 'belt':
+      case 'pipe': {
+        // The first click starts the belt (or pipe), the second lays it up to there
         if (!this.beltStart) {
           this.beltStart = cell;
           break;
         }
-        const belts = this.beltTo(cell);
-        if (belts) factory.layout.placeBelt(belts.path, belts.ends);
+        const belts = this.beltTo(cell, tool.kind);
+        if (belts) factory.layout.placeBelt(belts.path, belts.ends, tool.kind);
         this.beltStart = undefined;
         break;
       }
@@ -356,7 +360,7 @@ export class FactorySession {
 
   // The belt being laid (a single cell before it starts): an L from its start (along x, then
   // z) to `end`, joining at its ends the belts and ports it meets
-  private beltTo(end: Cell): { path: Cell[]; ends: BeltEnds } | undefined {
+  private beltTo(end: Cell, layer: Layer): { path: Cell[]; ends: BeltEnds } | undefined {
     const start = this.beltStart ?? end;
     const layout = this.factory?.factory.layout;
     if (!start || !layout) return undefined;
@@ -368,7 +372,10 @@ export class FactorySession {
     const facing = path.length === 1 ? this.store.getState().rotation : undefined;
     return {
       path,
-      ends: { start: layout.entryInto(start) ?? facing, end: layout.exitFrom(end) },
+      ends: {
+        start: layout.entryInto(start, layer) ?? facing,
+        end: layout.exitFrom(end, layer),
+      },
     };
   }
 
@@ -387,19 +394,7 @@ export class FactorySession {
         if (!check.ok) blocked = check.reason;
         const [width, depth] = footprintSize(def.footprint[0], def.footprint[1], rotation);
         const building = { def, ...origin, rot: rotation, width, depth };
-        // A belt cell outside each port, flowing the way the port takes or gives items: which
-        // side goes in and which comes out
-        const { layout } = component.factory;
-        const beside = (port: PlacedPort<BuildingPlacement>, side: 1 | -1): PlacedBelt => ({
-          x: port.x + side * DIR_X[port.dir],
-          z: port.z + side * DIR_Z[port.dir],
-          inDir: port.dir,
-          outDir: port.dir,
-        });
-        const belts = [
-          ...layout.inputPorts(building).map((port) => beside(port, -1)),
-          ...layout.outputPorts(building).map((port) => beside(port, 1)),
-        ];
+        const belts = portCells(component.factory.layout, building);
         component.preview = { buildings: [building], belts, blocked: !check.ok };
       }
     } else if (cell && tool.kind === 'erase') {
@@ -411,12 +406,14 @@ export class FactorySession {
             ? { buildings: [occupant], belts: [], blocked: true }
             : { buildings: [], belts: [occupant], blocked: true };
       }
-    } else if (cell && tool.kind === 'belt') {
-      const belts = this.beltTo(cell);
-      const planned = belts && component.factory.layout.planBelt(belts.path, belts.ends);
+    } else if (cell && (tool.kind === 'belt' || tool.kind === 'pipe')) {
+      const layer = tool.kind;
+      const belts = this.beltTo(cell, layer);
+      const planned = belts && component.factory.layout.planBelt(belts.path, belts.ends, layer);
+      // A building or the other layer in the way
       const onBuilding = belts?.path.some((c) => {
         const occupant = component.factory.layout.occupantAt(c);
-        return occupant !== undefined && 'handle' in occupant;
+        return occupant !== undefined && ('handle' in occupant || occupant.layer !== layer);
       });
       component.preview = { buildings: [], belts: planned ?? [], blocked: onBuilding };
     }
@@ -493,4 +490,20 @@ export class FactorySession {
       },
     });
   }
+}
+
+// A cell outside each port, flowing the way the port takes or gives items: which side goes in
+// and which comes out
+function portCells(layout: FactoryLayout, building: BuildingPlacement): PlacedBelt[] {
+  const beside = (port: PlacedPort<BuildingPlacement>, side: 1 | -1): PlacedBelt => ({
+    x: port.x + side * DIR_X[port.dir],
+    z: port.z + side * DIR_Z[port.dir],
+    inDir: port.dir,
+    outDir: port.dir,
+    layer: port.layer,
+  });
+  return [
+    ...layout.inputPorts(building).map((port) => beside(port, -1)),
+    ...layout.outputPorts(building).map((port) => beside(port, 1)),
+  ];
 }

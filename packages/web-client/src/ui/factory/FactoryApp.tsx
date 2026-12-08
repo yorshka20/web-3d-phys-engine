@@ -179,7 +179,8 @@ function EditToolbar({ session }: { session: FactorySession }) {
   const hotbar = useStore(session.store, (s) => s.hotbar);
   const tools: { tool: FactoryTool; label: string; key: string }[] = [
     { tool: { kind: 'select' }, label: '选择', key: 'Esc' },
-    { tool: { kind: 'belt' }, label: '传送带', key: 'B' },
+    { tool: { kind: 'belt' }, label: '传送带', key: 'E' },
+    { tool: { kind: 'pipe' }, label: '管道', key: 'Q' },
     { tool: { kind: 'erase' }, label: '拆除', key: 'X' },
   ];
   const held = tool.kind === 'build' ? session.catalog!.buildings[tool.building] : undefined;

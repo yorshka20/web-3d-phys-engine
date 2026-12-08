@@ -129,13 +129,22 @@ export function installFactoryInput(world: World, session: FactorySession): () =
       }),
     ),
     registerShortcut({
-      code: 'KeyB',
-      key: 'B',
+      code: 'KeyE',
+      key: 'E',
       description: {
         en: 'Belt tool: click where the belt starts, then where it ends',
         zh: '传送带工具：点击起点，再点击终点',
       },
       handler: () => session.setTool({ kind: 'belt' }),
+    }),
+    registerShortcut({
+      code: 'KeyQ',
+      key: 'Q',
+      description: {
+        en: 'Pipe tool: click where the pipe starts, then where it ends',
+        zh: '管道工具：点击起点，再点击终点',
+      },
+      handler: () => session.setTool({ kind: 'pipe' }),
     }),
     registerShortcut({
       code: 'KeyX',

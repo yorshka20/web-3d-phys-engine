@@ -25,6 +25,9 @@ const NODE_DEPOT = 4;
 const NODE_DEPOT_DOOR = 5;
 const NODE_GENERATOR = 7;
 
+const LINK_ANY = 0;
+const LINK_SOLID = 1;
+
 const STATUS_IDLE = 0;
 const STATUS_WORKING = 1;
 const STATUS_BLOCKED = 2;
@@ -334,7 +337,8 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
   let transfer_link = g(p.g_transfer_link, b);
 
   // Offer from the slots that hold output: a crafter's / miner's output slots, any storage slot.
-  // A link into the depot takes a whole stack; the transfer link offers only while sending.
+  // A belt port offers only solids, a pipe port only fluids. A link into the depot takes a whole
+  // stack; the transfer link offers only while sending.
   let first = output_slot_start(b);
   let slots = output_slot_count(b);
   let cursor = s(p.s_cursor, b);
@@ -350,9 +354,14 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
     if (transferring && !sending) {
       continue;
     }
+    let phase = g(p.g_link_phase, link);
     for (var j = 0; j < slots; j++) {
       let slot = first + (cursor + k + j) % slots;
-      if (s(p.s_slot_item, slot) < 0) {
+      let item = s(p.s_slot_item, slot);
+      if (item < 0) {
+        continue;
+      }
+      if (phase != LINK_ANY && g(p.g_item_solid, item) != select(0, 1, phase == LINK_SOLID)) {
         continue;
       }
       var reserved = 0;
@@ -366,7 +375,7 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
       if (free <= 0) {
         continue;
       }
-      set_s(p.s_offer, link, s(p.s_slot_item, slot));
+      set_s(p.s_offer, link, item);
       set_s(p.s_offer_count, link, select(1, free, to_depot));
       set_s(p.s_offer_slot, link, slot);
       if (transferring) {
@@ -429,10 +438,12 @@ fn take(node: i32, item: i32, count: i32) -> i32 {
   }
   if (kind == NODE_STORAGE) {
     let start = g(p.g_slot_start, b);
+    let slot_limit = g(p.g_slot_limit, b);
+    let limit = select(g(p.g_stack_limit, item), slot_limit, slot_limit > 0);
     var free = -1;
     for (var i = 0; i < g(p.g_in_slot_count, b); i++) {
       let slot = start + i;
-      if (s(p.s_slot_item, slot) == item && s(p.s_slot_count, slot) < g(p.g_stack_limit, item)) {
+      if (s(p.s_slot_item, slot) == item && s(p.s_slot_count, slot) < limit) {
         set_s(p.s_slot_count, slot, s(p.s_slot_count, slot) + 1);
         return 1;
       }
@@ -492,7 +503,7 @@ fn commit(@builtin(global_invocation_id) id: vec3u) {
     var limit = 0;
     for (var i = 0; i < s(p.s_line_items, node); i++) {
       let slot = base + (head + i) % capacity;
-      let pos = max(s(p.s_item_pos, slot) - p.belt_speed, limit);
+      let pos = max(s(p.s_item_pos, slot) - g(p.g_line_speed, node), limit);
       set_s(p.s_item_pos, slot, pos);
       limit = pos + p.belt_spacing;
     }
@@ -558,7 +569,7 @@ fn emit(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let items = s(p.s_line_items, line);
-  if (items == 0) {
+  if (items == 0 || g(p.g_line_pipe, line) != 0) {
     return;
   }
   let first = atomicAdd(&cargo_count[0], u32(items));

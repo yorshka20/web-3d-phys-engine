@@ -3,7 +3,7 @@ import { DIR_X, DIR_Z } from './grid';
 import type { FactoryState } from './state';
 
 /**
- * Places every belt item: `visit(x, z, dirX, dirZ, item)` with the position in cell units (cell
+ * Places every belt item (a pipe's fluid is not drawn): `visit(x, z, dirX, dirZ, item)` with the position in cell units (cell
  * centres at integers) and the direction of travel. An item crosses a cell from the middle of its
  * entry edge to the cell centre, then to the middle of the exit edge, so it turns on corners.
  */
@@ -13,6 +13,7 @@ export function forEachBeltItem(
   visit: (x: number, z: number, dirX: number, dirZ: number, item: number) => void,
 ): void {
   for (let l = 0; l < g.lineCount; l++) {
+    if (g.linePipe[l]) continue;
     const cells = g.lineCellCount[l];
     const head = g.lineCellStart[l] + cells - 1;
     for (let i = 0; i < s.lineItems[l]; i++) {

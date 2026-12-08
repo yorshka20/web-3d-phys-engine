@@ -74,15 +74,25 @@ export interface FactoryVisuals {
     /** Height of a cargo model's origin above the ground while it rides a belt. */
     readonly height: number;
   };
+  /**
+   * A pipe cell: `straight` is one cell of tube along z centred on its origin, drawn `height`
+   * over the ground; `support` stands on the ground under it.
+   */
+  readonly pipe: {
+    readonly straight: readonly FactoryMeshPart[];
+    readonly support: readonly FactoryMeshPart[];
+    readonly height: number;
+  };
   /** Over a crafter, its recipe's product, over a miner what it mines: one cell of the cargo's atlas */
   readonly recipe: FactoryMeshPart;
   /** In the middle of a building, its name: the cell of the part's atlas of each building id */
   readonly names: { readonly part: FactoryMeshPart; readonly cell: ReadonlyMap<string, number> };
 }
 
-/** Buildings and belts to draw: a layout's, or a placement not made yet. */
+/** Buildings, belts and pipes to draw: a layout's, or a placement not made yet. */
 export interface FactoryScene {
   readonly buildings: Iterable<BuildingPlacement>;
+  /** Belt and pipe cells (`PlacedBelt.layer`) */
   readonly belts: Iterable<PlacedBelt>;
   /** A placement that cannot be made there: drawn in the warning tint */
   readonly blocked?: boolean;

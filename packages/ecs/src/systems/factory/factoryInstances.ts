@@ -1,4 +1,10 @@
-import { type BuildingHandle, type BuildingPlacement, type PlacedBelt, turn } from '@factory/index';
+import {
+  type BuildingHandle,
+  type BuildingPlacement,
+  opposite,
+  type PlacedBelt,
+  turn,
+} from '@factory/index';
 import { MESH_INSTANCE, MESH_INSTANCE_FLOATS } from '@renderer/frame/types';
 import type {
   FactoryBeltPiece,
@@ -47,6 +53,14 @@ export class PartInstances {
     out.set([0, scale, 0, y], o + MESH_INSTANCE.row1);
     out.set([-s, 0, c, z], o + MESH_INSTANCE.row2);
     out.set([param, 0, 0, 0], o + MESH_INSTANCE.params);
+  }
+
+  /** As `push`, the instance stretched `length` times along its own +z. */
+  pushStretched(x: number, y: number, z: number, dirX: number, dirZ: number, length: number): void {
+    this.push(x, y, z, dirX, dirZ);
+    const o = (this.count - 1) * MESH_INSTANCE_FLOATS;
+    this.instances[o + MESH_INSTANCE.row0 + 2] *= length;
+    this.instances[o + MESH_INSTANCE.row2 + 2] *= length;
   }
 
   /**
@@ -100,7 +114,10 @@ export class PartBatches {
   }
 }
 
-/** Every building and belt cell of `scene`: a factory's layout, or a placement preview. */
+// A support under every third pipe cell along a run, and under every corner
+const PIPE_SUPPORT_EVERY = 3;
+
+/** Every building, belt and pipe cell of `scene`: a factory's layout, or a placement preview. */
 export function sceneInstances(
   scene: FactoryScene,
   visuals: FactoryVisuals,
@@ -117,6 +134,10 @@ export function sceneInstances(
     }
   }
   for (const belt of scene.belts) {
+    if (belt.layer === 'pipe') {
+      pipeInstances(belt, visuals.pipe, out);
+      continue;
+    }
     const piece = beltPiece(belt, visuals);
     const rot = turn(belt.inDir, piece.turn);
     for (const part of piece.parts) {
@@ -129,4 +150,34 @@ export function sceneInstances(
 function beltPiece(belt: PlacedBelt, visuals: FactoryVisuals): FactoryBeltPiece {
   if (belt.outDir === belt.inDir) return visuals.belt.straight;
   return belt.outDir === turn(belt.inDir, 1) ? visuals.belt.left : visuals.belt.right;
+}
+
+/**
+ * A pipe cell: a straight one is one tube; a corner is two half tubes from the cell's centre to
+ * its entry and exit edges, each reaching past the centre by the tube's radius so the outside
+ * of the bend is closed.
+ */
+function pipeInstances(cell: PlacedBelt, pipe: FactoryVisuals['pipe'], out: PartBatches): void {
+  const corner = cell.inDir !== cell.outDir;
+  if (!corner) {
+    for (const part of pipe.straight) {
+      out.of(part).push(cell.x, pipe.height, cell.z, TURN_X[cell.inDir], TURN_Z[cell.inDir]);
+    }
+  } else {
+    for (const part of pipe.straight) {
+      const radius = Math.max(part.geometryData.bounds.max[0], 0);
+      const length = 0.5 + radius;
+      const middle = (0.5 - radius) / 2;
+      for (const dir of [opposite(cell.inDir), cell.outDir]) {
+        const x = cell.x + TURN_X[dir] * middle;
+        const z = cell.z + TURN_Z[dir] * middle;
+        out.of(part).pushStretched(x, pipe.height, z, TURN_X[dir], TURN_Z[dir], length);
+      }
+    }
+  }
+  if (corner || (cell.x + cell.z) % PIPE_SUPPORT_EVERY === 0) {
+    for (const part of pipe.support) {
+      out.of(part).push(cell.x, 0, cell.z, TURN_X[cell.inDir], TURN_Z[cell.inDir]);
+    }
+  }
 }

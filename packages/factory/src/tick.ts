@@ -1,5 +1,7 @@
 import {
   type FactoryGraph,
+  LINK_ANY,
+  LINK_SOLID,
   NODE_CRAFTER,
   NODE_DEPOT,
   NODE_DEPOT_DOOR,
@@ -90,7 +92,8 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
   const sending = transfer > 0 && s.transferTimer[b] >= transfer;
 
   // Offer from the slots that hold output: a crafter's / miner's output slots, any storage slot.
-  // A link into the depot takes a whole stack; the transfer link offers only while sending.
+  // A belt port offers only solids, a pipe port only fluids. A link into the depot takes a whole
+  // stack; the transfer link offers only while sending.
   const first = outputSlotStart(g, b);
   const slots = outputSlotCount(g, b);
   let sent = false;
@@ -103,9 +106,12 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
     s.offerSlot[link] = -1;
     s.accepted[link] = 0;
     if (transferring && !sending) continue;
+    const phase = g.linkPhase[link];
     for (let j = 0; j < slots; j++) {
       const slot = first + ((s.cursor[b] + k + j) % slots);
-      if (s.slotItem[slot] < 0) continue;
+      const item = s.slotItem[slot];
+      if (item < 0) continue;
+      if (phase !== LINK_ANY && g.itemSolid[item] !== (phase === LINK_SOLID ? 1 : 0)) continue;
       let reserved = 0;
       for (let e = 0; e < k; e++) {
         const earlier = g.outLinks[outStart + e];
@@ -113,7 +119,7 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
       }
       const free = s.slotCount[slot] - reserved;
       if (free <= 0) continue;
-      s.offer[link] = s.slotItem[slot];
+      s.offer[link] = item;
       s.offerCount[link] = toDepot ? free : 1;
       s.offerSlot[link] = slot;
       if (transferring) sent = true;
@@ -315,10 +321,11 @@ function take(g: FactoryGraph, s: FactoryState, node: number, item: number, coun
   }
   if (kind === NODE_STORAGE) {
     const start = g.slotStart[b];
+    const limit = g.slotLimit[b] > 0 ? g.slotLimit[b] : g.stackLimit[item];
     let free = -1;
     for (let i = 0; i < g.inSlotCount[b]; i++) {
       const slot = start + i;
-      if (s.slotItem[slot] === item && s.slotCount[slot] < g.stackLimit[item]) {
+      if (s.slotItem[slot] === item && s.slotCount[slot] < limit) {
         s.slotCount[slot]++;
         return 1;
       }
@@ -352,7 +359,7 @@ function commit(g: FactoryGraph, s: FactoryState, node: number): void {
     let limit = 0;
     for (let i = 0; i < s.lineItems[node]; i++) {
       const slot = base + ((s.lineHead[node] + i) % capacity);
-      const pos = Math.max(s.itemPos[slot] - g.beltSpeed, limit);
+      const pos = Math.max(s.itemPos[slot] - g.lineSpeed[node], limit);
       s.itemPos[slot] = pos;
       limit = pos + g.beltSpacing;
     }

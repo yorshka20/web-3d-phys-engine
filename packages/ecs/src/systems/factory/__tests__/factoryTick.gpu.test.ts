@@ -2,6 +2,7 @@ import {
   type Cell,
   type FactoryRules,
   FactoryState,
+  type RecipeDef,
   FactoryWorld,
   forEachBeltItem,
   STATUS_BLOCKED,
@@ -33,6 +34,7 @@ beforeAll(async () => {
 // Machines whose ports sit on their back (inputs) and front (outputs) rows, flowing toward -z
 const back = [0, 1, 2].map((x) => ({ cell: [x, 2] as const, dir: 2 as const }));
 const front = [0, 1, 2].map((x) => ({ cell: [x, 0] as const, dir: 2 as const }));
+const pipe = (x: number, z: number) => ({ cell: [x, z] as const, dir: 2 as const, pipe: true });
 
 const rules: FactoryRules = {
   buildings: new Map(
@@ -155,22 +157,63 @@ const rules: FactoryRules = {
         role: { kind: 'storage' as const, slots: 2 },
         transfer: { periodMs: 1300 },
       },
+      {
+        id: 'well',
+        footprint: [3, 3] as const,
+        inputs: [],
+        outputs: [pipe(1, 0)],
+        role: { kind: 'miner' as const, periodMs: 300, yields: [{ item: 'water', count: 1 }] },
+        transfer: { periodMs: 1100 },
+      },
+      {
+        id: 'tank',
+        footprint: [3, 3] as const,
+        inputs: [pipe(1, 2)],
+        outputs: [pipe(1, 0)],
+        role: { kind: 'storage' as const, slots: 1, slotLimit: 6 },
+      },
+      {
+        // Ore in on the middle belt port, water on the right pipe; clay and sewage out the same way
+        id: 'mixer',
+        footprint: [3, 3] as const,
+        inputs: [back[1], pipe(2, 2)],
+        outputs: [front[1], pipe(2, 0)],
+        role: { kind: 'crafter' as const, recipes: ['wash'] },
+      },
     ].map((b) => [b.id, b]),
   ),
-  recipes: new Map(
+  recipes: new Map<string, RecipeDef>(
     [
       { id: 'smelt', ore: 'ore', out: 'ingot', count: 1, ms: 1000 },
       { id: 'bake', ore: 'clay', out: 'brick', count: 1, ms: 1000 },
       { id: 'press', ore: 'ingot', out: 'plate', count: 2, ms: 1500 },
-    ].map((r) => [
-      r.id,
-      {
-        id: r.id,
-        inputs: [{ item: r.ore, count: r.count }],
-        outputs: [{ item: r.out, count: 1 }],
-        durationMs: r.ms,
-      },
-    ]),
+    ]
+      .map((r): [string, RecipeDef] => [
+        r.id,
+        {
+          id: r.id,
+          inputs: [{ item: r.ore, count: r.count }],
+          outputs: [{ item: r.out, count: 1 }],
+          durationMs: r.ms,
+        },
+      ])
+      .concat([
+        [
+          'wash',
+          {
+            id: 'wash',
+            inputs: [
+              { item: 'ore', count: 1 },
+              { item: 'water', count: 2 },
+            ],
+            outputs: [
+              { item: 'clay', count: 1 },
+              { item: 'sewage', count: 1 },
+            ],
+            durationMs: 600,
+          },
+        ],
+      ]),
   ),
   items: new Map(
     [
@@ -180,9 +223,11 @@ const rules: FactoryRules = {
         solid: true,
       })),
       { id: 'water', stackLimit: 8, solid: false },
+      { id: 'sewage', stackLimit: 8, solid: false },
     ].map((item) => [item.id, item]),
   ),
   belt: { msPerCell: 400 },
+  pipe: { msPerCell: 200 },
   depotLimit: 40,
 };
 
@@ -200,11 +245,18 @@ const run = (from: Cell, to: Cell): Cell[] => {
  * A mine through a furnace and a press into a chest that feeds a second chest, along belts that
  * turn; a second mine filling a chest until it blocks and sending the rest into the depot; a
  * closed belt loop; a pump and a washer that consumes its water filling the depot to its limit,
- * which unloaders empty onto belts into a loader and a storage box that sends it all back. Crafters
+ * which unloaders empty onto belts into a loader and a storage box that sends it all back; a well
+ * piping water through a tank into a mixer that sends clay down a belt and sewage down a pipe
+ * into a tank that fills, the well transferring what the pipe leaves. Crafters
  * that block, storage that both takes and gives, lines with corners and a cycle, every kind of
  * depot link.
  */
-function layOut(world: FactoryWorld): { furnace: number; last: number; washer: number } {
+function layOut(world: FactoryWorld): {
+  furnace: number;
+  last: number;
+  washer: number;
+  sewer: number;
+} {
   const { layout } = world;
   layout.place('miner', { x: 0, z: 30 }, 0);
   layout.placeBelt(run({ x: 1, z: 29 }, { x: 1, z: 23 }));
@@ -268,7 +320,26 @@ function layOut(world: FactoryWorld): { furnace: number; last: number; washer: n
   layout.place('core', { x: 96, z: -1 }, 0);
   feed(110, 0, 'ore');
   layout.place('smelter', { x: 110, z: 0 }, 0);
-  return { furnace, last, washer };
+
+  layout.place('well', { x: 134, z: 12 }, 0);
+  layout.placeBelt(run({ x: 135, z: 11 }, { x: 135, z: 9 }), {}, 'pipe');
+  layout.place('tank', { x: 134, z: 6 }, 0);
+  layout.placeBelt(
+    [...run({ x: 135, z: 5 }, { x: 135, z: 3 }), ...run({ x: 134, z: 3 }, { x: 132, z: 3 })],
+    { end: 2 },
+    'pipe',
+  );
+  feed(130, 0, 'ore');
+  layout.place('mixer', { x: 130, z: 0 }, 0);
+  layout.placeBelt([{ x: 131, z: -1 }], { start: 2, end: 2 });
+  layout.place('loader', { x: 130, z: -2 }, 0);
+  layout.placeBelt(
+    [...run({ x: 132, z: -1 }, { x: 136, z: -1 }), { x: 136, z: -2 }],
+    { start: 2 },
+    'pipe',
+  );
+  const sewer = layout.place('tank', { x: 135, z: -5 }, 0);
+  return { furnace, last, washer, sewer };
 }
 
 /** A factory entity as FactoryStage sees it: the jobs its frames hand over. */
@@ -355,14 +426,15 @@ describe('factory GPU tick', () => {
     layOut(world);
     world.sync();
     expect(world.graph.lineCount).toBeGreaterThanOrEqual(6);
-    expect(world.graph.buildings.length).toBe(28);
+    expect(world.graph.buildings.length).toBe(34);
+    expect(world.graph.linePipe.filter((pipe) => pipe === 1).length).toBe(3);
     expect(world.graph.gridCount).toBe(1);
   });
 
   it('gives the CPU reference tick integer for integer', async () => {
     const cpu = newWorld();
     const gpuWorld = newWorld();
-    const { last } = layOut(cpu);
+    const { last, sewer } = layOut(cpu);
     layOut(gpuWorld);
     cpu.sync();
     gpuWorld.sync();
@@ -381,6 +453,7 @@ describe('factory GPU tick', () => {
     expect(cpu.state.status).toContain(STATUS_UNPOWERED);
     expect(cpu.state.fuel.some((fuel) => fuel >= 0)).toBe(true);
     expect(cpu.state.gridDemand[0]).toBeGreaterThan(cpu.state.gridSupply[0]);
+    expect(cpu.contents(sewer).get('sewage')).toBeGreaterThan(0);
   });
 
   it('takes an edit through readback, sync and upload as the reference does', async () => {

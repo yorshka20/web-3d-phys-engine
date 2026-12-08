@@ -5,12 +5,13 @@ import {
   DIR_Z,
   type Dir,
   dirBetween,
+  opposite,
   footprintSize,
   type Rotation,
   rotateFootprintCell,
   turn,
 } from './grid';
-import type { BuildingDef, FactoryRules, ItemId, MinerYield } from './rules';
+import type { BuildingDef, FactoryRules, ItemId, MinerYield, PortDef } from './rules';
 
 export type BuildingHandle = number;
 
@@ -28,12 +29,19 @@ export interface PlacedBuilding {
 /** Where a building stands, placed or about to be. */
 export type BuildingPlacement = Omit<PlacedBuilding, 'handle'>;
 
-/** A belt cell: items enter moving `inDir` and leave moving `outDir` (they differ on a corner). */
+/** What a run of cells carries: solid items on belts, fluids in pipes. */
+export type Layer = 'belt' | 'pipe';
+
+/**
+ * A belt or pipe cell: items enter moving `inDir` and leave moving `outDir` (they differ on a
+ * corner).
+ */
 export interface PlacedBelt {
   readonly x: number;
   readonly z: number;
   readonly inDir: Dir;
   readonly outDir: Dir;
+  readonly layer: Layer;
 }
 
 /** A building port placed in the world: `x`, `z` is the footprint cell the port sits on. */
@@ -43,6 +51,7 @@ export interface PlacedPort<B extends BuildingPlacement = PlacedBuilding> {
   readonly x: number;
   readonly z: number;
   readonly dir: Dir;
+  readonly layer: Layer;
 }
 
 /** How items enter the first cell and leave the last cell of a belt path. */
@@ -60,16 +69,17 @@ export type PlaceCheck =
 
 type Occupant =
   | { readonly kind: 'building'; readonly handle: BuildingHandle }
-  | { readonly kind: 'belt' };
+  | { readonly kind: Layer };
 
 /**
  * What stands where, and what the player set on it: buildings with the item a miner mines or a
- * depot output gives, and belts. Structure only; the running state lives in `FactoryState`, built
+ * depot output gives, belts and pipes (a cell holds one of the three). Structure only; the running state lives in `FactoryState`, built
  * from a compiled graph of this layout.
  */
 export class FactoryLayout {
   readonly buildings = new Map<BuildingHandle, PlacedBuilding>();
   readonly belts = new Map<number, PlacedBelt>();
+  readonly pipes = new Map<number, PlacedBelt>();
   private readonly occupancy = new Map<number, Occupant>();
   /** Per building: a miner's mined item at 0, a depot door's item per output port. */
   private readonly itemChoices = new Map<BuildingHandle, (ItemId | null)[]>();
@@ -83,7 +93,14 @@ export class FactoryLayout {
     const key = cellKey(cell.x, cell.z);
     const occupant = this.occupancy.get(key);
     if (!occupant) return undefined;
-    return occupant.kind === 'belt' ? this.belts.get(key) : this.buildings.get(occupant.handle);
+    return occupant.kind === 'building'
+      ? this.buildings.get(occupant.handle)
+      : this.cells(occupant.kind).get(key);
+  }
+
+  /** The belt or pipe cells. */
+  cells(layer: Layer): Map<number, PlacedBelt> {
+    return layer === 'belt' ? this.belts : this.pipes;
   }
 
   canPlace(buildingId: string, origin: Cell, rot: Rotation): PlaceCheck {
@@ -118,12 +135,16 @@ export class FactoryLayout {
   }
 
   /**
-   * The belts a run of orthogonally adjacent cells becomes; the items move from the first cell
-   * to the last. `ends.start` is the way items enter the first cell and `ends.end` the way they
-   * leave the last (default: straight on), so a belt can start or end on a corner. Undefined
-   * when the cells are not a run.
+   * The belts (or pipes) a run of orthogonally adjacent cells becomes; the items move from the
+   * first cell to the last. `ends.start` is the way items enter the first cell and `ends.end`
+   * the way they leave the last (default: straight on), so a run can start or end on a corner.
+   * Undefined when the cells are not a run.
    */
-  planBelt(path: readonly Cell[], ends: BeltEnds = {}): PlacedBelt[] | undefined {
+  planBelt(
+    path: readonly Cell[],
+    ends: BeltEnds = {},
+    layer: Layer = 'belt',
+  ): PlacedBelt[] | undefined {
     if (path.length === 0) return undefined;
     const dirs: Dir[] = [];
     for (let i = 1; i < path.length; i++) {
@@ -131,29 +152,45 @@ export class FactoryLayout {
       if (dir === undefined) return undefined;
       dirs.push(dir);
     }
-    const last = dirs.length ? dirs[dirs.length - 1] : (ends.end ?? ends.start ?? 0);
+    // A cell never sends items back the way they came: an end that would turn it around is
+    // dropped, and the cell runs straight
+    const first = dirs[0];
+    const start =
+      ends.start !== undefined && first !== undefined && ends.start === opposite(first)
+        ? undefined
+        : ends.start;
+    const lastStep = dirs[dirs.length - 1];
+    const into = lastStep ?? start;
+    const end =
+      ends.end !== undefined && into !== undefined && ends.end === opposite(into)
+        ? undefined
+        : ends.end;
+    const last = lastStep ?? end ?? start ?? 0;
     return path.map((cell, i) => ({
       x: cell.x,
       z: cell.z,
-      inDir: i > 0 ? dirs[i - 1] : (ends.start ?? dirs[0] ?? last),
-      outDir: i < dirs.length ? dirs[i] : (ends.end ?? last),
+      inDir: i > 0 ? dirs[i - 1] : (start ?? first ?? last),
+      outDir: i < dirs.length ? dirs[i] : (end ?? last),
+      layer,
     }));
   }
 
   /**
-   * Lays the belts `planBelt` plans. Cells already holding a belt are replaced; a building
-   * anywhere on the path rejects the whole path.
+   * Lays the belts (or pipes) `planBelt` plans. Cells already holding the same layer are
+   * replaced; a building or the other layer anywhere on the path rejects the whole path.
    */
-  placeBelt(path: readonly Cell[], ends: BeltEnds = {}): boolean {
-    const belts = this.planBelt(path, ends);
+  placeBelt(path: readonly Cell[], ends: BeltEnds = {}, layer: Layer = 'belt'): boolean {
+    const belts = this.planBelt(path, ends, layer);
     if (!belts) return false;
     for (const cell of path) {
-      if (this.occupancy.get(cellKey(cell.x, cell.z))?.kind === 'building') return false;
+      const kind = this.occupancy.get(cellKey(cell.x, cell.z))?.kind;
+      if (kind !== undefined && kind !== layer) return false;
     }
+    const cells = this.cells(layer);
     for (const belt of belts) {
       const key = cellKey(belt.x, belt.z);
-      this.belts.set(key, belt);
-      this.occupancy.set(key, { kind: 'belt' });
+      cells.set(key, belt);
+      this.occupancy.set(key, { kind: layer });
     }
     this.version++;
     return true;
@@ -164,8 +201,8 @@ export class FactoryLayout {
     const key = cellKey(cell.x, cell.z);
     const occupant = this.occupancy.get(key);
     if (!occupant) return false;
-    if (occupant.kind === 'belt') {
-      this.belts.delete(key);
+    if (occupant.kind !== 'building') {
+      this.cells(occupant.kind).delete(key);
       this.occupancy.delete(key);
     } else {
       const building = this.buildings.get(occupant.handle)!;
@@ -182,49 +219,49 @@ export class FactoryLayout {
   }
 
   inputPorts<B extends BuildingPlacement>(building: B): PlacedPort<B>[] {
-    return building.def.inputs.map((port, index) =>
-      this.placePort(building, port.cell, port.dir, index),
-    );
+    return building.def.inputs.map((port, index) => this.placePort(building, port, index));
   }
 
   outputPorts<B extends BuildingPlacement>(building: B): PlacedPort<B>[] {
-    return building.def.outputs.map((port, index) =>
-      this.placePort(building, port.cell, port.dir, index),
-    );
+    return building.def.outputs.map((port, index) => this.placePort(building, port, index));
   }
 
   /**
-   * The way items enter a belt laid on `cell`: a belt already there keeps its own, else the tail
-   * of a neighbouring belt or a building output port that points into the cell. Starting a belt
-   * on another's end so extends it.
+   * The way items enter a belt (or pipe) laid on `cell`: one already there keeps its own, else
+   * the tail of a neighbouring one or a building output port of the layer that points into the
+   * cell. Starting a run on another's end so extends it.
    */
-  entryInto(cell: Cell): Dir | undefined {
-    const here = this.belts.get(cellKey(cell.x, cell.z));
+  entryInto(cell: Cell, layer: Layer = 'belt'): Dir | undefined {
+    const cells = this.cells(layer);
+    const here = cells.get(cellKey(cell.x, cell.z));
     if (here) return here.inDir;
     for (const side of [0, 1, 2, 3] as const) {
-      const belt = this.belts.get(cellKey(cell.x - DIR_X[side], cell.z - DIR_Z[side]));
+      const belt = cells.get(cellKey(cell.x - DIR_X[side], cell.z - DIR_Z[side]));
       if (belt?.outDir === side) return side;
     }
-    return this.portBeside(cell, (building) => this.outputPorts(building), 1);
+    return this.portBeside(cell, layer, (building) => this.outputPorts(building), 1);
   }
 
   /**
-   * The way items leave a belt laid on `cell`: a belt already there keeps its own, else the head
-   * of a neighbouring belt or a building input port that takes from the cell.
+   * The way items leave a belt (or pipe) laid on `cell`: one already there keeps its own, else
+   * the head of a neighbouring one or a building input port of the layer that takes from the
+   * cell.
    */
-  exitFrom(cell: Cell): Dir | undefined {
-    const here = this.belts.get(cellKey(cell.x, cell.z));
+  exitFrom(cell: Cell, layer: Layer = 'belt'): Dir | undefined {
+    const cells = this.cells(layer);
+    const here = cells.get(cellKey(cell.x, cell.z));
     if (here) return here.outDir;
     for (const side of [0, 1, 2, 3] as const) {
-      const belt = this.belts.get(cellKey(cell.x + DIR_X[side], cell.z + DIR_Z[side]));
+      const belt = cells.get(cellKey(cell.x + DIR_X[side], cell.z + DIR_Z[side]));
       if (belt?.inDir === side) return side;
     }
-    return this.portBeside(cell, (building) => this.inputPorts(building), -1);
+    return this.portBeside(cell, layer, (building) => this.inputPorts(building), -1);
   }
 
-  // A port on a neighbouring building whose cell stepped `sign` × its direction is `cell`
+  // A port of `layer` on a neighbouring building whose cell stepped `sign` × its direction is `cell`
   private portBeside(
     cell: Cell,
+    layer: Layer,
     ports: (building: PlacedBuilding) => PlacedPort[],
     sign: 1 | -1,
   ): Dir | undefined {
@@ -232,7 +269,10 @@ export class FactoryLayout {
       const occupant = this.occupancy.get(cellKey(cell.x + DIR_X[side], cell.z + DIR_Z[side]));
       if (occupant?.kind !== 'building') continue;
       const port = ports(this.buildings.get(occupant.handle)!).find(
-        (p) => p.x + sign * DIR_X[p.dir] === cell.x && p.z + sign * DIR_Z[p.dir] === cell.z,
+        (p) =>
+          p.layer === layer &&
+          p.x + sign * DIR_X[p.dir] === cell.x &&
+          p.z + sign * DIR_Z[p.dir] === cell.z,
       );
       if (port) return port.dir;
     }
@@ -280,17 +320,23 @@ export class FactoryLayout {
 
   private placePort<B extends BuildingPlacement>(
     building: B,
-    cell: readonly [number, number],
-    dir: Dir,
+    port: PortDef,
     index: number,
   ): PlacedPort<B> {
     const [x, z] = rotateFootprintCell(
-      cell[0],
-      cell[1],
+      port.cell[0],
+      port.cell[1],
       building.def.footprint[0],
       building.def.footprint[1],
       building.rot,
     );
-    return { building, index, x: building.x + x, z: building.z + z, dir: turn(dir, building.rot) };
+    return {
+      building,
+      index,
+      x: building.x + x,
+      z: building.z + z,
+      dir: turn(port.dir, building.rot),
+      layer: port.pipe ? 'pipe' : 'belt',
+    };
   }
 }

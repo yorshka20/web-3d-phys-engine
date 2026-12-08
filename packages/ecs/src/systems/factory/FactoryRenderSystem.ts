@@ -217,9 +217,9 @@ export class FactoryRenderSystem extends System {
         this.drawn.set(entity.numericId, drawn);
       }
       if (drawn.layoutVersion !== factory.layout.version) {
-        const { buildings, belts } = factory.layout;
+        const { buildings, belts, pipes } = factory.layout;
         sceneInstances(
-          { buildings: buildings.values(), belts: belts.values() },
+          { buildings: buildings.values(), belts: [...belts.values(), ...pipes.values()] },
           visuals,
           drawn.layout,
         );

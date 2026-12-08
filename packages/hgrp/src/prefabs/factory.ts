@@ -119,7 +119,7 @@ export interface HGRPFactory {
 
 /**
  * The factory of an asset set: its rules, and the models of every building the rules place,
- * the belt pieces and the item icons, loaded and ready to draw.
+ * the belt and pipe pieces and the item icons, loaded and ready to draw.
  *
  * The lit materials are read as glTF PBR: base color, normal, the ORM map (occlusion,
  * roughness, metallic), alpha test. The belts' are flow materials: unlit, translucent, their
@@ -136,7 +136,7 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
   const loader = new FactoryLoader(set, catalog);
 
   const atlas = await loader.atlas();
-  const [buildings, straight, left, right] = await Promise.all([
+  const [buildings, straight, left, right, pipe, support] = await Promise.all([
     Promise.all(
       [...rules.buildings.values()].map(async (def) => {
         const building = catalog.buildings[def.id];
@@ -150,6 +150,8 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     loader.unit(catalog.belt.pieces.straight),
     loader.unit(catalog.belt.pieces.left),
     loader.unit(catalog.belt.pieces.right),
+    loader.unit(catalog.pipe.pieces.straight),
+    loader.unit(catalog.pipe.pieces.support),
   ]);
   // The quad and the icon materials live as long as the atlas they draw from
   const icon = (key: string, look: Omit<IconMaterial, 'materialKey'>): FactoryMeshPart => ({
@@ -197,6 +199,7 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
         left: { parts: left, turn: 1 },
         right: { parts: right, turn: 3 },
       },
+      pipe: { straight: pipe, support, height: catalog.pipe.height },
       cargo: { parts: [icon('cargo', CARGO_ICON)], iconCell, height: CARGO_HEIGHT },
       recipe: icon('recipe', RECIPE_ICON),
       names: {

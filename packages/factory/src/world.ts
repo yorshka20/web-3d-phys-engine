@@ -140,6 +140,11 @@ interface Snapshot {
   >;
 }
 
+/** A line cell's key: its cell and its layer, so items never cross from a belt to a pipe. */
+function lineCellKey(g: FactoryGraph, line: number, cell: number): number {
+  return cellKey(g.cellXZ[cell * 2], g.cellXZ[cell * 2 + 1]) * 2 + g.linePipe[line];
+}
+
 function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
   const belt: Snapshot['belt'] = [];
   for (let l = 0; l < g.lineCount; l++) {
@@ -150,7 +155,7 @@ function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
       const k = Math.min(Math.floor(s.itemPos[slot] / CELL), cells - 1);
       const cell = head - k;
       belt.push({
-        cell: cellKey(g.cellXZ[cell * 2], g.cellXZ[cell * 2 + 1]),
+        cell: lineCellKey(g, l, cell),
         within: s.itemPos[slot] - k * CELL,
         item: g.items[s.itemId[slot]],
       });
@@ -193,7 +198,7 @@ function restoreSnapshot(g: FactoryGraph, s: FactoryState, snapshot: Snapshot): 
     const cells = g.lineCellCount[l];
     for (let i = 0; i < cells; i++) {
       const cell = g.lineCellStart[l] + i;
-      cellLine.set(cellKey(g.cellXZ[cell * 2], g.cellXZ[cell * 2 + 1]), {
+      cellLine.set(lineCellKey(g, l, cell), {
         line: l,
         fromHead: cells - 1 - i,
       });
