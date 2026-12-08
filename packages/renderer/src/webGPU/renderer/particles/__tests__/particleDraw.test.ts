@@ -1,5 +1,5 @@
 import { mat4 } from 'gl-matrix';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   FrameData,
   PARTICLE_INSTANCE,
@@ -11,9 +11,16 @@ import { createHGRPMaterialFromPreset } from '../../../../material/hgrp';
 import { WebGPUMaterialDescriptor } from '../../../../material/types';
 import { particlePipelineState } from '../../../core/pipeline/particlePipeline';
 import { createParticleInstanceBufferLayout } from '../../../core/pipeline/vertexLayouts';
+import { MaterialFamilies } from '../../../core/materialFamily';
+import { createHGRPMaterialFamily } from '../../../hgrp/family';
 import { deriveHGRPShaderModule } from '../../../hgrp/shaderModules';
 import { shaderFragmentRegistry } from '../../../core/shaders/registry';
 import { buildDrawLists, isParticleDraw, TransparentDrawItem } from '../../frame/DrawListBuilder';
+
+// The HGRP family's layout tables read the WebGPU flag constants at import
+vi.hoisted(() => {
+  Object.assign(globalThis, { GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 } });
+});
 
 const material: WebGPUMaterialDescriptor = {
   materialType: 'normal',
@@ -26,6 +33,8 @@ const material: WebGPUMaterialDescriptor = {
   blendMode: 'premultiplied',
   doubleSided: true,
 };
+
+const families = new MaterialFamilies([createHGRPMaterialFamily()]);
 
 function batch(key: string, z: number, sortingOrder = 0, sortingFudge = 0): ParticleBatch {
   return {
@@ -96,6 +105,7 @@ describe('particle draws in the transparent list', () => {
         [blendMesh('near', -2), blendMesh('far', -10)],
         [batch('mid', -5), batch('farthest', -20)],
       ),
+      families,
     );
     expect(transparent.map(label)).toEqual(['farthest', 'mesh_far', 'mid', 'mesh_near']);
   });
@@ -103,6 +113,7 @@ describe('particle draws in the transparent list', () => {
   it('ranks sortingOrder ahead of distance', () => {
     const { transparent } = buildDrawLists(
       frame([blendMesh('near', -2)], [batch('far_on_top', -20, 1), batch('far', -15)]),
+      families,
     );
     expect(transparent.map(label)).toEqual(['far', 'mesh_near', 'far_on_top']);
   });
@@ -111,13 +122,17 @@ describe('particle draws in the transparent list', () => {
     // 'behind' sits 3 units further back, but a fudge of -5 reads as 2 nearer
     const { transparent } = buildDrawLists(
       frame([], [batch('front', -10), batch('behind', -13, 0, -5)]),
+      families,
     );
     expect(transparent.map(label)).toEqual(['front', 'behind']);
   });
 
   it('skips empty batches and keys pipelines by state, not by batch', () => {
     const empty = { ...batch('empty', -1), count: 0 };
-    const { transparent } = buildDrawLists(frame([], [batch('a', -3), batch('b', -4), empty]));
+    const { transparent } = buildDrawLists(
+      frame([], [batch('a', -3), batch('b', -4), empty]),
+      families,
+    );
     expect(transparent.map(label)).toEqual(['b', 'a']);
     const [a, b] = transparent;
     expect(a.pipelineKey).toBe(b.pipelineKey);
@@ -139,13 +154,15 @@ describe('HGRP effect materials on particles', () => {
       },
       (file) => file,
     );
-    const state = particlePipelineState({
-      ...batch('fx', -1),
-      material: vfx,
-      materialKey: vfx.materialKey,
-      vertexStreams: ['position', 'normal', 'color', 'uv', 'uv2', 'custom1'],
-    });
-    expect(state.family).toBe('hgrp');
+    const state = particlePipelineState(
+      {
+        ...batch('fx', -1),
+        material: vfx,
+        materialKey: vfx.materialKey,
+        vertexStreams: ['position', 'normal', 'color', 'uv', 'uv2', 'custom1'],
+      },
+      families,
+    );
     expect(state.shaderId).toBe(
       `hgrp_vfxbase_particle_shader@uv-uv2-custom1${vfx.customShaderId!.slice('hgrp_vfxbase_shader'.length)}`,
     );

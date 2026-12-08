@@ -1,43 +1,15 @@
 import { GLTFMaterial } from '../../assets/GltfModel';
 import { RenderData } from '../../frame/types';
-import {
-  HGRP_DEFAULT_SAMPLER_STATE,
-  HGRP_MATERIAL_PARAMS_LAYOUT,
-  HGRP_SAMPLER_BINDINGS,
-  HGRPMaterialDescriptor,
-  type HGRPParamsLayout,
-  hgrpParamsLayoutForVariant,
-  hgrpPermutationEnables,
-  hgrpShadowCutout,
-  hgrpTextureBindings,
-  HGRPUnsetTexture,
-  packHGRPParams,
-} from '../../material/hgrp';
 import { FLOW_MATERIAL_FLOATS, type FlowMaterial, packFlowMaterial } from '../../material/flow';
 import { ICON_MATERIAL_FLOATS, type IconMaterial, packIconMaterial } from '../../material/icon';
 import { WebGPUMaterialDescriptor } from '../../material/types';
 
-// The renderer's default textures (WebGPURenderer.createDefaultGLTFTextures) that stand in for
-// an empty HGRP slot; a slot without `unset` falls back to white.
-const HGRP_UNSET_TEXTURE_IDS: Readonly<Record<HGRPUnsetTexture, string>> = {
-  white: 'gltf_default_white',
-  black: 'gltf_default_black',
-  bump: 'gltf_default_bump',
-};
 import { assetRegistry } from './AssetRegistry';
 import { BindGroupManager } from './BindGroupManager';
 import { BufferManager } from './BufferManager';
 import { ServiceTokens } from './decorators/DIContainer';
 import { Inject, Injectable } from './decorators/inject';
-import {
-  getOrCreateHGRPDissolveClipBindGroupLayout,
-  getOrCreateHGRPOutlineDissolveBindGroupLayout,
-} from './HGRPDissolveResources';
-import {
-  getOrCreateHGRPMaterialBindGroupLayout,
-  getOrCreateHGRPOutlineBindGroupLayout,
-  getOrCreateHGRPShadowCutoutBindGroupLayout,
-} from './HGRPMaterialResources';
+import type { MaterialFamilies } from './materialFamily';
 import { MaterialManager } from './MaterialManager';
 import { dataKey } from './drawOwnership';
 import { assetRoot, type OwnedKey, ownedKey, persistent, scoped } from './resourceGraph';
@@ -99,8 +71,9 @@ export class MaterialBinder {
   @Inject(ServiceTokens.SHADER_MANAGER)
   private accessor shaderManager!: ShaderManager;
 
-  // Every material's params are packed here in turn; writeBuffer copies them out at once
-  private paramsScratch = new Float32Array(0);
+  @Inject(ServiceTokens.MATERIAL_FAMILIES)
+  private accessor families!: MaterialFamilies;
+
   private readonly flowScratch = new Float32Array(FLOW_MATERIAL_FLOATS);
   private readonly iconScratch = new Float32Array(ICON_MATERIAL_FLOATS);
 
@@ -113,227 +86,14 @@ export class MaterialBinder {
     if (renderable.material.materialType === 'gltf') {
       return { group2: this.ensureGLTFMaterialBindGroup(renderable) };
     }
-    if (renderable.material.materialType === 'hgrp') {
-      return { group2: this.ensureHGRPMaterialBindGroup(renderable) };
+    const family = this.families.of(renderable.material.materialType);
+    if (family) {
+      return { group2: family.bindMaterial(renderable) };
     }
     return {
       group2: this.ensureTextureBindGroup(renderable),
       group3: this.ensureRegularMaterialBindGroup(renderable) ?? undefined,
     };
-  }
-
-  /**
-   * Get or create the HGRP material bind group (group 2) and write its preset-driven params.
-   * Entries, uniform size and packing all derive from the material contract (material/hgrp —
-   * the same source the pipeline layout and the generated WGSL come from). The bind group
-   * holds the slots of the material's permutation, so its cache id carries the permutation's
-   * shader id: the calibration GUI can re-resolve a material to another permutation at run
-   * time, and the old bind group's layout would then no longer match the pipeline. The
-   * uniform buffer stays keyed by materialKey alone — the struct is shared by every
-   * permutation, and the outline pass reads the same buffer. Texture slots resolve through
-   * the same registry chain as glTF textures; ramps/LUTs bind a clamp sampler because they
-   * are lookup strips, not tiling images. The white fallback only ever fills an ungated slot
-   * (_BaseMap on the default-fill materials, the VFX layers): an enabled subsystem has every
-   * texture it samples by construction (hgrpResolvePermutation).
-   */
-  private ensureHGRPMaterialBindGroup(renderable: MaterialSource): GPUBindGroup {
-    const material = renderable.material as HGRPMaterialDescriptor;
-    const layout = getOrCreateHGRPMaterialBindGroupLayout(
-      this.bindGroupManager,
-      material.permutation,
-    );
-    const materialId = dataKey(renderable, renderable.materialKey);
-    const bindGroupId = scoped(materialId, `bind@${material.customShaderId}`);
-
-    const paramsLayout = hgrpParamsLayoutForVariant(material.variant);
-    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
-      type: BufferType.UNIFORM,
-      size: paramsLayout.byteSize,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-
-    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
-      const textureEntries: GPUBindGroupEntry[] = hgrpTextureBindings(material.permutation).flatMap(
-        ({ binding, slot, srgb, unset, sampler }): GPUBindGroupEntry[] => {
-          const texture = this.resolveTexture(
-            material.textures[slot],
-            HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
-            srgb,
-          );
-          const view = { binding, resource: this.textureManager.viewOf(texture) };
-          if (!sampler) return [view];
-          const state = material.samplers[slot] ?? HGRP_DEFAULT_SAMPLER_STATE;
-          return [
-            view,
-            { binding: sampler.binding, resource: this.textureManager.getUnitySampler(state) },
-          ];
-        },
-      );
-      return {
-        layout,
-        entries: [
-          { binding: 0, resource: { buffer: materialBuffer } },
-          ...textureEntries,
-          {
-            binding: HGRP_SAMPLER_BINDINGS.base,
-            resource: this.textureManager.getSampler('linear'),
-          },
-          {
-            binding: HGRP_SAMPLER_BINDINGS.ramp,
-            resource: this.textureManager.getSampler('clamp'),
-          },
-        ],
-        label: bindGroupId.id,
-      };
-    });
-
-    this.writeHGRPParams(materialBuffer, paramsLayout, material);
-
-    return bindGroup;
-  }
-
-  private writeHGRPParams(
-    buffer: GPUBuffer,
-    layout: HGRPParamsLayout,
-    material: HGRPMaterialDescriptor,
-  ): void {
-    const floats = layout.byteSize / 4;
-    if (this.paramsScratch.length < floats) this.paramsScratch = new Float32Array(floats);
-    packHGRPParams(layout, material, this.paramsScratch);
-    this.device.queue.writeBuffer(buffer, 0, this.paramsScratch, 0, floats);
-  }
-
-  /**
-   * Get or create the outline bind group (group 2 of the outline pipeline) for an HGRP
-   * material: the same uniform buffer as the variant bind group (created above, cached by
-   * label) plus the base map that drives the outline color. A dissolving material's hull also
-   * binds the dissolve noise (HGRPDissolveResources.ts).
-   */
-  ensureHGRPOutlineBindGroup(renderable: MaterialSource): GPUBindGroup {
-    const material = renderable.material as HGRPMaterialDescriptor;
-    const dissolve = hgrpPermutationEnables(material.permutation, 'characterDissolve');
-    const layout = dissolve
-      ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
-      : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
-    const materialId = dataKey(renderable, renderable.materialKey);
-    const bindGroupId = scoped(materialId, dissolve ? 'outline_dissolve' : 'outline');
-
-    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
-      type: BufferType.UNIFORM,
-      size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    return this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
-      const baseMap = this.resolveTexture(material.textures._BaseMap, 'gltf_default_white', true);
-      // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
-      const outlineMask = this.resolveTexture(material.textures._OutlineMask, 'gltf_default_white');
-
-      const entries: GPUBindGroupEntry[] = [
-        { binding: 0, resource: { buffer: materialBuffer } },
-        { binding: 1, resource: this.textureManager.viewOf(baseMap) },
-        { binding: 2, resource: this.textureManager.getSampler('linear') },
-        { binding: 3, resource: this.textureManager.viewOf(outlineMask) },
-      ];
-      if (dissolve) {
-        entries.push({
-          binding: 4,
-          resource: this.textureManager.viewOf(this.resolveDissolveTexture(material)),
-        });
-      }
-      return { layout, entries, label: bindGroupId.id };
-    });
-  }
-
-  /**
-   * Get or create the dissolve clip bind group (group 3 of the depth prepass's and the shadow
-   * caster's dissolve pipelines) of a material whose permutation carries the character
-   * dissolve: its uniform buffer and dissolve noise. Those passes run before the color pass
-   * writes the frame's uniform, so the uniform is packed and written here too — a dissolve's
-   * params change every frame, and a stale buffer would cut the shadow a frame behind.
-   */
-  ensureHGRPDissolveClipBindGroup(renderable: MaterialSource): GPUBindGroup {
-    const material = renderable.material as HGRPMaterialDescriptor;
-    const materialId = dataKey(renderable, renderable.materialKey);
-    const materialBuffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
-      type: BufferType.UNIFORM,
-      size: HGRP_MATERIAL_PARAMS_LAYOUT.byteSize,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    const bindGroupId = scoped(materialId, 'dissolve_clip');
-    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => ({
-      layout: getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
-      entries: [
-        { binding: 0, resource: { buffer: materialBuffer } },
-        {
-          binding: 1,
-          resource: this.textureManager.viewOf(this.resolveDissolveTexture(material)),
-        },
-        { binding: 2, resource: this.textureManager.getSampler('linear') },
-      ],
-      label: bindGroupId.id,
-    }));
-    this.writeHGRPParams(materialBuffer, HGRP_MATERIAL_PARAMS_LAYOUT, material);
-    return bindGroup;
-  }
-
-  private resolveDissolveTexture(material: HGRPMaterialDescriptor): GPUTexture {
-    const slot = hgrpTextureBindings(material.permutation).find(
-      (binding) => binding.slot === '_DissolveTex',
-    );
-    if (!slot) {
-      throw new Error(`HGRP ${material.materialName}: no dissolve slot in its permutation`);
-    }
-    return this.resolveTexture(
-      material.textures[slot.slot],
-      HGRP_UNSET_TEXTURE_IDS[slot.unset ?? 'white'],
-      slot.srgb,
-    );
-  }
-
-  /**
-   * Get or create the cutout bind group (group 2 of the character shadow pass's cutout
-   * pipeline) for an alpha-tested HGRP material, and write its uniform — every frame, so a
-   * threshold dialled in the calibration GUI reaches the shadow on the next frame as it reaches
-   * the surface. The cache id carries the cutout slot, which a permutation change can switch.
-   */
-  ensureHGRPShadowCutoutBindGroup(renderable: MaterialSource): GPUBindGroup {
-    const material = renderable.material as HGRPMaterialDescriptor;
-    const cutout = hgrpShadowCutout(material);
-    const materialId = dataKey(renderable, renderable.materialKey);
-    const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'shadow_cutout'), {
-      type: BufferType.UNIFORM,
-      size: 32,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    const bindGroupId = scoped(materialId, `shadow_cutout@${cutout.slot}`);
-    const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
-      const texture = this.resolveTexture(
-        material.textures[cutout.slot],
-        'gltf_default_white',
-        cutout.srgb,
-      );
-      return {
-        layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
-        entries: [
-          { binding: 0, resource: { buffer } },
-          { binding: 1, resource: this.textureManager.viewOf(texture) },
-          { binding: 2, resource: this.textureManager.getSampler('linear') },
-        ],
-        label: bindGroupId.id,
-      };
-    });
-    this.device.queue.writeBuffer(
-      buffer,
-      0,
-      new Float32Array([
-        ...cutout.st,
-        cutout.threshold,
-        cutout.baseAlpha,
-        cutout.uvSet,
-        cutout.mipBias,
-      ]),
-    );
-    return bindGroup;
   }
 
   /**

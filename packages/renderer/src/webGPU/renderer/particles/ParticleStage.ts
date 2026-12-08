@@ -1,12 +1,8 @@
 import { FrameData } from '../../../frame/types';
-import { HGRPMaterialDescriptor } from '../../../material/hgrp';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import {
-  getOrCreateHGRPFrameBindGroupLayout,
-  getOrCreateHGRPMaterialBindGroupLayout,
-  hgrpStencilState,
-} from '../../core/HGRPMaterialResources';
+import { getOrCreateHGRPFrameBindGroupLayout } from '../../core/HGRPMaterialResources';
+import type { MaterialFamilies } from '../../core/materialFamily';
 import { ParticleBufferManager } from '../../core/ParticleBufferManager';
 import { gpuBlendStateFor } from '../../core/pipeline/blendStates';
 import {
@@ -38,6 +34,7 @@ export class ParticleStage {
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.PARTICLE_BUFFER_MANAGER)
   private accessor particleBuffers!: ParticleBufferManager;
+  @Inject(ServiceTokens.MATERIAL_FAMILIES) private accessor families!: MaterialFamilies;
 
   private readonly pipelines = new RenderPipelineCache(() => this.device);
 
@@ -119,17 +116,17 @@ export class ParticleStage {
         format: this.context.getDepthStencilFormat(),
         depthWriteEnabled: false,
         depthCompare: state.depthCompare,
-        ...hgrpStencilState(state.stencil),
+        ...this.families.of(item.particle.material.materialType)?.stencilState(state.stencil),
       },
     };
   }
 
   // Groups 2 and 3 by material family, as the mesh pipelines lay them out
   private materialLayouts(item: ParticleDrawItem): GPUBindGroupLayout[] {
-    if (item.pipelineState.family === 'hgrp') {
-      const material = item.particle.material as HGRPMaterialDescriptor;
+    const family = this.families.of(item.particle.material.materialType);
+    if (family) {
       return [
-        getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
+        family.materialLayout(item.pipelineState.shaderId),
         getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
       ];
     }

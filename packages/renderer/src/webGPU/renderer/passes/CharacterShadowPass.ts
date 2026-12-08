@@ -17,7 +17,6 @@ import {
 } from '../../core/HGRPDissolveResources';
 import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
 import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
-import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
@@ -30,6 +29,7 @@ import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { persistent } from '../../core/resourceGraph';
 import { drawGeometryId } from '../../core/drawOwnership';
+import { HGRPMaterialBinder } from '../../hgrp/HGRPMaterialBinder';
 
 /**
  * Character self-shadow pass
@@ -79,7 +79,7 @@ export class CharacterShadowPass {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
   @Inject(ServiceTokens.BUFFER_MANAGER) private accessor bufferManager!: BufferManager;
-  @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  private readonly hgrpBinder = new HGRPMaterialBinder();
 
   constructor(private readonly targets: CharacterShadowTargets) {}
 
@@ -115,8 +115,8 @@ export class CharacterShadowPass {
       this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
-      if (cutout) await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable);
-      if (dissolve) await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable);
+      if (cutout) await this.hgrpBinder.ensureShadowCutoutBindGroup(renderable);
+      if (dissolve) await this.hgrpBinder.ensureDissolveClipBindGroup(renderable);
     }
     await Promise.all(compiling);
   }
@@ -187,13 +187,13 @@ export class CharacterShadowPass {
       if (isCutout(renderable) && !this.cutoutBindings.has(renderable.materialKey)) {
         this.cutoutBindings.set(
           renderable.materialKey,
-          await this.materialBinder.ensureHGRPShadowCutoutBindGroup(renderable),
+          await this.hgrpBinder.ensureShadowCutoutBindGroup(renderable),
         );
       }
       if (isDissolving(renderable) && !this.dissolveBindings.has(renderable.materialKey)) {
         this.dissolveBindings.set(
           renderable.materialKey,
-          await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable),
+          await this.hgrpBinder.ensureDissolveClipBindGroup(renderable),
         );
       }
     }

@@ -3,6 +3,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { FrameData, ParticleBatch, RenderData } from '../../../frame/types';
 import { GeometryManager } from '../../core/GeometryManager';
 import { MaterialBinder, MaterialBindings, MaterialSource } from '../../core/MaterialBinder';
+import type { MaterialFamilies } from '../../core/materialFamily';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { PipelineFactory } from '../../core/pipeline/PipelineFactory';
 import { PMXAnimationBufferManager } from '../../core/PMXAnimationBufferManager';
@@ -96,6 +97,7 @@ export class ForwardPass {
   @Inject(ServiceTokens.PMX_ANIMATION_BUFFER_MANAGER)
   private accessor pmxAnimationBufferManager!: PMXAnimationBufferManager;
   @Inject(ServiceTokens.RESOURCE_MANAGER) private accessor resourceManager!: WebGPUResourceManager;
+  @Inject(ServiceTokens.MATERIAL_FAMILIES) private accessor families!: MaterialFamilies;
 
   constructor(
     private readonly stages: ForwardPassStages,
@@ -109,7 +111,7 @@ export class ForwardPass {
    * the frame path reads, so that frame finds them all; touches no per-frame state.
    */
   async preload(frameData: FrameData): Promise<void> {
-    const lists = buildDrawLists(frameData, { idleBatches: true });
+    const lists = buildDrawLists(frameData, this.families, { idleBatches: true });
     const compiling: Promise<unknown>[] = [];
     const bound = new Set<string>();
     const bind = async (source: MaterialSource) => {
@@ -172,7 +174,7 @@ export class ForwardPass {
       transparentOutline,
       eyeOverlay,
       hairUnderBrow,
-    } = buildDrawLists(frameData);
+    } = buildDrawLists(frameData, this.families);
     const frame: FrameResources = {
       pipelines: new Map(),
       materials: new Map(),

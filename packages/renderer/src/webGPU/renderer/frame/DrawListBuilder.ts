@@ -18,6 +18,7 @@ import {
 } from '../../core/pipeline/particlePipeline';
 import { materialFaceCulling } from '../../../material/types';
 import { generateSemanticCacheKey, generateSemanticPipelineKey } from '../../core/pipeline/types';
+import type { MaterialFamilies } from '../../core/materialFamily';
 import { GeometryCacheItem } from '../../core/types';
 import { sceneSettings } from '../sceneSettings';
 
@@ -254,6 +255,7 @@ function particleDraw(
   batch: ParticleBatch,
   viewMatrix: Float32Array,
   idle: boolean,
+  families: MaterialFamilies,
 ): ParticleDrawItem | null {
   const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
   if ((batch.count === 0 && !idle) || material?.enabled === false) {
@@ -261,7 +263,7 @@ function particleDraw(
   }
   vec3.set(scratchBoundsCenter, batch.center[0], batch.center[1], batch.center[2]);
   vec3.transformMat4(scratchBoundsCenter, scratchBoundsCenter, viewMatrix);
-  const pipelineState = particlePipelineState(batch);
+  const pipelineState = particlePipelineState(batch, families);
   return {
     particle: batch,
     pipelineState,
@@ -328,7 +330,11 @@ export interface DrawListOptions {
   idleBatches?: boolean;
 }
 
-export function buildDrawLists(frameData: FrameData, options: DrawListOptions = {}): DrawLists {
+export function buildDrawLists(
+  frameData: FrameData,
+  families: MaterialFamilies,
+  options: DrawListOptions = {},
+): DrawLists {
   const lists: DrawLists = {
     furPrepass: [],
     opaque: [],
@@ -346,10 +352,10 @@ export function buildDrawLists(frameData: FrameData, options: DrawListOptions = 
   const hideShells = sceneSettings.debugView.hideShadowShells;
   for (const renderable of frameData.renderables) {
     if (hideShells && isShadowShell(renderable)) continue;
-    route(renderable, lists, viewMatrix);
+    route(renderable, lists, viewMatrix, families);
   }
   for (const batch of frameData.particles) {
-    const item = particleDraw(batch, viewMatrix, options.idleBatches ?? false);
+    const item = particleDraw(batch, viewMatrix, options.idleBatches ?? false, families);
     if (item) {
       const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
       phaseList(lists, material ? hgrpRenderPhase(material) : 'main').push(item);
@@ -411,7 +417,12 @@ function phaseList(lists: DrawLists, phase: HGRPRenderPhase): TransparentDrawIte
 }
 
 /** Which lists one renderable joins. */
-function route(renderable: RenderData, lists: DrawLists, viewMatrix: Float32Array): void {
+function route(
+  renderable: RenderData,
+  lists: DrawLists,
+  viewMatrix: Float32Array,
+  families: MaterialFamilies,
+): void {
   const material = hgrpMaterialOf(renderable);
 
   // An optional material layer this character has not unlocked (HGRPCharacterFlags) draws
@@ -439,7 +450,12 @@ function route(renderable: RenderData, lists: DrawLists, viewMatrix: Float32Arra
     );
   }
 
-  const semanticKey = generateSemanticPipelineKey(renderable.material, renderable.geometryData);
+  const semanticKey = generateSemanticPipelineKey(
+    renderable.material,
+    renderable.geometryData,
+    {},
+    families.of(renderable.material.materialType),
+  );
   const item: DrawItem = {
     renderable,
     pipelineKey: generateSemanticCacheKey(semanticKey),

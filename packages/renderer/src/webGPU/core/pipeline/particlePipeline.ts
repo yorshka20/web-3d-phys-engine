@@ -1,12 +1,7 @@
 import { ParticleBatch } from '../../../frame/types';
 import { GeometryData, VertexFormat } from '../../../geometry/GeometryFactory';
-import {
-  HGRPMaterialDescriptor,
-  HGRPStencilRole,
-  hgrpParticleShaderId,
-  hgrpPermutationShaderId,
-} from '../../../material/hgrp';
 import { WebGPUMaterialDescriptor } from '../../../material/types';
+import type { MaterialFamilies } from '../materialFamily';
 import { convertToGpuPipelineKey, generateSemanticPipelineKey, GpuBlendState } from './types';
 
 /** The shader a regular-family particle material draws with unless it names its own. */
@@ -46,17 +41,15 @@ export function particleShape(batch: ParticleBatch): { geometryId: string; data:
 }
 
 /**
- * Shader id of a batch's material, by material family. An HGRP effect material draws its own
- * particle permutation, keyed by the renderer's vertex streams (they decide what its TEXCOORDs
- * carry); a regular material draws its custom shader or the unlit particle shader.
+ * Shader id of a batch's material. A family material draws the family's particle shader, keyed
+ * by the renderer's vertex streams (they decide what its TEXCOORDs carry); a regular material
+ * draws its custom shader or the unlit particle shader.
  */
-export function particleShaderId(batch: ParticleBatch): string {
+export function particleShaderId(batch: ParticleBatch, families: MaterialFamilies): string {
   const material = batch.material;
-  return material.materialType === 'hgrp'
-    ? hgrpParticleShaderId(
-        hgrpPermutationShaderId((material as HGRPMaterialDescriptor).permutation),
-        batch.vertexStreams,
-      )
+  const family = families.of(material.materialType);
+  return family
+    ? family.particleShaderId(material, batch.vertexStreams)
     : ((material as WebGPUMaterialDescriptor).customShaderId ?? PARTICLE_UNLIT_SHADER_ID);
 }
 
@@ -71,20 +64,28 @@ export function particleShaderId(batch: ParticleBatch): string {
  */
 export interface ParticlePipelineState {
   shaderId: string;
-  family: 'regular' | 'hgrp';
   shapeFormat: VertexFormat;
   blendState: GpuBlendState;
   cullMode: GPUCullMode;
   depthCompare: GPUCompareFunction;
-  stencil: HGRPStencilRole;
+  stencil: string;
 }
 
-export function particlePipelineState(batch: ParticleBatch): ParticlePipelineState {
+export function particlePipelineState(
+  batch: ParticleBatch,
+  families: MaterialFamilies,
+): ParticlePipelineState {
   const shape = particleShape(batch).data;
-  const gpuKey = convertToGpuPipelineKey(generateSemanticPipelineKey(batch.material, shape));
+  const gpuKey = convertToGpuPipelineKey(
+    generateSemanticPipelineKey(
+      batch.material,
+      shape,
+      {},
+      families.of(batch.material.materialType),
+    ),
+  );
   return {
-    shaderId: particleShaderId(batch),
-    family: batch.material.materialType === 'hgrp' ? 'hgrp' : 'regular',
+    shaderId: particleShaderId(batch, families),
     shapeFormat: shape.vertexFormat,
     blendState: gpuKey.blendState,
     cullMode: gpuKey.cullMode,

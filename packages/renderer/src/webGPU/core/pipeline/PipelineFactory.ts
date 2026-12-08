@@ -1,7 +1,12 @@
 import { GLTFMaterial } from '../../../assets/GltfModel';
 import { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { HGRPMaterialDescriptor } from '@renderer/material/hgrp';
-import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '@renderer/material/types';
+import {
+  MaterialPipelineFacts,
+  PMXMaterialRouting,
+  WebGPUMaterialDescriptor,
+} from '@renderer/material/types';
+import type { MaterialFamilies } from '../materialFamily';
 import { Inject, Injectable, ServiceTokens } from '../decorators';
 import { WebGPUResourceManager } from '../ResourceManager';
 import { ShaderManager } from '../shaders/ShaderManager';
@@ -11,6 +16,7 @@ import {
   PipelineCompile,
   PipelineCreationOptions,
   RenderPurpose,
+  SemanticPipelineKey,
   generateSemanticPipelineKey,
 } from './types';
 
@@ -51,8 +57,24 @@ export class PipelineFactory {
   @Inject(ServiceTokens.RESOURCE_MANAGER)
   private accessor resourceManager!: WebGPUResourceManager;
 
+  @Inject(ServiceTokens.MATERIAL_FAMILIES)
+  private accessor families!: MaterialFamilies;
+
   constructor() {
     this.initializePredefinedConfigs();
+  }
+
+  private semanticKey(
+    material: MaterialPipelineFacts,
+    geometry: GeometryData,
+    options?: Partial<PipelineCreationOptions>,
+  ): SemanticPipelineKey {
+    return generateSemanticPipelineKey(
+      material,
+      geometry,
+      options,
+      this.families.of(material.materialType),
+    );
   }
 
   /**
@@ -63,7 +85,7 @@ export class PipelineFactory {
     geometry: GeometryData,
     customOptions?: Partial<PipelineCreationOptions>,
   ): Promise<GPURenderPipeline> {
-    const semanticKey = generateSemanticPipelineKey(material, geometry, customOptions);
+    const semanticKey = this.semanticKey(material, geometry, customOptions);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -75,7 +97,7 @@ export class PipelineFactory {
     geometry: GeometryData,
     customOptions?: Partial<PipelineCreationOptions>,
   ): Promise<GPURenderPipeline> {
-    const semanticKey = generateSemanticPipelineKey(material, geometry, customOptions);
+    const semanticKey = this.semanticKey(material, geometry, customOptions);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -94,7 +116,7 @@ export class PipelineFactory {
       },
       ...customOptions,
     };
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -113,7 +135,7 @@ export class PipelineFactory {
       },
       ...customOptions,
     };
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -132,7 +154,7 @@ export class PipelineFactory {
       },
       ...customOptions,
     };
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -151,7 +173,7 @@ export class PipelineFactory {
       },
       ...customOptions,
     };
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -183,7 +205,7 @@ export class PipelineFactory {
       ...customOptions,
     };
 
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey);
   }
 
@@ -235,7 +257,7 @@ export class PipelineFactory {
           }
         : customOptions;
 
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
     return this.pipelineManager.getPipeline(semanticKey, compile);
   }
 
@@ -258,11 +280,7 @@ export class PipelineFactory {
         let pipeline: GPURenderPipeline;
 
         if (request.purpose && request.purpose !== 'auto') {
-          const semanticKey = generateSemanticPipelineKey(
-            request.material,
-            request.geometry,
-            request.options,
-          );
+          const semanticKey = this.semanticKey(request.material, request.geometry, request.options);
           pipeline = await this.pipelineManager.getPipeline(semanticKey);
         } else {
           pipeline = await this.createAutoPipeline(
@@ -400,7 +418,7 @@ export class PipelineFactory {
       ...customOptions,
     };
 
-    const semanticKey = generateSemanticPipelineKey(material, geometry, options);
+    const semanticKey = this.semanticKey(material, geometry, options);
 
     // Use the PMX-specific shader module through pipeline manager
     return this.pipelineManager.getPipeline(semanticKey);

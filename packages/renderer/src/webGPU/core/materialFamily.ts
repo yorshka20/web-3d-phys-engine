@@ -1,3 +1,7 @@
+import type { VfxVertexStream } from '../../assets/vfx/types';
+import type { MaterialPipelineFacts } from '../../material/types';
+import type { MaterialSource } from './MaterialBinder';
+import type { MaterialDepthFacts } from './pipeline/types';
 import type { ShaderModule } from './shaders/types/shader';
 
 /**
@@ -5,10 +9,27 @@ import type { ShaderModule } from './shaders/types/shader';
  * shaders they draw with and how they reach the GPU. Handed to the renderer once, when it is
  * created (RendererExtensions); the renderer asks the family wherever it meets one of its
  * materials or shader ids.
+ *
+ * A family's pipelines draw glTF-layout geometry (vertexLayouts createGltfVertexBufferLayout)
+ * with bind groups 0 (time) and 1 (transform) as every pipeline's, 2 the family's material
+ * group and 3 the renderer's per-frame shading globals.
  */
 export interface MaterialFamily {
   /** The `materialType` of the family's materials. */
   readonly materialType: string;
+
+  /** Whether a shader id names one of the family's shaders. */
+  ownsShaderId(id: string): boolean;
+  /** A material's depth write, depth comparison and stencil role. */
+  pipelineFacts(material: MaterialPipelineFacts): MaterialDepthFacts;
+  /** The stencil half of a depth-stencil state, for a stencil role `pipelineFacts` named. */
+  stencilState(stencil: string): Partial<GPUDepthStencilState>;
+  /** Group 2 of a pipeline drawing with one of the family's shaders. */
+  materialLayout(shaderId: string): GPUBindGroupLayout;
+  /** Group 2 of a material's draws, its uniforms written for this frame. */
+  bindMaterial(source: MaterialSource): GPUBindGroup;
+  /** The shader a particle batch of a family material draws with, given its vertex streams. */
+  particleShaderId(material: MaterialPipelineFacts, streams: readonly VfxVertexStream[]): string;
 
   /** The family's fixed shader modules, registered with the renderer's catalog. */
   shaderModules(): ShaderModule[];
@@ -43,6 +64,11 @@ export class MaterialFamilies {
   /** The family of a material type, or undefined for the renderer's own families. */
   of(materialType: string): MaterialFamily | undefined {
     return this.byType.get(materialType);
+  }
+
+  /** The family whose shader an id names, or undefined for the renderer's own shaders. */
+  forShaderId(id: string | undefined): MaterialFamily | undefined {
+    return id === undefined ? undefined : this.all.find((family) => family.ownsShaderId(id));
   }
 
   shaderModules(): ShaderModule[] {

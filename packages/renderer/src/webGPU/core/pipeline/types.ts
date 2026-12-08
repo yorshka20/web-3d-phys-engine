@@ -6,14 +6,7 @@ import {
   materialFaceCulling,
   TransparentBlendMode,
 } from '../../../material/types';
-import {
-  hgrpDepthWriteProperty,
-  HGRPMaterialDescriptor,
-  HGRPStencilRole,
-  hgrpFixedDepthCompare,
-  hgrpStencilRole,
-} from '../../../material/hgrp/descriptor';
-import { hgrpFurPrepass } from '../../../material/hgrp/params';
+import type { MaterialFamily } from '../materialFamily';
 import { mat4, vec3 } from 'gl-matrix';
 import { GeometryCacheItem } from '../types';
 
@@ -83,27 +76,23 @@ export interface SemanticPipelineKey {
   alphaMode: AlphaMode;
   cullMode: FaceCulling;
   // Depth write of the draw. Opaque materials write; blend materials that still write depth
-  // carry the material's own ZWrite state (_ZWrite, the value the authored forward pass binds —
-  // its inspector toggle _TransparentDepthWrite usually sets it, but the fur shells override
-  // it); the opaque fur's main draw writes none, its coverage pre-draw already did
-  // (material/hgrp hgrpFurPrepass).
+  // carry the material's own ZWrite state (_ZWrite). A material family may decide otherwise
+  // (MaterialFamily.pipelineFacts).
   depthWrite: boolean;
   // Depth test of the draw. A blend material's is its own ZTest state (_ZTest, a Unity
-  // CompareFunction): the asset set's transparent materials carry LessEqual, which the fur shells
-  // need — pushed in clip xy only, they sit at the root surface's depth and pass over one
-  // another by draw order. Opaque materials keep 'less': their Equal pairs with a prepass this
-  // renderer does not reuse (DepthPrepass) — except the opaque fur, whose coverage pre-draw is
-  // encoded into the forward pass's own depth, so its main draw tests Equal.
+  // CompareFunction); opaque materials keep 'less'. A material family may decide otherwise
+  // (MaterialFamily.pipelineFacts).
   depthCompare: GPUCompareFunction;
   // How a blend material combines with the framebuffer (material/types.ts): straight alpha,
   // premultiplied (HGRP's effect shaders ask for One/OneMinusSrcAlpha — rendered as straight
   // they darken by a second factor of alpha) or multiply (the overlay-shadow shells). Only
   // meaningful when alphaMode is 'blend'.
   blendMode: TransparentBlendMode;
-  // The HGRP stencil role of the draw (material/hgrp hgrpStencilRole): stamp its group, yield
-  // to the eye group, or gate on it. Expressed here because it is pipeline state; the
-  // reference value is pass state the encoder sets per draw.
-  stencil: HGRPStencilRole;
+  // The stencil role of the draw, named by its material family ('none' for every other
+  // material); the family turns it into stencil state (MaterialFamily.stencilState). Expressed
+  // here because it is pipeline state; the reference value is pass state the encoder sets per
+  // draw.
+  stencil: string;
 
   // Vertex format (affects shader compilation)
   vertexFormat: VertexFormat; // simple=position, full=position+normal+uv, colored=position+color
@@ -140,7 +129,7 @@ export interface GpuPipelineKey {
   depthWrite: boolean;
   depthTest: boolean;
   depthCompare: GPUCompareFunction;
-  stencil: HGRPStencilRole;
+  stencil: string;
 
   // Shader compilation parameters
   vertexAttributes: number; // Bitmask: POSITION|NORMAL|UV|COLOR
@@ -219,7 +208,7 @@ export interface PipelineCreationOptions {
   bindGroupLayouts?: GPUBindGroupLayout[];
 }
 
-function materialFloat(material: MaterialPipelineFacts, key: string): number | undefined {
+export function materialFloat(material: MaterialPipelineFacts, key: string): number | undefined {
   return 'floats' in material
     ? (material as { floats: Record<string, number> }).floats[key]
     : undefined;
@@ -238,7 +227,7 @@ const UNITY_COMPARE_FUNCTION: Record<number, GPUCompareFunction> = {
   8: 'always',
 };
 
-function unityCompareFunction(value: number | undefined): GPUCompareFunction {
+export function unityCompareFunction(value: number | undefined): GPUCompareFunction {
   return (value !== undefined && UNITY_COMPARE_FUNCTION[value]) || 'less';
 }
 
@@ -250,18 +239,17 @@ export function generateSemanticPipelineKey(
   material: MaterialPipelineFacts,
   geometry: GeometryData,
   options: Partial<PipelineCreationOptions> = {},
+  family?: MaterialFamily,
 ): SemanticPipelineKey {
+  const facts = family?.pipelineFacts(material) ?? defaultPipelineFacts(material);
   return {
     renderPass: determineRenderPass(material, options),
     alphaMode: material.alphaMode || 'opaque',
     cullMode: materialFaceCulling(material),
-    depthWrite: determineDepthWrite(material),
-    depthCompare: determineDepthCompare(material),
+    depthWrite: facts.depthWrite,
+    depthCompare: facts.depthCompare,
     blendMode: material.alphaMode === 'blend' ? (material.blendMode ?? 'straight') : 'straight',
-    stencil:
-      material.materialType === 'hgrp'
-        ? hgrpStencilRole(material as HGRPMaterialDescriptor)
-        : 'none',
+    stencil: facts.stencil,
     hasTextures: hasAnyTexture(material),
     primitiveType: determinePrimitiveType(geometry, options),
     vertexFormat: geometry.vertexFormat,
@@ -439,33 +427,20 @@ function determineTopology(semanticKey: SemanticPipelineKey): 'triangle-list' | 
   return semanticKey.primitiveType === 'line' ? 'line-list' : 'triangle-list';
 }
 
-function isFurPrepassed(material: MaterialPipelineFacts): boolean {
-  return material.materialType === 'hgrp' && hgrpFurPrepass(material as HGRPMaterialDescriptor);
+/** The depth and stencil state of a material's draw: the pipeline facts a family may decide. */
+export interface MaterialDepthFacts {
+  depthWrite: boolean;
+  depthCompare: GPUCompareFunction;
+  stencil: string;
 }
 
-function determineDepthWrite(material: MaterialPipelineFacts): boolean {
-  if (material.alphaMode === 'blend') {
-    const property =
-      material.materialType === 'hgrp'
-        ? hgrpDepthWriteProperty((material as HGRPMaterialDescriptor).variant)
-        : '_ZWrite';
-    return materialFloat(material, property) === 1;
-  }
-  return !isFurPrepassed(material);
-}
-
-function determineDepthCompare(material: MaterialPipelineFacts): GPUCompareFunction {
-  const fixed =
-    material.materialType === 'hgrp'
-      ? hgrpFixedDepthCompare((material as HGRPMaterialDescriptor).variant)
-      : undefined;
-  if (fixed) {
-    return fixed;
-  }
-  if (material.alphaMode === 'blend') {
-    return unityCompareFunction(materialFloat(material, '_ZTest'));
-  }
-  return isFurPrepassed(material) ? 'equal' : 'less';
+function defaultPipelineFacts(material: MaterialPipelineFacts): MaterialDepthFacts {
+  const blend = material.alphaMode === 'blend';
+  return {
+    depthWrite: blend ? materialFloat(material, '_ZWrite') === 1 : true,
+    depthCompare: blend ? unityCompareFunction(materialFloat(material, '_ZTest')) : 'less',
+    stencil: 'none',
+  };
 }
 
 /**

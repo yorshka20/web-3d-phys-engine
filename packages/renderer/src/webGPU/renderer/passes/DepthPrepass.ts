@@ -14,12 +14,12 @@ import {
   HGRP_DISSOLVE_CLIP_GROUP,
 } from '../../core/HGRPDissolveResources';
 import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
-import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
+import { HGRPMaterialBinder } from '../../hgrp/HGRPMaterialBinder';
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
 export interface DepthPrepassTargets {
@@ -56,7 +56,7 @@ export class DepthPrepass {
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
-  @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  private readonly hgrpBinder = new HGRPMaterialBinder();
 
   constructor(private readonly targets: DepthPrepassTargets) {}
 
@@ -72,7 +72,7 @@ export class DepthPrepass {
       this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
-      if (dissolve) await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable);
+      if (dissolve) await this.hgrpBinder.ensureDissolveClipBindGroup(renderable);
     }
     await Promise.all(compiling);
   }
@@ -84,7 +84,7 @@ export class DepthPrepass {
       if (isDissolving(renderable) && !this.dissolveBindings.has(renderable.materialKey)) {
         this.dissolveBindings.set(
           renderable.materialKey,
-          await this.materialBinder.ensureHGRPDissolveClipBindGroup(renderable),
+          await this.hgrpBinder.ensureDissolveClipBindGroup(renderable),
         );
       }
     }

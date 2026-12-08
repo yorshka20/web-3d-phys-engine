@@ -6,7 +6,6 @@ import {
   getOrCreateHGRPOutlineBindGroupLayout,
 } from '../../../core/HGRPMaterialResources';
 import type { HGRPFrameGlobals } from './types';
-import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
@@ -25,6 +24,7 @@ import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';
 import { drawGeometryId } from '../../../core/drawOwnership';
+import { HGRPMaterialBinder } from '../../../hgrp/HGRPMaterialBinder';
 
 /**
  * Depth comparison of one material's outline hull, from `_OutlineZTest`.
@@ -90,7 +90,7 @@ const HAIR_HULL_STENCIL: Partial<GPUDepthStencilState> = {
  * this is a draw stage of ForwardPass, not a render pass of its own). The pipelines are built
  * here rather than through the semantic pipeline key, which cannot express front-face culling;
  * per-material state is the outline bind group (material uniform + base map + masks) resolved
- * by MaterialBinder, plus the depth comparison the material's _OutlineZTest asks for and the
+ * by HGRPMaterialBinder, plus the depth comparison the material's _OutlineZTest asks for and the
  * hair hull's stencil yield.
  */
 export class HGRPOutlineStage {
@@ -98,7 +98,7 @@ export class HGRPOutlineStage {
   @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
-  @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  private readonly hgrpBinder = new HGRPMaterialBinder();
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
@@ -128,7 +128,7 @@ export class HGRPOutlineStage {
       });
       if (!bound.has(renderable.materialKey)) {
         bound.add(renderable.materialKey);
-        await this.materialBinder.ensureHGRPOutlineBindGroup(renderable);
+        await this.hgrpBinder.ensureOutlineBindGroup(renderable);
       }
     }
     await Promise.all(compiling);
@@ -149,7 +149,7 @@ export class HGRPOutlineStage {
       if (!this.frameBindings.has(renderable.materialKey)) {
         this.frameBindings.set(
           renderable.materialKey,
-          await this.materialBinder.ensureHGRPOutlineBindGroup(renderable),
+          await this.hgrpBinder.ensureOutlineBindGroup(renderable),
         );
       }
     }

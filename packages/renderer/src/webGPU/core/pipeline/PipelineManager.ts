@@ -1,11 +1,7 @@
-import { hgrpPermutationForShaderId, isHGRPShaderId } from '../../../material/hgrp';
 import { BindGroupManager } from '../BindGroupManager';
 import { Inject, Injectable, ServiceTokens } from '../decorators';
-import {
-  getOrCreateHGRPFrameBindGroupLayout,
-  getOrCreateHGRPMaterialBindGroupLayout,
-  hgrpStencilState,
-} from '../HGRPMaterialResources';
+import { getOrCreateHGRPFrameBindGroupLayout } from '../HGRPMaterialResources';
+import type { MaterialFamilies, MaterialFamily } from '../materialFamily';
 import { PMXMaterialProcessor } from '../PMXMaterialProcessor';
 import { WebGPUResourceManager } from '../ResourceManager';
 import { ShaderManager } from '../shaders/ShaderManager';
@@ -53,6 +49,9 @@ export class PipelineManager {
 
   @Inject(ServiceTokens.PMX_MATERIAL_PROCESSOR)
   private accessor pmxMaterialProcessor!: PMXMaterialProcessor; // PMXMaterialProcessor type
+
+  @Inject(ServiceTokens.MATERIAL_FAMILIES)
+  private accessor families!: MaterialFamilies;
 
   // Dual-layer cache system for render pipelines
   private semanticCache = new Map<string, SimpleCacheEntry>();
@@ -299,10 +298,11 @@ export class PipelineManager {
   ): Promise<GPUPipelineLayout> {
     const bindGroupLayouts: GPUBindGroupLayout[] = [];
 
-    // HGRP Pipeline: TIME + MVP + per-permutation HGRP_MATERIAL + FRAME (every HGRP shader
-    // id shares one branch; the group-2 layout is resolved from the id's permutation)
-    if (isHGRPShaderId(gpuKey.customShaderId)) {
-      await this.addHgrpBindGroups(bindGroupLayouts, gpuKey);
+    // A material family's pipeline: TIME + MVP + the family's material group (resolved from the
+    // shader id) + the per-frame globals
+    const family = this.families.forShaderId(gpuKey.customShaderId);
+    if (family) {
+      await this.addFamilyBindGroups(bindGroupLayouts, gpuKey, family);
     } else {
       switch (gpuKey.customShaderId) {
         case 'pmx_material_shader':
@@ -403,11 +403,13 @@ export class PipelineManager {
   }
 
   /**
-   * Add HGRP-specific bind groups (layout shared with MaterialBinder via HGRPMaterialResources)
+   * Add a material family's bind groups (the material group from the family, as its binder
+   * lays it out)
    */
-  private async addHgrpBindGroups(
+  private async addFamilyBindGroups(
     bindGroupLayouts: GPUBindGroupLayout[],
     gpuKey: GpuPipelineKey,
+    family: MaterialFamily,
   ): Promise<void> {
     // Group 0: Time uniforms
     const timeLayout = await this.getOrCreateBindGroupLayoutByOrder(
@@ -427,13 +429,8 @@ export class PipelineManager {
       bindGroupLayouts.push(mvpLayout);
     }
 
-    // Group 2: HGRP material uniforms + the permutation's textures + shared samplers
-    bindGroupLayouts.push(
-      getOrCreateHGRPMaterialBindGroupLayout(
-        this.bindGroupManager,
-        hgrpPermutationForShaderId(gpuKey.customShaderId ?? ''),
-      ),
-    );
+    // Group 2: the family's material group
+    bindGroupLayouts.push(family.materialLayout(gpuKey.customShaderId ?? ''));
 
     // Group 3: per-frame globals (prepass depth for the screen-space rim)
     bindGroupLayouts.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
@@ -744,9 +741,12 @@ export class PipelineManager {
    * Create vertex buffer layouts based on vertex attributes in an optimized way.
    */
   private createVertexBufferLayoutsFromGpuKey(gpuKey: GpuPipelineKey): GPUVertexBufferLayout[] {
-    // Handle GLTF vertex layout (the HGRP family renders glTF-converted geometry, so it
+    // Handle GLTF vertex layout (a material family renders glTF-converted geometry, so it
     // shares the same fixed 26-float layout)
-    if (gpuKey.customShaderId === 'gltf_material_shader' || isHGRPShaderId(gpuKey.customShaderId)) {
+    if (
+      gpuKey.customShaderId === 'gltf_material_shader' ||
+      this.families.forShaderId(gpuKey.customShaderId)
+    ) {
       return this.createGltfVertexBufferLayouts(gpuKey);
     }
 
@@ -878,7 +878,7 @@ export class PipelineManager {
       format: this.context.getDepthStencilFormat(),
       depthWriteEnabled: gpuKey.depthWrite,
       depthCompare: gpuKey.depthCompare,
-      ...hgrpStencilState(gpuKey.stencil),
+      ...this.families.forShaderId(gpuKey.customShaderId)?.stencilState(gpuKey.stencil),
     };
   }
 
