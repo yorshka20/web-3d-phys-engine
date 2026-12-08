@@ -92,6 +92,22 @@ export function orbitPickRay(
 }
 
 /**
+ * Where the ray through the pointer meets the horizontal plane at `height`, as [x, z];
+ * undefined when the ray runs level or away from it.
+ */
+export function orbitPickPlane(
+  camera: Entity,
+  event: MouseEvent,
+  height = 0,
+): [number, number] | undefined {
+  const ray = orbitPickRay(camera, event);
+  if (!ray) return undefined;
+  const t = (height - ray.origin[1]) / ray.direction[1];
+  if (!(t > 0)) return undefined;
+  return [ray.origin[0] + ray.direction[0] * t, ray.origin[2] + ray.direction[2] * t];
+}
+
+/**
  * Where a world point appears in client pixels on `surface` (the canvas's client rect), seen by
  * the orbit camera: what `orbitPickRay` inverts. Undefined behind the eye or under another
  * camera mode.

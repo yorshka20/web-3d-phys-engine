@@ -5,7 +5,7 @@ import { CLICK_SLOP } from '@ecs/systems/interaction/Input3DSystem';
 import type { World } from '@ecs/core/ecs/World';
 import { isSceneSurfaceEvent, isTypingTarget } from '@ecs/utils/sceneSurface';
 import type { Cell } from '@factory/index';
-import { orbitPickRay, orbitProject } from '../../ui/camera/pick';
+import { orbitPickPlane, orbitProject } from '../../ui/camera/pick';
 import { registerShortcut } from '../../ui/shortcuts';
 import { FactoryCameraViews } from './camera';
 import { installPortLabels } from './portLabels';
@@ -50,14 +50,8 @@ export function installFactoryInput(world: World, session: FactorySession): () =
   window.addEventListener('keyup', onCapsLock);
 
   const cellAt = (event: PointerEvent): Cell | undefined => {
-    if (!isSceneSurfaceEvent(event)) return undefined;
-    const ray = orbitPickRay(camera, event);
-    if (!ray || ray.direction[1] >= 0) return undefined;
-    const t = -ray.origin[1] / ray.direction[1];
-    return {
-      x: Math.round(ray.origin[0] + ray.direction[0] * t),
-      z: Math.round(ray.origin[2] + ray.direction[2] * t),
-    };
+    const ground = isSceneSurfaceEvent(event) ? orbitPickPlane(camera, event) : undefined;
+    return ground && { x: Math.round(ground[0]), z: Math.round(ground[1]) };
   };
   // A drag moves the camera, or with the selection tool while editing in the build view, the
   // left one frames a selection; a left click uses the tool and a right click cancels what is in hand, as Esc does
