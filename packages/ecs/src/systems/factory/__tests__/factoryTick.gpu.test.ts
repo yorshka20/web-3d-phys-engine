@@ -1,10 +1,13 @@
 import {
   type Cell,
+  DIR_X,
+  DIR_Z,
   type FactoryRules,
   FactoryState,
   type RecipeDef,
   FactoryWorld,
   forEachBeltItem,
+  forEachFluidCell,
   STATUS_BLOCKED,
   STATUS_UNPOWERED,
 } from '@factory/index';
@@ -19,6 +22,7 @@ import { FactoryStage } from '@renderer/webGPU/renderer/compute/factory/FactoryS
 import { HeadlessCompute } from '@renderer/webGPU/renderer/compute/HeadlessCompute';
 import { instanceStreamBuffers } from '@renderer/webGPU/renderer/instancing/instanceStream';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { pipeSegments } from '../factoryInstances';
 
 // The GPU tick (renderer compute/factory, run by its FactoryStage as the renderer runs it)
 // against the simulation's CPU reference tick: the same layout run the same number of ticks must
@@ -347,12 +351,19 @@ class GpuFactory {
   private static entities = 0;
   private readonly entityId = ++GpuFactory.entities;
   private readonly stream: InstanceStream;
+  private readonly fluidStream: InstanceStream;
   // The whole state the next job sends: the world's own, when the GPU copy must be replaced
   private send?: FactoryState;
 
   constructor(private readonly world: FactoryWorld) {
     this.stream = {
       key: `${this.entityId}:cargo`,
+      entityId: this.entityId,
+      capacity: 0,
+      draws: 1,
+    };
+    this.fluidStream = {
+      key: `${this.entityId}:fluid`,
       entityId: this.entityId,
       capacity: 0,
       draws: 1,
@@ -379,11 +390,16 @@ class GpuFactory {
     return into;
   }
 
-  async cargo(): Promise<Float32Array> {
-    const buffers = instanceStreamBuffers(
-      compute.service(ServiceTokens.BUFFER_MANAGER),
-      this.stream,
-    );
+  cargo(): Promise<Float32Array> {
+    return this.records(this.stream);
+  }
+
+  fluid(): Promise<Float32Array> {
+    return this.records(this.fluidStream);
+  }
+
+  private async records(stream: InstanceStream): Promise<Float32Array> {
+    const buffers = instanceStreamBuffers(compute.service(ServiceTokens.BUFFER_MANAGER), stream);
     const count = new Uint32Array(await compute.read(buffers.args))[1];
     return new Float32Array(await compute.read(buffers.records)).subarray(
       0,
@@ -393,6 +409,7 @@ class GpuFactory {
 
   private job(ticks: number): FactoryJob {
     this.stream.capacity = this.world.graph.itemPoolSize;
+    this.fluidStream.capacity = this.world.layout.pipes.size * 2;
     const job: FactoryJob = {
       entityId: this.entityId,
       graph: this.world.graph,
@@ -402,6 +419,13 @@ class GpuFactory {
         stream: this.stream,
         iconCell: Int32Array.from(this.world.graph.items, (_, i) => 100 + i),
         height: 0.25,
+      },
+      fluid: {
+        stream: this.fluidStream,
+        tint: fluidTint(this.world.graph.items.length),
+        height: FLUID_HEIGHT,
+        radius: FLUID_RADIUS,
+        scale: FLUID_SCALE,
       },
     };
     this.send = undefined;
@@ -505,7 +529,55 @@ describe('factory GPU tick', () => {
     expect(expected.length).toBeGreaterThan(10);
     expect(actual.sort()).toEqual(expected.sort());
   });
+
+  it('fills the pipe cells the reference holds fluid in, tinted by the fluid', async () => {
+    const world = newWorld();
+    layOut(world);
+    world.sync();
+    for (let i = 0; i < 250; i++) world.step();
+    const gpu = new GpuFactory(world);
+    await gpu.tick(0);
+    const records = await gpu.fluid();
+
+    const expected: string[] = [];
+    let corners = 0;
+    forEachFluidCell(world.graph, world.state, (x, z, inDir, outDir, item) => {
+      if (inDir !== outDir) corners++;
+      for (const s of pipeSegments({ x, z, inDir, outDir, layer: 'pipe' }, FLUID_RADIUS)) {
+        expected.push(key(s.x, FLUID_HEIGHT, s.z, DIR_X[s.dir], DIR_Z[s.dir], s.length, item + 1));
+      }
+    });
+    const actual: string[] = [];
+    for (let o = 0; o < records.length; o += MESH_INSTANCE_FLOATS) {
+      const r = records.subarray(o, o + MESH_INSTANCE_FLOATS);
+      // rows [dz·scale, 0, dx·length, x], [0, scale, 0, y], [-dx·scale, 0, dz·length, z],
+      // params [-1, 0, hue, peak]
+      const length = Math.hypot(r[2], r[10]);
+      expect(r[5]).toBeCloseTo(FLUID_SCALE);
+      expect(r[15]).toBeCloseTo(FLUID_PEAK);
+      actual.push(key(r[3], r[7], r[11], -r[8] / r[5], r[0] / r[5], length, r[14]));
+    }
+    expect(expected.length).toBeGreaterThan(3);
+    expect(corners).toBeGreaterThan(0);
+    expect(actual.sort()).toEqual(expected.sort());
+  });
 });
+
+const FLUID_HEIGHT = 3;
+const FLUID_RADIUS = 0.25;
+const FLUID_SCALE = 0.5;
+const FLUID_PEAK = 0.5;
+
+// Item i's tint: hue i + 1 at a peak of FLUID_PEAK
+function fluidTint(items: number): Int32Array {
+  const table = new Int32Array(items * 2);
+  const peak = new Float32Array(table.buffer);
+  for (let i = 0; i < items; i++) {
+    table[i * 2] = i + 1;
+    peak[i * 2 + 1] = FLUID_PEAK;
+  }
+  return table;
+}
 
 function key(...values: number[]): string {
   return values.map((v) => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)).join(',');

@@ -127,6 +127,21 @@ export interface FactoryCargo {
   height: number;
 }
 
+// The fluid in the pipes, drawn as instance records the tick writes: every pipe cell holding a
+// unit is filled, one record per tube of the cell (a corner has two)
+export interface FactoryFluid {
+  stream: InstanceStream;
+  // Per item index, two ints: its tint as MESH_INSTANCE params.zw (encodeInstanceEmission), the
+  // second the bits of its float
+  tint: Int32Array;
+  // Height of the tubes' axis over the ground
+  height: number;
+  // The fluid tube's radius: how far a corner's half tubes reach past the cell's centre
+  radius: number;
+  // How much the tube's mesh is shrunk across its axis
+  scale: number;
+}
+
 export interface FactoryJob {
   // The factory entity's numeric id: its removal releases the GPU copy
   entityId: number;
@@ -138,6 +153,7 @@ export interface FactoryJob {
   // Fixed steps to run this frame
   ticks: number;
   cargo: FactoryCargo;
+  fluid: FactoryFluid;
   // Asks for the GPU state as it stands before this frame's ticks: written into `into` when the
   // copy comes back, a frame or more later, then `done` is called with its tick
   readback?: { into: FactoryStateTables; done(tick: number): void };

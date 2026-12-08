@@ -11,6 +11,11 @@ export function beltCellsPerSecond(graph: FactoryGraph): number {
   return (graph.beltSpeed / CELL) * (1000 / graph.tickMs);
 }
 
+/** How far a unit of fluid in a free pipe moves in a second, in cells. */
+export function pipeCellsPerSecond(graph: FactoryGraph): number {
+  return (graph.pipeSpeed / CELL) * (1000 / graph.tickMs);
+}
+
 export const NODE_LINE = 0;
 export const NODE_CRAFTER = 1;
 export const NODE_MINER = 2;
@@ -44,6 +49,8 @@ export interface FactoryGraph extends PowerGrids {
   readonly tickMs: number;
   /** Units a belt item moves per tick. */
   readonly beltSpeed: number;
+  /** Units a unit of fluid moves per tick in a pipe. */
+  readonly pipeSpeed: number;
   /** Units an item moves per tick on each line: the belt's or the pipe's speed. */
   readonly lineSpeed: Int32Array;
   /** Per line: 1 for a pipe. */
@@ -426,6 +433,7 @@ export function compileGraph(
   return {
     tickMs,
     beltSpeed,
+    pipeSpeed,
     lineSpeed,
     linePipe,
     beltSpacing: CELL,

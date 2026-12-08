@@ -1,5 +1,7 @@
 // A FlowMaterial (material/flow.ts) drawn once per instance of an InstanceBatch: unlit,
-// alpha-blended, its sweep and arrow layers travelling along V with the scene clock.
+// alpha-blended, its sweep and arrow layers travelling along V with the scene clock. An
+// instance with a colour in its params.zw (frame/types.ts encodeInstanceEmission) is tinted
+// by it.
 
 struct InstanceInput {
     @location(8) row0: vec4<f32>,
@@ -30,6 +32,7 @@ struct InstanceBatchUniforms {
 struct FlowVertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    @location(1) tint: vec3<f32>,
 }
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
@@ -49,6 +52,12 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> FlowVertexOutput 
     let world = vec3<f32>(dot(instance.row0, local), dot(instance.row1, local), dot(instance.row2, local));
     output.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(world, 1.0);
     output.uv = input.texcoord_0;
+    output.tint = vec3<f32>(1.0);
+    if instance.params.w > 0.0 {
+        let packed = u32(instance.params.z);
+        let hue = vec3<f32>(f32((packed >> 16u) & 255u), f32((packed >> 8u) & 255u), f32(packed & 255u));
+        output.tint = hue / 255.0 * instance.params.w;
+    }
     return output;
 }
 
@@ -84,7 +93,7 @@ fn fs_main(input: FlowVertexOutput) -> @location(0) vec4<f32> {
     let rim = body.r * material.sweep.w;
     let glow = rim + sweep * material.sweep.z;
     let lit = arrow * material.arrows.z;
-    let rgb = material.color.rgb * (1.0 + glow) + vec3<f32>(lit);
+    let rgb = material.color.rgb * input.tint * (1.0 + glow) + vec3<f32>(lit);
     let alpha = body.g * clamp(material.color.a + max(glow, lit), 0.0, 1.0);
     if batch.ghost.a > 0.0 {
         return vec4<f32>(mix(rgb, batch.ghost.rgb, 0.6), alpha * batch.ghost.a);

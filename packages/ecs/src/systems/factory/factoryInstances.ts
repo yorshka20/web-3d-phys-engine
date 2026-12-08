@@ -1,6 +1,7 @@
 import {
   type BuildingHandle,
   type BuildingPlacement,
+  type Dir,
   opposite,
   type PlacedBelt,
   turn,
@@ -153,26 +154,16 @@ function beltPiece(belt: PlacedBelt, visuals: FactoryVisuals): FactoryBeltPiece 
 }
 
 /**
- * A pipe cell: a straight one is one tube; a corner is two half tubes from the cell's centre to
- * its entry and exit edges, each reaching past the centre by the tube's radius so the outside
- * of the bend is closed.
+ * A pipe cell's glass: a straight one is one tube; a corner is two half tubes from the cell's
+ * centre to its entry and exit edges (pipeSegments). The tubes face the way the fluid flows, so
+ * their arrows run with it.
  */
 function pipeInstances(cell: PlacedBelt, pipe: FactoryVisuals['pipe'], out: PartBatches): void {
   const corner = cell.inDir !== cell.outDir;
-  if (!corner) {
-    for (const part of pipe.straight) {
-      out.of(part).push(cell.x, pipe.height, cell.z, TURN_X[cell.inDir], TURN_Z[cell.inDir]);
-    }
-  } else {
-    for (const part of pipe.straight) {
-      const radius = Math.max(part.geometryData.bounds.max[0], 0);
-      const length = 0.5 + radius;
-      const middle = (0.5 - radius) / 2;
-      for (const dir of [opposite(cell.inDir), cell.outDir]) {
-        const x = cell.x + TURN_X[dir] * middle;
-        const z = cell.z + TURN_Z[dir] * middle;
-        out.of(part).pushStretched(x, pipe.height, z, TURN_X[dir], TURN_Z[dir], length);
-      }
+  for (const part of pipe.glass) {
+    const radius = Math.max(part.geometryData.bounds.max[0], 0);
+    for (const s of pipeSegments(cell, radius)) {
+      out.of(part).pushStretched(s.x, pipe.height, s.z, TURN_X[s.dir], TURN_Z[s.dir], s.length);
     }
   }
   if (corner || (cell.x + cell.z) % PIPE_SUPPORT_EVERY === 0) {
@@ -180,4 +171,34 @@ function pipeInstances(cell: PlacedBelt, pipe: FactoryVisuals['pipe'], out: Part
       out.of(part).push(cell.x, 0, cell.z, TURN_X[cell.inDir], TURN_Z[cell.inDir]);
     }
   }
+}
+
+/**
+ * The tubes of a pipe cell, each facing the way the fluid flows through it: a straight cell is
+ * one tube a cell long; a corner is a half tube from its entry edge and one to its exit edge,
+ * each reaching past the centre by the tube's radius so the outside of the bend is closed. The
+ * GPU writes a pipe's fluid with the same segments (shaders/compute/factory_tick.wgsl).
+ */
+export function pipeSegments(
+  cell: PlacedBelt,
+  radius: number,
+): { x: number; z: number; dir: Dir; length: number }[] {
+  if (cell.inDir === cell.outDir) return [{ x: cell.x, z: cell.z, dir: cell.inDir, length: 1 }];
+  const length = 0.5 + radius;
+  const middle = (0.5 - radius) / 2;
+  const back = opposite(cell.inDir);
+  return [
+    {
+      x: cell.x + TURN_X[back] * middle,
+      z: cell.z + TURN_Z[back] * middle,
+      dir: cell.inDir,
+      length,
+    },
+    {
+      x: cell.x + TURN_X[cell.outDir] * middle,
+      z: cell.z + TURN_Z[cell.outDir] * middle,
+      dir: cell.outDir,
+      length,
+    },
+  ];
 }

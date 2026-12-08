@@ -4,6 +4,7 @@ import {
   type BuildingHandle,
   type FactoryGraph,
   type FactoryWorld,
+  pipeCellsPerSecond,
   STATUS_WORKING,
 } from '@factory/index';
 import {
@@ -17,11 +18,12 @@ import {
   type FactoryMeshPart,
   type FactoryVisuals,
 } from '../../components/factory/FactoryComponent';
+import type { InstanceStream } from '@renderer/frame/factory';
 import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
-import { cargoIconCells, factoryJob } from './factoryJob';
+import { cargoIconCells, factoryJob, fluidTints } from './factoryJob';
 import { type DrawnBuilding, PartBatches, sceneInstances } from './factoryInstances';
 
 // A placement not made yet is drawn see-through in one of these tints (rgb, opacity), and the
@@ -72,6 +74,7 @@ function lightAt(light: FactoryLight, clock: number): readonly [number, number] 
 export class FactoryRenderSystem extends System {
   private readonly drawn = new Map<number, Drawn>();
   private readonly iconCells = new WeakMap<FactoryGraph, Int32Array>();
+  private readonly tints = new WeakMap<FactoryGraph, Int32Array>();
   private readonly heights = new WeakMap<FactoryVisuals, Map<string, number>>();
 
   constructor() {
@@ -96,6 +99,15 @@ export class FactoryRenderSystem extends System {
     if (!table) {
       table = cargoIconCells(graph, cells);
       this.iconCells.set(graph, table);
+    }
+    return table;
+  }
+
+  private tintsOf(graph: FactoryGraph, tints: FactoryVisuals['pipe']['tint']): Int32Array {
+    let table = this.tints.get(graph);
+    if (!table) {
+      table = fluidTints(graph, tints);
+      this.tints.set(graph, table);
     }
     return table;
   }
@@ -251,45 +263,82 @@ export class FactoryRenderSystem extends System {
       }
 
       const cargoParts = visuals.cargo.parts;
+      const fluidParts = visuals.pipe.fluid;
       const job = factoryJob(entity.numericId, component, (graph) => ({
-        stream: {
-          key: `${entity.id}:cargo`,
-          entityId: entity.numericId,
-          capacity: graph.itemPoolSize,
-          draws: cargoParts.length,
+        cargo: {
+          stream: {
+            key: `${entity.id}:cargo`,
+            entityId: entity.numericId,
+            capacity: graph.itemPoolSize,
+            draws: cargoParts.length,
+          },
+          iconCell: this.iconCellsOf(graph, visuals.cargo.iconCell),
+          height: visuals.cargo.height,
         },
-        iconCell: this.iconCellsOf(graph, visuals.cargo.iconCell),
-        height: visuals.cargo.height,
+        fluid: {
+          stream: {
+            key: `${entity.id}:fluid`,
+            entityId: entity.numericId,
+            // A corner cell is two tubes
+            capacity: factory.layout.pipes.size * 2,
+            draws: fluidParts.length,
+          },
+          tint: this.tintsOf(graph, visuals.pipe.tint),
+          height: visuals.pipe.height,
+          radius:
+            visuals.pipe.fluidScale *
+            Math.max(0, ...fluidParts.map((part) => part.geometryData.bounds.max[0])),
+          scale: visuals.pipe.fluidScale,
+        },
       }));
       component.job = job;
 
-      // A belt's V runs 0..1 along each cell, so cells per second are V units per second
-      const carrySpeed = beltCellsPerSecond(factory.graph);
-      render.batches = [
-        ...batchesOf(entity, 'layout', drawn.layout, { carrySpeed }),
-        ...batchesOf(entity, 'label', drawn.labels, {}),
-        ...cargoParts.map((part, draw) =>
-          batchOf(entity, `cargo:${draw}`, part, {
+      // Belts and pipes run V 0..1 along each cell, so cells per second are V units per second:
+      // their arrows move with what they carry
+      const belt = beltCellsPerSecond(factory.graph);
+      const pipe = pipeCellsPerSecond(factory.graph);
+      const glass = new Set(visuals.pipe.glass);
+      const carry: Carry = (part) => (glass.has(part) ? pipe : belt);
+      const streamed = (
+        group: string,
+        parts: readonly FactoryMeshPart[],
+        records: { stream: InstanceStream },
+      ) =>
+        parts.map((part, draw) =>
+          batchOf(entity, `${group}:${draw}`, part, {
             kind: 'stream',
-            stream: job.cargo.stream,
+            stream: records.stream,
             draw,
           }),
+        );
+      render.batches = [
+        // The fluid before the glass around it, both blended
+        ...streamed('fluid', fluidParts, job.fluid),
+        ...batchesOf(entity, 'layout', drawn.layout, {}, carry),
+        ...batchesOf(entity, 'label', drawn.labels, {}),
+        ...streamed('cargo', cargoParts, job.cargo),
+        ...batchesOf(entity, 'selection', drawn.selection, { ghost: GHOST_SELECTED }, carry),
+        ...batchesOf(
+          entity,
+          'preview',
+          drawn.preview,
+          { ghost: preview?.blocked ? GHOST_BLOCKED : GHOST },
+          carry,
         ),
-        ...batchesOf(entity, 'selection', drawn.selection, { carrySpeed, ghost: GHOST_SELECTED }),
-        ...batchesOf(entity, 'preview', drawn.preview, {
-          carrySpeed,
-          ghost: preview?.blocked ? GHOST_BLOCKED : GHOST,
-        }),
       ];
     }
   }
 }
 
+/** How fast a part's surface carries what lies on it (InstanceBatch.carrySpeed). */
+type Carry = (part: FactoryMeshPart) => number | undefined;
+
 function batchesOf(
   entity: Entity,
   group: string,
   parts: PartBatches,
-  look: Pick<InstanceBatch, 'ghost' | 'carrySpeed'>,
+  look: Pick<InstanceBatch, 'ghost'>,
+  carry?: Carry,
 ): InstanceBatch[] {
   const batches: InstanceBatch[] = [];
   for (const [key, { part, instances, count }] of parts.parts) {
@@ -297,6 +346,7 @@ function batchesOf(
     batches.push({
       ...batchOf(entity, `${group}:${key}`, part, { kind: 'upload', count, data: instances }),
       ...look,
+      carrySpeed: carry?.(part),
     });
   }
   return batches;

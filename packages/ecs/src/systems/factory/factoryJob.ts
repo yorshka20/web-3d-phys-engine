@@ -1,5 +1,6 @@
 import type { FactoryGraph } from '@factory/index';
-import type { FactoryCargo, FactoryJob } from '@renderer/frame/factory';
+import { encodeInstanceEmission } from '@renderer/frame/types';
+import type { FactoryJob } from '@renderer/frame/factory';
 import type { FactoryComponent } from '../../components/factory/FactoryComponent';
 
 /**
@@ -15,7 +16,7 @@ import type { FactoryComponent } from '../../components/factory/FactoryComponent
 export function factoryJob(
   entityId: number,
   component: FactoryComponent,
-  cargoOf: (graph: FactoryGraph) => FactoryCargo,
+  streamsOf: (graph: FactoryGraph) => Pick<FactoryJob, 'cargo' | 'fluid'>,
 ): FactoryJob {
   const world = component.factory;
   if (component.gpu === 'running' && world.dirty) {
@@ -39,7 +40,7 @@ export function factoryJob(
     graph: world.graph,
     state: upload ? state : undefined,
     ticks,
-    cargo: cargoOf(world.graph),
+    ...streamsOf(world.graph),
     readback: upload
       ? undefined
       : {
@@ -59,4 +60,21 @@ export function cargoIconCells(
   cells: ReadonlyMap<string, number>,
 ): Int32Array {
   return Int32Array.from(graph.items, (item) => cells.get(item) ?? 0);
+}
+
+/** Per item of a graph: its tint in a pipe (FactoryFluid.tint), black for what has none. */
+export function fluidTints(
+  graph: FactoryGraph,
+  tints: ReadonlyMap<string, readonly [number, number, number]>,
+): Int32Array {
+  const table = new Int32Array(graph.items.length * 2);
+  const peak = new Float32Array(table.buffer);
+  graph.items.forEach((item, i) => {
+    const tint = tints.get(item);
+    if (!tint) return;
+    const [hue, brightest] = encodeInstanceEmission(...tint);
+    table[i * 2] = hue;
+    peak[i * 2 + 1] = brightest;
+  });
+  return table;
 }

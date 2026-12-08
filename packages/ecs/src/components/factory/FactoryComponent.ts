@@ -82,13 +82,18 @@ export interface FactoryVisuals {
     readonly height: number;
   };
   /**
-   * A pipe cell: `straight` is one cell of tube along z centred on its origin, drawn `height`
-   * over the ground; `support` stands on the ground under it.
+   * A pipe cell: `glass` is one cell of tube along z centred on its origin, its arrows pointing
+   * +z, drawn `height` over the ground, and `fluid` what fills it while it carries a fluid, a
+   * tube shrunk `fluidScale` across and tinted by the fluid's linear `tint`; `support` stands on
+   * the ground under it.
    */
   readonly pipe: {
-    readonly straight: readonly FactoryMeshPart[];
+    readonly glass: readonly FactoryMeshPart[];
+    readonly fluid: readonly FactoryMeshPart[];
+    readonly fluidScale: number;
     readonly support: readonly FactoryMeshPart[];
     readonly height: number;
+    readonly tint: ReadonlyMap<ItemId, FactoryColor>;
   };
   /** Over a crafter, its recipe's product, over a miner what it mines: one cell of the cargo's atlas */
   readonly recipe: FactoryMeshPart;

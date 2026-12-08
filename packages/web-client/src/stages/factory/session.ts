@@ -735,8 +735,9 @@ export class FactorySession {
     return { x: cell.x - Math.floor((width - 1) / 2), z: cell.z - Math.floor((depth - 1) / 2) };
   }
 
-  // The belt being laid (a single cell before it starts): an L from its start (along x, then
-  // z) to `end`, joining at its ends the belts and ports it meets
+  // The belt (or pipe) being laid (a single cell before it starts): an L from its start (along
+  // x, then z) to `end`, joining at its ends the belts (pipes) and ports of its layer it meets.
+  // Items run from the first click to the second: a belt laid the wrong way joins nothing
   private beltTo(end: Cell, layer: Layer): { path: Cell[]; ends: BeltEnds } | undefined {
     const start = this.beltStart ?? end;
     const layout = this.factory?.factory.layout;

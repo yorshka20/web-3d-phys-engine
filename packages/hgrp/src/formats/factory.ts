@@ -62,10 +62,15 @@ export interface HGRPFactoryVatState {
 }
 
 export interface HGRPFactoryMaterial {
-  kind: 'lit' | 'belt' | 'cargo' | 'other';
+  /** `tube`: a pipe's glass; `fluid`: what flows inside it */
+  kind: 'lit' | 'belt' | 'cargo' | 'tube' | 'fluid' | 'other';
   textures: Partial<
-    // orm: occlusion, roughness, metallic in R, G, B (the glTF packing); nro: the cargo's map
-    Record<'baseColor' | 'normal' | 'orm' | 'nro' | 'emissive' | 'blend' | 'blend2', string>
+    // orm: occlusion, roughness, metallic in R, G, B (the glTF packing); nro: the cargo's map;
+    // arrows: a tube's chevrons, pointing toward the texture's top
+    Record<
+      'baseColor' | 'normal' | 'orm' | 'nro' | 'emissive' | 'blend' | 'blend2' | 'arrows',
+      string
+    >
   >;
   floats: Record<string, number>;
   colors: Record<string, [number, number, number, number]>;
@@ -118,6 +123,8 @@ export interface HGRPFactoryItem {
   /** The game's order within the group: by the first number, then the second */
   sort?: [number, number];
   iconCell?: number;
+  /** A fluid's colour in a pipe, sRGB 0..1: its icon's, as the client's palette is not data */
+  color?: [number, number, number];
 }
 
 export interface HGRPFactoryCatalog {

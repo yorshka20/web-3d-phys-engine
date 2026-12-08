@@ -25,6 +25,12 @@ import { srgbToLinear } from '../frames';
 const ROOT = '_factory/';
 
 const BELT_LOOK = { opacity: 0.35, rim: 2, sweep: 1, arrows: 2 };
+// A pipe's glass is a faint tint with bright chevrons on it; the fluid inside nearly opaque
+const TUBE_LOOK = { opacity: 0.2, arrows: 1.5 };
+const FLUID_OPACITY = 0.85;
+// The fluid fills the glass's own tube shrunk by this across: the game's fluid mesh is wider than
+// the glass and capped at both ends, and only its shader draws it inside
+const FLUID_SCALE = 0.75;
 
 // Items ride the belts as their icons lying on the belt; a crafter's recipe shows as its
 // product's icon on a plate turned to the camera
@@ -153,6 +159,8 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     loader.unit(catalog.pipe.pieces.straight),
     loader.unit(catalog.pipe.pieces.support),
   ]);
+  const glass = pipe.filter((part) => loader.kindOf(part) !== 'fluid');
+  const fluid = pipe.find((part) => loader.kindOf(part) === 'fluid');
   // The quad and the icon materials live as long as the atlas they draw from
   const icon = (key: string, look: Omit<IconMaterial, 'materialKey'>): FactoryMeshPart => ({
     assetId: atlas.texture,
@@ -199,7 +207,14 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
         left: { parts: left, turn: 1 },
         right: { parts: right, turn: 3 },
       },
-      pipe: { straight: pipe, support, height: catalog.pipe.height },
+      pipe: {
+        glass,
+        fluid: fluid ? glass.map((part) => ({ ...part, material: fluid.material })) : [],
+        fluidScale: FLUID_SCALE,
+        support,
+        height: catalog.pipe.height,
+        tint: fluidTints(catalog),
+      },
       cargo: { parts: [icon('cargo', CARGO_ICON)], iconCell, height: CARGO_HEIGHT },
       recipe: icon('recipe', RECIPE_ICON),
       names: {
@@ -222,6 +237,7 @@ const ICON_QUAD_GEOMETRY = createGltfQuad();
 class FactoryLoader {
   private readonly units = new Map<string, Promise<FactoryMeshPart[]>>();
   private readonly materials = new Map<string, Promise<InstanceMaterial>>();
+  private readonly kinds = new Map<string, HGRPFactoryMaterial['kind']>();
   private readonly vats = new Map<string, Promise<string>>();
   private readonly loaded = new Set<string>();
 
@@ -313,10 +329,22 @@ class FactoryLoader {
       const source = this.catalog.materials[name];
       if (!source) throw new Error(`[hgrp] factory material ${name} is not in the catalog`);
       material =
-        source.kind === 'belt' ? this.beltMaterial(name, source) : this.loadMaterial(name, source);
+        source.kind === 'belt'
+          ? this.beltMaterial(name, source)
+          : source.kind === 'tube'
+            ? this.tubeMaterial(name, source)
+            : source.kind === 'fluid'
+              ? Promise.resolve(fluidMaterial(name))
+              : this.loadMaterial(name, source);
       this.materials.set(name, material);
+      this.kinds.set(materialKey(name), source.kind);
     }
     return material;
+  }
+
+  /** The catalog kind of a part's material. */
+  kindOf(part: FactoryMeshPart): HGRPFactoryMaterial['kind'] | undefined {
+    return this.kinds.get(part.material.materialKey);
   }
 
   private async loadMaterial(name: string, source: HGRPFactoryMaterial): Promise<GLTFMaterial> {
@@ -333,7 +361,7 @@ class FactoryLoader {
     const color = colors._BaseColor ?? [1, 1, 1, 1];
     return {
       materialType: 'gltf',
-      materialKey: `factory:${name}`,
+      materialKey: materialKey(name),
       // A plain Color property, authored in sRGB
       baseColorFactor: [
         srgbToLinear(color[0]),
@@ -373,7 +401,7 @@ class FactoryLoader {
     const color = colors._BeltColor ?? [1, 1, 1, 1];
     return {
       materialType: 'flow',
-      materialKey: `factory:${name}`,
+      materialKey: materialKey(name),
       color: [color[0], color[1], color[2], BELT_LOOK.opacity * (floats._BeltColorAlpha ?? 1)],
       bodyTexture: body,
       rimIntensity: BELT_LOOK.rim,
@@ -390,6 +418,36 @@ class FactoryLoader {
         intensity: BELT_LOOK.arrows,
         cell: 0,
         columns: atlas ? atlas.width / atlas.height : 1,
+      },
+      doubleSided: floats._CullMode === 0,
+    };
+  }
+
+  // The glass's colour and its chevrons are the material's; how faint the glass is and how
+  // bright the chevrons show are ours. The chevrons travel with the fluid (the batch's carry
+  // speed), one pair per cell
+  private async tubeMaterial(name: string, source: HGRPFactoryMaterial): Promise<FlowMaterial> {
+    const { textures, floats, colors } = source;
+    const arrows = textures.arrows === undefined ? undefined : await this.texture(textures.arrows);
+    const glass = colors._GlassColor ?? [1, 1, 1, 1];
+    return {
+      materialType: 'flow',
+      materialKey: materialKey(name),
+      color: [
+        srgbToLinear(glass[0]),
+        srgbToLinear(glass[1]),
+        srgbToLinear(glass[2]),
+        TUBE_LOOK.opacity,
+      ],
+      rimIntensity: 0,
+      sweep: { speed: 0, spacing: 1, intensity: 0 },
+      arrows: {
+        texture: arrows,
+        speed: floats._FlowSpeed ?? 0,
+        spacing: 1,
+        intensity: TUBE_LOOK.arrows,
+        cell: 0,
+        columns: 1,
       },
       doubleSided: floats._CullMode === 0,
     };
@@ -451,4 +509,35 @@ class FactoryLoader {
     if (!source) throw new Error(`[hgrp] the asset set does not publish ${ROOT}${path}`);
     return source;
   }
+}
+
+function materialKey(name: string): string {
+  return `factory:${name}`;
+}
+
+// What a pipe carries, tinted per instance with its fluid's colour (FactoryVisuals.pipe.tint)
+function fluidMaterial(name: string): FlowMaterial {
+  return {
+    materialType: 'flow',
+    materialKey: materialKey(name),
+    color: [1, 1, 1, FLUID_OPACITY],
+    rimIntensity: 0,
+    sweep: { speed: 0, spacing: 1, intensity: 0 },
+    arrows: { speed: 0, spacing: 1, intensity: 0, cell: 0, columns: 1 },
+    doubleSided: true,
+  };
+}
+
+/** Each fluid's colour in a pipe, linear. */
+function fluidTints(catalog: HGRPFactoryCatalog): Map<string, [number, number, number]> {
+  const tints = new Map<string, [number, number, number]>();
+  for (const [id, item] of Object.entries(catalog.items)) {
+    if (item.color)
+      tints.set(id, [
+        srgbToLinear(item.color[0]),
+        srgbToLinear(item.color[1]),
+        srgbToLinear(item.color[2]),
+      ]);
+  }
+  return tints;
 }

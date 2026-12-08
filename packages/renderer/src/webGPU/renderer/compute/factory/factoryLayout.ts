@@ -3,6 +3,7 @@ import {
   FACTORY_GRAPH_TABLES,
   FACTORY_STATE_TABLES,
   type FactoryCargo,
+  type FactoryFluid,
   type FactoryGraphTables,
   type FactoryStateTables,
   type FactoryTable,
@@ -15,8 +16,11 @@ import {
 
 export const FACTORY_WORKGROUP = 64;
 
-/** The tables the graph buffer holds beyond the graph's own: the cargo's atlas cell per item. */
-const EXTRA_GRAPH_TABLES = ['iconCell'] as const;
+/**
+ * The tables the graph buffer holds beyond the graph's own: the cargo's atlas cell per item, a
+ * fluid's tint per item.
+ */
+const EXTRA_GRAPH_TABLES = ['iconCell', 'fluidTint'] as const;
 /** The state's tick counter, one int after the tables. */
 const TICK = 'tick';
 
@@ -33,6 +37,11 @@ const PARAM_FIELDS: readonly ParamField[] = [
   { name: 'draws', type: 'u32' },
   { name: 'cargoCapacity', type: 'u32' },
   { name: 'cargoHeight', type: 'f32' },
+  { name: 'fluidDraws', type: 'u32' },
+  { name: 'fluidCapacity', type: 'u32' },
+  { name: 'fluidHeight', type: 'f32' },
+  { name: 'fluidRadius', type: 'f32' },
+  { name: 'fluidScale', type: 'f32' },
   ...[...FACTORY_GRAPH_TABLES, ...EXTRA_GRAPH_TABLES].map((name) => ({
     name: graphField(name),
     type: 'u32' as const,
@@ -94,10 +103,12 @@ function pack<Name extends string>(
 export function packFactoryGraph(
   graph: FactoryGraphTables,
   cargo: Pick<FactoryCargo, 'iconCell'>,
+  fluid: Pick<FactoryFluid, 'tint'>,
 ): PackedTables<GraphTable> {
   return pack<GraphTable>([
     ...FACTORY_GRAPH_TABLES.map((name) => [name, graph[name]] as const),
     ['iconCell', cargo.iconCell] as const,
+    ['fluidTint', fluid.tint] as const,
   ]);
 }
 
@@ -132,11 +143,17 @@ export function packFactoryParams(
   graphOffsets: TableOffsets<string>,
   stateOffsets: TableOffsets<string>,
   cargo: Pick<FactoryCargo, 'height'> & { draws: number; capacity: number },
+  fluid: Pick<FactoryFluid, 'height' | 'radius' | 'scale'> & { draws: number; capacity: number },
 ): void {
   const values: Record<string, number> = {
     draws: cargo.draws,
     cargoCapacity: cargo.capacity,
     cargoHeight: cargo.height,
+    fluidDraws: fluid.draws,
+    fluidCapacity: fluid.capacity,
+    fluidHeight: fluid.height,
+    fluidRadius: fluid.radius,
+    fluidScale: fluid.scale,
   };
   for (const name of FACTORY_GRAPH_SCALARS) values[name] = graph[name];
   for (const [name, offset] of Object.entries(graphOffsets)) values[graphField(name)] = offset;
@@ -153,7 +170,10 @@ export function packFactoryParams(
 
 /** The kernels of one tick, in order: one thread per grid (power), then per node. */
 export const FACTORY_TICK_PHASES = ['power', 'produce', 'accept', 'commit'] as const;
-/** After the ticks: the belt items into the cargo stream, one thread per line, then its count into the draws. */
+/**
+ * After the ticks: the belt items into the cargo stream and the pipes' fluid into the fluid
+ * stream, one thread per line, then their counts into the draws.
+ */
 export const FACTORY_EMIT = 'emit';
 export const FACTORY_FINISH = 'finish';
 
@@ -163,8 +183,10 @@ export const FACTORY_BINDINGS = [
   'read-only-storage', // graph
   'storage', // state
   'storage', // cargo records
-  'storage', // cargo count
+  'storage', // counts: cargo records, fluid records
   'storage', // cargo indirect draws
+  'storage', // fluid records
+  'storage', // fluid indirect draws
 ] as const;
 
 export function factoryWorkgroups(count: number): number {

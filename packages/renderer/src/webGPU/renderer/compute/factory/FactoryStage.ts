@@ -37,13 +37,13 @@ interface FactoryDispatch {
 
 /**
  * Runs the frame's factory simulations (shaders/compute/factory_tick.wgsl): the job's ticks,
- * three node-parallel dispatches each, then the belt items into the cargo instance stream the
- * factory's cargo batches draw indirectly. The GPU holds the authoritative state; the CPU sends
+ * three node-parallel dispatches each, then the belt items into the cargo instance stream and
+ * the pipes' fluid into the fluid stream, which the factory's batches draw indirectly. The GPU holds the authoritative state; the CPU sends
  * a whole state when it replaces it (the first frame, after an edit) and reads it back when it
  * asks.
  *
- * Resources are the factory entity's: the packed graph, the state, the params and the cargo
- * count. A graph is packed once (its object identity is its version) and uploaded when the
+ * Resources are the factory entity's: the packed graph, the state, the params and the record
+ * counts. A graph is packed once (its object identity is its version) and uploaded when the
  * buffer holds another.
  */
 export class FactoryStage implements ComputeStage {
@@ -51,7 +51,7 @@ export class FactoryStage implements ComputeStage {
   private layout?: GPUBindGroupLayout;
   private readonly dispatches: FactoryDispatch[] = [];
   private readonly paramData = new ArrayBuffer(FACTORY_PARAMS_BYTES);
-  private readonly zero = new Uint32Array(1);
+  private readonly zero = new Uint32Array(2);
   private readonly packedGraphs = new WeakMap<FactoryGraphTables, PackedTables<string>>();
   // What each GPU copy holds: the graph a graph buffer was written from, the table layout a
   // state buffer was written with, and the state buffers with a readback on the way
@@ -120,25 +120,43 @@ export class FactoryStage implements ComputeStage {
     if (!stateBuffer || !stateLayout) return undefined;
     if (job.readback) this.readback(stateBuffer, stateLayout, job.readback);
 
-    const { cargo } = job;
+    const { cargo, fluid } = job;
     const stream = instanceStreamBuffers(this.bufferManager, cargo.stream);
-    const count = this.buffer(owner, 'cargoCount', 4, GPUBufferUsage.STORAGE);
-    queue.writeBuffer(count, 0, this.zero);
+    const fluidStream = instanceStreamBuffers(this.bufferManager, fluid.stream);
+    const counts = this.buffer(owner, 'counts', this.zero.byteLength, GPUBufferUsage.STORAGE);
+    queue.writeBuffer(counts, 0, this.zero);
 
+    const records = (buffer: GPUBuffer) => buffer.size / (MESH_INSTANCE_FLOATS * 4);
     const params = this.buffer(owner, 'params', FACTORY_PARAMS_BYTES, GPUBufferUsage.UNIFORM);
-    packFactoryParams(this.paramData, job.graph, graph.offsets, stateLayout, {
-      draws: cargo.stream.draws,
-      capacity: stream.records.size / (MESH_INSTANCE_FLOATS * 4),
-      height: cargo.height,
-    });
+    packFactoryParams(
+      this.paramData,
+      job.graph,
+      graph.offsets,
+      stateLayout,
+      { draws: cargo.stream.draws, capacity: records(stream.records), height: cargo.height },
+      {
+        draws: fluid.stream.draws,
+        capacity: records(fluidStream.records),
+        height: fluid.height,
+        radius: fluid.radius,
+        scale: fluid.scale,
+      },
+    );
     queue.writeBuffer(params, 0, this.paramData);
 
     const id = scoped(owner, 'bindGroup');
     const bindGroup = this.bindGroupManager.createBindGroup(id, {
       layout: this.bindGroupLayout(),
-      entries: [params, graphBuffer, stateBuffer, stream.records, count, stream.args].map(
-        (buffer, binding) => ({ binding, resource: { buffer } }),
-      ),
+      entries: [
+        params,
+        graphBuffer,
+        stateBuffer,
+        stream.records,
+        counts,
+        stream.args,
+        fluidStream.records,
+        fluidStream.args,
+      ].map((buffer, binding) => ({ binding, resource: { buffer } })),
       label: id.id,
     });
     return {
@@ -172,7 +190,7 @@ export class FactoryStage implements ComputeStage {
   private packedGraph(job: FactoryJob): PackedTables<string> {
     let packed = this.packedGraphs.get(job.graph);
     if (!packed) {
-      packed = packFactoryGraph(job.graph, job.cargo);
+      packed = packFactoryGraph(job.graph, job.cargo, job.fluid);
       this.packedGraphs.set(job.graph, packed);
     }
     return packed;
