@@ -196,6 +196,16 @@ export class FactoryLayout {
     return true;
   }
 
+  /** Removes everything; handles are not reused. */
+  clear(): void {
+    this.buildings.clear();
+    this.belts.clear();
+    this.pipes.clear();
+    this.occupancy.clear();
+    this.itemChoices.clear();
+    this.version++;
+  }
+
   /** Removes whatever occupies `cell`. */
   remove(cell: Cell): boolean {
     const key = cellKey(cell.x, cell.z);

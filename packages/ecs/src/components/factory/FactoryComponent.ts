@@ -1,5 +1,12 @@
 import type { VatAnimation } from '@animation/vat/playback';
-import type { BuildingPlacement, FactoryWorld, ItemId, PlacedBelt, Rotation } from '@factory/index';
+import type {
+  BuildingPlacement,
+  FactorySave,
+  FactoryWorld,
+  ItemId,
+  PlacedBelt,
+  Rotation,
+} from '@factory/index';
 import type { FactoryJob } from '@renderer/frame/factory';
 import type { InstanceAtlas, InstanceEmission, InstanceMaterial } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
@@ -140,6 +147,14 @@ export class FactoryComponent extends Component {
     this.reset();
     this.factory = props.factory;
     this.visuals = props.visuals;
+  }
+
+  /** The world's layout and state replaced with a save's: the GPU's copy is sent again. */
+  restore(save: FactorySave): void {
+    this.factory.restore(save);
+    this.gpu = 'upload';
+    this.drained = false;
+    this.owedTicks = 0;
   }
 
   // The factory's entity is what keeps its models and textures loaded

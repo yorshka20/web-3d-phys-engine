@@ -71,7 +71,7 @@ async function loadFactory(world: World, session: FactorySession): Promise<void>
   const assets = await openBuildHGRPAssets();
   const { catalog, rules, visuals } = await loadHGRPFactory(assets);
   const factory = new FactoryWorld(rules, { tickMs: TICK_MS });
-  layStarterLine(factory);
+  if (!session.loadSaved(factory)) layStarterLine(factory);
 
   const entity = world.createEntity('object');
   entity.setLabel('factory');
@@ -82,7 +82,7 @@ async function loadFactory(world: World, session: FactorySession): Promise<void>
   entity.addComponent(component);
   entity.addComponent(world.createComponent(InstanceRenderComponent, {}));
   world.addEntity(entity);
-  session.attach(component, catalog, assets);
+  session.attach(component, catalog, assets, layStarterLine);
 }
 
 // The protocol core handing ore to a furnace that fills a storage box, a miner beside them

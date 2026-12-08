@@ -9,7 +9,9 @@ import {
   DIR_X,
   DIR_Z,
   type FactoryLayout,
+  type FactorySave,
   type FactorySpeed,
+  FactoryWorld,
   type Layer,
   footprintSize,
   type PlaceCheck,
@@ -30,6 +32,7 @@ import {
   turnBlueprint,
 } from './blueprint';
 import type { FactoryCameraViews } from './camera';
+import { itemRanks } from './items';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import type { HGRPFactoryCatalog } from '@hgrp/formats/factory';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -49,6 +52,16 @@ export interface FactoryStack {
   readonly count: number;
 }
 
+export interface FactorySlot {
+  readonly input: boolean;
+  /** Null for a storage slot holding nothing */
+  readonly item: string | null;
+  readonly count: number;
+  readonly limit: number;
+  /** An input slot with a fixed item, which the depot can fill */
+  readonly fillable: boolean;
+}
+
 /** The selected building as the inspector shows it, sampled a few times a second. */
 export interface FactoryInspection {
   readonly handle: BuildingHandle;
@@ -66,7 +79,8 @@ export interface FactoryInspection {
   readonly mined?: string;
   /** A depot door's: the item each output port gives */
   readonly outputs: readonly (string | null)[];
-  readonly contents: readonly FactoryStack[];
+  /** Its slots in order, inputs first: what each holds, and how much it takes */
+  readonly slots: readonly FactorySlot[];
   /** The power grid the building is part of: what it gives and what its working members draw */
   readonly grid?: { readonly supply: number; readonly demand: number };
   /** A generator's burning fuel */
@@ -101,7 +115,7 @@ export interface FactoryUIState {
   /** How many buildings and belt cells the clipboard holds */
   readonly clipboardSize: number;
   readonly inspection?: FactoryInspection;
-  /** What the depot holds, most first */
+  /** What the depot holds, in the items' fixed order */
   readonly depot: readonly FactoryStack[];
   readonly paused: boolean;
   readonly tick: number;
@@ -109,10 +123,21 @@ export interface FactoryUIState {
   readonly hotbar: readonly (string | null)[];
   /** The building menu, open; picking in it fills `slot` when there is one */
   readonly menu?: { readonly slot?: number };
+  /** The menu that puts any item in the depot, open */
+  readonly itemMenu: boolean;
   readonly speed: FactorySpeed;
+  /** When the factory in local storage was saved (ms since the epoch) */
+  readonly savedAt?: number;
 }
 
 export const HOTBAR_SLOTS = 9;
+
+const SAVE_KEY = 'factory-save';
+
+interface StoredFactory {
+  readonly savedAt: number;
+  readonly world: FactorySave;
+}
 
 const INSPECT_INTERVAL_MS = 200;
 
@@ -133,6 +158,7 @@ export class FactorySession {
         selectionSize: 0,
         clipboardSize: 0,
         depot: [],
+        itemMenu: false,
         paused: false,
         tick: 0,
         hotbar: Array<string | null>(HOTBAR_SLOTS).fill(null),
@@ -146,6 +172,8 @@ export class FactorySession {
     ),
   );
   catalog?: HGRPFactoryCatalog;
+  /** Every item's place in the fixed order items are listed in (`itemRanks`) */
+  itemRanks = new Map<string, number>();
   /** The camera the pointer drives; set while the stage's input is installed */
   camera?: FactoryCameraViews;
   private factory?: FactoryComponent;
@@ -158,17 +186,100 @@ export class FactorySession {
   /** The selection being dragged: the cell the drag started on, and the selection copied */
   private moving?: { readonly from: Cell; readonly blueprint: FactoryBlueprint };
   private beltStart?: Cell;
+  private starter?: (world: FactoryWorld) => void;
   private readonly sampler = window.setInterval(() => this.inspect(), INSPECT_INTERVAL_MS);
 
-  attach(factory: FactoryComponent, catalog: HGRPFactoryCatalog, assets: HGRPAssetSet): void {
+  /**
+   * `starter` lays what a new factory starts with; the factory is expected to hold the saved
+   * one already when there is one (`loadSaved`).
+   */
+  attach(
+    factory: FactoryComponent,
+    catalog: HGRPFactoryCatalog,
+    assets: HGRPAssetSet,
+    starter: (world: FactoryWorld) => void,
+  ): void {
     this.factory = factory;
     this.catalog = catalog;
     this.assets = assets;
+    this.starter = starter;
+    this.itemRanks = itemRanks(catalog);
     // A slot naming a building this factory does not have is empty
     const hotbar = this.store
       .getState()
       .hotbar.map((id) => (id && factory.factory.rules.buildings.has(id) ? id : null));
-    this.store.setState({ ready: true, hotbar, speed: factory.factory.speed });
+    this.store.setState({
+      ready: true,
+      hotbar,
+      speed: factory.factory.speed,
+      savedAt: this.stored()?.savedAt,
+    });
+  }
+
+  /**
+   * Builds `world` from the factory in local storage; false when there is none, or it does
+   * not load, and `world` is as it was.
+   */
+  loadSaved(world: FactoryWorld): boolean {
+    const save = this.validSave(world);
+    if (!save) return false;
+    world.restore(save);
+    return true;
+  }
+
+  /** The running factory into local storage: its layout, depot and running state. */
+  save(): void {
+    if (!this.factory) return;
+    const stored: StoredFactory = { savedAt: Date.now(), world: this.factory.factory.save() };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(stored));
+      this.store.setState({ savedAt: stored.savedAt });
+    } catch (error) {
+      console.error('[factory] the factory was not saved', error);
+    }
+  }
+
+  /** The factory in local storage in place of the running one. */
+  load(): void {
+    const save = this.factory && this.validSave(this.factory.factory);
+    if (save) this.replaceWith(save);
+  }
+
+  /** The running factory back to what a new one starts with; the saved one stays. */
+  reset(): void {
+    const component = this.factory;
+    if (!component || !this.starter) return;
+    const { rules, options } = component.factory;
+    const fresh = new FactoryWorld(rules, options);
+    this.starter(fresh);
+    this.replaceWith(fresh.save());
+  }
+
+  private stored(): StoredFactory | undefined {
+    const text = localStorage.getItem(SAVE_KEY);
+    return text ? (JSON.parse(text) as StoredFactory) : undefined;
+  }
+
+  // The stored save once it has loaded into a world of `like`'s rules: a save that does not
+  // load leaves the world it would go into untouched
+  private validSave(like: FactoryWorld): FactorySave | undefined {
+    try {
+      const save = this.stored()?.world;
+      if (!save) return undefined;
+      return FactoryWorld.load(like.rules, like.options, save).save();
+    } catch (error) {
+      console.warn('[factory] the saved factory does not load', error);
+      return undefined;
+    }
+  }
+
+  private replaceWith(save: FactorySave): void {
+    const component = this.factory!;
+    component.restore(save);
+    this.beltStart = undefined;
+    this.setSelection([], []);
+    this.updatePreview();
+    this.store.setState({ speed: component.factory.speed });
   }
 
   fail(error: unknown): void {
@@ -243,6 +354,32 @@ export class FactorySession {
     this.setTool({ kind: 'build', building });
   }
 
+  openItemMenu(): void {
+    this.store.setState({ itemMenu: true });
+  }
+
+  closeItemMenu(): void {
+    this.store.setState({ itemMenu: false });
+  }
+
+  /** Input `slot` of the selected building filled from the depot. */
+  fillSlot(slot: number): void {
+    const { selected } = this.store.getState();
+    if (selected === undefined) return;
+    this.factory?.factory.fill(selected, slot, Number.MAX_SAFE_INTEGER);
+  }
+
+  /** What `slot` of the selected building holds, into the depot. */
+  collectSlot(slot: number): void {
+    const { selected } = this.store.getState();
+    if (selected !== undefined) this.factory?.factory.collect(selected, slot);
+  }
+
+  /** `count` of an item into the depot, from the next tick. */
+  give(item: string, count: number): void {
+    this.factory?.factory.give(item, count);
+  }
+
   /** How much faster than authored the belts run and the machines work. */
   setSpeed(speed: Partial<FactorySpeed>): void {
     if (!this.factory) return;
@@ -286,6 +423,8 @@ export class FactorySession {
     if (this.moving) {
       this.moving = undefined;
       this.updatePreview();
+    } else if (this.store.getState().itemMenu) {
+      this.closeItemMenu();
     } else if (this.store.getState().menu) {
       this.closeMenu();
     } else if (this.beltStart) {
@@ -677,7 +816,7 @@ export class FactorySession {
     const tick = factory.state.tick;
     const depot = [...factory.depotContents()]
       .map(([item, count]) => ({ item, count }))
-      .sort((a, b) => b.count - a.count || a.item.localeCompare(b.item));
+      .sort((a, b) => (this.itemRanks.get(a.item) ?? 0) - (this.itemRanks.get(b.item) ?? 0));
     const { selected } = this.store.getState();
     const building = selected === undefined ? undefined : factory.layout.buildings.get(selected);
     if (!building) {
@@ -722,7 +861,20 @@ export class FactorySession {
           role?.kind === 'depot'
             ? building.def.outputs.map((_, port) => factory.layout.outputItem(building, port))
             : [],
-        contents: [...factory.contents(building.handle)].map(([item, count]) => ({ item, count })),
+        slots: Array.from(
+          { length: graph.inSlotCount[index] + graph.outSlotCount[index] },
+          (_, i) => {
+            const slot = graph.slotStart[index] + i;
+            const item = state.slotItem[slot];
+            return {
+              input: i < graph.inSlotCount[index],
+              item: item >= 0 ? graph.items[item] : null,
+              count: item >= 0 ? state.slotCount[slot] : 0,
+              limit: graph.slotLimit[index] || (item >= 0 ? graph.stackLimit[item] : 0),
+              fillable: i < graph.inSlotCount[index] && graph.slotItemInit[slot] >= 0,
+            };
+          },
+        ),
         grid:
           grid >= 0
             ? { supply: state.gridSupply[grid], demand: state.gridDemand[grid] }

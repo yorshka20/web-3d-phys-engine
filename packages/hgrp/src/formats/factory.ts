@@ -113,6 +113,10 @@ export interface HGRPFactoryItem {
   name: string;
   stackLimit: number;
   phase: number;
+  /** The game's inventory group (ItemTable showingType) */
+  showing?: number;
+  /** The game's order within the group: by the first number, then the second */
+  sort?: [number, number];
   iconCell?: number;
 }
 

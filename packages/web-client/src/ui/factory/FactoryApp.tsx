@@ -2,9 +2,12 @@ import { Theme } from '@radix-ui/themes';
 import { HGRP_ITEM_PHASE, type HGRPFactoryCatalog } from '@hgrp/formats/factory';
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
+import { ITEM_GROUPS, itemGroup } from '../../stages/factory/items';
 import type {
   FactoryInspection,
   FactorySession,
+  FactorySlot,
+  FactoryStack,
   FactoryTool,
   FactoryUIState,
   FactoryView,
@@ -52,7 +55,11 @@ export function FactoryApp({ session }: { session: FactorySession }) {
         <div className="factory-ui" onMouseDown={keepFocusOff}>
           <ModeBar session={session} />
           <Toolbar session={session} />
-          <Inspector session={session} />
+          <ItemMenu session={session} />
+          <div className="factory-side">
+            <SaveBar session={session} />
+            <Inspector session={session} />
+          </div>
         </div>
       )}
     </Theme>
@@ -423,25 +430,122 @@ function itemName(catalog: HGRPFactoryCatalog, item: string): string {
 function DepotPanel({ session }: { session: FactorySession }) {
   const depot = useStore(session.store, (s) => s.depot);
   const [open, setOpen] = useState(true);
+  const catalog = session.catalog!;
+  // The depot list is in the items' fixed order, so a group's stacks are already together
+  const groups: { group: number; stacks: FactoryStack[] }[] = [];
+  for (const stack of depot) {
+    const group = itemGroup(catalog, stack.item);
+    if (groups.at(-1)?.group !== group) groups.push({ group, stacks: [] });
+    groups.at(-1)!.stacks.push(stack);
+  }
   return (
     <div className="factory-panel factory-depot">
-      <button className="factory-tool" onClick={() => setOpen(!open)}>
-        仓库 · {depot.length} 种{open ? '' : ' ▸'}
-      </button>
+      <div className="factory-depot-head">
+        <button className="factory-tool" onClick={() => setOpen(!open)}>
+          仓库 · {depot.length} 种{open ? '' : ' ▸'}
+        </button>
+        <button className="factory-tool" onClick={() => session.openItemMenu()}>
+          获取物品
+        </button>
+      </div>
       {open && (
-        <div className="factory-contents factory-depot-list">
+        <div className="factory-depot-list">
           {depot.length === 0 ? (
             <span className="factory-muted">空</span>
           ) : (
-            depot.map((stack) => (
-              <span key={stack.item} className="factory-stack">
-                <ItemIcon session={session} item={stack.item} />
-                {stack.count}
-              </span>
+            groups.map(({ group, stacks }) => (
+              <div key={group} className="factory-depot-group">
+                <span className="factory-muted">{ITEM_GROUPS[group].label}</span>
+                <div className="factory-contents">
+                  {stacks.map((stack) => (
+                    <span key={stack.item} className="factory-stack">
+                      <ItemIcon session={session} item={stack.item} />
+                      {stack.count}
+                    </span>
+                  ))}
+                </div>
+              </div>
             ))
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const GIVE_COUNTS = [1, 10, 100, 1000];
+
+/** Any item into the depot: the first seed of a planter, what nothing makes yet. */
+function ItemMenu({ session }: { session: FactorySession }) {
+  const open = useStore(session.store, (s) => s.itemMenu);
+  const [query, setQuery] = useState('');
+  const [count, setCount] = useState(10);
+  const [tab, setTab] = useState(0);
+  if (!open) return null;
+  const catalog = session.catalog!;
+  const ids = [...session.itemRanks.keys()];
+  const groups = ITEM_GROUPS.map((group, index) => ({
+    ...group,
+    index,
+    ids: ids.filter((id) => itemGroup(catalog, id) === index),
+  })).filter((group) => group.ids.length > 0);
+  const search = query.trim();
+  const shown = search
+    ? ids.filter((id) => itemName(catalog, id).includes(search) || id.includes(search))
+    : ((groups.find((group) => group.index === tab) ?? groups[0])?.ids ?? []);
+  return (
+    <div className="factory-panel factory-menu">
+      <div className="factory-menu-head">
+        <strong>获取物品（放进仓库）</strong>
+        <input
+          className="factory-search"
+          placeholder="搜索物品"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <div className="factory-segmented">
+          {GIVE_COUNTS.map((n) => (
+            <button
+              key={n}
+              className="factory-tool"
+              data-active={n === count}
+              onClick={() => setCount(n)}
+            >
+              ×{n}
+            </button>
+          ))}
+        </div>
+        <button className="factory-tool" onClick={() => session.closeItemMenu()}>
+          关闭
+        </button>
+      </div>
+      <div className="factory-menu-body">
+        {!search && (
+          <div className="factory-menu-tabs">
+            {groups.map((group) => (
+              <button
+                key={group.index}
+                className="factory-tool"
+                data-active={
+                  group.index === (groups.find((g) => g.index === tab) ?? groups[0]).index
+                }
+                onClick={() => setTab(group.index)}
+              >
+                {group.label}
+                <span className="factory-muted">{group.ids.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="factory-menu-grid">
+          {shown.map((id) => (
+            <button key={id} className="factory-card" onClick={() => session.give(id, count)}>
+              <ItemIcon session={session} item={id} />
+              <span className="factory-card-name">{itemName(catalog, id)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -486,6 +590,32 @@ function recipeLabel(catalog: HGRPFactoryCatalog, recipe: string): string {
   const names = (stacks: { item: string; count: number }[]) =>
     stacks.map((s) => `${catalog.items[s.item]?.name ?? s.item}×${s.count}`).join(' + ');
   return `${names(def.inputs)} → ${names(def.outputs)}`;
+}
+
+function SaveBar({ session }: { session: FactorySession }) {
+  const savedAt = useStore(session.store, (s) => s.savedAt);
+  return (
+    <div className="factory-panel factory-tools">
+      <span className="factory-saved">
+        {savedAt === undefined
+          ? '未保存'
+          : `已保存 ${new Date(savedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`}
+      </span>
+      <button className="factory-tool" onClick={() => session.save()}>
+        保存
+      </button>
+      <button
+        className="factory-tool"
+        disabled={savedAt === undefined}
+        onClick={() => session.load()}
+      >
+        读档
+      </button>
+      <button className="factory-tool" onClick={() => session.reset()}>
+        重置
+      </button>
+    </div>
+  );
 }
 
 function Inspector({ session }: { session: FactorySession }) {
@@ -578,17 +708,64 @@ function Inspector({ session }: { session: FactorySession }) {
           ))}
         </select>
       )}
+      <SlotRow session={session} slots={inspection.slots} input />
+      <SlotRow session={session} slots={inspection.slots} input={false} />
+    </div>
+  );
+}
+
+/**
+ * A building's input or output slots. A click on an input with a fixed item fills it from the
+ * depot; a click on any other slot, or a right click on any, empties it into the depot.
+ */
+function SlotRow({
+  session,
+  slots,
+  input,
+}: {
+  session: FactorySession;
+  slots: readonly FactorySlot[];
+  input: boolean;
+}) {
+  const depot = useStore(session.store, (s) => s.depot);
+  const catalog = session.catalog!;
+  const indexed = slots
+    .map((slot, index) => ({ slot, index }))
+    .filter((s) => s.slot.input === input);
+  if (indexed.length === 0) return null;
+  return (
+    <div className="factory-slots">
+      <span className="factory-muted">{input ? '输入' : '输出'}</span>
       <div className="factory-contents">
-        {inspection.contents.length === 0 ? (
-          <span className="factory-muted">空</span>
-        ) : (
-          inspection.contents.map((stack) => (
-            <span key={stack.item} className="factory-stack">
-              <ItemIcon session={session} item={stack.item} />
-              {stack.count}
-            </span>
-          ))
-        )}
+        {indexed.map(({ slot, index }) => {
+          const inDepot = slot.item ? (depot.find((s) => s.item === slot.item)?.count ?? 0) : 0;
+          const fills = slot.fillable;
+          const name = slot.item ? itemName(catalog, slot.item) : '空槽';
+          return (
+            <button
+              key={index}
+              className="factory-slot-button"
+              disabled={fills ? inDepot === 0 && slot.count === 0 : slot.count === 0}
+              title={
+                fills
+                  ? `${name}：点击从仓库放入（仓库 ${inDepot}），右键收回仓库`
+                  : `${name}：点击收入仓库`
+              }
+              onClick={() => (fills ? session.fillSlot(index) : session.collectSlot(index))}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                session.collectSlot(index);
+              }}
+            >
+              {slot.item ? (
+                <ItemIcon session={session} item={slot.item} />
+              ) : (
+                <span className="factory-item-icon" />
+              )}
+              {slot.count}/{slot.limit || '–'}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
