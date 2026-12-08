@@ -33,7 +33,7 @@ const CHARACTER_ACTIONS: ReadonlySet<string> = new Set(['walk', 'skill', 'ultima
 
 // A left press released within this many pixels of where it went down is a click; further, it
 // was a drag of the camera
-const CLICK_SLOP = 4;
+export const CLICK_SLOP = 4;
 
 type KeyMap3D = typeof KEY_MAP_3D;
 type Action3D = KeyMap3D[keyof KeyMap3D];
@@ -79,6 +79,7 @@ export class Input3DSystem extends System {
     this.rootElement.addEventListener('mousemove', this.handleMouseMove);
     this.rootElement.addEventListener('mousedown', this.handleMouseDown);
     this.rootElement.addEventListener('mouseup', this.handleMouseUp);
+    this.rootElement.addEventListener('contextmenu', this.handleContextMenu);
 
     // pointer lock events
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
@@ -100,6 +101,7 @@ export class Input3DSystem extends System {
     this.rootElement.removeEventListener('mousemove', this.handleMouseMove);
     this.rootElement.removeEventListener('mousedown', this.handleMouseDown);
     this.rootElement.removeEventListener('mouseup', this.handleMouseUp);
+    this.rootElement.removeEventListener('contextmenu', this.handleContextMenu);
 
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     document.removeEventListener('pointerlockerror', this.handlePointerLockError);
@@ -194,6 +196,8 @@ export class Input3DSystem extends System {
     // mouseup/mousemove stay unfiltered: a drag that started on the surface must keep
     // tracking and be releasable anywhere.
     if (!isSceneSurfaceEvent(event)) return;
+    // A middle press would start the browser's autoscroll instead of a drag
+    if (event.button === 1) event.preventDefault();
     // The press that takes the cursor does nothing else: not a click, not a drag
     if (!this.isPointerLocked && this.wantsLock()) {
       this.requestLock();
@@ -210,6 +214,12 @@ export class Input3DSystem extends System {
     if (!this.isPointerLocked) {
       this.initializeMousePosition(event.clientX, event.clientY);
     }
+  };
+
+  // The scene's right button is a camera drag: a context menu (shown on press on macOS) would
+  // swallow it
+  private handleContextMenu = (event: MouseEvent) => {
+    if (isSceneSurfaceEvent(event)) event.preventDefault();
   };
 
   private handleMouseUp = (event: MouseEvent) => {

@@ -133,7 +133,7 @@ export class OrbitCameraControlSystem extends System {
       }
     } else {
       // Handle keyboard input for panning
-      this.handleKeyboardPanning(entity, transform, input, config, deltaTime);
+      this.handleKeyboardPanning(entity, input, config, deltaTime);
     }
 
     this.approachGoal(config, state, deltaTime);
@@ -143,6 +143,9 @@ export class OrbitCameraControlSystem extends System {
 
     // Update camera to look at target
     this.updateCameraLookAt(camera, config);
+    // The orbit's own up keeps the view defined looking straight down, where world up is
+    // parallel to the view direction
+    camera.setUp(orbitBasis(state.azimuth, state.elevation).up);
   }
 
   /**
@@ -161,8 +164,7 @@ export class OrbitCameraControlSystem extends System {
 
     if (mouseDeltaX === 0 && mouseDeltaY === 0) return;
 
-    // Left mouse button: rotate around target
-    if (inputState.mouseButtons.has(0) && config.enableRotation) {
+    if (inputState.mouseButtons.has(config.rotateButton) && config.enableRotation) {
       const sensitivity = config.rotationSensitivity;
 
       // Update azimuth (horizontal rotation around Y axis)
@@ -172,11 +174,10 @@ export class OrbitCameraControlSystem extends System {
       state.goalElevation += mouseDeltaY * sensitivity;
 
       // Clamp elevation to prevent over-rotation
-      state.goalElevation = clampElevation(state.goalElevation);
+      state.goalElevation = clampElevation(state.goalElevation, config);
     }
 
-    // Right mouse button: pan the target
-    if (inputState.mouseButtons.has(2) && config.enablePan && !targetLocked) {
+    if (inputState.mouseButtons.has(config.panButton) && config.enablePan && !targetLocked) {
       this.handleMousePanning(entity, control, mouseDeltaX, mouseDeltaY, config);
     }
 
@@ -195,17 +196,10 @@ export class OrbitCameraControlSystem extends System {
     deltaY: number,
     config: NonNullable<CameraControlConfig['orbit']>,
   ): void {
-    const transform = entity.getComponent<Transform3DComponent>(Transform3DComponent.componentName);
-    if (!transform) return;
-
     const state = control.getOrbitState();
     if (!state) return;
     const sensitivity = config.panSensitivity;
-    const position = transform.getPosition();
-    const target = config.target;
-
-    // Calculate camera's right and up vectors relative to target
-    const [right, up] = this.getCameraRightAndUpVectors(position, target);
+    const [right, up] = panAxes(state.azimuth, state.elevation, config.panPlane);
 
     // Pan the target in camera space
     const panX = right[0] * deltaX * sensitivity;
@@ -227,7 +221,6 @@ export class OrbitCameraControlSystem extends System {
    */
   private handleKeyboardPanning(
     entity: Entity,
-    transform: Transform3DComponent,
     input: Input3DComponent,
     config: NonNullable<CameraControlConfig['orbit']>,
     deltaTime: number,
@@ -245,10 +238,10 @@ export class OrbitCameraControlSystem extends System {
       moveY = 0,
       moveZ = 0;
 
-    // Calculate movement direction based on camera orientation
-    const position = transform.getPosition();
-    const target = config.target;
-    const [right, , forward] = this.getCameraRightUpForwardVectors(position, target);
+    const [right, forward] =
+      config.panPlane === 'ground'
+        ? panAxes(state.azimuth, state.elevation, 'ground')
+        : (({ right: r, forward: f }) => [r, f])(orbitBasis(state.azimuth, state.elevation));
 
     // WASD movement in camera space
     if (inputState.forward) {
@@ -334,7 +327,7 @@ export class OrbitCameraControlSystem extends System {
       clamped.distance = Math.max(config.minDistance, Math.min(config.maxDistance, view.distance));
     }
     if (view.elevation !== undefined) {
-      clamped.elevation = clampElevation(view.elevation);
+      clamped.elevation = clampElevation(view.elevation, config);
     }
     if (options.animate === false) {
       control.updateOrbitState(clamped);
@@ -429,73 +422,6 @@ export class OrbitCameraControlSystem extends System {
   ): void {
     // Look at the configured target point
     camera.setTarget(config.target);
-  }
-
-  /**
-   * Get camera's right and up vectors
-   */
-  private getCameraRightAndUpVectors(position: Vec3, target: Vec3): [Vec3, Vec3] {
-    const forward: Vec3 = [
-      target[0] - position[0],
-      target[1] - position[1],
-      target[2] - position[2],
-    ];
-
-    // Normalize forward vector
-    const length = Math.sqrt(forward[0] ** 2 + forward[1] ** 2 + forward[2] ** 2);
-    if (length > 0) {
-      forward[0] /= length;
-      forward[1] /= length;
-      forward[2] /= length;
-    }
-
-    // Calculate right vector (cross product of forward and world up)
-    const worldUp: Vec3 = [0, 1, 0];
-    const right: Vec3 = [
-      forward[1] * worldUp[2] - forward[2] * worldUp[1],
-      forward[2] * worldUp[0] - forward[0] * worldUp[2],
-      forward[0] * worldUp[1] - forward[1] * worldUp[0],
-    ];
-
-    // Normalize right vector
-    const rightLength = Math.sqrt(right[0] ** 2 + right[1] ** 2 + right[2] ** 2);
-    if (rightLength > 0) {
-      right[0] /= rightLength;
-      right[1] /= rightLength;
-      right[2] /= rightLength;
-    }
-
-    // Calculate up vector (cross product of right and forward)
-    const up: Vec3 = [
-      right[1] * forward[2] - right[2] * forward[1],
-      right[2] * forward[0] - right[0] * forward[2],
-      right[0] * forward[1] - right[1] * forward[0],
-    ];
-
-    return [right, up];
-  }
-
-  /**
-   * Get camera's right, up, and forward vectors
-   */
-  private getCameraRightUpForwardVectors(position: Vec3, target: Vec3): [Vec3, Vec3, Vec3] {
-    const [right, up] = this.getCameraRightAndUpVectors(position, target);
-
-    const forward: Vec3 = [
-      target[0] - position[0],
-      target[1] - position[1],
-      target[2] - position[2],
-    ];
-
-    // Normalize forward vector
-    const length = Math.sqrt(forward[0] ** 2 + forward[1] ** 2 + forward[2] ** 2);
-    if (length > 0) {
-      forward[0] /= length;
-      forward[1] /= length;
-      forward[2] /= length;
-    }
-
-    return [right, up, forward];
   }
 
   /**
@@ -703,10 +629,11 @@ export class OrbitCameraControlSystem extends System {
   }
 }
 
-const MAX_ELEVATION = Math.PI / 2 - 0.1; // 85 degrees
-
-function clampElevation(elevation: number): number {
-  return Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, elevation));
+function clampElevation(
+  elevation: number,
+  config: Pick<NonNullable<CameraControlConfig['orbit']>, 'minElevation' | 'maxElevation'>,
+): number {
+  return Math.max(config.minElevation, Math.min(config.maxElevation, elevation));
 }
 
 // The signed angle, in (-PI, PI], that turns by `delta` the short way round
@@ -716,28 +643,29 @@ function shortestTurn(delta: number): number {
 }
 
 /**
+ * The directions a pan moves the target along for a screen-right and a screen-up motion. On
+ * the ground plane screen-up is the view direction laid flat, which looking straight down is
+ * the screen's up.
+ */
+function panAxes(azimuth: number, elevation: number, plane: 'view' | 'ground'): [Vec3, Vec3] {
+  const { right, up } = orbitBasis(azimuth, elevation);
+  return plane === 'view' ? [right, up] : [right, [-Math.sin(azimuth), 0, -Math.cos(azimuth)]];
+}
+
+/**
  * The camera basis for an orbit view: unit forward (camera to target), right and up.
  */
 export function orbitBasis(
   azimuth: number,
   elevation: number,
 ): { forward: Vec3; right: Vec3; up: Vec3 } {
-  const forward: Vec3 = [
-    -Math.cos(elevation) * Math.sin(azimuth),
-    -Math.sin(elevation),
-    -Math.cos(elevation) * Math.cos(azimuth),
-  ];
-  // Right = forward x worldUp, up = right x forward (both unit: forward is never vertical,
-  // the elevation clamp keeps it 5 degrees off)
-  const right: Vec3 = [-forward[2], 0, forward[0]];
-  const rightLength = Math.hypot(right[0], right[2]);
-  right[0] /= rightLength;
-  right[2] /= rightLength;
-  const up: Vec3 = [
-    right[1] * forward[2] - right[2] * forward[1],
-    right[2] * forward[0] - right[0] * forward[2],
-    right[0] * forward[1] - right[1] * forward[0],
-  ];
+  const [sinA, cosA] = [Math.sin(azimuth), Math.cos(azimuth)];
+  const [sinE, cosE] = [Math.sin(elevation), Math.cos(elevation)];
+  const forward: Vec3 = [-cosE * sinA, -sinE, -cosE * cosA];
+  // The tangents of the orbit sphere along azimuth and elevation: defined at every elevation,
+  // straight down included, and equal to forward x worldUp / right x forward elsewhere
+  const right: Vec3 = [cosA, 0, -sinA];
+  const up: Vec3 = [-sinE * sinA, cosE, -sinE * cosA];
   return { forward, right, up };
 }
 

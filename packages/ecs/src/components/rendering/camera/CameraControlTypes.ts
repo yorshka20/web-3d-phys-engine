@@ -31,9 +31,19 @@ export interface CameraControlConfig {
     zoomSensitivity: number; // Mouse wheel zoom sensitivity
     rotationSensitivity: number; // Mouse rotation sensitivity
     moveSpeed: number; // WASD keyboard movement speed
-    enablePan: boolean; // Allow panning with right mouse button
+    enablePan: boolean; // Allow panning with the pan button and the keys
     enableZoom: boolean; // Allow zooming with mouse wheel
-    enableRotation: boolean; // Allow rotation with left mouse button
+    enableRotation: boolean; // Allow rotation with the rotate button
+    // Mouse buttons (MouseEvent.button) whose drag rotates around the target and pans it
+    rotateButton: number;
+    panButton: number;
+    // 'view' pans in the camera plane; 'ground' keeps the target at its height, moving it over
+    // the horizontal plane (a drag or W moves the view across the floor, not into it)
+    panPlane: 'view' | 'ground';
+    // Radians above the target's horizontal plane a drag or a set view may reach; up to
+    // +-PI/2, where the camera looks straight down (or up)
+    minElevation: number;
+    maxElevation: number;
     // Time constant, in seconds, of the exponential approach from the rendered view to the
     // goal the input writes (0 = the view is the goal, no smoothing)
     damping: number;
@@ -143,6 +153,9 @@ export interface OrbitView {
 /**
  * Default camera control configurations
  */
+// 85 degrees: a free orbit stops short of the pole, where a drag would spin the view
+export const MAX_ORBIT_ELEVATION = Math.PI / 2 - 0.1;
+
 export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlConfig> = {
   fps: {
     mode: 'fps',
@@ -170,6 +183,11 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
       enablePan: true,
       enableZoom: true,
       enableRotation: true,
+      rotateButton: 0,
+      panButton: 2,
+      panPlane: 'view',
+      minElevation: -MAX_ORBIT_ELEVATION,
+      maxElevation: MAX_ORBIT_ELEVATION,
       damping: 0.12,
       zoomToCursor: true,
     },
