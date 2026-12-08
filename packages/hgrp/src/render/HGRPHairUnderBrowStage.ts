@@ -15,8 +15,8 @@ import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
 import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
 import { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
-import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import type { ForwardStageGlobals } from '@renderer/webGPU/core/materialFamily';
+import type { HGRPRenderSettings } from './settings';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
 import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
 
@@ -31,7 +31,7 @@ import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/sh
  * strands out (materials/HGRPHair.wgsl), so nothing is drawn twice.
  *
  * The same strands are drawn a second time, after the iris overlays, ONLY over the pixels they
- * yielded, blended at sceneSettings.hairOverBrowOpacity — the translucent veil the bangs are
+ * yielded, blended at HGRPRenderSettings.hairOverBrowOpacity — the translucent veil the bangs are
  * in the reference renders over the brows and eyes (encodeOverBrow).
  *
  * Same shading and vertex stage as the hair material; only the discard polarity, the stencil
@@ -57,7 +57,10 @@ export class HGRPHairUnderBrowStage {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
-  constructor(private readonly globals: ForwardStageGlobals) {}
+  constructor(
+    private readonly globals: ForwardStageGlobals,
+    private readonly settings: HGRPRenderSettings,
+  ) {}
 
   /**
    * What prepare resolves for these draws, built ahead of the frame that first draws them:
@@ -113,11 +116,11 @@ export class HGRPHairUnderBrowStage {
 
   /**
    * Encode the veil: the same strands over the brow and iris pixels they yielded, blended at
-   * sceneSettings.hairOverBrowOpacity. Runs after the iris overlays, which draw into those
+   * HGRPRenderSettings.hairOverBrowOpacity. Runs after the iris overlays, which draw into those
    * pixels; the caller's encode-state cache is invalid afterwards.
    */
   encodeOverBrow(renderPass: GPURenderPassEncoder, items: DrawItem[], frameData: FrameData): void {
-    const opacity = sceneSettings.hairOverBrowOpacity;
+    const opacity = this.settings.hairOverBrowOpacity;
     if (opacity <= 0) {
       return;
     }

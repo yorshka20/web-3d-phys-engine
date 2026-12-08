@@ -1,0 +1,24 @@
+/**
+ * The HGRP family's presentation knobs: what a stage or the workbench dials and the family's
+ * draws read each frame. One object per family instance (createHGRPMaterialFamily), owned by
+ * whoever created the family.
+ */
+export interface HGRPRenderSettings {
+  /**
+   * How much the bangs cover the brows and eyes they yield to (HGRPHairUnderBrowStage). The
+   * stencil yield leaves the brow and the iris fully in front of the bangs, yet in the reference
+   * renders the strands read as a translucent veil over them; how that blend is made is not in
+   * the export, so this is a calibrated knob, not a captured value (guess ledger J1). 0 = the
+   * bare yield, 1 = the bangs hide what they cover.
+   */
+  hairOverBrowOpacity: number;
+  /** Leaves the OverlayShadow shells out of the frame, to see what they contribute. */
+  hideShadowShells: boolean;
+}
+
+export function createHGRPRenderSettings(): HGRPRenderSettings {
+  return {
+    hairOverBrowOpacity: 0.5,
+    hideShadowShells: false,
+  };
+}

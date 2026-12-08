@@ -9,6 +9,7 @@ import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import { HGRPEyeOverlayStage } from './HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './HGRPHairUnderBrowStage';
+import type { HGRPRenderSettings } from './settings';
 import { HGRPOutlineStage } from './HGRPOutlineStage';
 
 /** The HGRP family's stage lists (MaterialDrawRoute.stageLists). */
@@ -67,11 +68,11 @@ export class HGRPForwardStage implements FamilyForwardStage {
   private readonly eyeOverlay: HGRPEyeOverlayStage;
   private readonly hairUnderBrow: HGRPHairUnderBrowStage;
 
-  constructor(globals: ForwardStageGlobals) {
+  constructor(globals: ForwardStageGlobals, settings: HGRPRenderSettings) {
     this.furPrepass = new HGRPFurPrepassStage(globals);
     this.outline = new HGRPOutlineStage(globals);
     this.eyeOverlay = new HGRPEyeOverlayStage(globals);
-    this.hairUnderBrow = new HGRPHairUnderBrowStage(globals);
+    this.hairUnderBrow = new HGRPHairUnderBrowStage(globals, settings);
   }
 
   async preload(draws: FamilyStageDraws): Promise<void> {

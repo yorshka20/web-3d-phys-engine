@@ -13,6 +13,7 @@ import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { captureStudioLook } from './lookPresets';
 import { installHGRPAutomation } from './automation';
 import { installHGRPWeather } from './weather';
+import { hgrpRenderSettings } from './renderSettings';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
@@ -26,7 +27,7 @@ export const HGRP_CAMERA: CameraConfig = {
 
 // What the renderer is created with to draw the HGRP materials
 export function hgrpRendererExtensions(): RendererExtensions {
-  return { materialFamilies: [createHGRPMaterialFamily()] };
+  return { materialFamilies: [createHGRPMaterialFamily(hgrpRenderSettings)] };
 }
 
 // `mountUI` mounts the workbench: the entry's to supply, so the published page loads it as a

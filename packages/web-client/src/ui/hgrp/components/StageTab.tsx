@@ -47,6 +47,7 @@ export function StageTab() {
     tonemapSettings,
     taaSettings,
     sharpenSettings,
+    hgrpRenderSettings,
     sceneLights,
     hgrpLightRig,
     loadedLightCount,
@@ -130,12 +131,12 @@ export function StageTab() {
         <div className="hgrp-field-list">
           <SliderField
             label={t.bangsOverBrows}
-            value={sceneSettings.hairOverBrowOpacity}
+            value={hgrpRenderSettings.hairOverBrowOpacity}
             min={0}
             max={1}
             step={0.01}
             onChange={(v) => {
-              sceneSettings.hairOverBrowOpacity = v;
+              hgrpRenderSettings.hairOverBrowOpacity = v;
               bump();
             }}
           />
@@ -671,9 +672,9 @@ export function StageTab() {
           />
           <SwitchField
             label={t.hideShadowShells}
-            checked={sceneSettings.debugView.hideShadowShells}
+            checked={hgrpRenderSettings.hideShadowShells}
             onCheckedChange={(value) => {
-              sceneSettings.debugView.hideShadowShells = value;
+              hgrpRenderSettings.hideShadowShells = value;
               bump();
             }}
           />

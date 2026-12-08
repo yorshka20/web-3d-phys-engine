@@ -39,7 +39,7 @@ import {
   unityCompareFunction,
 } from '@renderer/webGPU/core/pipeline/types';
 import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
-import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
+import { createHGRPRenderSettings, type HGRPRenderSettings } from './settings';
 import { HGRP_STAGE_LIST, HGRPForwardStage } from './HGRPForwardStage';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
 import { deriveHGRPShaderModule, hgrpShaderModules } from './shaderModules';
@@ -47,6 +47,8 @@ import { deriveHGRPShaderModule, hgrpShaderModules } from './shaderModules';
 /** The HGRP material family, as the renderer draws it. */
 export class HGRPMaterialFamily implements MaterialFamily {
   readonly materialType = 'hgrp';
+
+  constructor(readonly settings: HGRPRenderSettings) {}
 
   private readonly binder = new HGRPMaterialBinder();
 
@@ -128,8 +130,7 @@ export class HGRPMaterialFamily implements MaterialFamily {
     // shadow under the lid) while the debug view hides them.
     if (
       material.enabled === false ||
-      (sceneSettings.debugView.hideShadowShells &&
-        material.variant === 'CharacterNPR_OverlayShadow')
+      (this.settings.hideShadowShells && material.variant === 'CharacterNPR_OverlayShadow')
     ) {
       return {};
     }
@@ -178,7 +179,7 @@ export class HGRPMaterialFamily implements MaterialFamily {
   }
 
   createForwardStage(globals: ForwardStageGlobals): HGRPForwardStage {
-    return new HGRPForwardStage(globals);
+    return new HGRPForwardStage(globals, this.settings);
   }
 
   readonly depth: FamilyDepthHooks = {
@@ -228,7 +229,9 @@ export class HGRPMaterialFamily implements MaterialFamily {
   }
 }
 
-/** The HGRP material family, as the renderer draws it. */
-export function createHGRPMaterialFamily(): MaterialFamily {
-  return new HGRPMaterialFamily();
+/** The HGRP material family, as the renderer draws it, dialled by its settings. */
+export function createHGRPMaterialFamily(
+  settings: HGRPRenderSettings = createHGRPRenderSettings(),
+): MaterialFamily {
+  return new HGRPMaterialFamily(settings);
 }

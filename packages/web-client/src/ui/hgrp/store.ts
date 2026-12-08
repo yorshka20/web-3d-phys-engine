@@ -36,6 +36,7 @@ import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
+import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
 import {
   AntiAliasingMode,
   DEBUG_VIEW_MODES,
@@ -1030,6 +1031,7 @@ export function getStageDebugOptions() {
     tonemapSettings,
     taaSettings,
     sharpenSettings,
+    hgrpRenderSettings,
     sceneLights,
     // The lights the rig would feed the shading now, under its current switches
     activeSceneLightCount: () =>

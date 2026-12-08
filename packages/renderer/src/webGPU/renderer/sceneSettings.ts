@@ -85,14 +85,6 @@ export const sceneSettings = {
     strength: 1,
   },
 
-  // How much the bangs cover the brows and eyes they yield to (hgrp render/
-  // HGRPHairUnderBrowStage.ts). The stencil yield leaves the brow and the iris fully in front of
-  // the bangs, yet in the reference renders the strands read as a translucent veil over them
-  // (Pelica, 2026-12-02); how that blend is made is not in the export, so this is a calibrated
-  // knob, not a captured value (guess ledger J1). 0 = the bare yield, 1 = the bangs hide what they
-  // cover.
-  hairOverBrowOpacity: 0.5,
-
   // Material debug view (generated/hgrp_debug_<permutation>.wgsl): show one texture slot of
   // every HGRP material instead of its shading, so what each map controls can be seen on the
   // mesh. 'off' = shade normally. Materials whose permutation does not bind the slot show
@@ -120,8 +112,6 @@ export const sceneSettings = {
     channel: 5,
     term: 0,
     termGain: 1,
-    // Leaves the OverlayShadow shells out of the frame, to see what they contribute
-    hideShadowShells: false,
     view: 'off' as DebugViewMode,
     bloomLevel: 0,
     diffGain: 8,
