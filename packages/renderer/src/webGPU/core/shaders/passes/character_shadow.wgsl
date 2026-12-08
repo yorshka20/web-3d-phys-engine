@@ -50,7 +50,7 @@ fn vs_main(
 }
 
 // The cutout pipeline: alpha-tested casters discard where the surface does
-// (material/hgrp hgrpShadowCutout), so a fur card shadows with its strands, not its rectangle.
+// (the HGRP family, hgrpShadowCutout), so a fur card shadows with its strands, not its rectangle.
 struct ShadowCutout {
     base_map_st: vec4<f32>,
     // x threshold, y _BaseColor.a, z UV set (0 = uv0 tiled by base_map_st, 1 = raw uv1), w mip bias

@@ -1,6 +1,6 @@
 import { World } from '@ecs/core/ecs/World';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
-import { createHGRPMaterialFamily } from '@renderer/webGPU/hgrp/family';
+import { createHGRPMaterialFamily } from '@hgrp/render/family';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 

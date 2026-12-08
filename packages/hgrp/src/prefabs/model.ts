@@ -5,9 +5,9 @@ import {
   createDefaultHGRPMaterial,
   createHGRPMaterialFromPreset,
   type HGRPCharacterFlags,
-  type HGRPPreset,
   hgrpResolveObjectFrame,
-} from '@renderer/material/hgrp';
+} from '../render/material';
+import type { HGRPPreset } from '../formats/preset';
 import { AssetLoader, type AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 
 export interface HGRPModelLoad {

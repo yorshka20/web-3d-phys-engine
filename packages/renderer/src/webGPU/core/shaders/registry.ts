@@ -1,5 +1,5 @@
 // Every .wgsl under this directory, keyed by its path relative to shaders/ ('core/uniforms.wgsl',
-// 'materials/HGRPNpr.wgsl'). Vite expands the glob into static imports at build time and the
+// 'lighting/scene_light.wgsl'). Vite expands the glob into static imports at build time and the
 // wgsl-loader plugin inlines each file as a string, so dropping a new .wgsl into this tree IS
 // its registration — no import list to maintain.
 // The glob options must stay an inline object literal: Vite analyses the call statically.
@@ -11,22 +11,22 @@ export const shaderFragmentRegistry = new Map<string, string>(
   ),
 );
 
-/** Generates a fragment no file holds; `lookup` reads the fragment files. */
-export type ShaderFragmentGenerator = (
+/** Supplies fragments the renderer's files do not hold; `lookup` reads those files. */
+export type ShaderFragmentSource = (
   path: string,
   lookup: (path: string) => string | undefined,
 ) => string | undefined;
 
-// Fragment lookup for the compiler: the file registry first, then the fragments a material
-// family generates on demand (MaterialFamily.generatedFragment) — only those of the modules the
-// scene draws with are ever generated.
+// Fragment lookup for the compiler: the file registry first, then the material families'
+// fragments (MaterialFamily.shaderFragment: their own files, and those they generate on demand —
+// only those of the modules the scene draws with are ever generated).
 export function resolveShaderFragment(
   path: string,
-  generate?: ShaderFragmentGenerator,
+  families?: ShaderFragmentSource,
 ): string | undefined {
   return (
     shaderFragmentRegistry.get(path) ??
-    generate?.(path, (include) => shaderFragmentRegistry.get(include))
+    families?.(path, (include) => shaderFragmentRegistry.get(include))
   );
 }
 

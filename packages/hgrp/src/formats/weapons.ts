@@ -1,5 +1,5 @@
 import type { GLTFDocumentEdits } from '@renderer/assets/gltfEdits';
-import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import type { HGRPPreset } from './preset';
 
 // _weapons/index.json, as hgrp-cook convert writes it: every equippable weapon of the data's
 // WeaponBasicTable

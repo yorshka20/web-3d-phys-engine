@@ -5,7 +5,7 @@ import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRender
 import { World } from '@ecs/core/ecs/World';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { GLTFModel } from '@renderer/assets/GltfModel';
-import { HGRPCharacterFlags } from '@renderer/material/hgrp/descriptor';
+import { HGRPCharacterFlags } from '@hgrp/render/material/descriptor';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { quat, vec3 } from 'gl-matrix';
 

@@ -418,7 +418,7 @@ export class ForwardPass {
       }
 
       // The stencil reference is pass state, not pipeline state: the HGRP stencil groups
-      // (material/hgrp hgrpStencilRef) share one stamping pipeline and differ only here.
+      // (the HGRP family, hgrpStencilRef) share one stamping pipeline and differ only here.
       if (item.stencilRef !== undefined && item.stencilRef !== cache.stencilRef) {
         renderPass.setStencilReference(item.stencilRef);
         cache.stencilRef = item.stencilRef;

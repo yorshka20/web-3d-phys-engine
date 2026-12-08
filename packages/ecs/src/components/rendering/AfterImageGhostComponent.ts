@@ -1,5 +1,5 @@
 import type { RenderMaterialOverride } from '@renderer/frame/types';
-import type { HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
+import type { FamilyMaterialDescriptor } from '@renderer/material/types';
 import { Component } from '../../core/ecs/Component';
 
 export interface AfterImageGhostProps {
@@ -8,7 +8,7 @@ export interface AfterImageGhostProps {
   // The capture's identity on its host (EntityRenderVfxSystem's bookkeeping)
   key: string;
   materialKey: string;
-  material: HGRPMaterialDescriptor;
+  material: FamilyMaterialDescriptor;
 }
 
 /**
@@ -23,7 +23,7 @@ export class AfterImageGhostComponent extends Component {
   host = '';
   key = '';
   materialKey = '';
-  material!: HGRPMaterialDescriptor;
+  material!: FamilyMaterialDescriptor;
   override: RenderMaterialOverride | undefined = undefined;
 
   constructor(props: AfterImageGhostProps) {

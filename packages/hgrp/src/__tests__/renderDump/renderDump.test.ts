@@ -8,9 +8,9 @@ import { createGltfQuad } from '@renderer/geometry/gltfQuad';
 import {
   createHGRPMaterialFromPreset,
   type HGRPMaterialDescriptor,
-  type HGRPPresetMaterial,
   type HGRPShaderVariant,
-} from '@renderer/material/hgrp';
+} from '../../render/material';
+import type { HGRPPresetMaterial } from '../../formats/preset';
 import { createRecordingGPU, installRecordingGPU } from './recordingGPU';
 
 /**
@@ -163,7 +163,7 @@ describe('render dump', () => {
       quiet.forEach((k) => (console[k] = () => {}));
       try {
         const { WebGPURenderer } = await import('@renderer/webGPU/renderer/WebGPURenderer');
-        const { createHGRPMaterialFamily } = await import('@renderer/webGPU/hgrp/family');
+        const { createHGRPMaterialFamily } = await import('../../render/family');
         const renderer = await WebGPURenderer.create(
           canvas as unknown as HTMLElement,
           'dump',

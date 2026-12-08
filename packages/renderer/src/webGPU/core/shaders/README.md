@@ -36,28 +36,18 @@ All shader fragments are managed through `registry.ts`: `shaderFragmentRegistry`
 `.wgsl` under this directory (`import.meta.glob`, inlined as strings by the Vite
 `wgsl-loader`, which strips every comment on the way in — line numbers kept — so the strings
 that reach `createShaderModule` and the bundle carry no comment text) and keys it by its path relative to `shaders/` — `core/uniforms.wgsl`,
-`materials/HGRPNpr.wgsl`. Dropping a file into the tree is its registration. Lookups go through
-`resolveShaderFragment(path)`, which falls back to fragments a family **generates on demand**
-under `generated/` and memoizes them (struct declarations, per-permutation `@group(2)` bindings,
-off-stubs, and the per-permutation material debug view `hgrp_debug_view` that switches over
-exactly the slots the permutation binds): the HGRP material contract (`material/hgrp/wgsl.ts`)
-emits its uniform structs, one group-2 binding block per shader permutation and one off-stub
-per static subsystem, so the WGSL declarations, the bind group layout and the CPU packer share
-one declaration table.
-
-Samplers of group 2: the character family samples through two shared samplers, `base_sampler`
-(linear repeat) and `ramp_sampler` (linear clamp), standing in for the inline sampler states its
-shaders name. The effect variants (`HGRP_TEXTURE_SAMPLED_VARIANTS` in `material/hgrp/textures.ts`)
-sample each slot through its own `<texture>_sampler`, built from the texture's exported import
-settings (`material.samplers`, `TextureManager.getUnitySampler`) — sample an effect slot through
-anything else and its authored wrap is lost.
+`lighting/scene_light.wgsl`. Dropping a file into the tree is its registration. Lookups go
+through `resolveShaderFragment(path, families)`, which falls back to the material families'
+fragments: their own files, and those a family **generates on demand** under `generated/`
+(struct declarations, per-permutation `@group(2)` bindings, off-stubs — section 4).
 
 Shader modules (a source file + includes + render state) are declared by factories in
 `create.ts` and listed once in `createShaderModules()`; `ShaderManager` registers that list and
 **compiles a module on first use** with the defines it declares. Nothing is compiled at startup.
-An id the catalog does not list is handed to `createDerivedShaderModule(id)`: HGRP material
-and pass shaders are derived from their permutation id (`hgrp_skin_shader+ramp+shadowLut`)
-the first time a pipeline asks for them, so only the permutations the scene resolves to exist.
+An id the catalog does not list is handed to `createDerivedShaderModule(id)`, which asks the
+material families (`MaterialFamily.deriveShaderModule`): HGRP material and pass shaders are
+derived from their permutation id (`hgrp_skin_shader+ramp+shadowLut`) the first time a pipeline
+asks for them, so only the permutations the scene resolves to exist.
 
 ```typescript
 import { resolveShaderFragment, shaderFragmentRegistry } from './registry';
@@ -69,74 +59,14 @@ const fragments = Array.from(shaderFragmentRegistry.keys());
 const uniformsContent = resolveShaderFragment('core/uniforms.wgsl');
 ```
 
-### 4. Subsystem hooks (HGRP)
+### 4. Material family shaders
 
-The HGRP shading core (`lighting/hgrp_npr.wgsl`, `lighting/hgrp_eye_shading.wgsl`) and the
-material shaders (`materials/HGRP*.wgsl`) call the hook functions of the static subsystems —
-each subsystem's `hooks` list in `material/hgrp/subsystems.ts` names them — without
-knowing whether the subsystem is on. The permutation's include list supplies either the hook's
-fragment (`lighting/hgrp/<subsystem>.wgsl`, which samples the subsystem's texture) or a
-generated off-stub whose signature is copied from that fragment and whose body returns the
-neutral value declared in `material/hgrp/subsystems.ts`. No `#ifdef`, no `select(..., gate)`:
-a disabled subsystem's texture is not declared, not bound and never sampled.
-
-Hooks belong to a **shading family** (`material/hgrp/wgsl.ts`): the CharacterNPR core is
-shared by the cloth, skin, hair and eye variants and calls every hook any of them has; the
-general effect shader `materials/HGRPVfxBase.wgsl` (HGRP/Effect/VFXBaseV2) is a family of its
-own, whose hooks are its `_SAMPLE_TEXn` layers (`lighting/hgrp/vfxbase_*.wgsl`). A permutation
-carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfxIce`,
-`HGRPVfxRefract`, `HGRPVfxRadialBlur`, `HGRPVfxAdvance`) each form a family of their own and share
-`core/hgrp_vfx_common.wgsl` (layer-UV rotation, view depth of the depth prepass, screen UV,
-near-camera fade; the exposure pre-division is the engine's `core/post_exposure.wgsl`). Refract and RadialBlur sample `scene_color_copy` (group 3
-binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
-LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are authored as GBuffer shaders; here they
-shade forward through `lighting/default_lit.wgsl`, a Default Lit BRDF (GGX / Smith /
-Schlick) over the
-scene light and the baked environment of `lighting/scene_light.wgsl`.
-VFXDitherAlphaNoLighting (`HGRPVfxDitherAlphaNoLighting`) is the same dithered cut under an unlit
-color pass, on VFXDitherAlpha's uniform block and disturb hook; the cut itself is
-`hgrp_vfx_dither_keep` in `core/hgrp_vfx_common.wgsl`. VFXWater
-(`HGRPVfxWater`) is lit forward by its own model over the same GGX lobe (`ggx_d_vis`).
-Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
-`hgrp_vfx_disturb_offset` in `core/hgrp_vfx_common.wgsl`.
-
-Every HGRP UV formula runs in Unity's v-up UV space, because the materials' `_ST` offsets, scroll
-speeds, rotations and texture-read offsets are authored there while engine UVs run v-down.
-`core/unity_uv.wgsl` (in every HGRP module) holds the flip, `unity_uv`, and
-`unity_st` for a plain tiling: a shader flips its UV sets in, writes the authored UV formula
-as is, and flips each sample coordinate back. Screen-space UVs are not flipped: the authored
-fragment position is top-left based, like WebGPU's.
-
-Each effect variant's vertex entries are listed once, in `create.ts`
-`HGRP_EFFECT_VERTEX_ENTRIES` (mesh and, where the asset set draws the shader on particles, particle).
-Refract and RadialBlur share `core/hgrp_effect_{mesh,particle}_vertex.wgsl`; VFXIce has a mesh
-entry only; DitherAlpha and LitEffect share `core/hgrp_lit_effect_{mesh,particle}_vertex.wgsl`
-over `core/hgrp_lit_effect.wgsl`, and their entry's `lit` flag adds the Default Lit includes;
-VFXWater's `core/hgrp_vfxwater_{mesh,particle}_vertex.wgsl` add its vertex offset and feed the
-same varyings. The entity VFX overlay shaders VFXCharacterOutline and VFXCharacterGrowing
-(`HGRPVfxCharacterOutline`, `HGRPVfxCharacterGrowing`) draw on the host character's mesh only;
-their mesh entries carry their own varyings — the outline's moves the vertex into an inverted
-hull in clip space, the growing one adds a view-plane jitter inside the cut-off band.
-`materials/HGRPLeaf.wgsl` (HGRP/Foliage/Leaf, the leaves and the flowers effects hold) reuses
-the lit mesh entry and shades through its own two-sided foliage model, built on the Default Lit
-lobe; its `_NORMAL_MAP` keyword is `lighting/hgrp/leaf_normal_map.wgsl`.
-
-`materials/HGRPVfxAdvance.wgsl` (HGRP/Effect/VFXAdvance, the entity effect overlays drawn on a
-host character's mesh): its keywords are `lighting/hgrp/vfxadvance_*.wgsl`,
-and it reuses VFXBaseV2's polar UV, screen UV and fresnel subsystems — the hook keeps its name
-and signature, and a variant include (`subsystems.ts` `variants`) reads VFXAdvance's uniform
-block instead.
-
-VFXBaseV2 has two vertex entries over one fragment stage: `core/hgrp_vfxbase_mesh_vertex.wgsl`
-(the glTF mesh stage) and `core/hgrp_vfxbase_particle_vertex.wgsl` (the particle expansion of
-`core/particle_expand.wgsl`). A particle draw's id is
-`hgrp_vfxbase_particle_shader@<streams><permutation suffix>`; the streams are the renderer
-vertex streams that land in TEXCOORD0/1, and `material/hgrp/particle.ts` — the one place that
-maps them — generates the TEXCOORD builder (`generated/hgrp_particle_streams_<streams>.wgsl`).
-
-Only those permutation-specific sources may call a hook. `lighting/hgrp_lighting.wgsl` stays
-hook-free because the outline pass includes it without any hook or off-stub — a library
-function that needs a hook's result takes it as a parameter (`hgrp_ibl`'s `cube`).
+A material family defined outside the renderer (`MaterialFamily`, `core/materialFamily.ts`)
+keeps its own WGSL in its own package, in this directory's key space: its files and the
+fragments it generates resolve through `MaterialFamily.shaderFragment`, after this tree's files,
+so an include path names one fragment whichever tree holds it. The HGRP family's shaders, their
+subsystem hooks and their generated fragments are described in
+`packages/hgrp/src/render/shaders/README.md`.
 
 ### 5. Particle shaders
 
@@ -192,10 +122,6 @@ shaders/
 │   ├── scene_light.wgsl   # Scene key light direction and baked environment (SH, cube, BRDF fit)
 │   ├── default_lit.wgsl   # Default Lit BRDF (GGX / Smith / Schlick), the instanced batches' and the GBuffer effect shaders'
 │   ├── character_shadow.wgsl # Character self-shadow map lookup (the shading frame group's map)
-│   ├── hgrp_lighting.wgsl # HGRP hook-free formulas: light(N), shade blend, GGX, IBL, object frame
-│   ├── hgrp_npr.wgsl      # HGRP shading core (calls the subsystem hooks)
-│   ├── hgrp_eye_shading.wgsl        # CharacterNPR_Eye: UV-disc normals, matcap, HDR multipliers
-│   └── hgrp/              # HGRP static subsystem hooks, one per subsystem (ramp, sdf, ...)
 ├── bindings/               # Binding group definitions
 │   ├── pmx_bindings.wgsl  # PMX model bindings
 │   ├── water_bindings.wgsl # Water material bindings
@@ -283,8 +209,8 @@ fn fs_main(input: FullVertexOutput) -> @location(0) vec4<f32> {
 
 5. **Wire it up** — add the factory to the `createShaderModules()` catalog in `create.ts`.
    `ShaderManager` registers the catalog and compiles the module the first time a pipeline
-   asks for `customShaderId: 'my_shader'`. (A family whose shaders are derived from an id,
-   like HGRP's permutations, instead teaches `createDerivedShaderModule` to build them.)
+   asks for `customShaderId: 'my_shader'`. (A material family whose shaders are derived from
+   an id, like HGRP's permutations, derives them in its `deriveShaderModule`.)
 
 ### Compiling Shaders
 
@@ -331,8 +257,8 @@ if (result.success) {
 
 - Cache compiled shaders when possible
 - Minimize the number of includes to reduce composition time
-- Select optional features by composing the include list (hook fragment vs off-stub, see
-  Subsystem hooks) rather than `#ifdef` — the preprocessor is a single non-nesting regex
+- Select optional features by composing the include list (hook fragment vs off-stub, as the
+  HGRP family's subsystem hooks do) rather than `#ifdef` — the preprocessor is a single non-nesting regex
 
 ## Testing
 

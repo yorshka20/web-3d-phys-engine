@@ -1,5 +1,5 @@
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
+import type { FamilyMaterialDescriptor } from '@renderer/material/types';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { mat4 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -65,7 +65,7 @@ describe('EntityRenderVfxSystem', () => {
     vfx.register({ effect: dissolve() });
     vfx.register({
       effect: additive(),
-      overlay: { materialKey: 'hgrp_overlay_M_overlay', material: {} as HGRPMaterialDescriptor },
+      overlay: { materialKey: 'hgrp_overlay_M_overlay', material: {} as FamilyMaterialDescriptor },
     });
     vfx.rendererTypes = [0, ALPHA_QUAD];
     weapon.addComponent(vfx);

@@ -114,7 +114,7 @@ export function getOrCreateShadingFrameBindGroupLayout(
 }
 
 // Group 2 of the character shadow pass's cutout pipeline: the cutout uniform (tiling, threshold,
-// UV set, mip bias), the one texture whose alpha cuts (material/hgrp hgrpShadowCutout) and its
+// UV set, mip bias), the one texture whose alpha cuts (the HGRP family, hgrpShadowCutout) and its
 // sampler. Declared by hand in passes/character_shadow.wgsl.
 export const CHARACTER_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID = 'characterShadowCutoutBindGroupLayout';
 

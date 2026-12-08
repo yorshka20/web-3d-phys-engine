@@ -6,7 +6,7 @@
 import { mat4 } from 'gl-matrix';
 import { readJson } from '@renderer/assets/download';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import type { HGRPPreset } from '../formats/preset';
 import { loadHGRPModel } from './model';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';

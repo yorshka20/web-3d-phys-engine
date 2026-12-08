@@ -6,13 +6,12 @@ import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
   createHGRPMaterialFromPreset,
   type HGRPMaterialDescriptor,
-  type HGRPPreset,
-  type HGRPPresetMaterial,
   hgrpUndrawnReason,
   hgrpVariantForShader,
   unityFaceCulling,
-} from '@renderer/material/hgrp/descriptor';
-import { hgrpParticleVariantForShader } from '@renderer/material/hgrp/particle';
+} from '../render/material/descriptor';
+import type { HGRPPreset, HGRPPresetMaterial } from '../formats/preset';
+import { hgrpParticleVariantForShader } from '../render/material/particle';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';

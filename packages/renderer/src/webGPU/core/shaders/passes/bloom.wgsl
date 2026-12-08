@@ -28,7 +28,7 @@ struct BloomParams {
 }
 @group(0) @binding(2) var<uniform> params: BloomParams;
 // Prefilter only: the forward pass's stencil aspect. The HGRP stencil groups stamp every
-// opaque character draw (material/hgrp hgrpStencilRole) and nothing else writes stencil, so
+// opaque character draw (the HGRP family, hgrpStencilRole) and nothing else writes stencil, so
 // non-zero means character — the same pixels a motion-vector target would flag through its
 // w (0.4 for characters; §15).
 @group(0) @binding(3) var character_mask: texture_2d<u32>;

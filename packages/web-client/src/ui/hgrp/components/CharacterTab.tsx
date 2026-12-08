@@ -39,7 +39,7 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
-import { hgrpGatedLayers } from '@renderer/material/hgrp/shadingState';
+import { hgrpGatedLayers } from '@hgrp/render/material/shadingState';
 import { gameText } from '../../i18n/text';
 import { useMessages } from './messages';
 import { useText, useWorkbench } from './hooks';

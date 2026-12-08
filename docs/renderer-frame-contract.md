@@ -112,7 +112,7 @@ depth compare — derived from the material through the mesh key derivation); th
 scene depth and never write it. The render mode and alignment are uniforms, not pipeline state.
 A batch's `vertexStreams` (the renderer's Unity stream list) decide what an HGRP effect
 shader's TEXCOORD0/1 carry, so for an HGRP material they are part of the shader id
-(`material/hgrp/particle.ts` `hgrpParticleShaderId`); the regular-family particle shader reads
+(hgrp `render/material/particle.ts` `hgrpParticleShaderId`); the regular-family particle shader reads
 the instance record directly and ignores them.
 
 ## Visibility is an entry condition, not a draw-list filter
@@ -166,7 +166,7 @@ preload: the same resolution ahead of the frame that first draws (WebGPURenderer
          while its pipelines compile. Touches no per-frame state.
 encode:  fully synchronous state-cached walk over opaque then transparent, one pass encoder;
          a bind is re-issued only when its identity key changes; drawIndexed per item
-distort: HGRP materials whose phase (material/hgrp hgrpRenderPhase) is 'distortion' or
+distort: family materials whose route (MaterialFamily.route) walks 'distortion' or
          'afterDistortion' — meshes and particle batches alike — leave the transparent list for
          lists of their own, sorted the same way. When the distortion list is non-empty, the
          scene color is copied once (sceneColor → sceneColorCopy, group 3 binding 9/10) and a
@@ -176,7 +176,7 @@ distort: HGRP materials whose phase (material/hgrp hgrpRenderPhase) is 'distorti
 Bind-slot semantics by material family (group 0 = time, group 1 = MVP, always):
 regular = group 2 textures + group 3 material; glTF = group 2 PBR material+textures;
 HGRP = group 2 material+textures+shared samplers (uniform fields and texture slots declared
-once in `material/hgrp/`, which also derives the byte layout, binding numbers and the generated
+once in the hgrp package's `render/material/`, which also derives the byte layout, binding numbers and the generated
 WGSL fragments that PipelineManager, MaterialBinder and the shaders all consume);
 PMX = group 2 material + group 3 animation.
 
@@ -202,7 +202,7 @@ per asset (two entities sharing one PMX asset would fight); uniforms are rewritt
   sampleable depth texture (format authority `WebGPUContext.getPrepassDepthFormat`), bound to
   every HGRP pipeline as group 3 (per-frame globals) and read by the screen-space depth rim.
   The forward pass still writes its own depth attachment. The one Equal-tested draw is the
-  opaque fur (`material/hgrp` `hgrpFurPrepass`): `webGPU/hgrp/HGRPFurPrepassStage.ts` cuts its
+  opaque fur (hgrp `render/material` `hgrpFurPrepass`): the family's `HGRPFurPrepassStage` cuts its
   strands depth-only into the forward depth ahead of the opaque walk, and the main draw tests
   Equal with no discard, so the early depth test leaves one shell per pixel to shade.
 - `webGPU/renderer/passes/BloomPass.ts` — the bloom chain (URP's, with a character

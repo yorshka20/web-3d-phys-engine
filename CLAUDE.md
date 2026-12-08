@@ -51,7 +51,7 @@ pnpm --filter @web-3d-phys-engine/ecs test:run        # all ecs tests
 pnpm --filter @web-3d-phys-engine/ecs test            # watch mode
 pnpm --filter @web-3d-phys-engine/ecs exec vitest run src/core/pool/__tests__/PoolMemoryLeakTest.test.ts   # single file
 pnpm --filter @web-3d-phys-engine/ecs exec vitest run -t "name pattern"                                    # single test
-pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material   # HGRP contract tests (green)
+pnpm --filter @web-3d-phys-engine/hgrp exec vitest run src/render   # HGRP material contract, shaders, family (green)
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
 pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid solver, face rig
 pnpm --filter @web-3d-phys-engine/web-client test     # hgrp gameplay data resolution
@@ -82,10 +82,10 @@ Test infrastructure caveats:
 1. `pnpm typecheck`
 2. `pnpm lint`
 3. `pnpm --filter @web-3d-phys-engine/ecs test:run` (when ecs is touched);
-   `pnpm --filter @web-3d-phys-engine/renderer exec vitest run src/material`
-   (when the HGRP material contract or its derivations are touched)
+   `pnpm --filter @web-3d-phys-engine/hgrp exec vitest run src/render`
+   (when the HGRP material contract, its shaders or the material family are touched)
 4. WGSL (when shaders or the HGRP contract are touched): `HGRP_WGSL_OUT=<dir> pnpm --filter
-   @web-3d-phys-engine/renderer exec vitest run src/webGPU/core/shaders` writes every composed HGRP
+   @web-3d-phys-engine/hgrp exec vitest run src/render/__tests__/shaderCatalog` writes every composed HGRP
    permutation, the pass shaders of each and the outline, then `for f in <dir>/*.wgsl; do naga "$f"; done` validates them offline (`naga` from
    `cargo install naga-cli`) — a WGSL error otherwise surfaces only in the browser
 5. `pnpm --filter @web-3d-phys-engine/web-client exec vite build` — catches resolution/bundling
@@ -163,7 +163,10 @@ Six source packages plus an asset submodule:
   its read-back mirror: ecs's `factoryJob` stops the GPU, reads back, syncs and re-uploads on an
   edit. Content comes in as `FactoryRules`; the package imports no other package.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
-  CPU rayTracing subsystem.
+  CPU rayTracing subsystem. Material families the engine does not define plug in through
+  `MaterialFamily` (`webGPU/core/materialFamily.ts`), handed to the renderer at creation
+  (`RendererExtensions`); their descriptors join the frame contract's material unions by
+  augmenting `FamilyMaterialDescriptors` (`material/types.ts`).
 - `packages/hgrp` — the Arknights: Endfield asset set on the engine: the published set and its
   manifest (`assets/`: the file-kind table, `HGRPAssetSet` — the one way a cooked file is
   located and read — the character sources, the weapon library and the roster), what a set's
@@ -175,7 +178,12 @@ Six source packages plus an asset submodule:
   playback, clip / display / weapon effects, world weapons, light rig, skills — each takes the
   `HGRPContent` and an `HGRPCharacter`, never stage state; `lifecycle.ts` loads and unloads a
   character, and `HGRPCharacter.reset()` forgets what loading built) and the Unity → engine frame
-  conventions (`frames.ts`: the x mirror, `Quaternion.Euler`, sRGB). Game data only; it imports
+  conventions (`frames.ts`: the x mirror, `Quaternion.Euler`, sRGB), and the HGRP material
+  family the renderer draws it with (`render/`: the material contract tables in `material/`,
+  the family's own WGSL in `shaders/` — the same include paths as the renderer's, resolved
+  through the family — the module factory, binder, bind group layouts and forward stages;
+  `createHGRPMaterialFamily` is registered by the stage that boots the renderer). `formats/`
+  and `readers/` never import `render/`. It imports
   ecs / renderer / animation and none of them imports it. The web-client HGRP stage keeps only
   the viewer: roster and layout (`HGRPStageCharacter extends HGRPCharacter`), when a character
   shows and what it enters with, modes, the light page, URL automation, looks.
@@ -293,9 +301,11 @@ which extracts per-entity render data, assembles `FrameData`, and calls
 ### Shader (WGSL) system
 
 Composition-based, not a preprocessor: a shader module = a source file + an `includes` list of
-fragment paths, spliced by `ShaderCompiler` at runtime. All WGSL lives under
+fragment paths, spliced by `ShaderCompiler` at runtime. The engine's WGSL lives under
 `packages/renderer/src/webGPU/core/shaders/` (`core/`, `math/`, `lighting/`, `bindings/`
-snake_case, `materials/` PascalCase, `passes/`, `compute/`); see `shaders/README.md`.
+snake_case, `materials/` PascalCase, `passes/`, `compute/`); see `shaders/README.md`. A
+material family keeps its own under the same key space (the HGRP family's:
+`packages/hgrp/src/render/shaders/`), reached through `MaterialFamily.shaderFragment`.
 
 **A shader's parameters are declared, not plumbed** (2026-09-03): a module's `runtimeParams`
 table (`create.ts`, typed per shader in `shaders/types/material.ts`) is the single source for
@@ -312,31 +322,32 @@ first creates the bind group.
 
 **Adding a shader = one `.wgsl` file + one factory entry** (2026-09-02): `registry.ts` globs
 `shaders/**/*.wgsl` (`import.meta.glob`, inlined as strings by the Vite `wgsl-loader` plugin;
-keys are paths relative to `shaders/`, e.g. `materials/HGRPNpr.wgsl`), and `create.ts` holds
+keys are paths relative to `shaders/`, e.g. `lighting/scene_light.wgsl`), and `create.ts` holds
 one factory per fixed shader plus the `createShaderModules()` catalog `ShaderManager` registers
 from. Ids the catalog does not list are **derived on demand** (`createDerivedShaderModule`).
 **Nothing is compiled at startup**: `ShaderManager` compiles a module the first time a pipeline
 or pass stage asks for it, with the defines the module itself declares — a shader no material
 in the scene uses is never compiled. Materials select shaders via `material.customShaderId`,
 which flows into the semantic pipeline key. Fragment lookups go through
-`resolveShaderFragment` (files first, then generated fragments), never the raw registry map.
+`resolveShaderFragment` (the renderer's files first, then the families' files and generated
+fragments), never the raw registry map.
 
 **HGRP shaders are permutations, not files** (2026-09-02): an HGRP material's
 `customShaderId` is `<variant base id>+<enabled static subsystems>`
 (`hgrp_skin_shader+ramp+shadowLut+normal`), resolved from the preset once at load
-(`material/hgrp/permutation.ts`). Each static subsystem (`subsystems.ts`: `tier: 'static'`)
-contributes its texture slots and one WGSL hook fragment (`shaders/lighting/hgrp/*.wgsl`)
+(hgrp `render/material/permutation.ts`). Each static subsystem (`subsystems.ts`: `tier: 'static'`)
+contributes its texture slots and one WGSL hook fragment (`render/shaders/lighting/hgrp/*.wgsl`)
 only when enabled; when off, a **generated off-stub** with the same signature stands in, so
 the shading core never branches on a gate and a disabled subsystem's texture is neither bound
 nor declared. Generated fragments (`generated/*.wgsl`: uniform structs, per-permutation
-`@group(2)` bindings, off-stubs) are produced by `material/hgrp/wgsl.ts` from the
-declaration tables in `packages/renderer/src/material/hgrp/` (one folder = descriptor,
+`@group(2)` bindings, off-stubs) are produced by `render/material/wgsl.ts` from the
+declaration tables in `packages/hgrp/src/render/material/` (one folder = descriptor,
 subsystems, permutation, texture slots, field tables, layout/packer, WGSL codegen, GUI schema,
 self-check), which also drive the CPU packer and the bind group layouts. Change the table,
 never a derived copy; `hgrp_outline.wgsl` is the one hand-written group-2 layout left. Pass
 shaders that shade through a material's bind group (eye overlay, brow-through, hair stencil)
 carry the material's permutation suffix and get one pipeline per permutation in their stage
-(`webGPU/hgrp/`). Numeric gates (`_Pantyhose`, `_EyeHighLight`) stay uniform
+(hgrp `render/`). Numeric gates (`_Pantyhose`, `_EyeHighLight`) stay uniform
 fields; the uniform struct itself is shared by every permutation of a variant.
 
 ### web-client

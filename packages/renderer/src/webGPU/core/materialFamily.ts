@@ -48,7 +48,7 @@ export interface ForwardStageGlobals {
  * A family's materials in the renderer's depth-only passes: the depth prepass (the scene depth
  * the shading samples) and the character shadow map. Membership is the family's; so is the
  * clip that keeps a depth-only draw to the pixels its color draw keeps (a dissolve), which the
- * passes splice in as WGSL (`clipWgsl`: `depth_clip` and its vertex output, group 3
+ * passes splice in as WGSL (`clipWgsl`: `depth_clip` and its `DepthClipVertexOutput`, group 3
  * bound by `bindClip` under `clipLayout`). An alpha-tested shadow caster binds its cutout
  * texture under the shadow pass's own cutout layout (group 2).
  */
@@ -139,11 +139,11 @@ export interface MaterialFamily {
   /** A module for an id the catalog does not list; undefined if the id is not the family's. */
   deriveShaderModule(id: string): ShaderModule | undefined;
   /**
-   * A shader fragment the family generates on demand (an include of one of its modules that no
-   * .wgsl file holds); undefined if the path is not the family's. `lookup` reads the fragment
-   * files.
+   * A shader fragment of the family: one of its .wgsl files, or one it generates on demand;
+   * undefined if the path is not the family's. Its paths share the key space of the renderer's
+   * own fragments (relative to shaders/), which `lookup` reads.
    */
-  generatedFragment(path: string, lookup: (path: string) => string | undefined): string | undefined;
+  shaderFragment(path: string, lookup: (path: string) => string | undefined): string | undefined;
 }
 
 /** What a renderer is created with beyond the device and canvas. */
@@ -186,12 +186,9 @@ export class MaterialFamilies {
     return undefined;
   }
 
-  generatedFragment(
-    path: string,
-    lookup: (path: string) => string | undefined,
-  ): string | undefined {
+  shaderFragment(path: string, lookup: (path: string) => string | undefined): string | undefined {
     for (const family of this.all) {
-      const source = family.generatedFragment(path, lookup);
+      const source = family.shaderFragment(path, lookup);
       if (source !== undefined) return source;
     }
     return undefined;

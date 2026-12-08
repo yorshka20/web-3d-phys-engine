@@ -17,7 +17,7 @@ import {
   type AnimProgram,
   compileAnimGraph,
 } from '@animation/graph/program';
-import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
+import type { HGRPPreset } from '../formats/preset';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { loadHGRPModel } from './model';

@@ -12,20 +12,20 @@ import { ultimateShowSettings } from '@ecs/systems/rendering/visibility';
 import { AnimationClip } from '@animation/clip/types';
 import { createStore } from 'zustand/vanilla';
 import { GLTFModel } from '@renderer/assets/GltfModel';
-import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
+import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@hgrp/render/material/descriptor';
 import {
   HGRP_DEBUG_CHANNELS,
   HGRP_DEBUG_SLOTS,
   HGRP_DEBUG_TERMS,
-} from '@renderer/material/hgrp/debugView';
-import { hgrpMaterialTunables } from '@renderer/material/hgrp/gui';
+} from '@hgrp/render/material/debugView';
+import { hgrpMaterialTunables } from '@hgrp/render/material/gui';
 import {
   applyHGRPShading,
   hgrpMaterialsOf,
   hgrpShadingDiffers,
   type HGRPShadingState,
   snapshotHGRPShading,
-} from '@renderer/material/hgrp/shadingState';
+} from '@hgrp/render/material/shadingState';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
