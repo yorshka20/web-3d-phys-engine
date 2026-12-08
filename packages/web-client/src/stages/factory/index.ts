@@ -3,7 +3,7 @@ import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRende
 import type { World } from '@ecs/core/ecs/World';
 import { FactoryRenderSystem } from '@ecs/systems/factory/FactoryRenderSystem';
 import { FactorySimulationSystem } from '@ecs/systems/factory/FactorySimulationSystem';
-import { type Cell, FactoryWorld, type PlacedPort, step } from '@factory/index';
+import { connectPorts, FactoryWorld, type PlacedPort } from '@factory/index';
 import { loadHGRPFactory } from '@hgrp/prefabs/factory';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import type { CameraConfig, StageSetup } from '../../app/boot';
@@ -121,40 +121,8 @@ function layStarterLine(factory: FactoryWorld): void {
   );
 }
 
-/** A belt from what `from` sends into to what `to` takes from: the shortest free path. */
 function connect(factory: FactoryWorld, from: PlacedPort, to: PlacedPort): void {
-  const start = step(from, from.dir);
-  const end = step(to, ((to.dir + 2) & 3) as PlacedPort['dir']);
-  const path = freePath(factory, start, end);
-  if (!path || !factory.layout.placeBelt(path, { start: from.dir, end: to.dir })) {
-    console.warn(`[factory] no belt from ${start.x},${start.z} to ${end.x},${end.z}`);
+  if (!connectPorts(factory.layout, from, to)) {
+    console.warn(`[factory] no belt from ${from.building.def.id} to ${to.building.def.id}`);
   }
-}
-
-// Breadth-first over the free cells of a bounded area around the two ends
-function freePath(factory: FactoryWorld, start: Cell, end: Cell): Cell[] | undefined {
-  const margin = 8;
-  const inside = (c: Cell) =>
-    c.x >= Math.min(start.x, end.x) - margin &&
-    c.x <= Math.max(start.x, end.x) + margin &&
-    c.z >= Math.min(start.z, end.z) - margin &&
-    c.z <= Math.max(start.z, end.z) + margin;
-  const key = (c: Cell) => `${c.x},${c.z}`;
-  const previous = new Map<string, Cell | null>([[key(start), null]]);
-  const queue: Cell[] = [start];
-  while (queue.length > 0) {
-    const cell = queue.shift()!;
-    if (cell.x === end.x && cell.z === end.z) {
-      const path: Cell[] = [];
-      for (let c: Cell | null = cell; c; c = previous.get(key(c))!) path.unshift(c);
-      return path;
-    }
-    for (const dir of [0, 1, 2, 3] as const) {
-      const next = step(cell, dir);
-      if (previous.has(key(next)) || !inside(next) || factory.layout.occupantAt(next)) continue;
-      previous.set(key(next), cell);
-      queue.push(next);
-    }
-  }
-  return undefined;
 }

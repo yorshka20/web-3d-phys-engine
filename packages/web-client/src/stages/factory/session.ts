@@ -3,9 +3,11 @@ import {
   type BuildingHandle,
   type BuildingPlacement,
   type BeltEnds,
+  beltRun,
   blueprintFits,
   buildBlueprint,
   captureBlueprint,
+  centredOrigin,
   type Cell,
   cellKey,
   DIR_X,
@@ -19,6 +21,7 @@ import {
   type Layer,
   footprintSize,
   inspectBuilding,
+  portCells,
   type PlaceCheck,
   placeBlueprint,
   type PlacedBlueprint,
@@ -683,31 +686,14 @@ export class FactorySession {
 
   /** Where a building goes when the pointer is on `cell`: its footprint centred there. */
   private buildOrigin(building: string, cell: Cell, rotation: Rotation): Cell {
-    const def = this.factory!.factory.rules.buildings.get(building)!;
-    const [width, depth] = footprintSize(def.footprint[0], def.footprint[1], rotation);
-    return { x: cell.x - Math.floor((width - 1) / 2), z: cell.z - Math.floor((depth - 1) / 2) };
+    return centredOrigin(this.factory!.factory.rules.buildings.get(building)!, cell, rotation);
   }
 
-  // The belt (or pipe) being laid (a single cell before it starts): an L from its start (along
-  // x, then z) to `end`, joining at its ends the belts (pipes) and ports of its layer it meets.
-  // Items run from the first click to the second: a belt laid the wrong way joins nothing
+  // The belt (or pipe) being laid, from its start (a single cell before it starts) to `end`
   private beltTo(end: Cell, layer: Layer): { path: Cell[]; ends: BeltEnds } | undefined {
-    const start = this.beltStart ?? end;
     const layout = this.factory?.factory.layout;
-    if (!start || !layout) return undefined;
-    const path: Cell[] = [start];
-    let { x, z } = start;
-    while (x !== end.x) path.push({ x: (x += Math.sign(end.x - x)), z });
-    while (z !== end.z) path.push({ x, z: (z += Math.sign(end.z - z)) });
-    // A single cell off any port faces the way the player has turned the tool
-    const facing = path.length === 1 ? this.store.getState().rotation : undefined;
-    return {
-      path,
-      ends: {
-        start: layout.entryInto(start, layer) ?? facing,
-        end: layout.exitFrom(end, layer),
-      },
-    };
+    if (!layout) return undefined;
+    return beltRun(layout, this.beltStart ?? end, end, layer, this.store.getState().rotation);
   }
 
   private updatePreview(): void {
@@ -810,20 +796,4 @@ export class FactorySession {
   // The items' fixed order (`itemRanks`)
   private readonly compareItems = (a: string, b: string) =>
     (this.itemRanks.get(a) ?? 0) - (this.itemRanks.get(b) ?? 0);
-}
-
-// A cell outside each port, flowing the way the port takes or gives items: which side goes in
-// and which comes out
-function portCells(layout: FactoryLayout, building: BuildingPlacement): PlacedBelt[] {
-  const beside = (port: PlacedPort<BuildingPlacement>, side: 1 | -1): PlacedBelt => ({
-    x: port.x + side * DIR_X[port.dir],
-    z: port.z + side * DIR_Z[port.dir],
-    inDir: port.dir,
-    outDir: port.dir,
-    layer: port.layer,
-  });
-  return [
-    ...layout.inputPorts(building).map((port) => beside(port, -1)),
-    ...layout.outputPorts(building).map((port) => beside(port, 1)),
-  ];
 }

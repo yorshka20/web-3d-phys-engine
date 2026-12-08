@@ -9,3 +9,4 @@ export * from './world';
 export * from './views';
 export * from './blueprint';
 export * from './inspect';
+export * from './placement';
