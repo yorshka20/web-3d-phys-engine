@@ -627,17 +627,13 @@ export class FactorySession {
   // A blueprint goes down whole or not at all: on free cells only, or with `own`, on cells
   // the selection holds too (it is the selection being moved)
   private blocks(placed: PlacedBlueprint, own = false): boolean {
-    return !blueprintFits(
-      this.factory!.factory.layout,
-      placed,
-      own
-        ? (occupant) =>
-            'handle' in occupant
-              ? this.selection.buildings.has(occupant.handle)
-              : this.selection.belts.has(cellKey(occupant.x, occupant.z))
-        : undefined,
-    );
+    return !blueprintFits(this.factory!.factory.layout, placed, own ? this.holds : undefined);
   }
+
+  private readonly holds = (occupant: PlacedBuilding | PlacedBelt): boolean =>
+    'handle' in occupant
+      ? this.selection.buildings.has(occupant.handle)
+      : this.selection.belts.has(cellKey(occupant.x, occupant.z));
 
   /**
    * A drag from `cell` starts moving the selection, when `cell` holds part of it: the selection
@@ -647,11 +643,7 @@ export class FactorySession {
     const factory = this.factory?.factory;
     const occupant = factory?.layout.occupantAt(cell);
     if (!factory || !occupant || !this.store.getState().editing) return false;
-    const held =
-      'handle' in occupant
-        ? this.selection.buildings.has(occupant.handle)
-        : this.selection.belts.has(cellKey(occupant.x, occupant.z));
-    if (!held) return false;
+    if (!this.holds(occupant)) return false;
     const { buildings, belts } = this.selected();
     this.moving = { from: cell, blueprint: captureBlueprint(factory, buildings, belts) };
     this.updatePreview();
