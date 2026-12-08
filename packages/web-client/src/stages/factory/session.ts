@@ -495,10 +495,18 @@ export class FactorySession {
     this.setTool({ kind: 'paste' });
   }
 
-  /** X: remove what is selected, or with nothing selected, take the remove tool. */
+  /**
+   * X: put the remove tool down when it is in hand; otherwise remove what is selected, or with
+   * nothing selected, take the remove tool.
+   */
   removeSelectedOrErase(): void {
     const layout = this.factory?.factory.layout;
-    if (!layout || !this.store.getState().editing) return;
+    const { editing, tool } = this.store.getState();
+    if (!layout || !editing) return;
+    if (tool.kind === 'erase') {
+      this.setTool({ kind: 'select' });
+      return;
+    }
     const { buildings, belts } = this.selected();
     if (buildings.length + belts.length === 0) {
       this.setTool({ kind: 'erase' });

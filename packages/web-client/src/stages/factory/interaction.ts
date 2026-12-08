@@ -227,8 +227,8 @@ export function installFactoryInput(world: World, session: FactorySession): () =
       code: 'KeyX',
       key: 'X',
       description: {
-        en: 'Remove the selection; with nothing selected, the remove tool',
-        zh: '删除所选；未选中时为拆除工具',
+        en: 'Remove the selection; with nothing selected, the remove tool on and off',
+        zh: '删除所选；未选中时进入 / 退出拆除模式',
       },
       handler: () => session.removeSelectedOrErase(),
     }),
@@ -249,8 +249,8 @@ export function installFactoryInput(world: World, session: FactorySession): () =
       code: 'Escape',
       key: 'Esc',
       description: {
-        en: 'Cancel the belt being laid, then back to selecting, then clear the selection',
-        zh: '取消正在铺的传送带，再按回到选择，再按清空所选',
+        en: 'Cancel, as a right click does: the belt being laid, then back to selecting, then the selection',
+        zh: '取消（同右键点击）：先取消正在铺的传送带，再回到选择，再清空所选',
       },
       handler: () => session.cancel(),
     }),
