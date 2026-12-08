@@ -105,7 +105,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     );
 
     let rgb = clamp(
-        tinted.rgb * hgrp_vfx_exposure_scale(p.ignore_post_exposure),
+        tinted.rgb * post_exposure_scale(p.ignore_post_exposure),
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     );

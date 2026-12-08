@@ -78,6 +78,6 @@ fn hgrp_liteffect_parallax(
     let pulse = (cos(time_data.time * 0.05 * p.parallax_anim_speed + p.parallax_anim_random * (origin.x + origin.y + origin.z)) +
         (p.parallax_min_brightness + 1.0) / dim) * (dim * 0.5);
     let layer_color = clamp(c * (mask * fresnel) * mask * pulse, vec3<f32>(0.0), vec3<f32>(1000.0)) *
-        hgrp_vfx_exposure_scale(select(0.0, 1.0, p.parallax_ignore_post_exposure != 0.0));
+        post_exposure_scale(select(0.0, 1.0, p.parallax_ignore_post_exposure != 0.0));
     return select(vec3<f32>(0.0), layer_color * p.parallax_intensity, mask > 0.01);
 }

@@ -26,7 +26,7 @@ fn fs_main(input: HGRPVfxCharacterOutlineVaryings) -> @location(0) vec4<f32> {
         1.0,
     );
     let rgb = clamp(
-        p.tint_color.rgb * p.tint_intensity * hgrp_vfx_exposure_scale(p.ignore_post_exposure),
+        p.tint_color.rgb * p.tint_intensity * post_exposure_scale(p.ignore_post_exposure),
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     ) * alpha;

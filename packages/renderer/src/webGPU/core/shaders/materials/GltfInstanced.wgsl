@@ -172,7 +172,7 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
         let glow = mask.r * input.emission + mask.g * batch.emission_green.rgb +
             mask.b * batch.emission_blue.rgb;
         emissive += glow * mix(vec3<f32>(1.0), base_color.rgb, batch.emission.z) *
-            hgrp_vfx_exposure_scale(batch.emission.w);
+            post_exposure_scale(batch.emission.w);
     }
     let color = default_lit(surface, view) + emissive;
 

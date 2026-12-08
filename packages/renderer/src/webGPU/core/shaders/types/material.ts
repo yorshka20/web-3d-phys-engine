@@ -1,5 +1,4 @@
 import { VertexFormat } from '../../../../geometry';
-import { HGRPPermutationShaderId } from '../../../../material/hgrp';
 import { ShaderModule, ShaderParamDefinition } from './shader';
 
 /**
@@ -392,18 +391,6 @@ export interface FlowInstancedShaderModule extends ShaderModule {
  */
 export interface IconInstancedShaderModule extends ShaderModule {
   id: 'icon_instanced_shader';
-  type: 'render';
-  compilationOptions: {
-    vertexFormat: VertexFormat[];
-    defines?: Record<string, never>;
-  };
-}
-
-/**
- * HGRP Material Shader Module Definition (one module per CharacterNPR variant)
- */
-export interface HGRPMaterialShaderModule extends ShaderModule {
-  id: HGRPPermutationShaderId;
   type: 'render';
   compilationOptions: {
     vertexFormat: VertexFormat[];

@@ -82,7 +82,7 @@ fn fs_main(input: HGRPLitEffectVaryings) -> @location(0) vec4<f32> {
     );
     let edge = p.dissolve_emissive_color.rgb * dissolve.y * p.tint_intensity;
     let rgb = clamp(
-        mix(tinted, edge, dissolve.y) * hgrp_vfx_exposure_scale(p.ignore_post_exposure),
+        mix(tinted, edge, dissolve.y) * post_exposure_scale(p.ignore_post_exposure),
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     );

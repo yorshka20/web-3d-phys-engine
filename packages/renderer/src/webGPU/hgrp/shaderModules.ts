@@ -22,7 +22,7 @@ import {
 } from '../../material/hgrp';
 import { PARTICLE_VERTEX_INCLUDES } from '../core/shaders/create';
 import { shaderFragmentRegistry } from '../core/shaders/registry';
-import { HGRPMaterialShaderModule } from '../core/shaders/types/material';
+import { VertexFormat } from '../../geometry';
 import { ShaderModule } from '../core/shaders/types/shader';
 
 // ---------------------------------------------------------------------------------------
@@ -330,6 +330,7 @@ function hgrpVfxBaseIncludes(
     ...lit,
     ...(entries.shared ? [entries.shared] : []),
     ...vertex,
+    'core/post_exposure.wgsl',
     'core/hgrp_vfx_common.wgsl',
     ...hgrpSubsystemIncludes(permutation),
     'core/hgrp_debug.wgsl',
@@ -352,6 +353,7 @@ function hgrpVfxAdvanceIncludes(permutation: HGRPPermutation): string[] {
     'bindings/shading_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
+    'core/post_exposure.wgsl',
     'core/hgrp_vfx_common.wgsl',
     ...hgrpSubsystemIncludes(permutation),
     'core/hgrp_debug.wgsl',
@@ -414,6 +416,18 @@ const HGRP_RENDER_STATE = {
   frontFace: 'ccw',
   sampleCount: 1,
 } as const;
+
+/**
+ * HGRP Material Shader Module Definition (one module per CharacterNPR variant)
+ */
+export interface HGRPMaterialShaderModule extends ShaderModule {
+  id: HGRPPermutationShaderId;
+  type: 'render';
+  compilationOptions: {
+    vertexFormat: VertexFormat[];
+    defines?: Record<string, never>;
+  };
+}
 
 function createHGRPMaterialShaderModule(shaderId: string): HGRPMaterialShaderModule {
   const permutation = hgrpPermutationForShaderId(shaderId);

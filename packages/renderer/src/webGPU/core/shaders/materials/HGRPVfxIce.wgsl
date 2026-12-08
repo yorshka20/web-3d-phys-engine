@@ -76,7 +76,7 @@ fn fs_main(input: HGRPVfxIceVaryings) -> @location(0) vec4<f32> {
     let rim = hgrp_vfxice_fresnel(view, n_ws);
     color = mix(color, p.fresnel_color.rgb, vec3<f32>(p.fresnel_color.a * rim.x));
     color += p.emissive_color.rgb * nre.w;
-    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1000.0)) * hgrp_vfx_exposure_scale(p.ignore_post_exposure);
+    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1000.0)) * post_exposure_scale(p.ignore_post_exposure);
 
     let source = hgrp_vfxice_dissolve_source(uv_base, main.a);
     let dissolve_dir = (mvp.model_matrix * vec4<f32>(p.dissolve_dir.xyz, 0.0)).xyz;

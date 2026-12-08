@@ -256,7 +256,7 @@ fn fs_main(input: HGRPVfxBaseVaryings) -> @location(0) vec4<f32> {
     rgb = edged.rgb;
     alpha = edged.a;
 
-    let exposure_scale = hgrp_vfx_exposure_scale(p.ignore_post_exposure);
+    let exposure_scale = post_exposure_scale(p.ignore_post_exposure);
     rgb = clamp(
         (rgb + max(rgb - vec3<f32>(p.exp_threshold), vec3<f32>(0.0)) * p.exp_intensity) * exposure_scale,
         vec3<f32>(0.0),

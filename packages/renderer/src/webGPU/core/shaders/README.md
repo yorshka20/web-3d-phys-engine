@@ -87,7 +87,7 @@ own, whose hooks are its `_SAMPLE_TEXn` layers (`lighting/hgrp/vfxbase_*.wgsl`).
 carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfxIce`,
 `HGRPVfxRefract`, `HGRPVfxRadialBlur`, `HGRPVfxAdvance`) each form a family of their own and share
 `core/hgrp_vfx_common.wgsl` (layer-UV rotation, view depth of the depth prepass, screen UV,
-near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_copy` (group 3
+near-camera fade; the exposure pre-division is the engine's `core/post_exposure.wgsl`). Refract and RadialBlur sample `scene_color_copy` (group 3
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
 LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are authored as GBuffer shaders; here they
 shade forward through `lighting/default_lit.wgsl`, a Default Lit BRDF (GGX / Smith /
@@ -167,6 +167,7 @@ shaders/
 ├── core/                    # Core shader fragments
 │   ├── uniforms.wgsl       # Uniform structures (Time, MVP, Material)
 │   ├── unity_uv.wgsl       # Unity-space UV flip and _ST tiling
+│   ├── post_exposure.wgsl  # the pre-division that leaves a color as authored through the exposure
 │   ├── vertex_types.wgsl   # Vertex input/output structures
 │   ├── constants.wgsl      # Global constants
 │   ├── gltf_morphing.wgsl  # glTF morph targets (group-1 bindings 2/3, applied before skinning)

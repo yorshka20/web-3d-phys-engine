@@ -460,7 +460,7 @@ export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
       'lighting/scene_light.wgsl',
       'lighting/default_lit.wgsl',
       'core/unity_uv.wgsl',
-      'core/hgrp_vfx_common.wgsl',
+      'core/post_exposure.wgsl',
     ],
     compilationOptions: {
       vertexFormat: ['gltf'],

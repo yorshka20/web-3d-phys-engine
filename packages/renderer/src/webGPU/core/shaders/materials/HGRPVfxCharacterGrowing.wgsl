@@ -20,7 +20,7 @@ fn fs_main(input: HGRPVfxCharacterGrowingVaryings) -> @location(0) vec4<f32> {
         discard;
     }
     let lambert = max(0.1, dot(normalize(input.world_normal), normalize(scene_lighting.light_dir.xyz)));
-    let c = p.tint_color.rgb * p.tint_intensity * hgrp_vfx_exposure_scale(p.ignore_post_exposure) * lambert;
+    let c = p.tint_color.rgb * p.tint_intensity * post_exposure_scale(p.ignore_post_exposure) * lambert;
     let rgb = clamp(
         c + max(c - vec3<f32>(p.exp_threshold), vec3<f32>(0.0)) * p.exp_intensity,
         vec3<f32>(0.0),

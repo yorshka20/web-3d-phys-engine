@@ -114,6 +114,6 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
         * smoothstep(edge.y + p.edge_fade_intensity, edge.y, abs(local.z));
     let alpha = clamp(fade, 0.0, 1.0) * hgrp_vfxdecal_inside(local) * angle;
     let out_rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1000.0))
-        * hgrp_vfx_exposure_scale(p.ignore_post_exposure) * alpha * alpha;
+        * post_exposure_scale(p.ignore_post_exposure) * alpha * alpha;
     return hgrp_debug_view(vec4<f32>(out_rgb, alpha), unity_uv(uv.mesh));
 }

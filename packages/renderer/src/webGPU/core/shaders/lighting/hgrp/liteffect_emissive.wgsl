@@ -10,5 +10,5 @@ fn hgrp_liteffect_emissive(uv0: vec2<f32>, uv1: vec2<f32>, albedo: vec3<f32>) ->
     let channels = p.emissive_color.rgb * e.r +
         (p.emissive_color_g.rgb * e.g + p.emissive_color_b.rgb * e.b + p.emissive_color_a.rgb * e.a) * p.emissive_type;
     return channels * mix(albedo, vec3<f32>(1.0), vec3<f32>(p.albedo_affect_emissive)) *
-        (hgrp_vfx_exposure_scale(p.ignore_post_exposure) * p.emissive_remap);
+        (post_exposure_scale(p.ignore_post_exposure) * p.emissive_remap);
 }
