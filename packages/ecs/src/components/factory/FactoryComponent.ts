@@ -1,4 +1,4 @@
-import type { FactoryWorld, ItemId, PlacedBelt, PlacedBuilding, Rotation } from '@factory/index';
+import type { BuildingPlacement, FactoryWorld, ItemId, PlacedBelt, Rotation } from '@factory/index';
 import type { FactoryJob } from '@renderer/frame/factory';
 import type { InstanceAtlas, InstanceMaterial } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
@@ -47,11 +47,13 @@ export interface FactoryVisuals {
     /** Height of a cargo model's origin above the ground while it rides a belt. */
     readonly height: number;
   };
+  /** Over a crafter, its recipe's product: one cell of the cargo's atlas */
+  readonly recipe: FactoryMeshPart;
 }
 
 /** Buildings and belts to draw: a layout's, or a placement not made yet. */
 export interface FactoryScene {
-  readonly buildings: Iterable<Pick<PlacedBuilding, 'def' | 'x' | 'z' | 'rot' | 'width' | 'depth'>>;
+  readonly buildings: Iterable<BuildingPlacement>;
   readonly belts: Iterable<PlacedBelt>;
   /** A placement that cannot be made there: drawn in the warning tint */
   readonly blocked?: boolean;

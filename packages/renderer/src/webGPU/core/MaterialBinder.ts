@@ -14,6 +14,7 @@ import {
   packHGRPParams,
 } from '../../material/hgrp';
 import { FLOW_MATERIAL_FLOATS, type FlowMaterial, packFlowMaterial } from '../../material/flow';
+import { ICON_MATERIAL_FLOATS, type IconMaterial, packIconMaterial } from '../../material/icon';
 import { WebGPUMaterialDescriptor } from '../../material/types';
 
 // The renderer's default textures (WebGPURenderer.createDefaultGLTFTextures) that stand in for
@@ -62,6 +63,7 @@ export interface MaterialBindings {
 // resources go with (drawOwnership.ts). A source without owners (a library effect's particle
 // batch) leaves them to the renderer.
 const FLOW_MATERIAL_LAYOUT_ID = 'flowMaterialBindGroupLayout';
+const ICON_MATERIAL_LAYOUT_ID = 'iconMaterialBindGroupLayout';
 
 export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'> &
   Partial<Pick<RenderData, 'entityId' | 'assetId'>>;
@@ -99,6 +101,7 @@ export class MaterialBinder {
   // Every material's params are packed here in turn; writeBuffer copies them out at once
   private paramsScratch = new Float32Array(0);
   private readonly flowScratch = new Float32Array(FLOW_MATERIAL_FLOATS);
+  private readonly iconScratch = new Float32Array(ICON_MATERIAL_FLOATS);
 
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
@@ -382,6 +385,37 @@ export class MaterialBinder {
         { binding: 5, visibility: fragment, sampler: { type: 'filtering' } },
       ],
       label: 'Flow Material Bind Group Layout',
+    });
+  }
+
+  /** Group 2 of an icon material (materials/IconInstanced.wgsl): its uniforms alone. */
+  ensureIconMaterialBindGroup(
+    source: Omit<MaterialSource, 'material'> & { material: IconMaterial },
+  ): GPUBindGroup {
+    const materialId = dataKey(source, source.materialKey);
+    const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
+      type: BufferType.UNIFORM,
+      size: ICON_MATERIAL_FLOATS * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(buffer, 0, packIconMaterial(source.material, this.iconScratch));
+    return this.bindGroupManager.ensureBindGroup(scoped(materialId, 'bind'), () => ({
+      layout: this.iconMaterialLayout(),
+      entries: [{ binding: 0, resource: { buffer } }],
+      label: `${materialId.key}/bind`,
+    }));
+  }
+
+  iconMaterialLayout(): GPUBindGroupLayout {
+    return this.bindGroupManager.safeGetBindGroupLayout(ICON_MATERIAL_LAYOUT_ID, {
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: { type: 'uniform' },
+        },
+      ],
+      label: 'Icon Material Bind Group Layout',
     });
   }
 

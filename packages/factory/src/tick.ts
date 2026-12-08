@@ -94,6 +94,7 @@ function startRecipe(g: FactoryGraph, s: FactoryState, b: number, progress: numb
       s.slotCount[inputSlot(g, s, b, g.stackItem[stack])] -= g.stackCount[stack];
     }
     s.activeRecipe[b] = recipe;
+    s.lastRecipe[b] = recipe;
     s.progress[b] = progress;
     return;
   }

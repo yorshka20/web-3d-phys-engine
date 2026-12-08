@@ -120,6 +120,7 @@ interface Snapshot {
       slots: { item: ItemId; count: number }[];
       active: string | null;
       pinned: string | null;
+      last: string | null;
       progress: number;
       cursor: number;
     }
@@ -155,6 +156,7 @@ function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
       slots,
       active: s.activeRecipe[b] >= 0 ? g.recipes[s.activeRecipe[b]] : null,
       pinned: s.pinnedRecipe[b] >= 0 ? g.recipes[s.pinnedRecipe[b]] : null,
+      last: s.lastRecipe[b] >= 0 ? g.recipes[s.lastRecipe[b]] : null,
       progress: s.progress[b],
       cursor: s.cursor[b],
     });
@@ -225,6 +227,7 @@ function restoreSnapshot(g: FactoryGraph, s: FactoryState, snapshot: Snapshot): 
     s.activeRecipe[b] = active ?? -1;
     s.progress[b] = active === undefined && old.active !== null ? 0 : old.progress;
     s.pinnedRecipe[b] = old.pinned === null ? -1 : (g.recipeIndex.get(old.pinned) ?? -1);
+    s.lastRecipe[b] = old.last === null ? -1 : (g.recipeIndex.get(old.last) ?? -1);
     s.cursor[b] = old.cursor;
   });
 }

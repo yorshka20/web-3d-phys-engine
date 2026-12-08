@@ -3,6 +3,8 @@ import type { FactoryMeshPart, FactoryVisuals } from '@ecs/components/factory/Fa
 import type { GLTFMaterial, GLTFModel } from '@renderer/assets/GltfModel';
 import type { InstanceAtlas, InstanceMaterial } from '@renderer/frame/types';
 import type { FlowMaterial } from '@renderer/material/flow';
+import type { IconMaterial } from '@renderer/material/icon';
+import { createGltfQuad } from '@renderer/geometry/gltfQuad';
 import { isCompressedTexture } from '@renderer/assets/ktx2/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -18,6 +20,29 @@ const ROOT = '_factory/';
 
 const BELT_LOOK = { opacity: 0.35, rim: 2, sweep: 1, arrows: 2 };
 
+// Items ride the belts as their icons lying on the belt; a crafter's recipe shows as its
+// product's icon on a plate turned to the camera
+const CARGO_ICON: Omit<IconMaterial, 'materialKey'> = {
+  materialType: 'icon',
+  facing: 'up',
+  size: 0.6,
+  padding: 0,
+  backing: [0, 0, 0, 0],
+  cornerRadius: 0,
+  doubleSided: true,
+};
+const RECIPE_ICON: Omit<IconMaterial, 'materialKey'> = {
+  materialType: 'icon',
+  facing: 'camera',
+  size: 1.2,
+  padding: 0.14,
+  backing: [0.035, 0.04, 0.05, 0.85],
+  cornerRadius: 0.18,
+  doubleSided: true,
+};
+// Above the belt's surface, so the icon is not lost in it
+const CARGO_HEIGHT = 0.12;
+
 export interface HGRPFactory {
   readonly catalog: HGRPFactoryCatalog;
   readonly rules: FactoryRules;
@@ -26,12 +51,12 @@ export interface HGRPFactory {
 
 /**
  * The factory of an asset set: its rules, and the models of every building the rules place,
- * the belt pieces and the cargo, loaded and ready to draw.
+ * the belt pieces and the item icons, loaded and ready to draw.
  *
  * The lit materials are read as glTF PBR: base color, normal, the ORM map (occlusion,
  * roughness, metallic), alpha test. The belts' are flow materials: unlit, translucent, their
- * sweep and arrows travelling along the belt. Emission and the cargo's NRO map are the factory
- * material module's (design factory §5) and stay off here.
+ * sweep and arrows travelling along the belt. Emission is the factory material module's
+ * (design factory §5) and stays off here.
  */
 export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
   const catalog = await set.json<HGRPFactoryCatalog>(
@@ -43,7 +68,7 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
   const loader = new FactoryLoader(set, catalog);
 
   const atlas = await loader.atlas();
-  const [buildings, straight, left, right, cargo] = await Promise.all([
+  const [buildings, straight, left, right] = await Promise.all([
     Promise.all(
       [...rules.buildings.values()].map(async (def) => {
         const building = catalog.buildings[def.id];
@@ -57,8 +82,15 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     loader.unit(catalog.belt.pieces.straight),
     loader.unit(catalog.belt.pieces.left),
     loader.unit(catalog.belt.pieces.right),
-    loader.unit(catalog.cargo, atlas),
   ]);
+  // The quad and the icon materials live as long as the atlas they draw from
+  const icon = (key: string, look: Omit<IconMaterial, 'materialKey'>): FactoryMeshPart => ({
+    assetId: atlas.texture,
+    geometryId: ICON_QUAD,
+    geometryData: ICON_QUAD_GEOMETRY,
+    material: { ...look, materialKey: `factory:icon:${key}` },
+    atlas,
+  });
 
   const iconCell = new Map<string, number>();
   for (const [id, item] of Object.entries(catalog.items)) {
@@ -77,11 +109,14 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
         left: { parts: left, turn: 1 },
         right: { parts: right, turn: 3 },
       },
-      // The cargo model's origin is on its bottom face, and the belts lie on the ground
-      cargo: { parts: cargo, iconCell, height: 0 },
+      cargo: { parts: [icon('cargo', CARGO_ICON)], iconCell, height: CARGO_HEIGHT },
+      recipe: icon('recipe', RECIPE_ICON),
     },
   };
 }
+
+const ICON_QUAD = 'factory:iconQuad';
+const ICON_QUAD_GEOMETRY = createGltfQuad();
 
 class FactoryLoader {
   private readonly units = new Map<string, Promise<FactoryMeshPart[]>>();

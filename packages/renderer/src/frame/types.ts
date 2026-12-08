@@ -5,6 +5,7 @@ import { VfxVertexStream } from '../assets/vfx/types';
 import type { FactoryJob, InstanceStream } from './factory';
 import { GeometryData } from '../geometry/GeometryFactory';
 import type { FlowMaterial } from '../material/flow';
+import type { IconMaterial } from '../material/icon';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '../material/types';
 import { Vec3 } from '../types/base';
@@ -315,9 +316,9 @@ export type InstanceRecords =
   | { kind: 'upload'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
   | { kind: 'stream'; stream: InstanceStream; draw: number };
 
-// What an instance batch is drawn with: a glTF material (shaded, in the opaque walk) or a flow
-// material (unlit and blended, after the opaque batches)
-export type InstanceMaterial = GLTFMaterial | FlowMaterial;
+// What an instance batch is drawn with: a glTF material (shaded, in the opaque walk), or a flow
+// or icon material (unlit and blended, after the opaque batches)
+export type InstanceMaterial = GLTFMaterial | FlowMaterial | IconMaterial;
 
 // Many copies of one glTF primitive with one material: one instanced draw
 export interface InstanceBatch {

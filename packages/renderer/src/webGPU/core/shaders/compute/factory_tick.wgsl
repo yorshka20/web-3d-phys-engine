@@ -121,6 +121,7 @@ fn start_recipe(b: i32, progress: i32) {
       set_s(p.s_slot_count, slot, s(p.s_slot_count, slot) - g(p.g_stack_count, stack));
     }
     set_s(p.s_active_recipe, b, recipe);
+    set_s(p.s_last_recipe, b, recipe);
     set_s(p.s_progress, b, progress);
     return;
   }

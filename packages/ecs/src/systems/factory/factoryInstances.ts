@@ -16,9 +16,9 @@ export class PartInstances {
 
   /**
    * Appends an instance turned about +y so that its +z points along (dirX, dirZ), a unit
-   * vector, and placed at (x, y, z).
+   * vector, scaled by `scale` and placed at (x, y, z).
    */
-  push(x: number, y: number, z: number, dirX: number, dirZ: number, param = 0): void {
+  push(x: number, y: number, z: number, dirX: number, dirZ: number, param = 0, scale = 1): void {
     if ((this.count + 1) * MESH_INSTANCE_FLOATS > this.instances.length) {
       const grown = new Float32Array(this.instances.length * 2);
       grown.set(this.instances);
@@ -26,9 +26,11 @@ export class PartInstances {
     }
     const o = this.count++ * MESH_INSTANCE_FLOATS;
     const out = this.instances;
-    out.set([dirZ, 0, dirX, x], o + MESH_INSTANCE.row0);
-    out.set([0, 1, 0, y], o + MESH_INSTANCE.row1);
-    out.set([-dirX, 0, dirZ, z], o + MESH_INSTANCE.row2);
+    const c = dirZ * scale;
+    const s = dirX * scale;
+    out.set([c, 0, s, x], o + MESH_INSTANCE.row0);
+    out.set([0, scale, 0, y], o + MESH_INSTANCE.row1);
+    out.set([-s, 0, c, z], o + MESH_INSTANCE.row2);
     out.set([param, 0, 0, 0], o + MESH_INSTANCE.params);
   }
 }

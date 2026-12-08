@@ -19,7 +19,11 @@ import {
   createMeshInstanceBufferLayout,
 } from '../../core/pipeline/vertexLayouts';
 import { scoped } from '../../core/resourceGraph';
-import { FLOW_INSTANCED_SHADER_ID, GLTF_INSTANCED_SHADER_ID } from '../../core/shaders/create';
+import {
+  FLOW_INSTANCED_SHADER_ID,
+  GLTF_INSTANCED_SHADER_ID,
+  ICON_INSTANCED_SHADER_ID,
+} from '../../core/shaders/create';
 import { ShaderManager } from '../../core/shaders/ShaderManager';
 import { TextureManager } from '../../core/TextureManager';
 import { BufferType } from '../../core/types';
@@ -37,7 +41,7 @@ const BATCH_UNIFORM_FLOATS = 12;
  *
  * Draws FrameData.instances: one instanced draw per batch, after the opaque walk, in the same
  * pass, the solid glTF-material batches first, then the blended ones testing depth without
- * writing it: flow materials, then ghosts. Buffer 0 is the batch's glTF primitive, buffer 1 its
+ * writing it: flow and icon materials, then ghosts. Buffer 0 is the batch's glTF primitive, buffer 1 its
  * instance records; group 1 the world-space camera and the batch's uniforms and atlas, group 2
  * the material as MaterialBinder builds it for a single draw, group 3 (glTF materials) the
  * HGRP frame globals their scene lighting reads. The pipelines are the stage's own: an instance
@@ -122,9 +126,14 @@ export class InstanceStage {
 
   private materialOf(batch: InstanceBatch): GPUBindGroup {
     const { material } = batch;
-    return material.materialType === 'flow'
-      ? this.materialBinder.ensureFlowMaterialBindGroup({ ...batch, material })
-      : this.materialBinder.ensureMaterialBindings({ ...batch, material }).group2!;
+    switch (material.materialType) {
+      case 'flow':
+        return this.materialBinder.ensureFlowMaterialBindGroup({ ...batch, material });
+      case 'icon':
+        return this.materialBinder.ensureIconMaterialBindGroup({ ...batch, material });
+      default:
+        return this.materialBinder.ensureMaterialBindings({ ...batch, material }).group2!;
+    }
   }
 
   private geometryOf(batch: InstanceBatch) {
@@ -229,18 +238,26 @@ export class InstanceStage {
 
   private describePipeline(batch: InstanceBatch): GPURenderPipelineDescriptor {
     const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const flow = batch.material.materialType === 'flow';
-    const blended = flow || batch.ghost !== undefined;
-    const materialLayout = flow
-      ? this.materialBinder.flowMaterialLayout()
-      : this.bindGroupManager.getBindGroupLayout(GLTF_MATERIAL_LAYOUT_ID);
+    const family = batch.material.materialType;
+    const lit = family === 'gltf';
+    const blended = !lit || batch.ghost !== undefined;
+    const materialLayout =
+      family === 'flow'
+        ? this.materialBinder.flowMaterialLayout()
+        : family === 'icon'
+          ? this.materialBinder.iconMaterialLayout()
+          : this.bindGroupManager.getBindGroupLayout(GLTF_MATERIAL_LAYOUT_ID);
     if (!timeLayout || !materialLayout) {
       throw new Error('Bind group layouts of the instanced pipeline not found');
     }
     const groups = [timeLayout, this.transformLayout(), materialLayout];
-    if (!flow) groups.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
+    if (lit) groups.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
     const shaderModule = this.shaderManager.getShaderModule(
-      flow ? FLOW_INSTANCED_SHADER_ID : GLTF_INSTANCED_SHADER_ID,
+      family === 'flow'
+        ? FLOW_INSTANCED_SHADER_ID
+        : family === 'icon'
+          ? ICON_INSTANCED_SHADER_ID
+          : GLTF_INSTANCED_SHADER_ID,
     );
     const culling = materialFaceCulling(batch.material);
     const label = `instance_pipeline_${batch.material.materialType}${batch.ghost ? '_ghost' : ''}_${culling}`;
@@ -275,7 +292,9 @@ export class InstanceStage {
       depthStencil: {
         format: this.context.getDepthStencilFormat(),
         depthWriteEnabled: !blended,
-        depthCompare: 'less',
+        // A ghost may lie exactly over a drawn instance of the same mesh (a highlight): equal
+        // depth must pass
+        depthCompare: batch.ghost ? 'less-equal' : 'less',
       },
     };
   }

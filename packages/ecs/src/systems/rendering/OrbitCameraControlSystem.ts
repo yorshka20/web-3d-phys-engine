@@ -177,7 +177,11 @@ export class OrbitCameraControlSystem extends System {
       state.goalElevation = clampElevation(state.goalElevation, config);
     }
 
-    if (inputState.mouseButtons.has(config.panButton) && config.enablePan && !targetLocked) {
+    if (
+      config.panButtons.some((button) => inputState.mouseButtons.has(button)) &&
+      config.enablePan &&
+      !targetLocked
+    ) {
       this.handleMousePanning(entity, control, mouseDeltaX, mouseDeltaY, config);
     }
 
@@ -201,10 +205,11 @@ export class OrbitCameraControlSystem extends System {
     const sensitivity = config.panSensitivity;
     const [right, up] = panAxes(state.azimuth, state.elevation, config.panPlane);
 
-    // Pan the target in camera space
-    const panX = right[0] * deltaX * sensitivity;
-    const panY = right[1] * deltaX * sensitivity;
-    const panZ = right[2] * deltaX * sensitivity;
+    // The ground follows the pointer: a drag right moves the target left, a drag down (screen y
+    // grows) moves it up the screen
+    const panX = -right[0] * deltaX * sensitivity;
+    const panY = -right[1] * deltaX * sensitivity;
+    const panZ = -right[2] * deltaX * sensitivity;
 
     const panUpX = up[0] * deltaY * sensitivity;
     const panUpY = up[1] * deltaY * sensitivity;

@@ -62,6 +62,7 @@ export const FACTORY_STATE_TABLES = [
   'activeRecipe',
   'progress',
   'pinnedRecipe',
+  'lastRecipe',
   'status',
   'cursor',
   'offer',

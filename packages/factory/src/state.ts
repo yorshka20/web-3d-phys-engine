@@ -23,6 +23,8 @@ export class FactoryState {
   readonly progress: Int32Array;
   /** Recipe the player chose (index into `graph.recipes`), -1 to pick automatically. */
   readonly pinnedRecipe: Int32Array;
+  /** The recipe started last, -1 before the first: what the building makes, between crafts too. */
+  readonly lastRecipe: Int32Array;
   readonly status: Uint8Array;
   readonly cursor: Int32Array;
 
@@ -44,6 +46,7 @@ export class FactoryState {
     this.activeRecipe = new Int32Array(buildings).fill(-1);
     this.progress = new Int32Array(buildings);
     this.pinnedRecipe = new Int32Array(buildings).fill(-1);
+    this.lastRecipe = new Int32Array(buildings).fill(-1);
     this.status = new Uint8Array(buildings);
     this.cursor = new Int32Array(buildings);
     this.offer = new Int32Array(graph.linkCount).fill(-1);

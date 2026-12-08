@@ -388,6 +388,18 @@ export interface FlowInstancedShaderModule extends ShaderModule {
 }
 
 /**
+ * An icon material's instanced draw (InstanceBatch, material/icon.ts)
+ */
+export interface IconInstancedShaderModule extends ShaderModule {
+  id: 'icon_instanced_shader';
+  type: 'render';
+  compilationOptions: {
+    vertexFormat: VertexFormat[];
+    defines?: Record<string, never>;
+  };
+}
+
+/**
  * HGRP Material Shader Module Definition (one module per CharacterNPR variant)
  */
 export interface HGRPMaterialShaderModule extends ShaderModule {

@@ -191,7 +191,7 @@ export interface CameraConfig {
   enableZoom?: boolean;
   enableRotation?: boolean;
   rotateButton?: number;
-  panButton?: number;
+  panButtons?: readonly number[];
   panPlane?: 'view' | 'ground';
 
   // Distance limits
@@ -225,7 +225,7 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
     enableZoom = true,
     enableRotation = true,
     rotateButton = 0,
-    panButton = 2,
+    panButtons = [2],
     panPlane = 'view',
 
     // Distance limits
@@ -287,7 +287,7 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
         enableZoom,
         enableRotation,
         rotateButton,
-        panButton,
+        panButtons,
         panPlane,
       },
     },

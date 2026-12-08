@@ -25,6 +25,9 @@ export interface PlacedBuilding {
   readonly depth: number;
 }
 
+/** Where a building stands, placed or about to be. */
+export type BuildingPlacement = Omit<PlacedBuilding, 'handle'>;
+
 /** A belt cell: items enter moving `inDir` and leave moving `outDir` (they differ on a corner). */
 export interface PlacedBelt {
   readonly x: number;
@@ -34,8 +37,8 @@ export interface PlacedBelt {
 }
 
 /** A building port placed in the world: `x`, `z` is the footprint cell the port sits on. */
-export interface PlacedPort {
-  readonly building: PlacedBuilding;
+export interface PlacedPort<B extends BuildingPlacement = PlacedBuilding> {
+  readonly building: B;
   readonly index: number;
   readonly x: number;
   readonly z: number;
@@ -183,13 +186,13 @@ export class FactoryLayout {
     return true;
   }
 
-  inputPorts(building: PlacedBuilding): PlacedPort[] {
+  inputPorts<B extends BuildingPlacement>(building: B): PlacedPort<B>[] {
     return building.def.inputs.map((port, index) =>
       this.placePort(building, port.cell, port.dir, index),
     );
   }
 
-  outputPorts(building: PlacedBuilding): PlacedPort[] {
+  outputPorts<B extends BuildingPlacement>(building: B): PlacedPort<B>[] {
     return building.def.outputs.map((port, index) =>
       this.placePort(building, port.cell, port.dir, index),
     );
@@ -255,12 +258,12 @@ export class FactoryLayout {
     return def.role.yields.some((y) => y.item === item) ? item : undefined;
   }
 
-  private placePort(
-    building: PlacedBuilding,
+  private placePort<B extends BuildingPlacement>(
+    building: B,
     cell: readonly [number, number],
     dir: Dir,
     index: number,
-  ): PlacedPort {
+  ): PlacedPort<B> {
     const [x, z] = rotateFootprintCell(
       cell[0],
       cell[1],

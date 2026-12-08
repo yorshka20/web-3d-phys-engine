@@ -1,6 +1,10 @@
-import type { FactoryGraph } from '@factory/index';
+import type { FactoryGraph, FactoryWorld } from '@factory/index';
 import type { InstanceBatch, InstanceRecords } from '@renderer/frame/types';
-import { FactoryComponent, type FactoryMeshPart } from '../../components/factory/FactoryComponent';
+import {
+  FactoryComponent,
+  type FactoryMeshPart,
+  type FactoryVisuals,
+} from '../../components/factory/FactoryComponent';
 import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
@@ -12,10 +16,14 @@ import { PartBatches, sceneInstances } from './factoryInstances';
 const GHOST: InstanceBatch['ghost'] = [0.35, 0.8, 1, 0.45];
 const GHOST_BLOCKED: InstanceBatch['ghost'] = [1, 0.25, 0.2, 0.45];
 
+// How far over a crafter's top the centre of its recipe icon floats
+const RECIPE_LIFT = 0.9;
+
 interface Drawn {
   layoutVersion: number;
   readonly layout: PartBatches;
   readonly preview: PartBatches;
+  readonly recipes: PartBatches;
 }
 
 /**
@@ -26,6 +34,7 @@ interface Drawn {
 export class FactoryRenderSystem extends System {
   private readonly drawn = new Map<number, Drawn>();
   private readonly iconCells = new WeakMap<FactoryGraph, Int32Array>();
+  private readonly heights = new WeakMap<FactoryVisuals, Map<string, number>>();
 
   constructor() {
     super('FactoryRenderSystem', SystemPriorities.FACTORY_RENDER, 'render');
@@ -53,6 +62,42 @@ export class FactoryRenderSystem extends System {
     return table;
   }
 
+  // The top of a building's meshes above the ground
+  private heightOf(visuals: FactoryVisuals, building: string): number {
+    let heights = this.heights.get(visuals);
+    if (!heights) {
+      heights = new Map();
+      this.heights.set(visuals, heights);
+    }
+    let height = heights.get(building);
+    if (height === undefined) {
+      height = 0;
+      for (const part of visuals.buildings.get(building) ?? []) {
+        height = Math.max(height, part.geometryData.bounds.max[1]);
+      }
+      heights.set(building, height);
+    }
+    return height;
+  }
+
+  // Over each crafter, the product (first output) of its pinned recipe, else of the one it
+  // started last
+  private recipeInstances(factory: FactoryWorld, visuals: FactoryVisuals, out: PartBatches): void {
+    out.clear();
+    const { graph, state } = factory;
+    graph.buildings.forEach((building, b) => {
+      const recipe = state.pinnedRecipe[b] >= 0 ? state.pinnedRecipe[b] : state.lastRecipe[b];
+      if (recipe < 0) return;
+      const item = factory.layout.rules.recipes.get(graph.recipes[recipe])?.outputs[0]?.item;
+      const cell = item === undefined ? undefined : visuals.cargo.iconCell.get(item);
+      if (cell === undefined) return;
+      const x = building.x + (building.width - 1) / 2;
+      const z = building.z + (building.depth - 1) / 2;
+      const y = this.heightOf(visuals, building.def.id) + RECIPE_LIFT;
+      out.of(visuals.recipe).push(x, y, z, 0, 1, cell);
+    });
+  }
+
   update(): void {
     for (const entity of this.world.getEntitiesWithComponents([
       FactoryComponent,
@@ -68,7 +113,12 @@ export class FactoryRenderSystem extends System {
       }
       let drawn = this.drawn.get(entity.numericId);
       if (!drawn) {
-        drawn = { layoutVersion: -1, layout: new PartBatches(), preview: new PartBatches() };
+        drawn = {
+          layoutVersion: -1,
+          layout: new PartBatches(),
+          preview: new PartBatches(),
+          recipes: new PartBatches(),
+        };
         this.drawn.set(entity.numericId, drawn);
       }
       if (drawn.layoutVersion !== factory.layout.version) {
@@ -81,6 +131,7 @@ export class FactoryRenderSystem extends System {
         drawn.layoutVersion = factory.layout.version;
       }
       sceneInstances(preview ?? { buildings: [], belts: [] }, visuals, drawn.preview);
+      this.recipeInstances(factory, visuals, drawn.recipes);
 
       const cargoParts = visuals.cargo.parts;
       const job = factoryJob(entity.numericId, component, (graph) => ({
@@ -99,6 +150,7 @@ export class FactoryRenderSystem extends System {
       const flowSpeed = factory.speed.belt;
       render.batches = [
         ...batchesOf(entity, 'layout', drawn.layout, { flowSpeed }),
+        ...batchesOf(entity, 'recipe', drawn.recipes, {}),
         ...cargoParts.map((part, draw) =>
           batchOf(entity, `cargo:${draw}`, part, {
             kind: 'stream',

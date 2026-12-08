@@ -36,7 +36,7 @@ export interface CameraControlConfig {
     enableRotation: boolean; // Allow rotation with the rotate button
     // Mouse buttons (MouseEvent.button) whose drag rotates around the target and pans it
     rotateButton: number;
-    panButton: number;
+    panButtons: readonly number[];
     // 'view' pans in the camera plane; 'ground' keeps the target at its height, moving it over
     // the horizontal plane (a drag or W moves the view across the floor, not into it)
     panPlane: 'view' | 'ground';
@@ -184,7 +184,7 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
       enableZoom: true,
       enableRotation: true,
       rotateButton: 0,
-      panButton: 2,
+      panButtons: [2],
       panPlane: 'view',
       minElevation: -MAX_ORBIT_ELEVATION,
       maxElevation: MAX_ORBIT_ELEVATION,

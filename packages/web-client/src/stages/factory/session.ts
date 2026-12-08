@@ -1,16 +1,22 @@
 import type { FactoryComponent } from '@ecs/components/factory/FactoryComponent';
 import {
   type BuildingHandle,
+  type BuildingPlacement,
   type BeltEnds,
   type Cell,
+  DIR_X,
+  DIR_Z,
   type FactorySpeed,
   footprintSize,
   type PlaceCheck,
+  type PlacedBelt,
+  type PlacedPort,
   type Rotation,
   STATUS_BLOCKED,
   STATUS_WORKING,
   turn,
 } from '@factory/index';
+import type { FactoryCameraViews } from './camera';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import type { HGRPFactoryCatalog } from '@hgrp/formats/factory';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -96,6 +102,8 @@ export class FactorySession {
     ),
   );
   catalog?: HGRPFactoryCatalog;
+  /** The camera the pointer drives; set while the stage's input is installed */
+  camera?: FactoryCameraViews;
   private factory?: FactoryComponent;
   private assets?: HGRPAssetSet;
   private readonly images = new Map<string, Promise<string>>();
@@ -196,6 +204,10 @@ export class FactorySession {
 
   setView(view: FactoryView): void {
     this.store.setState({ view });
+  }
+
+  resetCamera(): void {
+    this.camera?.reset(this.store.getState().view);
   }
 
   setTool(tool: FactoryTool): void {
@@ -335,11 +347,30 @@ export class FactorySession {
         const check = component.factory.layout.canPlace(tool.building, origin, rotation);
         if (!check.ok) blocked = check.reason;
         const [width, depth] = footprintSize(def.footprint[0], def.footprint[1], rotation);
-        component.preview = {
-          buildings: [{ def, ...origin, rot: rotation, width, depth }],
-          belts: [],
-          blocked: !check.ok,
-        };
+        const building = { def, ...origin, rot: rotation, width, depth };
+        // A belt cell outside each port, flowing the way the port takes or gives items: which
+        // side goes in and which comes out
+        const { layout } = component.factory;
+        const beside = (port: PlacedPort<BuildingPlacement>, side: 1 | -1): PlacedBelt => ({
+          x: port.x + side * DIR_X[port.dir],
+          z: port.z + side * DIR_Z[port.dir],
+          inDir: port.dir,
+          outDir: port.dir,
+        });
+        const belts = [
+          ...layout.inputPorts(building).map((port) => beside(port, -1)),
+          ...layout.outputPorts(building).map((port) => beside(port, 1)),
+        ];
+        component.preview = { buildings: [building], belts, blocked: !check.ok };
+      }
+    } else if (cell && tool.kind === 'erase') {
+      // What a click would remove, drawn over itself in the warning tint
+      const occupant = component.factory.layout.occupantAt(cell);
+      if (occupant) {
+        component.preview =
+          'handle' in occupant
+            ? { buildings: [occupant], belts: [], blocked: true }
+            : { buildings: [], belts: [occupant], blocked: true };
       }
     } else if (cell && tool.kind === 'belt') {
       const belts = this.beltTo(cell);

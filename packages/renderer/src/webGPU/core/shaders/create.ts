@@ -28,6 +28,7 @@ import {
   FIRE_MATERIAL_DEFAULT_PARAMS,
   FireMaterialShaderModule,
   FlowInstancedShaderModule,
+  IconInstancedShaderModule,
   GLTFInstancedShaderModule,
   GLTFMaterialShaderModule,
   HGRPMaterialShaderModule,
@@ -1062,6 +1063,36 @@ export function createFlowInstancedShaderModule(): FlowInstancedShaderModule {
   };
 }
 
+export const ICON_INSTANCED_SHADER_ID = 'icon_instanced_shader';
+
+export function createIconInstancedShaderModule(): IconInstancedShaderModule {
+  return {
+    id: ICON_INSTANCED_SHADER_ID,
+    name: 'Icon Instanced Shader',
+    description: 'An atlas icon on a rounded plate, facing the camera or lying flat, per instance',
+    type: 'render',
+    fileName: 'materials/IconInstanced.wgsl',
+    sourceCode: shaderFragmentRegistry.get('materials/IconInstanced.wgsl') || '',
+    includes: ['core/constants.wgsl', 'core/uniforms.wgsl', 'core/gltf_types.wgsl'],
+    compilationOptions: {
+      vertexFormat: ['gltf'],
+    },
+    runtimeParams: {},
+    // The instance stage owns the pipeline; this block is descriptive only.
+    renderState: {
+      blendMode: 'alpha-blend',
+      depthTest: true,
+      depthWrite: false,
+      cullMode: 'none',
+      frontFace: 'ccw',
+      sampleCount: 1,
+    },
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['material', 'instanced', 'unlit', 'transparent'],
+  };
+}
+
 // Every fixed shader module the renderer knows about. Registering is this list; compilation
 // happens on first use (ShaderManager.ensureCompiled), so a module nothing draws is never
 // compiled. Adding a shader = one .wgsl file under shaders/ (auto-registered by the fragment
@@ -1137,6 +1168,7 @@ export function createShaderModules(): ShaderModule[] {
     createGLTFMaterialShaderModule(),
     createGLTFInstancedShaderModule(),
     createFlowInstancedShaderModule(),
+    createIconInstancedShaderModule(),
     createHGRPOutlineShaderModule(),
     createParticleUnlitShaderModule(),
     createHGRPOutlineShaderModule(true),

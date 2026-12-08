@@ -283,9 +283,11 @@ export function instancePipelineKey(batch: InstanceBatch): string {
   return `instanced|${batch.material.materialType}${ghost}|${materialFaceCulling(batch.material)}`;
 }
 
-// The solid batches, then the blended ones over them: flow materials, then ghosts
+// The solid batches, then the blended ones over them: belts, the icons riding over them, then
+// ghosts
+const INSTANCE_LAYER = { gltf: 0, flow: 1, icon: 2 } as const;
 function instanceLayer(batch: InstanceBatch): number {
-  return batch.ghost ? 2 : batch.material.materialType === 'flow' ? 1 : 0;
+  return batch.ghost ? 3 : INSTANCE_LAYER[batch.material.materialType];
 }
 
 /** The stencil reference of a draw of this material; undefined where it reads no stencil. */

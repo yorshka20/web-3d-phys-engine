@@ -12,9 +12,9 @@ import { type FactorySession, HOTBAR_SLOTS } from './session';
 
 /**
  * The factory's pointer and keys: the left button uses the tool in hand on the grid cell under
- * the pointer, the keys pick tools and turn what is being placed, Tab switches between viewing
- * and editing and Caps Lock between the normal and the build view (`camera.ts`). Returns the
- * uninstall.
+ * the pointer and the right one cancels it, the keys pick tools and turn what is being placed,
+ * Tab switches between viewing and editing and Caps Lock between the normal and the build view
+ * (`camera.ts`). Returns the uninstall.
  */
 export function installFactoryInput(world: World, session: FactorySession): () => void {
   const camera = world.getEntitiesWithComponents([ActiveCameraTag])[0] as Entity | undefined;
@@ -24,6 +24,7 @@ export function installFactoryInput(world: World, session: FactorySession): () =
   if (!camera || !control) return () => {};
 
   const views = new FactoryCameraViews(control);
+  session.camera = views;
   views.show(session.store.getState().view);
   const unsubscribe = session.store.subscribe((state, previous) => {
     if (state.view !== previous.view) views.show(state.view);
@@ -54,18 +55,25 @@ export function installFactoryInput(world: World, session: FactorySession): () =
       z: Math.round(ray.origin[2] + ray.direction[2] * t),
     };
   };
-  // A left drag turns the camera; only a left click uses the tool
-  let pressedAt: [number, number] | undefined;
+  // A drag moves the camera; a left click uses the tool and a right click cancels what is in
+  // hand, as Esc does
+  let pressed: { button: number; x: number; y: number } | undefined;
   const onMove = (event: PointerEvent) => session.pointerMove(cellAt(event));
   const onDown = (event: PointerEvent) => {
-    pressedAt =
-      event.button === 0 && isSceneSurfaceEvent(event) ? [event.clientX, event.clientY] : undefined;
+    pressed =
+      (event.button === 0 || event.button === 2) && isSceneSurfaceEvent(event)
+        ? { button: event.button, x: event.clientX, y: event.clientY }
+        : undefined;
   };
   const onUp = (event: PointerEvent) => {
-    if (event.button !== 0 || !pressedAt) return;
-    const moved = Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]);
-    pressedAt = undefined;
+    if (!pressed || event.button !== pressed.button) return;
+    const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
+    pressed = undefined;
     if (moved > CLICK_SLOP) return;
+    if (event.button === 2) {
+      session.cancel();
+      return;
+    }
     const cell = cellAt(event);
     if (cell) session.click(cell);
   };
@@ -90,6 +98,12 @@ export function installFactoryInput(world: World, session: FactorySession): () =
         en: 'Switch between the normal and the build view',
         zh: '切换普通视角 / 建造视角',
       },
+    }),
+    registerShortcut({
+      code: 'Home',
+      key: 'Home',
+      description: { en: 'Reset the camera', zh: '重置相机' },
+      handler: () => session.resetCamera(),
     }),
     registerShortcut({
       code: 'KeyR',
@@ -141,6 +155,7 @@ export function installFactoryInput(world: World, session: FactorySession): () =
   ];
 
   return () => {
+    session.camera = undefined;
     unsubscribe();
     window.removeEventListener('keydown', onCapsLock);
     window.removeEventListener('keyup', onCapsLock);

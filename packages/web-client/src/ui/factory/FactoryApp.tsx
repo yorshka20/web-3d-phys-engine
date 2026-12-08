@@ -20,8 +20,8 @@ const BLOCKED_TEXT: Record<NonNullable<FactoryUIState['blocked']>, string> = {
 
 const VIEW_HINT: Record<FactoryView, string> = {
   normal:
-    '左键拖动 旋转 · 右键拖动 / W A S D 平移 · Space / C 升降 · 滚轮 远近 · 左键点击 使用工具',
-  build: '右键拖动 / W A S D 平移 · 滚轮 高度 · 左键点击 使用工具',
+    '左键拖动 旋转 · 右键拖动 / W A S D 平移 · Space / C 升降 · 滚轮 远近 · 左键点击 使用工具 · 右键点击 取消',
+  build: '左 / 右键拖动、W A S D 平移 · 滚轮 高度 · 左键点击 使用工具 · 右键点击 取消',
 };
 
 const STATUS_TEXT: Record<FactoryInspection['status'], string> = {
@@ -113,6 +113,10 @@ function ModeBar({ session }: { session: FactorySession }) {
         >
           建造视角
           <kbd>Caps</kbd>
+        </button>
+        <button className="factory-tool" onClick={() => session.resetCamera()}>
+          重置相机
+          <kbd>Home</kbd>
         </button>
         <span className="factory-divider" />
         <button className="factory-tool" data-active={paused} onClick={() => session.togglePause()}>

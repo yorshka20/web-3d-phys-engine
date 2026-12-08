@@ -15,7 +15,7 @@ const NORMAL_MIN_ELEVATION = (10 * Math.PI) / 180;
 const VIEW_CONTROLS: Record<FactoryView, CameraControlConfigUpdate['orbit']> = {
   build: {
     enableRotation: false,
-    panButton: 2,
+    panButtons: [0, 2],
     panPlane: 'ground',
     minElevation: QUARTER,
     maxElevation: QUARTER,
@@ -23,7 +23,7 @@ const VIEW_CONTROLS: Record<FactoryView, CameraControlConfigUpdate['orbit']> = {
   normal: {
     enableRotation: true,
     rotateButton: 0,
-    panButton: 2,
+    panButtons: [2],
     panPlane: 'ground',
     minElevation: NORMAL_MIN_ELEVATION,
     maxElevation: MAX_ORBIT_ELEVATION,
@@ -53,5 +53,17 @@ export class FactoryCameraViews {
     } else if (this.normal) {
       this.control.setOrbitGoal(this.normal);
     }
+  }
+
+  /** Back to the stage's opening pose, keeping the view: the build view stays straight down. */
+  reset(view: FactoryView): void {
+    const home = this.control.getOrbitHome();
+    if (!home) return;
+    this.normal = { azimuth: home.azimuth, elevation: home.elevation };
+    this.control.setOrbitGoal(
+      view === 'build'
+        ? { ...home, azimuth: Math.round(home.azimuth / QUARTER) * QUARTER, elevation: QUARTER }
+        : home,
+    );
   }
 }
