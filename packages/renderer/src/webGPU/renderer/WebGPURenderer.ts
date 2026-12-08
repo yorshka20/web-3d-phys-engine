@@ -6,7 +6,7 @@ import { MVPUniformManager, TimeManager, WebGPUContext, WebGPUResourceManager } 
 import { BindGroupManager } from '../core/BindGroupManager';
 import { BufferManager } from '../core/BufferManager';
 import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../core/decorators';
-import { provideRendererServices } from '../core/services';
+import { initializeRendererServices, provideRendererServices } from '../core/services';
 import { GeometryManager } from '../core/GeometryManager';
 import { GPUPassTimer } from '../core/GPUPassTimer';
 import { GPUResourceCoordinator } from '../core/GPUResourceCoordinator';
@@ -48,6 +48,7 @@ import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { ClothStage } from './compute/cloth/ClothStage';
+import { FactoryStage } from './compute/factory/FactoryStage';
 import { ComputePass } from './compute/ComputePass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
@@ -69,6 +70,7 @@ import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
 import { HGRPFurPrepassStage } from './passes/hgrp/HGRPFurPrepassStage';
 import { HGRPHairUnderBrowStage } from './passes/hgrp/HGRPHairUnderBrowStage';
 import { HGRPOutlineStage } from './passes/hgrp/HGRPOutlineStage';
+import { InstanceStage } from './instancing/InstanceStage';
 import { ParticleStage } from './particles/ParticleStage';
 import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
 import { TonemapPass } from './passes/TonemapPass';
@@ -255,11 +257,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     // Managers that load their own GPU assets. They are already constructed and registered;
     // this is initialization of the services, not of the renderer's fields.
-    await renderer.textureManager.initialize();
-    await renderer.shaderManager.initialize();
-    await renderer.mvpUniformManager.initialize();
-    await renderer.pmxMaterialProcessor.initialize();
-    await renderer.pmxAnimationBufferManager.initialize();
+    await initializeRendererServices();
 
     console.log('Initialized WebGPU managers with DI container');
     return renderer;
@@ -422,6 +420,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         eyeOverlayStage,
         hairUnderBrowStage,
         particleStage: new ParticleStage(),
+        instanceStage: new InstanceStage(),
         sceneColorScaleStage: new SceneColorScaleStage(),
         sceneDepthResolve: new SceneDepthResolvePass({
           getForwardDepthTexture: () => this.sizedTextures.depth,
@@ -472,7 +471,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     return {
       // In dependency order: a stage reading another's output comes after it
-      computePass: new ComputePass([new ClothStage()]),
+      computePass: new ComputePass([new ClothStage(), new FactoryStage()]),
       environmentBakePass: new EnvironmentBakePass(),
       sharpenPass: new SharpenPass(),
       characterShadowPass,

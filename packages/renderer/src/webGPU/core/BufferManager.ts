@@ -296,6 +296,18 @@ export class BufferManager {
   }
 
   /**
+   * The buffer under `id`, replaced by a new one when it is smaller than `descriptor.size`: for
+   * a buffer whose contents grow (a count that follows the scene, a recompiled table). The old
+   * buffer is retired, so a frame still using it keeps it valid.
+   */
+  sizedBuffer(id: ResourceId, descriptor: BufferDescriptor): GPUBuffer {
+    const buffer = this.getBuffer(id);
+    if (buffer && buffer.size >= descriptor.size) return buffer;
+    if (buffer) this.retireBuffer(id);
+    return this.createCustomBuffer(id, descriptor);
+  }
+
+  /**
    * Takes the buffer created under `id` out of the cache now and destroys it once no frame can
    * still be using it: for a buffer replaced by a larger one under the same id.
    */

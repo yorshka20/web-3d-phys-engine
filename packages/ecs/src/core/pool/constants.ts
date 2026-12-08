@@ -57,6 +57,8 @@ import { SkeletonComponent } from '../../components/rendering/SkeletonComponent'
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
+import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
+import { FactoryComponent } from '../../components/factory/FactoryComponent';
 import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { PoseSourceComponent } from '../../components/rendering/PoseSourceComponent';
 import { ClothComponent } from '../../components/rendering/ClothComponent';
@@ -137,6 +139,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ModelBoundsComponent,
   VisibilityParentComponent,
   ParticleRenderComponent,
+  InstanceRenderComponent,
+  FactoryComponent,
   ParticleEffectComponent,
   ClipEffectsComponent,
   SkillEffectsComponent,

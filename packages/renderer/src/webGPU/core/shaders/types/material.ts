@@ -250,6 +250,7 @@ export interface CheckerboardShaderModule extends ShaderModule {
   };
   runtimeParams: {
     cellSize: ShaderParamDefinition;
+    offset: ShaderParamDefinition;
     colorA: ShaderParamDefinition;
     colorB: ShaderParamDefinition;
     fadeColor: ShaderParamDefinition;
@@ -355,6 +356,30 @@ export interface GLTFMaterialShaderModule extends ShaderModule {
   id: 'gltf_material_shader';
   name: 'GLTF Material Shader';
   description: 'GLTF model material shader with multi-texture support and GLTF-specific features';
+  type: 'render';
+  compilationOptions: {
+    vertexFormat: VertexFormat[];
+    defines?: Record<string, never>;
+  };
+}
+
+/**
+ * The GLTF material shader's instanced draw (InstanceBatch)
+ */
+export interface GLTFInstancedShaderModule extends ShaderModule {
+  id: 'gltf_instanced_shader';
+  type: 'render';
+  compilationOptions: {
+    vertexFormat: VertexFormat[];
+    defines?: Record<string, never>;
+  };
+}
+
+/**
+ * A flow material's instanced draw (InstanceBatch, material/flow.ts)
+ */
+export interface FlowInstancedShaderModule extends ShaderModule {
+  id: 'flow_instanced_shader';
   type: 'render';
   compilationOptions: {
     vertexFormat: VertexFormat[];

@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:gpu": "vitest run --config vitest.gpu.config.ts",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage"
   },

@@ -15,7 +15,7 @@ fn fs_main(in: StandardVertexOutput) -> @location(0) vec4f {
     // Cells are measured in world units, not UV: a ground plane's UV always spans 0..1, so a
     // UV-based grid changes cell size whenever the plane is resized.
     let cell = max(shader_params.cellSize, 0.001);
-    let grid = vec2<i32>(floor(in.world_position.xz / cell));
+    let grid = vec2<i32>(floor((in.world_position.xz - shader_params.offset) / cell));
 
     // WGSL's % truncates toward zero, so a negative sum yields -1; testing against 0 keeps the
     // pattern symmetric across the origin instead of doubling one row and column.

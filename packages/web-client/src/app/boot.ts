@@ -52,6 +52,9 @@ import { registerShortcut } from '../ui/shortcuts';
 // camera pane, key list) would show, and the two would overlap on screen
 export interface StageSetup {
   ownsUI?: boolean;
+  // Once the game runs: what needs the renderer (a texture decoded for the device's formats)
+  // starts here, not in the stage function, which runs before the systems initialize
+  started?(): void;
 }
 
 // The generic debug UI, supplied by the entries that ship it so the others never bundle it
@@ -141,6 +144,7 @@ export async function bootApp({
   chrome?.mount(camera);
 
   game.start();
+  setup?.started?.();
 
   // @ts-expect-error - Adding game to window for debugging purposes
   window.game = game;
@@ -183,6 +187,9 @@ export interface CameraConfig {
   enablePan?: boolean;
   enableZoom?: boolean;
   enableRotation?: boolean;
+  rotateButton?: number;
+  panButton?: number;
+  panPlane?: 'view' | 'ground';
 
   // Distance limits
   minDistance?: number;
@@ -214,6 +221,9 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
     enablePan = true,
     enableZoom = true,
     enableRotation = true,
+    rotateButton = 0,
+    panButton = 2,
+    panPlane = 'view',
 
     // Distance limits
     minDistance = 1,
@@ -273,6 +283,9 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
         enablePan,
         enableZoom,
         enableRotation,
+        rotateButton,
+        panButton,
+        panPlane,
       },
     },
   });

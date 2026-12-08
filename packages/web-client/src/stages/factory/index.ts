@@ -1,0 +1,154 @@
+import { FactoryComponent } from '@ecs/components/factory/FactoryComponent';
+import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRenderComponent';
+import type { World } from '@ecs/core/ecs/World';
+import { FactoryRenderSystem } from '@ecs/systems/factory/FactoryRenderSystem';
+import { FactorySimulationSystem } from '@ecs/systems/factory/FactorySimulationSystem';
+import { type Cell, FactoryWorld, type PlacedPort, step } from '@factory/index';
+import { loadHGRPFactory } from '@hgrp/prefabs/factory';
+import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
+import type { CameraConfig, StageSetup } from '../../app/boot';
+import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
+import { applyFloorSettings, floorSettings } from '../backdrop';
+import { installFactoryInput } from './interaction';
+import { FactorySession } from './session';
+
+// The factory stage (`?stage=factory`): the factory buildings of the asset set on a grid, with
+// the simulation running. Nothing of the characters is loaded.
+
+export const FACTORY_CAMERA: CameraConfig = {
+  target: [12, 0, 2],
+  distance: 40,
+  elevationDegrees: 55,
+  maxDistance: 300,
+};
+
+const TICK_MS = 50;
+
+// The UI mount is handed in, so an entry decides whether React is bundled
+export type FactoryUIMount = (session: FactorySession) => () => void;
+
+export async function createFactoryStage(
+  world: World,
+  mountUI: FactoryUIMount,
+): Promise<StageSetup> {
+  showFactoryGround();
+  world.addSystem(new FactorySimulationSystem());
+  world.addSystem(new FactoryRenderSystem());
+  const session = new FactorySession();
+  mountUI(session);
+  return {
+    ownsUI: true,
+    started: () => {
+      installFactoryInput(world, session);
+      loadFactory(world, session).catch((error) => {
+        console.error('[factory] the factory did not load', error);
+        session.fail(error);
+      });
+    },
+  };
+}
+
+// A wide, bright ground with no rim fade, its checker cells the grid's cells (centred on whole
+// coordinates). The factory's ground is y = 0, where the belts lie as flat quads: the floor sits
+// just under it so the two never fight for depth
+function showFactoryGround(): void {
+  sceneSettings.clearColor = [0.3, 0.32, 0.35];
+  Object.assign(floorSettings, {
+    mode: 'checker',
+    colorA: [0.2, 0.2, 0.21],
+    colorB: [0.185, 0.185, 0.195],
+    cellSize: 1,
+    offset: [0.5, 0.5],
+    height: -0.1,
+    size: 2000,
+    fadeStart: 1e6,
+    fadeEnd: 2e6,
+  } satisfies Partial<typeof floorSettings>);
+  applyFloorSettings();
+}
+
+async function loadFactory(world: World, session: FactorySession): Promise<void> {
+  const assets = await openBuildHGRPAssets();
+  const { catalog, rules, visuals } = await loadHGRPFactory(assets);
+  const factory = new FactoryWorld(rules, { tickMs: TICK_MS });
+  layStarterLine(factory);
+
+  const entity = world.createEntity('object');
+  entity.setLabel('factory');
+  const component = world.createComponent<FactoryComponent, typeof FactoryComponent>(
+    FactoryComponent,
+    { factory, visuals },
+  );
+  entity.addComponent(component);
+  entity.addComponent(world.createComponent(InstanceRenderComponent, {}));
+  world.addEntity(entity);
+  session.attach(component, catalog, assets);
+}
+
+// A mine feeding a furnace feeding a store: the smallest line every piece of M1 shows on
+const STARTER = { miner: 'miner_1', furnace: 'furnance_1' } as const;
+
+function layStarterLine(factory: FactoryWorld): void {
+  const { layout, rules } = factory;
+  const miner = rules.buildings.get(STARTER.miner);
+  const store = [...rules.buildings.values()].find((def) => def.role.kind === 'storage');
+  if (!miner || miner.role.kind !== 'miner' || !rules.buildings.has(STARTER.furnace) || !store) {
+    console.warn('[factory] the starter line needs a miner, a furnace and a store');
+    return;
+  }
+  const [mx, mz] = miner.role.mineCell;
+  layout.addResourceNode({ x: mx, z: mz }, miner.role.yields[0].item);
+  const minerHandle = layout.place(miner.id, { x: 0, z: 0 }, 0);
+  const furnaceHandle = layout.place(STARTER.furnace, { x: 10, z: -1 }, 1);
+  const storeHandle = layout.place(store.id, { x: 22, z: 0 }, 1);
+
+  const building = (handle: number) => layout.buildings.get(handle)!;
+  connect(
+    factory,
+    layout.outputPorts(building(minerHandle))[0],
+    layout.inputPorts(building(furnaceHandle))[1],
+  );
+  connect(
+    factory,
+    layout.outputPorts(building(furnaceHandle))[1],
+    layout.inputPorts(building(storeHandle))[0],
+  );
+}
+
+/** A belt from what `from` sends into to what `to` takes from: the shortest free path. */
+function connect(factory: FactoryWorld, from: PlacedPort, to: PlacedPort): void {
+  const start = step(from, from.dir);
+  const end = step(to, ((to.dir + 2) & 3) as PlacedPort['dir']);
+  const path = freePath(factory, start, end);
+  if (!path || !factory.layout.placeBelt(path, { start: from.dir, end: to.dir })) {
+    console.warn(`[factory] no belt from ${start.x},${start.z} to ${end.x},${end.z}`);
+  }
+}
+
+// Breadth-first over the free cells of a bounded area around the two ends
+function freePath(factory: FactoryWorld, start: Cell, end: Cell): Cell[] | undefined {
+  const margin = 8;
+  const inside = (c: Cell) =>
+    c.x >= Math.min(start.x, end.x) - margin &&
+    c.x <= Math.max(start.x, end.x) + margin &&
+    c.z >= Math.min(start.z, end.z) - margin &&
+    c.z <= Math.max(start.z, end.z) + margin;
+  const key = (c: Cell) => `${c.x},${c.z}`;
+  const previous = new Map<string, Cell | null>([[key(start), null]]);
+  const queue: Cell[] = [start];
+  while (queue.length > 0) {
+    const cell = queue.shift()!;
+    if (cell.x === end.x && cell.z === end.z) {
+      const path: Cell[] = [];
+      for (let c: Cell | null = cell; c; c = previous.get(key(c))!) path.unshift(c);
+      return path;
+    }
+    for (const dir of [0, 1, 2, 3] as const) {
+      const next = step(cell, dir);
+      if (previous.has(key(next)) || !inside(next) || factory.layout.occupantAt(next)) continue;
+      previous.set(key(next), cell);
+      queue.push(next);
+    }
+  }
+  return undefined;
+}

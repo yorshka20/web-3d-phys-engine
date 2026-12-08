@@ -1,4 +1,9 @@
-import { PARTICLE_INSTANCE, PARTICLE_INSTANCE_FLOATS } from '../../../frame/types';
+import {
+  MESH_INSTANCE,
+  MESH_INSTANCE_FLOATS,
+  PARTICLE_INSTANCE,
+  PARTICLE_INSTANCE_FLOATS,
+} from '../../../frame/types';
 import { VertexFormat } from '../../../geometry/GeometryFactory';
 
 /**
@@ -116,4 +121,26 @@ export function createParticleShapeBufferLayout(vertexFormat: VertexFormat): GPU
         `A particle shape needs a 'full' or 'gltf' vertex format, got '${vertexFormat}'`,
       );
   }
+}
+
+// Shader locations of the per-instance rows of an instance batch (materials/GltfInstanced.wgsl
+// InstanceInput), after the glTF vertex's eight
+const MESH_INSTANCE_LOCATIONS: Record<keyof typeof MESH_INSTANCE, number> = {
+  row0: 8,
+  row1: 9,
+  row2: 10,
+  params: 11,
+};
+
+/** Buffer 1 of an instanced mesh draw: one MESH_INSTANCE record per instance. */
+export function createMeshInstanceBufferLayout(): GPUVertexBufferLayout {
+  return {
+    arrayStride: MESH_INSTANCE_FLOATS * 4,
+    stepMode: 'instance',
+    attributes: (Object.keys(MESH_INSTANCE) as (keyof typeof MESH_INSTANCE)[]).map((field) => ({
+      format: 'float32x4',
+      offset: MESH_INSTANCE[field] * 4,
+      shaderLocation: MESH_INSTANCE_LOCATIONS[field],
+    })),
+  };
 }

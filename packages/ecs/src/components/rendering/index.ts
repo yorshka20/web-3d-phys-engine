@@ -18,6 +18,7 @@ export * from './PMXBoneComponent';
 export * from './PMXMorphComponent';
 export * from './ParticleEffectComponent';
 export * from './ParticleRenderComponent';
+export * from './InstanceRenderComponent';
 export * from './render';
 export * from './ClothComponent';
 export * from './FacialComponent';

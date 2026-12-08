@@ -7,9 +7,9 @@ import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
-// The floor every stage stands on: one large plane at y = -1 with the checkerboard shader,
-// whose colors, cell size and rim fade are its declared params, so an edit shows on the next
-// frame. The floor fades into the clear color, so it has no visible edge against the
+// The floor every stage stands on: one large plane (y = -1 unless a stage moves it) with the
+// checkerboard shader, whose colors, cell size and rim fade are its declared params, so an edit
+// shows on the next frame. The floor fades into the clear color, so it has no visible edge against the
 // backdrop; re-apply after changing either.
 
 export type FloorMode = 'checker' | 'solid' | 'hidden';
@@ -21,11 +21,20 @@ export const floorSettings = {
   colorB: [0.032, 0.032, 0.035] as [number, number, number],
   // World units
   cellSize: 4,
+  // World xz of a cell corner
+  offset: [0, 0] as [number, number],
+  // The plane's height and its side, world units
+  height: -1,
+  size: 400,
   // Radial fade into the clear color, world units from the origin
   fadeStart: 12,
   fadeEnd: 40,
 };
 
+// The plane's mesh is built at its base size; `size` scales it
+const FLOOR_MESH_SIZE = 400;
+
+let floorTransform: Transform3DComponent | undefined;
 let floorRender: MeshRenderComponent | undefined;
 let floorMaterial: MaterialComponent | undefined;
 
@@ -36,7 +45,7 @@ export function createFloor(world: World): Entity {
     world.createComponent(Mesh3DComponent, {
       descriptor: {
         type: 'plane',
-        params: { sx: 400, sy: 400, nx: 1, ny: 1, direction: 'y' },
+        params: { sx: FLOOR_MESH_SIZE, sy: FLOOR_MESH_SIZE, nx: 1, ny: 1, direction: 'y' },
       },
     }),
   );
@@ -56,6 +65,7 @@ export function createFloor(world: World): Entity {
       },
     }),
   );
+  floorTransform = plane.tryGetComponent(Transform3DComponent);
   floorRender = plane.tryGetComponent(MeshRenderComponent);
   floorMaterial = plane.tryGetComponent(MaterialComponent);
   world.addEntity(plane);
@@ -65,11 +75,15 @@ export function createFloor(world: World): Entity {
 
 /** Push floorSettings onto the floor; call after editing them. */
 export function applyFloorSettings(): void {
-  if (!floorRender || !floorMaterial) return;
-  const { mode, colorA, colorB, cellSize, fadeStart, fadeEnd } = floorSettings;
+  if (!floorTransform || !floorRender || !floorMaterial) return;
+  const { mode, colorA, colorB, cellSize, offset, height, size, fadeStart, fadeEnd } =
+    floorSettings;
+  floorTransform.setPosition([0, height, 0]);
+  floorTransform.setScale([size / FLOOR_MESH_SIZE, 1, size / FLOOR_MESH_SIZE]);
   floorRender.visible = mode !== 'hidden';
   floorMaterial.material.shaderParams = {
     cellSize,
+    offset: [...offset],
     colorA: [...colorA],
     colorB: mode === 'solid' ? [...colorA] : [...colorB],
     fadeColor: [...sceneSettings.clearColor],

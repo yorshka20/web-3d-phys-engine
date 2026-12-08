@@ -57,7 +57,7 @@ function draw(partial: Partial<RenderData>): RenderData {
 const NO_TEXTURES = { has: () => false, load: async () => {} };
 
 const frame = (renderables: RenderData[], particles: ParticleBatch[] = []) =>
-  ({ renderables, particles }) as unknown as FrameData;
+  ({ renderables, particles, instances: [] }) as unknown as FrameData;
 
 describe('EntityVfxResolver', () => {
   it('gives a particle batch under an override a material of its own', async () => {

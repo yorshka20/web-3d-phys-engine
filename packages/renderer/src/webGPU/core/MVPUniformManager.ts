@@ -169,7 +169,7 @@ export class MVPUniformManager {
     return this.bufferManager.createCustomBuffer(scoped(skinKey, 'palette'), {
       type: BufferType.STORAGE,
       size: byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
   }
 
@@ -185,7 +185,7 @@ export class MVPUniformManager {
   }
 
   // Whether `key` is not uploaded yet in this frame; marks it uploaded
-  private firstUpload(key: string, frameData: FrameData): boolean {
+  private firstUpload(key: string, frameData: Pick<FrameData, 'globalUniforms'>): boolean {
     const frame = frameData.globalUniforms.frameCount;
     if (frame !== this.uploadFrame) {
       this.uploadFrame = frame;
@@ -313,7 +313,7 @@ export class MVPUniformManager {
     owner: DrawOwner,
     skinKey: string,
     matrices: Float32Array,
-    frameData: FrameData,
+    frameData: Pick<FrameData, 'globalUniforms'>,
   ): GPUBuffer {
     const buffer = this.getOrCreateJointBuffer(instanceKey(owner, skinKey), matrices.byteLength);
     if (this.firstUpload(`palette:${skinKey}`, frameData)) {

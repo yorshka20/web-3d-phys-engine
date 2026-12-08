@@ -1,5 +1,6 @@
 import { World } from '@ecs';
 import { bootApp, type CameraConfig, type DebugChrome, type StageSetup } from './app/boot';
+import { createFactoryStage, FACTORY_CAMERA } from './stages/factory';
 import { createGeometryStage } from './stages/geometry';
 import { createGLTFStage } from './stages/gltf';
 import { createHGRPStage, HGRP_CAMERA } from './stages/hgrp';
@@ -7,6 +8,7 @@ import { createParticlesStage, PARTICLES_CAMERA } from './stages/particles';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
+import { mountFactoryUI } from './ui/factory/mount';
 import { mountHGRPWorkbench } from './ui/hgrp/mount';
 import { mountShortcutHint } from './ui/shortcuts';
 import { createSpawnTab } from './ui/spawnTab';
@@ -24,9 +26,11 @@ window.addEventListener('load', () => {
     stage: createStage,
     camera: stageCameraConfig[stage],
     debugChrome,
-    coordinate: true,
-    // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it
-    targetIndicator: stage !== 'hgrp',
+    // The factory's grid starts at the origin, where the axes would stand among the buildings
+    coordinate: stage !== 'factory',
+    // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it.
+    // The factory's tools take the marker's key
+    targetIndicator: stage !== 'hgrp' && stage !== 'factory',
   });
 });
 
@@ -38,7 +42,8 @@ type Stage =
   | 'pmxAnimationExample'
   | 'gltfModel'
   | 'hgrp'
-  | 'particles';
+  | 'particles'
+  | 'factory';
 
 const stages: Stage[] = [
   'geometry',
@@ -49,6 +54,7 @@ const stages: Stage[] = [
   'gltfModel',
   'hgrp',
   'particles',
+  'factory',
 ];
 
 function resolveStage(): Stage {
@@ -74,6 +80,7 @@ const stageCameraConfig: Partial<Record<Stage, CameraConfig>> = {
   endfield: { target: [0, 10, 0], distance: 60, elevationDegrees: 8 },
   hgrp: HGRP_CAMERA,
   particles: PARTICLES_CAMERA,
+  factory: FACTORY_CAMERA,
 };
 
 // For the stages without UI of their own
@@ -112,6 +119,8 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
     case 'particles':
       await createParticlesStage(world);
       break;
+    case 'factory':
+      return createFactoryStage(world, mountFactoryUI);
     case 'endfield':
     case 'hgrp':
       return createHGRPStage(world, mountHGRPWorkbench);

@@ -13,6 +13,7 @@ import {
   HGRPUnsetTexture,
   packHGRPParams,
 } from '../../material/hgrp';
+import { FLOW_MATERIAL_FLOATS, type FlowMaterial, packFlowMaterial } from '../../material/flow';
 import { WebGPUMaterialDescriptor } from '../../material/types';
 
 // The renderer's default textures (WebGPURenderer.createDefaultGLTFTextures) that stand in for
@@ -60,6 +61,8 @@ export interface MaterialBindings {
 // What a material's bindings are built from: the material, its key, and the draw's owners its
 // resources go with (drawOwnership.ts). A source without owners (a library effect's particle
 // batch) leaves them to the renderer.
+const FLOW_MATERIAL_LAYOUT_ID = 'flowMaterialBindGroupLayout';
+
 export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'> &
   Partial<Pick<RenderData, 'entityId' | 'assetId'>>;
 
@@ -95,6 +98,7 @@ export class MaterialBinder {
 
   // Every material's params are packed here in turn; writeBuffer copies them out at once
   private paramsScratch = new Float32Array(0);
+  private readonly flowScratch = new Float32Array(FLOW_MATERIAL_FLOATS);
 
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
@@ -331,6 +335,56 @@ export class MaterialBinder {
   /**
    * Get or create the GLTF PBR material bind group (group 2) and write its factor data
    */
+  /**
+   * Group 2 of a flow material (materials/FlowInstanced.wgsl): its uniforms, rewritten on every
+   * resolve, and its three textures with a clamping and a repeating sampler.
+   */
+  ensureFlowMaterialBindGroup(
+    source: Omit<MaterialSource, 'material'> & { material: FlowMaterial },
+  ): GPUBindGroup {
+    const { material } = source;
+    const materialId = dataKey(source, source.materialKey);
+    const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
+      type: BufferType.UNIFORM,
+      size: FLOW_MATERIAL_FLOATS * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(buffer, 0, packFlowMaterial(material, this.flowScratch));
+    return this.bindGroupManager.ensureBindGroup(scoped(materialId, 'bind'), () => {
+      const view = (id: string | undefined, fallback: string) =>
+        this.textureManager.viewOf(this.resolveTexture(id, fallback, true));
+      return {
+        layout: this.flowMaterialLayout(),
+        entries: [
+          { binding: 0, resource: { buffer } },
+          { binding: 1, resource: view(material.bodyTexture, 'gltf_default_white') },
+          { binding: 2, resource: view(material.sweep.texture, 'gltf_default_black') },
+          { binding: 3, resource: view(material.arrows.texture, 'gltf_default_black') },
+          { binding: 4, resource: this.textureManager.getSampler('clamp') },
+          { binding: 5, resource: this.textureManager.getSampler('linear') },
+        ],
+        label: `${materialId.key}/bind`,
+      };
+    });
+  }
+
+  flowMaterialLayout(): GPUBindGroupLayout {
+    const fragment = GPUShaderStage.FRAGMENT;
+    return this.bindGroupManager.safeGetBindGroupLayout(FLOW_MATERIAL_LAYOUT_ID, {
+      entries: [
+        { binding: 0, visibility: fragment, buffer: { type: 'uniform' } },
+        ...[1, 2, 3].map((binding) => ({
+          binding,
+          visibility: fragment,
+          texture: { sampleType: 'float' as const },
+        })),
+        { binding: 4, visibility: fragment, sampler: { type: 'filtering' } },
+        { binding: 5, visibility: fragment, sampler: { type: 'filtering' } },
+      ],
+      label: 'Flow Material Bind Group Layout',
+    });
+  }
+
   private ensureGLTFMaterialBindGroup(renderable: MaterialSource): GPUBindGroup {
     // Get GLTF PBR material bind group layout
     const gltfMaterialLayout = this.bindGroupManager.getBindGroupLayout(
@@ -480,7 +534,7 @@ export class MaterialBinder {
    * The GPU copy of a registered texture is created under the texture's asset root: it lives
    * as long as the decoded image does in the AssetRegistry, and goes when that is evicted.
    */
-  private resolveTexture(
+  resolveTexture(
     textureId: string | undefined,
     defaultTextureId: string,
     srgb = false,

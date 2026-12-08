@@ -25,7 +25,8 @@ export interface HGRPFactoryUnit {
 export interface HGRPFactoryMaterial {
   kind: 'lit' | 'belt' | 'cargo' | 'other';
   textures: Partial<
-    Record<'baseColor' | 'normal' | 'mro' | 'nro' | 'emissive' | 'blend' | 'blend2', string>
+    // orm: occlusion, roughness, metallic in R, G, B (the glTF packing); nro: the cargo's map
+    Record<'baseColor' | 'normal' | 'orm' | 'nro' | 'emissive' | 'blend' | 'blend2', string>
   >;
   floats: Record<string, number>;
   colors: Record<string, [number, number, number, number]>;
@@ -43,7 +44,8 @@ export interface HGRPFactoryBuilding {
   power: number;
   needPower: boolean;
   unit: string;
-  base: { logistic: string; plain: string };
+  /** The pedestal under the unit: with item ports, or plain. Absent for units that stand on the ground. */
+  base?: { logistic: string; plain: string };
   icon?: string;
 }
 

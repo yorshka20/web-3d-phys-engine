@@ -81,6 +81,7 @@ function frame(renderables: RenderData[], particles: ParticleBatch[]): FrameData
     scene: { camera: { viewMatrix: mat4.create() } },
     renderables,
     particles,
+    instances: [],
   } as unknown as FrameData;
 }
 

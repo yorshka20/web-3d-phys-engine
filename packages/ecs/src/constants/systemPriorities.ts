@@ -26,6 +26,8 @@ export enum SystemPriorities {
 
   PICKUP = 1100, // Handle pickups
 
+  FACTORY = 1200, // Step the factory simulations by whole ticks
+
   // Rendering systems (must be last). Systems sharing a slot run in registration order, so
   // they must not depend on each other's output; a dependency gets its own slot.
   DAMAGE_TEXT = 8000, // Render damage text
@@ -51,6 +53,7 @@ export enum SystemPriorities {
   FOLLOW_CAMERA = 8020, // Place follow cameras on their targets' final transforms
   SKILL_CAMERA = 8021, // Let a followed character's skill camera take over (or blend back to) the follow camera's view
   CLOTH = 8022, // Hand the bone cloth the frame's final pose and transform (simulated on the GPU)
+  FACTORY_RENDER = 8023, // Turn the factories' layouts and belt items into instance batches
   RENDER = 9999, // Final rendering
 }
 

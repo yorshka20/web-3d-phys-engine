@@ -39,7 +39,7 @@ export function dataKey(draw: DrawOwner, key: string): OwnedKey {
   return ownedKey(key, assetOf(draw) ?? entityOf(draw));
 }
 
-/** A particle batch's own buffers: the effect entity's. */
+/** A batch's own buffers (a particle or an instance batch): its entity's. */
 export function batchKey(batch: Pick<ParticleBatch, 'batchKey' | 'entityId'>): OwnedKey {
   return ownedKey(batch.batchKey, entityOf(batch));
 }

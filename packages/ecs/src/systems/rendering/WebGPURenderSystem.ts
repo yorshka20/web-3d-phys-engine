@@ -10,6 +10,9 @@ import { EffectMeshComponent } from '../../components/rendering/EffectMeshCompon
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
+import { FactoryComponent } from '../../components/factory/FactoryComponent';
+import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
+import type { FactoryJob } from '@renderer/frame/factory';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -27,6 +30,7 @@ import {
   CameraData,
   ClothJob,
   FrameData,
+  InstanceBatch,
   LightData,
   ParticleBatch,
   RenderData,
@@ -322,6 +326,8 @@ export class WebGPURenderSystem extends System {
       extractLights(this.world),
       this.sceneColorScale(),
       this.gatherCloth(),
+      this.gatherInstances(),
+      this.gatherFactories(),
     );
 
     // call renderer update, passing the new RenderContext
@@ -341,8 +347,11 @@ export class WebGPURenderSystem extends System {
     const cloth = request.entities.flatMap(
       (entity) => entity.tryGetComponent(ClothComponent)?.job ?? [],
     );
+    const instances = request.entities.flatMap(
+      (entity) => entity.tryGetComponent(InstanceRenderComponent)?.batches ?? [],
+    );
     return this.renderer.preload(
-      this.frameDataOf(renderables, request.particles ?? [], [], undefined, cloth),
+      this.frameDataOf(renderables, request.particles ?? [], [], undefined, cloth, instances),
     );
   }
 
@@ -352,6 +361,8 @@ export class WebGPURenderSystem extends System {
     lights: LightData[],
     colorScale: Vec3 = [1, 1, 1],
     cloth: ClothJob[] = [],
+    instances: InstanceBatch[] = [],
+    factories: FactoryJob[] = [],
   ): FrameData {
     const viewportData: ViewportData = {
       x: this.viewport[0],
@@ -371,7 +382,9 @@ export class WebGPURenderSystem extends System {
       },
       renderables, // all renderable entities
       particles,
+      instances,
       cloth,
+      factories,
       config: {
         viewport: viewportData,
         renderMode: this.renderMode,
@@ -418,6 +431,28 @@ export class WebGPURenderSystem extends System {
       for (const batch of particles.batches) if (batch.count > 0) batches.push(batch);
     }
     return batches;
+  }
+
+  private gatherInstances(): InstanceBatch[] {
+    const batches: InstanceBatch[] = [];
+    for (const entity of this.world.getEntitiesWithComponents([InstanceRenderComponent])) {
+      if (!this.shown(entity)) continue;
+      for (const batch of entity.tryGetComponent(InstanceRenderComponent)?.batches ?? []) {
+        const { records } = batch;
+        if (records.kind === 'stream' || records.count > 0) batches.push(batch);
+      }
+    }
+    return batches;
+  }
+
+  // Every factory's simulation runs, whether or not it is on screen
+  private gatherFactories(): FactoryJob[] {
+    const jobs: FactoryJob[] = [];
+    for (const entity of this.world.getEntitiesWithComponents([FactoryComponent])) {
+      const job = entity.tryGetComponent(FactoryComponent)?.job;
+      if (job) jobs.push(job);
+    }
+    return jobs;
   }
 
   // The scene colour scale of the effects on screen (HGVFXManager: the minimum over them)

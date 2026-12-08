@@ -2,7 +2,9 @@ import type { ClothRig } from '@animation/cloth/cloth';
 import { mat4 } from 'gl-matrix';
 import { GLTFMaterial } from '../assets/GltfModel';
 import { VfxVertexStream } from '../assets/vfx/types';
+import type { FactoryJob, InstanceStream } from './factory';
 import { GeometryData } from '../geometry/GeometryFactory';
+import type { FlowMaterial } from '../material/flow';
 import { HGRPMaterialDescriptor } from '../material/hgrp';
 import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '../material/types';
 import { Vec3 } from '../types/base';
@@ -287,6 +289,52 @@ export interface ParticleBatch {
   worldMatrix: mat4;
 }
 
+// Per-instance record of an InstanceBatch, float32: the instance's world matrix as the three
+// rows of an affine transform (its linear part a rotation times a uniform scale: normals are
+// carried by it unnormalized), then four floats of per-instance parameters. params.x selects the
+// batch atlas's cell, row-major from the top left; negative for none.
+export const MESH_INSTANCE = {
+  row0: 0, // vec4
+  row1: 4, // vec4
+  row2: 8, // vec4
+  params: 12, // vec4
+} as const;
+export const MESH_INSTANCE_FLOATS = 16;
+
+// A texture of equal cells over a batch's base color, laid onto the mesh's second UV set: one
+// mesh showing a different picture per instance (an item's icon on a crate)
+export interface InstanceAtlas {
+  texture: string;
+  columns: number;
+  rows: number;
+}
+
+// Where a batch's instance records come from: uploaded from the CPU every frame it is drawn (as
+// a particle batch's are), or a stream a compute stage writes, drawn indirectly
+export type InstanceRecords =
+  | { kind: 'upload'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
+  | { kind: 'stream'; stream: InstanceStream; draw: number };
+
+// What an instance batch is drawn with: a glTF material (shaded, in the opaque walk) or a flow
+// material (unlit and blended, after the opaque batches)
+export type InstanceMaterial = GLTFMaterial | FlowMaterial;
+
+// Many copies of one glTF primitive with one material: one instanced draw
+export interface InstanceBatch {
+  // Instance-buffer cache identity, unique within the frame
+  batchKey: string;
+  // The entity whose removal releases what batchKey keys
+  entityId: number;
+  // Owner of the shared geometry and material (dataKey), as RenderData.assetId
+  assetId?: string;
+  geometryId: string;
+  geometryData: GeometryData;
+  materialKey: string;
+  material: InstanceMaterial;
+  atlas?: InstanceAtlas;
+  records: InstanceRecords;
+}
+
 export interface EnvironmentData {
   // ambient light
   ambientColor: Vec3;
@@ -377,8 +425,11 @@ export interface FrameData {
   scene: SceneData;
   renderables: RenderData[];
   particles: ParticleBatch[];
+  instances: InstanceBatch[];
   // Bone cloth to step on the GPU before anything draws (webGPU/renderer/compute/cloth)
   cloth: ClothJob[];
+  // Factory simulations ticked on the GPU (webGPU/renderer/compute/factory)
+  factories: FactoryJob[];
   config: RenderConfig;
   globalUniforms: GlobalUniforms;
 }

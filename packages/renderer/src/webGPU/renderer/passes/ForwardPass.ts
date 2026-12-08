@@ -16,6 +16,7 @@ import {
   ParticleDrawItem,
   TransparentDrawItem,
 } from '../frame/DrawListBuilder';
+import { InstanceStage } from '../instancing/InstanceStage';
 import { ParticleStage } from '../particles/ParticleStage';
 import { sceneSettings } from '../sceneSettings';
 import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
@@ -67,6 +68,7 @@ export interface ForwardPassStages {
   eyeOverlayStage: HGRPEyeOverlayStage;
   hairUnderBrowStage: HGRPHairUnderBrowStage;
   particleStage: ParticleStage;
+  instanceStage: InstanceStage;
   sceneColorScaleStage: SceneColorScaleStage;
   sceneDepthResolve: SceneDepthResolvePass;
 }
@@ -107,7 +109,7 @@ export class ForwardPass {
    * the frame path reads, so that frame finds them all; touches no per-frame state.
    */
   async preload(frameData: FrameData): Promise<void> {
-    const lists = buildDrawLists(frameData, { idleParticles: true });
+    const lists = buildDrawLists(frameData, { idleBatches: true });
     const compiling: Promise<unknown>[] = [];
     const bound = new Set<string>();
     const bind = async (source: MaterialSource) => {
@@ -115,6 +117,9 @@ export class ForwardPass {
       bound.add(source.materialKey);
       await this.materialBinder.ensureMaterialBindings(source);
     };
+    for (const item of lists.instanced) {
+      compiling.push(this.stages.instanceStage.preload(item));
+    }
     for (const item of [
       ...lists.opaque,
       ...lists.transparent,
@@ -159,6 +164,7 @@ export class ForwardPass {
     const {
       furPrepass,
       opaque,
+      instanced,
       transparent,
       distortion,
       afterDistortion,
@@ -173,6 +179,13 @@ export class ForwardPass {
       pmxAnimations: new Map(),
     };
     await this.prepare(opaque, frame, frameData);
+    const instanceMaterials = new Map<string, GPUBindGroup>();
+    for (const item of instanced) {
+      instanceMaterials.set(
+        item.batch.materialKey,
+        this.stages.instanceStage.prepare(item, frameData),
+      );
+    }
     await this.prepare(transparent, frame, frameData);
     await this.prepare(distortion, frame, frameData);
     await this.prepare(afterDistortion, frame, frameData);
@@ -209,7 +222,7 @@ export class ForwardPass {
 
     // The opaque fur's strand coverage into the depth first, which its main draw in the opaque
     // walk tests Equal against. Then opaque (state-sorted, eye group before the rest —
-    // DrawLists.opaque), then the hair strands inside the brow cut-out with the stencil yield
+    // DrawLists.opaque) and the instance batches, then the hair strands inside the brow cut-out with the stencil yield
     // that lets the brow show through them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
     // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
     // they yielded, then — in a second pass, once the scene depth holds the opaque depth —
@@ -221,6 +234,7 @@ export class ForwardPass {
     // so the transparent walk starts from a fresh state cache.
     this.stages.furPrepassStage.encode(renderPass, furPrepass, frameData);
     this.encode(renderPass, opaque, frameData, frame, {});
+    this.stages.instanceStage.encode(renderPass, instanced, instanceMaterials);
     this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
     this.stages.outlineStage.encode(renderPass, outline, frameData);
     this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);

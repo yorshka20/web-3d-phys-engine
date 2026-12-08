@@ -1,43 +1,24 @@
 import { readClothRig, type ClothJson, type ClothRig } from '@animation/cloth/cloth';
 import type { AnimatedModel, RigNode } from '@animation/rig';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { composeShaderSource } from '../../../../core/shaders/compose';
-import {
-  createClothSimulateShaderModule,
-  createPalettePatchShaderModule,
-} from '../../../../core/shaders/create';
-import type { ShaderModule } from '../../../../core/shaders/types/shader';
 import type { ClothJob } from '../../../../../frame/types';
-import {
-  CLOTH_PATCH_WORKGROUP,
-  COLLIDER_BYTES,
-  MATRIX_BYTES,
-  PATCH_BYTES,
-  STATE_BYTES,
-  STEP_BYTES,
-  packClothColliders,
-  packClothPatches,
-  packClothRig,
-  packClothStep,
-} from '../clothLayout';
+import { ServiceTokens } from '../../../../core/decorators';
+import { instanceKey } from '../../../../core/drawOwnership';
+import { scoped } from '../../../../core/resourceGraph';
+import { HeadlessCompute } from '../../HeadlessCompute';
+import { ClothStage, clothOwner } from '../ClothStage';
 
-let device: GPUDevice;
-
-// The catalog module composed exactly as the shader manager compiles it
-async function compileModule(shader: ShaderModule): Promise<GPUShaderModule> {
-  const module = device.createShaderModule({ code: composeShaderSource(shader) });
-  const errors = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
-  if (errors.length > 0) {
-    throw new Error(errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
-  }
-  return module;
-}
+let compute: HeadlessCompute;
 
 beforeAll(async () => {
-  const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) throw new Error('no WebGPU adapter');
-  device = await adapter.requestDevice();
+  compute = await HeadlessCompute.create(() => [new ClothStage()]);
 });
+
+async function read(key: Parameters<typeof scoped>[0], part: string): Promise<Float32Array> {
+  const buffer = compute.service(ServiceTokens.BUFFER_MANAGER).getBuffer(scoped(key, part));
+  if (!buffer) throw new Error(`no ${part} buffer`);
+  return new Float32Array(await compute.read(buffer));
+}
 
 const node = (name: string, children: number[] = []): RigNode => ({
   name,
@@ -106,10 +87,14 @@ function animatedChain(rig: ClothRig): Float32Array {
   return anim;
 }
 
-function jobOf(rig: ClothRig, colliders: Float32Array, reset: boolean): ClothJob {
+// Each simulation its own character of its own asset: the stage keeps their GPU state by key
+let characters = 0;
+
+function jobOf(rig: ClothRig, colliders: Float32Array): ClothJob {
+  const entityId = ++characters;
   return {
-    entityId: 1,
-    assetId: 'test',
+    entityId,
+    assetId: `chain${entityId}`,
     rig,
     anim: animatedChain(rig),
     colliders,
@@ -120,37 +105,9 @@ function jobOf(rig: ClothRig, colliders: Float32Array, reset: boolean): ClothJob
     wind: new Float32Array(4),
     dt: 1 / 60,
     weight: 1,
-    reset,
+    reset: true,
     palettes: [],
   };
-}
-
-const storage = (data: ArrayBuffer | ArrayBufferView, extra = 0) => {
-  const bytes = data instanceof ArrayBuffer ? data.byteLength : data.byteLength;
-  const buffer = device.createBuffer({
-    size: Math.max(16, bytes),
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC | extra,
-  });
-  device.queue.writeBuffer(
-    buffer,
-    0,
-    data instanceof ArrayBuffer ? data : (data as ArrayBufferView & { buffer: ArrayBuffer }),
-  );
-  return buffer;
-};
-
-async function read(buffer: GPUBuffer, bytes: number): Promise<Float32Array> {
-  const staging = device.createBuffer({
-    size: bytes,
-    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-  });
-  const encoder = device.createCommandEncoder();
-  encoder.copyBufferToBuffer(buffer, 0, staging, 0, bytes);
-  device.queue.submit([encoder.finish()]);
-  await staging.mapAsync(GPUMapMode.READ);
-  const out = new Float32Array(staging.getMappedRange().slice(0));
-  staging.unmap();
-  return out;
 }
 
 // Step the chain `frames` times; returns each particle's output world matrix
@@ -165,54 +122,15 @@ async function simulate(
   rest: AnimatedModel = model,
 ): Promise<{ rig: ClothRig; world: Float32Array; recorded: number[] }> {
   const rig = readClothRig(rest, json);
-  const packed = packClothRig(rig);
-  const module = await compileModule(createClothSimulateShaderModule());
-  const pipeline = await device.createComputePipelineAsync({
-    layout: 'auto',
-    compute: { module, entryPoint: 'simulate' },
-  });
-  const stepBuffer = device.createBuffer({
-    size: STEP_BYTES,
-    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
-  const colliderBytes = new ArrayBuffer(Math.max(1, rig.colliders.count) * 2 * COLLIDER_BYTES);
-  const job = jobOf(rig, colliders, true);
-  const colliderBuffer = storage(colliderBytes);
-  const state = storage(new ArrayBuffer(rig.particleCount * STATE_BYTES));
-  const world = storage(new ArrayBuffer(rig.particleCount * MATRIX_BYTES));
-  const bindGroup = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: { buffer: stepBuffer } },
-      { binding: 1, resource: { buffer: storage(packed.particles) } },
-      { binding: 2, resource: { buffer: storage(packed.indices) } },
-      { binding: 3, resource: { buffer: storage(packed.cloths) } },
-      { binding: 4, resource: { buffer: storage(job.anim) } },
-      { binding: 5, resource: { buffer: colliderBuffer } },
-      { binding: 6, resource: { buffer: state } },
-      { binding: 7, resource: { buffer: world } },
-      { binding: 8, resource: { buffer: storage(packed.slack) } },
-    ],
-  });
-  const step = new ArrayBuffer(STEP_BYTES);
+  const job = jobOf(rig, colliders);
   const recorded: number[] = [];
   for (let frame = 0; frame < frames; frame++) {
     job.reset = frame === 0;
     onFrame?.(job, frame);
-    packClothColliders(job, colliderBytes);
-    device.queue.writeBuffer(colliderBuffer, 0, colliderBytes);
-    packClothStep(job, step);
-    device.queue.writeBuffer(stepBuffer, 0, step);
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
-    pass.dispatchWorkgroups(1);
-    pass.end();
-    device.queue.submit([encoder.finish()]);
-    if (record) recorded.push(record(await read(world, rig.particleCount * MATRIX_BYTES)));
+    await compute.run({ cloth: [job] });
+    if (record) recorded.push(record(await read(clothOwner(job), 'world')));
   }
-  return { rig, world: await read(world, rig.particleCount * MATRIX_BYTES), recorded };
+  return { rig, world: await read(clothOwner(job), 'world'), recorded };
 }
 
 const position = (world: Float32Array, i: number) => [
@@ -456,48 +374,33 @@ describe('cloth_simulate.wgsl', () => {
 
 describe('palette_patch.wgsl', () => {
   it('writes simulated matrix × inverse bind into the joint entries it names', async () => {
-    const module = await compileModule(createPalettePatchShaderModule());
-    const pipeline = await device.createComputePipelineAsync({
-      layout: 'auto',
-      compute: { module, entryPoint: 'patch_palette' },
-    });
+    const rig = readClothRig(model, chainJson());
+    const job = jobOf(rig, new Float32Array(0));
     const translate = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
-    const clothWorld = new Float32Array([...translate(1), ...translate(2)]);
-    const { patches, step } = packClothPatches({
-      skinIndex: 0,
-      skinKey: 's0',
-      matrices: new Float32Array(48),
-      entries: new Uint32Array([1, 2]),
-      inverseBinds: new Float32Array(translate(-0.5)),
-    });
-    const palette = storage(new Float32Array(48).fill(7));
-    const count = device.createBuffer({
-      size: 16,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(count, 0, step);
-    const encoder = device.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(
-      0,
-      device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: count } },
-          { binding: 1, resource: { buffer: storage(clothWorld) } },
-          { binding: 2, resource: { buffer: storage(patches) } },
-          { binding: 3, resource: { buffer: palette } },
-        ],
-      }),
-    );
-    pass.dispatchWorkgroups(Math.ceil(1 / CLOTH_PATCH_WORKGROUP));
-    pass.end();
-    device.queue.submit([encoder.finish()]);
-    const out = await read(palette, 48 * 4);
-    expect([...out.subarray(32, 48)]).toEqual(translate(1.5));
-    expect(out[0]).toBe(7);
-    expect(out[16]).toBe(7);
-    expect(PATCH_BYTES).toBe(80);
+    // Particle 1 patches joint 2 of a three-joint palette; the other entries keep the pose
+    job.palettes = [
+      {
+        skinIndex: 0,
+        skinKey: 's0',
+        matrices: new Float32Array(48).fill(7),
+        entries: new Uint32Array([1, 2]),
+        inverseBinds: new Float32Array(translate(-0.5)),
+      },
+    ];
+    await compute.run({ cloth: [job] });
+    const world = await read(clothOwner(job), 'world');
+    const palette = await read(instanceKey(job, 's0'), 'palette');
+    // world[1] × translate(-0.5): the rotation kept, the translation moved by -0.5 along it
+    const m = world.subarray(16, 32);
+    const expected = [
+      ...m.subarray(0, 12),
+      m[12] - 0.5 * m[0],
+      m[13] - 0.5 * m[1],
+      m[14] - 0.5 * m[2],
+      1,
+    ];
+    expected.forEach((v, i) => expect(palette[32 + i]).toBeCloseTo(v, 5));
+    expect(palette[0]).toBe(7);
+    expect(palette[16]).toBe(7);
   });
 });

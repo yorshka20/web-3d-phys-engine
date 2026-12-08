@@ -1,7 +1,6 @@
-import type { FrameData } from '../../../frame/types';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
-import type { ComputeStage } from './ComputeStage';
+import type { ComputeFrame, ComputeStage } from './ComputeStage';
 
 /**
  * The frame's compute work, encoded ahead of every render pass so they read its results. The
@@ -15,11 +14,11 @@ export class ComputePass {
 
   constructor(private readonly stages: readonly ComputeStage[]) {}
 
-  async preload(frame: FrameData): Promise<void> {
+  async preload(frame: ComputeFrame): Promise<void> {
     await Promise.all(this.stages.map((stage) => stage.preload(frame)));
   }
 
-  prepare(frame: FrameData): void {
+  prepare(frame: ComputeFrame): void {
     this.active.length = 0;
     for (const stage of this.stages) {
       if (stage.prepare(frame)) this.active.push(stage);

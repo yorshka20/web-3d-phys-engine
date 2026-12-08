@@ -10,7 +10,7 @@ export default defineConfig({
     globals: true,
 
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
-    exclude: ['node_modules', 'dist', '.idea', '.git', '.cache'],
+    exclude: ['node_modules', 'dist', '.idea', '.git', '.cache', 'src/**/*.gpu.test.ts'],
 
     coverage: {
       provider: 'v8',

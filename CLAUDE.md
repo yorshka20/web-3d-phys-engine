@@ -57,6 +57,7 @@ pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid sol
 pnpm --filter @web-3d-phys-engine/web-client test     # hgrp gameplay data resolution
 pnpm --filter @web-3d-phys-engine/hgrp test           # the asset set, formats and readers
 pnpm --filter @web-3d-phys-engine/factory test        # factory simulation: layout, graph, tick
+pnpm --filter @web-3d-phys-engine/ecs test:gpu        # the GPU factory tick against the CPU reference
 ```
 
 Tests that load a converted glb (clip sampling, root motion, gait speeds, the humanoid binding)
@@ -153,8 +154,10 @@ Six source packages plus an asset submodule:
   recipes, port links), the running state (`state.ts`) and the deterministic fixed-step tick
   (`tick.ts`: produce + offer / accept / commit phases, node-parallel by construction — it is
   the reference the GPU tick is checked against). `FactoryWorld` (`world.ts`) recompiles after
-  an edit and carries the state over. Content comes in as `FactoryRules`; the package imports no
-  other package.
+  an edit and carries the state over; edits and recipe pins wait for `sync()`. At runtime the GPU
+  ticks (renderer `compute/factory/`, tables named in `@renderer/frame/factory`) and `state` is
+  its read-back mirror: ecs's `factoryJob` stops the GPU, reads back, syncs and re-uploads on an
+  edit. Content comes in as `FactoryRules`; the package imports no other package.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy
   CPU rayTracing subsystem.
 - `packages/hgrp` — the Arknights: Endfield asset set on the engine: the published set and its
@@ -405,10 +408,20 @@ Current state that is easy to misread as bugs or dead code — check here before
   first.
 - **Per-frame compute is `ComputePass`** (`webGPU/renderer/compute/`): one compute pass ahead of
   every render pass, running `ComputeStage`s in dependency order (bone cloth, `ClothStage`, which
-  rewrites skin palettes after the CPU upload). Only work whose result the GPU alone reads this
-  frame goes there; IK stays on the CPU. Kernel tests are `*.gpu.test.ts`
-  (`pnpm --filter @web-3d-phys-engine/renderer test:gpu`, headless Chromium on SwiftShader; run
-  `pnpm exec playwright install chromium` once). The old PMX morph compute path was removed.
+  rewrites skin palettes after the CPU upload; `FactoryStage`, the factory simulation's
+  authoritative tick, whose belt items it writes straight into an instance stream drawn
+  indirectly). Only work whose result the GPU alone reads this frame goes there; IK stays on the
+  CPU. Kernel tests are `*.gpu.test.ts` (`pnpm --filter @web-3d-phys-engine/renderer test:gpu`,
+  headless Chromium on SwiftShader; run `pnpm exec playwright install chromium` once); ecs has
+  the same runner (`test:gpu`) for kernels checked against a CPU reference the renderer may not
+  import (the factory tick against `packages/factory`). Both take their config from
+  `scripts/vitest-gpu.ts` (`gpuTestConfig`), and a kernel test drives the production stage
+  through `HeadlessCompute` (`compute/HeadlessCompute.ts`: the renderer's `WebGPUContext` with
+  no canvas, its services via `provideRendererServices` + `initializeRendererServices`, its
+  `ComputePass`, one submission per `run`, read back with `BufferManager.readBuffer`) — never
+  a test-local device, pipeline or bind group. The services live in the one DI container, so
+  a test file holds one `HeadlessCompute`, and each case gives its jobs their own entity /
+  asset ids (the stages keep GPU state by those keys). The old PMX morph compute path was removed.
 - **2D-era code: the keep/delete decision is settled** (2026-08-31). Deleted, because a 3D
   counterpart supersedes them: `canvas2d/` + the ecs 2D `RenderSystem` (→ WebGPURenderSystem;
   canvas-element management survives in `renderer/src/base/CanvasLayer`), 2D `TransformSystem`
@@ -420,8 +433,9 @@ Current state that is easy to misread as bugs or dead code — check here before
   is runtime-orphaned and needs `setWorld()` injection from a future driver). The dormant
   gameplay systems read `systems/viewport.ts#getScreenViewport()` where the 2D pipeline's
   viewport used to be.
-- `InstanceManager` is an **empty class** and `renderBatches` is never populated — instancing is
-  planned, not implemented. `RendererInitializationManager` documents a 4-phase init that
+- `InstanceManager` is an **empty class** and `renderBatches` is never populated — instancing
+  lives elsewhere: `FrameData.instances` batches drawn by `InstanceStage` (renderer
+  `instancing/`), their records uploaded or written by a compute stage (`InstanceRecords`). `RendererInitializationManager` documents a 4-phase init that
   `WebGPURenderer.init()` does not use (orphaned refactor). Several `IWebGPURenderer` methods
   `throw new Error('Method not implemented.')`.
 - `README.md` is the outward summary; this file is the architecture source.

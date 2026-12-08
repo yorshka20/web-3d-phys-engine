@@ -1,4 +1,4 @@
-import type { ClothJob, ClothPalette, FrameData } from '../../../../frame/types';
+import type { ClothJob, ClothPalette } from '../../../../frame/types';
 import { BindGroupManager } from '../../../core/BindGroupManager';
 import { BufferManager } from '../../../core/BufferManager';
 import { Inject, ServiceTokens } from '../../../core/decorators';
@@ -9,7 +9,7 @@ import { type OwnedKey, scoped } from '../../../core/resourceGraph';
 import { CLOTH_SIMULATE_SHADER, PALETTE_PATCH_SHADER } from '../../../core/shaders/create';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import { BufferType } from '../../../core/types';
-import type { ComputeStage } from '../ComputeStage';
+import type { ComputeFrame, ComputeStage } from '../ComputeStage';
 import {
   CLOTH_PATCH_WORKGROUP,
   COLLIDER_BYTES,
@@ -23,6 +23,9 @@ import {
   packClothRig,
   packClothStep,
 } from './clothLayout';
+
+/** What a character's simulation owns: its state, its frame inputs, its simulated matrices. */
+export const clothOwner = (job: ClothJob): OwnedKey => instanceKey(job, `cloth_${job.entityId}`);
 
 interface ClothDispatch {
   simulate: GPUBindGroup;
@@ -52,7 +55,7 @@ export class ClothStage implements ComputeStage {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
 
-  async preload(frame: FrameData): Promise<void> {
+  async preload(frame: ComputeFrame): Promise<void> {
     await Promise.all([
       this.pipelines.compile(this.simulateRequest()),
       this.pipelines.compile(this.patchRequest()),
@@ -63,7 +66,7 @@ export class ClothStage implements ComputeStage {
     }
   }
 
-  prepare(frame: FrameData): boolean {
+  prepare(frame: ComputeFrame): boolean {
     this.dispatches.length = 0;
     for (const job of frame.cloth) {
       if (job.rig.particleCount > 0) this.dispatches.push(this.prepareJob(job, frame));
@@ -86,9 +89,9 @@ export class ClothStage implements ComputeStage {
     }
   }
 
-  private prepareJob(job: ClothJob, frame: FrameData): ClothDispatch {
+  private prepareJob(job: ClothJob, frame: ComputeFrame): ClothDispatch {
     const { rig } = job;
-    const owner = instanceKey(job, `cloth_${job.entityId}`);
+    const owner = clothOwner(job);
     const n = rig.particleCount;
     const state = this.buffer(owner, 'state', n * STATE_BYTES, GPUBufferUsage.STORAGE);
     const anim = this.buffer(owner, 'anim', n * MATRIX_BYTES, GPUBufferUsage.STORAGE);
@@ -166,7 +169,7 @@ export class ClothStage implements ComputeStage {
     return this.bufferManager.createCustomBuffer(scoped(owner, part), {
       type: usage & GPUBufferUsage.UNIFORM ? BufferType.UNIFORM : BufferType.STORAGE,
       size,
-      usage: usage | GPUBufferUsage.COPY_DST,
+      usage: usage | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
   }
 

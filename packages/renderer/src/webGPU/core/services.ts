@@ -66,3 +66,15 @@ export function provideRendererServices(device: GPUDevice, context: WebGPUContex
 
   return globalContainer;
 }
+
+/**
+ * Lets the services that create their own GPU objects (samplers, layouts, shader modules) do so;
+ * after provideRendererServices, before the first frame.
+ */
+export async function initializeRendererServices(): Promise<void> {
+  await globalContainer.resolve(ServiceTokens.TEXTURE_MANAGER).initialize();
+  await globalContainer.resolve(ServiceTokens.SHADER_MANAGER).initialize();
+  await globalContainer.resolve(ServiceTokens.MVP_UNIFORM_MANAGER).initialize();
+  await globalContainer.resolve(ServiceTokens.PMX_MATERIAL_PROCESSOR).initialize();
+  await globalContainer.resolve(ServiceTokens.PMX_ANIMATION_BUFFER_MANAGER).initialize();
+}

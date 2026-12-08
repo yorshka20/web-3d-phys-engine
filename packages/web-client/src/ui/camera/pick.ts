@@ -22,34 +22,9 @@ export function onSceneDoubleClick<T>(
 ): () => void {
   const handler = (event: MouseEvent) => {
     if (!isSceneSurfaceEvent(event)) return;
-    const control = camera.getComponent<CameraControlComponent>(
-      CameraControlComponent.componentName,
-    );
-    const lens = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
-    // The ray is cast from the orbit's eye: under another camera mode (a follow camera on a
-    // controlled character, whose clicks are its attacks) there is nothing to pick from
-    if (control?.getMode() !== 'orbit') return;
-    const state = control.getOrbitState();
-    const target = control?.getOrbitConfig()?.target;
-    if (!state || !target || !lens) return;
-
-    const surface = event.target as HTMLElement;
-    const rect = surface.getBoundingClientRect();
-    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = 1 - ((event.clientY - rect.top) / rect.height) * 2;
-    const direction = orbitRay(
-      state.azimuth,
-      state.elevation,
-      lens.fov,
-      lens.getAspectRatio(),
-      ndcX,
-      ndcY,
-    );
-    const origin = [
-      target[0] + state.distance * Math.cos(state.elevation) * Math.sin(state.azimuth),
-      target[1] + state.distance * Math.sin(state.elevation),
-      target[2] + state.distance * Math.cos(state.elevation) * Math.cos(state.azimuth),
-    ];
+    const ray = orbitPickRay(camera, event);
+    if (!ray) return;
+    const { origin, direction } = ray;
 
     let best: { item: T; distance: number } | undefined;
     for (const candidate of candidates()) {
@@ -62,6 +37,41 @@ export function onSceneDoubleClick<T>(
   };
   document.addEventListener('dblclick', handler);
   return () => document.removeEventListener('dblclick', handler);
+}
+
+/**
+ * The ray from the orbit camera's eye through the pointer, in world space; undefined under
+ * another camera mode (a follow camera on a controlled character), which has no eye to cast from.
+ */
+export function orbitPickRay(
+  camera: Entity,
+  event: MouseEvent,
+): { origin: number[]; direction: ArrayLike<number> } | undefined {
+  const control = camera.getComponent<CameraControlComponent>(CameraControlComponent.componentName);
+  const lens = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+  if (control?.getMode() !== 'orbit') return undefined;
+  const state = control.getOrbitState();
+  const target = control?.getOrbitConfig()?.target;
+  if (!state || !target || !lens) return undefined;
+
+  const surface = event.target as HTMLElement;
+  const rect = surface.getBoundingClientRect();
+  const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = 1 - ((event.clientY - rect.top) / rect.height) * 2;
+  const direction = orbitRay(
+    state.azimuth,
+    state.elevation,
+    lens.fov,
+    lens.getAspectRatio(),
+    ndcX,
+    ndcY,
+  );
+  const origin = [
+    target[0] + state.distance * Math.cos(state.elevation) * Math.sin(state.azimuth),
+    target[1] + state.distance * Math.sin(state.elevation),
+    target[2] + state.distance * Math.cos(state.elevation) * Math.cos(state.azimuth),
+  ];
+  return { origin, direction };
 }
 
 // Distance along the ray to the first intersection, or undefined

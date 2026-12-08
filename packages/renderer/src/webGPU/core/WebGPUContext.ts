@@ -62,11 +62,15 @@ export class WebGPUContext {
 
   /**
    * inti context
-   * @param canvas HTML canvas element
+   * @param canvas HTML canvas element; none for work that presents nothing (compute read back
+   * by the CPU), which then has a device and no canvas context
    * @param options init options
    */
-  async initialize(canvas: HTMLCanvasElement, options: WebGPUContextOptions = {}): Promise<void> {
-    this.canvas = canvas;
+  async initialize(
+    canvas: HTMLCanvasElement | undefined,
+    options: WebGPUContextOptions = {},
+  ): Promise<void> {
+    this.canvas = canvas ?? null;
     this.powerPreference = options.powerPreference || 'high-performance';
     this.forceFallbackAdapter = options.forceFallbackAdapter || false;
 
@@ -78,7 +82,7 @@ export class WebGPUContext {
       const device = await this.requestDevice(options);
 
       // 3. configure canvas context
-      await this.configureCanvas();
+      if (this.canvas) await this.configureCanvas();
 
       console.log('WebGPU context initialized successfully');
       console.log('Device:', this.device);

@@ -1,4 +1,4 @@
-import { FrameData, ParticleBatch, RenderData } from '../../../frame/types';
+import { FrameData, InstanceBatch, ParticleBatch, RenderData } from '../../../frame/types';
 import {
   HGRPMaterialDescriptor,
   HGRP_STENCIL_EYE_BIT,
@@ -16,6 +16,7 @@ import {
   particlePipelineState,
   ParticlePipelineState,
 } from '../../core/pipeline/particlePipeline';
+import { materialFaceCulling } from '../../../material/types';
 import { generateSemanticCacheKey, generateSemanticPipelineKey } from '../../core/pipeline/types';
 import { GeometryCacheItem } from '../../core/types';
 import { sceneSettings } from '../sceneSettings';
@@ -76,6 +77,23 @@ export interface ParticleDrawItem {
   transform?: GPUBindGroup;
 }
 
+/**
+ * One instance batch's draw (FrameData.instances), encoded after the opaque walk by the
+ * instance stage.
+ */
+export interface InstanceDrawItem {
+  batch: InstanceBatch;
+  /** The instance stage's pipeline cache key. */
+  pipelineKey: string;
+  /** Resolved in the prepare phase (InstanceStage.prepare). */
+  pipeline?: GPURenderPipeline;
+  geometry?: GeometryCacheItem;
+  instanceBuffer?: GPUBuffer;
+  /** A stream batch's indirect draw. */
+  indirect?: { buffer: GPUBuffer; offset: number };
+  transform?: GPUBindGroup;
+}
+
 export type TransparentDrawItem = DrawItem | ParticleDrawItem;
 
 export function isParticleDraw(item: TransparentDrawItem): item is ParticleDrawItem {
@@ -101,6 +119,11 @@ export interface DrawLists {
    * makes the order otherwise free.
    */
   opaque: DrawItem[];
+  /**
+   * The instance batches, encoded right after the opaque walk with which they share the depth
+   * test. Sorted by pipeline, then material, then geometry.
+   */
+  instanced: InstanceDrawItem[];
   /**
    * Main draws of every blend material, encoded after the opaque walk and the stages that
    * depend on opaque depth. Sorted strictly back-to-front — blending correctness outranks
@@ -250,6 +273,15 @@ function particleDraw(
   };
 }
 
+function instanceDraw(batch: InstanceBatch): InstanceDrawItem {
+  return { batch, pipelineKey: instancePipelineKey(batch) };
+}
+
+/** What separates two instance pipelines: the material family and its face culling. */
+export function instancePipelineKey(batch: InstanceBatch): string {
+  return `instanced|${batch.material.materialType}|${materialFaceCulling(batch.material)}`;
+}
+
 /** The stencil reference of a draw of this material; undefined where it reads no stencil. */
 function drawStencilRef(material: HGRPMaterialDescriptor | undefined): number | undefined {
   return material && hgrpStencilRole(material) !== 'none' ? hgrpStencilRef(material) : undefined;
@@ -282,16 +314,17 @@ function isShadowShell(renderable: RenderData): boolean {
 
 export interface DrawListOptions {
   /**
-   * Keep the particle batches with no live particles. They draw nothing this frame; a preload
-   * wants them, since their pipelines are what the frame they first emit in needs.
+   * Keep the particle and instance batches with nothing in them. They draw nothing this frame;
+   * a preload wants them, since their pipelines are what the frame they first fill in needs.
    */
-  idleParticles?: boolean;
+  idleBatches?: boolean;
 }
 
 export function buildDrawLists(frameData: FrameData, options: DrawListOptions = {}): DrawLists {
   const lists: DrawLists = {
     furPrepass: [],
     opaque: [],
+    instanced: [],
     transparent: [],
     distortion: [],
     afterDistortion: [],
@@ -308,11 +341,16 @@ export function buildDrawLists(frameData: FrameData, options: DrawListOptions = 
     route(renderable, lists, viewMatrix);
   }
   for (const batch of frameData.particles) {
-    const item = particleDraw(batch, viewMatrix, options.idleParticles ?? false);
+    const item = particleDraw(batch, viewMatrix, options.idleBatches ?? false);
     if (item) {
       const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
       phaseList(lists, material ? hgrpRenderPhase(material) : 'main').push(item);
     }
+  }
+
+  for (const batch of frameData.instances) {
+    const empty = batch.records.kind === 'upload' && batch.records.count === 0;
+    if (!empty || options.idleBatches) lists.instanced.push(instanceDraw(batch));
   }
 
   lists.opaque.sort(
@@ -321,6 +359,15 @@ export function buildDrawLists(frameData: FrameData, options: DrawListOptions = 
       stencilOrder(a) - stencilOrder(b) ||
       compareKeys(a.pipelineKey, b.pipelineKey) ||
       byStateCost(a, b),
+  );
+  // The blended flow batches after the opaque ones, over what those wrote
+  lists.instanced.sort(
+    (a, b) =>
+      Number(a.batch.material.materialType === 'flow') -
+        Number(b.batch.material.materialType === 'flow') ||
+      compareKeys(a.pipelineKey, b.pipelineKey) ||
+      compareKeys(a.batch.materialKey, b.batch.materialKey) ||
+      compareKeys(a.batch.geometryId, b.batch.geometryId),
   );
   lists.transparent.sort(byTransparentOrder);
   lists.distortion.sort(byTransparentOrder);

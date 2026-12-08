@@ -27,6 +27,8 @@ import {
   EmissiveShaderModule,
   FIRE_MATERIAL_DEFAULT_PARAMS,
   FireMaterialShaderModule,
+  FlowInstancedShaderModule,
+  GLTFInstancedShaderModule,
   GLTFMaterialShaderModule,
   HGRPMaterialShaderModule,
   PARTICLE_UNLIT_DEFAULT_PARAMS,
@@ -199,6 +201,11 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
         min: 0.05,
         max: 50.0,
         step: 0.05,
+      },
+      offset: {
+        type: 'vec2' as const,
+        defaultValue: [0.0, 0.0],
+        description: 'World xz where a cell corner lies, in world units',
       },
       colorA: {
         type: 'vec3' as const,
@@ -962,6 +969,7 @@ export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
       'core/uniforms.wgsl',
       'core/gltf_types.wgsl',
       'bindings/gltf_bindings.wgsl',
+      'lighting/gltf_shading.wgsl',
     ],
     compilationOptions: {
       vertexFormat: ['full'],
@@ -978,6 +986,72 @@ export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
     version: '1.0.0',
     author: 'WebGPU 3D Physics Engine',
     tags: ['gltf', 'material', 'multi-texture'],
+  };
+}
+
+export const GLTF_INSTANCED_SHADER_ID = 'gltf_instanced_shader';
+
+export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
+  return {
+    id: GLTF_INSTANCED_SHADER_ID,
+    name: 'GLTF Instanced Shader',
+    description: 'GLTF material shading per instance of an instance batch, with an optional atlas',
+    type: 'render',
+    fileName: 'materials/GltfInstanced.wgsl',
+    sourceCode: shaderFragmentRegistry.get('materials/GltfInstanced.wgsl') || '',
+    includes: [
+      'core/constants.wgsl',
+      'core/uniforms.wgsl',
+      'core/gltf_types.wgsl',
+      'bindings/gltf_bindings.wgsl',
+      'lighting/gltf_shading.wgsl',
+    ],
+    compilationOptions: {
+      vertexFormat: ['gltf'],
+    },
+    runtimeParams: {},
+    // The instance stage owns the pipeline; this block is descriptive only.
+    renderState: {
+      blendMode: 'replace',
+      depthTest: true,
+      depthWrite: true,
+      cullMode: 'back',
+      frontFace: 'ccw',
+      sampleCount: 1,
+    },
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['gltf', 'material', 'instanced'],
+  };
+}
+
+export const FLOW_INSTANCED_SHADER_ID = 'flow_instanced_shader';
+
+export function createFlowInstancedShaderModule(): FlowInstancedShaderModule {
+  return {
+    id: FLOW_INSTANCED_SHADER_ID,
+    name: 'Flow Instanced Shader',
+    description: 'Unlit alpha-blended surface with layers travelling along V, per instance',
+    type: 'render',
+    fileName: 'materials/FlowInstanced.wgsl',
+    sourceCode: shaderFragmentRegistry.get('materials/FlowInstanced.wgsl') || '',
+    includes: ['core/constants.wgsl', 'core/uniforms.wgsl', 'core/gltf_types.wgsl'],
+    compilationOptions: {
+      vertexFormat: ['gltf'],
+    },
+    runtimeParams: {},
+    // The instance stage owns the pipeline; this block is descriptive only.
+    renderState: {
+      blendMode: 'alpha-blend',
+      depthTest: true,
+      depthWrite: false,
+      cullMode: 'back',
+      frontFace: 'ccw',
+      sampleCount: 1,
+    },
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['material', 'instanced', 'unlit', 'transparent'],
   };
 }
 
@@ -1032,6 +1106,17 @@ export function createPalettePatchShaderModule(): ShaderModule {
   );
 }
 
+export const FACTORY_TICK_SHADER = 'factory_tick';
+
+export function createFactoryTickShaderModule(): ShaderModule {
+  return createComputeShaderModule(
+    FACTORY_TICK_SHADER,
+    'compute/factory_tick.wgsl',
+    ['generated/factory_params.wgsl'],
+    'Factory simulation: one fixed step per three dispatches, then the belt items as instances',
+  );
+}
+
 export function createShaderModules(): ShaderModule[] {
   return [
     createDefaultShaderModule(),
@@ -1043,10 +1128,13 @@ export function createShaderModules(): ShaderModule[] {
     createWaterMaterialShaderModule(),
     createFireMaterialShaderModule(),
     createGLTFMaterialShaderModule(),
+    createGLTFInstancedShaderModule(),
+    createFlowInstancedShaderModule(),
     createHGRPOutlineShaderModule(),
     createParticleUnlitShaderModule(),
     createHGRPOutlineShaderModule(true),
     createClothSimulateShaderModule(),
     createPalettePatchShaderModule(),
+    createFactoryTickShaderModule(),
   ];
 }

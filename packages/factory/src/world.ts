@@ -11,15 +11,18 @@ export interface FactoryWorldOptions {
 }
 
 /**
- * A layout with its compiled graph and running state. Edits go to `layout`; the next `sync()`
- * (which `step()` does first) recompiles and carries the running state over: items stay on the
- * belt cells that still exist, buildings keep their buffers, recipe and progress.
+ * A layout with its compiled graph and running state. Edits go to `layout` and recipe pins to
+ * `setRecipe`; neither touches the state until the next `sync()` (which `step()` does first),
+ * which recompiles and carries the running state over (items stay on the belt cells that still
+ * exist, buildings keep their buffers, recipe and progress), then applies the pins. So a state
+ * ticked elsewhere (the GPU) and read back into `state` takes the edits the same way.
  */
 export class FactoryWorld {
   readonly layout: FactoryLayout;
   graph: FactoryGraph;
   state: FactoryState;
   private compiledVersion: number;
+  private readonly pins = new Map<BuildingHandle, string | null>();
 
   constructor(
     readonly rules: FactoryRules,
@@ -36,44 +39,49 @@ export class FactoryWorld {
     tick(this.graph, this.state);
   }
 
-  sync(): void {
-    if (this.compiledVersion === this.layout.version) return;
-    const snapshot = takeSnapshot(this.graph, this.state);
-    this.graph = compileGraph(this.layout, this.options.tickMs);
-    this.state = new FactoryState(this.graph);
-    restoreSnapshot(this.graph, this.state, snapshot);
-    this.state.tick = snapshot.tick;
-    this.compiledVersion = this.layout.version;
+  /** Whether edits wait for the next `sync()`. */
+  get dirty(): boolean {
+    return this.compiledVersion !== this.layout.version || this.pins.size > 0;
   }
 
-  /** Index of a building in the current graph's building arrays. */
+  sync(): void {
+    if (this.compiledVersion !== this.layout.version) {
+      const snapshot = takeSnapshot(this.graph, this.state);
+      this.graph = compileGraph(this.layout, this.options.tickMs);
+      this.state = new FactoryState(this.graph);
+      restoreSnapshot(this.graph, this.state, snapshot);
+      this.state.tick = snapshot.tick;
+      this.compiledVersion = this.layout.version;
+    }
+    for (const [handle, recipe] of this.pins) {
+      const b = this.buildingIndex(handle);
+      if (b >= 0) {
+        this.state.pinnedRecipe[b] = recipe === null ? -1 : this.graph.recipeIndex.get(recipe)!;
+      }
+    }
+    this.pins.clear();
+  }
+
+  /** Index of a building in the current graph's building arrays; -1 until a sync compiles it. */
   buildingIndex(handle: BuildingHandle): number {
-    this.sync();
     return this.graph.buildings.findIndex((b) => b.handle === handle);
   }
 
-  /** Pins a building to one recipe, or back to automatic choice with null. */
+  /** Pins a building to one recipe, or back to automatic choice with null, from the next sync. */
   setRecipe(handle: BuildingHandle, recipe: string | null): void {
-    const b = this.buildingIndex(handle);
-    if (b < 0) throw new Error(`No building ${handle}`);
-    if (recipe === null) {
-      this.state.pinnedRecipe[b] = -1;
-      return;
-    }
-    const index = this.graph.recipeIndex.get(recipe);
-    const list = this.graph.recipeList.subarray(
-      this.graph.recipeListStart[b],
-      this.graph.recipeListStart[b] + this.graph.recipeListCount[b],
-    );
-    if (index === undefined || !list.includes(index))
+    const building = this.layout.buildings.get(handle);
+    if (!building) throw new Error(`No building ${handle}`);
+    const role = building.def.role;
+    if (recipe !== null && (role.kind !== 'crafter' || !role.recipes.includes(recipe)))
       throw new Error(`${recipe} is not a recipe of building ${handle}`);
-    this.state.pinnedRecipe[b] = index;
+    this.pins.set(handle, recipe);
   }
 
-  /** The stacks a building holds, by item. */
+  /** The stacks a building holds, by item, as of the last sync; empty before one compiles it. */
   contents(handle: BuildingHandle): Map<ItemId, number> {
     const b = this.buildingIndex(handle);
     const result = new Map<ItemId, number>();
+    if (b < 0) return result;
     const g = this.graph;
     const slots = g.inSlotCount[b] + g.outSlotCount[b];
     for (let i = 0; i < slots; i++) {
