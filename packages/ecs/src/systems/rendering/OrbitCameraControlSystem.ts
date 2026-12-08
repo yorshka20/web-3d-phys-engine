@@ -416,6 +416,21 @@ export class OrbitCameraControlSystem extends System {
     const z = target[2] + distance * Math.cos(state.elevation) * Math.cos(state.azimuth);
 
     transform.setPosition([x, y, z]);
+
+    if (config.projection === 'orthographic') {
+      const halfHeight = Math.tan(((camera.fov / 2) * Math.PI) / 180) * distance;
+      const halfWidth = halfHeight * camera.getAspectRatio();
+      camera.setOrthographic(
+        -halfWidth,
+        halfWidth,
+        halfHeight,
+        -halfHeight,
+        camera.near,
+        camera.far,
+      );
+    } else {
+      camera.projectionMode = 'perspective';
+    }
   }
 
   /**

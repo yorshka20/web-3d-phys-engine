@@ -932,6 +932,9 @@ export class WebGPURenderSystem extends System {
     // The render target's own aspect, not the element's: they agree only while the canvas
     // is in sync, and a mismatch is what stretches the picture during a resize.
     const aspectRatio = this.canvas.width / this.canvas.height;
+    // The lens reports the frame's aspect, so what reads it (picking, an orthographic extent,
+    // a zoom toward the cursor) agrees with the picture
+    cameraComponent.setAspectRatio(aspectRatio);
 
     // Calculate view matrix
     const viewMatrix = mat4.create();
@@ -949,7 +952,8 @@ export class WebGPURenderSystem extends System {
       );
     } else {
       const bounds = cameraComponent.viewBounds;
-      mat4.ortho(
+      // WebGPU's clip depth is 0..1 (mat4.ortho maps to -1..1 and would clip the near half)
+      mat4.orthoZO(
         projectionMatrix,
         bounds.left,
         bounds.right,

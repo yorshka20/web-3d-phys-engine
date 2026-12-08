@@ -50,6 +50,10 @@ export interface CameraControlConfig {
     // Wheel zoom dollies toward the point under the cursor on the target's plane instead of
     // toward the target itself
     zoomToCursor: boolean;
+    // 'orthographic' frames at every depth what the perspective lens frames on the target's
+    // plane at the orbit distance: the target plane looks the same in both, so the wheel still
+    // zooms and the plane's points under the cursor do not move when the projection switches
+    projection: 'perspective' | 'orthographic';
   };
 
   // Free mode settings (unrestricted movement)
@@ -190,6 +194,7 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
       maxElevation: MAX_ORBIT_ELEVATION,
       damping: 0.12,
       zoomToCursor: true,
+      projection: 'perspective',
     },
   },
 

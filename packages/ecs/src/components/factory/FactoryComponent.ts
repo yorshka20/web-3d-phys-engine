@@ -118,6 +118,8 @@ export class FactoryComponent extends Component {
   visuals?: FactoryVisuals;
   /** What the player is about to place, drawn over the layout */
   preview?: FactoryScene;
+  /** What the player has selected of the layout, drawn over itself */
+  selection?: FactoryScene;
   paused = false;
   /** Simulation time not yet stepped, below one tick. */
   pendingMs = 0;
@@ -155,6 +157,7 @@ export class FactoryComponent extends Component {
     super.reset();
     this.visuals = undefined;
     this.preview = undefined;
+    this.selection = undefined;
     this.paused = false;
     this.pendingMs = 0;
     this.owedTicks = 0;

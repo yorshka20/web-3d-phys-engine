@@ -96,6 +96,12 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
+.factory-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
+
 .factory-tool[data-active='true'] {
   background: rgba(242, 194, 27, 0.2);
   box-shadow: 0 0 0 1px #f2c21b inset;
@@ -393,4 +399,13 @@
 .factory-segmented button[data-active='true'] {
   background: rgba(242, 194, 27, 0.25);
   color: #f3f2ee;
+}
+
+.factory-select-frame {
+  display: none;
+  position: fixed;
+  z-index: 11;
+  pointer-events: none;
+  border: 1px solid rgba(80, 150, 255, 0.95);
+  background: rgba(60, 130, 255, 0.14);
 }

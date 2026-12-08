@@ -24,9 +24,11 @@ import { System } from '../../core/ecs/System';
 import { cargoIconCells, factoryJob } from './factoryJob';
 import { type DrawnBuilding, PartBatches, sceneInstances } from './factoryInstances';
 
-// A placement not made yet is drawn see-through in one of these tints (rgb, opacity)
-const GHOST: InstanceBatch['ghost'] = [0.35, 0.8, 1, 0.45];
+// A placement not made yet is drawn see-through in one of these tints (rgb, opacity), and the
+// selection over itself in the last
+const GHOST: InstanceBatch['ghost'] = [1, 1, 1, 0.45];
 const GHOST_BLOCKED: InstanceBatch['ghost'] = [1, 0.25, 0.2, 0.45];
+const GHOST_SELECTED: InstanceBatch['ghost'] = [0.2, 0.5, 1, 0.5];
 
 // How far over a crafter's top the centre of its recipe icon floats
 const RECIPE_LIFT = 0.9;
@@ -38,6 +40,7 @@ interface Drawn {
   layoutVersion: number;
   readonly layout: PartBatches;
   readonly preview: PartBatches;
+  readonly selection: PartBatches;
   /** Recipe and mined item icons, building names */
   readonly labels: PartBatches;
   /** Where each placed building with a machine animation stands in it. */
@@ -196,7 +199,7 @@ export class FactoryRenderSystem extends System {
       InstanceRenderComponent,
     ])) {
       const component = entity.tryGetComponent(FactoryComponent)!;
-      const { factory, visuals, preview } = component;
+      const { factory, visuals, preview, selection } = component;
       const render = entity.tryGetComponent(InstanceRenderComponent)!;
       if (!visuals) {
         render.batches = [];
@@ -209,6 +212,7 @@ export class FactoryRenderSystem extends System {
           layoutVersion: -1,
           layout: new PartBatches(),
           preview: new PartBatches(),
+          selection: new PartBatches(),
           labels: new PartBatches(),
           playbacks: new Map(),
           clock: 0,
@@ -226,12 +230,13 @@ export class FactoryRenderSystem extends System {
         drawn.layoutVersion = factory.layout.version;
       }
       sceneInstances(preview ?? { buildings: [], belts: [] }, visuals, drawn.preview);
+      sceneInstances(selection ?? { buildings: [], belts: [] }, visuals, drawn.selection);
       this.labelInstances(factory, visuals, drawn.labels);
       const seconds = component.paused ? 0 : deltaTime;
       this.animate(factory, visuals, drawn, seconds);
       this.illuminate(factory, visuals, drawn, seconds);
       const frameOf = (building: DrawnBuilding) => this.frameOf(visuals, drawn, building);
-      for (const batches of [drawn.layout, drawn.preview]) {
+      for (const batches of [drawn.layout, drawn.preview, drawn.selection]) {
         for (const instances of batches.parts.values()) {
           const { vat, emission } = instances.part;
           if (vat) instances.animate(frameOf);
@@ -270,6 +275,7 @@ export class FactoryRenderSystem extends System {
             draw,
           }),
         ),
+        ...batchesOf(entity, 'selection', drawn.selection, { carrySpeed, ghost: GHOST_SELECTED }),
         ...batchesOf(entity, 'preview', drawn.preview, {
           carrySpeed,
           ghost: preview?.blocked ? GHOST_BLOCKED : GHOST,

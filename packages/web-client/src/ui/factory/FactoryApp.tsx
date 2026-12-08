@@ -17,10 +17,17 @@ const BLOCKED_TEXT: Record<NonNullable<FactoryUIState['blocked']>, string> = {
   unknownBuilding: '未知建筑',
 };
 
-const VIEW_HINT: Record<FactoryView, string> = {
-  normal:
-    '左键拖动 旋转 · 右键拖动 / W A S D 平移 · Space / C 升降 · 滚轮 远近 · 左键点击 使用工具 · 右键点击 取消',
-  build: '左 / 右键拖动、W A S D 平移 · 滚轮 高度 · 左键点击 使用工具 · 右键点击 取消',
+// In the build view the mouse is the tools' only: while editing, a left drag frames a selection
+const VIEW_HINT: Record<FactoryView, Record<'viewing' | 'editing', string>> = {
+  normal: {
+    viewing: '左键拖动 旋转 · 右键拖动 / W A S D 平移 · Space / C 升降 · 滚轮 远近 · 左键点击 选中',
+    editing:
+      '左键拖动 旋转 · 右键拖动 / W A S D 平移 · 滚轮 远近 · 左键点击 使用工具 · 右键点击 取消 · Caps 进入建造视角框选',
+  },
+  build: {
+    viewing: 'W A S D 平移 · 滚轮 高度 · 左键点击 选中',
+    editing: '左键拖动 框选 · W A S D 平移 · 滚轮 高度 · 左键点击 使用工具 · 右键点击 取消',
+  },
 };
 
 const STATUS_TEXT: Record<FactoryInspection['status'], string> = {
@@ -124,7 +131,9 @@ function ModeBar({ session }: { session: FactorySession }) {
         </button>
       </div>
       <SpeedPanel session={session} />
-      <div className="factory-panel factory-hint">{VIEW_HINT[view]}</div>
+      <div className="factory-panel factory-hint">
+        {VIEW_HINT[view][editing ? 'editing' : 'viewing']}
+      </div>
       <DepotPanel session={session} />
     </div>
   );
@@ -177,13 +186,20 @@ function EditToolbar({ session }: { session: FactorySession }) {
   const rotation = useStore(session.store, (s) => s.rotation);
   const blocked = useStore(session.store, (s) => s.blocked);
   const hotbar = useStore(session.store, (s) => s.hotbar);
+  const selectionSize = useStore(session.store, (s) => s.selectionSize);
+  const clipboardSize = useStore(session.store, (s) => s.clipboardSize);
   const tools: { tool: FactoryTool; label: string; key: string }[] = [
     { tool: { kind: 'select' }, label: '选择', key: 'Esc' },
     { tool: { kind: 'belt' }, label: '传送带', key: 'E' },
     { tool: { kind: 'pipe' }, label: '管道', key: 'Q' },
     { tool: { kind: 'erase' }, label: '拆除', key: 'X' },
   ];
-  const held = tool.kind === 'build' ? session.catalog!.buildings[tool.building] : undefined;
+  const held =
+    tool.kind === 'build'
+      ? session.catalog!.buildings[tool.building].name
+      : tool.kind === 'paste'
+        ? `粘贴 ${clipboardSize} 项`
+        : undefined;
   return (
     <div className="factory-toolbar">
       <div className="factory-panel factory-tools">
@@ -206,8 +222,33 @@ function EditToolbar({ session }: { session: FactorySession }) {
           全部建筑
           <kbd>M</kbd>
         </button>
+        <button
+          className="factory-tool"
+          disabled={selectionSize === 0}
+          onClick={() => session.copy()}
+        >
+          复制{selectionSize > 0 && ` ${selectionSize} 项`}
+          <kbd>⌘C</kbd>
+        </button>
+        <button
+          className="factory-tool"
+          data-active={tool.kind === 'paste'}
+          disabled={clipboardSize === 0}
+          onClick={() => session.paste()}
+        >
+          粘贴
+          <kbd>⌘V</kbd>
+        </button>
+        <button
+          className="factory-tool"
+          disabled={selectionSize === 0}
+          onClick={() => session.removeSelectedOrErase()}
+        >
+          删除所选
+          <kbd>X</kbd>
+        </button>
         {(held || blocked) && <span className="factory-divider" />}
-        {held && <span className="factory-held">{held.name}</span>}
+        {held && <span className="factory-held">{held}</span>}
         {blocked && <span className="factory-blocked">{BLOCKED_TEXT[blocked]}</span>}
       </div>
       <div className="factory-panel factory-hotbar">

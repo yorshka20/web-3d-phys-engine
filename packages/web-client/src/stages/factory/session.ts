@@ -5,6 +5,7 @@ import {
   type BeltEnds,
   type BuildingRole,
   type Cell,
+  cellKey,
   DIR_X,
   DIR_Z,
   type FactoryLayout,
@@ -13,6 +14,7 @@ import {
   footprintSize,
   type PlaceCheck,
   type PlacedBelt,
+  type PlacedBuilding,
   type PlacedPort,
   type Rotation,
   STATUS_BLOCKED,
@@ -20,6 +22,13 @@ import {
   STATUS_WORKING,
   turn,
 } from '@factory/index';
+import {
+  captureBlueprint,
+  type FactoryBlueprint,
+  placeBlueprint,
+  type PlacedBlueprint,
+  turnBlueprint,
+} from './blueprint';
 import type { FactoryCameraViews } from './camera';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import type { HGRPFactoryCatalog } from '@hgrp/formats/factory';
@@ -31,7 +40,9 @@ export type FactoryTool =
   | { readonly kind: 'build'; readonly building: string }
   | { readonly kind: 'belt' }
   | { readonly kind: 'pipe' }
-  | { readonly kind: 'erase' };
+  | { readonly kind: 'erase' }
+  /** The copied blueprint, put down where the pointer is */
+  | { readonly kind: 'paste' };
 
 export interface FactoryStack {
   readonly item: string;
@@ -83,7 +94,12 @@ export interface FactoryUIState {
   readonly rotation: Rotation;
   /** Why the build under the pointer cannot go there */
   readonly blocked?: Exclude<PlaceCheck, { ok: true }>['reason'];
+  /** The one building selected, which the inspector shows */
   readonly selected?: BuildingHandle;
+  /** How many buildings and belt cells are selected */
+  readonly selectionSize: number;
+  /** How many buildings and belt cells the clipboard holds */
+  readonly clipboardSize: number;
   readonly inspection?: FactoryInspection;
   /** What the depot holds, most first */
   readonly depot: readonly FactoryStack[];
@@ -114,6 +130,8 @@ export class FactorySession {
         view: 'normal',
         tool: { kind: 'select' },
         rotation: 0,
+        selectionSize: 0,
+        clipboardSize: 0,
         depot: [],
         paused: false,
         tick: 0,
@@ -134,6 +152,11 @@ export class FactorySession {
   private assets?: HGRPAssetSet;
   private readonly images = new Map<string, Promise<string>>();
   private hover?: Cell;
+  /** The selection: building handles, and belt and pipe cells by `cellKey` */
+  private readonly selection = { buildings: new Set<BuildingHandle>(), belts: new Set<number>() };
+  private clipboard?: FactoryBlueprint;
+  /** The selection being dragged: the cell the drag started on, and the selection copied */
+  private moving?: { readonly from: Cell; readonly blueprint: FactoryBlueprint };
   private beltStart?: Cell;
   private readonly sampler = window.setInterval(() => this.inspect(), INSPECT_INTERVAL_MS);
 
@@ -243,21 +266,35 @@ export class FactorySession {
     this.updatePreview();
   }
 
+  /** R: turn what is in hand, or with the selection tool, the selection where it stands. */
   rotate(): void {
-    if (!this.store.getState().editing) return;
+    const { editing, tool, selectionSize } = this.store.getState();
+    if (!editing) return;
+    if (tool.kind === 'select' && selectionSize > 0) {
+      this.rotateSelection();
+      return;
+    }
     this.store.setState({ rotation: turn(this.store.getState().rotation, 1) });
     this.updatePreview();
   }
 
-  /** Esc: close the menu, drop the belt being laid, or with neither, put the tool down. */
+  /**
+   * Esc: close the menu, drop the belt being laid, put the tool down, or with the selection tool
+   * already in hand, clear the selection.
+   */
   cancel(): void {
-    if (this.store.getState().menu) {
+    if (this.moving) {
+      this.moving = undefined;
+      this.updatePreview();
+    } else if (this.store.getState().menu) {
       this.closeMenu();
     } else if (this.beltStart) {
       this.beltStart = undefined;
       this.updatePreview();
-    } else {
+    } else if (this.store.getState().tool.kind !== 'select') {
       this.setTool({ kind: 'select' });
+    } else {
+      this.setSelection([], []);
     }
   }
 
@@ -267,8 +304,117 @@ export class FactorySession {
     this.store.setState({ paused: this.factory.paused });
   }
 
-  select(handle: BuildingHandle | undefined): void {
-    this.store.setState({ selected: handle });
+  /**
+   * Selects what of the layout stands inside an area: a building whose footprint centre does,
+   * a belt whose cell does. Only while editing.
+   */
+  selectArea(inside: (x: number, z: number) => boolean): void {
+    const layout = this.factory?.factory.layout;
+    if (!layout || !this.store.getState().editing) return;
+    const buildings = [...layout.buildings.values()].filter((b) =>
+      inside(b.x + (b.width - 1) / 2, b.z + (b.depth - 1) / 2),
+    );
+    const belts = [...layout.belts.values(), ...layout.pipes.values()].filter((b) =>
+      inside(b.x, b.z),
+    );
+    this.setSelection(
+      buildings.map((b) => b.handle),
+      belts.map((b) => cellKey(b.x, b.z)),
+    );
+  }
+
+  /** Ctrl / Cmd + C: the selection into the clipboard. */
+  copy(): void {
+    const factory = this.factory?.factory;
+    const { buildings, belts } = this.selected();
+    if (!factory || buildings.length + belts.length === 0) return;
+    this.clipboard = captureBlueprint(factory, buildings, belts);
+    this.store.setState({ clipboardSize: buildings.length + belts.length });
+  }
+
+  /** Ctrl / Cmd + V: the clipboard in hand, turned as it was copied. */
+  paste(): void {
+    if (!this.clipboard || !this.store.getState().editing) return;
+    this.store.setState({ rotation: 0 });
+    this.setTool({ kind: 'paste' });
+  }
+
+  /** X: remove what is selected, or with nothing selected, take the remove tool. */
+  removeSelectedOrErase(): void {
+    const layout = this.factory?.factory.layout;
+    if (!layout || !this.store.getState().editing) return;
+    const { buildings, belts } = this.selected();
+    if (buildings.length + belts.length === 0) {
+      this.setTool({ kind: 'erase' });
+      return;
+    }
+    for (const cell of [...buildings, ...belts]) layout.remove(cell);
+    this.setSelection([], []);
+    this.updatePreview();
+  }
+
+  // A quarter turn about the selection's anchor; when the turned selection does not fit, it
+  // stays as it was
+  private rotateSelection(): void {
+    const factory = this.factory?.factory;
+    const { buildings, belts } = this.selected();
+    if (!factory) return;
+    const { layout, rules } = factory;
+    const copied = captureBlueprint(factory, buildings, belts);
+    for (const cell of [...buildings, ...belts]) layout.remove(cell);
+    const turned = placeBlueprint(turnBlueprint(copied, rules, 1), rules, copied.anchor);
+    const placed = this.blocks(turned) ? placeBlueprint(copied, rules, copied.anchor) : turned;
+    this.setSelection(...this.build(placed));
+    this.updatePreview();
+  }
+
+  private selected(): { buildings: PlacedBuilding[]; belts: PlacedBelt[] } {
+    const layout = this.factory?.factory.layout;
+    if (!layout) return { buildings: [], belts: [] };
+    const buildings: PlacedBuilding[] = [];
+    for (const handle of this.selection.buildings) {
+      const building = layout.buildings.get(handle);
+      if (building) buildings.push(building);
+    }
+    const belts: PlacedBelt[] = [];
+    for (const key of this.selection.belts) {
+      const belt = layout.belts.get(key) ?? layout.pipes.get(key);
+      if (belt) belts.push(belt);
+    }
+    return { buildings, belts };
+  }
+
+  private setSelection(buildings: Iterable<BuildingHandle>, belts: Iterable<number>): void {
+    this.selection.buildings = new Set(buildings);
+    this.selection.belts = new Set(belts);
+    this.showSelection();
+  }
+
+  // What of the selection the layout still has: drawn, counted, and the inspector's building
+  // when it is the one thing selected
+  private showSelection(): void {
+    const selected = this.selected();
+    this.selection.buildings = new Set(selected.buildings.map((b) => b.handle));
+    this.selection.belts = new Set(selected.belts.map((b) => cellKey(b.x, b.z)));
+    const size = selected.buildings.length + selected.belts.length;
+    if (this.factory) {
+      const { layout } = this.factory.factory;
+      this.factory.selection =
+        size > 0
+          ? {
+              buildings: selected.buildings,
+              belts: [
+                ...selected.belts,
+                ...selected.buildings.flatMap((building) => portCells(layout, building)),
+              ],
+            }
+          : undefined;
+    }
+    const sole =
+      selected.buildings.length === 1 && selected.belts.length === 0
+        ? selected.buildings[0].handle
+        : undefined;
+    this.store.setState({ selectionSize: size, selected: sole });
     this.inspect();
   }
 
@@ -313,7 +459,9 @@ export class FactorySession {
     switch (tool.kind) {
       case 'select': {
         const occupant = factory.layout.occupantAt(cell);
-        this.select(occupant && 'handle' in occupant ? occupant.handle : undefined);
+        if (!occupant) this.setSelection([], []);
+        else if ('handle' in occupant) this.setSelection([occupant.handle], []);
+        else this.setSelection([], [cellKey(occupant.x, occupant.z)]);
         break;
       }
       case 'build': {
@@ -335,20 +483,110 @@ export class FactorySession {
         this.beltStart = undefined;
         break;
       }
-      case 'erase': {
-        const occupant = factory.layout.occupantAt(cell);
-        if (
-          occupant &&
-          'handle' in occupant &&
-          occupant.handle === this.store.getState().selected
-        ) {
-          this.select(undefined);
-        }
+      case 'erase':
         factory.layout.remove(cell);
+        this.showSelection();
+        break;
+      case 'paste': {
+        const placed = this.pasteAt(cell);
+        if (placed && !this.blocks(placed)) this.build(placed);
         break;
       }
     }
     this.updatePreview();
+  }
+
+  // The clipboard put down with its anchor on `cell`, turned by the rotation in hand
+  private pasteAt(cell: Cell): PlacedBlueprint | undefined {
+    const rules = this.factory?.factory.rules;
+    if (!this.clipboard || !rules) return undefined;
+    const { rotation } = this.store.getState();
+    return placeBlueprint(turnBlueprint(this.clipboard, rules, rotation), rules, cell);
+  }
+
+  // A blueprint goes down whole or not at all: on free cells only, or with `own`, on cells
+  // the selection holds too (it is the selection being moved)
+  private blocks(placed: PlacedBlueprint, own = false): boolean {
+    const layout = this.factory!.factory.layout;
+    const taken = (x: number, z: number) => {
+      const occupant = layout.occupantAt({ x, z });
+      if (!occupant) return false;
+      if (!own) return true;
+      return 'handle' in occupant
+        ? !this.selection.buildings.has(occupant.handle)
+        : !this.selection.belts.has(cellKey(occupant.x, occupant.z));
+    };
+    return (
+      placed.buildings.some((b) => {
+        for (let dz = 0; dz < b.depth; dz++) {
+          for (let dx = 0; dx < b.width; dx++) if (taken(b.x + dx, b.z + dz)) return true;
+        }
+        return false;
+      }) || placed.belts.some((b) => taken(b.x, b.z))
+    );
+  }
+
+  /**
+   * A drag from `cell` starts moving the selection, when `cell` holds part of it: the selection
+   * follows the pointer as a preview until `endMove`.
+   */
+  startMove(cell: Cell): boolean {
+    const factory = this.factory?.factory;
+    const occupant = factory?.layout.occupantAt(cell);
+    if (!factory || !occupant || !this.store.getState().editing) return false;
+    const held =
+      'handle' in occupant
+        ? this.selection.buildings.has(occupant.handle)
+        : this.selection.belts.has(cellKey(occupant.x, occupant.z));
+    if (!held) return false;
+    const { buildings, belts } = this.selected();
+    this.moving = { from: cell, blueprint: captureBlueprint(factory, buildings, belts) };
+    this.updatePreview();
+    return true;
+  }
+
+  /** Drops the selection being moved at `cell`, if it fits there; without a cell, leaves it. */
+  endMove(cell: Cell | undefined): void {
+    const moving = this.moving;
+    this.moving = undefined;
+    const placed = moving && cell && this.moveTo(moving, cell);
+    if (
+      placed &&
+      (cell.x !== moving.from.x || cell.z !== moving.from.z) &&
+      !this.blocks(placed, true)
+    ) {
+      const layout = this.factory!.factory.layout;
+      const { buildings, belts } = this.selected();
+      for (const item of [...buildings, ...belts]) layout.remove(item);
+      this.setSelection(...this.build(placed));
+    }
+    this.updatePreview();
+  }
+
+  private moveTo(moving: NonNullable<FactorySession['moving']>, cell: Cell): PlacedBlueprint {
+    const { anchor } = moving.blueprint;
+    return placeBlueprint(moving.blueprint, this.factory!.factory.rules, {
+      x: anchor.x + cell.x - moving.from.x,
+      z: anchor.z + cell.z - moving.from.z,
+    });
+  }
+
+  /** Puts a blueprint down; returns the new buildings and the belt cells, by `cellKey`. */
+  private build(placed: PlacedBlueprint): [BuildingHandle[], number[]] {
+    const factory = this.factory!.factory;
+    const { layout } = factory;
+    const handles: BuildingHandle[] = [];
+    for (const { def, x, z, rot, source } of placed.buildings) {
+      const handle = layout.place(def.id, { x, z }, rot);
+      handles.push(handle);
+      if (source.mined) layout.setMinedItem(handle, source.mined);
+      source.outputs.forEach((item, port) => item && layout.setOutputItem(handle, port, item));
+      if (source.recipe) factory.setRecipe(handle, source.recipe);
+    }
+    for (const belt of placed.belts) {
+      layout.placeBelt([belt], { start: belt.inDir, end: belt.outDir }, belt.layer);
+    }
+    return [handles, placed.belts.map((b) => cellKey(b.x, b.z))];
   }
 
   /** Where a building goes when the pointer is on `cell`: its footprint centred there. */
@@ -386,7 +624,12 @@ export class FactorySession {
     const cell = this.hover;
     component.preview = undefined;
     let blocked: FactoryUIState['blocked'];
-    if (cell && tool.kind === 'build') {
+    if (cell && this.moving) {
+      const placed = this.moveTo(this.moving, cell);
+      const blocks = this.blocks(placed, true);
+      if (blocks) blocked = 'occupied';
+      component.preview = { ...placed, blocked: blocks };
+    } else if (cell && tool.kind === 'build') {
       const def = component.factory.rules.buildings.get(tool.building);
       if (def) {
         const origin = this.buildOrigin(tool.building, cell, rotation);
@@ -396,6 +639,13 @@ export class FactorySession {
         const building = { def, ...origin, rot: rotation, width, depth };
         const belts = portCells(component.factory.layout, building);
         component.preview = { buildings: [building], belts, blocked: !check.ok };
+      }
+    } else if (cell && tool.kind === 'paste') {
+      const placed = this.pasteAt(cell);
+      if (placed) {
+        const blocks = this.blocks(placed);
+        if (blocks) blocked = 'occupied';
+        component.preview = { ...placed, blocked: blocks };
       }
     } else if (cell && tool.kind === 'erase') {
       // What a click would remove, drawn over itself in the warning tint

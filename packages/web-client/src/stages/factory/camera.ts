@@ -11,14 +11,17 @@ const NORMAL_MIN_ELEVATION = (10 * Math.PI) / 180;
 
 // The normal view is the orbit camera every stage has: the left button turns it, the right one
 // pans (a click, unlike a drag, is the tool's). The build view looks straight down at a
-// grid-aligned turn and does not turn, so both buttons pan. Both pan over the ground.
+// grid-aligned turn through an orthographic projection, so what stands on a cell is drawn over
+// that cell wherever it is on screen, and leaves the mouse to the tools: it moves with the keys
+// and the wheel only. Both pan over the ground.
 const VIEW_CONTROLS: Record<FactoryView, CameraControlConfigUpdate['orbit']> = {
   build: {
     enableRotation: false,
-    panButtons: [0, 2],
+    panButtons: [],
     panPlane: 'ground',
     minElevation: QUARTER,
     maxElevation: QUARTER,
+    projection: 'orthographic',
   },
   normal: {
     enableRotation: true,
@@ -27,6 +30,7 @@ const VIEW_CONTROLS: Record<FactoryView, CameraControlConfigUpdate['orbit']> = {
     panPlane: 'ground',
     minElevation: NORMAL_MIN_ELEVATION,
     maxElevation: MAX_ORBIT_ELEVATION,
+    projection: 'perspective',
   },
 };
 

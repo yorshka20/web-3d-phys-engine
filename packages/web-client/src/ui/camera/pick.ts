@@ -1,7 +1,7 @@
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
-import { orbitRay } from '@ecs/systems/rendering/OrbitCameraControlSystem';
+import { orbitBasis } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { isSceneSurfaceEvent } from '@ecs/utils/sceneSurface';
 import type { WorldSphere } from './views';
 
@@ -39,39 +39,82 @@ export function onSceneDoubleClick<T>(
   return () => document.removeEventListener('dblclick', handler);
 }
 
+// The orbit camera as the frame sees it: its eye, its axes and the half extents of its view,
+// at unit depth for a perspective lens and in world units for an orthographic one
+function orbitLens(camera: Entity) {
+  const control = camera.getComponent<CameraControlComponent>(CameraControlComponent.componentName);
+  const lens = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+  if (control?.getMode() !== 'orbit') return undefined;
+  const state = control.getOrbitState();
+  const config = control.getOrbitConfig();
+  if (!state || !config || !lens) return undefined;
+  const { target } = config;
+  const cosE = Math.cos(state.elevation);
+  const eye = [
+    target[0] + state.distance * cosE * Math.sin(state.azimuth),
+    target[1] + state.distance * Math.sin(state.elevation),
+    target[2] + state.distance * cosE * Math.cos(state.azimuth),
+  ];
+  const orthographic = config.projection === 'orthographic';
+  const halfHeight =
+    Math.tan(((lens.fov / 2) * Math.PI) / 180) * (orthographic ? state.distance : 1);
+  return {
+    eye,
+    ...orbitBasis(state.azimuth, state.elevation),
+    orthographic,
+    halfHeight,
+    halfWidth: halfHeight * lens.getAspectRatio(),
+  };
+}
+
 /**
- * The ray from the orbit camera's eye through the pointer, in world space; undefined under
- * another camera mode (a follow camera on a controlled character), which has no eye to cast from.
+ * The ray from the orbit camera through the pointer, in world space: from the eye, or under an
+ * orthographic projection, from the pointer's place on the eye's plane. Undefined under another
+ * camera mode (a follow camera on a controlled character), which has no eye to cast from.
  */
 export function orbitPickRay(
   camera: Entity,
   event: MouseEvent,
 ): { origin: number[]; direction: ArrayLike<number> } | undefined {
-  const control = camera.getComponent<CameraControlComponent>(CameraControlComponent.componentName);
-  const lens = camera.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
-  if (control?.getMode() !== 'orbit') return undefined;
-  const state = control.getOrbitState();
-  const target = control?.getOrbitConfig()?.target;
-  if (!state || !target || !lens) return undefined;
-
-  const surface = event.target as HTMLElement;
-  const rect = surface.getBoundingClientRect();
+  const view = orbitLens(camera);
+  if (!view) return undefined;
+  const rect = (event.target as HTMLElement).getBoundingClientRect();
   const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   const ndcY = 1 - ((event.clientY - rect.top) / rect.height) * 2;
-  const direction = orbitRay(
-    state.azimuth,
-    state.elevation,
-    lens.fov,
-    lens.getAspectRatio(),
-    ndcX,
-    ndcY,
-  );
-  const origin = [
-    target[0] + state.distance * Math.cos(state.elevation) * Math.sin(state.azimuth),
-    target[1] + state.distance * Math.sin(state.elevation),
-    target[2] + state.distance * Math.cos(state.elevation) * Math.cos(state.azimuth),
-  ];
-  return { origin, direction };
+  const { eye, forward, right, up, halfWidth, halfHeight } = view;
+  const across = [0, 1, 2].map((i) => right[i] * ndcX * halfWidth + up[i] * ndcY * halfHeight);
+  if (view.orthographic) {
+    return { origin: eye.map((e, i) => e + across[i]), direction: forward };
+  }
+  const direction = across.map((a, i) => a + forward[i]);
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  return { origin: eye, direction: direction.map((d) => d / length) };
+}
+
+/**
+ * Where a world point appears in client pixels on `surface` (the canvas's client rect), seen by
+ * the orbit camera: what `orbitPickRay` inverts. Undefined behind the eye or under another
+ * camera mode.
+ */
+export function orbitProject(
+  camera: Entity,
+  point: ArrayLike<number>,
+  surface: DOMRect,
+): { x: number; y: number } | undefined {
+  const view = orbitLens(camera);
+  if (!view) return undefined;
+  const { eye, forward, right, up, halfWidth, halfHeight } = view;
+  const v = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
+  const dot = (a: ArrayLike<number>) => v[0] * a[0] + v[1] * a[1] + v[2] * a[2];
+  const depth = dot(forward);
+  if (depth <= 0) return undefined;
+  const scale = view.orthographic ? 1 : depth;
+  const ndcX = dot(right) / (scale * halfWidth);
+  const ndcY = dot(up) / (scale * halfHeight);
+  return {
+    x: surface.left + ((ndcX + 1) / 2) * surface.width,
+    y: surface.top + ((1 - ndcY) / 2) * surface.height,
+  };
 }
 
 // Distance along the ray to the first intersection, or undefined
