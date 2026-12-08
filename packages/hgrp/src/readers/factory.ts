@@ -1,5 +1,6 @@
 import type { BuildingDef, BuildingRole, FactoryRules, ItemDef, RecipeDef } from '@factory/rules';
 import {
+  HGRP_FACTORY_BUILDING_TYPE,
   HGRP_ITEM_PHASE,
   type HGRPFactoryBuilding,
   type HGRPFactoryCatalog,
@@ -7,12 +8,25 @@ import {
 } from '../formats/factory';
 
 // The factory catalog in the simulation's vocabulary. Every building with an item role takes
-// part: a crafter's recipes are those of its mode groups whose every item rides belts, a miner
-// mines what its table yields, a storage holds `capacity` stacks. A new machine in the data
-// needs no code here.
+// part: a miner or pump mines what its table yields, the hub, sub-hubs, loaders and unloaders
+// are doors of the depot, a storage holds `capacity` stacks, a crafter's recipes are those of
+// its mode groups whose every item rides belts. A new machine in the data needs no code here.
 
 /** Milliseconds per `progressRound` unit of a recipe. */
 const MS_PER_PROGRESS_ROUND = 1000;
+
+/** Liquid a pump draws per round: its table gives no amount. */
+const PUMP_UNITS_PER_ROUND = 1;
+
+/** The most of one item the depot holds (a project rule, not game data). */
+const DEPOT_LIMIT = 100_000;
+
+const DEPOT_DOOR_TYPES: ReadonlySet<number> = new Set([
+  HGRP_FACTORY_BUILDING_TYPE.hub,
+  HGRP_FACTORY_BUILDING_TYPE.subHub,
+  HGRP_FACTORY_BUILDING_TYPE.loader,
+  HGRP_FACTORY_BUILDING_TYPE.unloader,
+]);
 
 export function readFactoryRules(catalog: HGRPFactoryCatalog): FactoryRules {
   const solid = (item: string) => catalog.items[item]?.phase === HGRP_ITEM_PHASE.solid;
@@ -44,17 +58,26 @@ export function readFactoryRules(catalog: HGRPFactoryCatalog): FactoryRules {
         for (const s of [...recipe.inputs, ...recipe.outputs]) used.add(s.item);
       }
     } else if (role.kind === 'miner') {
-      for (const s of role.yields) used.add(s.item);
+      for (const s of role.yields) {
+        used.add(s.item);
+        if (s.consume) used.add(s.consume.item);
+      }
     }
   }
   const items = new Map<string, ItemDef>();
   for (const [id, item] of Object.entries(catalog.items)) {
-    if (item.phase === HGRP_ITEM_PHASE.solid) items.set(id, { id, stackLimit: item.stackLimit });
+    items.set(id, { id, stackLimit: item.stackLimit, solid: solid(id) });
   }
   for (const id of used) {
     if (!items.has(id)) throw new Error(`[hgrp] factory item ${id} is used but not in the catalog`);
   }
-  return { buildings, recipes, items, belt: { msPerCell: catalog.belt.msPerRound } };
+  return {
+    buildings,
+    recipes,
+    items,
+    belt: { msPerCell: catalog.belt.msPerRound },
+    depotLimit: DEPOT_LIMIT,
+  };
 }
 
 function roleOf(
@@ -62,6 +85,20 @@ function roleOf(
   id: string,
   recipesByGroup: ReadonlyMap<string, [string, HGRPFactoryRecipe][]>,
 ): BuildingRole | undefined {
+  // Miners and pumps first: the crafter table also lists them, with no recipes
+  const miner = catalog.miners[id];
+  if (miner) return { kind: 'miner', periodMs: miner.msPerRound, yields: miner.yields };
+  const pump = catalog.pumps[id];
+  if (pump) {
+    return {
+      kind: 'miner',
+      periodMs: pump.msPerRound,
+      yields: pump.liquids.map((item) => ({ item, count: PUMP_UNITS_PER_ROUND })),
+    };
+  }
+  if (DEPOT_DOOR_TYPES.has(catalog.buildings[id].type)) return { kind: 'depot' };
+  const storage = catalog.storages[id];
+  if (storage) return { kind: 'storage', slots: storage.capacity };
   const crafter = catalog.crafters[id];
   if (crafter) {
     const recipes = crafter.modes.flatMap(({ group }) =>
@@ -69,17 +106,6 @@ function roleOf(
     );
     return recipes.length ? { kind: 'crafter', recipes } : undefined;
   }
-  const miner = catalog.miners[id];
-  if (miner) {
-    return {
-      kind: 'miner',
-      periodMs: miner.msPerRound,
-      mineCell: miner.mineCell,
-      yields: miner.yields,
-    };
-  }
-  const storage = catalog.storages[id];
-  if (storage) return { kind: 'storage', slots: storage.capacity };
   return undefined;
 }
 

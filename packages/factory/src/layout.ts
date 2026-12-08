@@ -10,7 +10,7 @@ import {
   rotateFootprintCell,
   turn,
 } from './grid';
-import type { BuildingDef, FactoryRules, ItemId } from './rules';
+import type { BuildingDef, FactoryRules, ItemId, MinerYield } from './rules';
 
 export type BuildingHandle = number;
 
@@ -55,7 +55,7 @@ export type PlaceCheck =
   | { readonly ok: true }
   | {
       readonly ok: false;
-      readonly reason: 'unknownBuilding' | 'occupied' | 'noResource';
+      readonly reason: 'unknownBuilding' | 'occupied';
     };
 
 type Occupant =
@@ -63,24 +63,21 @@ type Occupant =
   | { readonly kind: 'belt' };
 
 /**
- * What stands where: buildings, belts and resource nodes. Structure only; the running state
- * lives in `FactoryState`, built from a compiled graph of this layout.
+ * What stands where, and what the player set on it: buildings with the item a miner mines or a
+ * depot output gives, and belts. Structure only; the running state lives in `FactoryState`, built
+ * from a compiled graph of this layout.
  */
 export class FactoryLayout {
   readonly buildings = new Map<BuildingHandle, PlacedBuilding>();
   readonly belts = new Map<number, PlacedBelt>();
-  readonly resources = new Map<number, ItemId>();
   private readonly occupancy = new Map<number, Occupant>();
+  /** Per building: a miner's mined item at 0, a depot door's item per output port. */
+  private readonly itemChoices = new Map<BuildingHandle, (ItemId | null)[]>();
   private nextHandle = 1;
   /** Bumps on every structural change. */
   version = 0;
 
   constructor(readonly rules: FactoryRules) {}
-
-  addResourceNode(cell: Cell, item: ItemId): void {
-    this.resources.set(cellKey(cell.x, cell.z), item);
-    this.version++;
-  }
 
   occupantAt(cell: Cell): PlacedBuilding | PlacedBelt | undefined {
     const key = cellKey(cell.x, cell.z);
@@ -99,9 +96,6 @@ export class FactoryLayout {
           return { ok: false, reason: 'occupied' };
         }
       }
-    }
-    if (def.role.kind === 'miner' && this.minedItem(def, origin, rot) === undefined) {
-      return { ok: false, reason: 'noResource' };
     }
     return { ok: true };
   }
@@ -181,6 +175,7 @@ export class FactoryLayout {
         }
       }
       this.buildings.delete(occupant.handle);
+      this.itemChoices.delete(occupant.handle);
     }
     this.version++;
     return true;
@@ -244,18 +239,43 @@ export class FactoryLayout {
     return undefined;
   }
 
-  /** The item a miner placed so would mine, if its mine cell covers a node it can mine. */
-  minedItem(def: BuildingDef, origin: Cell, rot: Rotation): ItemId | undefined {
-    if (def.role.kind !== 'miner') return undefined;
-    const [mx, mz] = rotateFootprintCell(
-      def.role.mineCell[0],
-      def.role.mineCell[1],
-      def.footprint[0],
-      def.footprint[1],
-      rot,
-    );
-    const item = this.resources.get(cellKey(origin.x + mx, origin.z + mz));
-    return def.role.yields.some((y) => y.item === item) ? item : undefined;
+  /** The yield a miner mines: the chosen one, else its first. */
+  minedYield(building: PlacedBuilding): MinerYield {
+    const role = building.def.role;
+    if (role.kind !== 'miner') throw new Error(`${building.def.id} is not a miner`);
+    const chosen = this.itemChoices.get(building.handle)?.[0];
+    return role.yields.find((y) => y.item === chosen) ?? role.yields[0];
+  }
+
+  setMinedItem(handle: BuildingHandle, item: ItemId): void {
+    const building = this.buildings.get(handle);
+    const role = building?.def.role;
+    if (role?.kind !== 'miner' || !role.yields.some((y) => y.item === item))
+      throw new Error(`Building ${handle} cannot mine ${item}`);
+    this.setChoice(handle, 0, item);
+  }
+
+  /** The item a depot door's output port gives, null for none. */
+  outputItem(building: PlacedBuilding, port: number): ItemId | null {
+    return this.itemChoices.get(building.handle)?.[port] ?? null;
+  }
+
+  /** Sets the item a depot door's output port gives; only belt items. */
+  setOutputItem(handle: BuildingHandle, port: number, item: ItemId | null): void {
+    const building = this.buildings.get(handle);
+    if (building?.def.role.kind !== 'depot' || port < 0 || port >= building.def.outputs.length)
+      throw new Error(`Building ${handle} has no depot output ${port}`);
+    if (item !== null && !this.rules.items.get(item)?.solid)
+      throw new Error(`${item} does not ride belts`);
+    this.setChoice(handle, port, item);
+  }
+
+  private setChoice(handle: BuildingHandle, index: number, item: ItemId | null): void {
+    const choices = this.itemChoices.get(handle) ?? [];
+    if (choices[index] === item) return;
+    choices[index] = item;
+    this.itemChoices.set(handle, choices);
+    this.version++;
   }
 
   private placePort<B extends BuildingPlacement>(

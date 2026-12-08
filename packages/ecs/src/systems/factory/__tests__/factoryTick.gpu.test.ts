@@ -41,12 +41,42 @@ const rules: FactoryRules = {
         footprint: [3, 3] as const,
         inputs: [],
         outputs: front,
+        role: { kind: 'miner' as const, periodMs: 700, yields: [{ item: 'ore', count: 1 }] },
+      },
+      {
+        id: 'pump',
+        footprint: [3, 3] as const,
+        inputs: [],
+        outputs: [],
+        role: { kind: 'miner' as const, periodMs: 450, yields: [{ item: 'water', count: 3 }] },
+      },
+      {
+        id: 'washer',
+        footprint: [3, 3] as const,
+        inputs: [],
+        outputs: [],
         role: {
           kind: 'miner' as const,
-          periodMs: 700,
-          mineCell: [1, 1] as const,
-          yields: [{ item: 'ore', count: 1 }],
+          periodMs: 900,
+          yields: [
+            { item: 'ore', count: 1, consume: { item: 'water', count: 2 } },
+            { item: 'clay', count: 2, consume: { item: 'water', count: 1 } },
+          ],
         },
+      },
+      {
+        id: 'loader',
+        footprint: [3, 1] as const,
+        inputs: [{ cell: [1, 0] as const, dir: 2 as const }],
+        outputs: [],
+        role: { kind: 'depot' as const },
+      },
+      {
+        id: 'unloader',
+        footprint: [3, 1] as const,
+        inputs: [],
+        outputs: [{ cell: [1, 0] as const, dir: 2 as const }],
+        role: { kind: 'depot' as const },
       },
       {
         id: 'furnace',
@@ -87,9 +117,17 @@ const rules: FactoryRules = {
     ]),
   ),
   items: new Map(
-    ['ore', 'ingot', 'clay', 'brick', 'plate'].map((id) => [id, { id, stackLimit: 5 }]),
+    [
+      ...['ore', 'ingot', 'clay', 'brick', 'plate'].map((id) => ({
+        id,
+        stackLimit: 5,
+        solid: true,
+      })),
+      { id: 'water', stackLimit: 8, solid: false },
+    ].map((item) => [item.id, item]),
   ),
   belt: { msPerCell: 400 },
+  depotLimit: 40,
 };
 
 const TICK_MS = 50;
@@ -104,12 +142,13 @@ const run = (from: Cell, to: Cell): Cell[] => {
 
 /**
  * A mine through a furnace and a press into a chest that feeds a second chest, along belts that
- * turn; a second mine filling a chest until it blocks; a closed belt loop. Crafters that block,
- * storage that both takes and gives, lines with corners and a cycle.
+ * turn; a second mine filling a chest until it blocks; a closed belt loop; a pump and a washer
+ * that consumes its water filling the depot to its limit, which unloaders empty onto belts into
+ * a loader and a chest. Crafters that block, storage that both takes and gives, lines with
+ * corners and a cycle, every kind of depot link.
  */
-function layOut(world: FactoryWorld): { furnace: number; last: number } {
+function layOut(world: FactoryWorld): { furnace: number; last: number; washer: number } {
   const { layout } = world;
-  layout.addResourceNode({ x: 1, z: 31 }, 'ore');
   layout.place('miner', { x: 0, z: 30 }, 0);
   layout.placeBelt(run({ x: 1, z: 29 }, { x: 1, z: 23 }));
   const furnace = layout.place('furnace', { x: 0, z: 20 }, 0);
@@ -121,7 +160,6 @@ function layOut(world: FactoryWorld): { furnace: number; last: number } {
   layout.placeBelt(run({ x: 5, z: 3 }, { x: 5, z: 1 }));
   const last = layout.place('chest', { x: 4, z: -2 }, 0);
 
-  layout.addResourceNode({ x: 11, z: 31 }, 'ore');
   layout.place('miner', { x: 10, z: 30 }, 0);
   layout.placeBelt(run({ x: 11, z: 29 }, { x: 11, z: 25 }));
   layout.place('chest', { x: 10, z: 22 }, 0);
@@ -136,7 +174,19 @@ function layOut(world: FactoryWorld): { furnace: number; last: number } {
     ],
     { start: 2, end: 2 },
   );
-  return { furnace, last };
+
+  layout.place('pump', { x: 30, z: 30 }, 0);
+  const washer = layout.place('washer', { x: 40, z: 30 }, 0);
+  layout.setMinedItem(washer, 'clay');
+  const ore = layout.place('unloader', { x: 30, z: 10 }, 0);
+  layout.setOutputItem(ore, 0, 'ore');
+  layout.placeBelt(run({ x: 31, z: 9 }, { x: 31, z: 5 }));
+  layout.place('loader', { x: 30, z: 4 }, 0);
+  const clay = layout.place('unloader', { x: 40, z: 10 }, 0);
+  layout.setOutputItem(clay, 0, 'clay');
+  layout.placeBelt(run({ x: 41, z: 9 }, { x: 41, z: 6 }));
+  layout.place('chest', { x: 40, z: 3 }, 0);
+  return { furnace, last, washer };
 }
 
 /** A factory entity as FactoryStage sees it: the jobs its frames hand over. */
@@ -223,7 +273,7 @@ describe('factory GPU tick', () => {
     layOut(world);
     world.sync();
     expect(world.graph.lineCount).toBeGreaterThanOrEqual(6);
-    expect(world.graph.buildings.length).toBe(7);
+    expect(world.graph.buildings.length).toBe(13);
   });
 
   it('gives the CPU reference tick integer for integer', async () => {
@@ -243,12 +293,14 @@ describe('factory GPU tick', () => {
     // The run reached the end of the chain and filled up somewhere
     expect(cpu.contents(last).get('plate')).toBeGreaterThan(0);
     expect(cpu.state.status.some((status) => status === STATUS_BLOCKED)).toBe(true);
+    expect(cpu.depotContents().get('ore')).toBe(rules.depotLimit);
+    expect(cpu.depotContents().get('water')).toBeGreaterThan(0);
   });
 
   it('takes an edit through readback, sync and upload as the reference does', async () => {
     const cpu = newWorld();
     const mirror = newWorld();
-    const { furnace } = layOut(cpu);
+    const { furnace, washer } = layOut(cpu);
     layOut(mirror);
     cpu.sync();
     mirror.sync();
@@ -263,6 +315,7 @@ describe('factory GPU tick', () => {
     for (const world of [cpu, mirror]) {
       world.setRecipe(furnace, 'bake');
       world.layout.remove({ x: 5, z: 8 });
+      world.layout.setMinedItem(washer, 'ore');
       world.sync();
     }
     gpu.upload();

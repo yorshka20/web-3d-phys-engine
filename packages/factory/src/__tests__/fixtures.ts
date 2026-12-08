@@ -11,7 +11,42 @@ const buildings: BuildingDef[] = [
     footprint: [3, 3],
     inputs: [],
     outputs: front,
-    role: { kind: 'miner', periodMs: 2000, mineCell: [1, 1], yields: [{ item: 'ore', count: 1 }] },
+    role: { kind: 'miner', periodMs: 2000, yields: [{ item: 'ore', count: 1 }] },
+  },
+  {
+    id: 'pump',
+    footprint: [3, 3],
+    inputs: [],
+    outputs: [],
+    role: { kind: 'miner', periodMs: 1000, yields: [{ item: 'water', count: 2 }] },
+  },
+  {
+    id: 'washer',
+    footprint: [3, 3],
+    inputs: [],
+    outputs: front,
+    role: {
+      kind: 'miner',
+      periodMs: 2000,
+      yields: [
+        { item: 'ore', count: 1, consume: { item: 'water', count: 1 } },
+        { item: 'clay', count: 1, consume: { item: 'water', count: 1 } },
+      ],
+    },
+  },
+  {
+    id: 'loader',
+    footprint: [3, 1],
+    inputs: [{ cell: [1, 0], dir: 2 }],
+    outputs: [],
+    role: { kind: 'depot' },
+  },
+  {
+    id: 'unloader',
+    footprint: [3, 1],
+    inputs: [],
+    outputs: [{ cell: [1, 0], dir: 2 }],
+    role: { kind: 'depot' },
   },
   {
     id: 'furnace',
@@ -57,14 +92,15 @@ const recipes: RecipeDef[] = [
   },
 ];
 
-const items: ItemDef[] = ['ore', 'ingot', 'clay', 'brick', 'plate'].map((id) => ({
-  id,
-  stackLimit: 10,
-}));
+const items: ItemDef[] = [
+  ...['ore', 'ingot', 'clay', 'brick', 'plate'].map((id) => ({ id, stackLimit: 10, solid: true })),
+  { id: 'water', stackLimit: 50, solid: false },
+];
 
 export const rules: FactoryRules = {
   buildings: new Map(buildings.map((b) => [b.id, b])),
   recipes: new Map(recipes.map((r) => [r.id, r])),
   items: new Map(items.map((i) => [i.id, i])),
   belt: { msPerCell: 1000 },
+  depotLimit: 100,
 };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Cell } from '../grid';
-import { STATUS_BLOCKED } from '../state';
+import { STATUS_BLOCKED, STATUS_IDLE } from '../state';
 import { FactoryWorld } from '../world';
 import { rules } from './fixtures';
 
@@ -19,7 +19,6 @@ const column = (x: number, fromZ: number, toZ: number): Cell[] => {
 /** Miner at z 10..12 → belt down x=11 → furnace at z 0..2 → belt → chest at z -10..-8. */
 function smeltLine(): { world: FactoryWorld; miner: number; furnace: number; chest: number } {
   const world = new FactoryWorld(rules, { tickMs: TICK });
-  world.layout.addResourceNode({ x: 11, z: 11 }, 'ore');
   const miner = world.layout.place('miner', { x: 10, z: 10 }, 0);
   world.layout.placeBelt(column(11, 9, 3));
   const furnace = world.layout.place('furnace', { x: 10, z: 0 }, 0);
@@ -34,8 +33,8 @@ describe('FactoryWorld', () => {
     world.sync();
     expect(world.graph.lineCount).toBe(2);
     expect(Array.from(world.graph.lineCellCount)).toEqual([7, 7]);
-    // miner → line 0 → furnace → line 1 → chest
-    expect(world.graph.linkCount).toBe(4);
+    // miner → line 0 → furnace → line 1 → chest, and miner → depot
+    expect(world.graph.linkCount).toBe(5);
   });
 
   it('carries ore through the furnace into the chest at the miner rate', () => {
@@ -60,12 +59,17 @@ describe('FactoryWorld', () => {
     expect(a.world.state.slotCount).toEqual(b.world.state.slotCount);
   });
 
-  it('backs up when the chest is full', () => {
-    const { world, miner } = smeltLine();
-    seconds(world, 400);
-    // chest holds 2 x 10 ingots; the furnace output fills, then belts, then the miner.
-    expect(world.state.status[world.buildingIndex(miner)]).toBe(STATUS_BLOCKED);
+  it('backs up when the chest is full, the miner overflowing into the depot until it is full', () => {
+    const { world, miner, furnace } = smeltLine();
+    seconds(world, 150);
+    // chest holds 2 x 10 ingots; the furnace output fills, then the belts.
     expect(world.contents(world.graph.buildings.at(-1)!.handle).get('ingot')).toBe(20);
+    expect(world.state.status[world.buildingIndex(furnace)]).toBe(STATUS_BLOCKED);
+    expect(world.state.status[world.buildingIndex(miner)]).not.toBe(STATUS_BLOCKED);
+    expect(world.depotContents().get('ore')).toBeGreaterThan(0);
+    seconds(world, 300);
+    expect(world.depotContents().get('ore')).toBe(rules.depotLimit);
+    expect(world.state.status[world.buildingIndex(miner)]).toBe(STATUS_BLOCKED);
   });
 
   it('keeps belt items and buffers across an edit', () => {
@@ -73,10 +77,12 @@ describe('FactoryWorld', () => {
     seconds(world, 20);
     const items = world.state.lineItems.reduce((a, b) => a + b, 0);
     const stored = world.contents(chest).get('ingot');
-    world.layout.addResourceNode({ x: 50, z: 50 }, 'ore'); // unrelated edit, forces a recompile
+    const depot = world.depotContents().get('ore');
+    world.layout.place('chest', { x: 50, z: 50 }, 0); // unrelated edit, forces a recompile
     world.sync();
     expect(world.state.lineItems.reduce((a, b) => a + b, 0)).toBe(items);
     expect(world.contents(chest).get('ingot')).toBe(stored);
+    expect(world.depotContents().get('ore')).toBe(depot);
   });
 
   it('crafts with a pinned recipe only', () => {
@@ -91,7 +97,6 @@ describe('FactoryWorld', () => {
 
   it('rotates footprints and ports', () => {
     const world = new FactoryWorld(rules, { tickMs: TICK });
-    world.layout.addResourceNode({ x: 1, z: 1 }, 'ore');
     // Rotated a quarter turn, the outputs face -x along the footprint's x = 0 column.
     world.layout.place('miner', { x: 0, z: 0 }, 1);
     world.layout.placeBelt([
@@ -105,7 +110,6 @@ describe('FactoryWorld', () => {
 
   it('runs a belt loop', () => {
     const world = new FactoryWorld(rules, { tickMs: TICK });
-    world.layout.addResourceNode({ x: 1, z: 1 }, 'ore');
     world.layout.place('miner', { x: 0, z: 0 }, 0);
     // A ring fed at (1, -1) by the miner's middle output.
     const ring: Cell[] = [
@@ -205,5 +209,58 @@ describe('FactoryWorld', () => {
         { x: 2, z: 0 },
       ]),
     ).toBeUndefined();
+  });
+
+  it('fills the depot from a lone miner up to its limit', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    world.layout.place('pump', { x: 0, z: 0 }, 0);
+    seconds(world, 10);
+    // 2 water per second, the first after a full period; a link carries one item a tick
+    expect(world.depotContents().get('water')).toBe(19);
+    seconds(world, 100);
+    expect(world.depotContents().get('water')).toBe(100);
+  });
+
+  it('mines the chosen yield, taking what it consumes from the depot', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    const washer = world.layout.place('washer', { x: 0, z: 0 }, 0);
+    world.layout.setMinedItem(washer, 'clay');
+    seconds(world, 10);
+    expect(world.depotContents().size).toBe(0);
+    expect(world.state.status[world.buildingIndex(washer)]).toBe(STATUS_IDLE);
+    world.layout.place('pump', { x: 10, z: 0 }, 0);
+    seconds(world, 20);
+    const depot = world.depotContents();
+    expect(depot.get('clay')).toBeGreaterThan(0);
+    expect(depot.get('ore')).toBeUndefined();
+  });
+
+  it('gives the chosen item from an unloader and takes belt items in at a loader', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    world.layout.place('pump', { x: 20, z: 0 }, 0);
+    world.layout.place('washer', { x: 30, z: 0 }, 0); // ore into the depot
+    const unloader = world.layout.place('unloader', { x: 0, z: 10 }, 0);
+    world.layout.placeBelt(column(1, 9, 3));
+    const chest = world.layout.place('chest', { x: 0, z: 0 }, 0);
+    seconds(world, 20);
+    expect(world.contents(chest).size).toBe(0);
+    world.layout.setOutputItem(unloader, 0, 'ore');
+    seconds(world, 20);
+    expect(world.contents(chest).get('ore')).toBeGreaterThan(0);
+    expect(() => world.layout.setOutputItem(unloader, 0, 'water')).toThrow();
+
+    // chest → (nothing) ; a second line: unloader → belt → loader keeps the depot's ore
+    const looped = new FactoryWorld(rules, { tickMs: TICK });
+    looped.layout.place('pump', { x: 20, z: 0 }, 0);
+    looped.layout.place('washer', { x: 30, z: 0 }, 0);
+    const out = looped.layout.place('unloader', { x: 0, z: 10 }, 0);
+    looped.layout.setOutputItem(out, 0, 'ore');
+    looped.layout.placeBelt(column(1, 9, 3));
+    looped.layout.place('loader', { x: 0, z: 2 }, 0);
+    seconds(looped, 30);
+    const onBelt = looped.state.lineItems[0];
+    expect(onBelt).toBeGreaterThan(0);
+    const mined = 30 / 2;
+    expect((looped.depotContents().get('ore') ?? 0) + onBelt).toBe(mined);
   });
 });

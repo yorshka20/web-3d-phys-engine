@@ -21,6 +21,8 @@ const NODE_LINE = 0;
 const NODE_CRAFTER = 1;
 const NODE_MINER = 2;
 const NODE_STORAGE = 3;
+const NODE_DEPOT = 4;
+const NODE_DEPOT_DOOR = 5;
 
 const STATUS_IDLE = 0;
 const STATUS_WORKING = 1;
@@ -155,7 +157,9 @@ fn craft(b: i32) {
 }
 
 fn mine(b: i32) {
-  let slot = g(p.g_slot_start, b);
+  let consume = g(p.g_miner_consume, b);
+  let input = g(p.g_slot_start, b);
+  let slot = input + g(p.g_in_slot_count, b);
   let yield_count = g(p.g_miner_yield, b);
   if (yield_count == 0) {
     set_s(p.s_status, b, STATUS_IDLE);
@@ -166,12 +170,41 @@ fn mine(b: i32) {
   set_s(p.s_progress, b, progress);
   if (progress < period) {
     set_s(p.s_status, b, STATUS_WORKING);
+  } else if (consume > 0 && s(p.s_slot_count, input) < consume) {
+    set_s(p.s_status, b, STATUS_IDLE);
   } else if (s(p.s_slot_count, slot) + yield_count <= g(p.g_stack_limit, s(p.s_slot_item, slot))) {
+    if (consume > 0) {
+      set_s(p.s_slot_count, input, s(p.s_slot_count, input) - consume);
+    }
     set_s(p.s_slot_count, slot, s(p.s_slot_count, slot) + yield_count);
     set_s(p.s_progress, b, 0);
     set_s(p.s_status, b, STATUS_WORKING);
   } else {
     set_s(p.s_status, b, STATUS_BLOCKED);
+  }
+}
+
+// Every depot output link offers its item while the depot holds more than earlier links took
+fn offer_from_depot(node: i32) {
+  let out_start = g(p.g_out_link_start, node);
+  for (var k = 0; k < g(p.g_out_link_count, node); k++) {
+    let link = g(p.g_out_links, out_start + k);
+    let item = g(p.g_link_item, link);
+    set_s(p.s_offer, link, -1);
+    set_s(p.s_offer_slot, link, -1);
+    set_s(p.s_accepted, link, 0);
+    if (item < 0) {
+      continue;
+    }
+    var reserved = 0;
+    for (var e = 0; e < k; e++) {
+      if (g(p.g_link_item, g(p.g_out_links, out_start + e)) == item) {
+        reserved++;
+      }
+    }
+    if (s(p.s_depot, item) - reserved > 0) {
+      set_s(p.s_offer, link, item);
+    }
   }
 }
 
@@ -197,6 +230,13 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
     }
     set_s(p.s_offer, link, offer);
     set_s(p.s_accepted, link, 0);
+    return;
+  }
+  if (kind == NODE_DEPOT) {
+    offer_from_depot(node);
+    return;
+  }
+  if (kind == NODE_DEPOT_DOOR) {
     return;
   }
   let b = node - p.line_count;
@@ -261,13 +301,24 @@ fn take(node: i32, item: i32) -> bool {
     set_s(p.s_line_items, node, items + 1);
     return true;
   }
+  if (kind == NODE_DEPOT) {
+    let count = s(p.s_depot, item);
+    if (count >= p.depot_limit) {
+      return false;
+    }
+    set_s(p.s_depot, item, count + 1);
+    return true;
+  }
   let b = node - p.line_count;
-  if (kind == NODE_CRAFTER) {
+  if (kind == NODE_CRAFTER || kind == NODE_MINER) {
     let slot = input_slot(b, item);
     if (slot < 0 || s(p.s_slot_count, slot) >= g(p.g_stack_limit, item)) {
       return false;
     }
-    let pinned = s(p.s_pinned_recipe, b);
+    var pinned = -1;
+    if (kind == NODE_CRAFTER) {
+      pinned = s(p.s_pinned_recipe, b);
+    }
     if (pinned >= 0 && !recipe_uses(pinned, item)) {
       return false;
     }
@@ -342,6 +393,16 @@ fn commit(@builtin(global_invocation_id) id: vec3u) {
       let pos = max(s(p.s_item_pos, slot) - p.belt_speed, limit);
       set_s(p.s_item_pos, slot, pos);
       limit = pos + p.belt_spacing;
+    }
+    return;
+  }
+  if (kind == NODE_DEPOT) {
+    for (var k = 0; k < out_count; k++) {
+      let link = g(p.g_out_links, out_start + k);
+      if (s(p.s_accepted, link) != 0) {
+        let item = g(p.g_link_item, link);
+        set_s(p.s_depot, item, s(p.s_depot, item) - 1);
+      }
     }
     return;
   }

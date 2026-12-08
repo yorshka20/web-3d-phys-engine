@@ -37,13 +37,18 @@ export interface FactoryStack {
 export interface FactoryInspection {
   readonly handle: BuildingHandle;
   readonly building: string;
-  readonly role: 'crafter' | 'miner' | 'storage';
+  readonly role: 'crafter' | 'miner' | 'storage' | 'depot';
   readonly status: 'idle' | 'working' | 'blocked';
   readonly recipe?: string;
   /** Of the running recipe or mining period, 0..1 */
   readonly progress: number;
   readonly recipes: readonly string[];
   readonly pinned?: string;
+  /** A miner's: what it can mine, and what it mines */
+  readonly yields: readonly string[];
+  readonly mined?: string;
+  /** A depot door's: the item each output port gives */
+  readonly outputs: readonly (string | null)[];
   readonly contents: readonly FactoryStack[];
 }
 
@@ -62,6 +67,8 @@ export interface FactoryUIState {
   readonly blocked?: Exclude<PlaceCheck, { ok: true }>['reason'];
   readonly selected?: BuildingHandle;
   readonly inspection?: FactoryInspection;
+  /** What the depot holds, most first */
+  readonly depot: readonly FactoryStack[];
   readonly paused: boolean;
   readonly tick: number;
   /** The buildings on the digit keys 1–9; kept across visits */
@@ -89,6 +96,7 @@ export class FactorySession {
         view: 'normal',
         tool: { kind: 'select' },
         rotation: 0,
+        depot: [],
         paused: false,
         tick: 0,
         hotbar: Array<string | null>(HOTBAR_SLOTS).fill(null),
@@ -253,6 +261,22 @@ export class FactorySession {
     this.inspect();
   }
 
+  /** The selected miner mines `item`. */
+  setMinedItem(item: string): void {
+    const { selected, editing } = this.store.getState();
+    if (!this.factory || selected === undefined || !editing) return;
+    this.factory.factory.layout.setMinedItem(selected, item);
+    this.inspect();
+  }
+
+  /** The selected depot door's output `port` gives `item`, or nothing. */
+  setOutputItem(port: number, item: string | null): void {
+    const { selected, editing } = this.store.getState();
+    if (!this.factory || selected === undefined || !editing) return;
+    this.factory.factory.layout.setOutputItem(selected, port, item);
+    this.inspect();
+  }
+
   pointerMove(cell: Cell | undefined): void {
     this.hover = cell;
     this.updatePreview();
@@ -389,10 +413,13 @@ export class FactorySession {
     if (!component) return;
     const { factory } = component;
     const tick = factory.state.tick;
+    const depot = [...factory.depotContents()]
+      .map(([item, count]) => ({ item, count }))
+      .sort((a, b) => b.count - a.count || a.item.localeCompare(b.item));
     const { selected } = this.store.getState();
     const building = selected === undefined ? undefined : factory.layout.buildings.get(selected);
     if (!building) {
-      this.store.setState({ tick, inspection: undefined, selected: undefined });
+      this.store.setState({ tick, depot, inspection: undefined, selected: undefined });
       return;
     }
     const index = factory.buildingIndex(building.handle);
@@ -412,6 +439,7 @@ export class FactorySession {
     const status = state.status[index];
     this.store.setState({
       tick,
+      depot,
       inspection: {
         handle: building.handle,
         building: building.def.id,
@@ -422,6 +450,12 @@ export class FactorySession {
         progress: duration > 0 ? Math.min(1, state.progress[index] / duration) : 0,
         recipes: role.kind === 'crafter' ? role.recipes : [],
         pinned: pinnedIndex >= 0 ? graph.recipes[pinnedIndex] : undefined,
+        yields: role.kind === 'miner' ? role.yields.map((y) => y.item) : [],
+        mined: role.kind === 'miner' ? factory.layout.minedYield(building).item : undefined,
+        outputs:
+          role.kind === 'depot'
+            ? building.def.outputs.map((_, port) => factory.layout.outputItem(building, port))
+            : [],
         contents: [...factory.contents(building.handle)].map(([item, count]) => ({ item, count })),
       },
     });

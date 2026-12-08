@@ -16,6 +16,8 @@ export const FACTORY_GRAPH_SCALARS = [
   'nodeCount',
   'lineCount',
   'linkCount',
+  'depotNode',
+  'depotLimit',
 ] as const;
 
 export const FACTORY_GRAPH_TABLES = [
@@ -37,6 +39,7 @@ export const FACTORY_GRAPH_TABLES = [
   'recipeList',
   'minerPeriod',
   'minerYield',
+  'minerConsume',
   'recipeDuration',
   'recipeInStart',
   'recipeInCount',
@@ -50,6 +53,7 @@ export const FACTORY_GRAPH_TABLES = [
   'inLinkStart',
   'inLinkCount',
   'inLinks',
+  'linkItem',
 ] as const;
 
 export const FACTORY_STATE_TABLES = [
@@ -59,6 +63,7 @@ export const FACTORY_STATE_TABLES = [
   'lineItems',
   'slotItem',
   'slotCount',
+  'depot',
   'activeRecipe',
   'progress',
   'pinnedRecipe',

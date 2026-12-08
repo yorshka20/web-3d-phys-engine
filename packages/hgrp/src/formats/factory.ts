@@ -32,6 +32,14 @@ export interface HGRPFactoryMaterial {
   colors: Record<string, [number, number, number, number]>;
 }
 
+/** `HGRPFactoryBuilding.type`: the game's FacBuildingType values the readers branch on. */
+export const HGRP_FACTORY_BUILDING_TYPE = {
+  hub: 1,
+  loader: 10,
+  unloader: 11,
+  subHub: 22,
+} as const;
+
 export interface HGRPFactoryBuilding {
   name: string;
   type: number;
@@ -77,10 +85,17 @@ export interface HGRPFactoryCatalog {
   buildings: Record<string, HGRPFactoryBuilding>;
   crafters: Record<string, { modes: { mode: string; group: string }[] }>;
   recipes: Record<string, HGRPFactoryRecipe>;
+  /** Item miners and gas miners. */
   miners: Record<
     string,
-    { msPerRound: number; mineCell: HGRPFactoryCell; yields: HGRPFactoryStack[] }
+    {
+      msPerRound: number;
+      mineCell: HGRPFactoryCell;
+      yields: (HGRPFactoryStack & { consume?: HGRPFactoryStack })[];
+    }
   >;
+  /** Liquid pumps: the liquids each can draw. */
+  pumps: Record<string, { msPerRound: number; liquids: string[] }>;
   storages: Record<string, { capacity: number }>;
   belt: {
     msPerRound: number;

@@ -96,8 +96,6 @@ function layStarterLine(factory: FactoryWorld): void {
     console.warn('[factory] the starter line needs a miner, a furnace and a store');
     return;
   }
-  const [mx, mz] = miner.role.mineCell;
-  layout.addResourceNode({ x: mx, z: mz }, miner.role.yields[0].item);
   const minerHandle = layout.place(miner.id, { x: 0, z: 0 }, 0);
   const furnaceHandle = layout.place(STARTER.furnace, { x: 10, z: -1 }, 1);
   const storeHandle = layout.place(store.id, { x: 22, z: 0 }, 1);

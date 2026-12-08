@@ -17,6 +17,8 @@ export class FactoryState {
 
   readonly slotItem: Int32Array;
   readonly slotCount: Int32Array;
+  /** The depot's count of each item. */
+  readonly depot: Int32Array;
 
   /** Per building. */
   readonly activeRecipe: Int32Array;
@@ -43,6 +45,7 @@ export class FactoryState {
     this.lineItems = new Int32Array(graph.lineCount);
     this.slotItem = graph.slotItemInit.slice();
     this.slotCount = new Int32Array(graph.slotTotal);
+    this.depot = new Int32Array(graph.items.length);
     this.activeRecipe = new Int32Array(buildings).fill(-1);
     this.progress = new Int32Array(buildings);
     this.pinnedRecipe = new Int32Array(buildings).fill(-1);

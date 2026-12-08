@@ -1,4 +1,12 @@
-import { type FactoryGraph, NODE_CRAFTER, NODE_LINE, NODE_MINER, NODE_STORAGE } from './graph';
+import {
+  type FactoryGraph,
+  NODE_CRAFTER,
+  NODE_DEPOT,
+  NODE_DEPOT_DOOR,
+  NODE_LINE,
+  NODE_MINER,
+  NODE_STORAGE,
+} from './graph';
 import { type FactoryState, STATUS_BLOCKED, STATUS_IDLE, STATUS_WORKING } from './state';
 
 /**
@@ -29,8 +37,13 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
     s.accepted[link] = 0;
     return;
   }
-  const b = node - g.lineCount;
   const kind = g.nodeKind[node];
+  if (kind === NODE_DEPOT) {
+    offerFromDepot(g, s, node);
+    return;
+  }
+  if (kind === NODE_DEPOT_DOOR) return;
+  const b = node - g.lineCount;
   if (kind === NODE_CRAFTER) craft(g, s, b);
   else if (kind === NODE_MINER) mine(g, s, b);
 
@@ -54,6 +67,22 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
     }
   }
   s.cursor[b]++;
+}
+
+/** Every depot output link offers its item while the depot holds more than earlier links took. */
+function offerFromDepot(g: FactoryGraph, s: FactoryState, node: number): void {
+  const outStart = g.outLinkStart[node];
+  for (let k = 0; k < g.outLinkCount[node]; k++) {
+    const link = g.outLinks[outStart + k];
+    const item = g.linkItem[link];
+    s.offer[link] = -1;
+    s.offerSlot[link] = -1;
+    s.accepted[link] = 0;
+    if (item < 0) continue;
+    let reserved = 0;
+    for (let e = 0; e < k; e++) if (g.linkItem[g.outLinks[outStart + e]] === item) reserved++;
+    if (s.depot[item] - reserved > 0) s.offer[link] = item;
+  }
 }
 
 function craft(g: FactoryGraph, s: FactoryState, b: number): void {
@@ -132,7 +161,9 @@ function outputSlot(g: FactoryGraph, s: FactoryState, b: number, item: number): 
 }
 
 function mine(g: FactoryGraph, s: FactoryState, b: number): void {
-  const slot = g.slotStart[b];
+  const consume = g.minerConsume[b];
+  const input = g.slotStart[b];
+  const slot = input + g.inSlotCount[b];
   const yieldCount = g.minerYield[b];
   if (yieldCount === 0) {
     s.status[b] = STATUS_IDLE;
@@ -142,7 +173,10 @@ function mine(g: FactoryGraph, s: FactoryState, b: number): void {
   s.progress[b] = Math.min(s.progress[b] + g.tickMs, period);
   if (s.progress[b] < period) {
     s.status[b] = STATUS_WORKING;
+  } else if (consume > 0 && s.slotCount[input] < consume) {
+    s.status[b] = STATUS_IDLE;
   } else if (s.slotCount[slot] + yieldCount <= g.stackLimit[s.slotItem[slot]]) {
+    if (consume > 0) s.slotCount[input] -= consume;
     s.slotCount[slot] += yieldCount;
     s.progress[b] = 0;
     s.status[b] = STATUS_WORKING;
@@ -181,11 +215,16 @@ function take(g: FactoryGraph, s: FactoryState, node: number, item: number): boo
     s.lineItems[node] = items + 1;
     return true;
   }
+  if (kind === NODE_DEPOT) {
+    if (s.depot[item] >= g.depotLimit) return false;
+    s.depot[item]++;
+    return true;
+  }
   const b = node - g.lineCount;
-  if (kind === NODE_CRAFTER) {
+  if (kind === NODE_CRAFTER || kind === NODE_MINER) {
     const slot = inputSlot(g, s, b, item);
     if (slot < 0 || s.slotCount[slot] >= g.stackLimit[item]) return false;
-    const pinned = s.pinnedRecipe[b];
+    const pinned = kind === NODE_CRAFTER ? s.pinnedRecipe[b] : -1;
     if (pinned >= 0 && !recipeUses(g, pinned, item)) return false;
     s.slotCount[slot]++;
     return true;
@@ -232,6 +271,13 @@ function commit(g: FactoryGraph, s: FactoryState, node: number): void {
       const pos = Math.max(s.itemPos[slot] - g.beltSpeed, limit);
       s.itemPos[slot] = pos;
       limit = pos + g.beltSpacing;
+    }
+    return;
+  }
+  if (g.nodeKind[node] === NODE_DEPOT) {
+    for (let k = 0; k < outCount; k++) {
+      const link = g.outLinks[outStart + k];
+      if (s.accepted[link]) s.depot[g.linkItem[link]]--;
     }
     return;
   }

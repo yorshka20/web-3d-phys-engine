@@ -1,5 +1,5 @@
 import { Theme } from '@radix-ui/themes';
-import type { HGRPFactoryCatalog } from '@hgrp/formats/factory';
+import { HGRP_ITEM_PHASE, type HGRPFactoryCatalog } from '@hgrp/formats/factory';
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import type {
@@ -14,7 +14,6 @@ const ITEM_ICON_PX = 28;
 
 const BLOCKED_TEXT: Record<NonNullable<FactoryUIState['blocked']>, string> = {
   occupied: '位置被占用',
-  noResource: '采矿机需放在矿点上',
   unknownBuilding: '未知建筑',
 };
 
@@ -125,6 +124,7 @@ function ModeBar({ session }: { session: FactorySession }) {
       </div>
       <SpeedPanel session={session} />
       <div className="factory-panel factory-hint">{VIEW_HINT[view]}</div>
+      <DepotPanel session={session} />
     </div>
   );
 }
@@ -373,6 +373,70 @@ function ItemIcon({ session, item }: { session: FactorySession; item: string }) 
   );
 }
 
+function itemName(catalog: HGRPFactoryCatalog, item: string): string {
+  return catalog.items[item]?.name || item;
+}
+
+function DepotPanel({ session }: { session: FactorySession }) {
+  const depot = useStore(session.store, (s) => s.depot);
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="factory-panel factory-depot">
+      <button className="factory-tool" onClick={() => setOpen(!open)}>
+        仓库 · {depot.length} 种{open ? '' : ' ▸'}
+      </button>
+      {open && (
+        <div className="factory-contents factory-depot-list">
+          {depot.length === 0 ? (
+            <span className="factory-muted">空</span>
+          ) : (
+            depot.map((stack) => (
+              <span key={stack.item} className="factory-stack">
+                <ItemIcon session={session} item={stack.item} />
+                {stack.count}
+              </span>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What a depot output may give: the belt items the depot holds, and the current choice. */
+function OutputPicker({
+  session,
+  port,
+  item,
+}: {
+  session: FactorySession;
+  port: number;
+  item: string | null;
+}) {
+  const catalog = session.catalog!;
+  const editing = useStore(session.store, (s) => s.editing);
+  const depot = useStore(session.store, (s) => s.depot);
+  const choices = depot
+    .map((stack) => stack.item)
+    .filter((id) => catalog.items[id]?.phase === HGRP_ITEM_PHASE.solid);
+  if (item !== null && !choices.includes(item)) choices.unshift(item);
+  return (
+    <select
+      className="factory-select"
+      disabled={!editing}
+      value={item ?? ''}
+      onChange={(event) => session.setOutputItem(port, event.target.value || null)}
+    >
+      <option value="">出口 {port + 1}：不出货</option>
+      {choices.map((id) => (
+        <option key={id} value={id}>
+          出口 {port + 1}：{itemName(catalog, id)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function recipeLabel(catalog: HGRPFactoryCatalog, recipe: string): string {
   const def = catalog.recipes[recipe];
   if (!def) return recipe;
@@ -395,7 +459,35 @@ function Inspector({ session }: { session: FactorySession }) {
           {STATUS_TEXT[inspection.status]}
         </span>
       </div>
-      {inspection.role !== 'storage' && (
+      {inspection.role === 'miner' && (
+        <>
+          <div className="factory-recipe">
+            产出 {inspection.mined ? itemName(catalog, inspection.mined) : ''}
+          </div>
+          <div className="factory-progress">
+            <div style={{ width: `${inspection.progress * 100}%` }} />
+          </div>
+          {inspection.yields.length > 1 && (
+            <select
+              className="factory-select"
+              disabled={!editing}
+              value={inspection.mined}
+              onChange={(event) => session.setMinedItem(event.target.value)}
+            >
+              {inspection.yields.map((item) => (
+                <option key={item} value={item}>
+                  {itemName(catalog, item)}
+                </option>
+              ))}
+            </select>
+          )}
+        </>
+      )}
+      {inspection.role === 'depot' &&
+        inspection.outputs.map((item, port) => (
+          <OutputPicker key={port} session={session} port={port} item={item} />
+        ))}
+      {inspection.role === 'crafter' && (
         <>
           <div className="factory-recipe">
             {inspection.recipe ? recipeLabel(catalog, inspection.recipe) : '无配方'}

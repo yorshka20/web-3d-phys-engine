@@ -92,6 +92,15 @@ export class FactoryWorld {
     this.pins.set(handle, recipe);
   }
 
+  /** What the depot holds, by item, as of the last sync. */
+  depotContents(): Map<ItemId, number> {
+    const result = new Map<ItemId, number>();
+    this.state.depot.forEach((count, item) => {
+      if (count > 0) result.set(this.graph.items[item], count);
+    });
+    return result;
+  }
+
   /** The stacks a building holds, by item, as of the last sync; empty before one compiles it. */
   contents(handle: BuildingHandle): Map<ItemId, number> {
     const b = this.buildingIndex(handle);
@@ -112,6 +121,7 @@ export class FactoryWorld {
 
 interface Snapshot {
   tick: number;
+  depot: Map<ItemId, number>;
   /** Belt items: cell, distance to the cell's exit edge, item. */
   belt: { cell: number; within: number; item: ItemId }[];
   buildings: Map<
@@ -161,10 +171,16 @@ function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
       cursor: s.cursor[b],
     });
   });
-  return { tick: s.tick, belt, buildings };
+  const depot = new Map<ItemId, number>();
+  s.depot.forEach((count, item) => {
+    if (count > 0) depot.set(g.items[item], count);
+  });
+  return { tick: s.tick, depot, belt, buildings };
 }
 
 function restoreSnapshot(g: FactoryGraph, s: FactoryState, snapshot: Snapshot): void {
+  for (const [item, count] of snapshot.depot) s.depot[g.itemIndex.get(item)!] = count;
+
   // Belt items, re-spaced in head-first order on the lines that now hold their cells.
   const cellLine = new Map<number, { line: number; fromHead: number }>();
   for (let l = 0; l < g.lineCount; l++) {

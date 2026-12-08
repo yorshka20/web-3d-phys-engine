@@ -29,6 +29,14 @@ const catalog: HGRPFactoryCatalog = {
     furnace: machine('furnace'),
     chest: { ...machine('chest'), outputs: [] },
     lamp: machine('lamp'),
+    pump: { ...machine('pump'), inputs: [], outputs: [] },
+    unloader: {
+      ...machine('unloader'),
+      type: 11,
+      footprint: [3, 1],
+      inputs: [],
+      outputs: [{ cell: [1, 0], dir: 2 }],
+    },
   },
   crafters: {
     furnace: {
@@ -71,6 +79,7 @@ const catalog: HGRPFactoryCatalog = {
     },
   },
   miners: { miner: { msPerRound: 3000, mineCell: [1, 1], yields: [{ item: 'ore', count: 1 }] } },
+  pumps: { pump: { msPerRound: 1000, liquids: ['water'] } },
   storages: { chest: { capacity: 6 } },
   belt: { msPerRound: 2000, pieces: { straight: 'b', left: 'l', right: 'r', inside: 'i' } },
   cargo: 'cube',
@@ -86,19 +95,30 @@ describe('readFactoryRules', () => {
   const rules = readFactoryRules(catalog);
 
   it('takes every building with an item role, and only those', () => {
-    expect([...rules.buildings.keys()].sort()).toEqual(['chest', 'furnace', 'miner']);
+    expect([...rules.buildings.keys()].sort()).toEqual([
+      'chest',
+      'furnace',
+      'miner',
+      'pump',
+      'unloader',
+    ]);
+    expect(rules.buildings.get('unloader')!.role).toEqual({ kind: 'depot' });
+    expect(rules.buildings.get('pump')!.role).toEqual({
+      kind: 'miner',
+      periodMs: 1000,
+      yields: [{ item: 'water', count: 1 }],
+    });
   });
 
   it('gives a crafter the belt-borne recipes of its modes, in table order', () => {
     const furnace = rules.buildings.get('furnace')!;
     expect(furnace.role).toEqual({ kind: 'crafter', recipes: ['smelt_a', 'smelt_b'] });
     expect(rules.recipes.get('smelt_b')!.durationMs).toBe(2000);
-    expect(rules.items.has('water')).toBe(false);
+    expect(rules.items.get('water')!.solid).toBe(false);
   });
 
   it('runs a miner, furnace and chest line', () => {
     const world = new FactoryWorld(rules, { tickMs: 50 });
-    world.layout.addResourceNode({ x: 1, z: 11 }, 'ore');
     world.layout.place('miner', { x: 0, z: 10 }, 0);
     world.layout.placeBelt([9, 8, 7, 6, 5, 4, 3].map((z) => ({ x: 1, z })));
     world.layout.place('furnace', { x: 0, z: 0 }, 0);

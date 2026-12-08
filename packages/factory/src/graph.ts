@@ -14,10 +14,16 @@ export const NODE_LINE = 0;
 export const NODE_CRAFTER = 1;
 export const NODE_MINER = 2;
 export const NODE_STORAGE = 3;
+/** The depot: the one node holding the factory's shared inventory, always the last node. */
+export const NODE_DEPOT = 4;
+/** A building whose ports are the depot's: it has no links or state of its own. */
+export const NODE_DEPOT_DOOR = 5;
 
 /**
  * A layout compiled into flat arrays: the one input of a tick, on the CPU and (uploaded as is)
- * on the GPU. Nodes are the belt lines first (`[0, lineCount)`), then the buildings.
+ * on the GPU. Nodes are the belt lines first (`[0, lineCount)`), then the buildings, then the
+ * depot. The depot's links are the ports of the depot doors and one link each way to every miner
+ * (its output in, its `consume` item out), so the shared inventory has one writer.
  *
  * A line is a maximal run of belts where each belt feeds the next; it is stored tail to head.
  * A link joins one output port of a node (a line's head, a building output) to one input port
@@ -38,6 +44,8 @@ export interface FactoryGraph {
   readonly nodeCount: number;
   readonly lineCount: number;
   readonly nodeKind: Uint8Array;
+  readonly depotNode: number;
+  readonly depotLimit: number;
 
   /** Line cells, tail to head: x, z per cell, and each cell's in / out direction. */
   readonly cellXZ: Int32Array;
@@ -64,6 +72,8 @@ export interface FactoryGraph {
   readonly recipeList: Int32Array;
   readonly minerPeriod: Int32Array;
   readonly minerYield: Int32Array;
+  /** Items a miner takes from its input slot per yield; 0 when it takes none. */
+  readonly minerConsume: Int32Array;
 
   /** Recipes, densely indexed; their stacks reference items by index. */
   readonly recipes: readonly string[];
@@ -79,6 +89,8 @@ export interface FactoryGraph {
   readonly linkCount: number;
   readonly linkSrcNode: Int32Array;
   readonly linkDstNode: Int32Array;
+  /** The item a link out of the depot carries, -1 for none (and on every other link). */
+  readonly linkItem: Int32Array;
   /** Links by source node and by destination node, each in port order. */
   readonly outLinkStart: Int32Array;
   readonly outLinkCount: Int32Array;
@@ -120,8 +132,10 @@ export function compileGraph(
   const lines = traceLines(layout);
   const lineCount = lines.length;
   const buildings = [...layout.buildings.values()];
-  const nodeCount = lineCount + buildings.length;
+  const nodeCount = lineCount + buildings.length + 1;
+  const depotNode = nodeCount - 1;
   const nodeKind = new Uint8Array(nodeCount);
+  nodeKind[depotNode] = NODE_DEPOT;
 
   // Lines.
   const cellTotal = lines.reduce((sum, line) => sum + line.length, 0);
@@ -193,6 +207,7 @@ export function compileGraph(
   const recipeListCount = new Int32Array(b);
   const minerPeriod = new Int32Array(b);
   const minerYield = new Int32Array(b);
+  const minerConsume = new Int32Array(b);
   const slotItems: number[] = [];
   const recipeList: number[] = [];
   buildings.forEach((building, i) => {
@@ -214,11 +229,18 @@ export function compileGraph(
       outSlotCount[i] = outputs.size;
     } else if (role.kind === 'miner') {
       nodeKind[lineCount + i] = NODE_MINER;
-      const item = layout.minedItem(building.def, building, building.rot);
+      const mined = layout.minedYield(building);
       minerPeriod[i] = scaledMs(role.periodMs, speed.craft);
-      minerYield[i] = item === undefined ? 0 : role.yields.find((y) => y.item === item)!.count;
-      slotItems.push(item === undefined ? -1 : itemOf(item));
+      minerYield[i] = mined.count;
+      if (mined.consume) {
+        slotItems.push(itemOf(mined.consume.item));
+        inSlotCount[i] = 1;
+        minerConsume[i] = mined.consume.count;
+      }
+      slotItems.push(itemOf(mined.item));
       outSlotCount[i] = 1;
+    } else if (role.kind === 'depot') {
+      nodeKind[lineCount + i] = NODE_DEPOT_DOOR;
     } else {
       nodeKind[lineCount + i] = NODE_STORAGE;
       for (let s = 0; s < role.slots; s++) slotItems.push(-1);
@@ -231,16 +253,20 @@ export function compileGraph(
   const lineByTailCell = new Map<number, number>();
   lines.forEach((line, l) => lineByTailCell.set(cellKey(line[0].x, line[0].z), l));
   const buildingNode = new Map(buildings.map((building, i) => [building.handle, lineCount + i]));
+  // The depot's ports are numbered in building order, then the miners' links
+  let depotIn = 0;
+  let depotOut = 0;
   const inputPortAt = new Map<number, { node: number; port: number }>();
   for (const building of buildings) {
+    const door = building.def.role.kind === 'depot';
     for (const port of layout.inputPorts(building)) {
       inputPortAt.set(portKey(port.x, port.z, port.dir), {
-        node: buildingNode.get(building.handle)!,
-        port: port.index,
+        node: door ? depotNode : buildingNode.get(building.handle)!,
+        port: door ? depotIn++ : port.index,
       });
     }
   }
-  type Link = { src: number; srcPort: number; dst: number; dstPort: number };
+  type Link = { src: number; srcPort: number; dst: number; dstPort: number; item: number };
   const links: Link[] = [];
   /** The receiver of an item leaving cell (x, z) moving `dir`. */
   const receiverOf = (
@@ -257,14 +283,35 @@ export function compileGraph(
   lines.forEach((line, l) => {
     const head = line[line.length - 1];
     const receiver = receiverOf(head.x, head.z, head.outDir);
-    if (receiver) links.push({ src: l, srcPort: 0, dst: receiver.node, dstPort: receiver.port });
+    if (receiver)
+      links.push({ src: l, srcPort: 0, dst: receiver.node, dstPort: receiver.port, item: -1 });
   });
   for (const building of buildings) {
-    const node = buildingNode.get(building.handle)!;
+    const door = building.def.role.kind === 'depot';
+    const node = door ? depotNode : buildingNode.get(building.handle)!;
     for (const port of layout.outputPorts(building)) {
+      const srcPort = door ? depotOut++ : port.index;
       const receiver = receiverOf(port.x, port.z, port.dir);
-      if (receiver)
-        links.push({ src: node, srcPort: port.index, dst: receiver.node, dstPort: receiver.port });
+      if (!receiver) continue;
+      const item = door ? layout.outputItem(building, port.index) : null;
+      links.push({
+        src: node,
+        srcPort,
+        dst: receiver.node,
+        dstPort: receiver.port,
+        item: item === null ? -1 : itemOf(item),
+      });
+    }
+  }
+  for (const building of buildings) {
+    if (building.def.role.kind !== 'miner') continue;
+    const node = buildingNode.get(building.handle)!;
+    const srcPort = building.def.outputs.length;
+    links.push({ src: node, srcPort, dst: depotNode, dstPort: depotIn++, item: -1 });
+    const consume = layout.minedYield(building).consume;
+    if (consume) {
+      const item = itemOf(consume.item);
+      links.push({ src: depotNode, srcPort: depotOut++, dst: node, dstPort: 0, item });
     }
   }
   const byOut = links
@@ -297,6 +344,8 @@ export function compileGraph(
     nodeCount,
     lineCount,
     nodeKind,
+    depotNode,
+    depotLimit: rules.depotLimit,
     cellXZ,
     cellInDir,
     cellOutDir,
@@ -317,6 +366,7 @@ export function compileGraph(
     recipeList: Int32Array.from(recipeList),
     minerPeriod,
     minerYield,
+    minerConsume,
     recipes,
     recipeIndex,
     recipeDuration,
@@ -329,6 +379,7 @@ export function compileGraph(
     linkCount: links.length,
     linkSrcNode: Int32Array.from(links, (link) => link.src),
     linkDstNode: Int32Array.from(links, (link) => link.dst),
+    linkItem: Int32Array.from(links, (link) => link.item),
     outLinkStart: out.start,
     outLinkCount: out.count,
     outLinks: out.list,
