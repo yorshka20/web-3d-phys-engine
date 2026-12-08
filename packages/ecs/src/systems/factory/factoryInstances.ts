@@ -49,6 +49,15 @@ export class PartInstances {
     out.set([param, 0, 0, 0], o + MESH_INSTANCE.params);
   }
 
+  /**
+   * Appends a camera-facing icon at (x, y, z) drawn from atlas `cell`, moved `toward` metres
+   * toward the camera (IconMaterial).
+   */
+  pushFacing(x: number, y: number, z: number, cell: number, toward: number): void {
+    this.push(x, y, z, 0, 1, cell);
+    this.instances[(this.count - 1) * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params + 1] = toward;
+  }
+
   /** Sets each instance's emission colour (params.zw) to that of the building it draws. */
   illuminate(glowOf: (building: DrawnBuilding) => readonly [number, number]): void {
     for (let i = 0; i < this.count; i++) {

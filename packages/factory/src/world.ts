@@ -87,7 +87,7 @@ export class FactoryWorld {
     const building = this.layout.buildings.get(handle);
     if (!building) throw new Error(`No building ${handle}`);
     const role = building.def.role;
-    if (recipe !== null && (role.kind !== 'crafter' || !role.recipes.includes(recipe)))
+    if (recipe !== null && (role?.kind !== 'crafter' || !role.recipes.includes(recipe)))
       throw new Error(`${recipe} is not a recipe of building ${handle}`);
     this.pins.set(handle, recipe);
   }
@@ -132,7 +132,10 @@ interface Snapshot {
       pinned: string | null;
       last: string | null;
       progress: number;
+      transferTimer: number;
       cursor: number;
+      /** A generator's burning fuel item. */
+      fuel: ItemId | null;
     }
   >;
 }
@@ -168,7 +171,10 @@ function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
       pinned: s.pinnedRecipe[b] >= 0 ? g.recipes[s.pinnedRecipe[b]] : null,
       last: s.lastRecipe[b] >= 0 ? g.recipes[s.lastRecipe[b]] : null,
       progress: s.progress[b],
+      transferTimer: s.transferTimer[b],
       cursor: s.cursor[b],
+      fuel:
+        s.fuel[b] >= 0 ? g.items[s.slotItem[g.slotStart[b] + s.fuel[b] - g.fuelStart[b]]] : null,
     });
   });
   const depot = new Map<ItemId, number>();
@@ -245,5 +251,12 @@ function restoreSnapshot(g: FactoryGraph, s: FactoryState, snapshot: Snapshot): 
     s.pinnedRecipe[b] = old.pinned === null ? -1 : (g.recipeIndex.get(old.pinned) ?? -1);
     s.lastRecipe[b] = old.last === null ? -1 : (g.recipeIndex.get(old.last) ?? -1);
     s.cursor[b] = old.cursor;
+    s.transferTimer[b] = g.transferMs[b] > 0 ? Math.min(old.transferTimer, g.transferMs[b]) : 0;
+    if (old.fuel !== null) {
+      const item = g.itemIndex.get(old.fuel)!;
+      for (let j = 0; j < g.fuelCount[b]; j++) {
+        if (s.slotItem[g.slotStart[b] + j] === item) s.fuel[b] = g.fuelStart[b] + j;
+      }
+    }
   });
 }

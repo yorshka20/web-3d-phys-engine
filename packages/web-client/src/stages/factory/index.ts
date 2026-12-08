@@ -85,25 +85,33 @@ async function loadFactory(world: World, session: FactorySession): Promise<void>
   session.attach(component, catalog, assets);
 }
 
-// A mine feeding a furnace feeding a store: the smallest line every piece of M1 shows on
-const STARTER = { miner: 'miner_1', furnace: 'furnance_1' } as const;
+// The protocol core handing ore to a furnace that fills a storage box, a miner beside them
+// filling the depot
+const STARTER = { hub: 'sp_hub_1', miner: 'miner_1', furnace: 'furnance_1' } as const;
 
 function layStarterLine(factory: FactoryWorld): void {
   const { layout, rules } = factory;
   const miner = rules.buildings.get(STARTER.miner);
-  const store = [...rules.buildings.values()].find((def) => def.role.kind === 'storage');
-  if (!miner || miner.role.kind !== 'miner' || !rules.buildings.has(STARTER.furnace) || !store) {
-    console.warn('[factory] the starter line needs a miner, a furnace and a store');
+  const store = [...rules.buildings.values()].find((def) => def.role?.kind === 'storage');
+  if (
+    !miner ||
+    miner.role?.kind !== 'miner' ||
+    !store ||
+    ![STARTER.hub, STARTER.furnace].every((id) => rules.buildings.has(id))
+  ) {
+    console.warn('[factory] the starter line needs a core, a miner, a furnace and a store');
     return;
   }
-  const minerHandle = layout.place(miner.id, { x: 0, z: 0 }, 0);
+  const hubHandle = layout.place(STARTER.hub, { x: -12, z: -4 }, 2);
+  layout.setOutputItem(hubHandle, 0, miner.role.yields[0].item);
+  layout.place(miner.id, { x: 0, z: 8 }, 0);
   const furnaceHandle = layout.place(STARTER.furnace, { x: 10, z: -1 }, 1);
   const storeHandle = layout.place(store.id, { x: 22, z: 0 }, 1);
 
   const building = (handle: number) => layout.buildings.get(handle)!;
   connect(
     factory,
-    layout.outputPorts(building(minerHandle))[0],
+    layout.outputPorts(building(hubHandle))[0],
     layout.inputPorts(building(furnaceHandle))[1],
   );
   connect(

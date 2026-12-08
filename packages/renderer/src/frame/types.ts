@@ -294,7 +294,8 @@ export interface ParticleBatch {
 // rows of an affine transform (its linear part a rotation times a uniform scale: normals are
 // carried by it unnormalized), then four floats of per-instance parameters. params.x selects the
 // batch atlas's cell, row-major from the top left; negative for none. params.y is the frame of
-// the batch's vertex animation, a fractional row of its texture. params.zw is the colour of the
+// the batch's vertex animation, a fractional row of its texture (an icon's: how far a
+// camera-facing quad moves toward the camera, IconMaterial). params.zw is the colour of the
 // red channel of the batch's emission (encodeInstanceEmission).
 export const MESH_INSTANCE = {
   row0: 0, // vec4

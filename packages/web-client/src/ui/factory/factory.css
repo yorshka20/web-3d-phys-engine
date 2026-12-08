@@ -138,6 +138,10 @@
   color: #ff8a7a;
 }
 
+.factory-state[data-status='unpowered'] {
+  color: #f0c060;
+}
+
 .factory-state[data-status='idle'],
 .factory-muted {
   color: #9da4b0;

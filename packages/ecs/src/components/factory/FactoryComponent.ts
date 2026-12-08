@@ -74,8 +74,10 @@ export interface FactoryVisuals {
     /** Height of a cargo model's origin above the ground while it rides a belt. */
     readonly height: number;
   };
-  /** Over a crafter, its recipe's product: one cell of the cargo's atlas */
+  /** Over a crafter, its recipe's product, over a miner what it mines: one cell of the cargo's atlas */
   readonly recipe: FactoryMeshPart;
+  /** In the middle of a building, its name: the cell of the part's atlas of each building id */
+  readonly names: { readonly part: FactoryMeshPart; readonly cell: ReadonlyMap<string, number> };
 }
 
 /** Buildings and belts to draw: a layout's, or a placement not made yet. */

@@ -242,7 +242,7 @@ export class FactoryLayout {
   /** The yield a miner mines: the chosen one, else its first. */
   minedYield(building: PlacedBuilding): MinerYield {
     const role = building.def.role;
-    if (role.kind !== 'miner') throw new Error(`${building.def.id} is not a miner`);
+    if (role?.kind !== 'miner') throw new Error(`${building.def.id} is not a miner`);
     const chosen = this.itemChoices.get(building.handle)?.[0];
     return role.yields.find((y) => y.item === chosen) ?? role.yields[0];
   }
@@ -263,7 +263,7 @@ export class FactoryLayout {
   /** Sets the item a depot door's output port gives; only belt items. */
   setOutputItem(handle: BuildingHandle, port: number, item: ItemId | null): void {
     const building = this.buildings.get(handle);
-    if (building?.def.role.kind !== 'depot' || port < 0 || port >= building.def.outputs.length)
+    if (building?.def.role?.kind !== 'depot' || port < 0 || port >= building.def.outputs.length)
       throw new Error(`Building ${handle} has no depot output ${port}`);
     if (item !== null && !this.rules.items.get(item)?.solid)
       throw new Error(`${item} does not ride belts`);

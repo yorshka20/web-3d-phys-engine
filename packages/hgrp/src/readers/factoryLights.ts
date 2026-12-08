@@ -1,5 +1,5 @@
 import type { FactoryColor, FactoryLight } from '@ecs/components/factory/FactoryComponent';
-import { STATUS_BLOCKED, STATUS_IDLE, STATUS_WORKING } from '@factory/state';
+import { STATUS_BLOCKED, STATUS_IDLE, STATUS_UNPOWERED, STATUS_WORKING } from '@factory/state';
 import type { HGRPFactoryLights } from '../formats/factory';
 import { srgbToLinear } from '../frames';
 
@@ -8,6 +8,7 @@ const STATE_OF_STATUS: readonly (readonly [number, string])[] = [
   [STATUS_IDLE, 'Idle'],
   [STATUS_WORKING, 'Normal'],
   [STATUS_BLOCKED, 'Blocked'],
+  [STATUS_UNPOWERED, 'NotInPowerNet'],
 ];
 
 function linear([r, g, b]: [number, number, number], intensity: number): FactoryColor {

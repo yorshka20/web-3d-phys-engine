@@ -27,6 +27,7 @@ const STATUS_TEXT: Record<FactoryInspection['status'], string> = {
   idle: '空闲',
   working: '运行中',
   blocked: '堵塞',
+  unpowered: '未供电',
 };
 
 export function FactoryApp({ session }: { session: FactorySession }) {
@@ -482,6 +483,29 @@ function Inspector({ session }: { session: FactorySession }) {
             </select>
           )}
         </>
+      )}
+      {inspection.role === 'generator' && (
+        <>
+          <div className="factory-recipe">
+            燃烧 {inspection.fuel ? itemName(catalog, inspection.fuel) : '无'}
+          </div>
+          <div className="factory-progress">
+            <div style={{ width: `${inspection.progress * 100}%` }} />
+          </div>
+        </>
+      )}
+      {inspection.transfer !== undefined && (
+        <>
+          <div className="factory-recipe">传送至仓库</div>
+          <div className="factory-progress">
+            <div style={{ width: `${Math.min(1, inspection.transfer) * 100}%` }} />
+          </div>
+        </>
+      )}
+      {inspection.grid && (
+        <div className="factory-recipe">
+          电网 用电 {inspection.grid.demand} / 发电 {inspection.grid.supply}
+        </div>
       )}
       {inspection.role === 'depot' &&
         inspection.outputs.map((item, port) => (

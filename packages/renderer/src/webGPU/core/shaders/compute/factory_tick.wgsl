@@ -1,5 +1,5 @@
-// One fixed step of a factory simulation, node-parallel in three kernels (produce, accept,
-// commit), then the belt items written as instance records (emit, finish). Needs
+// One fixed step of a factory simulation: grid-parallel power sums, then node-parallel in three
+// kernels (produce, accept, commit), then the belt items written as instance records (emit, finish). Needs
 // generated/factory_params.wgsl. Layout: FactoryStage (compute/factory/factoryLayout.ts).
 //
 // This is the GPU twin of the simulation's CPU reference tick and must give exactly its
@@ -23,10 +23,12 @@ const NODE_MINER = 2;
 const NODE_STORAGE = 3;
 const NODE_DEPOT = 4;
 const NODE_DEPOT_DOOR = 5;
+const NODE_GENERATOR = 7;
 
 const STATUS_IDLE = 0;
 const STATUS_WORKING = 1;
 const STATUS_BLOCKED = 2;
+const STATUS_UNPOWERED = 3;
 
 // A direction's unit vector: 0 = +z, 1 = +x, 2 = -z, 3 = -x
 fn dir_vector(dir: i32) -> vec2f {
@@ -130,13 +132,82 @@ fn start_recipe(b: i32, progress: i32) {
   set_s(p.s_status, b, select(STATUS_IDLE, STATUS_BLOCKED, blocked));
 }
 
-fn craft(b: i32) {
+// Every grid sums what its members give and what its working members draw. Dispatched over the
+// nodes, of which there are never fewer than grids
+@compute @workgroup_size(64)
+fn power(@builtin(global_invocation_id) id: vec3u) {
+  let grid = i32(id.x);
+  if (grid >= p.grid_count) {
+    return;
+  }
+  var supply = 0;
+  var demand = 0;
+  let start = g(p.g_grid_member_start, grid);
+  for (var m = 0; m < g(p.g_grid_member_count, grid); m++) {
+    let b = g(p.g_grid_members, start + m);
+    supply += g(p.g_power_supply, b);
+    let fuel = s(p.s_fuel, b);
+    if (fuel >= 0) {
+      supply += g(p.g_fuel_power, fuel);
+    }
+    if (s(p.s_status, b) == STATUS_WORKING) {
+      demand += g(p.g_power_use, b);
+    }
+  }
+  set_s(p.s_grid_supply, grid, supply);
+  set_s(p.s_grid_demand, grid, demand);
+}
+
+// The time a powered building works this tick: all of it, or its grid's share when short
+fn work_ms(b: i32) -> i32 {
+  if (g(p.g_power_use, b) == 0) {
+    return p.tick_ms;
+  }
+  let grid = g(p.g_grid_of, b);
+  let supply = s(p.s_grid_supply, grid);
+  let demand = s(p.s_grid_demand, grid);
+  if (demand <= supply) {
+    return p.tick_ms;
+  }
+  return (p.tick_ms * supply) / demand;
+}
+
+// Burns the current fuel out, then the first fuel it holds, while its grid draws power
+fn burn(b: i32) {
+  var fuel = s(p.s_fuel, b);
+  if (fuel >= 0) {
+    let progress = s(p.s_progress, b) + p.tick_ms;
+    set_s(p.s_progress, b, progress);
+    if (progress >= g(p.g_fuel_ms, fuel)) {
+      fuel = -1;
+      set_s(p.s_progress, b, 0);
+    }
+  }
+  let grid = g(p.g_grid_of, b);
+  if (fuel < 0 && grid >= 0 && s(p.s_grid_demand, grid) > 0) {
+    for (var j = 0; j < g(p.g_fuel_count, b); j++) {
+      let slot = g(p.g_slot_start, b) + j;
+      let count = s(p.s_slot_count, slot);
+      if (count == 0) {
+        continue;
+      }
+      set_s(p.s_slot_count, slot, count - 1);
+      fuel = g(p.g_fuel_start, b) + j;
+      set_s(p.s_progress, b, 0);
+      break;
+    }
+  }
+  set_s(p.s_fuel, b, fuel);
+  set_s(p.s_status, b, select(STATUS_IDLE, STATUS_WORKING, fuel >= 0));
+}
+
+fn craft(b: i32, ms: i32) {
   if (s(p.s_active_recipe, b) < 0) {
     start_recipe(b, 0);
   }
   let recipe = s(p.s_active_recipe, b);
   if (recipe >= 0) {
-    let progress = s(p.s_progress, b) + p.tick_ms;
+    let progress = s(p.s_progress, b) + ms;
     set_s(p.s_progress, b, progress);
     let duration = g(p.g_recipe_duration, recipe);
     if (progress >= duration) {
@@ -156,7 +227,7 @@ fn craft(b: i32) {
   }
 }
 
-fn mine(b: i32) {
+fn mine(b: i32, ms: i32) {
   let consume = g(p.g_miner_consume, b);
   let input = g(p.g_slot_start, b);
   let slot = input + g(p.g_in_slot_count, b);
@@ -166,7 +237,7 @@ fn mine(b: i32) {
     return;
   }
   let period = g(p.g_miner_period, b);
-  let progress = min(s(p.s_progress, b) + p.tick_ms, period);
+  let progress = min(s(p.s_progress, b) + ms, period);
   set_s(p.s_progress, b, progress);
   if (progress < period) {
     set_s(p.s_status, b, STATUS_WORKING);
@@ -191,6 +262,7 @@ fn offer_from_depot(node: i32) {
     let link = g(p.g_out_links, out_start + k);
     let item = g(p.g_link_item, link);
     set_s(p.s_offer, link, -1);
+    set_s(p.s_offer_count, link, 0);
     set_s(p.s_offer_slot, link, -1);
     set_s(p.s_accepted, link, 0);
     if (item < 0) {
@@ -204,6 +276,7 @@ fn offer_from_depot(node: i32) {
     }
     if (s(p.s_depot, item) - reserved > 0) {
       set_s(p.s_offer, link, item);
+      set_s(p.s_offer_count, link, 1);
     }
   }
 }
@@ -229,6 +302,7 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
       offer = s(p.s_item_id, head);
     }
     set_s(p.s_offer, link, offer);
+    set_s(p.s_offer_count, link, select(0, 1, offer >= 0));
     set_s(p.s_accepted, link, 0);
     return;
   }
@@ -240,25 +314,42 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let b = node - p.line_count;
-  if (kind == NODE_CRAFTER) {
-    craft(b);
+  let gated = kind == NODE_CRAFTER || kind == NODE_MINER;
+  if (gated && g(p.g_power_use, b) > 0 && g(p.g_grid_of, b) < 0) {
+    set_s(p.s_status, b, STATUS_UNPOWERED);
+  } else if (kind == NODE_CRAFTER) {
+    craft(b, work_ms(b));
   } else if (kind == NODE_MINER) {
-    mine(b);
+    mine(b, work_ms(b));
+  } else if (kind == NODE_GENERATOR) {
+    burn(b);
   }
 
-  // Offer from the slots that hold output: a crafter's / miner's output slots, any storage slot
-  var first = g(p.g_slot_start, b);
-  var slots = g(p.g_in_slot_count, b);
-  if (kind != NODE_STORAGE) {
-    first += slots;
-    slots = g(p.g_out_slot_count, b);
+  // The transfer component comes due; it lasts until the building holds nothing for output
+  let transfer = g(p.g_transfer_ms, b);
+  if (transfer > 0 && s(p.s_transfer_timer, b) < transfer) {
+    set_s(p.s_transfer_timer, b, s(p.s_transfer_timer, b) + p.tick_ms);
   }
+  let sending = transfer > 0 && s(p.s_transfer_timer, b) >= transfer;
+  let transfer_link = g(p.g_transfer_link, b);
+
+  // Offer from the slots that hold output: a crafter's / miner's output slots, any storage slot.
+  // A link into the depot takes a whole stack; the transfer link offers only while sending.
+  let first = output_slot_start(b);
+  let slots = output_slot_count(b);
   let cursor = s(p.s_cursor, b);
+  var sent = false;
   for (var k = 0; k < out_count; k++) {
     let link = g(p.g_out_links, out_start + k);
+    let to_depot = g(p.g_link_dst_node, link) == p.depot_node;
     set_s(p.s_offer, link, -1);
+    set_s(p.s_offer_count, link, 0);
     set_s(p.s_offer_slot, link, -1);
     set_s(p.s_accepted, link, 0);
+    let transferring = link == transfer_link;
+    if (transferring && !sending) {
+      continue;
+    }
     for (var j = 0; j < slots; j++) {
       let slot = first + (cursor + k + j) % slots;
       if (s(p.s_slot_item, slot) < 0) {
@@ -266,64 +357,75 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
       }
       var reserved = 0;
       for (var e = 0; e < k; e++) {
-        if (s(p.s_offer_slot, g(p.g_out_links, out_start + e)) == slot) {
-          reserved++;
+        let earlier = g(p.g_out_links, out_start + e);
+        if (s(p.s_offer_slot, earlier) == slot) {
+          reserved += s(p.s_offer_count, earlier);
         }
       }
-      if (s(p.s_slot_count, slot) - reserved <= 0) {
+      let free = s(p.s_slot_count, slot) - reserved;
+      if (free <= 0) {
         continue;
       }
       set_s(p.s_offer, link, s(p.s_slot_item, slot));
+      set_s(p.s_offer_count, link, select(1, free, to_depot));
       set_s(p.s_offer_slot, link, slot);
+      if (transferring) {
+        sent = true;
+      }
       break;
     }
+  }
+  if (sending && !sent) {
+    set_s(p.s_transfer_timer, b, 0);
   }
   set_s(p.s_cursor, b, cursor + 1);
 }
 
-fn take(node: i32, item: i32) -> bool {
+// Takes up to `count` of `item` (more than one only into the depot); how many it took
+fn take(node: i32, item: i32, count: i32) -> i32 {
   let kind = g(p.g_node_kind, node);
   if (kind == NODE_LINE) {
     let items = s(p.s_line_items, node);
     let capacity = g(p.g_line_capacity, node);
     let entry = g(p.g_line_length, node) - p.belt_spacing;
     if (items >= capacity) {
-      return false;
+      return 0;
     }
     let base = g(p.g_line_item_start, node);
     let head = s(p.s_line_head, node);
     if (items > 0 && s(p.s_item_pos, base + (head + items - 1) % capacity) + p.belt_spacing > entry) {
-      return false;
+      return 0;
     }
     let slot = base + (head + items) % capacity;
     set_s(p.s_item_pos, slot, entry);
     set_s(p.s_item_id, slot, item);
     set_s(p.s_line_items, node, items + 1);
-    return true;
+    return 1;
   }
   if (kind == NODE_DEPOT) {
-    let count = s(p.s_depot, item);
-    if (count >= p.depot_limit) {
-      return false;
+    let held = s(p.s_depot, item);
+    let taken = min(count, p.depot_limit - held);
+    if (taken <= 0) {
+      return 0;
     }
-    set_s(p.s_depot, item, count + 1);
-    return true;
+    set_s(p.s_depot, item, held + taken);
+    return taken;
   }
   let b = node - p.line_count;
-  if (kind == NODE_CRAFTER || kind == NODE_MINER) {
+  if (kind == NODE_CRAFTER || kind == NODE_MINER || kind == NODE_GENERATOR) {
     let slot = input_slot(b, item);
     if (slot < 0 || s(p.s_slot_count, slot) >= g(p.g_stack_limit, item)) {
-      return false;
+      return 0;
     }
     var pinned = -1;
     if (kind == NODE_CRAFTER) {
       pinned = s(p.s_pinned_recipe, b);
     }
     if (pinned >= 0 && !recipe_uses(pinned, item)) {
-      return false;
+      return 0;
     }
     set_s(p.s_slot_count, slot, s(p.s_slot_count, slot) + 1);
-    return true;
+    return 1;
   }
   if (kind == NODE_STORAGE) {
     let start = g(p.g_slot_start, b);
@@ -332,20 +434,20 @@ fn take(node: i32, item: i32) -> bool {
       let slot = start + i;
       if (s(p.s_slot_item, slot) == item && s(p.s_slot_count, slot) < g(p.g_stack_limit, item)) {
         set_s(p.s_slot_count, slot, s(p.s_slot_count, slot) + 1);
-        return true;
+        return 1;
       }
       if (free < 0 && s(p.s_slot_item, slot) < 0) {
         free = slot;
       }
     }
     if (free < 0) {
-      return false;
+      return 0;
     }
     set_s(p.s_slot_item, free, item);
     set_s(p.s_slot_count, free, 1);
-    return true;
+    return 1;
   }
-  return false;
+  return 0;
 }
 
 // Every node takes the offers on its input links, in port order, while it has room
@@ -359,8 +461,8 @@ fn accept(@builtin(global_invocation_id) id: vec3u) {
   for (var k = 0; k < g(p.g_in_link_count, node); k++) {
     let link = g(p.g_in_links, start + k);
     let item = s(p.s_offer, link);
-    if (item >= 0 && take(node, item)) {
-      set_s(p.s_accepted, link, 1);
+    if (item >= 0) {
+      set_s(p.s_accepted, link, take(node, item, s(p.s_offer_count, link)));
     }
   }
 }
@@ -399,9 +501,9 @@ fn commit(@builtin(global_invocation_id) id: vec3u) {
   if (kind == NODE_DEPOT) {
     for (var k = 0; k < out_count; k++) {
       let link = g(p.g_out_links, out_start + k);
-      if (s(p.s_accepted, link) != 0) {
-        let item = g(p.g_link_item, link);
-        set_s(p.s_depot, item, s(p.s_depot, item) - 1);
+      let item = g(p.g_link_item, link);
+      if (item >= 0) {
+        set_s(p.s_depot, item, s(p.s_depot, item) - s(p.s_accepted, link));
       }
     }
     return;
@@ -412,12 +514,39 @@ fn commit(@builtin(global_invocation_id) id: vec3u) {
       continue;
     }
     let slot = s(p.s_offer_slot, link);
-    let count = s(p.s_slot_count, slot) - 1;
+    let count = s(p.s_slot_count, slot) - s(p.s_accepted, link);
     set_s(p.s_slot_count, slot, count);
     if (kind == NODE_STORAGE && count == 0) {
       set_s(p.s_slot_item, slot, -1);
     }
   }
+  // A transfer that emptied the building ends; the next period starts with this tick
+  let b = node - p.line_count;
+  let transfer_link = g(p.g_transfer_link, b);
+  if (transfer_link >= 0 && s(p.s_accepted, transfer_link) > 0 && holds_no_output(b)) {
+    set_s(p.s_transfer_timer, b, 0);
+  }
+}
+
+// A building's slots that hold output: a crafter's / miner's output slots, every storage slot
+fn output_slot_start(b: i32) -> i32 {
+  let storage = g(p.g_node_kind, p.line_count + b) == NODE_STORAGE;
+  return g(p.g_slot_start, b) + select(g(p.g_in_slot_count, b), 0, storage);
+}
+
+fn output_slot_count(b: i32) -> i32 {
+  let storage = g(p.g_node_kind, p.line_count + b) == NODE_STORAGE;
+  return select(g(p.g_out_slot_count, b), g(p.g_in_slot_count, b), storage);
+}
+
+fn holds_no_output(b: i32) -> bool {
+  let first = output_slot_start(b);
+  for (var j = 0; j < output_slot_count(b); j++) {
+    if (s(p.s_slot_count, first + j) > 0) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // Every belt item as an instance record: from the middle of its cell's entry edge to the cell

@@ -5,6 +5,7 @@ import {
   FactoryWorld,
   forEachBeltItem,
   STATUS_BLOCKED,
+  STATUS_UNPOWERED,
 } from '@factory/index';
 import {
   FACTORY_STATE_TABLES,
@@ -42,6 +43,8 @@ const rules: FactoryRules = {
         inputs: [],
         outputs: front,
         role: { kind: 'miner' as const, periodMs: 700, yields: [{ item: 'ore', count: 1 }] },
+        // Belt ports and a transfer: what the belts leave goes into the depot every 1.5 s
+        transfer: { periodMs: 1500 },
       },
       {
         id: 'pump',
@@ -49,6 +52,7 @@ const rules: FactoryRules = {
         inputs: [],
         outputs: [],
         role: { kind: 'miner' as const, periodMs: 450, yields: [{ item: 'water', count: 3 }] },
+        transfer: { periodMs: 450 },
       },
       {
         id: 'washer',
@@ -63,6 +67,50 @@ const rules: FactoryRules = {
             { item: 'clay', count: 2, consume: { item: 'water', count: 1 } },
           ],
         },
+        transfer: { periodMs: 2000 },
+      },
+      {
+        id: 'smelter',
+        footprint: [3, 3] as const,
+        inputs: back,
+        outputs: front,
+        role: { kind: 'crafter' as const, recipes: ['smelt'] },
+        power: { use: 12 },
+      },
+      {
+        id: 'boiler',
+        footprint: [3, 3] as const,
+        inputs: back,
+        outputs: [],
+        role: {
+          kind: 'generator' as const,
+          fuels: [
+            { item: 'clay', power: 7, burnMs: 1300 },
+            { item: 'ore', power: 5, burnMs: 900 },
+          ],
+        },
+      },
+      {
+        id: 'core',
+        footprint: [3, 3] as const,
+        inputs: [],
+        outputs: [],
+        role: { kind: 'depot' as const },
+        power: { supply: 3 },
+      },
+      {
+        id: 'pole',
+        footprint: [1, 1] as const,
+        inputs: [],
+        outputs: [],
+        pole: { reach: 8, cover: [2, 2] as const },
+      },
+      {
+        id: 'relay',
+        footprint: [1, 1] as const,
+        inputs: [],
+        outputs: [],
+        pole: { reach: 20 },
       },
       {
         id: 'loader',
@@ -98,6 +146,14 @@ const rules: FactoryRules = {
         inputs: back,
         outputs: front,
         role: { kind: 'storage' as const, slots: 2 },
+      },
+      {
+        id: 'box',
+        footprint: [3, 3] as const,
+        inputs: back,
+        outputs: [],
+        role: { kind: 'storage' as const, slots: 2 },
+        transfer: { periodMs: 1300 },
       },
     ].map((b) => [b.id, b]),
   ),
@@ -142,10 +198,11 @@ const run = (from: Cell, to: Cell): Cell[] => {
 
 /**
  * A mine through a furnace and a press into a chest that feeds a second chest, along belts that
- * turn; a second mine filling a chest until it blocks; a closed belt loop; a pump and a washer
- * that consumes its water filling the depot to its limit, which unloaders empty onto belts into
- * a loader and a chest. Crafters that block, storage that both takes and gives, lines with
- * corners and a cycle, every kind of depot link.
+ * turn; a second mine filling a chest until it blocks and sending the rest into the depot; a
+ * closed belt loop; a pump and a washer that consumes its water filling the depot to its limit,
+ * which unloaders empty onto belts into a loader and a storage box that sends it all back. Crafters
+ * that block, storage that both takes and gives, lines with corners and a cycle, every kind of
+ * depot link.
  */
 function layOut(world: FactoryWorld): { furnace: number; last: number; washer: number } {
   const { layout } = world;
@@ -185,7 +242,32 @@ function layOut(world: FactoryWorld): { furnace: number; last: number; washer: n
   const clay = layout.place('unloader', { x: 40, z: 10 }, 0);
   layout.setOutputItem(clay, 0, 'clay');
   layout.placeBelt(run({ x: 41, z: 9 }, { x: 41, z: 6 }));
-  layout.place('chest', { x: 40, z: 3 }, 0);
+  layout.place('box', { x: 40, z: 3 }, 0);
+
+  // A grid short of power: a core and a boiler (fed clay from the depot) behind a relay run two
+  // smelters between the depot's doors; a third smelter outside every grid
+  const feed = (x: number, z: number, item: string) => {
+    const door = layout.place('unloader', { x, z: z + 4 }, 0);
+    layout.setOutputItem(door, 0, item);
+    layout.placeBelt([{ x: x + 1, z: z + 3 }], { start: 2, end: 2 });
+  };
+  const smelt = (x: number) => {
+    feed(x, 0, 'ore');
+    layout.place('smelter', { x, z: 0 }, 0);
+    layout.placeBelt([{ x: x + 1, z: -1 }], { start: 2, end: 2 });
+    layout.place('loader', { x, z: -2 }, 0);
+  };
+  smelt(60);
+  smelt(64);
+  feed(68, 0, 'clay');
+  layout.place('boiler', { x: 68, z: 0 }, 0);
+  layout.place('pole', { x: 63, z: -2 }, 0);
+  layout.place('pole', { x: 67, z: -2 }, 0);
+  layout.place('relay', { x: 80, z: -2 }, 0);
+  layout.place('pole', { x: 95, z: -2 }, 0);
+  layout.place('core', { x: 96, z: -1 }, 0);
+  feed(110, 0, 'ore');
+  layout.place('smelter', { x: 110, z: 0 }, 0);
   return { furnace, last, washer };
 }
 
@@ -273,7 +355,8 @@ describe('factory GPU tick', () => {
     layOut(world);
     world.sync();
     expect(world.graph.lineCount).toBeGreaterThanOrEqual(6);
-    expect(world.graph.buildings.length).toBe(13);
+    expect(world.graph.buildings.length).toBe(28);
+    expect(world.graph.gridCount).toBe(1);
   });
 
   it('gives the CPU reference tick integer for integer', async () => {
@@ -293,8 +376,11 @@ describe('factory GPU tick', () => {
     // The run reached the end of the chain and filled up somewhere
     expect(cpu.contents(last).get('plate')).toBeGreaterThan(0);
     expect(cpu.state.status.some((status) => status === STATUS_BLOCKED)).toBe(true);
-    expect(cpu.depotContents().get('ore')).toBe(rules.depotLimit);
+    expect(cpu.depotContents().get('ingot')).toBeGreaterThan(0);
     expect(cpu.depotContents().get('water')).toBeGreaterThan(0);
+    expect(cpu.state.status).toContain(STATUS_UNPOWERED);
+    expect(cpu.state.fuel.some((fuel) => fuel >= 0)).toBe(true);
+    expect(cpu.state.gridDemand[0]).toBeGreaterThan(cpu.state.gridSupply[0]);
   });
 
   it('takes an edit through readback, sync and upload as the reference does', async () => {

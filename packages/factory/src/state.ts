@@ -3,6 +3,8 @@ import type { FactoryGraph } from './graph';
 export const STATUS_IDLE = 0;
 export const STATUS_WORKING = 1;
 export const STATUS_BLOCKED = 2;
+/** A building that needs power and is in no grid. */
+export const STATUS_UNPOWERED = 3;
 
 /**
  * The running state of a compiled graph: flat integer arrays, laid out so the GPU tick can
@@ -29,11 +31,23 @@ export class FactoryState {
   readonly lastRecipe: Int32Array;
   readonly status: Uint8Array;
   readonly cursor: Int32Array;
+  /** A generator's burning fuel (index into the graph's fuel tables), -1 for none. */
+  readonly fuel: Int32Array;
+  /** The transfer component's clock: time since the last transfer, held at its period while sending. */
+  readonly transferTimer: Int32Array;
 
-  /** Per link: the item offered this tick (-1 none), the source slot it comes from, and whether the receiver took it. */
+  /** Per grid: what its members give and what its working members draw, summed each tick. */
+  readonly gridSupply: Int32Array;
+  readonly gridDemand: Int32Array;
+
+  /**
+   * Per link: the item offered this tick (-1 none), how many, the source slot they come from,
+   * and how many the receiver took. Only links into the depot carry more than one.
+   */
   readonly offer: Int32Array;
+  readonly offerCount: Int32Array;
   readonly offerSlot: Int32Array;
-  readonly accepted: Uint8Array;
+  readonly accepted: Int32Array;
 
   tick = 0;
 
@@ -52,8 +66,13 @@ export class FactoryState {
     this.lastRecipe = new Int32Array(buildings).fill(-1);
     this.status = new Uint8Array(buildings);
     this.cursor = new Int32Array(buildings);
+    this.fuel = new Int32Array(buildings).fill(-1);
+    this.transferTimer = new Int32Array(buildings);
+    this.gridSupply = new Int32Array(graph.gridCount);
+    this.gridDemand = new Int32Array(graph.gridCount);
     this.offer = new Int32Array(graph.linkCount).fill(-1);
+    this.offerCount = new Int32Array(graph.linkCount);
     this.offerSlot = new Int32Array(graph.linkCount).fill(-1);
-    this.accepted = new Uint8Array(graph.linkCount);
+    this.accepted = new Int32Array(graph.linkCount);
   }
 }

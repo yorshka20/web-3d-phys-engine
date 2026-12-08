@@ -136,7 +136,16 @@ export interface HGRPFactoryCatalog {
   >;
   /** Liquid pumps: the liquids each can draw. */
   pumps: Record<string, { msPerRound: number; liquids: string[] }>;
-  storages: Record<string, { capacity: number }>;
+  power: {
+    /** Poles: the cells (x, z) the footprint's cover grows by, if any, and the wire reach. */
+    poles: Record<string, { cover: [x: number, z: number] | null; reach: number }>;
+    /** Fuel-burning stations: a fuel burns for its `rounds` of the station's `msPerRound`. */
+    stations: Record<string, { msPerRound: number; power: number }>;
+    fuels: Record<string, { power: number; rounds: number; energy: number }>;
+    hubs: Record<string, { generate: number }>;
+  };
+  /** Storages: `capacity` stacks, sent into the depot every `msTransfer`. */
+  storages: Record<string, { capacity: number; msTransfer: number }>;
   belt: {
     msPerRound: number;
     pieces: { straight: string; left: string; right: string; inside: string };

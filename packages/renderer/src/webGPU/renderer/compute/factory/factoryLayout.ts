@@ -151,8 +151,8 @@ export function packFactoryParams(
   });
 }
 
-/** The kernels of one tick, in order, each one thread per node. */
-export const FACTORY_TICK_PHASES = ['produce', 'accept', 'commit'] as const;
+/** The kernels of one tick, in order: one thread per grid (power), then per node. */
+export const FACTORY_TICK_PHASES = ['power', 'produce', 'accept', 'commit'] as const;
 /** After the ticks: the belt items into the cargo stream, one thread per line, then its count into the draws. */
 export const FACTORY_EMIT = 'emit';
 export const FACTORY_FINISH = 'finish';

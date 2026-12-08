@@ -3,6 +3,7 @@ import {
   type BuildingHandle,
   type BuildingPlacement,
   type BeltEnds,
+  type BuildingRole,
   type Cell,
   DIR_X,
   DIR_Z,
@@ -13,6 +14,7 @@ import {
   type PlacedPort,
   type Rotation,
   STATUS_BLOCKED,
+  STATUS_UNPOWERED,
   STATUS_WORKING,
   turn,
 } from '@factory/index';
@@ -37,8 +39,9 @@ export interface FactoryStack {
 export interface FactoryInspection {
   readonly handle: BuildingHandle;
   readonly building: string;
-  readonly role: 'crafter' | 'miner' | 'storage' | 'depot';
-  readonly status: 'idle' | 'working' | 'blocked';
+  /** Absent for a building that only has components (a power pole) */
+  readonly role?: BuildingRole['kind'];
+  readonly status: 'idle' | 'working' | 'blocked' | 'unpowered';
   readonly recipe?: string;
   /** Of the running recipe or mining period, 0..1 */
   readonly progress: number;
@@ -50,7 +53,19 @@ export interface FactoryInspection {
   /** A depot door's: the item each output port gives */
   readonly outputs: readonly (string | null)[];
   readonly contents: readonly FactoryStack[];
+  /** The power grid the building is part of: what it gives and what its working members draw */
+  readonly grid?: { readonly supply: number; readonly demand: number };
+  /** A generator's burning fuel */
+  readonly fuel?: string;
+  /** The transfer component's clock toward its next send into the depot, 0..1 */
+  readonly transfer?: number;
 }
+
+const STATUS_NAMES = {
+  [STATUS_WORKING]: 'working',
+  [STATUS_BLOCKED]: 'blocked',
+  [STATUS_UNPOWERED]: 'unpowered',
+} as const satisfies Record<number, FactoryInspection['status']>;
 
 /** 'build': straight down on the grid; 'normal': the player turns and moves the camera. */
 export type FactoryView = 'build' | 'normal';
@@ -429,34 +444,52 @@ export class FactorySession {
     const role = building.def.role;
     const recipeIndex = state.activeRecipe[index];
     const recipe = recipeIndex >= 0 ? graph.recipes[recipeIndex] : undefined;
+    const fuelIndex = state.fuel[index];
     const duration =
-      role.kind === 'miner'
+      role?.kind === 'miner'
         ? graph.minerPeriod[index]
-        : recipe
-          ? graph.recipeDuration[recipeIndex]
-          : 0;
+        : role?.kind === 'generator'
+          ? fuelIndex >= 0
+            ? graph.fuelMs[fuelIndex]
+            : 0
+          : recipe
+            ? graph.recipeDuration[recipeIndex]
+            : 0;
     const pinnedIndex = state.pinnedRecipe[index];
-    const status = state.status[index];
+    const grid = graph.gridOf[index];
     this.store.setState({
       tick,
       depot,
       inspection: {
         handle: building.handle,
         building: building.def.id,
-        role: role.kind,
-        status:
-          status === STATUS_WORKING ? 'working' : status === STATUS_BLOCKED ? 'blocked' : 'idle',
+        role: role?.kind,
+        status: STATUS_NAMES[state.status[index] as keyof typeof STATUS_NAMES] ?? 'idle',
         recipe,
         progress: duration > 0 ? Math.min(1, state.progress[index] / duration) : 0,
-        recipes: role.kind === 'crafter' ? role.recipes : [],
+        recipes: role?.kind === 'crafter' ? role.recipes : [],
         pinned: pinnedIndex >= 0 ? graph.recipes[pinnedIndex] : undefined,
-        yields: role.kind === 'miner' ? role.yields.map((y) => y.item) : [],
-        mined: role.kind === 'miner' ? factory.layout.minedYield(building).item : undefined,
+        yields: role?.kind === 'miner' ? role.yields.map((y) => y.item) : [],
+        mined: role?.kind === 'miner' ? factory.layout.minedYield(building).item : undefined,
         outputs:
-          role.kind === 'depot'
+          role?.kind === 'depot'
             ? building.def.outputs.map((_, port) => factory.layout.outputItem(building, port))
             : [],
         contents: [...factory.contents(building.handle)].map(([item, count]) => ({ item, count })),
+        grid:
+          grid >= 0
+            ? { supply: state.gridSupply[grid], demand: state.gridDemand[grid] }
+            : undefined,
+        transfer:
+          graph.transferMs[index] > 0
+            ? state.transferTimer[index] / graph.transferMs[index]
+            : undefined,
+        fuel:
+          fuelIndex >= 0
+            ? graph.items[
+                state.slotItem[graph.slotStart[index] + fuelIndex - graph.fuelStart[index]]
+              ]
+            : undefined,
       },
     });
   }

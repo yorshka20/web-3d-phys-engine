@@ -30,12 +30,16 @@ const GHOST_BLOCKED: InstanceBatch['ghost'] = [1, 0.25, 0.2, 0.45];
 
 // How far over a crafter's top the centre of its recipe icon floats
 const RECIPE_LIFT = 0.9;
+// How far past a building's footprint toward the camera its name stands, so the building does
+// not hide it
+const NAME_CLEARANCE = 0.3;
 
 interface Drawn {
   layoutVersion: number;
   readonly layout: PartBatches;
   readonly preview: PartBatches;
-  readonly recipes: PartBatches;
+  /** Recipe and mined item icons, building names */
+  readonly labels: PartBatches;
   /** Where each placed building with a machine animation stands in it. */
   readonly playbacks: Map<BuildingHandle, VatPlayback>;
   /** Seconds the factory has run while drawn: the clock its lights blink by. */
@@ -112,14 +116,28 @@ export class FactoryRenderSystem extends System {
   }
 
   // Over each crafter, the product (first output) of its pinned recipe, else of the one it
-  // started last
-  private recipeInstances(factory: FactoryWorld, visuals: FactoryVisuals, out: PartBatches): void {
+  // started last; over each miner, what it mines; in the middle of every building, its name
+  private labelInstances(factory: FactoryWorld, visuals: FactoryVisuals, out: PartBatches): void {
     out.clear();
-    const { graph, state } = factory;
+    const { graph, state, layout } = factory;
+    for (const building of layout.buildings.values()) {
+      const cell = visuals.names.cell.get(building.def.id);
+      if (cell === undefined) continue;
+      const x = building.x + (building.width - 1) / 2;
+      const z = building.z + (building.depth - 1) / 2;
+      const y = this.heightOf(visuals, building.def.id) / 2;
+      const toward = Math.hypot(building.width, building.depth) / 2 + NAME_CLEARANCE;
+      out.of(visuals.names.part).pushFacing(x, y, z, cell, toward);
+    }
     graph.buildings.forEach((building, b) => {
-      const recipe = state.pinnedRecipe[b] >= 0 ? state.pinnedRecipe[b] : state.lastRecipe[b];
-      if (recipe < 0) return;
-      const item = factory.layout.rules.recipes.get(graph.recipes[recipe])?.outputs[0]?.item;
+      let item: string | undefined;
+      if (building.def.role?.kind === 'miner') {
+        item = layout.minedYield(building).item;
+      } else {
+        const recipe = state.pinnedRecipe[b] >= 0 ? state.pinnedRecipe[b] : state.lastRecipe[b];
+        if (recipe < 0) return;
+        item = layout.rules.recipes.get(graph.recipes[recipe])?.outputs[0]?.item;
+      }
       const cell = item === undefined ? undefined : visuals.cargo.iconCell.get(item);
       if (cell === undefined) return;
       const x = building.x + (building.width - 1) / 2;
@@ -191,7 +209,7 @@ export class FactoryRenderSystem extends System {
           layoutVersion: -1,
           layout: new PartBatches(),
           preview: new PartBatches(),
-          recipes: new PartBatches(),
+          labels: new PartBatches(),
           playbacks: new Map(),
           clock: 0,
           glows: new Map(),
@@ -208,7 +226,7 @@ export class FactoryRenderSystem extends System {
         drawn.layoutVersion = factory.layout.version;
       }
       sceneInstances(preview ?? { buildings: [], belts: [] }, visuals, drawn.preview);
-      this.recipeInstances(factory, visuals, drawn.recipes);
+      this.labelInstances(factory, visuals, drawn.labels);
       const seconds = component.paused ? 0 : deltaTime;
       this.animate(factory, visuals, drawn, seconds);
       this.illuminate(factory, visuals, drawn, seconds);
@@ -244,7 +262,7 @@ export class FactoryRenderSystem extends System {
       const carrySpeed = beltCellsPerSecond(factory.graph);
       render.batches = [
         ...batchesOf(entity, 'layout', drawn.layout, { carrySpeed }),
-        ...batchesOf(entity, 'recipe', drawn.recipes, {}),
+        ...batchesOf(entity, 'label', drawn.labels, {}),
         ...cargoParts.map((part, draw) =>
           batchOf(entity, `cargo:${draw}`, part, {
             kind: 'stream',

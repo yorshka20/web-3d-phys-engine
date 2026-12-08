@@ -1,5 +1,6 @@
 import { cellKey, type Dir, DIR_X, DIR_Z } from './grid';
 import type { FactoryLayout, PlacedBelt, PlacedBuilding } from './layout';
+import { compilePowerGrids, type PowerGrids } from './power';
 import type { FactoryRules, ItemId, ItemStack } from './rules';
 
 /** Fixed-point units in one cell of belt length. */
@@ -18,19 +19,23 @@ export const NODE_STORAGE = 3;
 export const NODE_DEPOT = 4;
 /** A building whose ports are the depot's: it has no links or state of its own. */
 export const NODE_DEPOT_DOOR = 5;
+/** A building with no role (only components, such as a power pole's): no links or state. */
+export const NODE_INERT = 6;
+export const NODE_GENERATOR = 7;
 
 /**
  * A layout compiled into flat arrays: the one input of a tick, on the CPU and (uploaded as is)
  * on the GPU. Nodes are the belt lines first (`[0, lineCount)`), then the buildings, then the
- * depot. The depot's links are the ports of the depot doors and one link each way to every miner
- * (its output in, its `consume` item out), so the shared inventory has one writer.
+ * depot. The depot's links are the ports of the depot doors, one in from every building with a
+ * `transfer` (its transfer link) and one out to every miner that consumes an item, so the shared
+ * inventory has one writer.
  *
  * A line is a maximal run of belts where each belt feeds the next; it is stored tail to head.
  * A link joins one output port of a node (a line's head, a building output) to one input port
  * of another (a line's tail, a building input). Every port has at most one link, so a link's
  * offer has exactly one reader and one writer.
  */
-export interface FactoryGraph {
+export interface FactoryGraph extends PowerGrids {
   readonly tickMs: number;
   /** Units a belt item moves per tick. */
   readonly beltSpeed: number;
@@ -72,8 +77,17 @@ export interface FactoryGraph {
   readonly recipeList: Int32Array;
   readonly minerPeriod: Int32Array;
   readonly minerYield: Int32Array;
+  /** The transfer component: how often the building sends its output into the depot (0 for
+   * never), and the link it sends by (-1 for none). */
+  readonly transferMs: Int32Array;
+  readonly transferLink: Int32Array;
   /** Items a miner takes from its input slot per yield; 0 when it takes none. */
   readonly minerConsume: Int32Array;
+  /** A generator's fuels, in `[fuelStart, + fuelCount)` of the fuel tables; its slot j holds fuel j. */
+  readonly fuelStart: Int32Array;
+  readonly fuelCount: Int32Array;
+  readonly fuelPower: Int32Array;
+  readonly fuelMs: Int32Array;
 
   /** Recipes, densely indexed; their stacks reference items by index. */
   readonly recipes: readonly string[];
@@ -170,8 +184,9 @@ export function compileGraph(
   const recipes: string[] = [];
   const recipeIndex = new Map<string, number>();
   for (const building of buildings) {
-    if (building.def.role.kind !== 'crafter') continue;
-    for (const id of building.def.role.recipes) {
+    const role = building.def.role;
+    if (role?.kind !== 'crafter') continue;
+    for (const id of role.recipes) {
       if (!recipeIndex.has(id)) {
         if (!rules.recipes.has(id)) throw new Error(`Unknown recipe ${id}`);
         recipeIndex.set(id, recipes.length);
@@ -208,13 +223,22 @@ export function compileGraph(
   const minerPeriod = new Int32Array(b);
   const minerYield = new Int32Array(b);
   const minerConsume = new Int32Array(b);
+  const transferMs = new Int32Array(b);
+  const fuelStart = new Int32Array(b);
+  const fuelCount = new Int32Array(b);
+  const fuelPower: number[] = [];
+  const fuelMs: number[] = [];
   const slotItems: number[] = [];
   const recipeList: number[] = [];
   buildings.forEach((building, i) => {
     const role = building.def.role;
     slotStart[i] = slotItems.length;
     recipeListStart[i] = recipeList.length;
-    if (role.kind === 'crafter') {
+    if (building.def.transfer)
+      transferMs[i] = scaledMs(building.def.transfer.periodMs, speed.craft);
+    if (!role) {
+      nodeKind[lineCount + i] = NODE_INERT;
+    } else if (role.kind === 'crafter') {
       nodeKind[lineCount + i] = NODE_CRAFTER;
       const inputs = new Set<number>();
       const outputs = new Set<number>();
@@ -241,6 +265,16 @@ export function compileGraph(
       outSlotCount[i] = 1;
     } else if (role.kind === 'depot') {
       nodeKind[lineCount + i] = NODE_DEPOT_DOOR;
+    } else if (role.kind === 'generator') {
+      nodeKind[lineCount + i] = NODE_GENERATOR;
+      fuelStart[i] = fuelPower.length;
+      fuelCount[i] = role.fuels.length;
+      for (const fuel of role.fuels) {
+        slotItems.push(itemOf(fuel.item));
+        fuelPower.push(fuel.power);
+        fuelMs.push(scaledMs(fuel.burnMs, speed.craft));
+      }
+      inSlotCount[i] = role.fuels.length;
     } else {
       nodeKind[lineCount + i] = NODE_STORAGE;
       for (let s = 0; s < role.slots; s++) slotItems.push(-1);
@@ -253,12 +287,12 @@ export function compileGraph(
   const lineByTailCell = new Map<number, number>();
   lines.forEach((line, l) => lineByTailCell.set(cellKey(line[0].x, line[0].z), l));
   const buildingNode = new Map(buildings.map((building, i) => [building.handle, lineCount + i]));
-  // The depot's ports are numbered in building order, then the miners' links
+  // The depot's ports are numbered in building order, then the transfer and consume links
   let depotIn = 0;
   let depotOut = 0;
   const inputPortAt = new Map<number, { node: number; port: number }>();
   for (const building of buildings) {
-    const door = building.def.role.kind === 'depot';
+    const door = building.def.role?.kind === 'depot';
     for (const port of layout.inputPorts(building)) {
       inputPortAt.set(portKey(port.x, port.z, port.dir), {
         node: door ? depotNode : buildingNode.get(building.handle)!,
@@ -287,7 +321,7 @@ export function compileGraph(
       links.push({ src: l, srcPort: 0, dst: receiver.node, dstPort: receiver.port, item: -1 });
   });
   for (const building of buildings) {
-    const door = building.def.role.kind === 'depot';
+    const door = building.def.role?.kind === 'depot';
     const node = door ? depotNode : buildingNode.get(building.handle)!;
     for (const port of layout.outputPorts(building)) {
       const srcPort = door ? depotOut++ : port.index;
@@ -303,17 +337,21 @@ export function compileGraph(
       });
     }
   }
-  for (const building of buildings) {
-    if (building.def.role.kind !== 'miner') continue;
+  const transferLink = new Int32Array(b).fill(-1);
+  buildings.forEach((building, i) => {
     const node = buildingNode.get(building.handle)!;
-    const srcPort = building.def.outputs.length;
-    links.push({ src: node, srcPort, dst: depotNode, dstPort: depotIn++, item: -1 });
+    if (transferMs[i] > 0) {
+      transferLink[i] = links.length;
+      const srcPort = building.def.outputs.length;
+      links.push({ src: node, srcPort, dst: depotNode, dstPort: depotIn++, item: -1 });
+    }
+    if (building.def.role?.kind !== 'miner') return;
     const consume = layout.minedYield(building).consume;
     if (consume) {
       const item = itemOf(consume.item);
       links.push({ src: depotNode, srcPort: depotOut++, dst: node, dstPort: 0, item });
     }
-  }
+  });
   const byOut = links
     .map((_, i) => i)
     .sort((a, c) => links[a].src - links[c].src || links[a].srcPort - links[c].srcPort);
@@ -367,6 +405,13 @@ export function compileGraph(
     minerPeriod,
     minerYield,
     minerConsume,
+    transferMs,
+    transferLink,
+    fuelStart,
+    fuelCount,
+    fuelPower: Int32Array.from(fuelPower),
+    fuelMs: Int32Array.from(fuelMs),
+    ...compilePowerGrids(buildings),
     recipes,
     recipeIndex,
     recipeDuration,

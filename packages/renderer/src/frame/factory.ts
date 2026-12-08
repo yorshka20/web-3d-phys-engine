@@ -18,6 +18,7 @@ export const FACTORY_GRAPH_SCALARS = [
   'linkCount',
   'depotNode',
   'depotLimit',
+  'gridCount',
 ] as const;
 
 export const FACTORY_GRAPH_TABLES = [
@@ -40,6 +41,18 @@ export const FACTORY_GRAPH_TABLES = [
   'minerPeriod',
   'minerYield',
   'minerConsume',
+  'transferMs',
+  'transferLink',
+  'fuelStart',
+  'fuelCount',
+  'fuelPower',
+  'fuelMs',
+  'gridOf',
+  'gridMemberStart',
+  'gridMemberCount',
+  'gridMembers',
+  'powerUse',
+  'powerSupply',
   'recipeDuration',
   'recipeInStart',
   'recipeInCount',
@@ -54,6 +67,7 @@ export const FACTORY_GRAPH_TABLES = [
   'inLinkCount',
   'inLinks',
   'linkItem',
+  'linkDstNode',
 ] as const;
 
 export const FACTORY_STATE_TABLES = [
@@ -70,7 +84,12 @@ export const FACTORY_STATE_TABLES = [
   'lastRecipe',
   'status',
   'cursor',
+  'fuel',
+  'transferTimer',
+  'gridSupply',
+  'gridDemand',
   'offer',
+  'offerCount',
   'offerSlot',
   'accepted',
 ] as const;

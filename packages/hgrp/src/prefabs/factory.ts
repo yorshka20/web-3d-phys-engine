@@ -5,6 +5,7 @@ import type { InstanceAtlas, InstanceMaterial } from '@renderer/frame/types';
 import type { FlowMaterial } from '@renderer/material/flow';
 import type { IconMaterial } from '@renderer/material/icon';
 import { createGltfQuad } from '@renderer/geometry/gltfQuad';
+import { createTextAtlas, type TextAtlasLook } from '@renderer/assets/textAtlas';
 import type { RawTexture } from '@renderer/assets/rawTexture';
 import { isCompressedTexture } from '@renderer/assets/ktx2/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -31,6 +32,7 @@ const CARGO_ICON: Omit<IconMaterial, 'materialKey'> = {
   materialType: 'icon',
   facing: 'up',
   size: 0.6,
+  aspect: 1,
   padding: 0,
   backing: [0, 0, 0, 0],
   cornerRadius: 0,
@@ -40,9 +42,31 @@ const RECIPE_ICON: Omit<IconMaterial, 'materialKey'> = {
   materialType: 'icon',
   facing: 'camera',
   size: 1.2,
+  aspect: 1,
   padding: 0.14,
   backing: [0.8, 0.82, 0.85, 0.9],
   cornerRadius: 0.18,
+  doubleSided: true,
+};
+// A building's name in its middle, turned to the camera: the text alone, outlined to read over
+// the building
+const NAME_LOOK: TextAtlasLook = {
+  cellWidth: 512,
+  cellHeight: 80,
+  fontFamily: '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
+  fontWeight: 600,
+  fontScale: 0.62,
+  fill: '#ffffff',
+  stroke: { color: 'rgba(0, 0, 0, 0.85)', width: 8 },
+};
+const NAME_LABEL: Omit<IconMaterial, 'materialKey'> = {
+  materialType: 'icon',
+  facing: 'camera',
+  size: 0.8,
+  aspect: NAME_LOOK.cellWidth / NAME_LOOK.cellHeight,
+  padding: 0,
+  backing: [0, 0, 0, 0],
+  cornerRadius: 0,
   doubleSided: true,
 };
 // Above the belt's surface, so the icon is not lost in it
@@ -147,6 +171,13 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     if (set !== undefined) lights.set(id, readFactoryLights(catalog.lights[set]));
   }
 
+  const ids = [...rules.buildings.keys()];
+  const names = await loader.textAtlas(
+    'names',
+    ids.map((id) => catalog.buildings[id].name || id),
+    NAME_LOOK,
+  );
+
   const iconCell = new Map<string, number>();
   for (const [id, item] of Object.entries(catalog.items)) {
     if (item.iconCell !== undefined) iconCell.set(id, item.iconCell);
@@ -168,6 +199,16 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
       },
       cargo: { parts: [icon('cargo', CARGO_ICON)], iconCell, height: CARGO_HEIGHT },
       recipe: icon('recipe', RECIPE_ICON),
+      names: {
+        part: {
+          assetId: names.texture,
+          geometryId: ICON_QUAD,
+          geometryData: ICON_QUAD_GEOMETRY,
+          material: { ...NAME_LABEL, materialKey: 'factory:icon:names' },
+          atlas: names,
+        },
+        cell: new Map(ids.map((id, i) => [id, i])),
+      },
     },
   };
 }
@@ -198,6 +239,19 @@ class FactoryLoader {
       throw new Error(`[hgrp] factory icon atlas ${file} did not decode to an image`);
     }
     return { texture, columns, rows: image.height / cell };
+  }
+
+  /** Lines of text drawn into a one-column atlas, a cell per line. */
+  async textAtlas(key: string, lines: string[], look: TextAtlasLook): Promise<InstanceAtlas> {
+    const texture = `factory:text:${key}`;
+    const image = await createTextAtlas(lines, look);
+    assetRegistry.register(texture, image, {
+      type: 'texture',
+      dependencies: [],
+      memorySize: image.width * image.height * 4,
+    });
+    this.loaded.add(texture);
+    return { texture, columns: 1, rows: Math.max(1, lines.length) };
   }
 
   /** A unit's primitives, each with its submesh's material, in submesh order. */

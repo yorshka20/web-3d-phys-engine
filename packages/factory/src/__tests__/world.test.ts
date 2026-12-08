@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Cell } from '../grid';
-import { STATUS_BLOCKED, STATUS_IDLE } from '../state';
+import { STATUS_BLOCKED, STATUS_IDLE, STATUS_UNPOWERED } from '../state';
 import { FactoryWorld } from '../world';
 import { rules } from './fixtures';
 
@@ -33,8 +33,8 @@ describe('FactoryWorld', () => {
     world.sync();
     expect(world.graph.lineCount).toBe(2);
     expect(Array.from(world.graph.lineCellCount)).toEqual([7, 7]);
-    // miner → line 0 → furnace → line 1 → chest, and miner → depot
-    expect(world.graph.linkCount).toBe(5);
+    // miner → line 0 → furnace → line 1 → chest; the miner has no transfer, so no depot link
+    expect(world.graph.linkCount).toBe(4);
   });
 
   it('carries ore through the furnace into the chest at the miner rate', () => {
@@ -59,17 +59,32 @@ describe('FactoryWorld', () => {
     expect(a.world.state.slotCount).toEqual(b.world.state.slotCount);
   });
 
-  it('backs up when the chest is full, the miner overflowing into the depot until it is full', () => {
+  it('backs up to the miner when the chest is full', () => {
     const { world, miner, furnace } = smeltLine();
-    seconds(world, 150);
-    // chest holds 2 x 10 ingots; the furnace output fills, then the belts.
+    seconds(world, 300);
+    // chest holds 2 x 10 ingots; the furnace output fills, then the belts, then the miner's
     expect(world.contents(world.graph.buildings.at(-1)!.handle).get('ingot')).toBe(20);
     expect(world.state.status[world.buildingIndex(furnace)]).toBe(STATUS_BLOCKED);
-    expect(world.state.status[world.buildingIndex(miner)]).not.toBe(STATUS_BLOCKED);
-    expect(world.depotContents().get('ore')).toBeGreaterThan(0);
-    seconds(world, 300);
-    expect(world.depotContents().get('ore')).toBe(rules.depotLimit);
     expect(world.state.status[world.buildingIndex(miner)]).toBe(STATUS_BLOCKED);
+    expect(world.depotContents().size).toBe(0);
+  });
+
+  it('gives any building with the transfer component a way into the depot', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    world.layout.place('pump', { x: 20, z: 0 }, 0);
+    const washer = world.layout.place('washer', { x: 30, z: 0 }, 0);
+    // The washer's ore leaves only by its transfer, every 2 s with its mining period
+    seconds(world, 20);
+    expect(world.depotContents().get('ore')).toBe(10);
+    expect(world.contents(washer).get('ore')).toBeUndefined();
+    // A crafter with the component: the depot's ore through a kiln, its ingots back every 4 s
+    const unloader = world.layout.place('unloader', { x: 0, z: 10 }, 0);
+    world.layout.setOutputItem(unloader, 0, 'ore');
+    world.layout.placeBelt(column(1, 9, 3));
+    const kiln = world.layout.place('kiln', { x: 0, z: 0 }, 0);
+    seconds(world, 60);
+    expect(world.depotContents().get('ingot')).toBeGreaterThan(10);
+    expect(world.contents(kiln).get('ingot') ?? 0).toBeLessThanOrEqual(2);
   });
 
   it('keeps belt items and buffers across an edit', () => {
@@ -215,8 +230,8 @@ describe('FactoryWorld', () => {
     const world = new FactoryWorld(rules, { tickMs: TICK });
     world.layout.place('pump', { x: 0, z: 0 }, 0);
     seconds(world, 10);
-    // 2 water per second, the first after a full period; a link carries one item a tick
-    expect(world.depotContents().get('water')).toBe(19);
+    // 2 water per second, the first after a full period, sent in as a whole stack
+    expect(world.depotContents().get('water')).toBe(20);
     seconds(world, 100);
     expect(world.depotContents().get('water')).toBe(100);
   });
@@ -262,5 +277,107 @@ describe('FactoryWorld', () => {
     expect(onBelt).toBeGreaterThan(0);
     const mined = 30 / 2;
     expect((looped.depotContents().get('ore') ?? 0) + onBelt).toBe(mined);
+  });
+
+  it('sends a storage box into the depot every transfer period', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    world.layout.place('miner', { x: 0, z: 10 }, 0);
+    world.layout.placeBelt(column(1, 9, 3));
+    const box = world.layout.place('box', { x: 0, z: 0 }, 0);
+    seconds(world, 9.95);
+    // Ore arrives every 2 s from about 3 s in; nothing sent before the first 10 s
+    const held = world.contents(box).get('ore')!;
+    expect(held).toBeGreaterThan(0);
+    expect(world.depotContents().get('ore')).toBeUndefined();
+    seconds(world, 0.1);
+    expect(world.contents(box).size).toBe(0);
+    // What was held, and an ore that arrived while it was sent
+    expect(world.depotContents().get('ore')).toBe(held + 1);
+    seconds(world, 30);
+    // Never more than one period's ore waits in the box
+    expect(world.contents(box).get('ore') ?? 0).toBeLessThanOrEqual(6);
+  });
+
+  describe('power', () => {
+    /** Miner → belt → smelter (draws 10) → belt → chest, as in smeltLine. */
+    function poweredLine(): { world: FactoryWorld; smelter: number; chest: number } {
+      const world = new FactoryWorld(rules, { tickMs: TICK });
+      world.layout.place('miner', { x: 10, z: 10 }, 0);
+      world.layout.placeBelt(column(11, 9, 3));
+      const smelter = world.layout.place('smelter', { x: 10, z: 0 }, 0);
+      world.layout.placeBelt(column(11, -1, -7));
+      const chest = world.layout.place('chest', { x: 10, z: -10 }, 0);
+      return { world, smelter, chest };
+    }
+
+    it('stops a machine that is in no grid', () => {
+      const { world, smelter, chest } = poweredLine();
+      world.layout.place('core', { x: 20, z: 0 }, 0);
+      seconds(world, 30);
+      expect(world.state.status[world.buildingIndex(smelter)]).toBe(STATUS_UNPOWERED);
+      expect(world.contents(chest).size).toBe(0);
+    });
+
+    it('slows a short grid in proportion: a 5 supply runs a 10 draw at half speed', () => {
+      const full = poweredLine();
+      full.world.layout.place('core', { x: 14, z: 0 }, 0);
+      full.world.layout.place('pole', { x: 13, z: 1 }, 0);
+      full.world.layout.place('core', { x: 14, z: -3 }, 0); // two cores: 10 supply
+      const half = poweredLine();
+      half.world.layout.place('core', { x: 14, z: 0 }, 0);
+      half.world.layout.place('pole', { x: 13, z: 1 }, 0);
+      seconds(full.world, 60);
+      seconds(half.world, 60);
+      const fast = full.world.contents(full.chest).get('ingot')!;
+      const slow = half.world.contents(half.chest).get('ingot')!;
+      half.world.sync();
+      expect(half.world.state.gridDemand[0]).toBe(10);
+      expect(half.world.state.gridSupply[0]).toBe(5);
+      // The miner (one ore / 2 s) limits the full grid; the half grid smelts one per 4 s
+      expect(fast).toBeGreaterThan(slow);
+      expect(slow).toBeGreaterThanOrEqual(10);
+      expect(slow).toBeLessThanOrEqual(14);
+    });
+
+    it('joins far poles through relays', () => {
+      const { world, smelter, chest } = poweredLine();
+      world.layout.place('pole', { x: 13, z: 1 }, 0);
+      world.layout.place('relay', { x: 30, z: 1 }, 0);
+      world.layout.place('pole', { x: 45, z: 1 }, 0);
+      world.layout.place('core', { x: 47, z: 0 }, 0);
+      world.layout.place('core', { x: 47, z: 4 }, 0);
+      world.sync();
+      expect(world.graph.gridCount).toBe(1);
+      expect(world.graph.gridOf[world.buildingIndex(smelter)]).toBe(0);
+      seconds(world, 40);
+      expect(world.contents(chest).get('ingot')).toBeGreaterThan(5);
+    });
+
+    it('burns fuel from its inputs only while the grid draws, one item per burn time', () => {
+      const world = new FactoryWorld(rules, { tickMs: TICK });
+      world.layout.place('miner', { x: 0, z: 10 }, 0);
+      world.layout.placeBelt(column(1, 9, 3));
+      const boiler = world.layout.place('boiler', { x: 0, z: 0 }, 0);
+      world.layout.place('pole', { x: 3, z: 1 }, 0);
+      seconds(world, 30);
+      // No draw: the ore piles up in the boiler unburnt
+      expect(world.state.fuel[world.buildingIndex(boiler)]).toBe(-1);
+      expect(world.contents(boiler).get('ore')).toBeGreaterThan(5);
+
+      const line = poweredLine();
+      const { layout } = line.world;
+      layout.place('miner', { x: 20, z: 10 }, 0);
+      layout.placeBelt(column(21, 9, 3));
+      const fired = layout.place('boiler', { x: 20, z: 0 }, 0);
+      layout.place('pole', { x: 13, z: 1 }, 0);
+      layout.place('pole', { x: 18, z: 1 }, 0);
+      seconds(line.world, 60);
+      const b = line.world.buildingIndex(fired);
+      expect(line.world.state.fuel[b]).toBeGreaterThanOrEqual(0);
+      expect(line.world.state.gridSupply[0]).toBe(20);
+      // One ore per 4 s burnt of the miner's one per 2 s: the boiler's buffer fills
+      expect(line.world.contents(fired).get('ore')).toBe(10);
+      expect(line.world.contents(line.chest).get('ingot')).toBeGreaterThan(15);
+    });
   });
 });

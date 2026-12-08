@@ -1,5 +1,6 @@
 // An IconMaterial (material/icon.ts) drawn once per instance of an InstanceBatch: the
-// instance's atlas cell on a rounded plate, unlit and alpha-blended, on the unit quad.
+// instance's atlas cell on a rounded plate, unlit and alpha-blended, on the unit quad stretched
+// to the cell's aspect.
 
 struct InstanceInput {
     @location(8) row0: vec4<f32>,
@@ -11,8 +12,10 @@ struct InstanceInput {
 struct IconMaterial {
     // rgb: the plate's colour; a: its opacity
     backing: vec4<f32>,
-    // x: edge (m), y: padding, z: corner radius, w: 1 faces the camera, 0 lies in the ground plane
+    // x: height (m), y: padding, z: corner radius, w: 1 faces the camera, 0 lies in the ground plane
     shape: vec4<f32>,
+    // x: width over height
+    extent: vec4<f32>,
 }
 
 // materials/GltfInstanced.wgsl InstanceBatchUniforms
@@ -40,15 +43,22 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> IconVertexOutput 
     var output: IconVertexOutput;
     let center = vec3<f32>(instance.row0.w, instance.row1.w, instance.row2.w);
     let edge = material.shape.x * length(instance.row0.xyz);
-    let corner = input.position.xy * edge;
+    let stretch = vec2<f32>(material.extent.x, 1.0);
+    let corner = input.position.xy * stretch * edge;
     var world: vec3<f32>;
     if material.shape.w > 0.5 {
         // The view matrix's first two rows are the camera's right and up in world space
         let right = vec3<f32>(mvp.view_matrix[0][0], mvp.view_matrix[1][0], mvp.view_matrix[2][0]);
         let up = vec3<f32>(mvp.view_matrix[0][1], mvp.view_matrix[1][1], mvp.view_matrix[2][1]);
-        world = center + right * corner.x + up * corner.y;
+        // Moved toward the camera and shrunk by as much, so it covers what it would have at
+        // `center`, only in front of it
+        let distance = length(mvp.camera_pos - center);
+        let moved = min(instance.params.y, 0.9 * distance);
+        let shrink = (distance - moved) / max(distance, 1e-4);
+        let toward = (mvp.camera_pos - center) / max(distance, 1e-4);
+        world = center + toward * moved + (right * corner.x + up * corner.y) * shrink;
     } else {
-        let local = vec4<f32>(input.position.x, 0.0, input.position.y, 0.0) * material.shape.x;
+        let local = vec4<f32>(input.position.x * stretch.x, 0.0, input.position.y, 0.0) * material.shape.x;
         world = center + vec3<f32>(dot(instance.row0, local), dot(instance.row1, local), dot(instance.row2, local));
     }
     output.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(world, 1.0);

@@ -13,13 +13,17 @@ export interface ItemStack {
   readonly count: number;
 }
 
+/**
+ * What a building does with items each tick: its state machine (idle / working / blocked /
+ * unpowered) and the slots it holds. At most one per building; abilities any building may add
+ * are the components beside it on `BuildingDef` (`transfer`, `power`, `pole`).
+ */
 export type BuildingRole =
   /** Turns inputs into outputs by one of `recipes` (ids, in preference order). */
   | { readonly kind: 'crafter'; readonly recipes: readonly string[] }
   /**
    * Produces one of `yields` (the player's choice, else the first) every `periodMs`, taking the
-   * yield's `consume` from the depot first. Its output goes to its output ports and, what they
-   * leave, into the depot.
+   * yield's `consume` from the depot first. Its output goes to its output ports.
    */
   | { readonly kind: 'miner'; readonly periodMs: number; readonly yields: readonly MinerYield[] }
   /** Holds any items in `slots` stacks; takes from every input and gives to every output. */
@@ -28,7 +32,43 @@ export type BuildingRole =
    * A door of the depot, the factory's one shared inventory: its inputs put items in, each of its
    * outputs gives the item the player chose for it.
    */
-  | { readonly kind: 'depot' };
+  | { readonly kind: 'depot' }
+  /** Burns the fuels its inputs bring, one at a time, while its grid draws power. */
+  | { readonly kind: 'generator'; readonly fuels: readonly FuelDef[] };
+
+/**
+ * Sends what the building holds for output into the depot every `periodMs`, a whole stack at a
+ * time until it holds nothing; its output ports keep giving in between.
+ */
+export interface TransferDef {
+  readonly periodMs: number;
+}
+
+/**
+ * Makes the building a power pole: it joins the poles within `reach` (cells between footprint
+ * centres, the longer reach of the two) into one grid, and with `cover`, every building its
+ * footprint grown by `cover` cells (x, z) touches.
+ */
+export interface PoleDef {
+  readonly reach: number;
+  readonly cover?: readonly [x: number, z: number];
+}
+
+export interface FuelDef {
+  readonly item: ItemId;
+  /** Power while one item burns, and for how long. */
+  readonly power: number;
+  readonly burnMs: number;
+}
+
+/**
+ * A building's part in a power grid: `use` is drawn while a crafter or miner works (and it works
+ * only inside a grid), `supply` is given all the time.
+ */
+export interface PowerDef {
+  readonly use?: number;
+  readonly supply?: number;
+}
 
 export interface MinerYield extends ItemStack {
   readonly consume?: ItemStack;
@@ -39,7 +79,10 @@ export interface BuildingDef {
   readonly footprint: readonly [width: number, depth: number];
   readonly inputs: readonly PortDef[];
   readonly outputs: readonly PortDef[];
-  readonly role: BuildingRole;
+  readonly role?: BuildingRole;
+  readonly transfer?: TransferDef;
+  readonly power?: PowerDef;
+  readonly pole?: PoleDef;
 }
 
 export interface RecipeDef {
