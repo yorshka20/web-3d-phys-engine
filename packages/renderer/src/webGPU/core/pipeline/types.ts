@@ -130,8 +130,7 @@ export type GpuBlendState =
   | 'alpha-blend'
   | 'alpha-blend-premultiplied'
   | 'multiply'
-  | 'additive'
-  | 'alpha-to-coverage';
+  | 'additive';
 
 export interface GpuPipelineKey {
   // Direct WebGPU state mapping
@@ -416,9 +415,9 @@ function determineBlendState(semanticKey: SemanticPipelineKey): GpuBlendState {
       default:
         return 'alpha-blend';
     }
-  } else if (semanticKey.alphaMode === 'mask') {
-    return 'alpha-to-coverage';
   }
+  // A cutout writes what survives its clip as an opaque surface: its alpha is the clip's input,
+  // not an opacity (Blend One Zero)
   return 'replace';
 }
 

@@ -8,7 +8,6 @@ import { GpuBlendState } from './types';
 export function gpuBlendStateFor(state: GpuBlendState): GPUBlendState | undefined {
   switch (state) {
     case 'alpha-blend':
-    case 'alpha-to-coverage':
       return {
         color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
         alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
