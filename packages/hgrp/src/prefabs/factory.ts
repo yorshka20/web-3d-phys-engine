@@ -36,7 +36,7 @@ const RECIPE_ICON: Omit<IconMaterial, 'materialKey'> = {
   facing: 'camera',
   size: 1.2,
   padding: 0.14,
-  backing: [0.035, 0.04, 0.05, 0.85],
+  backing: [0.8, 0.82, 0.85, 0.9],
   cornerRadius: 0.18,
   doubleSided: true,
 };

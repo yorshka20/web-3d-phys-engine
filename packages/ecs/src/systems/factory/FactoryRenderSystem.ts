@@ -1,4 +1,4 @@
-import type { FactoryGraph, FactoryWorld } from '@factory/index';
+import { beltCellsPerSecond, type FactoryGraph, type FactoryWorld } from '@factory/index';
 import type { InstanceBatch, InstanceRecords } from '@renderer/frame/types';
 import {
   FactoryComponent,
@@ -146,10 +146,10 @@ export class FactoryRenderSystem extends System {
       }));
       component.job = job;
 
-      // The belts' surface flows as fast as the items they carry
-      const flowSpeed = factory.speed.belt;
+      // A belt's V runs 0..1 along each cell, so cells per second are V units per second
+      const carrySpeed = beltCellsPerSecond(factory.graph);
       render.batches = [
-        ...batchesOf(entity, 'layout', drawn.layout, { flowSpeed }),
+        ...batchesOf(entity, 'layout', drawn.layout, { carrySpeed }),
         ...batchesOf(entity, 'recipe', drawn.recipes, {}),
         ...cargoParts.map((part, draw) =>
           batchOf(entity, `cargo:${draw}`, part, {
@@ -159,7 +159,7 @@ export class FactoryRenderSystem extends System {
           }),
         ),
         ...batchesOf(entity, 'preview', drawn.preview, {
-          flowSpeed,
+          carrySpeed,
           ghost: preview?.blocked ? GHOST_BLOCKED : GHOST,
         }),
       ];
@@ -171,7 +171,7 @@ function batchesOf(
   entity: Entity,
   group: string,
   parts: PartBatches,
-  look: Pick<InstanceBatch, 'ghost' | 'flowSpeed'>,
+  look: Pick<InstanceBatch, 'ghost' | 'carrySpeed'>,
 ): InstanceBatch[] {
   const batches: InstanceBatch[] = [];
   for (const [key, { part, instances, count }] of parts.parts) {

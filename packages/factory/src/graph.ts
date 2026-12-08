@@ -5,6 +5,11 @@ import type { FactoryRules, ItemId, ItemStack } from './rules';
 /** Fixed-point units in one cell of belt length. */
 export const CELL = 1000;
 
+/** How far an item on a free belt moves in a second, in cells. */
+export function beltCellsPerSecond(graph: FactoryGraph): number {
+  return (graph.beltSpeed / CELL) * (1000 / graph.tickMs);
+}
+
 export const NODE_LINE = 0;
 export const NODE_CRAFTER = 1;
 export const NODE_MINER = 2;

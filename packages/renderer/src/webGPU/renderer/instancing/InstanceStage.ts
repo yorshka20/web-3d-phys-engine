@@ -195,7 +195,7 @@ export class InstanceStage {
     data[2] = batch.atlas ? 1 : 0;
     data[3] = 0;
     data.set(batch.ghost ?? [0, 0, 0, 0], 4);
-    data.set([batch.flowSpeed ?? 1, 0, 0, 0], 8);
+    data.set([batch.carrySpeed ?? 0, batch.carrySpeed === undefined ? 0 : 1, 0, 0], 8);
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(

@@ -23,6 +23,7 @@ struct FlowMaterial {
 struct InstanceBatchUniforms {
     atlas: vec4<f32>,
     ghost: vec4<f32>,
+    // x: the carry speed, V units per second; y: 1 when it is set
     flow: vec4<f32>,
 }
 
@@ -53,8 +54,8 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> FlowVertexOutput 
 
 // A layer's coordinate along V: one period per spacing, moved by speed × time toward the
 // textures' top (decreasing V), where an arrow's tip points
-fn travel(v: f32, layer: vec4<f32>) -> f32 {
-    return (v + time_data.time * layer.x * batch.flow.x) / max(layer.y, 1e-3);
+fn travel(v: f32, speed: f32, spacing: f32) -> f32 {
+    return (v + time_data.time * speed) / max(spacing, 1e-3);
 }
 
 @fragment
@@ -62,11 +63,13 @@ fn fs_main(input: FlowVertexOutput) -> @location(0) vec4<f32> {
     let uv = input.uv;
     let body = textureSample(body_texture, clamp_sampler, uv);
 
-    let sweep_uv = vec2<f32>(uv.x, travel(uv.y, material.sweep));
+    let sweep_uv = vec2<f32>(uv.x, travel(uv.y, material.sweep.x, material.sweep.y));
     let sweep = textureSample(sweep_texture, repeat_sampler, sweep_uv).r;
 
     let columns = max(material.arrow_cell.y, 1.0);
-    let arrow_v = travel(uv.y, material.arrows);
+    // The arrows show what the surface carries, so they move with it when the batch says how fast
+    let arrow_speed = select(material.arrows.x, batch.flow.x, batch.flow.y > 0.5);
+    let arrow_v = travel(uv.y, arrow_speed, material.arrows.y);
     let arrow_uv = vec2<f32>((material.arrow_cell.x + uv.x) / columns, fract(arrow_v));
     // The unwrapped coordinate's gradients: the wrap at each period must not pick the smallest mip
     let arrow_grad = vec2<f32>(uv.x / columns, arrow_v);

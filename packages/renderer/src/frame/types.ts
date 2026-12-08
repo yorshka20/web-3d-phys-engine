@@ -335,8 +335,9 @@ export interface InstanceBatch {
   atlas?: InstanceAtlas;
   // Drawn see-through, its colour turned toward rgb, at opacity a: a thing not built yet
   ghost?: [number, number, number, number];
-  // What a flow material's speeds are multiplied by (1 when absent)
-  flowSpeed?: number;
+  // How fast, in V units per second, the surface carries what lies on it: a flow material's
+  // arrows travel at it (at the material's own speed when absent)
+  carrySpeed?: number;
   records: InstanceRecords;
 }
 
