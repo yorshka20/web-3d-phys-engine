@@ -48,7 +48,7 @@ export interface ForwardStageGlobals {
  * A family's materials in the renderer's depth-only passes: the depth prepass (the scene depth
  * the shading samples) and the character shadow map. Membership is the family's; so is the
  * clip that keeps a depth-only draw to the pixels its color draw keeps (a dissolve), which the
- * passes splice in as WGSL (`clipWgsl`: `hgrp_dissolve_clip` and its vertex output, group 3
+ * passes splice in as WGSL (`clipWgsl`: `depth_clip` and its vertex output, group 3
  * bound by `bindClip` under `clipLayout`). An alpha-tested shadow caster binds its cutout
  * texture under the shadow pass's own cutout layout (group 2).
  */

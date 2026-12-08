@@ -7,7 +7,7 @@
 @group(3) @binding(1) var dissolve_tex: texture_2d<f32>;
 @group(3) @binding(2) var base_sampler: sampler;
 
-struct HGRPDissolveClipVertexOutput {
+struct DepthClipVertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) texcoord_0: vec2<f32>,
     @location(1) texcoord_1: vec2<f32>,
@@ -16,8 +16,8 @@ struct HGRPDissolveClipVertexOutput {
 
 // The color pass's uv0 is TEXCOORD0 tiled by _BaseMap_ST (core/hgrp_npr_vertex_main.wgsl); the
 // tiling is applied here because the uniform is bound to the fragment stage only.
-fn hgrp_dissolve_clip(
-    input: HGRPDissolveClipVertexOutput,
+fn depth_clip(
+    input: DepthClipVertexOutput,
     view_matrix: mat4x4<f32>,
     object_origin: vec3<f32>,
 ) {

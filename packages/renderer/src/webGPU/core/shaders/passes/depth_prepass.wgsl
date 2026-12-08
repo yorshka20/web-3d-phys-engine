@@ -45,10 +45,10 @@ fn vs_dissolve(
     @location(5) joints_0: vec4<u32>,
     @location(6) weights_0: vec4<f32>,
     @builtin(vertex_index) vertex_index: u32,
-) -> HGRPDissolveClipVertexOutput {
+) -> DepthClipVertexOutput {
     let skin = gltf_skin_matrix(joints_0, weights_0);
     let world = mvp.model_matrix * skin * vec4<f32>(gltf_morph_position(vertex_index, position), 1.0);
-    var output: HGRPDissolveClipVertexOutput;
+    var output: DepthClipVertexOutput;
     output.position = mvp.projection_matrix * mvp.view_matrix * world;
     output.texcoord_0 = texcoord_0;
     output.texcoord_1 = texcoord_1;
@@ -57,6 +57,6 @@ fn vs_dissolve(
 }
 
 @fragment
-fn fs_dissolve(input: HGRPDissolveClipVertexOutput) {
-    hgrp_dissolve_clip(input, mvp.view_matrix, mvp.model_matrix[3].xyz);
+fn fs_dissolve(input: DepthClipVertexOutput) {
+    depth_clip(input, mvp.view_matrix, mvp.model_matrix[3].xyz);
 }
