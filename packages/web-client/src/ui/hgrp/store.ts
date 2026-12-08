@@ -35,7 +35,8 @@ import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
-import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLights';
+import { SCENE_LIGHT_CAPACITY } from '@renderer/webGPU/renderer/sceneLights';
+import { countHGRPLights } from '@hgrp/render/lights';
 import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
 import {
   AntiAliasingMode,
@@ -1032,10 +1033,15 @@ export function getStageDebugOptions() {
     taaSettings,
     sharpenSettings,
     hgrpRenderSettings,
-    sceneLights,
     // The lights the rig would feed the shading now, under its current switches
     activeSceneLightCount: () =>
-      countSceneLights(connectedWorld ? extractLights(connectedWorld) : []),
+      Math.min(
+        countHGRPLights(
+          hgrpRenderSettings.lights,
+          connectedWorld ? extractLights(connectedWorld) : [],
+        ),
+        SCENE_LIGHT_CAPACITY,
+      ),
     hgrpLightRig,
     loadedLightCount: hgrpLoadedLightCount,
     lightPages: HGRP_LIGHT_PAGES,

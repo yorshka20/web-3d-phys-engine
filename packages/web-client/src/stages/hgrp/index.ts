@@ -1,7 +1,6 @@
 import { World } from '@ecs/core/ecs/World';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { createHGRPMaterialFamily } from '@hgrp/render/family';
-import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { CameraConfig } from '../../app/boot';
@@ -38,7 +37,7 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
   applyFloorSettings();
   // Character Info is always lit by the page's group of the character's light rig
-  sceneLights.enabled = true;
+  hgrpRenderSettings.lights.enabled = true;
   // The calibrated defaults are the Studio look; every other look is a variant of it
   captureStudioLook();
 

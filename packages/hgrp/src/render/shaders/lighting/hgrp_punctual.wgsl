@@ -7,6 +7,9 @@
 // half-float matrix no export carries), the shadow map (we have none — the loop's own
 // no-shadow-map fallback stands in), the light-binning tile lookup (we walk the rig instead)
 // and the line/area light branch (every light in the rig is `shape 0`, punctual).
+//
+// A light's shading rows are the family's (render/lights.ts): shading0 = (falloff exponent, type,
+// specular multiplier, -), shading1 = the type's parameter row.
 
 const HGRP_LIGHT_DIFFUSE: f32 = 0.0;
 const HGRP_LIGHT_RAMP: f32 = 1.0;
@@ -82,19 +85,19 @@ fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
             continue;
         }
         let l = normalize(to_light);
-        let npr_type = light.spot_scale_type.y;
-        let p = light.npr_params;
+        let npr_type = light.shading0.y;
+        let p = light.shading1;
 
         // The fog type replaces the falloff exponent with twice its falloff factor
-        var exponent = light.color_falloff.w;
+        var exponent = light.shading0.x;
         if npr_type == HGRP_LIGHT_FOG {
             exponent = max(2.0 * p.y, 0.1);
         }
         var atten = hgrp_punctual_falloff(dist2, range, exponent);
-        if light.spot_scale_type.w > 0.5 {
+        if light.color_spot_scale.w > 0.0 {
             let cone = clamp(
                 (dot(l, -light.spot_dir_cos_outer.xyz) - light.spot_dir_cos_outer.w) *
-                    light.spot_scale_type.x,
+                    light.color_spot_scale.w,
                 0.0,
                 1.0,
             );
@@ -115,11 +118,11 @@ fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
             // weighted by how much the surface faces the light (p.w, the fog ramp bias)
             let facing = smoothstep(-0.5, 0.5, dot(s.geom_n, l));
             let weight = atten * (p.x * ((1.0 - p.w) + facing * p.w));
-            color = mix(color, light.color_falloff.rgb, clamp(weight, 0.0, 1.0));
+            color = mix(color, light.color_spot_scale.rgb, clamp(weight, 0.0, 1.0));
             continue;
         }
 
-        var radiance = light.color_falloff.rgb;
+        var radiance = light.color_spot_scale.rgb;
         var reach = atten;
         var weight = 0.0;
         var tier_lo = vec3<f32>(0.0);
@@ -178,13 +181,13 @@ fn hgrp_punctual_lights(shaded: vec3<f32>, s: HGRPPunctualInputs) -> vec3<f32> {
                 h,
                 mix(s.ggx_alpha, a, s.anisotropy.d_bias),
             );
-            let lobe = hgrp_spec_term(d, a, s.ndotv) * spec_gate * light.spot_scale_type.z;
+            let lobe = hgrp_spec_term(d, a, s.ndotv) * spec_gate * light.shading0.z;
             let coat = hgrp_clear_coat_lobe(
                 s.clear_coat,
                 hgrp_clear_coat_fresnel(s.clear_coat, s.view_dir, h),
                 s.view_dir,
                 h,
-            ) * (spec_gate * light.spot_scale_type.z);
+            ) * (spec_gate * light.shading0.z);
             color = color + scaled * (s.spec_color * lobe + coat) * weight;
         }
     }

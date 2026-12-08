@@ -50,7 +50,7 @@ fn hgrp_shade_eye(
     let to_world = hgrp_object_to_world();
     let light_object = transpose(to_world) * key_light_dir();
     let light_h = normalize(to_world * normalize(vec3<f32>(light_object.x, 6.1e-5, light_object.z)));
-    let shade_nl = clamp(dot(n_shade, light_h) + scene_lighting.light_dir.w, -1.0, 1.0);
+    let shade_nl = clamp(dot(n_shade, light_h) + HGRP_RAMP_BIAS, -1.0, 1.0);
     let ramp = hgrp_ramp(shade_nl);
     let ramp_view = hgrp_ramp(dot(n_shade, hgrp_cam_dir())).a;
     // The eye shader reads no occlusion at all (w2 = min(1, ramp.a)) — neither a surface

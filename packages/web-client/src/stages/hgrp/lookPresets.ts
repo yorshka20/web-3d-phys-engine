@@ -3,12 +3,13 @@ import { sharpenSettings } from '@renderer/webGPU/renderer/passes/SharpenPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { EnvironmentSource, sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
-import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { AntiAliasingMode, sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
+import type { HGRPLightRigSettings } from '@hgrp/render/settings';
 
 import { untranslated, type Text } from '../../ui/i18n/text';
 import { applyFloorSettings } from '../backdrop';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
+import { hgrpRenderSettings } from './renderSettings';
 
 type Rgb = [number, number, number];
 
@@ -24,7 +25,7 @@ export interface HGRPLook {
     clearColor: Rgb;
     environment: { source: EnvironmentSource; yaw: number; hdri?: HGRPHdriId };
     shadow: { enabled: boolean; strength: number; depthBias: number; normalBias: number };
-    rig: { enabled: boolean; intensityScale: number; types?: typeof sceneLights.types };
+    rig: { enabled: boolean; intensityScale: number; types?: HGRPLightRigSettings['types'] };
   };
   post: {
     exposure: number;
@@ -81,9 +82,9 @@ export function currentLook(): HGRPLook {
       },
       shadow: { ...sceneSettings.shadow },
       rig: {
-        enabled: sceneLights.enabled,
-        intensityScale: sceneLights.intensityScale,
-        types: { ...sceneLights.types },
+        enabled: hgrpRenderSettings.lights.enabled,
+        intensityScale: hgrpRenderSettings.lights.intensityScale,
+        types: { ...hgrpRenderSettings.lights.types },
       },
     },
     post: {
@@ -138,11 +139,12 @@ export function applyLook(look: Partial<HGRPLook>): void {
     }
     if (lighting.shadow) Object.assign(sceneSettings.shadow, lighting.shadow);
     if (lighting.rig) {
-      if (typeof lighting.rig.enabled === 'boolean') sceneLights.enabled = lighting.rig.enabled;
+      if (typeof lighting.rig.enabled === 'boolean')
+        hgrpRenderSettings.lights.enabled = lighting.rig.enabled;
       if (isFinite(lighting.rig.intensityScale)) {
-        sceneLights.intensityScale = lighting.rig.intensityScale;
+        hgrpRenderSettings.lights.intensityScale = lighting.rig.intensityScale;
       }
-      if (lighting.rig.types) Object.assign(sceneLights.types, lighting.rig.types);
+      if (lighting.rig.types) Object.assign(hgrpRenderSettings.lights.types, lighting.rig.types);
     }
   }
   const post = look.post;

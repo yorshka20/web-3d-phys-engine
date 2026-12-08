@@ -46,7 +46,14 @@ export enum LightType {
   SPOT = 'spot',
 }
 
-export interface BaseLightData {
+/**
+ * What a material family's shading reads of a light beyond the light itself, one optional field
+ * per family. Empty here: a family adds its field by declaration merging, as its materials join
+ * FamilyMaterialDescriptors, and packs it into the punctual light buffer (FamilyLightHooks).
+ */
+export interface FamilyLightData {}
+
+export interface BaseLightData extends Partial<FamilyLightData> {
   type: LightType;
   color: Vec3; // Linear RGB, before intensity
   intensity: number;
@@ -54,16 +61,6 @@ export interface BaseLightData {
   // light contributes
   weight: number;
   castShadow: boolean;
-  // The HGRP character shading's inputs, on a light that carries them
-  hgrp?: HGRPLightData;
-}
-
-// HGRPLightComponent as extracted; the meanings are in webGPU/renderer/sceneLights.ts
-export interface HGRPLightData {
-  nprType: number;
-  nprParams: readonly [number, number, number, number];
-  falloffExponent: number;
-  specularIntensity: number;
 }
 
 export interface DirectionalLightData extends BaseLightData {

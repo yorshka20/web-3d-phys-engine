@@ -41,9 +41,8 @@ export function getOrCreateShadingFrameBindGroupLayout(
         buffer: { type: 'uniform' },
       },
       {
-        // The character light rig (renderer/sceneLights.ts): a stage's per-character Character
-        // Info lights, walked by the shading's additional-light loop. A storage buffer because
-        // the rig runs to a few hundred lights across the roster.
+        // The punctual lights (renderer/sceneLights.ts), walked by the shading's additional-light
+        // loop. A storage buffer because a scene runs to a few hundred lights.
         binding: 3,
         visibility: GPUShaderStage.FRAGMENT,
         buffer: { type: 'read-only-storage' },

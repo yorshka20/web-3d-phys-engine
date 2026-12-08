@@ -573,7 +573,7 @@ fn hgrp_wet_face_matcap(wet: HGRPWetSkin, ceiling: f32) -> vec3<f32> {
         view_n.xy * 0.5 + 0.5,
         3,
     ).w;
-    let level = clamp(scene_lighting.light_color.w, 0.5, 1.5) * scene_lighting.character_params0.w;
+    let level = clamp(scene_lighting.light_color.w, 0.5, 1.5) * HGRP_CHARACTER_PARAMS0.w;
     return vec3<f32>(matcap * ceiling * level * wet.matcap * wet.matcap);
 }
 

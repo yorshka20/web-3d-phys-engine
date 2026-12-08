@@ -7,6 +7,18 @@
 // The key light and the baked environment it reads come from scene_light.wgsl, which
 // every includer of this file includes first.
 
+// The character shader's engine globals as captured from a reference frame (learnings
+// hgrp-shading-model §0, the `_CharacterParams*` table), under their authored names: constants,
+// not knobs — a value here changes only when a capture says so.
+// _CharacterParams0: y lighting multiplier, z shadow multiplier, w IBL multiplier (x unread)
+const HGRP_CHARACTER_PARAMS0: vec4<f32> = vec4<f32>(0.0, 0.9, 0.8, 0.8);
+// _CharacterParams6 (xyz): hemisphere axis
+const HGRP_HEMI_AXIS: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
+// _CharacterParams7 (xyz): hemisphere bias, scale, floor
+const HGRP_HEMI_PARAMS: vec3<f32> = vec3<f32>(0.15, 1.5, 0.5);
+// _CharacterParams11.w: added to n.l before the ramp lookup
+const HGRP_RAMP_BIAS: f32 = -0.4;
+
 // Rec.709 luma weights (§0).
 const HGRP_LUMA: vec3<f32> = vec3<f32>(0.212673, 0.715152, 0.072175);
 
@@ -66,8 +78,8 @@ fn hgrp_tangent_handedness(n: vec3<f32>, t: vec3<f32>, b: vec3<f32>) -> f32 {
 // Hemisphere shape of the environment term (§1.4): clamp(n.P6 + P7.x, 0, 1) x P7.y + P7.z —
 // 2.225 facing up, 0.725 horizontal, 0.5 facing down.
 fn hgrp_hemi(n: vec3<f32>) -> f32 {
-    let p7 = scene_lighting.hemi_params.xyz;
-    return clamp(dot(n, scene_lighting.hemi_axis.xyz) + p7.x, 0.0, 1.0) * p7.y + p7.z;
+    let p7 = HGRP_HEMI_PARAMS;
+    return clamp(dot(n, HGRP_HEMI_AXIS) + p7.x, 0.0, 1.0) * p7.y + p7.z;
 }
 
 // light(N) (§1.8), the multiplier on the shade blend. The key light contributes its luma on
@@ -83,7 +95,7 @@ fn hgrp_light(hemi_n: vec3<f32>, ambient_tint: vec3<f32>, w2: f32) -> vec3<f32> 
     let env_intensity = clamp(scene_lighting.light_color.w, 0.0, 1.5);
     let key = mix(vec3<f32>(hgrp_luma(lc)), lc, w2);
     return (key + ambient_tint * (hgrp_hemi(hemi_n) * env_intensity)) *
-        scene_lighting.character_params0.y;
+        HGRP_CHARACTER_PARAMS0.y;
 }
 
 // Shadow color for materials without a LUT (§1.6): the base color darkened by
@@ -125,7 +137,7 @@ fn hgrp_shade_blend(
     let kd = 0.96 * (1.0 - metallic);
     let w2 = min(ao, ramp.a);
     let albedo_d = albedo * kd;
-    let shadow = shadow_color * (kd * scene_lighting.character_params0.z);
+    let shadow = shadow_color * (kd * HGRP_CHARACTER_PARAMS0.z);
     let deep_base = shadow * 0.65;
     let deep = mix(vec3<f32>(hgrp_luma(deep_base)), deep_base, 1.2);
     let col = mix(mix(deep, shadow, clamp(deep_ao + ramp.a, 0.0, 1.0)), albedo_d, w2);
@@ -178,7 +190,7 @@ fn hgrp_spec_term(d: f32, alpha: f32, ndotv: f32) -> f32 {
 // Shadow-side attenuation shared by the specular and the IBL: (0.5 + 0.5 w2)(P0.z + (1 - P0.z) w2),
 // a highlight in shadow keeps 40% of its strength.
 fn hgrp_shade_spec(w2: f32) -> f32 {
-    return (0.5 * w2 + 0.5) * mix(scene_lighting.character_params0.z, 1.0, w2);
+    return (0.5 * w2 + 0.5) * mix(HGRP_CHARACTER_PARAMS0.z, 1.0, w2);
 }
 
 // --- Clear coat (_CLEARCOAT, hgrp-shading-model §1.14) ----------------------------------------------
@@ -340,7 +352,7 @@ fn hgrp_ibl(
     let e = ab.x + ab.y;
     let brdf = (f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e));
     let env_intensity = clamp(scene_lighting.light_color.w, 0.5, 1.5);
-    let p0 = scene_lighting.character_params0;
+    let p0 = HGRP_CHARACTER_PARAMS0;
     return cube * brdf * (env_intensity * p0.w * mix(p0.z, 1.0, w2)) * ambient_tint;
 }
 

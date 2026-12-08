@@ -48,7 +48,6 @@ export function StageTab() {
     taaSettings,
     sharpenSettings,
     hgrpRenderSettings,
-    sceneLights,
     hgrpLightRig,
     loadedLightCount,
     lightPages,
@@ -330,9 +329,9 @@ export function StageTab() {
         <div className="hgrp-field-list">
           <SwitchField
             label={t.rigEnabled}
-            checked={sceneLights.enabled}
+            checked={hgrpRenderSettings.lights.enabled}
             onCheckedChange={(v) => {
-              sceneLights.enabled = v;
+              hgrpRenderSettings.lights.enabled = v;
               bump();
             }}
           />
@@ -347,12 +346,12 @@ export function StageTab() {
           />
           <SliderField
             label={t.intensityScale}
-            value={sceneLights.intensityScale}
+            value={hgrpRenderSettings.lights.intensityScale}
             min={0}
             max={2}
             step={0.01}
             onChange={(v) => {
-              sceneLights.intensityScale = v;
+              hgrpRenderSettings.lights.intensityScale = v;
               bump();
             }}
           />
@@ -360,9 +359,9 @@ export function StageTab() {
             <SwitchField
               key={typeKey}
               label={t.lightType(typeKey)}
-              checked={sceneLights.types[typeKey]}
+              checked={hgrpRenderSettings.lights.types[typeKey]}
               onCheckedChange={(v) => {
-                sceneLights.types[typeKey] = v;
+                hgrpRenderSettings.lights.types[typeKey] = v;
                 bump();
               }}
             />

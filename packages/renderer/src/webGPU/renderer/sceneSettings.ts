@@ -39,7 +39,7 @@ export const sceneSettings = {
   // for the scene light — 30° elevation, 30° to the character's left — with the x sign to be
   // confirmed against the converted model's handedness; the color and intensity
   // (`DirectionalLightCustomData1`) are calibrated against reference renders. Everything else the
-  // lighting reads is a captured constant (HGRP_CHARACTER_GLOBALS), not a knob — except the
+  // lighting reads is a captured constant (the HGRP family's lighting/hgrp_lighting.wgsl), not a knob — except the
   // environment's level below, which the authored scenes take from the scene probe.
   //
   // The intensity is the term that carries the whole picture's level, and it is the only one that
@@ -142,25 +142,9 @@ export function activeDebugView(): ActiveDebugView {
   return isMaterialDebugViewOn() ? 'material' : sceneSettings.debugView.view;
 }
 
-// Engine globals of the character shader, as captured from a reference frame (learnings
-// hgrp-shading-model §0, table of `_CharacterParams*`). Constants, not knobs: the shading formulas
-// in lighting/hgrp_npr.wgsl read them by these names, and a value here changes only when a capture
-// says so. The environment is not here: in the authored scenes it comes from the scene's irradiance
-// volume and character cubemap, which the engine bakes from its own environment source
-// (renderer/sceneEnvironment.ts); the level is the ambientIntensity knob.
-export const HGRP_CHARACTER_GLOBALS = {
-  // _CharacterParams0: (unread, lighting multiplier, shadow multiplier, IBL multiplier)
-  characterParams0: [0, 0.9, 0.8, 0.8],
-  // _CharacterParams6 / _CharacterParams7: hemisphere axis; bias, scale, floor
-  hemiAxis: [0, 1, 0],
-  hemiParams: [0.15, 1.5, 0.5],
-  // _CharacterParams11.w: added to n.l before the ramp lookup
-  rampBias: -0.4,
-} as const;
-
-// SceneLighting uniform block (core/uniforms.wgsl): six vec4s, the shadow map's light
+// SceneLighting uniform block (core/uniforms.wgsl): three vec4s, the shadow map's light
 // view-projection (a mat4), two shadow parameter rows and the frame row, in struct order.
-export const SCENE_LIGHTING_BYTE_SIZE = 208;
+export const SCENE_LIGHTING_BYTE_SIZE = 160;
 
 export function packSceneLighting(
   out: Float32Array = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4),
@@ -172,26 +156,22 @@ export function packSceneLighting(
   },
   ditherFrame = 0,
 ): Float32Array {
-  const g = HGRP_CHARACTER_GLOBALS;
   const [dx, dy, dz] = sceneSettings.lightDirection;
   const len = Math.hypot(dx, dy, dz) || 1;
-  out.set([dx / len, dy / len, dz / len, g.rampBias], 0);
+  out.set([dx / len, dy / len, dz / len, 0], 0);
   for (let i = 0; i < 3; i++) {
     out[4 + i] = sceneSettings.lightColor[i] * sceneSettings.lightIntensity;
   }
   out[7] = sceneSettings.ambientIntensity;
-  out.set(g.characterParams0, 8);
-  out.set(g.hemiAxis, 12);
-  out.set(g.hemiParams, 16);
   const yaw = (sceneEnvironment.yaw * Math.PI) / 180;
-  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCount], 20);
+  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCount], 8);
   if (shadow) {
-    out.set(shadow.lightViewProj as ArrayLike<number>, 24);
-    out.set(shadow.params, 40);
-    out.set([...shadow.lookupOffsets, 0, 0], 44);
+    out.set(shadow.lightViewProj as ArrayLike<number>, 12);
+    out.set(shadow.params, 28);
+    out.set([...shadow.lookupOffsets, 0, 0], 32);
   } else {
-    out.fill(0, 24, 48);
+    out.fill(0, 12, 36);
   }
-  out.set([ditherFrame, sceneWeather.textureTiling, sceneSettings.worldUnitsPerMetre, 0], 48);
+  out.set([ditherFrame, sceneWeather.textureTiling, sceneSettings.worldUnitsPerMetre, 0], 36);
   return out;
 }

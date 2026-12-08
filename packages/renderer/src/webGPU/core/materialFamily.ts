@@ -1,5 +1,5 @@
 import type { VfxVertexStream } from '../../assets/vfx/types';
-import type { FrameData, RenderMaterialOverride } from '../../frame/types';
+import type { FrameData, LightData, RenderMaterialOverride } from '../../frame/types';
 import type { FamilyMaterialDescriptor, MaterialPipelineFacts } from '../../material/types';
 import type { MaterialSource } from './MaterialBinder';
 import type { MaterialDepthFacts } from './pipeline/types';
@@ -64,6 +64,22 @@ export interface FamilyDepthHooks {
 }
 
 /**
+ * A family's share of the punctual light buffer (shading frame group, binding 3). A record is the
+ * light (position and range, color, spot cone), which the renderer writes, and two shading rows
+ * (`shading0`, `shading1` of core/uniforms.wgsl PunctualLight) the family writes and its shaders
+ * read: what the family's shading takes of the light beyond the light itself (FamilyLightData).
+ */
+export interface FamilyLightHooks {
+  /**
+   * Whether the family shades with a point or spot light, and the multiplier on its color x
+   * intensity x weight if so; undefined leaves the light out of the buffer.
+   */
+  lightScale(light: LightData): number | undefined;
+  /** The light's two shading rows: eight floats at `out[at]`. */
+  packShading(light: LightData, out: Float32Array, at: number): void;
+}
+
+/**
  * A family's own draws inside the forward pass: re-draws of its renderables with pipelines of
  * its own (hulls, overlays, pre-draws), encoded at the anchors. What it draws at an anchor, and
  * in which order, is the family's; it binds its own pipelines, groups and stencil reference.
@@ -118,6 +134,8 @@ export interface MaterialFamily {
   createForwardStage?(globals: ForwardStageGlobals): FamilyForwardStage;
   /** The family's materials in the depth-only passes; none if they draw in neither. */
   readonly depth?: FamilyDepthHooks;
+  /** The punctual lights the family shades with; none if it takes none. */
+  readonly lights?: FamilyLightHooks;
 
   /**
    * A material of the family under a runtime property override (an entity VFX, an effect
@@ -172,6 +190,15 @@ export class MaterialFamilies {
   /** The family whose shader an id names, or undefined for the renderer's own shaders. */
   forShaderId(id: string | undefined): MaterialFamily | undefined {
     return id === undefined ? undefined : this.all.find((family) => family.ownsShaderId(id));
+  }
+
+  /** The family that shades with a light, and its scale; undefined if none takes it. */
+  takeLight(light: LightData): { hooks: FamilyLightHooks; scale: number } | undefined {
+    for (const family of this.all) {
+      const scale = family.lights?.lightScale(light);
+      if (scale !== undefined) return { hooks: family.lights!, scale };
+    }
+    return undefined;
   }
 
   shaderModules(): ShaderModule[] {

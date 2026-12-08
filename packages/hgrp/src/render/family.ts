@@ -29,6 +29,7 @@ import { getOrCreateHGRPMaterialBindGroupLayout, hgrpStencilState } from './HGRP
 import type { MaterialSource } from '@renderer/webGPU/core/MaterialBinder';
 import type {
   FamilyDepthHooks,
+  FamilyLightHooks,
   ForwardStageGlobals,
   MaterialDrawRoute,
   MaterialFamily,
@@ -40,6 +41,7 @@ import {
 } from '@renderer/webGPU/core/pipeline/types';
 import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
 import { createHGRPRenderSettings, type HGRPRenderSettings } from './settings';
+import { hgrpLightHooks } from './lights';
 import { HGRP_STAGE_LIST, HGRPForwardStage } from './HGRPForwardStage';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
 import { deriveHGRPShaderModule, hgrpShaderModules } from './shaderModules';
@@ -48,7 +50,11 @@ import { deriveHGRPShaderModule, hgrpShaderModules } from './shaderModules';
 export class HGRPMaterialFamily implements MaterialFamily {
   readonly materialType = 'hgrp';
 
-  constructor(readonly settings: HGRPRenderSettings) {}
+  readonly lights: FamilyLightHooks;
+
+  constructor(readonly settings: HGRPRenderSettings) {
+    this.lights = hgrpLightHooks(settings.lights);
+  }
 
   private readonly binder = new HGRPMaterialBinder();
 

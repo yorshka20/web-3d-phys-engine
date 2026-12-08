@@ -14,11 +14,36 @@ export interface HGRPRenderSettings {
   hairOverBrowOpacity: number;
   /** Leaves the OverlayShadow shells out of the frame, to see what they contribute. */
   hideShadowShells: boolean;
+  /** The character light rig the shading takes from the frame's lights (render/lights.ts). */
+  lights: HGRPLightRigSettings;
+}
+
+export interface HGRPLightRigSettings {
+  /**
+   * Whether the rig reaches the shading at all — the stage's switch, so the picture can be
+   * compared against the key-light-only lighting the shading was calibrated with.
+   */
+  enabled: boolean;
+  /**
+   * Multiplier on every light's color. A Unity light's `intensity` is converted into the
+   * radiance written into the light buffer, and that conversion is not in the export (guess
+   * ledger): 1 means "the intensity is the radiance", as URP's unitless punctual lights work,
+   * which is what the `m_falloffExponent < 0` curve belongs to.
+   */
+  intensityScale: number;
+  /** Per-type switches, for telling the formulas apart on screen. */
+  types: { diffuse: boolean; ramp: boolean; specular: boolean; rim: boolean; fog: boolean };
 }
 
 export function createHGRPRenderSettings(): HGRPRenderSettings {
   return {
     hairOverBrowOpacity: 0.5,
     hideShadowShells: false,
+    // Rim and fog start off: both wash the showcase picture out
+    lights: {
+      enabled: false,
+      intensityScale: 1,
+      types: { diffuse: true, ramp: true, specular: true, rim: false, fog: false },
+    },
   };
 }

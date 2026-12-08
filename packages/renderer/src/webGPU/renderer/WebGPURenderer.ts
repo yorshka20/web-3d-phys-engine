@@ -194,8 +194,8 @@ export class WebGPURenderer implements IWebGPURenderer {
   // Material debug view selector (group 3 binding 2)
   private debugViewBuffer?: GPUBuffer;
   private readonly debugViewData = new Float32Array(MATERIAL_DEBUG_VIEW_BYTE_SIZE / 4);
-  // Character light rig (group 3 binding 3): the frame's HGRP lights (packSceneLights),
-  // rewritten every frame; the count travels in the SceneLighting uniform
+  // Punctual lights (group 3 binding 3): the frame's lights a material family takes
+  // (packSceneLights), rewritten every frame; the count travels in the SceneLighting uniform
   private punctualLightBuffer?: GPUBuffer;
   private readonly punctualLightData = new Float32Array(SCENE_LIGHT_CAPACITY * SCENE_LIGHT_FLOATS);
   // Character self-shadow map (group 3 binding 4), written by CharacterShadowPass
@@ -1031,7 +1031,11 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.computePass.prepare(frameData);
     // The light rig and the shadow volume first: the SceneLighting uniform carries the rig's
     // count and the shadow map's light camera to the shading.
-    const lightCount = packSceneLights(this.punctualLightData, frameData.scene.lights);
+    const lightCount = packSceneLights(
+      this.punctualLightData,
+      frameData.scene.lights,
+      this.materialFamilies,
+    );
     await this.characterShadowPass.prepare(frameData);
     await this.depthPrepass.prepare(frameData);
     if (lightCount > 0) {

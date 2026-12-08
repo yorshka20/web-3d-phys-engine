@@ -27,25 +27,17 @@ struct MVPUniforms {
     environment_waterline: vec4<f32>,
 }
 
-// Per-frame scene lighting for the HGRP family (renderer/sceneSettings.ts packSceneLighting).
-// The fields are what the character shading model reads from its engine globals
-// (learnings hgrp-shading-model §0): the key light, and the `_CharacterParams*`
-// constants under their authored names, so every constant in lighting/hgrp_npr.wgsl points back
-// at a row of that table. The environment itself (cubemap and probe) is not here: it is baked
-// into the frame group's bindings 6-8 (renderer/passes/EnvironmentBakePass.ts).
+// Per-frame scene lighting of the shading frame group (renderer/sceneSettings.ts
+// packSceneLighting): the key light, the environment's level and rotation, the character shadow
+// map's camera and the frame's shading clock. The environment itself (cubemap and probe) is not
+// here: it is baked into the frame group's bindings 6-8 (renderer/passes/EnvironmentBakePass.ts).
 struct SceneLighting {
-    // xyz: L, toward the key light (unit); w: _CharacterParams11.w, the ramp coordinate bias
+    // xyz: L, toward the key light (unit); w unused
     light_dir: vec4<f32>,
     // rgb: key light color x intensity (Lc); w: the ambient intensity the probe path yields — the
     // scene probe's peak irradiance x _EnvironmentGlobalParams0.x in the authored scenes, the level
     // the baked environment is scaled to here (sceneSettings.ambientIntensity)
     light_color: vec4<f32>,
-    // _CharacterParams0: y lighting multiplier, z shadow multiplier, w IBL multiplier (x unread)
-    character_params0: vec4<f32>,
-    // _CharacterParams6 (xyz): hemisphere axis
-    hemi_axis: vec4<f32>,
-    // _CharacterParams7 (xyz): hemisphere bias, scale, floor
-    hemi_params: vec4<f32>,
     // xy: cos / sin of the environment's rotation about the up axis (sceneEnvironment.yaw);
     // z the scene exposure the post pass multiplies in (sceneSettings.exposure), for a material
     // that must come out as authored regardless; w the number of lights the punctual light
@@ -77,21 +69,19 @@ struct EnvironmentSH {
     peak: vec4<f32>,
 }
 
-// One light of the character light rig, as renderer/sceneLights.ts packs it —
-// `_LightDataBuffer_PunctualLightData` in our own field order (the authored layout is a packed
-// half-float encoding this renderer does not reproduce). `npr_type` selects one of the four
-// character-light formulas and `npr_params` is that type's parameter row; the meanings are in
-// sceneLights.ts.
+// One point or spot light of the punctual light buffer, as renderer/sceneLights.ts packs it.
 struct PunctualLight {
     // xyz: world position; w: range, beyond which the light is skipped
     position_range: vec4<f32>,
-    // rgb: linear color x intensity; w: the falloff exponent (< 0 selects the URP curve)
-    color_falloff: vec4<f32>,
+    // rgb: linear color x intensity; w: 1 / (cos inner - cos outer) of a spot light, 0 for a
+    // point light
+    color_spot_scale: vec4<f32>,
     // xyz: the direction a spot light shines; w: cos of its outer angle
     spot_dir_cos_outer: vec4<f32>,
-    // x: 1 / (cos inner - cos outer); y: npr type; z: specular multiplier; w: 1 for a spot
-    spot_scale_type: vec4<f32>,
-    npr_params: vec4<f32>,
+    // What the family that takes the light reads of it beyond the light itself
+    // (MaterialFamily.lights): its own layout, written by its packShading
+    shading0: vec4<f32>,
+    shading1: vec4<f32>,
 }
 
 // Material debug view (renderer/sceneSettings.ts packMaterialDebugView): x = texture slot id
