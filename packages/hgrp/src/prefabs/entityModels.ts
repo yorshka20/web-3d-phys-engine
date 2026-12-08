@@ -4,6 +4,7 @@ import { compileAnimGraph } from '@animation/graph/program';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { loadHGRPModel } from './model';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPAssetSet } from '../assets/assetSet';
 import {
@@ -76,7 +77,7 @@ async function loadEntityModel(
       const source = state.clip && assets.file(`_entities/${state.clip}`);
       return source && state.clipName ? [{ name: state.clipName, source }] : [];
     });
-    await AssetLoader.loadHGRPCharacter({
+    await loadHGRPModel({
       model,
       assetId,
       preset: await readJson<HGRPPreset>(presetFile),

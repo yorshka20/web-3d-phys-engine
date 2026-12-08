@@ -6,8 +6,11 @@ import type { FactoryJob, InstanceStream } from './factory';
 import { GeometryData } from '../geometry/GeometryFactory';
 import type { FlowMaterial } from '../material/flow';
 import type { IconMaterial } from '../material/icon';
-import { HGRPMaterialDescriptor } from '../material/hgrp';
-import { PMXMaterialRouting, WebGPUMaterialDescriptor } from '../material/types';
+import {
+  FamilyMaterialDescriptor,
+  PMXMaterialRouting,
+  WebGPUMaterialDescriptor,
+} from '../material/types';
 import { Vec3 } from '../types/base';
 import { AssetDescriptor, AssetType } from '../webGPU/core/AssetRegistry';
 import { GlobalUniforms, ViewportData } from '../webGPU/types';
@@ -126,7 +129,7 @@ export interface RenderData {
   normalMatrix: mat4; // normal transformation matrix (mat4 for WGSL compatibility)
 
   // Material information
-  material: WebGPUMaterialDescriptor | PMXMaterialRouting | GLTFMaterial | HGRPMaterialDescriptor;
+  material: WebGPUMaterialDescriptor | PMXMaterialRouting | GLTFMaterial | FamilyMaterialDescriptor;
   // Identifies the MATERIAL identity: keys material uniform-buffer/bind-group caches, so
   // renderables sharing one material (glTF document-level materials, PMX per-index materials)
   // share GPU material resources.
@@ -193,7 +196,7 @@ export interface RenderMaterialOverride {
 export interface RenderOverlay {
   // Material identity, as RenderData.materialKey
   materialKey: string;
-  material: HGRPMaterialDescriptor;
+  material: FamilyMaterialDescriptor;
   override: RenderMaterialOverride;
 }
 
@@ -260,7 +263,7 @@ export interface ParticleBatch {
   entityId: number;
   // Material identity, as RenderData.materialKey
   materialKey: string;
-  material: WebGPUMaterialDescriptor | HGRPMaterialDescriptor;
+  material: WebGPUMaterialDescriptor | FamilyMaterialDescriptor;
   // Material properties set on this batch alone this frame (an effect clip's material curves
   // on the system's renderer); the renderer draws it with a material derived for the batch
   override?: RenderMaterialOverride;

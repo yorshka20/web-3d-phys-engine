@@ -7,7 +7,7 @@ import { mat4 } from 'gl-matrix';
 import { readJson } from '@renderer/assets/download';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
-import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { loadHGRPModel } from './model';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ModeModelsComponent } from '@ecs/components/rendering/ModeModelsComponent';
@@ -55,7 +55,7 @@ export async function attachHGRPModeModels(
       }
       const assetId = `${character.assetId}/modes/${key}`;
       try {
-        await AssetLoader.loadHGRPCharacter({
+        await loadHGRPModel({
           model: modelFile,
           assetId,
           preset: await readJson<HGRPPreset>(presetFile),

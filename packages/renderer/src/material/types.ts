@@ -1,6 +1,7 @@
 import { Color, Vec3 } from '../types/base';
 
-export type MaterialType = 'normal' | 'pmx' | 'gltf' | 'hgrp';
+// The renderer's own families, and the families defined outside it (FamilyMaterialDescriptors)
+export type MaterialType = 'normal' | 'pmx' | 'gltf' | FamilyMaterialDescriptor['materialType'];
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
 
@@ -44,6 +45,21 @@ export interface MaterialPipelineFacts extends BaseMaterial {
   metallicRoughnessTexture?: string;
   emissiveTexture?: string;
 }
+
+// What the renderer reads off a material of a family defined outside it (MaterialFamily), beyond
+// the pipeline facts: the registered texture ids it samples, by the family's own slot names —
+// what a model holding the material holds.
+export interface FamilyMaterialBase extends MaterialPipelineFacts {
+  textures: Readonly<Record<string, string>>;
+}
+
+// The descriptors of the material families defined outside the renderer, by materialType. The
+// package defining a family adds its descriptor by augmenting this interface (declaration
+// merging), so the frame contract's material unions stay discriminated by `materialType`
+// without the renderer importing the family. Every entry extends FamilyMaterialBase.
+export interface FamilyMaterialDescriptors {}
+
+export type FamilyMaterialDescriptor = FamilyMaterialDescriptors[keyof FamilyMaterialDescriptors];
 
 // A PMX draw's entry in the frame contract. The GPU-side material (textures, uniform buffer,
 // bind group) is built by PMXMaterialProcessor from the asset and material index that RenderData

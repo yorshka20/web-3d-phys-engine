@@ -1,6 +1,7 @@
 import { hgrpVariantCastsShadow } from './descriptor';
 import type { HGRPMaterialDescriptor, HGRPShaderVariant } from './descriptor';
 import type { HGRPPermutation } from './permutation';
+import type { UnitySamplerState } from '../../webGPU/core/TextureManager';
 import { hgrpSlotOwners } from './subsystems';
 
 // Texture slots of the HGRP family and their group-2 binding numbers. The binding scheme,
@@ -361,19 +362,8 @@ export const HGRP_SAMPLER_BINDINGS = { base: 1, ramp: 2 } as const;
 
 export const HGRP_TEXTURE_BINDING_START = 3;
 
-// A texture's own sampler state, as Unity's importer stores it (Texture2D m_TextureSettings) and
-// the export writes it per material slot (preset `samplers`): wrapU / wrapV are TextureWrapMode
-// (0 repeat, 1 clamp, 2 mirror, 3 mirror once), filterMode is FilterMode (0 point, 1 bilinear,
-// 2 trilinear), aniso the anisotropic level.
-export interface HGRPSamplerState {
-  wrapU: number;
-  wrapV: number;
-  filterMode: number;
-  aniso: number;
-}
-
 // Unity's import defaults, the state of a texture the export names no settings for.
-export const HGRP_DEFAULT_SAMPLER_STATE: Readonly<HGRPSamplerState> = {
+export const HGRP_DEFAULT_SAMPLER_STATE: Readonly<UnitySamplerState> = {
   wrapU: 0,
   wrapV: 0,
   filterMode: 1,

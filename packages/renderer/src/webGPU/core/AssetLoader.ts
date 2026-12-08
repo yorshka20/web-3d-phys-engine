@@ -23,13 +23,6 @@ import {
   gltfModelTextureIds,
 } from '../../assets/GltfModel';
 import {
-  createDefaultHGRPMaterial,
-  HGRPCharacterFlags,
-  createHGRPMaterialFromPreset,
-  hgrpResolveObjectFrame,
-  HGRPPreset,
-} from '../../material/hgrp';
-import {
   AssetDescriptor,
   AssetMetadata,
   assetRegistry,
@@ -56,12 +49,17 @@ export interface AssetLoadProgress extends DownloadProgress {
   phase: 'download' | 'processing';
 }
 
-export interface HGRPCharacterLoad {
+// A binary glTF whose materials a material family builds from data of its own, joined onto the
+// document's materials (MaterialFamily presets by material name).
+export interface FamilyModelLoad {
   model: ByteSource;
   assetId: string;
-  preset: HGRPPreset;
-  textures: Readonly<Record<string, ByteSource>>; // texture filename -> its bytes
-  flags?: HGRPCharacterFlags;
+  // Every texture the materials sample, each registered under its source's id
+  textures: readonly ByteSource[];
+  // Builds a document material once the textures are registered
+  resolveMaterial: GLTFMaterialResolver;
+  // Completes the model's materials from the assembled model (its skins), before it registers
+  finish?: (model: GLTFModel) => void;
   // Posed by clips attached afterwards (loadGLTFClips): the node hierarchy is kept even when
   // the model has no skin or animation of its own, a rigid prop whose nodes its clips move
   posed?: boolean;
@@ -306,8 +304,7 @@ export class AssetLoader {
     parsed: ParsedGLTFModel,
     assetId: string,
     materialResolver?: GLTFMaterialResolver,
-    // The joint the HGRP materials shading in the head's frame take as their object frame
-    headJoint?: string,
+    finish?: (model: GLTFModel) => void,
   ): Promise<void> {
     try {
       const { materials: sourceMaterials, meshes: parsedMeshes, ...rig } = parsed;
@@ -325,30 +322,12 @@ export class AssetLoader {
           material: material === undefined ? GLTF_DEFAULT_MATERIAL : materials[material],
         })),
       }));
-      const instances = rig.instances;
-
-      // Materials that shade in a joint's frame (the HGRP face shader, in the head's) learn
-      // their joint from the skin they are drawn with.
-      if (rig.skins && rig.nodes) {
-        const nodes = rig.nodes;
-        for (const instance of instances) {
-          if (instance.skinIndex === undefined) {
-            continue;
-          }
-          const jointNames = rig.skins[instance.skinIndex].joints.map((node) => nodes[node].name);
-          for (const primitive of meshes[instance.meshIndex].primitives) {
-            if (primitive.material.materialType === 'hgrp') {
-              hgrpResolveObjectFrame(primitive.material, jointNames, headJoint);
-            }
-          }
-        }
-      }
-
-      if (instances.length === 0) {
+      if (rig.instances.length === 0) {
         console.warn(`[AssetLoader] GLTF model has no renderable scene nodes: ${assetId}`);
       }
 
       const model: GLTFModel = { ...rig, meshes };
+      finish?.(model);
       // The textures its materials sample are registered by now; whoever holds the model
       // holds them (AssetRegistry.hold)
       const metadata: AssetMetadata = {
@@ -365,21 +344,20 @@ export class AssetLoader {
   }
 
   /**
-   * Load an HGRP character: register the preset's textures (each under its source's id, so a
-   * file shared with an asset loaded before is not loaded again), then
-   * load the glb with materials joined from the preset by material name. The preset is the
-   * material authority; glb materials without a preset entry are default-filled.
+   * Load a model whose materials a material family builds: register the textures (each under
+   * its source's id, so a file shared with an asset loaded before is not loaded again), then
+   * load the glb with the family's materials.
    *
    * An asset id already registered, or being loaded, is not loaded again: the id names the
-   * asset, so a variant (other edits, other flags) needs an id of its own. `onProgress` hears
-   * only the call that loads.
+   * asset, so a variant (other edits, other materials) needs an id of its own. `onProgress`
+   * hears only the call that loads.
    */
-  static loadHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
+  static loadFamilyModel(config: FamilyModelLoad): Promise<void> {
     const { assetId } = config;
     if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
     let load = this.modelLoads.get(assetId);
     if (!load) {
-      load = this.fetchHGRPCharacter(config).finally(() => this.modelLoads.delete(assetId));
+      load = this.fetchFamilyModel(config).finally(() => this.modelLoads.delete(assetId));
       this.modelLoads.set(assetId, load);
     }
     return load;
@@ -387,17 +365,8 @@ export class AssetLoader {
 
   private static readonly modelLoads = new Map<string, Promise<void>>();
 
-  private static async fetchHGRPCharacter(config: HGRPCharacterLoad): Promise<void> {
-    const {
-      model,
-      assetId,
-      preset,
-      textures,
-      flags = {},
-      posed,
-      edits,
-      priority = 'normal',
-    } = config;
+  private static async fetchFamilyModel(config: FamilyModelLoad): Promise<void> {
+    const { model, assetId, textures, posed, edits, priority = 'normal' } = config;
     const onProgress = config.onProgress ?? (() => {});
     const tally = new DownloadTally((progress) => onProgress({ phase: 'download', ...progress }));
     // The model downloads alongside the textures: every file's size is then known from the
@@ -411,22 +380,9 @@ export class AssetLoader {
     // Awaited only after the textures; mark it handled so a texture failure does not also
     // surface the model's rejection as unhandled
     parsed.catch(() => undefined);
-    const character = preset.character;
-
-    const filenames = new Set<string>();
-    for (const material of Object.values(preset.materials)) {
-      for (const filename of Object.values(material.textures)) {
-        filenames.add(filename);
-      }
-    }
 
     await Promise.all(
-      Array.from(filenames).map(async (filename) => {
-        const texture = textures[filename];
-        if (!texture) {
-          console.warn(`[AssetLoader] HGRP preset references a missing texture file: ${filename}`);
-          return;
-        }
+      textures.map(async (texture) => {
         // Registered under its source's id, so a file already loaded is not loaded again: a
         // character and the prop it carries share one preset and texture folder, the weapons one
         // texture folder between them, and re-decoding a set costs hundreds of MB.
@@ -434,30 +390,9 @@ export class AssetLoader {
       }),
     );
 
-    const textureId = (filename: string) => textures[filename]?.id;
     const parsedModel = await parsed;
     onProgress({ phase: 'processing', ...tally.progress() });
-    await this.registerGLTFModel(
-      parsedModel,
-      assetId,
-      async ({ name: materialName }) => {
-        const presetMaterial = preset.materials[materialName];
-        if (!presetMaterial) {
-          console.warn(
-            `[AssetLoader] glb material has no HGRP preset entry, default-filling: ${materialName}`,
-          );
-          return createDefaultHGRPMaterial(character, materialName);
-        }
-        return createHGRPMaterialFromPreset(
-          character,
-          materialName,
-          presetMaterial,
-          textureId,
-          flags,
-        );
-      },
-      preset.headJoint,
-    );
+    await this.registerGLTFModel(parsedModel, assetId, config.resolveMaterial, config.finish);
   }
 
   /**

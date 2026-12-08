@@ -1,12 +1,11 @@
-import { AlphaMode, BaseMaterial } from '../material/types';
-import { HGRPMaterialDescriptor } from '../material/hgrp';
+import { AlphaMode, BaseMaterial, FamilyMaterialDescriptor } from '../material/types';
 import { mat4 } from 'gl-matrix';
 import { GeometryData } from '../geometry/GeometryFactory';
 import type { AnimatedModel } from '@animation/rig';
 
 // A glTF document material converted for rendering: either the standard PBR family or an
 // externally-joined family (HGRP presets keyed by material name).
-export type GLTFPrimitiveMaterial = GLTFMaterial | HGRPMaterialDescriptor;
+export type GLTFPrimitiveMaterial = GLTFMaterial | FamilyMaterialDescriptor;
 
 // Minimal CPU-side representation for GLTF
 export interface GLTFPrimitive {
@@ -107,13 +106,13 @@ export function gltfModelTextureIds(model: GLTFModel): Set<string> {
   const ids = new Set<string>();
   for (const mesh of model.meshes) {
     for (const { material } of mesh.primitives) {
-      if (material.materialType === 'hgrp') {
-        for (const id of Object.values(material.textures)) ids.add(id);
-      } else {
+      if (material.materialType === 'gltf') {
         for (const slot of GLTF_TEXTURE_SLOTS) {
           const id = material[slot];
           if (id) ids.add(id);
         }
+      } else {
+        for (const id of Object.values(material.textures)) ids.add(id);
       }
     }
   }

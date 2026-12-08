@@ -20,6 +20,7 @@ import {
 import type { HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { loadHGRPModel } from './model';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
@@ -210,7 +211,7 @@ export async function loadHGRPWorldWeapons(
           ? compileAnimGraph(animatorGraph(modelController(row.name, row.animator)))
           : undefined;
         const preset = await readJson<HGRPPreset>(presetFile);
-        await AssetLoader.loadHGRPCharacter({
+        await loadHGRPModel({
           model: modelFile,
           assetId,
           preset,

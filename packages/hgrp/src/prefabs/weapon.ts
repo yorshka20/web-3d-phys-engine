@@ -6,7 +6,7 @@ import { createSocketedModel } from '@ecs/entities/socketedModel';
 import { mat4 } from 'gl-matrix';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
-import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { loadHGRPModel } from './model';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { type HGRPWeaponSource, hgrpWeaponAssetId } from '../assets/sources';
 import type { HGRPContent } from '../content';
@@ -85,7 +85,7 @@ async function loadHGRPWeapon(
   const preset = await readJson<HGRPPreset>(weapon.preset);
   const variant =
     refined && weapon.refined ? await readJson<HGRPWeaponRefined>(weapon.refined) : undefined;
-  await AssetLoader.loadHGRPCharacter({
+  await loadHGRPModel({
     model: weapon.modelFile,
     assetId,
     preset: variant

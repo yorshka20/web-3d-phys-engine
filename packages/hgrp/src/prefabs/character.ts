@@ -24,6 +24,7 @@ import { type ModelBounds, modelBounds } from '@renderer/assets/modelBounds';
 import type { HGRPCharacterFlags, HGRPPreset } from '@renderer/material/hgrp/descriptor';
 import { setHGRPGateEnabled } from '@renderer/material/hgrp/shadingState';
 import { AssetLoader, type AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
+import { loadHGRPModel } from './model';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPCharacterSource } from '../assets/sources';
 import type { HGRPContent } from '../content';
@@ -383,7 +384,7 @@ export async function loadHGRPCharacterModel(
   const preset = await readJson<HGRPPreset>(character.source.preset);
   character.headJoint = preset.headJoint;
   let downloaded: AssetLoadProgress | undefined;
-  await AssetLoader.loadHGRPCharacter({
+  await loadHGRPModel({
     model: character.source.model,
     assetId: character.assetId,
     preset,

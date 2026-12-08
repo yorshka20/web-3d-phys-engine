@@ -8,9 +8,18 @@ import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 import mipmapShader from './shaders/passes/mipmap.wgsl';
 import { compressedTextureFormat, type CompressedTexture } from '../../assets/ktx2/types';
 import type { RawTexture } from '../../assets/rawTexture';
-import type { HGRPSamplerState } from '../../material/hgrp/textures';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
+
+// A texture's own sampler state, as Unity's importer stores it (Texture2D m_TextureSettings):
+// wrapU / wrapV are TextureWrapMode (0 repeat, 1 clamp, 2 mirror, 3 mirror once), filterMode is
+// FilterMode (0 point, 1 bilinear, 2 trilinear), aniso the anisotropic level.
+export interface UnitySamplerState {
+  wrapU: number;
+  wrapV: number;
+  filterMode: number;
+  aniso: number;
+}
 
 const UNITY_ADDRESS_MODES: Readonly<Record<number, GPUAddressMode>> = {
   0: 'repeat',
@@ -83,7 +92,7 @@ export class TextureManager {
   // filter samples the nearest mip, trilinear blends two; anisotropy is the texture's own level
   // (WebGPU accepts it only with every filter linear, as Unity applies it only when filtering).
   // Mirror once has no WebGPU address mode; no exported texture uses it on U or V.
-  getUnitySampler(state: HGRPSamplerState): GPUSampler {
+  getUnitySampler(state: UnitySamplerState): GPUSampler {
     const key = `${state.wrapU}/${state.wrapV}/${state.filterMode}/${state.aniso}`;
     let sampler = this.unitySamplers.get(key);
     if (!sampler) {

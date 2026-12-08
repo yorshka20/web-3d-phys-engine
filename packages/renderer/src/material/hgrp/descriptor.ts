@@ -1,4 +1,10 @@
-import { AlphaMode, BaseMaterial, FaceCulling, TransparentBlendMode } from '../types';
+import {
+  AlphaMode,
+  BaseMaterial,
+  FaceCulling,
+  FamilyMaterialBase,
+  TransparentBlendMode,
+} from '../types';
 import {
   HGRP_SHADER_ID_BY_VARIANT,
   HGRPDroppedSubsystem,
@@ -6,7 +12,7 @@ import {
   hgrpPermutationShaderId,
   hgrpResolvePermutation,
 } from './permutation';
-import type { HGRPSamplerState } from './textures';
+import type { UnitySamplerState } from '../../webGPU/core/TextureManager';
 
 // The HGRP (HypergryphRenderPipeline) material family reproduces the CharacterNPR shader
 // variants from exported Unity material data. Parameter and texture-slot names mirror the HGRP
@@ -60,7 +66,7 @@ export interface HGRPPresetMaterial {
   shader: string; // e.g. 'HGRP/CharacterNPR_Skin'
   textures: Record<string, string>; // HGRP slot name -> texture filename
   // HGRP slot name -> the slot's texture's own sampler state (Texture2D m_TextureSettings)
-  samplers?: Record<string, HGRPSamplerState>;
+  samplers?: Record<string, UnitySamplerState>;
   floats: Record<string, number>;
   ints: Record<string, number>;
   colors: Record<string, number[]>; // rgba tuples
@@ -337,13 +343,19 @@ export function hgrpEyeLayer(
   return floats._EyeHighLight === 1 ? 'iris' : 'brow';
 }
 
-export interface HGRPMaterialDescriptor extends BaseMaterial {
+declare module '../types' {
+  interface FamilyMaterialDescriptors {
+    hgrp: HGRPMaterialDescriptor;
+  }
+}
+
+export interface HGRPMaterialDescriptor extends FamilyMaterialBase {
   materialType: 'hgrp';
   materialKey: string; // hgrp_<character>_<materialName>
   materialName: string; // glb material name == preset key (the join key)
   variant: HGRPShaderVariant;
   textures: Record<string, string>; // HGRP slot name -> registered texture assetId
-  samplers: Record<string, HGRPSamplerState>; // HGRP slot name -> its texture's sampler state
+  samplers: Record<string, UnitySamplerState>; // HGRP slot name -> its texture's sampler state
   floats: Record<string, number>; // HGRP float params, names verbatim
   colors: Record<string, [number, number, number, number]>;
   alphaMode: AlphaMode;
@@ -456,7 +468,7 @@ export function createHGRPMaterialFromPreset(
 
   // A file that is not published leaves its slot empty, which switches its subsystem off
   const textures: Record<string, string> = {};
-  const samplers: Record<string, HGRPSamplerState> = {};
+  const samplers: Record<string, UnitySamplerState> = {};
   for (const [slot, filename] of Object.entries(preset.textures)) {
     const id = textureId(filename);
     if (id === undefined) continue;

@@ -1,7 +1,7 @@
 import { GLTFMaterial } from '../../../assets/GltfModel';
 import { GeometryData } from '@renderer/geometry/GeometryFactory';
-import { HGRPMaterialDescriptor } from '@renderer/material/hgrp';
 import {
+  FamilyMaterialDescriptor,
   MaterialPipelineFacts,
   PMXMaterialRouting,
   WebGPUMaterialDescriptor,
@@ -38,7 +38,7 @@ export type MaterialDescriptor =
   | WebGPUMaterialDescriptor
   | PMXMaterialRouting
   | GLTFMaterial
-  | HGRPMaterialDescriptor;
+  | FamilyMaterialDescriptor;
 
 /**
  * Pipeline Factory for creating specialized pipelines
