@@ -10,6 +10,7 @@ import { BufferManager } from '../../core/BufferManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { batchKey, drawGeometryId } from '../../core/drawOwnership';
 import { GeometryManager } from '../../core/GeometryManager';
+import { getOrCreateHGRPFrameBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
@@ -29,17 +30,18 @@ import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './inst
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
 // materials/GltfInstanced.wgsl InstanceBatchUniforms
-const BATCH_UNIFORM_FLOATS = 4;
+const BATCH_UNIFORM_FLOATS = 12;
 
 /**
  * Instance Stage
  *
  * Draws FrameData.instances: one instanced draw per batch, after the opaque walk, in the same
- * pass, the glTF-material batches first, then the flow-material ones (blended, testing depth
- * without writing it). Buffer 0 is the batch's glTF primitive, buffer 1 its instance records;
- * group 1 the world-space camera and the batch's atlas, group 2 the material as MaterialBinder
- * builds it for a single draw. The pipelines are the stage's own: an instance buffer is what
- * the semantic mesh key cannot express.
+ * pass, the solid glTF-material batches first, then the blended ones testing depth without
+ * writing it: flow materials, then ghosts. Buffer 0 is the batch's glTF primitive, buffer 1 its
+ * instance records; group 1 the world-space camera and the batch's uniforms and atlas, group 2
+ * the material as MaterialBinder builds it for a single draw, group 3 (glTF materials) the
+ * HGRP frame globals their scene lighting reads. The pipelines are the stage's own: an instance
+ * buffer is what the semantic mesh key cannot express.
  *
  * A batch's instance buffer and group 1 are created under its batchKey, held by its entity
  * (drawOwnership.batchKey); its geometry and material are the asset's, as a mesh draw's are.
@@ -89,7 +91,9 @@ export class InstanceStage {
     renderPass: GPURenderPassEncoder,
     items: InstanceDrawItem[],
     materials: Map<string, GPUBindGroup>,
+    frameGroup: GPUBindGroup,
   ): void {
+    if (items.length > 0) renderPass.setBindGroup(3, frameGroup);
     let pipelineKey: string | undefined;
     let materialKey: string | undefined;
     for (const item of items) {
@@ -181,6 +185,8 @@ export class InstanceStage {
     data[1] = batch.atlas?.rows ?? 1;
     data[2] = batch.atlas ? 1 : 0;
     data[3] = 0;
+    data.set(batch.ghost ?? [0, 0, 0, 0], 4);
+    data.set([batch.flowSpeed ?? 1, 0, 0, 0], 8);
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(
@@ -224,22 +230,25 @@ export class InstanceStage {
   private describePipeline(batch: InstanceBatch): GPURenderPipelineDescriptor {
     const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
     const flow = batch.material.materialType === 'flow';
+    const blended = flow || batch.ghost !== undefined;
     const materialLayout = flow
       ? this.materialBinder.flowMaterialLayout()
       : this.bindGroupManager.getBindGroupLayout(GLTF_MATERIAL_LAYOUT_ID);
     if (!timeLayout || !materialLayout) {
       throw new Error('Bind group layouts of the instanced pipeline not found');
     }
+    const groups = [timeLayout, this.transformLayout(), materialLayout];
+    if (!flow) groups.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
     const shaderModule = this.shaderManager.getShaderModule(
       flow ? FLOW_INSTANCED_SHADER_ID : GLTF_INSTANCED_SHADER_ID,
     );
     const culling = materialFaceCulling(batch.material);
-    const label = `instance_pipeline_${batch.material.materialType}_${culling}`;
+    const label = `instance_pipeline_${batch.material.materialType}${batch.ghost ? '_ghost' : ''}_${culling}`;
     return {
       label,
       layout: this.device.createPipelineLayout({
         label: `${label}_layout`,
-        bindGroupLayouts: [timeLayout, this.transformLayout(), materialLayout],
+        bindGroupLayouts: groups,
       }),
       vertex: {
         module: shaderModule,
@@ -253,7 +262,7 @@ export class InstanceStage {
           {
             format: this.context.getSceneColorFormat(),
             writeMask: GPUColorWrite.ALL,
-            blend: flow
+            blend: blended
               ? {
                   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
                   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
@@ -265,7 +274,7 @@ export class InstanceStage {
       primitive: { topology: 'triangle-list', cullMode: culling, frontFace: 'ccw' },
       depthStencil: {
         format: this.context.getDepthStencilFormat(),
-        depthWriteEnabled: !flow,
+        depthWriteEnabled: !blended,
         depthCompare: 'less',
       },
     };

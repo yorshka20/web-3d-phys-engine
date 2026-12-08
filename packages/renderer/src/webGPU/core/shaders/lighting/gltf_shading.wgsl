@@ -1,7 +1,5 @@
 // The glTF PBR shading of a surface whose base color is already resolved: alpha test, the
-// metallic-roughness, normal, occlusion and emissive maps, and the fixed light rig. Shared by
-// the material's own shader and its instanced draw (materials/GltfInstanced.wgsl), which
-// resolves the base color differently.
+// metallic-roughness, normal, occlusion and emissive maps, and the fixed light rig.
 fn gltf_shade(input: GLTFVertexOutput, base_color: vec4<f32>) -> vec4<f32> {
     // Alpha test
     if material.alpha_cutoff > 0.0 && base_color.a < material.alpha_cutoff {

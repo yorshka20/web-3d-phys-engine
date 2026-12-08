@@ -277,9 +277,15 @@ function instanceDraw(batch: InstanceBatch): InstanceDrawItem {
   return { batch, pipelineKey: instancePipelineKey(batch) };
 }
 
-/** What separates two instance pipelines: the material family and its face culling. */
+/** What separates two instance pipelines: the material family, ghost or solid, and the face culling. */
 export function instancePipelineKey(batch: InstanceBatch): string {
-  return `instanced|${batch.material.materialType}|${materialFaceCulling(batch.material)}`;
+  const ghost = batch.ghost ? '|ghost' : '';
+  return `instanced|${batch.material.materialType}${ghost}|${materialFaceCulling(batch.material)}`;
+}
+
+// The solid batches, then the blended ones over them: flow materials, then ghosts
+function instanceLayer(batch: InstanceBatch): number {
+  return batch.ghost ? 2 : batch.material.materialType === 'flow' ? 1 : 0;
 }
 
 /** The stencil reference of a draw of this material; undefined where it reads no stencil. */
@@ -360,11 +366,9 @@ export function buildDrawLists(frameData: FrameData, options: DrawListOptions = 
       compareKeys(a.pipelineKey, b.pipelineKey) ||
       byStateCost(a, b),
   );
-  // The blended flow batches after the opaque ones, over what those wrote
   lists.instanced.sort(
     (a, b) =>
-      Number(a.batch.material.materialType === 'flow') -
-        Number(b.batch.material.materialType === 'flow') ||
+      instanceLayer(a.batch) - instanceLayer(b.batch) ||
       compareKeys(a.pipelineKey, b.pipelineKey) ||
       compareKeys(a.batch.materialKey, b.batch.materialKey) ||
       compareKeys(a.batch.geometryId, b.batch.geometryId),

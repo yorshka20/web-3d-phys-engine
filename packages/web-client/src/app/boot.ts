@@ -72,6 +72,8 @@ export interface AppOptions {
   // Scene-space debug aids: the world axes at the origin and the orbit target marker
   coordinate: boolean;
   targetIndicator: boolean;
+  // The camera views' keys (framing, presets on the digits); the views themselves always exist
+  cameraShortcuts: boolean;
 }
 
 export async function bootApp({
@@ -80,6 +82,7 @@ export async function bootApp({
   debugChrome,
   coordinate,
   targetIndicator,
+  cameraShortcuts,
 }: AppOptions): Promise<Game> {
   document.getElementById('boot-splash')?.remove();
   const rootElement = document.body;
@@ -127,7 +130,7 @@ export async function bootApp({
   const camera = create3DCamera(world, cameraConfig);
   // Presets, focus and reset through the orbit system's view API, plus their keys; installed
   // before the stage so a stage can hand it what to focus on
-  installCameraViews(world, camera);
+  installCameraViews(world, camera, cameraShortcuts);
   createFloor(world);
   if (coordinate) {
     createCoordinate(world);

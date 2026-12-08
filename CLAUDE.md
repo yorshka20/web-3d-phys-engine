@@ -343,7 +343,7 @@ each system, create camera/floor/coordinate entities, run the stage the entry ha
 development entry with every stage behind `?stage=`; `hgrp.html` → `hgrp.ts`, the published
 HGRP-only page — one stage, no switch, no coordinate axes or orbit target marker (`bootApp`'s
 `coordinate`/`targetIndicator`; the development entry's `hgrp` stage has no target marker
-either). `vite build` builds `index.html`; `vite build --mode hgrp`
+either; `cameraShortcuts` off leaves the digits and F/G/L/Home to the stage, as the factory does). `vite build` builds `index.html`; `vite build --mode hgrp`
 builds `hgrp.html` alone. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 

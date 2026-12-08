@@ -53,6 +53,8 @@ export interface FactoryVisuals {
 export interface FactoryScene {
   readonly buildings: Iterable<Pick<PlacedBuilding, 'def' | 'x' | 'z' | 'rot' | 'width' | 'depth'>>;
   readonly belts: Iterable<PlacedBelt>;
+  /** A placement that cannot be made there: drawn in the warning tint */
+  readonly blocked?: boolean;
 }
 
 /**

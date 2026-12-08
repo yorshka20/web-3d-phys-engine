@@ -119,28 +119,65 @@ function ModeBar({ session }: { session: FactorySession }) {
           {paused ? '继续' : '暂停'}
         </button>
       </div>
+      <SpeedPanel session={session} />
       <div className="factory-panel factory-hint">{VIEW_HINT[view]}</div>
+    </div>
+  );
+}
+
+const SPEED_STEPS = [0.5, 1, 2, 4, 8] as const;
+
+function SpeedPanel({ session }: { session: FactorySession }) {
+  const speed = useStore(session.store, (s) => s.speed);
+  const rows: { key: keyof typeof speed; label: string }[] = [
+    { key: 'belt', label: '传送带速度' },
+    { key: 'craft', label: '生产速度' },
+  ];
+  return (
+    <div className="factory-panel factory-speed">
+      {rows.map((row) => (
+        <div key={row.key} className="factory-speed-row">
+          <span className="factory-speed-label">{row.label}</span>
+          <div className="factory-segmented">
+            {SPEED_STEPS.map((step) => (
+              <button
+                key={step}
+                data-active={speed[row.key] === step}
+                onClick={() => session.setSpeed({ [row.key]: step })}
+              >
+                ×{step}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
 function Toolbar({ session }: { session: FactorySession }) {
   const editing = useStore(session.store, (s) => s.editing);
+  const menu = useStore(session.store, (s) => s.menu);
   if (!editing) return null;
-  return <EditToolbar session={session} />;
+  return (
+    <>
+      <EditToolbar session={session} />
+      {menu && <BuildingMenu session={session} slot={menu.slot} />}
+    </>
+  );
 }
 
 function EditToolbar({ session }: { session: FactorySession }) {
   const tool = useStore(session.store, (s) => s.tool);
   const rotation = useStore(session.store, (s) => s.rotation);
   const blocked = useStore(session.store, (s) => s.blocked);
-  const catalog = session.catalog!;
-  const [buildings] = useState(() => session.placeable());
+  const hotbar = useStore(session.store, (s) => s.hotbar);
   const tools: { tool: FactoryTool; label: string; key: string }[] = [
     { tool: { kind: 'select' }, label: '选择', key: 'Esc' },
     { tool: { kind: 'belt' }, label: '传送带', key: 'B' },
     { tool: { kind: 'erase' }, label: '拆除', key: 'X' },
   ];
+  const held = tool.kind === 'build' ? session.catalog!.buildings[tool.building] : undefined;
   return (
     <div className="factory-toolbar">
       <div className="factory-panel factory-tools">
@@ -155,19 +192,26 @@ function EditToolbar({ session }: { session: FactorySession }) {
             <kbd>{entry.key}</kbd>
           </button>
         ))}
+        <span className="factory-divider" />
         <button className="factory-tool" onClick={() => session.rotate()}>
-          旋转 {rotation * 90}°<kbd>T</kbd>
+          旋转 {rotation * 90}°<kbd>R</kbd>
         </button>
+        <button className="factory-tool" onClick={() => session.openMenu()}>
+          全部建筑
+          <kbd>M</kbd>
+        </button>
+        {(held || blocked) && <span className="factory-divider" />}
+        {held && <span className="factory-held">{held.name}</span>}
         {blocked && <span className="factory-blocked">{BLOCKED_TEXT[blocked]}</span>}
       </div>
-      <div className="factory-panel factory-buildings">
-        {buildings.map((id) => (
-          <BuildingButton
-            key={id}
+      <div className="factory-panel factory-hotbar">
+        {hotbar.map((id, slot) => (
+          <HotbarSlot
+            key={slot}
             session={session}
-            catalog={catalog}
+            slot={slot}
             id={id}
-            active={tool.kind === 'build' && tool.building === id}
+            active={id !== null && tool.kind === 'build' && tool.building === id}
           />
         ))}
       </div>
@@ -175,28 +219,135 @@ function EditToolbar({ session }: { session: FactorySession }) {
   );
 }
 
-function BuildingButton({
+function HotbarSlot({
   session,
-  catalog,
+  slot,
   id,
   active,
 }: {
   session: FactorySession;
-  catalog: HGRPFactoryCatalog;
-  id: string;
+  slot: number;
+  id: string | null;
   active: boolean;
 }) {
-  const building = catalog.buildings[id];
-  const icon = useImage(session, building?.icon);
+  const building = id ? session.catalog!.buildings[id] : undefined;
   return (
     <button
-      className="factory-building"
+      className="factory-slot"
       data-active={active}
-      title={building?.name ?? id}
-      onClick={() => session.setTool({ kind: 'build', building: id })}
+      data-empty={!id}
+      title={building ? `${building.name}（右键更换）` : '点击选择建筑'}
+      onClick={() => session.useSlot(slot)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        session.openMenu(slot);
+      }}
     >
-      {icon ? <img src={icon} alt="" /> : <span>{(building?.name ?? id).slice(0, 2)}</span>}
+      <span className="factory-slot-key">{slot + 1}</span>
+      {id ? (
+        <BuildingIcon session={session} id={id} />
+      ) : (
+        <span className="factory-slot-plus">+</span>
+      )}
     </button>
+  );
+}
+
+function BuildingIcon({ session, id }: { session: FactorySession; id: string }) {
+  const building = session.catalog!.buildings[id];
+  const icon = useImage(session, building?.icon);
+  return icon ? (
+    <img className="factory-building-icon" src={icon} alt="" />
+  ) : (
+    <span className="factory-building-icon">{(building?.name || id).slice(0, 2)}</span>
+  );
+}
+
+// The catalog's building categories, in the menu's order; anything else goes under the last
+const CATEGORIES: readonly { id: string; label: string }[] = [
+  { id: 'source_machine', label: '采集' },
+  { id: 'basic_machine', label: '基础加工' },
+  { id: 'assemble_machine', label: '合成加工' },
+  { id: 'storage', label: '仓储与物流' },
+  { id: 'extra_machine', label: '辅助' },
+  { id: '', label: '其他' },
+];
+
+function categoryOf(category: string): string {
+  return CATEGORIES.some((c) => c.id === category) ? category : '';
+}
+
+function BuildingMenu({ session, slot }: { session: FactorySession; slot?: number }) {
+  const catalog = session.catalog!;
+  const tool = useStore(session.store, (s) => s.tool);
+  const hotbar = useStore(session.store, (s) => s.hotbar);
+  const [buildings] = useState(() => session.placeable());
+  const groups = CATEGORIES.map((category) => ({
+    ...category,
+    ids: buildings.filter(
+      (id) => categoryOf(catalog.buildings[id]?.category ?? '') === category.id,
+    ),
+  })).filter((group) => group.ids.length > 0);
+  const [open, setOpen] = useState(() => {
+    const current = tool.kind === 'build' ? catalog.buildings[tool.building]?.category : undefined;
+    return categoryOf(current ?? groups[0]?.id ?? '');
+  });
+  const shown = groups.find((group) => group.id === open) ?? groups[0];
+  return (
+    <div className="factory-panel factory-menu">
+      <div className="factory-menu-head">
+        <strong>{slot === undefined ? '全部建筑' : `为快捷栏 ${slot + 1} 选择建筑`}</strong>
+        {slot !== undefined && hotbar[slot] && (
+          <button
+            className="factory-tool"
+            onClick={() => {
+              session.clearSlot(slot);
+              session.closeMenu();
+            }}
+          >
+            清空此格
+          </button>
+        )}
+        <button className="factory-tool" onClick={() => session.closeMenu()}>
+          关闭
+          <kbd>Esc</kbd>
+        </button>
+      </div>
+      <div className="factory-menu-body">
+        <div className="factory-menu-tabs">
+          {groups.map((group) => (
+            <button
+              key={group.id}
+              className="factory-tool"
+              data-active={group.id === shown?.id}
+              onClick={() => setOpen(group.id)}
+            >
+              {group.label}
+              <span className="factory-muted">{group.ids.length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="factory-menu-grid">
+          {shown?.ids.map((id) => {
+            const building = catalog.buildings[id];
+            return (
+              <button
+                key={id}
+                className="factory-card"
+                data-active={tool.kind === 'build' && tool.building === id}
+                onClick={() => session.pick(id)}
+              >
+                <BuildingIcon session={session} id={id} />
+                <span className="factory-card-name">{building?.name || id}</span>
+                <span className="factory-muted">
+                  {building ? `${building.footprint[0]}×${building.footprint[1]}` : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 

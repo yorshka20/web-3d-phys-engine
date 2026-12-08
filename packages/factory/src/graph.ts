@@ -83,7 +83,25 @@ export interface FactoryGraph {
   readonly inLinks: Int32Array;
 }
 
-export function compileGraph(layout: FactoryLayout, tickMs: number): FactoryGraph {
+/**
+ * How much faster than authored the factory runs: `belt` multiplies the belts' speed, `craft`
+ * divides the time a recipe or a mining period takes.
+ */
+export interface FactorySpeed {
+  readonly belt: number;
+  readonly craft: number;
+}
+
+export const AUTHORED_SPEED: FactorySpeed = { belt: 1, craft: 1 };
+
+// A duration shortened by `craft`, never below one millisecond
+const scaledMs = (ms: number, craft: number): number => Math.max(1, Math.round(ms / craft));
+
+export function compileGraph(
+  layout: FactoryLayout,
+  tickMs: number,
+  speed: FactorySpeed = AUTHORED_SPEED,
+): FactoryGraph {
   const rules = layout.rules;
   const items = [...rules.items.keys()];
   const itemIndex = new Map(items.map((id, i) => [id, i]));
@@ -150,7 +168,7 @@ export function compileGraph(layout: FactoryLayout, tickMs: number): FactoryGrap
   const stacks: ItemStack[] = [];
   recipes.forEach((id, r) => {
     const recipe = rules.recipes.get(id)!;
-    recipeDuration[r] = recipe.durationMs;
+    recipeDuration[r] = scaledMs(recipe.durationMs, speed.craft);
     recipeInStart[r] = stacks.length;
     recipeInCount[r] = recipe.inputs.length;
     stacks.push(...recipe.inputs);
@@ -192,7 +210,7 @@ export function compileGraph(layout: FactoryLayout, tickMs: number): FactoryGrap
     } else if (role.kind === 'miner') {
       nodeKind[lineCount + i] = NODE_MINER;
       const item = layout.minedItem(building.def, building, building.rot);
-      minerPeriod[i] = role.periodMs;
+      minerPeriod[i] = scaledMs(role.periodMs, speed.craft);
       minerYield[i] = item === undefined ? 0 : role.yields.find((y) => y.item === item)!.count;
       slotItems.push(item === undefined ? -1 : itemOf(item));
       outSlotCount[i] = 1;
@@ -263,7 +281,7 @@ export function compileGraph(layout: FactoryLayout, tickMs: number): FactoryGrap
   const out = csr(byOut, (link) => link.src);
   const into = csr(byIn, (link) => link.dst);
 
-  const beltSpeed = Math.floor((CELL * tickMs) / rules.belt.msPerCell);
+  const beltSpeed = Math.floor((CELL * tickMs * speed.belt) / rules.belt.msPerCell);
   return {
     tickMs,
     beltSpeed,

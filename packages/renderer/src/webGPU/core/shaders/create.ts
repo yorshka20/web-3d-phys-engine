@@ -559,6 +559,7 @@ function hgrpNprFamilyIncludes(
     'core/hgrp_transform.wgsl',
     'math/color.wgsl',
     'bindings/hgrp_bindings.wgsl',
+    'bindings/hgrp_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     ...(options.vertex ? ['core/hgrp_vertex.wgsl', 'core/hgrp_npr_vertex_main.wgsl'] : []),
     ...(options.shading
@@ -688,6 +689,7 @@ function hgrpVfxBaseIncludes(
     // Declares the morph-target storage type hgrp_bindings binds in group 1
     'core/gltf_morphing.wgsl',
     'bindings/hgrp_bindings.wgsl',
+    'bindings/hgrp_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     ...lit,
     ...(entries.shared ? [entries.shared] : []),
@@ -711,6 +713,7 @@ function hgrpVfxAdvanceIncludes(permutation: HGRPPermutation): string[] {
     'core/gltf_morphing.wgsl',
     'core/gltf_skinning.wgsl',
     'bindings/hgrp_bindings.wgsl',
+    'bindings/hgrp_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vfx_common.wgsl',
@@ -732,6 +735,7 @@ function hgrpOverlayShadowIncludes(permutation: HGRPPermutation): string[] {
     'core/gltf_morphing.wgsl',
     'core/gltf_skinning.wgsl',
     'bindings/hgrp_bindings.wgsl',
+    'bindings/hgrp_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vertex_main.wgsl',
@@ -995,7 +999,8 @@ export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
   return {
     id: GLTF_INSTANCED_SHADER_ID,
     name: 'GLTF Instanced Shader',
-    description: 'GLTF material shading per instance of an instance batch, with an optional atlas',
+    description:
+      'GLTF material per instance of an instance batch, with an optional atlas, shaded by the scene lighting',
     type: 'render',
     fileName: 'materials/GltfInstanced.wgsl',
     sourceCode: shaderFragmentRegistry.get('materials/GltfInstanced.wgsl') || '',
@@ -1004,7 +1009,9 @@ export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
       'core/uniforms.wgsl',
       'core/gltf_types.wgsl',
       'bindings/gltf_bindings.wgsl',
-      'lighting/gltf_shading.wgsl',
+      'bindings/hgrp_frame_bindings.wgsl',
+      'lighting/hgrp_scene_light.wgsl',
+      'lighting/hgrp_default_lit.wgsl',
     ],
     compilationOptions: {
       vertexFormat: ['gltf'],

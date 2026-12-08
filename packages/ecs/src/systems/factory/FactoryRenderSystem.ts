@@ -8,6 +8,10 @@ import { System } from '../../core/ecs/System';
 import { cargoIconCells, factoryJob } from './factoryJob';
 import { PartBatches, sceneInstances } from './factoryInstances';
 
+// A placement not made yet is drawn see-through in one of these tints (rgb, opacity)
+const GHOST: InstanceBatch['ghost'] = [0.35, 0.8, 1, 0.45];
+const GHOST_BLOCKED: InstanceBatch['ghost'] = [1, 0.25, 0.2, 0.45];
+
 interface Drawn {
   layoutVersion: number;
   readonly layout: PartBatches;
@@ -91,8 +95,10 @@ export class FactoryRenderSystem extends System {
       }));
       component.job = job;
 
+      // The belts' surface flows as fast as the items they carry
+      const flowSpeed = factory.speed.belt;
       render.batches = [
-        ...batchesOf(entity, 'layout', drawn.layout),
+        ...batchesOf(entity, 'layout', drawn.layout, { flowSpeed }),
         ...cargoParts.map((part, draw) =>
           batchOf(entity, `cargo:${draw}`, part, {
             kind: 'stream',
@@ -100,19 +106,28 @@ export class FactoryRenderSystem extends System {
             draw,
           }),
         ),
-        ...batchesOf(entity, 'preview', drawn.preview),
+        ...batchesOf(entity, 'preview', drawn.preview, {
+          flowSpeed,
+          ghost: preview?.blocked ? GHOST_BLOCKED : GHOST,
+        }),
       ];
     }
   }
 }
 
-function batchesOf(entity: Entity, group: string, parts: PartBatches): InstanceBatch[] {
+function batchesOf(
+  entity: Entity,
+  group: string,
+  parts: PartBatches,
+  look: Pick<InstanceBatch, 'ghost' | 'flowSpeed'>,
+): InstanceBatch[] {
   const batches: InstanceBatch[] = [];
   for (const [key, { part, instances, count }] of parts.parts) {
     if (count === 0) continue;
-    batches.push(
-      batchOf(entity, `${group}:${key}`, part, { kind: 'upload', count, data: instances }),
-    );
+    batches.push({
+      ...batchOf(entity, `${group}:${key}`, part, { kind: 'upload', count, data: instances }),
+      ...look,
+    });
   }
   return batches;
 }

@@ -332,6 +332,10 @@ export interface InstanceBatch {
   materialKey: string;
   material: InstanceMaterial;
   atlas?: InstanceAtlas;
+  // Drawn see-through, its colour turned toward rgb, at opacity a: a thing not built yet
+  ghost?: [number, number, number, number];
+  // What a flow material's speeds are multiplied by (1 when absent)
+  flowSpeed?: number;
   records: InstanceRecords;
 }
 

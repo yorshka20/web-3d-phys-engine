@@ -195,13 +195,32 @@ export class FactoryLayout {
     );
   }
 
-  /** The direction of the building output port that sends items into `cell`, if any. */
-  outputInto(cell: Cell): Dir | undefined {
+  /**
+   * The way items enter a belt laid on `cell`: a belt already there keeps its own, else the tail
+   * of a neighbouring belt or a building output port that points into the cell. Starting a belt
+   * on another's end so extends it.
+   */
+  entryInto(cell: Cell): Dir | undefined {
+    const here = this.belts.get(cellKey(cell.x, cell.z));
+    if (here) return here.inDir;
+    for (const side of [0, 1, 2, 3] as const) {
+      const belt = this.belts.get(cellKey(cell.x - DIR_X[side], cell.z - DIR_Z[side]));
+      if (belt?.outDir === side) return side;
+    }
     return this.portBeside(cell, (building) => this.outputPorts(building), 1);
   }
 
-  /** The direction of the building input port that takes items from `cell`, if any. */
-  inputFrom(cell: Cell): Dir | undefined {
+  /**
+   * The way items leave a belt laid on `cell`: a belt already there keeps its own, else the head
+   * of a neighbouring belt or a building input port that takes from the cell.
+   */
+  exitFrom(cell: Cell): Dir | undefined {
+    const here = this.belts.get(cellKey(cell.x, cell.z));
+    if (here) return here.outDir;
+    for (const side of [0, 1, 2, 3] as const) {
+      const belt = this.belts.get(cellKey(cell.x + DIR_X[side], cell.z + DIR_Z[side]));
+      if (belt?.inDir === side) return side;
+    }
     return this.portBeside(cell, (building) => this.inputPorts(building), -1);
   }
 

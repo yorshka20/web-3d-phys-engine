@@ -19,6 +19,7 @@ import {
 import {
   createDerivedShaderModule,
   createShaderModules,
+  FLOW_INSTANCED_SHADER_ID,
   HGRP_PASS_SHADERS,
   HGRPPassShader,
   hgrpPassShaderId,
@@ -402,9 +403,10 @@ describe('HGRP derived shader modules', () => {
         createShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
         createShaderModules().find((module) => module.id === 'hgrp_outline_dissolve_shader')!,
         ...particleShaderIds().map(derive),
-        // The glTF material and its instanced draw splice no defines either
+        // The glTF material, its instanced draw and the instanced belt splice no defines either
         createShaderModules().find((module) => module.id === 'gltf_material_shader')!,
         createShaderModules().find((module) => module.id === 'gltf_instanced_shader')!,
+        createShaderModules().find((module) => module.id === FLOW_INSTANCED_SHADER_ID)!,
         // The factory tick, with its generated params struct
         createShaderModules().find((module) => module.id === 'factory_tick')!,
       ];

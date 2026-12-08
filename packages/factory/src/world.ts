@@ -1,4 +1,11 @@
-import { CELL, compileGraph, type FactoryGraph, NODE_STORAGE } from './graph';
+import {
+  AUTHORED_SPEED,
+  CELL,
+  compileGraph,
+  type FactoryGraph,
+  type FactorySpeed,
+  NODE_STORAGE,
+} from './graph';
 import { cellKey } from './grid';
 import { type BuildingHandle, FactoryLayout } from './layout';
 import type { FactoryRules, ItemId } from './rules';
@@ -23,6 +30,9 @@ export class FactoryWorld {
   state: FactoryState;
   private compiledVersion: number;
   private readonly pins = new Map<BuildingHandle, string | null>();
+  private compiledSpeed: FactorySpeed = AUTHORED_SPEED;
+  /** Takes effect at the next `sync()`, like an edit. */
+  speed: FactorySpeed = AUTHORED_SPEED;
 
   constructor(
     readonly rules: FactoryRules,
@@ -41,13 +51,18 @@ export class FactoryWorld {
 
   /** Whether edits wait for the next `sync()`. */
   get dirty(): boolean {
-    return this.compiledVersion !== this.layout.version || this.pins.size > 0;
+    return (
+      this.compiledVersion !== this.layout.version ||
+      this.compiledSpeed !== this.speed ||
+      this.pins.size > 0
+    );
   }
 
   sync(): void {
-    if (this.compiledVersion !== this.layout.version) {
+    if (this.compiledVersion !== this.layout.version || this.compiledSpeed !== this.speed) {
       const snapshot = takeSnapshot(this.graph, this.state);
-      this.graph = compileGraph(this.layout, this.options.tickMs);
+      this.graph = compileGraph(this.layout, this.options.tickMs, this.speed);
+      this.compiledSpeed = this.speed;
       this.state = new FactoryState(this.graph);
       restoreSnapshot(this.graph, this.state, snapshot);
       this.state.tick = snapshot.tick;

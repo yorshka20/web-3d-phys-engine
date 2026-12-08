@@ -19,6 +19,13 @@ struct FlowMaterial {
     arrow_cell: vec4<f32>,
 }
 
+// materials/GltfInstanced.wgsl InstanceBatchUniforms
+struct InstanceBatchUniforms {
+    atlas: vec4<f32>,
+    ghost: vec4<f32>,
+    flow: vec4<f32>,
+}
+
 struct FlowVertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -26,6 +33,7 @@ struct FlowVertexOutput {
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
+@group(1) @binding(1) var<uniform> batch: InstanceBatchUniforms;
 @group(2) @binding(0) var<uniform> material: FlowMaterial;
 @group(2) @binding(1) var body_texture: texture_2d<f32>;
 @group(2) @binding(2) var sweep_texture: texture_2d<f32>;
@@ -46,7 +54,7 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> FlowVertexOutput 
 // A layer's coordinate along V: one period per spacing, moved by speed × time toward the
 // textures' top (decreasing V), where an arrow's tip points
 fn travel(v: f32, layer: vec4<f32>) -> f32 {
-    return (v + time_data.time * layer.x) / max(layer.y, 1e-3);
+    return (v + time_data.time * layer.x * batch.flow.x) / max(layer.y, 1e-3);
 }
 
 @fragment
@@ -75,5 +83,8 @@ fn fs_main(input: FlowVertexOutput) -> @location(0) vec4<f32> {
     let lit = arrow * material.arrows.z;
     let rgb = material.color.rgb * (1.0 + glow) + vec3<f32>(lit);
     let alpha = body.g * clamp(material.color.a + max(glow, lit), 0.0, 1.0);
+    if batch.ghost.a > 0.0 {
+        return vec4<f32>(mix(rgb, batch.ghost.rgb, 0.6), alpha * batch.ghost.a);
+    }
     return vec4<f32>(rgb, alpha);
 }

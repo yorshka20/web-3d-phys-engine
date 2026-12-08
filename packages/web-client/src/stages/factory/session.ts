@@ -3,6 +3,7 @@ import {
   type BuildingHandle,
   type BeltEnds,
   type Cell,
+  type FactorySpeed,
   footprintSize,
   type PlaceCheck,
   type Rotation,
@@ -12,6 +13,7 @@ import {
 } from '@factory/index';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import type { HGRPFactoryCatalog } from '@hgrp/formats/factory';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 export type FactoryTool =
@@ -56,7 +58,14 @@ export interface FactoryUIState {
   readonly inspection?: FactoryInspection;
   readonly paused: boolean;
   readonly tick: number;
+  /** The buildings on the digit keys 1–9; kept across visits */
+  readonly hotbar: readonly (string | null)[];
+  /** The building menu, open; picking in it fills `slot` when there is one */
+  readonly menu?: { readonly slot?: number };
+  readonly speed: FactorySpeed;
 }
+
+export const HOTBAR_SLOTS = 9;
 
 const INSPECT_INTERVAL_MS = 200;
 
@@ -66,15 +75,26 @@ const INSPECT_INTERVAL_MS = 200;
  * the stage, which disposes it.
  */
 export class FactorySession {
-  readonly store: StoreApi<FactoryUIState> = createStore<FactoryUIState>()(() => ({
-    ready: false,
-    editing: false,
-    view: 'normal',
-    tool: { kind: 'select' },
-    rotation: 0,
-    paused: false,
-    tick: 0,
-  }));
+  readonly store: StoreApi<FactoryUIState> = createStore<FactoryUIState>()(
+    persist(
+      (): FactoryUIState => ({
+        ready: false,
+        editing: false,
+        view: 'normal',
+        tool: { kind: 'select' },
+        rotation: 0,
+        paused: false,
+        tick: 0,
+        hotbar: Array<string | null>(HOTBAR_SLOTS).fill(null),
+        speed: { belt: 1, craft: 1 },
+      }),
+      {
+        name: 'factory-hotbar',
+        storage: createJSONStorage(() => localStorage),
+        partialize: (state) => ({ hotbar: state.hotbar }),
+      },
+    ),
+  );
   catalog?: HGRPFactoryCatalog;
   private factory?: FactoryComponent;
   private assets?: HGRPAssetSet;
@@ -87,7 +107,11 @@ export class FactorySession {
     this.factory = factory;
     this.catalog = catalog;
     this.assets = assets;
-    this.store.setState({ ready: true });
+    // A slot naming a building this factory does not have is empty
+    const hotbar = this.store
+      .getState()
+      .hotbar.map((id) => (id && factory.factory.rules.buildings.has(id) ? id : null));
+    this.store.setState({ ready: true, hotbar, speed: factory.factory.speed });
   }
 
   fail(error: unknown): void {
@@ -121,7 +145,53 @@ export class FactorySession {
 
   setEditing(editing: boolean): void {
     this.store.setState({ editing });
-    if (!editing) this.setTool({ kind: 'select' });
+    if (!editing) {
+      this.closeMenu();
+      this.setTool({ kind: 'select' });
+    }
+  }
+
+  /** A digit key or a click on a hotbar slot: its building in hand, or with none, the menu to pick one. */
+  useSlot(slot: number): void {
+    if (!this.store.getState().editing) return;
+    const building = this.store.getState().hotbar[slot];
+    if (building) this.setTool({ kind: 'build', building });
+    else this.openMenu(slot);
+  }
+
+  clearSlot(slot: number): void {
+    const hotbar = [...this.store.getState().hotbar];
+    hotbar[slot] = null;
+    this.store.setState({ hotbar });
+  }
+
+  openMenu(slot?: number): void {
+    if (!this.store.getState().editing) return;
+    this.store.setState({ menu: { slot } });
+  }
+
+  closeMenu(): void {
+    this.store.setState({ menu: undefined });
+  }
+
+  /** A building picked in the menu: into the slot it was opened for, and in hand. */
+  pick(building: string): void {
+    const { menu } = this.store.getState();
+    if (menu?.slot !== undefined) {
+      const hotbar = [...this.store.getState().hotbar];
+      hotbar[menu.slot] = building;
+      this.store.setState({ hotbar });
+    }
+    this.closeMenu();
+    this.setTool({ kind: 'build', building });
+  }
+
+  /** How much faster than authored the belts run and the machines work. */
+  setSpeed(speed: Partial<FactorySpeed>): void {
+    if (!this.factory) return;
+    const next = { ...this.store.getState().speed, ...speed };
+    this.factory.factory.speed = next;
+    this.store.setState({ speed: next });
   }
 
   setView(view: FactoryView): void {
@@ -141,9 +211,11 @@ export class FactorySession {
     this.updatePreview();
   }
 
-  /** Esc: drop the belt being laid, or with none, put the tool down. */
+  /** Esc: close the menu, drop the belt being laid, or with neither, put the tool down. */
   cancel(): void {
-    if (this.beltStart) {
+    if (this.store.getState().menu) {
+      this.closeMenu();
+    } else if (this.beltStart) {
       this.beltStart = undefined;
       this.updatePreview();
     } else {
@@ -178,6 +250,11 @@ export class FactorySession {
   click(cell: Cell): void {
     const factory = this.factory?.factory;
     if (!factory) return;
+    // A click in the scene while the menu is open only closes it
+    if (this.store.getState().menu) {
+      this.closeMenu();
+      return;
+    }
     const { tool, rotation } = this.store.getState();
     switch (tool.kind) {
       case 'select': {
@@ -227,8 +304,7 @@ export class FactorySession {
   }
 
   // The belt being laid (a single cell before it starts): an L from its start (along x, then
-  // z) to `end`, turning onto a building's output port at its start and into an input port at
-  // its end
+  // z) to `end`, joining at its ends the belts and ports it meets
   private beltTo(end: Cell): { path: Cell[]; ends: BeltEnds } | undefined {
     const start = this.beltStart ?? end;
     const layout = this.factory?.factory.layout;
@@ -241,7 +317,7 @@ export class FactorySession {
     const facing = path.length === 1 ? this.store.getState().rotation : undefined;
     return {
       path,
-      ends: { start: layout.outputInto(start) ?? facing, end: layout.inputFrom(end) },
+      ends: { start: layout.entryInto(start) ?? facing, end: layout.exitFrom(end) },
     };
   }
 
@@ -262,12 +338,17 @@ export class FactorySession {
         component.preview = {
           buildings: [{ def, ...origin, rot: rotation, width, depth }],
           belts: [],
+          blocked: !check.ok,
         };
       }
     } else if (cell && tool.kind === 'belt') {
       const belts = this.beltTo(cell);
       const planned = belts && component.factory.layout.planBelt(belts.path, belts.ends);
-      component.preview = { buildings: [], belts: planned ?? [] };
+      const onBuilding = belts?.path.some((c) => {
+        const occupant = component.factory.layout.occupantAt(c);
+        return occupant !== undefined && 'handle' in occupant;
+      });
+      component.preview = { buildings: [], belts: planned ?? [], blocked: onBuilding };
     }
     if (blocked !== this.store.getState().blocked) this.store.setState({ blocked });
   }

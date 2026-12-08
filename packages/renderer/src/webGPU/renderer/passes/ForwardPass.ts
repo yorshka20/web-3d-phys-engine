@@ -234,7 +234,12 @@ export class ForwardPass {
     // so the transparent walk starts from a fresh state cache.
     this.stages.furPrepassStage.encode(renderPass, furPrepass, frameData);
     this.encode(renderPass, opaque, frameData, frame, {});
-    this.stages.instanceStage.encode(renderPass, instanced, instanceMaterials);
+    this.stages.instanceStage.encode(
+      renderPass,
+      instanced,
+      instanceMaterials,
+      this.targets.getHGRPFrameBindGroup(),
+    );
     this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
     this.stages.outlineStage.encode(renderPass, outline, frameData);
     this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);

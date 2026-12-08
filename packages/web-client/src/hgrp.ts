@@ -14,5 +14,6 @@ window.addEventListener('load', () => {
     camera: HGRP_CAMERA,
     coordinate: false,
     targetIndicator: false,
+    cameraShortcuts: true,
   });
 });

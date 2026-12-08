@@ -31,6 +31,8 @@ window.addEventListener('load', () => {
     // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it.
     // The factory's tools take the marker's key
     targetIndicator: stage !== 'hgrp' && stage !== 'factory',
+    // The factory frames no character, and its digits are the build hotbar
+    cameraShortcuts: stage !== 'factory',
   });
 });
 

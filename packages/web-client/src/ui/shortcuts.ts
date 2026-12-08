@@ -103,21 +103,6 @@ registerShortcut({
     zh: '按住时释放鼠标指针（操控模式）',
   },
 });
-registerShortcut({
-  code: 'KeyE',
-  key: 'E',
-  description: { en: 'Skill (controlled character)', zh: '战技（操控角色）' },
-});
-registerShortcut({
-  code: 'KeyQ',
-  key: 'Q',
-  description: { en: 'Ultimate skill (controlled character)', zh: '终结技（操控角色）' },
-});
-registerShortcut({
-  code: 'KeyR',
-  key: 'R',
-  description: { en: 'Combo skill (controlled character)', zh: '连携技（操控角色）' },
-});
 
 const HINT_STYLE = `
 #shortcut-hint {

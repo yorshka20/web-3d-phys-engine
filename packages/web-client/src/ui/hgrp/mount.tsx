@@ -93,6 +93,18 @@ export function mountHGRPWorkbench(world: World): () => void {
     when: isControlling,
   });
 
+  // The controlled character's skill keys, which Input3DSystem reads: listed for the hint, and
+  // held so no stage key takes them while a character is controlled
+  const offSkills = (
+    [
+      ['KeyE', 'E', { en: 'Skill (controlled character)', zh: '战技（操控角色）' }],
+      ['KeyQ', 'Q', { en: 'Ultimate skill (controlled character)', zh: '终结技（操控角色）' }],
+      ['KeyR', 'R', { en: 'Combo skill (controlled character)', zh: '连携技（操控角色）' }],
+    ] as const
+  ).map(([code, key, description]) =>
+    registerShortcut({ code, key, description: { ...description }, when: isControlling }),
+  );
+
   const offSlower = registerShortcut({
     code: 'BracketLeft',
     key: '[',
@@ -124,6 +136,7 @@ export function mountHGRPWorkbench(world: World): () => void {
     offFreeCamera();
     offHelp();
     for (const off of offSquad) off();
+    for (const off of offSkills) off();
     root.unmount();
     disconnect();
     host.remove();

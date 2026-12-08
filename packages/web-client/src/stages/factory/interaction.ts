@@ -8,7 +8,7 @@ import type { Cell } from '@factory/index';
 import { orbitPickRay } from '../../ui/camera/pick';
 import { registerShortcut } from '../../ui/shortcuts';
 import { FactoryCameraViews } from './camera';
-import type { FactorySession } from './session';
+import { type FactorySession, HOTBAR_SLOTS } from './session';
 
 /**
  * The factory's pointer and keys: the left button uses the tool in hand on the grid cell under
@@ -92,11 +92,28 @@ export function installFactoryInput(world: World, session: FactorySession): () =
       },
     }),
     registerShortcut({
-      code: 'KeyT',
-      key: 'T',
+      code: 'KeyR',
+      key: 'R',
       description: { en: 'Turn what is being placed', zh: '旋转要放置的建筑或传送带' },
       handler: () => session.rotate(),
     }),
+    registerShortcut({
+      code: 'KeyM',
+      key: 'M',
+      description: { en: 'Building menu', zh: '建筑菜单' },
+      handler: () => (session.store.getState().menu ? session.closeMenu() : session.openMenu()),
+    }),
+    ...Array.from({ length: HOTBAR_SLOTS }, (_, slot) =>
+      registerShortcut({
+        code: `Digit${slot + 1}`,
+        key: `${slot + 1}`,
+        description: {
+          en: `Hotbar slot ${slot + 1}: its building, or pick one`,
+          zh: `快捷栏 ${slot + 1}：拿起该建筑，空位则打开菜单选择`,
+        },
+        handler: () => session.useSlot(slot),
+      }),
+    ),
     registerShortcut({
       code: 'KeyB',
       key: 'B',

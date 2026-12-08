@@ -124,10 +124,53 @@ describe('FactoryWorld', () => {
   it('finds the ports a belt cell meets', () => {
     const { world } = smeltLine();
     // The miner's front row outputs toward -z; the furnace's back row takes items moving -z
-    expect(world.layout.outputInto({ x: 11, z: 9 })).toBe(2);
-    expect(world.layout.inputFrom({ x: 11, z: 3 })).toBe(2);
-    expect(world.layout.outputInto({ x: 9, z: 9 })).toBeUndefined();
-    expect(world.layout.inputFrom({ x: 11, z: 4 })).toBeUndefined();
+    expect(world.layout.entryInto({ x: 11, z: 9 })).toBe(2);
+    expect(world.layout.exitFrom({ x: 11, z: 3 })).toBe(2);
+    expect(world.layout.entryInto({ x: 9, z: 9 })).toBeUndefined();
+    expect(world.layout.exitFrom({ x: 12, z: 4 })).toBeUndefined();
+  });
+
+  it('runs belts and machines faster at a raised speed', () => {
+    const { world } = smeltLine();
+    world.sync();
+    const { beltSpeed, recipeDuration, minerPeriod } = world.graph;
+    world.speed = { belt: 2, craft: 4 };
+    expect(world.dirty).toBe(true);
+    world.sync();
+    expect(world.graph.beltSpeed).toBe(beltSpeed * 2);
+    expect(Array.from(world.graph.recipeDuration)).toEqual(
+      Array.from(recipeDuration, (ms) => Math.round(ms / 4)),
+    );
+    expect(Array.from(world.graph.minerPeriod)).toEqual(
+      Array.from(minerPeriod, (ms) => (ms > 0 ? Math.round(ms / 4) : ms)),
+    );
+  });
+
+  it('extends a belt laid from either of its ends', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    const run = (x0: number, x1: number): Cell[] =>
+      Array.from({ length: Math.abs(x1 - x0) + 1 }, (_, i) => ({
+        x: x0 + i * Math.sign(x1 - x0),
+        z: 0,
+      }));
+    world.layout.placeBelt(run(0, 2));
+    // Past the tail, from the tail cell itself, and up to the head
+    expect(world.layout.entryInto({ x: 3, z: 0 })).toBe(1);
+    expect(world.layout.entryInto({ x: 2, z: 0 })).toBe(1);
+    expect(world.layout.exitFrom({ x: -1, z: 0 })).toBe(1);
+    const lay = (path: Cell[]) =>
+      world.layout.placeBelt(path, {
+        start: world.layout.entryInto(path[0]),
+        end: world.layout.exitFrom(path[path.length - 1]),
+      });
+    lay([
+      { x: 2, z: 0 },
+      { x: 2, z: 1 },
+    ]);
+    lay(run(-2, -1));
+    world.sync();
+    expect(world.graph.lineCount).toBe(1);
+    expect(world.graph.lineCellCount[0]).toBe(6);
   });
 
   it('turns a belt at its ends onto the ports it joins', () => {

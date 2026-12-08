@@ -203,9 +203,9 @@ let installed: CameraViews | undefined;
  * Create the app's camera views and bind their keys. One per app, installed by main once the
  * camera entity exists: the camera is global, like its panel, and the stages reach it here.
  */
-export function installCameraViews(world: World, camera: Entity): CameraViews {
+export function installCameraViews(world: World, camera: Entity, shortcuts: boolean): CameraViews {
   installed = new CameraViews(world, camera);
-  registerCameraShortcuts(installed);
+  if (shortcuts) registerCameraShortcuts(installed);
   return installed;
 }
 
