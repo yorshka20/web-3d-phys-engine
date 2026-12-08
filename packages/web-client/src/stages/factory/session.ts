@@ -3,11 +3,15 @@ import {
   type BuildingHandle,
   type BuildingPlacement,
   type BeltEnds,
+  blueprintFits,
+  buildBlueprint,
   type BuildingRole,
+  captureBlueprint,
   type Cell,
   cellKey,
   DIR_X,
   DIR_Z,
+  type FactoryBlueprint,
   type FactoryLayout,
   type FactorySave,
   type FactorySpeed,
@@ -15,6 +19,8 @@ import {
   type Layer,
   footprintSize,
   type PlaceCheck,
+  placeBlueprint,
+  type PlacedBlueprint,
   type PlacedBelt,
   type PlacedBuilding,
   type PlacedPort,
@@ -23,14 +29,8 @@ import {
   STATUS_UNPOWERED,
   STATUS_WORKING,
   turn,
-} from '@factory/index';
-import {
-  captureBlueprint,
-  type FactoryBlueprint,
-  placeBlueprint,
-  type PlacedBlueprint,
   turnBlueprint,
-} from './blueprint';
+} from '@factory/index';
 import type { FactoryCameraViews } from './camera';
 import { itemRanks } from './items';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
@@ -527,8 +527,10 @@ export class FactorySession {
     const copied = captureBlueprint(factory, buildings, belts);
     for (const cell of [...buildings, ...belts]) layout.remove(cell);
     const turned = placeBlueprint(turnBlueprint(copied, rules, 1), rules, copied.anchor);
-    const placed = this.blocks(turned) ? placeBlueprint(copied, rules, copied.anchor) : turned;
-    this.setSelection(...this.build(placed));
+    const placed = blueprintFits(layout, turned)
+      ? turned
+      : placeBlueprint(copied, rules, copied.anchor);
+    this.select(buildBlueprint(this.factory!.factory, placed));
     this.updatePreview();
   }
 
@@ -546,6 +548,10 @@ export class FactorySession {
       if (belt) belts.push(belt);
     }
     return { buildings, belts };
+  }
+
+  private select(built: { buildings: BuildingHandle[]; belts: number[] }): void {
+    this.setSelection(built.buildings, built.belts);
   }
 
   private setSelection(buildings: Iterable<BuildingHandle>, belts: Iterable<number>): void {
@@ -653,7 +659,7 @@ export class FactorySession {
         break;
       case 'paste': {
         const placed = this.pasteAt(cell);
-        if (placed && !this.blocks(placed)) this.build(placed);
+        if (placed && !this.blocks(placed)) buildBlueprint(factory, placed);
         break;
       }
     }
@@ -671,22 +677,15 @@ export class FactorySession {
   // A blueprint goes down whole or not at all: on free cells only, or with `own`, on cells
   // the selection holds too (it is the selection being moved)
   private blocks(placed: PlacedBlueprint, own = false): boolean {
-    const layout = this.factory!.factory.layout;
-    const taken = (x: number, z: number) => {
-      const occupant = layout.occupantAt({ x, z });
-      if (!occupant) return false;
-      if (!own) return true;
-      return 'handle' in occupant
-        ? !this.selection.buildings.has(occupant.handle)
-        : !this.selection.belts.has(cellKey(occupant.x, occupant.z));
-    };
-    return (
-      placed.buildings.some((b) => {
-        for (let dz = 0; dz < b.depth; dz++) {
-          for (let dx = 0; dx < b.width; dx++) if (taken(b.x + dx, b.z + dz)) return true;
-        }
-        return false;
-      }) || placed.belts.some((b) => taken(b.x, b.z))
+    return !blueprintFits(
+      this.factory!.factory.layout,
+      placed,
+      own
+        ? (occupant) =>
+            'handle' in occupant
+              ? this.selection.buildings.has(occupant.handle)
+              : this.selection.belts.has(cellKey(occupant.x, occupant.z))
+        : undefined,
     );
   }
 
@@ -722,7 +721,7 @@ export class FactorySession {
       const layout = this.factory!.factory.layout;
       const { buildings, belts } = this.selected();
       for (const item of [...buildings, ...belts]) layout.remove(item);
-      this.setSelection(...this.build(placed));
+      this.select(buildBlueprint(this.factory!.factory, placed));
     }
     this.updatePreview();
   }
@@ -733,24 +732,6 @@ export class FactorySession {
       x: anchor.x + cell.x - moving.from.x,
       z: anchor.z + cell.z - moving.from.z,
     });
-  }
-
-  /** Puts a blueprint down; returns the new buildings and the belt cells, by `cellKey`. */
-  private build(placed: PlacedBlueprint): [BuildingHandle[], number[]] {
-    const factory = this.factory!.factory;
-    const { layout } = factory;
-    const handles: BuildingHandle[] = [];
-    for (const { def, x, z, rot, source } of placed.buildings) {
-      const handle = layout.place(def.id, { x, z }, rot);
-      handles.push(handle);
-      if (source.mined) layout.setMinedItem(handle, source.mined);
-      source.outputs.forEach((item, port) => item && layout.setOutputItem(handle, port, item));
-      if (source.recipe) factory.setRecipe(handle, source.recipe);
-    }
-    for (const belt of placed.belts) {
-      layout.placeBelt([belt], { start: belt.inDir, end: belt.outDir }, belt.layer);
-    }
-    return [handles, placed.belts.map((b) => cellKey(b.x, b.z))];
   }
 
   /** Where a building goes when the pointer is on `cell`: its footprint centred there. */

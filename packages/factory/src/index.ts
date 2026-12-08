@@ -7,3 +7,4 @@ export * from './state';
 export * from './tick';
 export * from './world';
 export * from './views';
+export * from './blueprint';

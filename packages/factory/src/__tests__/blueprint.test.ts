@@ -1,7 +1,7 @@
-import type { BuildingDef, FactoryRules } from '@factory/index';
-import { FactoryLayout } from '@factory/index';
 import { describe, expect, it } from 'vitest';
 import { type FactoryBlueprint, placeBlueprint, turnBlueprint } from '../blueprint';
+import { FactoryLayout } from '../layout';
+import type { BuildingDef, FactoryRules } from '../rules';
 
 // A 2 x 3 box with one output on its front row
 const box = {

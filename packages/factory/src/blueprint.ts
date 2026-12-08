@@ -1,15 +1,13 @@
-import {
-  type BuildingPlacement,
-  type Cell,
-  type FactoryRules,
-  type FactoryWorld,
-  footprintSize,
-  type ItemId,
-  type PlacedBelt,
-  type PlacedBuilding,
-  type Rotation,
-  turn,
-} from '@factory/index';
+import { type Cell, cellKey, footprintSize, type Rotation, turn } from './grid';
+import type {
+  BuildingHandle,
+  BuildingPlacement,
+  FactoryLayout,
+  PlacedBelt,
+  PlacedBuilding,
+} from './layout';
+import type { FactoryRules, ItemId } from './rules';
+import type { FactoryWorld } from './world';
 
 /** A copied building: its footprint's min corner relative to the blueprint's anchor, and its settings. */
 export interface BlueprintBuilding {
@@ -128,4 +126,50 @@ export function placeBlueprint(
     }),
     belts: blueprint.belts.map((b) => ({ ...b, x: at.x + b.x, z: at.z + b.z })),
   };
+}
+
+/**
+ * Whether a blueprint goes down whole: every cell it covers is free, or holds something
+ * `replaceable` (what is being moved, and goes away before the blueprint is built).
+ */
+export function blueprintFits(
+  layout: FactoryLayout,
+  placed: PlacedBlueprint,
+  replaceable?: (occupant: PlacedBuilding | PlacedBelt) => boolean,
+): boolean {
+  const taken = (x: number, z: number) => {
+    const occupant = layout.occupantAt({ x, z });
+    return occupant !== undefined && !replaceable?.(occupant);
+  };
+  return !(
+    placed.buildings.some((b) => {
+      for (let dz = 0; dz < b.depth; dz++) {
+        for (let dx = 0; dx < b.width; dx++) if (taken(b.x + dx, b.z + dz)) return true;
+      }
+      return false;
+    }) || placed.belts.some((b) => taken(b.x, b.z))
+  );
+}
+
+/**
+ * Builds a placed blueprint into `factory`, each building with its copied settings; returns the
+ * new buildings and the belt cells, by `cellKey`.
+ */
+export function buildBlueprint(
+  factory: FactoryWorld,
+  placed: PlacedBlueprint,
+): { readonly buildings: BuildingHandle[]; readonly belts: number[] } {
+  const { layout } = factory;
+  const buildings: BuildingHandle[] = [];
+  for (const { def, x, z, rot, source } of placed.buildings) {
+    const handle = layout.place(def.id, { x, z }, rot);
+    buildings.push(handle);
+    if (source.mined) layout.setMinedItem(handle, source.mined);
+    source.outputs.forEach((item, port) => item && layout.setOutputItem(handle, port, item));
+    if (source.recipe) factory.setRecipe(handle, source.recipe);
+  }
+  for (const belt of placed.belts) {
+    layout.placeBelt([belt], { start: belt.inDir, end: belt.outDir }, belt.layer);
+  }
+  return { buildings, belts: placed.belts.map((b) => cellKey(b.x, b.z)) };
 }
