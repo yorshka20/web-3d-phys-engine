@@ -2,7 +2,8 @@ import { VertexFormat } from '../../../geometry';
 import { Inject, Injectable } from '../decorators';
 import { ServiceTokens } from '../decorators/DIContainer';
 import { WebGPUResourceManager } from '../ResourceManager';
-import { createDerivedShaderModule, createShaderModules } from './create';
+import type { MaterialFamilies } from '../materialFamily';
+import { createShaderModules } from './create';
 import { ShaderCompiler } from './ShaderCompiler';
 import {
   CompiledShader,
@@ -17,8 +18,8 @@ import {
  * WebGPU shader manager: holds the shader module catalog and compiles a module the first time
  * something asks for it (a pipeline, a pass stage). Nothing is compiled at startup, so a shader
  * no material or pass in the scene uses costs nothing. Ids the catalog does not list are
- * derived on demand (createDerivedShaderModule): the HGRP permutation shaders exist only for
- * the permutations the loaded materials resolve to.
+ * derived on demand by the material families (MaterialFamily.deriveShaderModule): a family's
+ * permutation shaders exist only for the permutations the loaded materials resolve to.
  */
 @Injectable(ServiceTokens.SHADER_MANAGER)
 export class ShaderManager {
@@ -30,6 +31,9 @@ export class ShaderManager {
 
   @Inject(ServiceTokens.SHADER_COMPILER)
   private accessor shaderCompiler!: ShaderCompiler;
+
+  @Inject(ServiceTokens.MATERIAL_FAMILIES)
+  private accessor families!: MaterialFamilies;
 
   // Legacy custom shader registry (for backward compatibility) - DEPRECATED
   // @deprecated Use compiledShaders instead
@@ -48,7 +52,7 @@ export class ShaderManager {
   // (every shader module was created twice; found via a WebGPU Inspector frame capture,
   // 2026-09-01).
   initialize(): void {
-    for (const module of createShaderModules()) {
+    for (const module of [...createShaderModules(), ...this.families.shaderModules()]) {
       this.registerShaderModule(module);
     }
     console.log(`Registered ${this.shaderModules.size} shader modules (compiled on first use)`);
@@ -63,7 +67,7 @@ export class ShaderManager {
     if (registered) {
       return registered;
     }
-    const derived = createDerivedShaderModule(id);
+    const derived = this.families.deriveShaderModule(id);
     if (derived) {
       this.registerShaderModule(derived);
     }

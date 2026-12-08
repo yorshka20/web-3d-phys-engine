@@ -163,10 +163,12 @@ describe('render dump', () => {
       quiet.forEach((k) => (console[k] = () => {}));
       try {
         const { WebGPURenderer } = await import('@renderer/webGPU/renderer/WebGPURenderer');
+        const { createHGRPMaterialFamily } = await import('@renderer/webGPU/hgrp/family');
         const renderer = await WebGPURenderer.create(
           canvas as unknown as HTMLElement,
           'dump',
           canvas,
+          { materialFamilies: [createHGRPMaterialFamily()] },
         );
         const frame = frameOf(loadMaterials());
         await renderer.preload(frame);

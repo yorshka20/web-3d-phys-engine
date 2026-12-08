@@ -4,6 +4,7 @@ import type { GeometryManager } from '../GeometryManager';
 import type { GPUPassTimer } from '../GPUPassTimer';
 import type { GPUResourceCoordinator } from '../GPUResourceCoordinator';
 import type { MaterialBinder } from '../MaterialBinder';
+import type { MaterialFamilies } from '../materialFamily';
 import type { MaterialManager } from '../MaterialManager';
 import type { MVPUniformManager } from '../MVPUniformManager';
 import type { ParticleBufferManager } from '../ParticleBufferManager';
@@ -63,6 +64,7 @@ export const ServiceTokens = {
   PMX_ANIMATION_BUFFER_MANAGER: token<PMXAnimationBufferManager>('PMXAnimationBufferManager'),
   PARTICLE_BUFFER_MANAGER: token<ParticleBufferManager>('ParticleBufferManager'),
   GPU_PASS_TIMER: token<GPUPassTimer>('GPUPassTimer'),
+  MATERIAL_FAMILIES: token<MaterialFamilies>('MaterialFamilies'),
   WEBGPU_DEVICE: token<GPUDevice>('WebGPUDevice'),
   WEBGPU_CONTEXT: token<WebGPUContext>('WebGPUContext'),
 } as const;

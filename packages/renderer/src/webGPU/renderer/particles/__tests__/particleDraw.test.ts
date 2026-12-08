@@ -11,7 +11,7 @@ import { createHGRPMaterialFromPreset } from '../../../../material/hgrp';
 import { WebGPUMaterialDescriptor } from '../../../../material/types';
 import { particlePipelineState } from '../../../core/pipeline/particlePipeline';
 import { createParticleInstanceBufferLayout } from '../../../core/pipeline/vertexLayouts';
-import { createDerivedShaderModule } from '../../../core/shaders/create';
+import { deriveHGRPShaderModule } from '../../../hgrp/shaderModules';
 import { shaderFragmentRegistry } from '../../../core/shaders/registry';
 import { buildDrawLists, isParticleDraw, TransparentDrawItem } from '../../frame/DrawListBuilder';
 
@@ -150,7 +150,7 @@ describe('HGRP effect materials on particles', () => {
       `hgrp_vfxbase_particle_shader@uv-uv2-custom1${vfx.customShaderId!.slice('hgrp_vfxbase_shader'.length)}`,
     );
     // The particle expansion, never the glTF mesh stage
-    const module = createDerivedShaderModule(state.shaderId)!;
+    const module = deriveHGRPShaderModule(state.shaderId)!;
     expect(module.includes).toContain('core/particle_expand.wgsl');
     expect(module.includes).not.toContain('core/gltf_skinning.wgsl');
   });

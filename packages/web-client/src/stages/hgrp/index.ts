@@ -1,4 +1,6 @@
 import { World } from '@ecs/core/ecs/World';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
+import { createHGRPMaterialFamily } from '@renderer/webGPU/hgrp/family';
 import { sceneLights } from '@renderer/webGPU/renderer/sceneLights';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
@@ -21,6 +23,11 @@ export const HGRP_CAMERA: CameraConfig = {
   elevationDegrees: 8,
   fov: 30,
 };
+
+// What the renderer is created with to draw the HGRP materials
+export function hgrpRendererExtensions(): RendererExtensions {
+  return { materialFamilies: [createHGRPMaterialFamily()] };
+}
 
 // `mountUI` mounts the workbench: the entry's to supply, so the published page loads it as a
 // chunk of its own that imports the stage and never the other way round

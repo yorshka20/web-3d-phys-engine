@@ -6,6 +6,7 @@ import { MVPUniformManager, TimeManager, WebGPUContext, WebGPUResourceManager } 
 import { BindGroupManager } from '../core/BindGroupManager';
 import { BufferManager } from '../core/BufferManager';
 import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../core/decorators';
+import type { RendererExtensions } from '../core/materialFamily';
 import { initializeRendererServices, provideRendererServices } from '../core/services';
 import { GeometryManager } from '../core/GeometryManager';
 import { GPUPassTimer } from '../core/GPUPassTimer';
@@ -235,6 +236,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     rootElement: HTMLElement,
     name: string,
     canvas: HTMLCanvasElement,
+    extensions: RendererExtensions = {},
   ): Promise<WebGPURenderer> {
     const context = new WebGPUContext();
     await context.initialize(canvas, {
@@ -248,7 +250,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     AssetLoader.compressedTextureTarget = compressedTextureTarget(context.getDevice().features);
 
-    const renderer = new WebGPURenderer(rootElement, name, canvas, context);
+    const renderer = new WebGPURenderer(rootElement, name, canvas, context, extensions);
 
     // After construction, not during provideRendererServices: an @Inject declaration is
     // recorded when its owner is constructed, and the passes are constructed by the
@@ -268,6 +270,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     private name: string,
     canvas: HTMLCanvasElement,
     context: WebGPUContext,
+    extensions: RendererExtensions,
   ) {
     const width = rootElement.clientWidth;
     const height = rootElement.clientHeight;
@@ -278,7 +281,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.context = context;
 
     // Pass the already initialized context so every service shares one device instance
-    this.diContainer = provideRendererServices(context.getDevice(), context);
+    this.diContainer = provideRendererServices(context.getDevice(), context, extensions);
 
     // The services themselves are constructed and registered by provideRendererServices
     // above; the @Inject fields on this class resolve them on access. The renderer used to

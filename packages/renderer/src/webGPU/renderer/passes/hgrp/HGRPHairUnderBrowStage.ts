@@ -15,7 +15,7 @@ import { MaterialBinder } from '../../../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
-import { hgrpPassShaderId } from '../../../core/shaders/create';
+import { hgrpPassShaderId } from '../../../hgrp/shaderModules';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';

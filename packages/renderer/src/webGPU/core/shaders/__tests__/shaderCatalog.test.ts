@@ -15,20 +15,23 @@ import {
   HGRPShaderVariant,
   hgrpSlotOwners,
   hgrpSubsystemInclude,
+  hgrpGeneratedFragment,
 } from '../../../../material/hgrp';
+import { createShaderModules, FLOW_INSTANCED_SHADER_ID, ICON_INSTANCED_SHADER_ID } from '../create';
 import {
-  createDerivedShaderModule,
-  createShaderModules,
-  FLOW_INSTANCED_SHADER_ID,
+  deriveHGRPShaderModule,
   HGRP_PASS_SHADERS,
-  ICON_INSTANCED_SHADER_ID,
   HGRPPassShader,
   hgrpPassShaderId,
-} from '../create';
+  hgrpShaderModules,
+} from '../../../hgrp/shaderModules';
 import { hgrpDissolveClipWgsl } from '../dissolveClip';
-import { resolveShaderFragment, shaderFragmentRegistry } from '../registry';
+import { resolveShaderFragment as resolveFile, shaderFragmentRegistry } from '../registry';
 import { composeShaderSource } from '../compose';
 import { ShaderModule } from '../types/shader';
+
+// A fragment as the renderer resolves it with the HGRP family registered
+const fragment = (path: string) => resolveFile(path, hgrpGeneratedFragment);
 
 const VARIANTS = Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[];
 
@@ -178,7 +181,7 @@ function findRedeclarations(source: string): string[] {
 }
 
 function derive(id: string): ShaderModule {
-  const module = createDerivedShaderModule(id);
+  const module = deriveHGRPShaderModule(id);
   expect(module, `no derived module for ${id}`).toBeDefined();
   return module!;
 }
@@ -187,7 +190,7 @@ function derive(id: string): ShaderModule {
 function compose(module: ShaderModule): string {
   return [...(module.includes ?? []), module.fileName]
     .map((path) => {
-      const source = resolveShaderFragment(path);
+      const source = fragment(path);
       expect(source, `${module.id}: fragment ${path} unresolved`).toBeDefined();
       return source!;
     })
@@ -223,7 +226,7 @@ function expectTexturesDeclared(module: ShaderModule): void {
 }
 
 describe('shader catalog', () => {
-  const modules = createShaderModules();
+  const modules = [...createShaderModules(), ...hgrpShaderModules()];
 
   it('registers every .wgsl file under shaders/ by its relative path', () => {
     expect(shaderFragmentRegistry.has('core/uniforms.wgsl')).toBe(true);
@@ -235,14 +238,14 @@ describe('shader catalog', () => {
     }
   });
 
-  it('resolves generated fragments on demand and memoizes them', () => {
-    expect(shaderFragmentRegistry.has('generated/hgrp_material_params.wgsl')).toBe(false);
-    expect(resolveShaderFragment('generated/hgrp_material_params.wgsl')).toContain(
+  it('resolves generated fragments through the family that generates them', () => {
+    expect(resolveFile('generated/hgrp_material_params.wgsl')).toBeUndefined();
+    expect(fragment('generated/hgrp_material_params.wgsl')).toContain(
       'struct HGRPMaterialParams {',
     );
-    expect(shaderFragmentRegistry.has('generated/hgrp_material_params.wgsl')).toBe(true);
-    expect(resolveShaderFragment('generated/nothing.wgsl')).toBeUndefined();
-    expect(resolveShaderFragment('lighting/no_such_file.wgsl')).toBeUndefined();
+    expect(shaderFragmentRegistry.has('generated/hgrp_material_params.wgsl')).toBe(false);
+    expect(fragment('generated/nothing.wgsl')).toBeUndefined();
+    expect(fragment('lighting/no_such_file.wgsl')).toBeUndefined();
   });
 
   it('lists fixed modules with unique ids; HGRP material shaders are derived, not listed', () => {
@@ -355,11 +358,11 @@ describe('HGRP derived shader modules', () => {
   });
 
   it('rejects ids that are not canonical permutations', () => {
-    expect(() => createDerivedShaderModule('hgrp_skin_shader+normal+ramp')).toThrow(/order/);
-    expect(() => createDerivedShaderModule('hgrp_skin_shader+nothing')).toThrow(/static subsystem/);
-    expect(() => createDerivedShaderModule('hgrp_eye_shader+sdf')).toThrow(/does not apply/);
-    expect(createDerivedShaderModule('gltf_material_shader')).toBeUndefined();
-    expect(createDerivedShaderModule('hgrp_outline_shader')).toBeUndefined();
+    expect(() => deriveHGRPShaderModule('hgrp_skin_shader+normal+ramp')).toThrow(/order/);
+    expect(() => deriveHGRPShaderModule('hgrp_skin_shader+nothing')).toThrow(/static subsystem/);
+    expect(() => deriveHGRPShaderModule('hgrp_eye_shader+sdf')).toThrow(/does not apply/);
+    expect(deriveHGRPShaderModule('gltf_material_shader')).toBeUndefined();
+    expect(deriveHGRPShaderModule('hgrp_outline_shader')).toBeUndefined();
   });
 
   it('derives a particle module: the material fragment stage over the particle vertex entry', () => {
@@ -401,8 +404,8 @@ describe('HGRP derived shader modules', () => {
             derive(hgrpPassShaderId(pass, permutation)),
           );
         }),
-        createShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
-        createShaderModules().find((module) => module.id === 'hgrp_outline_dissolve_shader')!,
+        hgrpShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
+        hgrpShaderModules().find((module) => module.id === 'hgrp_outline_dissolve_shader')!,
         ...particleShaderIds().map(derive),
         // The glTF material, its instanced draw, the instanced belt and icon splice no defines
         // either
@@ -423,18 +426,24 @@ describe('HGRP derived shader modules', () => {
         fs.writeFileSync(
           path.join(dir, `${pass}.wgsl`),
           [
-            resolveShaderFragment('core/gltf_morphing.wgsl'),
-            resolveShaderFragment('core/gltf_skinning.wgsl'),
+            fragment('core/gltf_morphing.wgsl'),
+            fragment('core/gltf_skinning.wgsl'),
             hgrpDissolveClipWgsl(),
-            resolveShaderFragment(`passes/${pass}.wgsl`),
+            fragment(`passes/${pass}.wgsl`),
           ].join('\n'),
         );
       }
       // The particle shaders: final once their runtimeParams block is spliced in
       const particle = createShaderModules().find((m) => m.id === 'particle_unlit_shader')!;
-      fs.writeFileSync(path.join(dir, `${particle.id}.wgsl`), composeShaderSource(particle));
+      fs.writeFileSync(
+        path.join(dir, `${particle.id}.wgsl`),
+        composeShaderSource(particle, hgrpGeneratedFragment),
+      );
       for (const compute of createShaderModules().filter((m) => m.type === 'compute')) {
-        fs.writeFileSync(path.join(dir, `${compute.id}.wgsl`), composeShaderSource(compute));
+        fs.writeFileSync(
+          path.join(dir, `${compute.id}.wgsl`),
+          composeShaderSource(compute, hgrpGeneratedFragment),
+        );
       }
     },
   );
@@ -442,6 +451,7 @@ describe('HGRP derived shader modules', () => {
   it('declares no name twice in one scope, for every permutation and every fixed module', () => {
     const modules: ShaderModule[] = [
       ...createShaderModules(),
+      ...hgrpShaderModules(),
       ...VARIANTS.flatMap((variant) => [allOff(variant), allOn(variant)]).map((permutation) =>
         derive(hgrpPermutationShaderId(permutation)),
       ),
@@ -483,7 +493,7 @@ function shadingSources(variant: HGRPShaderVariant): string {
   return modules
     .flatMap((module) => [...(module.includes ?? []), module.fileName])
     .filter((path) => !path.startsWith('generated/') && !hookIncludes.has(path))
-    .map((path) => resolveShaderFragment(path) ?? '')
+    .map((path) => fragment(path) ?? '')
     .join('\n');
 }
 
@@ -506,7 +516,7 @@ describe('HGRP texture slots: consumed by the variant or declared unimplemented'
             !!hook &&
             !!include &&
             hook.hooks.some(({ fn }) => new RegExp(`\\b${fn}\\s*\\(`).test(sources)) &&
-            new RegExp(`\\b${wgslName}\\b`).test(resolveShaderFragment(include) ?? '')
+            new RegExp(`\\b${wgslName}\\b`).test(fragment(include) ?? '')
           );
         });
         const consumed = direct || viaHook;
@@ -530,7 +540,7 @@ describe('HGRP texture slots: consumed by the variant or declared unimplemented'
       if (!subsystem.wgsl) continue;
       const includes = new Set(VARIANTS.map((v) => hgrpSubsystemInclude(subsystem, v)!));
       for (const include of includes) {
-        const source = resolveShaderFragment(include);
+        const source = fragment(include);
         expect(source, include).toBeDefined();
         for (const { fn } of subsystem.wgsl.hooks) {
           const matches = source!.match(new RegExp(`fn\\s+${fn}\\s*\\(`, 'g')) ?? [];

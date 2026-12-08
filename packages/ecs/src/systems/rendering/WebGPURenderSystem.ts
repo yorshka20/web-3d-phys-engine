@@ -39,6 +39,7 @@ import {
 } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
@@ -104,7 +105,11 @@ export class WebGPURenderSystem extends System {
   private globalUniforms!: GlobalUniforms;
   private renderStats!: RenderStats;
 
-  constructor(rootElement: HTMLElement, bgImage?: HTMLImageElement) {
+  constructor(
+    rootElement: HTMLElement,
+    private readonly rendererExtensions: RendererExtensions = {},
+    bgImage?: HTMLImageElement,
+  ) {
     super('WebGPURenderSystem', SystemPriorities.RENDER, 'render', { clock: 'presentation' });
 
     this.rootElement = rootElement;
@@ -146,7 +151,12 @@ export class WebGPURenderSystem extends System {
     super.init();
     // Building the renderer needs an adapter and a device, so it can only happen here, in the
     // system's async init — the renderer has no half-built state to hand out earlier.
-    const renderer = await createWebGPURenderer(this.rootElement, 'webgpu-renderer', this.canvas);
+    const renderer = await createWebGPURenderer(
+      this.rootElement,
+      'webgpu-renderer',
+      this.canvas,
+      this.rendererExtensions,
+    );
     this.setRenderer(renderer);
     this.world.onEntityRemoved.subscribe(this.releaseEntity);
 

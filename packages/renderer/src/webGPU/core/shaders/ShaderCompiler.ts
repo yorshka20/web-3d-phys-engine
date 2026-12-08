@@ -3,7 +3,12 @@
 // it forms a circular import and ResourceHost is undefined at decoration time.
 import { Inject, Injectable } from '../decorators/inject';
 import { ServiceTokens } from '../decorators/DIContainer';
-import { resolveShaderFragment, shaderFragmentRegistry } from './registry';
+import type { MaterialFamilies } from '../materialFamily';
+import {
+  resolveShaderFragment,
+  shaderFragmentRegistry,
+  type ShaderFragmentGenerator,
+} from './registry';
 import { composeShaderSource } from './compose';
 import {
   CompiledShader,
@@ -22,6 +27,12 @@ import {
 export class ShaderCompiler {
   @Inject(ServiceTokens.WEBGPU_DEVICE)
   private accessor device!: GPUDevice;
+
+  @Inject(ServiceTokens.MATERIAL_FAMILIES)
+  private accessor families!: MaterialFamilies;
+
+  private readonly generate: ShaderFragmentGenerator = (path, lookup) =>
+    this.families.generatedFragment(path, lookup);
 
   /**
    * Compile a shader module with comprehensive error handling and validation
@@ -149,7 +160,7 @@ export class ShaderCompiler {
       `// Composed shader: ${module.id}\n` +
       `// Includes: ${(module.includes || []).join(', ')}\n` +
       `// Main file: ${module.fileName}\n\n` +
-      composeShaderSource(module)
+      composeShaderSource(module, this.generate)
     );
   }
 
@@ -281,7 +292,7 @@ export class ShaderCompiler {
    * Get fragment content for debugging
    */
   getFragmentContent(fragmentPath: string): string | null {
-    return resolveShaderFragment(fragmentPath) || null;
+    return resolveShaderFragment(fragmentPath, this.generate) || null;
   }
 
   /**
@@ -291,14 +302,14 @@ export class ShaderCompiler {
     const missingFragments: string[] = [];
 
     // Check main source file
-    if (resolveShaderFragment(module.fileName) === undefined) {
+    if (resolveShaderFragment(module.fileName, this.generate) === undefined) {
       missingFragments.push(module.fileName);
     }
 
     // Check includes
     if (module.includes) {
       for (const include of module.includes) {
-        if (resolveShaderFragment(include) === undefined) {
+        if (resolveShaderFragment(include, this.generate) === undefined) {
           missingFragments.push(include);
         }
       }
@@ -323,10 +334,10 @@ export class ShaderCompiler {
     let estimatedSize = 0;
 
     // Estimate size by checking fragment lengths
-    estimatedSize += resolveShaderFragment(module.fileName)?.length ?? 0;
+    estimatedSize += resolveShaderFragment(module.fileName, this.generate)?.length ?? 0;
 
     for (const include of includes) {
-      estimatedSize += resolveShaderFragment(include)?.length ?? 0;
+      estimatedSize += resolveShaderFragment(include, this.generate)?.length ?? 0;
     }
 
     return {

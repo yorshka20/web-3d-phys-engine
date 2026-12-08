@@ -15,6 +15,7 @@ import { GeometryManager } from './GeometryManager';
 import { GPUPassTimer } from './GPUPassTimer';
 import { GPUResourceCoordinator } from './GPUResourceCoordinator';
 import { MaterialBinder } from './MaterialBinder';
+import { MaterialFamilies, type RendererExtensions } from './materialFamily';
 import { MaterialManager } from './MaterialManager';
 import { MVPUniformManager } from './MVPUniformManager';
 import { ParticleBufferManager } from './ParticleBufferManager';
@@ -57,12 +58,21 @@ const RENDERER_SERVICES = [
   GPUPassTimer,
 ] as const;
 
-export function provideRendererServices(device: GPUDevice, context: WebGPUContext) {
+export function provideRendererServices(
+  device: GPUDevice,
+  context: WebGPUContext,
+  extensions: RendererExtensions = {},
+) {
   console.log(`[DI] ${RENDERER_SERVICES.length} services registered, built on first use`);
 
-  // The two the container cannot build: they come from the async WebGPU setup.
+  // The values the container cannot build: the device and context come from the async WebGPU
+  // setup, the material families from whoever creates the renderer.
   globalContainer.provideValue(ServiceTokens.WEBGPU_DEVICE, device);
   globalContainer.provideValue(ServiceTokens.WEBGPU_CONTEXT, context);
+  globalContainer.provideValue(
+    ServiceTokens.MATERIAL_FAMILIES,
+    new MaterialFamilies(extensions.materialFamilies),
+  );
 
   return globalContainer;
 }

@@ -3,7 +3,7 @@ import { bootApp, type CameraConfig, type DebugChrome, type StageSetup } from '.
 import { createFactoryStage, FACTORY_CAMERA } from './stages/factory';
 import { createGeometryStage } from './stages/geometry';
 import { createGLTFStage } from './stages/gltf';
-import { createHGRPStage, HGRP_CAMERA } from './stages/hgrp';
+import { createHGRPStage, HGRP_CAMERA, hgrpRendererExtensions } from './stages/hgrp';
 import { createParticlesStage, PARTICLES_CAMERA } from './stages/particles';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
@@ -33,6 +33,8 @@ window.addEventListener('load', () => {
     targetIndicator: stage !== 'hgrp' && stage !== 'factory',
     // The factory frames no character, and its digits are the build hotbar
     cameraShortcuts: stage !== 'factory',
+    // Every stage may draw the HGRP effect library's materials
+    rendererExtensions: hgrpRendererExtensions(),
   });
 });
 

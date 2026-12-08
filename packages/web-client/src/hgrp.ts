@@ -1,6 +1,6 @@
 import { installAssetCache } from './app/assetCache';
 import { bootApp } from './app/boot';
-import { createHGRPStage, HGRP_CAMERA } from './stages/hgrp';
+import { createHGRPStage, HGRP_CAMERA, hgrpRendererExtensions } from './stages/hgrp';
 
 // The HGRP-only entry (hgrp.html, the published page): one stage, no stage switch, and none
 // of the scene-space debug aids
@@ -15,5 +15,6 @@ window.addEventListener('load', () => {
     coordinate: false,
     targetIndicator: false,
     cameraShortcuts: true,
+    rendererExtensions: hgrpRendererExtensions(),
   });
 });

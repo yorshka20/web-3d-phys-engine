@@ -20,7 +20,7 @@ import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from '../../../core/HGR
 import {
   HGRP_OUTLINE_DISSOLVE_SHADER_ID,
   HGRP_OUTLINE_SHADER_ID,
-} from '../../../core/shaders/create';
+} from '../../../hgrp/shaderModules';
 import { Inject, ServiceTokens } from '../../../core/decorators';
 import { WebGPUContext } from '../../../core/WebGPUContext';
 import { DrawItem } from '../../frame/DrawListBuilder';

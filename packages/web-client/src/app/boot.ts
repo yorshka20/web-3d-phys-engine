@@ -36,6 +36,7 @@ import { EntityRenderVfxSystem } from '@ecs/systems/rendering/EntityRenderVfxSys
 import { LightGroupSystem } from '@ecs/systems/rendering/LightGroupSystem';
 import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulationSystem';
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WeatherExposureSystem } from '@ecs/systems/environment/WeatherExposureSystem';
 import { rgba } from '@ecs/utils/color';
 import { Vertex3D } from '@renderer/geometry/types';
@@ -74,6 +75,8 @@ export interface AppOptions {
   targetIndicator: boolean;
   // The camera views' keys (framing, presets on the digits); the views themselves always exist
   cameraShortcuts: boolean;
+  // The material families the renderer draws beyond its own
+  rendererExtensions?: RendererExtensions;
 }
 
 export async function bootApp({
@@ -83,6 +86,7 @@ export async function bootApp({
   coordinate,
   targetIndicator,
   cameraShortcuts,
+  rendererExtensions,
 }: AppOptions): Promise<Game> {
   document.getElementById('boot-splash')?.remove();
   const rootElement = document.body;
@@ -125,7 +129,7 @@ export async function bootApp({
   world.addSystem(new LightGroupSystem());
   world.addSystem(new FollowCameraSystem());
   world.addSystem(new SkillCameraSystem());
-  world.addSystem(new WebGPURenderSystem(rootElement));
+  world.addSystem(new WebGPURenderSystem(rootElement, rendererExtensions));
 
   const camera = create3DCamera(world, cameraConfig);
   // Presets, focus and reset through the orbit system's view API, plus their keys; installed
