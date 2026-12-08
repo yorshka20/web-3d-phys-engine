@@ -7,7 +7,6 @@ import {
 import { BindGroupManager } from '../core/BindGroupManager';
 import { GeometryManager } from '../core/GeometryManager';
 import {
-  getOrCreateHGRPFrameBindGroupLayout,
   getOrCreateHGRPMaterialBindGroupLayout,
   hgrpStencilState,
 } from '../core/HGRPMaterialResources';
@@ -23,6 +22,7 @@ import { DrawItem } from '../renderer/frame/DrawListBuilder';
 import { sceneSettings } from '../renderer/sceneSettings';
 import type { ForwardStageGlobals } from '../core/materialFamily';
 import { drawGeometryId } from '../core/drawOwnership';
+import { getOrCreateShadingFrameBindGroupLayout } from '../core/shadingResources';
 
 /**
  * HGRP Hair Under-Brow Stage
@@ -205,7 +205,7 @@ export class HGRPHairUnderBrowStage {
           this.bindGroupManager,
           material.permutation,
         );
-        const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
+        const frameLayout = getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager);
 
         return {
           label: `hgrp_hair_under_brow_pipeline:${key}`,

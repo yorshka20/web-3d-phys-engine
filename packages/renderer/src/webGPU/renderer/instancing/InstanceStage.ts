@@ -10,7 +10,6 @@ import { BufferManager } from '../../core/BufferManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { batchKey, drawGeometryId } from '../../core/drawOwnership';
 import { GeometryManager } from '../../core/GeometryManager';
-import { getOrCreateHGRPFrameBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MaterialBinder } from '../../core/MaterialBinder';
 import { MVPUniformManager } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
@@ -30,6 +29,7 @@ import { BufferType } from '../../core/types';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { InstanceDrawItem } from '../frame/DrawListBuilder';
 import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './instanceStream';
+import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
 
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
@@ -45,7 +45,7 @@ const BATCH_UNIFORM_FLOATS = 24;
  * instance records; group 1 the world-space camera and the batch's uniforms, atlas and vertex
  * animation texture, group 2
  * the material as MaterialBinder builds it for a single draw, group 3 (glTF materials) the
- * HGRP frame globals their scene lighting reads. The pipelines are the stage's own: an instance
+ * shading frame globals their scene lighting reads. The pipelines are the stage's own: an instance
  * buffer is what the semantic mesh key cannot express.
  *
  * A batch's instance buffer and group 1 are created under its batchKey, held by its entity
@@ -268,7 +268,7 @@ export class InstanceStage {
       throw new Error('Bind group layouts of the instanced pipeline not found');
     }
     const groups = [timeLayout, this.transformLayout(), materialLayout];
-    if (lit) groups.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
+    if (lit) groups.push(getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager));
     const shaderModule = this.shaderManager.getShaderModule(
       family === 'flow'
         ? FLOW_INSTANCED_SHADER_ID

@@ -5,7 +5,7 @@ fn hgrp_vfxditheralpha_mask(sets: HGRPVfxUvSets, custom: f32, disturb: vec2<f32>
     let p = hgrp_vfxditheralpha;
     let mask_uv = hgrp_vfx_layer_uv(sets, p.mask_uv_weights, p.mask_uv_speed, custom, p.mask_uv_rotate, p.mask_st);
     return hgrp_vfx_as_alpha(
-        textureSample(mask_tex, mask_tex_sampler, hgrp_unity_uv(mask_uv + disturb * p.mask_use_disturb)),
+        textureSample(mask_tex, mask_tex_sampler, unity_uv(mask_uv + disturb * p.mask_use_disturb)),
         p.mask_as_alpha,
     ).a;
 }

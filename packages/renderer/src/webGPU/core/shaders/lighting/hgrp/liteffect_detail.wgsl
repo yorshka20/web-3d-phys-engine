@@ -13,7 +13,7 @@ fn hgrp_liteffect_detail(
     layer: HGRPLitEffectLayer,
 ) -> HGRPLitEffectLayer {
     let p = hgrp_liteffect;
-    let d = textureSample(detail_map, detail_map_sampler, hgrp_unity_st(mix(uv0, uv1, p.detail_uv_set), p.detail_st));
+    let d = textureSample(detail_map, detail_map_sampler, unity_st(mix(uv0, uv1, p.detail_uv_set), p.detail_st));
     let mm = p.detail_mask_mode;
     let c = maps.mask_channels;
     let channel = mix(mix(c.x, c.y, clamp(mm - 2.0, 0.0, 1.0)), c.z, clamp(mm - 3.0, 0.0, 1.0));

@@ -37,11 +37,11 @@ fn hgrp_lit_effect_vertex_offset(normal_dir: vec3<f32>, texcoord0: vec4<f32>, te
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxditheralpha;
-    // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
-    let uv0 = hgrp_unity_uv(input.texcoord0.xy);
+    // Unity's v-up UV space (core/unity_uv.wgsl): flipped in here, back at each sample
+    let uv0 = unity_uv(input.texcoord0.xy);
     let sets = HGRPVfxUvSets(
         uv0,
-        hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
+        unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
         hgrp_vfxbase_polar_uv(uv0),
     );
     let custom1 = input.texcoord1 * p.in_particle;
@@ -57,7 +57,7 @@ fn fs_main(input: HGRPLitEffectVaryings) -> @location(0) vec4<f32> {
         p.main_st,
     );
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
+        textureSample(main_tex, main_tex_sampler, unity_uv(main_uv + disturb * p.main_use_disturb)),
         p.main_as_alpha,
     );
     let mask = hgrp_vfxditheralpha_mask(sets, custom1.y, disturb);

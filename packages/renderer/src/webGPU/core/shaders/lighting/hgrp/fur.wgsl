@@ -59,14 +59,14 @@ fn hgrp_fur_strands(
 ) -> vec3<f32> {
     let base_st = hgrp_material.base_map_st;
     // In Unity's UV space: the direction map's offsets are authored there
-    let uv_unity = hgrp_unity_uv(uv0);
+    let uv_unity = unity_uv(uv0);
     let uv_raw = (uv_unity - base_st.zw) / max(abs(base_st.xy), vec2<f32>(0.001));
-    let dir = textureSample(fur_dir_map, base_sampler, hgrp_unity_uv(uv_raw));
+    let dir = textureSample(fur_dir_map, base_sampler, unity_uv(uv_raw));
     let dir_offset = (dir.xy * 2.0 - 1.0) *
         (hgrp_material.fur_flow_base_strength * hgrp_material.fur_dir_map_enable);
     let noise_offset = (hgrp_fur_hash(layer) * 2.0 - 1.0) * (0.05 * hgrp_material.fur_noise);
     let st = hgrp_material.fur_map_st;
-    let uv_fur = hgrp_unity_uv((uv_unity - (dir_offset + vec2<f32>(noise_offset)) * layer) * st.xx + st.zw);
+    let uv_fur = unity_uv((uv_unity - (dir_offset + vec2<f32>(noise_offset)) * layer) * st.xx + st.zw);
     let noise = textureSample(fur_map, base_sampler, uv_fur).r;
 
     let cut = mix(hgrp_material.fur_cutoff_start, hgrp_material.fur_cutoff_end, layer);
@@ -114,7 +114,7 @@ fn hgrp_fur(
 
     // Transmission: the ramp coordinate rises with the layer, from _FurTTIntensity per unit up
     // to 1.15 where the fur thins out against a light behind the character.
-    let l = hgrp_light_dir();
+    let l = key_light_dir();
     let cam = hgrp_cam_dir();
     let backlight = clamp(-dot(normalize(vec2<f32>(l.x, l.z)), normalize(vec2<f32>(cam.x, cam.z))), 0.0, 1.0);
     let lift = mix(

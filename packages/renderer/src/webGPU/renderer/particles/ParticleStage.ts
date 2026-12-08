@@ -1,7 +1,6 @@
 import { FrameData } from '../../../frame/types';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import { getOrCreateHGRPFrameBindGroupLayout } from '../../core/HGRPMaterialResources';
 import type { MaterialFamilies } from '../../core/materialFamily';
 import { ParticleBufferManager } from '../../core/ParticleBufferManager';
 import { gpuBlendStateFor } from '../../core/pipeline/blendStates';
@@ -14,6 +13,7 @@ import { ShaderManager } from '../../core/shaders/ShaderManager';
 import { MATERIAL_BIND_GROUP_LAYOUT_ID } from '../../core/standardMaterialLayout';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { ParticleDrawItem } from '../frame/DrawListBuilder';
+import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
 
 /**
  * Particle Stage
@@ -127,7 +127,7 @@ export class ParticleStage {
     if (family) {
       return [
         family.materialLayout(item.pipelineState.shaderId),
-        getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+        getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager),
       ];
     }
     const textureLayout = this.bindGroupManager.getBindGroupLayout('textureBindGroupLayout');

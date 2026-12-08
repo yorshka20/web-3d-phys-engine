@@ -4,7 +4,7 @@
 // (hgrp_material, scene_lighting, mvp, joint_matrices) — never a subsystem hook or a texture
 // slot — so both the material shaders (through lighting/hgrp_npr.wgsl) and the outline pass
 // include it.
-// The key light and the baked environment it reads come from hgrp_scene_light.wgsl, which
+// The key light and the baked environment it reads come from scene_light.wgsl, which
 // every includer of this file includes first.
 
 // Rec.709 luma weights (§0).
@@ -150,7 +150,7 @@ fn hgrp_bright_saturation(c: vec3<f32>) -> vec3<f32> {
 // is the camera axis lifted to the light's elevation, so the highlight sits where a
 // camera-facing light would put it and only slides with the real light's height.
 fn hgrp_half_vector(view_dir: vec3<f32>) -> vec3<f32> {
-    let l = hgrp_light_dir();
+    let l = key_light_dir();
     let cam = hgrp_cam_dir();
     return normalize(l + 2.0 * normalize(vec3<f32>(cam.x, l.y, cam.z)) + 3.0 * view_dir);
 }
@@ -306,7 +306,7 @@ fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec
 // ones, and by the irradiance's own brightness — then rescaled by 2 / (2 - s) so a saturated
 // tint does not darken. Every variant's hemisphere ambient and the IBL multiply it.
 fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
-    let c = hgrp_env_irradiance(n);
+    let c = env_irradiance(n);
     let k = select(vec4<f32>(c.b, c.g, -1.0, 2.0 / 3.0), vec4<f32>(c.g, c.b, 0.0, -1.0 / 3.0), c.b <= c.g);
     let q = select(vec4<f32>(k.x, k.y, k.w, c.r), vec4<f32>(c.r, k.y, k.z, k.x), k.x <= c.r);
     let chroma = q.x - min(q.w, q.y);
@@ -336,7 +336,7 @@ fn hgrp_ibl(
     w2: f32,
     ambient_tint: vec3<f32>,
 ) -> vec3<f32> {
-    let ab = hgrp_env_brdf(ndotv, roughness);
+    let ab = env_brdf(ndotv, roughness);
     let e = ab.x + ab.y;
     let brdf = (f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e));
     let env_intensity = clamp(scene_lighting.light_color.w, 0.5, 1.5);

@@ -1,10 +1,7 @@
 import { FrameData } from '../../frame/types';
 import { BindGroupManager } from '../core/BindGroupManager';
 import { GeometryManager } from '../core/GeometryManager';
-import {
-  getOrCreateHGRPFrameBindGroupLayout,
-  getOrCreateHGRPOutlineBindGroupLayout,
-} from '../core/HGRPMaterialResources';
+import { getOrCreateHGRPOutlineBindGroupLayout } from '../core/HGRPMaterialResources';
 import type { ForwardStageGlobals } from '../core/materialFamily';
 import { MVPUniformManager, mvpBindingKey } from '../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../core/pipeline/PipelineCache';
@@ -22,6 +19,7 @@ import { WebGPUContext } from '../core/WebGPUContext';
 import { DrawItem } from '../renderer/frame/DrawListBuilder';
 import { drawGeometryId } from '../core/drawOwnership';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
+import { getOrCreateShadingFrameBindGroupLayout } from '../core/shadingResources';
 
 /**
  * Depth comparison of one material's outline hull, from `_OutlineZTest`.
@@ -238,7 +236,7 @@ export class HGRPOutlineStage {
         const outlineLayout = dissolve
           ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
           : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
-        const frameLayout = getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager);
+        const frameLayout = getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager);
 
         return {
           label: `hgrp_outline_pipeline_${key}`,

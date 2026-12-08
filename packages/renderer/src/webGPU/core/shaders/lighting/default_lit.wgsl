@@ -11,7 +11,7 @@
 // screen-space AO, fog, and the local lights. The multiple-scattering LUT is stood in for by
 // the split-sum fit's own energy compensation, on the indirect lobe only.
 
-struct HGRPDefaultLitSurface {
+struct DefaultLitSurface {
     albedo: vec3<f32>,
     metallic: f32,
     // perceptual; alpha = roughness^2
@@ -22,7 +22,7 @@ struct HGRPDefaultLitSurface {
 
 // The GGX lobe without its Fresnel: D × height-correlated Smith visibility, the form both
 // Default Lit and VFXWater's forward model evaluate (perceptual roughness; alpha = roughness²).
-fn hgrp_ggx_d_vis(ndotl: f32, ndotv: f32, ndoth: f32, roughness: f32) -> f32 {
+fn ggx_d_vis(ndotl: f32, ndotv: f32, ndoth: f32, roughness: f32) -> f32 {
     let alpha = roughness * roughness;
     let a2 = alpha * alpha;
     let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
@@ -32,10 +32,10 @@ fn hgrp_ggx_d_vis(ndotl: f32, ndotv: f32, ndoth: f32, roughness: f32) -> f32 {
     return d * vis;
 }
 
-fn hgrp_default_lit(s: HGRPDefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
+fn default_lit(s: DefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
     let diffuse = s.albedo * (1.0 - s.metallic);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
-    let l = hgrp_light_dir();
+    let l = key_light_dir();
     let h = normalize(l + view);
     let ndotl = clamp(dot(s.normal, l), 0.0, 1.0);
     let ndotv = clamp(dot(s.normal, view), 1e-4, 1.0);
@@ -43,13 +43,13 @@ fn hgrp_default_lit(s: HGRPDefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
     let vdoth = clamp(dot(view, h), 0.0, 1.0);
 
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
-    let specular = min(fresnel * hgrp_ggx_d_vis(ndotl, ndotv, ndoth, s.roughness), vec3<f32>(1000.0));
+    let specular = min(fresnel * ggx_d_vis(ndotl, ndotv, ndoth, s.roughness), vec3<f32>(1000.0));
     let direct = (diffuse + specular) * (ndotl * scene_lighting.light_color.rgb);
 
-    let ab = hgrp_env_brdf(ndotv, s.roughness);
+    let ab = env_brdf(ndotv, s.roughness);
     let e = ab.x + ab.y;
-    let reflected = hgrp_env_cube(reflect(-view, s.normal), s.roughness) *
+    let reflected = env_cube(reflect(-view, s.normal), s.roughness) *
         ((f0 * ab.x + vec3<f32>(ab.y)) * (vec3<f32>(1.0) + f0 * ((1.0 - e) / e)));
-    let indirect = (hgrp_env_irradiance(s.normal) * diffuse + reflected) * s.occlusion;
+    let indirect = (env_irradiance(s.normal) * diffuse + reflected) * s.occlusion;
     return direct + indirect;
 }

@@ -57,7 +57,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let subsurface = p.subsurface * hgrp_leaf_smooth_gate(ao, p.ao_subsurface_start, p.ao_subsurface_range);
     let f0 = vec3<f32>(0.08 * (round(p.reflectance * 7.0) * 0.10714 + 0.5));
 
-    let l = hgrp_light_dir();
+    let l = key_light_dir();
     let view = normalize(mvp.camera_pos - input.world_position);
     let fake_shadow = clamp(
         1.0 - pow(dot(n, -l) * 0.5 + 0.5, p.fake_shadow_pow) * p.fake_shadow_strength,
@@ -81,7 +81,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         1.0,
         clamp(vdotl + 1.0, 0.0, 1.0),
     );
-    let specular = min(fresnel * hgrp_ggx_d_vis(ndotl, ndotv, ndoth, roughness), vec3<f32>(2048.0)) *
+    let specular = min(fresnel * ggx_d_vis(ndotl, ndotv, ndoth, roughness), vec3<f32>(2048.0)) *
         (lobe * shadow);
 
     let albedo_norm = albedo / max(0.01, max(albedo.r, max(albedo.g, albedo.b)));
@@ -96,11 +96,11 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         (through + wrapped) * shadow
     );
 
-    let ab = hgrp_env_brdf(ndotv, roughness);
+    let ab = env_brdf(ndotv, roughness);
     let indirect = (
-        hgrp_env_irradiance(n) * albedo +
-        hgrp_env_cube(reflect(-view, n), roughness) * (f0 * ab.x + vec3<f32>(ab.y)) +
-        hgrp_env_irradiance(-n) * albedo_norm * ((transmission * ndotv + p.backface_gi) / PI)
+        env_irradiance(n) * albedo +
+        env_cube(reflect(-view, n), roughness) * (f0 * ab.x + vec3<f32>(ab.y)) +
+        env_irradiance(-n) * albedo_norm * ((transmission * ndotv + p.backface_gi) / PI)
     ) * ao;
     return hgrp_debug_view(vec4<f32>(direct + indirect, 1.0), uv);
 }

@@ -7,7 +7,7 @@ import { WebGPUContext } from '../../core/WebGPUContext';
 export interface SceneDepthResolveTargets {
   /** The forward pass's depth-stencil texture, read through its depth aspect */
   getForwardDepthTexture(): GPUTexture;
-  /** The scene depth the HGRP frame group binds as `scene_depth` */
+  /** The scene depth the shading frame group binds as `scene_depth` */
   getSceneDepthView(): GPUTextureView;
 }
 

@@ -6,9 +6,9 @@
 // progress drive no export carries reads 0.
 fn hgrp_liteffect_dissolve(uv0: vec2<f32>, uv1: vec2<f32>, world_position: vec3<f32>) -> vec2<f32> {
     let p = hgrp_liteffect;
-    let uv = hgrp_unity_uv(mix(uv0, uv1, clamp(p.dissolve_uv_set, 0.0, 1.0))) * p.dissolve_st.xy + p.dissolve_st.zw +
+    let uv = unity_uv(mix(uv0, uv1, clamp(p.dissolve_uv_set, 0.0, 1.0))) * p.dissolve_st.xy + p.dissolve_st.zw +
         p.dissolve_uv_speed.xy * time_data.time;
-    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, hgrp_unity_uv(hgrp_vfx_rotate(uv, p.dissolve_uv_rotate))).x;
+    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, unity_uv(hgrp_vfx_rotate(uv, p.dissolve_uv_rotate))).x;
     let origin = (mvp.model_matrix * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
     let axis = (mvp.model_matrix * vec4<f32>(p.dissolve_dir.xyz, 0.0)).xyz;
     let d = noise - (p.dissolve_schedule_offset * 2.02 - 1.01) +

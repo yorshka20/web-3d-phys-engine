@@ -191,7 +191,7 @@ function hgrpNprFamilyIncludes(
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
-    'core/hgrp_uv.wgsl',
+    'core/unity_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
@@ -199,16 +199,16 @@ function hgrpNprFamilyIncludes(
     'core/hgrp_transform.wgsl',
     'math/color.wgsl',
     'bindings/hgrp_bindings.wgsl',
-    'bindings/hgrp_frame_bindings.wgsl',
+    'bindings/shading_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     ...(options.vertex ? ['core/hgrp_vertex.wgsl', 'core/hgrp_npr_vertex_main.wgsl'] : []),
     ...(options.shading
       ? [
           ...hgrpSubsystemIncludes(permutation),
-          'lighting/hgrp_scene_light.wgsl',
+          'lighting/scene_light.wgsl',
           'lighting/hgrp_lighting.wgsl',
           'lighting/hgrp_weather.wgsl',
-          'lighting/hgrp_shadow.wgsl',
+          'lighting/character_shadow.wgsl',
           'lighting/hgrp_punctual.wgsl',
           'lighting/hgrp_npr.wgsl',
           ...(permutation.variant === 'CharacterNPR_Eye' ? ['lighting/hgrp_eye_shading.wgsl'] : []),
@@ -236,7 +236,7 @@ function hgrpNprFamilyIncludes(
 // shaders that push their vertices (VFXWater, VFXDitherAlpha) share one pair, each
 // defining hgrp_lit_effect_vertex_offset; VFXIce and the entity VFX overlay shaders
 // (VFXCharacterOutline / Growing) have no particle path. `lit` marks the shaders lit by the GGX (Trowbridge-Reitz) models: the
-// GBuffer ones shade through the Default Lit model (lighting/hgrp_default_lit.wgsl), VFXWater
+// GBuffer ones shade through the Default Lit model (lighting/default_lit.wgsl), VFXWater
 // and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
 // varyings struct
 // (core/hgrp_lit_effect.wgsl). `'varyings'` takes that struct without the lighting: an unlit
@@ -304,11 +304,7 @@ function hgrpVfxBaseIncludes(
   }
   const lit =
     entries.lit === true
-      ? [
-          'core/hgrp_lit_effect.wgsl',
-          'lighting/hgrp_scene_light.wgsl',
-          'lighting/hgrp_default_lit.wgsl',
-        ]
+      ? ['core/hgrp_lit_effect.wgsl', 'lighting/scene_light.wgsl', 'lighting/default_lit.wgsl']
       : entries.lit === 'varyings'
         ? ['core/hgrp_lit_effect.wgsl']
         : [];
@@ -323,13 +319,13 @@ function hgrpVfxBaseIncludes(
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
-    'core/hgrp_uv.wgsl',
+    'core/unity_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     // Declares the morph-target storage type hgrp_bindings binds in group 1
     'core/gltf_morphing.wgsl',
     'bindings/hgrp_bindings.wgsl',
-    'bindings/hgrp_frame_bindings.wgsl',
+    'bindings/shading_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     ...lit,
     ...(entries.shared ? [entries.shared] : []),
@@ -347,13 +343,13 @@ function hgrpVfxAdvanceIncludes(permutation: HGRPPermutation): string[] {
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
-    'core/hgrp_uv.wgsl',
+    'core/unity_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
     'core/gltf_skinning.wgsl',
     'bindings/hgrp_bindings.wgsl',
-    'bindings/hgrp_frame_bindings.wgsl',
+    'bindings/shading_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vfx_common.wgsl',
@@ -369,13 +365,13 @@ function hgrpOverlayShadowIncludes(permutation: HGRPPermutation): string[] {
   return [
     'core/constants.wgsl',
     'core/uniforms.wgsl',
-    'core/hgrp_uv.wgsl',
+    'core/unity_uv.wgsl',
     'core/gltf_types.wgsl',
     hgrpParamsLayoutForVariant(permutation.variant).fragmentPath,
     'core/gltf_morphing.wgsl',
     'core/gltf_skinning.wgsl',
     'bindings/hgrp_bindings.wgsl',
-    'bindings/hgrp_frame_bindings.wgsl',
+    'bindings/shading_frame_bindings.wgsl',
     hgrpGroup2BindingsFragment(permutation),
     'core/hgrp_vertex.wgsl',
     'core/hgrp_vertex_main.wgsl',
@@ -506,14 +502,14 @@ export function createHGRPOutlineShaderModule(dissolve = false): ShaderModule {
     sourceCode: shaderFragmentRegistry.get('passes/hgrp_outline.wgsl') || '',
     includes: [
       'core/uniforms.wgsl',
-      'core/hgrp_uv.wgsl',
+      'core/unity_uv.wgsl',
       'core/gltf_types.wgsl',
       HGRP_MATERIAL_PARAMS_LAYOUT.fragmentPath,
       'core/gltf_morphing.wgsl',
       'core/gltf_skinning.wgsl',
       'core/hgrp_transform.wgsl',
       'math/color.wgsl',
-      'lighting/hgrp_scene_light.wgsl',
+      'lighting/scene_light.wgsl',
       'lighting/hgrp_lighting.wgsl',
       ...(dissolve
         ? ['passes/hgrp_outline_dissolve_bindings.wgsl', characterDissolve.wgsl!.include]

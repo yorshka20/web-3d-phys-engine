@@ -2,7 +2,7 @@
 // authored shader splits it over two passes: DepthOnly discards by the dither and writes depth,
 // then the HGBuffer pass (ZTest Equal) writes the surface where depth survived; here one opaque
 // fragment does both and shades the GBuffer surface through the Default Lit model
-// (lighting/hgrp_default_lit.wgsl). Covers DepthOnly with _USE_DISTURB, _USE_MASK and
+// (lighting/default_lit.wgsl). Covers DepthOnly with _USE_DISTURB, _USE_MASK and
 // _USE_DISSOLVE, and HGBuffer with _NORMAL_MAP, _USE_DISTURB, _USE_DISSOLVE and _USE_MAIN2.
 //
 //   streams   uvA = TEXCOORD0.xy; with _InParticle uvB = TEXCOORD0.zw and custom1 = TEXCOORD1,
@@ -42,11 +42,11 @@ fn hgrp_lit_effect_vertex_offset(normal_dir: vec3<f32>, texcoord0: vec4<f32>, te
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxditheralpha;
-    // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
-    let uv0 = hgrp_unity_uv(input.texcoord0.xy);
+    // Unity's v-up UV space (core/unity_uv.wgsl): flipped in here, back at each sample
+    let uv0 = unity_uv(input.texcoord0.xy);
     let sets = HGRPVfxUvSets(
         uv0,
-        hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
+        unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
         hgrp_vfxbase_polar_uv(uv0),
     );
     let custom1 = input.texcoord1 * p.in_particle;
@@ -62,7 +62,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.main_st,
     );
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + disturb * p.main_use_disturb)),
+        textureSample(main_tex, main_tex_sampler, unity_uv(main_uv + disturb * p.main_use_disturb)),
         p.main_as_alpha,
     );
     let normal = hgrp_vfxditheralpha_normal(input.world_normal, input.world_tangent, sets, custom1.y);
@@ -89,7 +89,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     );
-    let surface = HGRPDefaultLitSurface(
+    let surface = DefaultLitSurface(
         rgb * p.use_lighting,
         p.metallic,
         p.roughness,
@@ -97,6 +97,6 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         normalize(select(-normal, normal, front_facing)),
     );
     let view = normalize(mvp.camera_pos - input.world_position);
-    let color = hgrp_default_lit(surface, view) + rgb * (1.0 - p.use_lighting);
+    let color = default_lit(surface, view) + rgb * (1.0 - p.use_lighting);
     return hgrp_debug_view(vec4<f32>(color, 1.0), input.texcoord0.xy);
 }

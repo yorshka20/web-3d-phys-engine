@@ -12,7 +12,7 @@ fn hgrp_vfxrefract_dissolve(uv: vec2<f32>, custom: f32) -> f32 {
     );
     let threshold = (p.dissolve_schedule_offset + custom) * 2.02 - 1.01;
     return clamp(
-        (textureSample(dissolve_tex, dissolve_tex_sampler, hgrp_unity_uv(dissolve_uv)).x - threshold) * p.dissolve_edge_sharp,
+        (textureSample(dissolve_tex, dissolve_tex_sampler, unity_uv(dissolve_uv)).x - threshold) * p.dissolve_edge_sharp,
         0.0,
         1.0,
     );

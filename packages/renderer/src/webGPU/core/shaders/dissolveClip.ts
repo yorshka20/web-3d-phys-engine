@@ -14,7 +14,7 @@ export function hgrpDissolveClipWgsl(): string {
   };
   return [
     HGRP_MATERIAL_PARAMS_LAYOUT.wgsl,
-    fragment('core/hgrp_uv.wgsl'),
+    fragment('core/unity_uv.wgsl'),
     fragment('passes/hgrp_dissolve_clip.wgsl'),
     fragment(hgrpSubsystem('characterDissolve').wgsl!.include),
   ].join('\n');

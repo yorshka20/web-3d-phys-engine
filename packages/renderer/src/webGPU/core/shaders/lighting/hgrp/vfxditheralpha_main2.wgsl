@@ -6,7 +6,7 @@ fn hgrp_vfxditheralpha_main2(base: vec3<f32>, sets: HGRPVfxUvSets, custom: f32, 
     let p = hgrp_vfxditheralpha;
     let uv = hgrp_vfx_layer_uv(sets, p.main2_uv_weights, p.main2_uv_speed, custom, p.main2_uv_rotate, p.main2_st);
     let layer = hgrp_vfx_as_alpha(
-        textureSample(main_tex2, main_tex2_sampler, hgrp_unity_uv(uv + disturb * p.main2_use_disturb)),
+        textureSample(main_tex2, main_tex2_sampler, unity_uv(uv + disturb * p.main2_use_disturb)),
         p.main2_as_alpha,
     ).rgb * p.main2_color.rgb;
     return mix(base * layer, base + layer, p.main2_blend_mode);

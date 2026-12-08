@@ -161,7 +161,7 @@ fn hgrp_shade_inputs(
     // The stylized fresnel repaints the albedo before anything reads it, and the shadow color's
     // source by its own weight (hgrp-shading-model §1.16)
     let base_rgb = mix(dyed, fresnel.color, fresnel.weight);
-    let ndotl = clamp(dot(n, hgrp_light_dir()) + nl_bias, -1.0, 1.0);
+    let ndotl = clamp(dot(n, key_light_dir()) + nl_bias, -1.0, 1.0);
     // §1.5: the ramp reads n.l biased by _CharacterParams11.w, clamped to [-1, 1]
     let shade_nl = clamp(ndotl + scene_lighting.light_dir.w, -1.0, 1.0);
     let shade = hgrp_shade_coord(uv0, shade_nl, n, view_dir);

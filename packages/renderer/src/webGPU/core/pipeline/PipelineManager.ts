@@ -1,6 +1,5 @@
 import { BindGroupManager } from '../BindGroupManager';
 import { Inject, Injectable, ServiceTokens } from '../decorators';
-import { getOrCreateHGRPFrameBindGroupLayout } from '../HGRPMaterialResources';
 import type { MaterialFamilies, MaterialFamily } from '../materialFamily';
 import { PMXMaterialProcessor } from '../PMXMaterialProcessor';
 import { WebGPUResourceManager } from '../ResourceManager';
@@ -21,6 +20,7 @@ import {
   generateSemanticCacheKey,
 } from './types';
 import { persistent } from '../resourceGraph';
+import { getOrCreateShadingFrameBindGroupLayout } from '../shadingResources';
 
 // Simple cache entry for dual-layer cache
 interface SimpleCacheEntry {
@@ -433,7 +433,7 @@ export class PipelineManager {
     bindGroupLayouts.push(family.materialLayout(gpuKey.customShaderId ?? ''));
 
     // Group 3: per-frame globals (prepass depth for the screen-space rim)
-    bindGroupLayouts.push(getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager));
+    bindGroupLayouts.push(getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager));
   }
 
   /**

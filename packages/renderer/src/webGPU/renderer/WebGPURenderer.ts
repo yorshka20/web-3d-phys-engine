@@ -17,7 +17,6 @@ import { GeometryManager } from '../core/GeometryManager';
 import { GPUPassTimer } from '../core/GPUPassTimer';
 import { GPUResourceCoordinator } from '../core/GPUResourceCoordinator';
 import { InstanceManager } from '../core/InstanceManager';
-import { getOrCreateHGRPFrameBindGroupLayout } from '../core/HGRPMaterialResources';
 import {
   SCENE_LIGHT_BYTE_SIZE,
   SCENE_LIGHT_CAPACITY,
@@ -25,10 +24,10 @@ import {
   packSceneLights,
 } from './sceneLights';
 import {
-  HGRP_DEBUG_VIEW_BYTE_SIZE,
+  MATERIAL_DEBUG_VIEW_BYTE_SIZE,
   SCENE_LIGHTING_BYTE_SIZE,
   activeDebugView,
-  packHGRPDebugView,
+  packMaterialDebugView,
   packSceneLighting,
   sceneSettings,
 } from './sceneSettings';
@@ -84,6 +83,7 @@ import {
   RenderPassDescriptor,
   RenderPipeline,
 } from './types/IWebGPURenderer';
+import { getOrCreateShadingFrameBindGroupLayout } from '../core/shadingResources';
 
 /** The frame's pass chain, in execution order. */
 interface FramePasses {
@@ -109,7 +109,7 @@ const CHARACTER_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
 /** The render targets whose size follows the canvas; recreated as a set on resize. */
 interface SizedTextures {
   depth: GPUTexture;
-  /** The HGRP frame group's `scene_depth`: the depth prepass's (the characters' opaque surfaces,
+  /** The shading frame group's `scene_depth`: the depth prepass's (the characters' opaque surfaces,
    *  read by their rim and outline) until the forward pass replaces it with the whole opaque
    *  depth before its transparent walk (SceneDepthResolvePass) */
   sceneDepth: GPUTexture;
@@ -184,16 +184,16 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly fxaaPass: FXAAPass;
   private readonly debugViewPass: DebugViewPass;
   private readonly blitPass: BlitPass;
-  // Per-frame HGRP globals (group 3): rebuilt when the scene depth texture is recreated
-  private hgrpFrameBindGroup?: GPUBindGroup;
-  private hgrpFrameBindGroupTargets?: SizedTextures;
-  private hgrpFrameBindGroupWeather?: readonly [GPUTexture, GPUTexture];
+  // Per-frame shading globals (group 3): rebuilt when the scene depth texture is recreated
+  private shadingFrameBindGroup?: GPUBindGroup;
+  private shadingFrameBindGroupTargets?: SizedTextures;
+  private shadingFrameBindGroupWeather?: readonly [GPUTexture, GPUTexture];
   // SceneLighting uniform (group 3 binding 1), rewritten from sceneSettings every frame
   private sceneLightingBuffer?: GPUBuffer;
   private readonly sceneLightingData = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4);
   // Material debug view selector (group 3 binding 2)
   private debugViewBuffer?: GPUBuffer;
-  private readonly debugViewData = new Float32Array(HGRP_DEBUG_VIEW_BYTE_SIZE / 4);
+  private readonly debugViewData = new Float32Array(MATERIAL_DEBUG_VIEW_BYTE_SIZE / 4);
   // Character light rig (group 3 binding 3): the frame's HGRP lights (packSceneLights),
   // rewritten every frame; the count travels in the SceneLighting uniform
   private punctualLightBuffer?: GPUBuffer;
@@ -405,7 +405,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Every service these passes use they now inject themselves; what is passed in is what a
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
-    const stageGlobals = { getFrameBindGroup: () => this.getHGRPFrameBindGroup() };
+    const stageGlobals = { getFrameBindGroup: () => this.getShadingFrameBindGroup() };
     const familyStages = new Map<MaterialFamily, FamilyForwardStage>();
     for (const family of this.materialFamilies.all) {
       const stage = family.createForwardStage?.(stageGlobals);
@@ -426,7 +426,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       {
         getColorView: () => this.sizedTextures.sceneColor.createView(),
         getDepthView: () => this.sizedTextures.depth.createView(),
-        getHGRPFrameBindGroup: () => this.getHGRPFrameBindGroup(),
+        getShadingFrameBindGroup: () => this.getShadingFrameBindGroup(),
         getSceneColorTexture: () => this.sizedTextures.sceneColor,
         getSceneColorCopyTexture: () => this.sizedTextures.sceneColorCopy,
       },
@@ -1059,7 +1059,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.device.queue.writeBuffer(
       this.getDebugViewBuffer(),
       0,
-      packHGRPDebugView(this.debugViewData),
+      packMaterialDebugView(this.debugViewData),
     );
     this.computePass.encode(commandEncoder);
     this.environmentBakePass.execute(commandEncoder);
@@ -1108,22 +1108,22 @@ export class WebGPURenderer implements IWebGPURenderer {
   }
 
   /**
-   * Group 3 for HGRP pipelines: per-frame globals (the scene depth view). Rebuilt only
+   * Group 3 for the material families' pipelines: per-frame globals (the scene depth view). Rebuilt only
    * when the scene depth texture is recreated (resize) — deliberately NOT cached by label in
    * BindGroupManager, which would go stale then.
    */
-  private getHGRPFrameBindGroup(): GPUBindGroup {
+  private getShadingFrameBindGroup(): GPUBindGroup {
     const rain = this.getCharacterRainTexture();
     const snow = this.getCharacterSnowTexture();
     if (
-      !this.hgrpFrameBindGroup ||
-      this.hgrpFrameBindGroupTargets !== this.sizedTextures ||
-      this.hgrpFrameBindGroupWeather?.[0] !== rain ||
-      this.hgrpFrameBindGroupWeather[1] !== snow
+      !this.shadingFrameBindGroup ||
+      this.shadingFrameBindGroupTargets !== this.sizedTextures ||
+      this.shadingFrameBindGroupWeather?.[0] !== rain ||
+      this.shadingFrameBindGroupWeather[1] !== snow
     ) {
-      this.hgrpFrameBindGroup = this.device.createBindGroup({
-        label: 'hgrpFrameBindGroup',
-        layout: getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+      this.shadingFrameBindGroup = this.device.createBindGroup({
+        label: 'shadingFrameBindGroup',
+        layout: getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager),
         entries: [
           { binding: 0, resource: this.sizedTextures.sceneDepth.createView() },
           { binding: 1, resource: { buffer: this.getSceneLightingBuffer() } },
@@ -1141,17 +1141,17 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 13, resource: snow.createView({ dimension: '2d' }) },
         ],
       });
-      this.hgrpFrameBindGroupTargets = this.sizedTextures;
-      this.hgrpFrameBindGroupWeather = [rain, snow];
+      this.shadingFrameBindGroupTargets = this.sizedTextures;
+      this.shadingFrameBindGroupWeather = [rain, snow];
     }
-    return this.hgrpFrameBindGroup;
+    return this.shadingFrameBindGroup;
   }
 
   private getDebugViewBuffer(): GPUBuffer {
     if (!this.debugViewBuffer) {
       this.debugViewBuffer = this.device.createBuffer({
-        label: 'hgrpDebugView',
-        size: HGRP_DEBUG_VIEW_BYTE_SIZE,
+        label: 'materialDebugView',
+        size: MATERIAL_DEBUG_VIEW_BYTE_SIZE,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
     }
@@ -1172,7 +1172,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
   // A plain non-filtering sampler: the lookup gathers raw depths (textureGather) because the
   // shadow filter needs the blockers' distances, not only the comparison results
-  // (lighting/hgrp_shadow.wgsl).
+  // (lighting/character_shadow.wgsl).
   private getCharacterShadowSampler(): GPUSampler {
     if (!this.characterShadowSampler) {
       this.characterShadowSampler = this.device.createSampler({
@@ -1276,7 +1276,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private getPunctualLightBuffer(): GPUBuffer {
     if (!this.punctualLightBuffer) {
       this.punctualLightBuffer = this.device.createBuffer({
-        label: 'hgrpPunctualLights',
+        label: 'punctualLights',
         size: SCENE_LIGHT_CAPACITY * SCENE_LIGHT_BYTE_SIZE,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
@@ -1287,7 +1287,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private getSceneLightingBuffer(): GPUBuffer {
     if (!this.sceneLightingBuffer) {
       this.sceneLightingBuffer = this.device.createBuffer({
-        label: 'hgrpSceneLighting',
+        label: 'sceneLighting',
         size: SCENE_LIGHTING_BYTE_SIZE,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });

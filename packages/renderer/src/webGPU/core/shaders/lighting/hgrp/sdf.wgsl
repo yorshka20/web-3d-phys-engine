@@ -32,7 +32,7 @@ fn hgrp_shade_coord(
 ) -> vec4<f32> {
     // The frame carries the draw's uniform scale; every use below normalizes or takes a sign
     let to_object = transpose(hgrp_object_to_world());
-    let light_object = to_object * hgrp_light_dir();
+    let light_object = to_object * key_light_dir();
     let mirror = light_object.x > 0.0;
     let uv_sdf = vec2<f32>(select(1.0 - uv0.x, uv0.x, mirror), uv0.y);
     let sdf = textureSampleLevel(sdf_lightmap, ramp_sampler, uv_sdf, 0.0);

@@ -61,7 +61,7 @@ fn hgrp_shade_hair(
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     var surface = hgrp_metallic_gloss(input.uv0);
     let character_shadow =
-        hgrp_character_shadow(input.world_position, n_dry, input.position.xy);
+        sample_character_shadow(input.world_position, n_dry, input.position.xy);
     surface.b = surface.b * character_shadow;
     // The hair shader's diffuse fraction is 0.96 whatever the surface map's R holds — its
     // metallic is fixed at zero for hair and R selects the
@@ -98,7 +98,7 @@ fn hgrp_shade_hair(
 
     // Stylized half vector: the object-space view direction lifted to the light's height,
     // doubled and added to the light, then to the view vector.
-    let light = hgrp_light_dir();
+    let light = key_light_dir();
     let view_object = to_object * view_dir;
     let lifted = to_world * vec3<f32>(view_object.x, light.y, view_object.z);
     let h = normalize(normalize(light + 2.0 * lifted) + view_dir);

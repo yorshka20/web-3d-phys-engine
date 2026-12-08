@@ -34,7 +34,7 @@ export const sceneSettings = {
   clearColor: [0, 0, 0] as [number, number, number],
 
   // The one directional key light the NPR shading reads (n.l, SDF threshold, spec half vector, rim
-  // light side), uploaded once per frame in the HGRP group-3 SceneLighting uniform. Both are bound
+  // light side), uploaded once per frame in the group-3 SceneLighting uniform. Both are bound
   // per frame at run time and neither is in the export (guess ledger A1, hgrp-shading-model §10):
   // the direction defaults to `_CharacterParams11.xyz`, the character light the shader substitutes
   // for the scene light — 30° elevation, 30° to the character's left — with the x sign to be
@@ -152,9 +152,9 @@ export type HGRPDebugTerm = (typeof HGRP_DEBUG_TERMS)[number];
 // the same numbering the generated debug fragment uses for its cases.
 export const HGRP_DEBUG_SLOT_NAMES = ['off', ...Object.keys(HGRP_TEXTURE_SLOTS)] as const;
 
-export const HGRP_DEBUG_VIEW_BYTE_SIZE = 16;
+export const MATERIAL_DEBUG_VIEW_BYTE_SIZE = 16;
 
-export function packHGRPDebugView(out: Float32Array = new Float32Array(4)): Float32Array {
+export function packMaterialDebugView(out: Float32Array = new Float32Array(4)): Float32Array {
   const slotIndex = Object.keys(HGRP_TEXTURE_SLOTS).indexOf(sceneSettings.debugView.slot);
   out[0] = slotIndex;
   out[1] = HGRP_DEBUG_CHANNELS.indexOf(sceneSettings.debugView.channel);
@@ -163,14 +163,14 @@ export function packHGRPDebugView(out: Float32Array = new Float32Array(4)): Floa
   return out;
 }
 
-export function isHGRPDebugViewOn(): boolean {
+export function isMaterialDebugViewOn(): boolean {
   return (
     sceneSettings.debugView.slot in HGRP_TEXTURE_SLOTS || sceneSettings.debugView.term !== 'off'
   );
 }
 
 export function activeDebugView(): ActiveDebugView {
-  return isHGRPDebugViewOn() ? 'material' : sceneSettings.debugView.view;
+  return isMaterialDebugViewOn() ? 'material' : sceneSettings.debugView.view;
 }
 
 // Engine globals of the character shader, as captured from a reference frame (learnings

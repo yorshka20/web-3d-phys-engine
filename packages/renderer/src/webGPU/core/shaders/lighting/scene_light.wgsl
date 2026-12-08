@@ -1,9 +1,9 @@
-// The scene's light sources as every HGRP shading model reads them — the key light's
-// direction and the baked environment (irradiance, prefiltered cube, split-sum BRDF fit) —
-// shared by the character shading (hgrp_lighting.wgsl) and the Default Lit model of the
-// GBuffer effect shaders (hgrp_default_lit.wgsl). Reads only the group-3 frame bindings.
+// The scene's light sources as every shading model reads them — the key light's direction and
+// the baked environment (irradiance, prefiltered cube, split-sum BRDF fit) — shared by the
+// character shading and the Default Lit model (default_lit.wgsl). Reads only the group-3 frame
+// bindings.
 
-fn hgrp_light_dir() -> vec3<f32> {
+fn key_light_dir() -> vec3<f32> {
     return normalize(scene_lighting.light_dir.xyz);
 }
 
@@ -15,41 +15,41 @@ fn hgrp_light_dir() -> vec3<f32> {
 
 // _EnvironmentGlobalParams0.x of the reference scene (hgrp-shading-model §0); _CharacterParams12.w = 0 and
 // _ExposureWithMiscParams.x = 1 leave it as the probe path's envI
-const HGRP_ENV_GLOBAL_INTENSITY: f32 = 1.67;
+const ENV_GLOBAL_INTENSITY: f32 = 1.67;
 
 // World direction to the environment's frame: the inverse of its rotation about the up axis
-fn hgrp_env_dir(dir: vec3<f32>) -> vec3<f32> {
+fn env_dir(dir: vec3<f32>) -> vec3<f32> {
     let c = scene_lighting.env_params.x;
     let s = scene_lighting.env_params.y;
     return vec3<f32>(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
 }
 
 // The factor that brings the baked environment to the requested ambient intensity
-fn hgrp_env_scale() -> f32 {
+fn env_scale() -> f32 {
     return scene_lighting.light_color.w /
-        max(hgrp_environment.peak.x * HGRP_ENV_GLOBAL_INTENSITY, 1e-4);
+        max(environment_sh.peak.x * ENV_GLOBAL_INTENSITY, 1e-4);
 }
 
 // The probe's irradiance along n as the shader's probe path takes it: max(SH . (n, 1), 0) x envI
-fn hgrp_env_irradiance(n: vec3<f32>) -> vec3<f32> {
-    let d = vec4<f32>(hgrp_env_dir(n), 1.0);
-    let sh = hgrp_environment;
+fn env_irradiance(n: vec3<f32>) -> vec3<f32> {
+    let d = vec4<f32>(env_dir(n), 1.0);
+    let sh = environment_sh;
     return max(vec3<f32>(dot(sh.r, d), dot(sh.g, d), dot(sh.b, d)), vec3<f32>(0.0)) *
-        (HGRP_ENV_GLOBAL_INTENSITY * hgrp_env_scale());
+        (ENV_GLOBAL_INTENSITY * env_scale());
 }
 
 // The character cubemap along `dir`, at the mip the shader picks for `roughness`:
 // 1.2 log2(r) + 5 (§1.10) — the bake prefilters each mip for exactly that roughness
-fn hgrp_env_cube(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+fn env_cube(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     let mip = max(1.2 * log2(max(roughness, 0.001)) + 5.0, 0.0);
-    return textureSampleLevel(hgrp_env_map, hgrp_env_sampler, hgrp_env_dir(dir), mip).rgb *
-        hgrp_env_scale();
+    return textureSampleLevel(env_map, env_sampler, env_dir(dir), mip).rgb *
+        env_scale();
 }
 
 // The split-sum environment BRDF (Karis 2013) as an analytic fit in the manner of Lazarov 2013:
 // two rational functions of n.v and roughness giving the F0 scale A and the bias B
 // (specular = cube x (F0 A + B)). The coefficients are fitted to match the reference renders.
-fn hgrp_env_brdf(ndotv: f32, roughness: f32) -> vec2<f32> {
+fn env_brdf(ndotv: f32, roughness: f32) -> vec2<f32> {
     let nv2 = ndotv * ndotv;
     let nv3 = nv2 * ndotv;
     let r2 = roughness * roughness;

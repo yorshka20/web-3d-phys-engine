@@ -31,9 +31,9 @@
 @group(3) @binding(1) var<uniform> scene_lighting: SceneLighting;
 // The baked environment (renderer/passes/EnvironmentBakePass.ts): the IBL cubemap standing in
 // for `_CharMaxCubemap`, its trilinear sampler, and the probe's spherical harmonics
-@group(3) @binding(6) var hgrp_env_map: texture_cube<f32>;
-@group(3) @binding(7) var hgrp_env_sampler: sampler;
-@group(3) @binding(8) var<storage, read> hgrp_environment: HGRPEnvironmentSH;
+@group(3) @binding(6) var env_map: texture_cube<f32>;
+@group(3) @binding(7) var env_sampler: sampler;
+@group(3) @binding(8) var<storage, read> environment_sh: EnvironmentSH;
 
 struct OutlineVertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -94,7 +94,7 @@ fn vs_main(input: GLTFVertexInput) -> OutlineVertexOutput {
     let pushed = mvp.projection_matrix * vec4<f32>(view_pos.xyz + normalize(view_pos.xyz) * push, 1.0);
     output.position = vec4<f32>(ndc_xy * pushed.w, pushed.z, pushed.w);
     let st = hgrp_material.base_map_st;
-    output.uv0 = hgrp_unity_st(input.texcoord_0, st);
+    output.uv0 = unity_st(input.texcoord_0, st);
     output.world_normal = world_normal;
     output.uv1 = input.texcoord_1;
     output.world_position = world_position.xyz;
@@ -124,7 +124,7 @@ fn fs_main(input: OutlineVertexOutput) -> @location(0) vec4<f32> {
     // Lit like the body, with the rampless weights: smoothstep(0.25, 1, ...) of the biased n.l
     // and of n.camDir, the rgb tint identity (the ramp channels are one scalar here)
     let n = normalize(input.world_normal);
-    let shade_nl = clamp(dot(n, hgrp_light_dir()) + scene_lighting.light_dir.w, -1.0, 1.0);
+    let shade_nl = clamp(dot(n, key_light_dir()) + scene_lighting.light_dir.w, -1.0, 1.0);
     let w = smoothstep(0.25, 1.0, shade_nl);
     let w_view = smoothstep(0.25, 1.0, dot(n, hgrp_cam_dir()));
     let shadow = hgrp_shadow_color_adjust(

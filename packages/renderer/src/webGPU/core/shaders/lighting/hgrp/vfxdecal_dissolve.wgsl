@@ -10,7 +10,7 @@ fn hgrp_vfxdecal_dissolve(uv: HGRPVfxDecalUv, disturb: vec2<f32>, weight: f32) -
             p.dissolve_uv_speed.zw * uv.custom.dissolve,
         p.dissolve_uv_rotate,
     ) * p.dissolve_st.xy + p.dissolve_st.zw + disturb * p.dissolve_use_disturb;
-    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, hgrp_unity_uv(layer)).x;
+    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, unity_uv(layer)).x;
     let x = noise - mix(
         -1.0,
         uv.custom.schedule * 2.02 - 1.01,

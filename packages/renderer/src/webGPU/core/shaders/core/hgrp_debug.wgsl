@@ -32,11 +32,11 @@ fn hgrp_debug_color(texel: vec4<f32>, bound: bool, channel: i32) -> vec4<f32> {
     }
 }
 
-// Lighting term view (sceneSettings.debugView.term, hgrp_debug.view.z): shows one term of the
+// Lighting term view (sceneSettings.debugView.term, material_debug.view.z): shows one term of the
 // shading in place of the pixel, so where a look comes from can be seen rather than inferred —
 // 1 the character's own shadow, 2 the lighting ceiling (surface occlusion x that shadow),
 // 3 the diffuse shade (shade blend x light(N)), 4 the key light's specular, 5 the IBL. The
-// colour terms are scaled by hgrp_debug.view.w. The cloth, skin and hair shaders report their
+// colour terms are scaled by material_debug.view.w. The cloth, skin and hair shaders report their
 // terms; a shader that does not (eye, outline, VFX) keeps its shading. Like the material view,
 // the tonemap passes the image through, so a grey level on screen is the term's value.
 struct HGRPDebugTerms {
@@ -48,8 +48,8 @@ struct HGRPDebugTerms {
 }
 
 fn hgrp_debug_term_view(color: vec4<f32>, terms: HGRPDebugTerms) -> vec4<f32> {
-    let gain = hgrp_debug.view.w;
-    switch i32(hgrp_debug.view.z) {
+    let gain = material_debug.view.w;
+    switch i32(material_debug.view.z) {
         case 1: { return vec4<f32>(vec3<f32>(terms.shadow), 1.0); }
         case 2: { return vec4<f32>(vec3<f32>(terms.occlusion), 1.0); }
         case 3: { return vec4<f32>(terms.diffuse * gain, 1.0); }

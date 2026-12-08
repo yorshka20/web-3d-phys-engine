@@ -7,5 +7,5 @@ fn hgrp_vfxdecal_mask(uv: HGRPVfxDecalUv, disturb: vec2<f32>) -> vec4<f32> {
             p.mask_uv_speed.zw * uv.custom.mask,
         p.mask_uv_rotate,
     ) * p.mask_st.xy + p.mask_st.zw + disturb * p.mask_use_disturb;
-    return hgrp_vfx_as_alpha(textureSample(mask_tex, mask_tex_sampler, hgrp_unity_uv(layer)), p.mask_as_alpha);
+    return hgrp_vfx_as_alpha(textureSample(mask_tex, mask_tex_sampler, unity_uv(layer)), p.mask_as_alpha);
 }

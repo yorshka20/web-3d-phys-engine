@@ -90,7 +90,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let main = textureSample(
         main_tex,
         main_tex_sampler,
-        hgrp_unity_uv(main_uv + disturb * p.main_use_disturb + parallax),
+        unity_uv(main_uv + disturb * p.main_use_disturb + parallax),
     );
     let tinted = p.base_color * input.tint;
     let base = vec4<f32>(tinted.rgb, tinted.a * p.tint_alpha)
@@ -115,5 +115,5 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let alpha = clamp(fade, 0.0, 1.0) * hgrp_vfxdecal_inside(local) * angle;
     let out_rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1000.0))
         * hgrp_vfx_exposure_scale(p.ignore_post_exposure) * alpha * alpha;
-    return hgrp_debug_view(vec4<f32>(out_rgb, alpha), hgrp_unity_uv(uv.mesh));
+    return hgrp_debug_view(vec4<f32>(out_rgb, alpha), unity_uv(uv.mesh));
 }

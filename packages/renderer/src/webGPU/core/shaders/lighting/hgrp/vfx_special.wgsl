@@ -18,21 +18,21 @@ fn hgrp_vfx_special(
     // UV set 0 = uv0, 1 = the mesh's second set; the polar and screen modes (2, 3) are not
     // reproduced and read uv0.
     let uv_set = hgrp_material.vfx_main_uv_set;
-    // Unity's v-up UV space (core/hgrp_uv.wgsl): the scrolls and the warp are authored there
-    let uv = hgrp_unity_uv(select(mix(uv0, uv1, uv_set), uv0, uv_set > 1.5));
+    // Unity's v-up UV space (core/unity_uv.wgsl): the scrolls and the warp are authored there
+    let uv = unity_uv(select(mix(uv0, uv1, uv_set), uv0, uv_set > 1.5));
 
     let blend_st = hgrp_material.vfx_blend_tex_st;
     let blend = textureSample(
         vfx_special_blend_tex,
         base_sampler,
-        hgrp_unity_uv((uv + hgrp_material.vfx_special_param.zw * t) * blend_st.xy + blend_st.zw),
+        unity_uv((uv + hgrp_material.vfx_special_param.zw * t) * blend_st.xy + blend_st.zw),
     );
     let disturb = blend.r;
     let main_st = hgrp_material.vfx_main_tex_st;
     let main_uv =
         (uv + vec2<f32>(hgrp_material.vfx_blend_r_disturb * disturb) + hgrp_material.vfx_special_param.xy * t) * main_st.xy +
         main_st.zw;
-    let main_tex = textureSample(vfx_special_main_tex, base_sampler, hgrp_unity_uv(main_uv));
+    let main_tex = textureSample(vfx_special_main_tex, base_sampler, unity_uv(main_uv));
 
     let tint = vec4<f32>(hgrp_material.vfx_color.rgb * hgrp_material.vfx_color_intensity, hgrp_material.vfx_color.a * hgrp_material.vfx_color_alpha);
     let main = tint * mix(main_tex, vec4<f32>(1.0, 1.0, 1.0, main_tex.r), hgrp_material.vfx_main_tex_as_alpha);

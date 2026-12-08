@@ -38,7 +38,7 @@ export function hgrpDebugViewFragment(permutation: HGRPPermutation): string {
 // hgrp_debug_view(shaded, uv0): the material debug view of one permutation. A switch over the
 // slot ids of exactly the slots this permutation binds — a slot that is not bound has no case
 // and reports itself unbound (magenta) — so the fragment never references a texture the
-// permutation does not declare. The slot id comes from the HGRPDebugView uniform (group 3),
+// permutation does not declare. The slot id comes from the MaterialDebugView uniform (group 3),
 // which is uniform control flow, so textureSample is legal inside the switch.
 function debugViewWgsl(permutation: HGRPPermutation): string {
   const shaderId = hgrpPermutationShaderId(permutation);
@@ -53,7 +53,7 @@ function debugViewWgsl(permutation: HGRPPermutation): string {
     `// Generated material debug view for ${shaderId}: one case per bound slot, by slot id`,
     '// (material/hgrp/textures.ts hgrpDebugSlotId). Edit material/hgrp/wgsl.ts, not this text.',
     'fn hgrp_debug_view(shaded: vec4<f32>, uv0: vec2<f32>) -> vec4<f32> {',
-    '    let slot = i32(hgrp_debug.view.x);',
+    '    let slot = i32(material_debug.view.x);',
     '    if slot < 0 {',
     '        return shaded;',
     '    }',
@@ -63,7 +63,7 @@ function debugViewWgsl(permutation: HGRPPermutation): string {
     ...cases,
     '        default: {}',
     '    }',
-    '    return hgrp_debug_color(texel, bound, i32(hgrp_debug.view.y));',
+    '    return hgrp_debug_color(texel, bound, i32(material_debug.view.y));',
     '}',
     '',
   ].join('\n');
@@ -110,7 +110,7 @@ function group2BindingsWgsl(permutation: HGRPPermutation): string {
     `// Generated group-2 bindings for ${shaderId}: the uniform block, the two shared samplers and`,
     "// the slots of the permutation's enabled subsystems (with their own samplers in an effect",
     '// variant). Edit the tables in material/hgrp/, not',
-    '// this text. Groups 0/1/3 come from bindings/hgrp_bindings.wgsl and hgrp_frame_bindings.wgsl.',
+    '// this text. Groups 0/1/3 come from bindings/hgrp_bindings.wgsl and shading_frame_bindings.wgsl.',
     `@group(2) @binding(0) var<uniform> ${layout.uniformVar}: ${layout.structName};`,
   ];
   const textures = hgrpTextureBindings(permutation);

@@ -8,6 +8,6 @@ fn hgrp_vfxdecal_blend(color: vec4<f32>, uv: HGRPVfxDecalUv, disturb: vec2<f32>)
             p.blend_uv_speed.zw * uv.custom.blend,
         p.blend_uv_rotate,
     ) * p.blend_st.xy + p.blend_st.zw + disturb * p.blend_use_disturb;
-    let b = textureSample(blend_tex, blend_tex_sampler, hgrp_unity_uv(layer * p.blend_st.xy + p.blend_st.zw));
+    let b = textureSample(blend_tex, blend_tex_sampler, unity_uv(layer * p.blend_st.xy + p.blend_st.zw));
     return color.rgb + (b * clamp((color.a + b.a) * p.blend_tint.a, 0.0, 1.0) * p.blend_tint).rgb;
 }

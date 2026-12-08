@@ -90,20 +90,20 @@ carries its own family's hooks only. The effect shaders (`HGRPVfxBase`, `HGRPVfx
 near-camera fade, exposure scale). Refract and RadialBlur sample `scene_color_copy` (group 3
 binding 9), the scene color copied before the distortion pass draws them. VFXDitherAlpha and
 LitEffect (`HGRPVfxDitherAlpha`, `HGRPLitEffect`) are authored as GBuffer shaders; here they
-shade forward through `lighting/hgrp_default_lit.wgsl`, a Default Lit BRDF (GGX / Smith /
+shade forward through `lighting/default_lit.wgsl`, a Default Lit BRDF (GGX / Smith /
 Schlick) over the
-scene light and the baked environment of `lighting/hgrp_scene_light.wgsl`.
+scene light and the baked environment of `lighting/scene_light.wgsl`.
 VFXDitherAlphaNoLighting (`HGRPVfxDitherAlphaNoLighting`) is the same dithered cut under an unlit
 color pass, on VFXDitherAlpha's uniform block and disturb hook; the cut itself is
 `hgrp_vfx_dither_keep` in `core/hgrp_vfx_common.wgsl`. VFXWater
-(`HGRPVfxWater`) is lit forward by its own model over the same GGX lobe (`hgrp_ggx_d_vis`).
+(`HGRPVfxWater`) is lit forward by its own model over the same GGX lobe (`ggx_d_vis`).
 Layer UVs and the disturb offset these shaders share are `hgrp_vfx_layer_uv` and
 `hgrp_vfx_disturb_offset` in `core/hgrp_vfx_common.wgsl`.
 
 Every HGRP UV formula runs in Unity's v-up UV space, because the materials' `_ST` offsets, scroll
 speeds, rotations and texture-read offsets are authored there while engine UVs run v-down.
-`core/hgrp_uv.wgsl` (in every HGRP module) holds the flip, `hgrp_unity_uv`, and
-`hgrp_unity_st` for a plain tiling: a shader flips its UV sets in, writes the authored UV formula
+`core/unity_uv.wgsl` (in every HGRP module) holds the flip, `unity_uv`, and
+`unity_st` for a plain tiling: a shader flips its UV sets in, writes the authored UV formula
 as is, and flips each sample coordinate back. Screen-space UVs are not flipped: the authored
 fragment position is top-left based, like WebGPU's.
 
@@ -166,6 +166,7 @@ composition the compiler uses too. Design: kb `design/engine-architecture/comput
 shaders/
 ├── core/                    # Core shader fragments
 │   ├── uniforms.wgsl       # Uniform structures (Time, MVP, Material)
+│   ├── unity_uv.wgsl       # Unity-space UV flip and _ST tiling
 │   ├── vertex_types.wgsl   # Vertex input/output structures
 │   ├── constants.wgsl      # Global constants
 │   ├── gltf_morphing.wgsl  # glTF morph targets (group-1 bindings 2/3, applied before skinning)
@@ -187,9 +188,10 @@ shaders/
 │   ├── phong.wgsl         # Phong lighting
 │   ├── pbr.wgsl           # Physically-based rendering
 │   ├── toon.wgsl          # Toon shading
-│   ├── hgrp_scene_light.wgsl # HGRP scene light direction and baked environment (SH, cube, BRDF fit)
+│   ├── scene_light.wgsl   # Scene key light direction and baked environment (SH, cube, BRDF fit)
+│   ├── default_lit.wgsl   # Default Lit BRDF (GGX / Smith / Schlick), the instanced batches' and the GBuffer effect shaders'
+│   ├── character_shadow.wgsl # Character self-shadow map lookup (the shading frame group's map)
 │   ├── hgrp_lighting.wgsl # HGRP hook-free formulas: light(N), shade blend, GGX, IBL, object frame
-│   ├── hgrp_default_lit.wgsl # Default Lit BRDF (GGX / Smith / Schlick) for the GBuffer effect shaders
 │   ├── hgrp_npr.wgsl      # HGRP shading core (calls the subsystem hooks)
 │   ├── hgrp_eye_shading.wgsl        # CharacterNPR_Eye: UV-disc normals, matcap, HDR multipliers
 │   └── hgrp/              # HGRP static subsystem hooks, one per subsystem (ramp, sdf, ...)
@@ -198,6 +200,7 @@ shaders/
 │   ├── water_bindings.wgsl # Water material bindings
 │   ├── fire_bindings.wgsl # Fire material bindings
 │   ├── simple_bindings.wgsl # Basic bindings
+│   ├── shading_frame_bindings.wgsl # Group 3 of the scene-lit pipelines: scene depth, SceneLighting, lights, shadow map, environment, debug view
 │   ├── particle_bindings.wgsl # Group-1 binding 4: the particle batch uniforms
 │   ├── cloth_simulate_bindings.wgsl # Group 0 of the cloth simulate kernel
 │   └── palette_patch_bindings.wgsl  # Group 0 of the palette patch kernel

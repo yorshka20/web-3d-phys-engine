@@ -15,7 +15,7 @@ const IBL_MIPS = 6;
 // The source level the spherical harmonics are projected from (32 x 32 per face)
 const SH_LEVEL = 3;
 const FORMAT: GPUTextureFormat = 'rgba16float';
-// SHAr, SHAg, SHAb and (peak, 0, 0, 0): struct HGRPEnvironmentSH in core/uniforms.wgsl
+// SHAr, SHAg, SHAb and (peak, 0, 0, 0): struct EnvironmentSH in core/uniforms.wgsl
 export const ENVIRONMENT_SH_BYTE_SIZE = 64;
 
 /**

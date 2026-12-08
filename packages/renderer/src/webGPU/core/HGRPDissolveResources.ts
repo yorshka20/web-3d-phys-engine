@@ -26,9 +26,9 @@ export function getOrCreateHGRPOutlineDissolveBindGroupLayout(
   );
 }
 
-// Group 3 of the depth prepass's and the shadow caster's dissolve pipelines
-// (passes/hgrp_dissolve_clip.wgsl): the material uniform, the noise and its sampler.
-export const HGRP_DISSOLVE_CLIP_GROUP = 3;
+// The depth clip group (shadingResources DEPTH_CLIP_GROUP) of the depth prepass's and the shadow
+// caster's dissolve pipelines (passes/hgrp_dissolve_clip.wgsl): the material uniform, the noise
+// and its sampler.
 export const HGRP_DISSOLVE_CLIP_BIND_GROUP_LAYOUT_ID = 'hgrpDissolveClipBindGroupLayout';
 
 export function getOrCreateHGRPDissolveClipBindGroupLayout(
@@ -45,28 +45,4 @@ export function getOrCreateHGRPDissolveClipBindGroupLayout(
       label: HGRP_DISSOLVE_CLIP_BIND_GROUP_LAYOUT_ID,
     })
   );
-}
-
-// A pipeline layout's group indices are dense, so a pass whose dissolve pipeline uses group 3
-// without groups 1..2 of its own fills them with an empty layout and an empty bind group.
-const EMPTY_BIND_GROUP_LAYOUT_ID = 'emptyBindGroupLayout';
-
-export function getOrCreateEmptyBindGroupLayout(
-  bindGroupManager: BindGroupManager,
-): GPUBindGroupLayout {
-  return (
-    bindGroupManager.getBindGroupLayout(EMPTY_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(persistent(EMPTY_BIND_GROUP_LAYOUT_ID), {
-      entries: [],
-      label: EMPTY_BIND_GROUP_LAYOUT_ID,
-    })
-  );
-}
-
-export function getOrCreateEmptyBindGroup(bindGroupManager: BindGroupManager): GPUBindGroup {
-  return bindGroupManager.createBindGroup(persistent('emptyBindGroup'), {
-    layout: getOrCreateEmptyBindGroupLayout(bindGroupManager),
-    entries: [],
-    label: 'emptyBindGroup',
-  });
 }

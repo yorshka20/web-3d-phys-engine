@@ -4,7 +4,7 @@
 // color through the second UV set. With a vertex animation texture, the vertices follow its
 // bones at the instance's frame. With an emission, the emissive map's red channel glows in the
 // instance's colour, its green and blue channels in the batch's. Shaded by the scene's Default Lit model (key light and the
-// baked environment, lighting/hgrp_default_lit.wgsl); a ghost batch is that colour tinted and
+// baked environment, lighting/default_lit.wgsl); a ghost batch is that colour tinted and
 // see-through.
 
 struct InstanceInput {
@@ -158,7 +158,7 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
         normalize(input.world_bitangent),
         normalize(input.world_normal),
     );
-    var surface: HGRPDefaultLitSurface;
+    var surface: DefaultLitSurface;
     surface.albedo = base_color.rgb;
     surface.metallic = orm.b * material.metallic_factor;
     surface.roughness = clamp(orm.g * material.roughness_factor, 0.02, 1.0);
@@ -174,7 +174,7 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
         emissive += glow * mix(vec3<f32>(1.0), base_color.rgb, batch.emission.z) *
             hgrp_vfx_exposure_scale(batch.emission.w);
     }
-    let color = hgrp_default_lit(surface, view) + emissive;
+    let color = default_lit(surface, view) + emissive;
 
     if batch.ghost.a > 0.0 {
         return vec4<f32>(mix(color, batch.ghost.rgb, 0.6), batch.ghost.a);

@@ -28,7 +28,7 @@ export type HGRPShaderVariant =
   | 'VFXRefract'
   | 'VFXRadialBlur'
   // HGRP/Effect/VFXDitherAlpha and HGRP/LitEffect: effect shaders whose color pass writes the
-  // GBuffer, drawn here through the deferred Default Lit model (lighting/hgrp_default_lit.wgsl)
+  // GBuffer, drawn here through the deferred Default Lit model (lighting/default_lit.wgsl)
   | 'VFXDitherAlpha'
   | 'LitEffect'
   // HGRP/Effect/VFXDitherAlphaNoLighting: VFXDitherAlpha's dithered cut under an unlit forward

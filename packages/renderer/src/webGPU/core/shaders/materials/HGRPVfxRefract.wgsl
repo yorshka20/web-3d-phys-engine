@@ -14,7 +14,7 @@
 //             → saturation / color ramp (SATURATION) → × blend factor; clamped to 0..1000
 //   alpha     mask.a × blend.a × soft × near fade × lerp(1, dissolve, DissolveAffectBlend)
 //
-// The layer UVs run in Unity's v-up space (core/hgrp_uv.wgsl), the screen UV top-down (the
+// The layer UVs run in Unity's v-up space (core/unity_uv.wgsl), the screen UV top-down (the
 // fragment position is top-left based too); the refract offset is added to both
 // unchanged. Rotations are the material's degrees packed as matrices
 // (params.ts). Left out: the fresnel-mask, spread, trail and polar-UV variants (no shipped
@@ -58,7 +58,7 @@ fn hgrp_vfxrefract_layer_uv(uv: vec2<f32>, speed: vec4<f32>, custom: f32, rotate
 @fragment
 fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let p = hgrp_vfxrefract;
-    let uv = hgrp_unity_uv(input.texcoord0.xy);
+    let uv = unity_uv(input.texcoord0.xy);
     let custom1 = input.texcoord1;
     let screen_uv = input.position.xy / vec2<f32>(textureDimensions(scene_color_copy));
 
@@ -66,7 +66,7 @@ fn fs_main(input: HGRPEffectVaryings) -> @location(0) vec4<f32> {
     let r = textureSample(
         refract_tex,
         refract_tex_sampler,
-        hgrp_unity_uv(hgrp_vfxrefract_layer_uv(uv, p.refract_uv_speed, custom1.x, p.refract_uv_rotate, p.refract_st)),
+        unity_uv(hgrp_vfxrefract_layer_uv(uv, p.refract_uv_speed, custom1.x, p.refract_uv_rotate, p.refract_st)),
     );
     let h = r.x * (1.0 + p.bi_refract) - p.bi_refract;
     let normal_offset = ((vec2<f32>(r.w * h, r.y) * 2.0 - vec2<f32>(1.0)) * k) * p.refract_dir.xy;

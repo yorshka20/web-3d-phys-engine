@@ -15,116 +15,9 @@ import { persistent } from './resourceGraph';
  * Bind group layouts for the HGRP material family. The group-2 entries derive from the
  * contract's slot tables (material/hgrp) — the same source MaterialBinder builds the
  * bind group entries from and the generated WGSL declares them from, so the three cannot
- * drift. Group 3 (per-frame globals) and the outline pass's private group 2 are declared here.
+ * drift. The outline pass's private group 2 is declared here; group 3 (per-frame globals) in
+ * shadingResources.ts.
  */
-
-// Group 3 for every HGRP variant pipeline: per-frame global resources — the prepass depth
-// texture read by the screen-space rim, the SceneLighting uniform (key light + the character shader's engine globals) and
-// the material debug view selector. One bind group per frame (owned by WebGPURenderer),
-// shared across all HGRP draws.
-export const HGRP_FRAME_BIND_GROUP_LAYOUT_ID = 'hgrpFrameBindGroupLayout';
-
-export function getOrCreateHGRPFrameBindGroupLayout(
-  bindGroupManager: BindGroupManager,
-): GPUBindGroupLayout {
-  const existing = bindGroupManager.getBindGroupLayout(HGRP_FRAME_BIND_GROUP_LAYOUT_ID);
-  if (existing) {
-    return existing;
-  }
-
-  return bindGroupManager.createBindGroupLayout(persistent(HGRP_FRAME_BIND_GROUP_LAYOUT_ID), {
-    entries: [
-      {
-        binding: 0,
-        // Vertex-visible as well: the outline's vertex stage reads the framebuffer size off
-        // this texture for the stroke width's half-pixel floor.
-        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'depth' },
-      },
-      {
-        binding: 1,
-        // Vertex-visible as well: the effect shaders' vertex stages measure their metre lengths
-        // (the pull toward the camera, world-axis offsets) by the world's units per metre.
-        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-        buffer: { type: 'uniform' },
-      },
-      {
-        binding: 2,
-        visibility: GPUShaderStage.FRAGMENT,
-        buffer: { type: 'uniform' },
-      },
-      {
-        // The character light rig (renderer/sceneLights.ts): a stage's per-character Character
-        // Info lights, walked by the shading's additional-light loop. A storage buffer because
-        // the rig runs to a few hundred lights across the roster.
-        binding: 3,
-        visibility: GPUShaderStage.FRAGMENT,
-        buffer: { type: 'read-only-storage' },
-      },
-      {
-        // The character self-shadow map and the non-filtering sampler its depths are gathered with
-        binding: 4,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'depth' },
-      },
-      {
-        binding: 5,
-        visibility: GPUShaderStage.FRAGMENT,
-        sampler: { type: 'non-filtering' },
-      },
-      {
-        // The baked environment (renderer/passes/EnvironmentBakePass.ts): the IBL cubemap, its
-        // trilinear sampler and the probe's spherical harmonics
-        binding: 6,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'float', viewDimension: 'cube' },
-      },
-      {
-        binding: 7,
-        visibility: GPUShaderStage.FRAGMENT,
-        sampler: { type: 'filtering' },
-      },
-      {
-        binding: 8,
-        visibility: GPUShaderStage.FRAGMENT,
-        buffer: { type: 'read-only-storage' },
-      },
-      {
-        // The scene color copy the distortion shaders sample (the authored shaders'
-        // _SceneColorTexture, renderer/passes/ForwardPass.ts) and its linear clamp sampler
-        binding: 9,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'float' },
-      },
-      {
-        binding: 10,
-        visibility: GPUShaderStage.FRAGMENT,
-        sampler: { type: 'filtering' },
-      },
-      {
-        // The character rain textures (renderer/sceneWeather.ts) as one array — four separate
-        // textures would cost the heaviest permutations their headroom under the default 16
-        // sampled textures per stage — and their linear repeat sampler
-        binding: 11,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'float', viewDimension: '2d-array' },
-      },
-      {
-        binding: 12,
-        visibility: GPUShaderStage.FRAGMENT,
-        sampler: { type: 'filtering' },
-      },
-      {
-        // The character snow texture: its own size, so not a layer of the rain array; read
-        // through the same sampler
-        binding: 13,
-        visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'float' },
-      },
-    ],
-    label: HGRP_FRAME_BIND_GROUP_LAYOUT_ID,
-  });
-}
 
 // Group 2 for the HGRP outline stage: the material uniform (same buffer as the variant bind
 // group; outline_width/offset_z are read in the vertex stage) plus the base map for the
@@ -168,27 +61,6 @@ export function getOrCreateHGRPOutlineBindGroupLayout(
     entries: [...HGRP_OUTLINE_BIND_GROUP_ENTRIES],
     label: HGRP_OUTLINE_BIND_GROUP_LAYOUT_ID,
   });
-}
-
-// Group 2 of the character shadow pass's cutout pipeline: the cutout uniform (tiling, threshold,
-// UV set, mip bias), the one texture whose alpha cuts (material/hgrp hgrpShadowCutout) and its
-// sampler. Declared by hand in passes/character_shadow.wgsl.
-export const HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID = 'hgrpShadowCutoutBindGroupLayout';
-
-export function getOrCreateHGRPShadowCutoutBindGroupLayout(
-  bindGroupManager: BindGroupManager,
-): GPUBindGroupLayout {
-  return (
-    bindGroupManager.getBindGroupLayout(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID) ??
-    bindGroupManager.createBindGroupLayout(persistent(HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID), {
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      ],
-      label: HGRP_SHADOW_CUTOUT_BIND_GROUP_LAYOUT_ID,
-    })
-  );
 }
 
 // The stencil half of a depth-stencil state for one HGRP stencil role (material/hgrp

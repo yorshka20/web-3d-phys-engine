@@ -35,7 +35,7 @@ fn hgrp_liteffect_parallax(
 
     let tangent_view = normalize(vec3<f32>(dot(t, view), dot(b, view), dot(n, view)));
     // In Unity's UV space, where the tangent frame and the tilings are authored
-    let uv_base = hgrp_unity_uv(mix(uv0, uv1, p.parallax_uv_type));
+    let uv_base = unity_uv(mix(uv0, uv1, p.parallax_uv_type));
     let noise_uv = uv_base * p.parallax_noise_tiling;
     let steps = min(floor(p.parallax_march_num), 20.0);
     let layer_step = 1.0 / steps;
@@ -54,7 +54,7 @@ fn hgrp_liteffect_parallax(
             hit_height = prev_height;
             break;
         }
-        let height = textureSampleGrad(parallax_noise_map, parallax_noise_map_sampler, hgrp_unity_uv(noise_uv + offset), grad_x, grad_y).x;
+        let height = textureSampleGrad(parallax_noise_map, parallax_noise_map_sampler, unity_uv(noise_uv + offset), grad_x, grad_y).x;
         if (height > layer) {
             hit_height = height;
             break;
@@ -70,7 +70,7 @@ fn hgrp_liteffect_parallax(
         offset_step * ((prev_height - prev_layer) / ((prev_height - hit_height) + layer - prev_layer));
 
     let lookup_uv = (uv_base + refined) * p.parallax_tiling;
-    let lookup = textureSampleGrad(parallax_map, parallax_map_sampler, hgrp_unity_uv(lookup_uv), grad_x * p.parallax_tiling, grad_y * p.parallax_tiling).y;
+    let lookup = textureSampleGrad(parallax_map, parallax_map_sampler, unity_uv(lookup_uv), grad_x * p.parallax_tiling, grad_y * p.parallax_tiling).y;
     let c = mix(p.parallax_color_dark.rgb, p.parallax_color.rgb, vec3<f32>(lookup));
     let fresnel = pow(max(clamp(dot(view, shaded_normal), 0.0, 1.0), 0.001), floor(p.parallax_fresnel_strength));
     let dim = 1.0 - p.parallax_min_brightness;

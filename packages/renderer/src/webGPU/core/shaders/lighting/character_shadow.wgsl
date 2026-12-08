@@ -24,7 +24,7 @@
 // ours are zero-to-one from the light, so that `map - z` is our `reference - map` and its
 // receiver depth z is our 1 - reference.
 
-const HGRP_SHADOW_POISSON = array<vec2<f32>, 16>(
+const CHARACTER_SHADOW_POISSON = array<vec2<f32>, 16>(
     vec2<f32>(-0.94201624, -0.39906216),
     vec2<f32>(0.94558609, -0.76890725),
     vec2<f32>(-0.0941841, -0.9293887),
@@ -44,7 +44,7 @@ const HGRP_SHADOW_POISSON = array<vec2<f32>, 16>(
 );
 
 // Unit rotations, indexed by (pixel.x % 4) * 4 + pixel.y % 4
-const HGRP_SHADOW_ROTATIONS = array<vec2<f32>, 16>(
+const CHARACTER_SHADOW_ROTATIONS = array<vec2<f32>, 16>(
     vec2<f32>(-0.39965591, 0.91666520),
     vec2<f32>(0.12451230, -0.99221808),
     vec2<f32>(0.85235429, 0.52296472),
@@ -63,9 +63,9 @@ const HGRP_SHADOW_ROTATIONS = array<vec2<f32>, 16>(
     vec2<f32>(0.30612779, 0.95199043),
 );
 
-const HGRP_SHADOW_RADIUS_TEXELS: f32 = 4.0;
+const CHARACTER_SHADOW_RADIUS_TEXELS: f32 = 4.0;
 
-fn hgrp_character_shadow(
+fn sample_character_shadow(
     world_position: vec3<f32>,
     n: vec3<f32>,
     frag_coord: vec2<f32>,
@@ -74,7 +74,7 @@ fn hgrp_character_shadow(
     if params.w < 0.5 {
         return 1.0;
     }
-    let to_light = hgrp_light_dir();
+    let to_light = key_light_dir();
     let slope = 1.0 - clamp(dot(n, to_light), 0.0, 0.9);
     let offset_position = world_position +
         n * (slope * scene_lighting.shadow_params2.x) +
@@ -90,12 +90,12 @@ fn hgrp_character_shadow(
     let reference = ndc.z;
 
     let pixel = vec2<u32>(frag_coord) % vec2<u32>(4u);
-    let rotation = HGRP_SHADOW_ROTATIONS[pixel.x * 4u + pixel.y];
-    let radius = HGRP_SHADOW_RADIUS_TEXELS * params.x;
+    let rotation = CHARACTER_SHADOW_ROTATIONS[pixel.x * 4u + pixel.y];
+    let radius = CHARACTER_SHADOW_RADIUS_TEXELS * params.x;
     var gap_sum = 0.0;
     var occluded = 0.0;
     for (var i = 0u; i < 16u; i++) {
-        let p = HGRP_SHADOW_POISSON[i];
+        let p = CHARACTER_SHADOW_POISSON[i];
         let rotated = vec2<f32>(p.x * rotation.x - p.y * rotation.y, p.x * rotation.y + p.y * rotation.x);
         // textureGather on a depth texture reads the four raw depths of the 2x2 footprint
         let gap = vec4<f32>(reference) -

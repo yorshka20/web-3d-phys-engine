@@ -1,5 +1,5 @@
 // HGRP/LitEffect — an opaque metallic-roughness effect surface (summoned rocks, a weapon's
-// dissolving copy, mesh particles) shaded by the Default Lit model (lighting/hgrp_default_lit.wgsl)
+// dissolving copy, mesh particles) shaded by the Default Lit model (lighting/default_lit.wgsl)
 // plus its emission. On a particle system TEXCOORD0/1 carry the renderer's streams unrepacked: uv0
 // = TEXCOORD0.xy, uv1 = TEXCOORD1.xy. Covers the keyword sets: none, _PARALLAX_MAP, _EMISSIVE_MAP
 // _PARALLAX_MAP, _USE_DISSOLVE. Its keywords are static subsystems (material/hgrp/subsystems.ts).
@@ -61,8 +61,8 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let p = hgrp_liteffect;
     let uv0 = input.texcoord0.xy;
     let uv1 = input.texcoord1.xy;
-    let pbr_uv = hgrp_unity_st(mix(uv0, uv1, p.pbr_uv_set), p.normal_st);
-    let base = textureSample(base_color_map, base_color_map_sampler, hgrp_unity_st(mix(uv0, uv1, p.base_uv_set), p.base_st));
+    let pbr_uv = unity_st(mix(uv0, uv1, p.pbr_uv_set), p.normal_st);
+    let base = textureSample(base_color_map, base_color_map_sampler, unity_st(mix(uv0, uv1, p.base_uv_set), p.base_st));
     let packed_normal = textureSample(normal_map, normal_map_sampler, pbr_uv);
     // Bound on every permutation (white where a two-map material has none); _TWO_BASEMAP reads
     // only its alpha, the parallax mask channel
@@ -101,14 +101,14 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     // x: the edge glow's weight, y: < 0 where the surface has dissolved
     let dissolve = hgrp_liteffect_dissolve(uv0, uv1, input.world_position);
 
-    let surface = HGRPDefaultLitSurface(
+    let surface = DefaultLitSurface(
         layer.albedo * (1.0 - dissolve.x),
         mix(maps.metallic, p.metallic, clamp(p.base_texture_map_count - 1.0, 0.0, 1.0)),
         layer.roughness,
         layer.occlusion,
         normal,
     );
-    let color = hgrp_default_lit(surface, view) + emissive + parallax +
+    let color = default_lit(surface, view) + emissive + parallax +
         p.dissolve_emissive_color.rgb * dissolve.x;
     if (dissolve.y < 0.0) {
         discard;

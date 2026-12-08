@@ -17,7 +17,7 @@ fn hgrp_stylized_fresnel(
     let noise = textureSample(
         stylized_fresnel_noise_map,
         base_sampler,
-        hgrp_unity_uv((hgrp_unity_uv(uv) + vec2<f32>(m.stylized_fresnel_noise_speed * time_data.time)) * st.xy + st.zw),
+        unity_uv((unity_uv(uv) + vec2<f32>(m.stylized_fresnel_noise_speed * time_data.time)) * st.xy + st.zw),
     );
     let use_color = m.stylized_fresnel_noise_use_color != 0.0;
     let level = clamp((select(noise.r, noise.a, use_color) - 0.5) * m.stylized_noise_contrast + 0.5, 0.0, 1.0);

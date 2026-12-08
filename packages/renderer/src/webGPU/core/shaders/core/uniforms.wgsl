@@ -70,7 +70,7 @@ struct SceneLighting {
 // cs_sh): L1 spherical harmonics per channel in Unity's SHAr/SHAg/SHAb layout — dot(sh, (N, 1))
 // is a white Lambertian surface's reflected radiance — and x of `peak` the probe path's
 // irradiance along the dominant direction, which the shading normalizes the level against.
-struct HGRPEnvironmentSH {
+struct EnvironmentSH {
     r: vec4<f32>,
     g: vec4<f32>,
     b: vec4<f32>,
@@ -82,7 +82,7 @@ struct HGRPEnvironmentSH {
 // half-float encoding this renderer does not reproduce). `npr_type` selects one of the four
 // character-light formulas and `npr_params` is that type's parameter row; the meanings are in
 // sceneLights.ts.
-struct HGRPPunctualLight {
+struct PunctualLight {
     // xyz: world position; w: range, beyond which the light is skipped
     position_range: vec4<f32>,
     // rgb: linear color x intensity; w: the falloff exponent (< 0 selects the URP curve)
@@ -94,10 +94,10 @@ struct HGRPPunctualLight {
     npr_params: vec4<f32>,
 }
 
-// Material debug view (renderer/sceneSettings.ts packHGRPDebugView): x = texture slot id
+// Material debug view (renderer/sceneSettings.ts packMaterialDebugView): x = texture slot id
 // (index in the HGRP_TEXTURE_SLOTS registry, -1 = off), y = channel mode
 // (core/hgrp_debug.wgsl). The generated per-permutation hgrp_debug_view switches on x.
-struct HGRPDebugView {
+struct MaterialDebugView {
     view: vec4<f32>,
 }
 

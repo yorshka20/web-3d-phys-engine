@@ -53,16 +53,16 @@ interface EncodeStateCache {
 /**
  * The render targets and per-frame globals the pass reads. Closures rather than values: the
  * swapchain texture changes every frame, the depth texture is recreated on resize, and the
- * HGRP group-3 bind group is rebuilt with the prepass depth texture. None of that is
+ * shading frame bind group (group 3) is rebuilt with the prepass depth texture. None of that is
  * expressible as a service — it is state this renderer owns and replaces.
  */
 export interface ForwardPassTargets {
   getColorView(): GPUTextureView;
   getDepthView(): GPUTextureView;
-  getHGRPFrameBindGroup(): GPUBindGroup;
+  getShadingFrameBindGroup(): GPUBindGroup;
   /** The color attachment's texture, copied before the distortion draws */
   getSceneColorTexture(): GPUTexture;
-  /** Where that copy goes: the texture the HGRP frame group binds for the distortion shaders */
+  /** Where that copy goes: the texture the shading frame group binds for the distortion shaders */
   getSceneColorCopyTexture(): GPUTexture;
 }
 
@@ -234,7 +234,7 @@ export class ForwardPass {
       renderPass,
       instanced,
       instanceMaterials,
-      this.targets.getHGRPFrameBindGroup(),
+      this.targets.getShadingFrameBindGroup(),
     );
     encodeStages('afterOpaque', renderPass);
     this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
@@ -389,7 +389,7 @@ export class ForwardPass {
     // depth), so the pass completes the binding plan here — the encode walk below
     // binds whatever prepare resolved, with no per-family knowledge.
     if (this.families.of(source.material.materialType)) {
-      bindings.group3 = this.targets.getHGRPFrameBindGroup();
+      bindings.group3 = this.targets.getShadingFrameBindGroup();
     }
     frame.materials.set(source.materialKey, bindings);
   }

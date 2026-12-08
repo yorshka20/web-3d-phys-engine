@@ -1,5 +1,5 @@
 // Bindings shared by every HGRP variant shader: groups 0 (time) and 1 (per-draw transform);
-// group 3, the per-frame globals, is bindings/hgrp_frame_bindings.wgsl. Group 2 — the material
+// group 3, the per-frame globals, is bindings/shading_frame_bindings.wgsl. Group 2 — the material
 // uniform block, texture slots and shared samplers — is generated per permutation from the
 // material contract (material/hgrp/wgsl.ts) and included alongside this fragment.
 

@@ -6,6 +6,6 @@ fn hgrp_vfxrefract_saturation(rgb: vec3<f32>) -> vec3<f32> {
     let p = hgrp_vfxrefract;
     let luma = dot(rgb, vec3<f32>(0.2126729, 0.7151522, 0.072175));
     let ramp_uv = vec2<f32>(luma, 1.0) * p.color_ramp_st.xy + p.color_ramp_st.zw;
-    let ramp = textureSample(color_ramp, color_ramp_sampler, hgrp_unity_uv(ramp_uv)).rgb;
+    let ramp = textureSample(color_ramp, color_ramp_sampler, unity_uv(ramp_uv)).rgb;
     return mix(mix(vec3<f32>(luma), rgb, p.saturation), ramp * p.color_intensity, p.color_blend_intensity);
 }

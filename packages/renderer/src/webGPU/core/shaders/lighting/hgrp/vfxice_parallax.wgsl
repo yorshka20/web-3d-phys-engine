@@ -22,7 +22,7 @@ fn hgrp_vfxice_parallax(uv_base: vec2<f32>, view_ts: vec3<f32>, color: vec3<f32>
     var hit_height = 0.0;
     var hit = false;
     for (var i = 0u; i < steps + 1u; i++) {
-        let height = textureSampleGrad(parallax_tex, parallax_tex_sampler, hgrp_unity_uv(uv + offset), ddx_base, ddy_base).x;
+        let height = textureSampleGrad(parallax_tex, parallax_tex_sampler, unity_uv(uv + offset), ddx_base, ddy_base).x;
         if height > layer {
             hit_height = height;
             hit = true;
@@ -38,6 +38,6 @@ fn hgrp_vfxice_parallax(uv_base: vec2<f32>, view_ts: vec3<f32>, color: vec3<f32>
         hit_height = prev_height;
     }
     let t = (prev_height - prev_layer) / ((prev_height - hit_height) + layer - prev_layer);
-    let mask = textureSampleGrad(parallax_tex, parallax_tex_sampler, hgrp_unity_uv(prev_offset + delta * t + uv), ddx_uv, ddy_uv).x;
+    let mask = textureSampleGrad(parallax_tex, parallax_tex_sampler, unity_uv(prev_offset + delta * t + uv), ddx_uv, ddy_uv).x;
     return mix(color, p.parallax_color.rgb, vec3<f32>(mask));
 }

@@ -77,7 +77,7 @@ fn fs_main(
     // The lighting ceiling is the surface map's authored occlusion times the fur root's times
     // the character's own shadow — `P.b x _ScreenSpaceShadowMask.y` (hgrp-shading-model §1.5)
     let character_shadow =
-        hgrp_character_shadow(input.world_position, n, input.position.xy);
+        sample_character_shadow(input.world_position, n, input.position.xy);
     surface.b = surface.b * fur.ao * character_shadow;
 
     // The silk coverage rewrites the albedo and the shadow color as a pair before the shade

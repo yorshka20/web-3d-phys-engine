@@ -59,11 +59,11 @@ fn fs_main(input: HGRPVfxIceVaryings) -> @location(0) vec4<f32> {
         dot(object_x / dot(object_x, object_x), input.world_position - origin) + 1.0,
         input.world_position.y / hgrp_vfx_units_per_metre(),
     );
-    // Unity's v-up UV space (core/hgrp_uv.wgsl), which the world-y position set already is
-    let uv_base = select(hgrp_unity_uv(input.uv0), position_uv, p.uv_set != 0.0);
+    // Unity's v-up UV space (core/unity_uv.wgsl), which the world-y position set already is
+    let uv_base = select(unity_uv(input.uv0), position_uv, p.uv_set != 0.0);
     let uv_main = uv_base * p.tiling_offset.xy + p.tiling_offset.zw;
-    let main = textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(uv_main));
-    let nre = textureSample(nre_map, nre_map_sampler, hgrp_unity_uv(uv_main));
+    let main = textureSample(main_tex, main_tex_sampler, unity_uv(uv_main));
+    let nre = textureSample(nre_map, nre_map_sampler, unity_uv(uv_main));
 
     let raw = nre.xy * 2.0 - vec2<f32>(1.0);
     let nxy = select(raw, vec2<f32>(0.0), abs(raw) < vec2<f32>(0.012));

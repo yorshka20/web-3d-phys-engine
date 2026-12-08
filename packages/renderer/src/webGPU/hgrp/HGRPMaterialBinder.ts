@@ -22,12 +22,12 @@ import {
 import {
   getOrCreateHGRPMaterialBindGroupLayout,
   getOrCreateHGRPOutlineBindGroupLayout,
-  getOrCreateHGRPShadowCutoutBindGroupLayout,
 } from '../core/HGRPMaterialResources';
 import type { MaterialBinder, MaterialSource } from '../core/MaterialBinder';
 import { scoped } from '../core/resourceGraph';
 import { TextureManager } from '../core/TextureManager';
 import { BufferType } from '../core/types';
+import { getOrCreateCharacterShadowCutoutBindGroupLayout } from '../core/shadingResources';
 
 // The renderer's default textures (WebGPURenderer.createDefaultGLTFTextures) that stand in for
 // an empty HGRP slot; a slot without `unset` falls back to white.
@@ -251,7 +251,7 @@ export class HGRPMaterialBinder {
         cutout.srgb,
       );
       return {
-        layout: getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager),
+        layout: getOrCreateCharacterShadowCutoutBindGroupLayout(this.bindGroupManager),
         entries: [
           { binding: 0, resource: { buffer } },
           { binding: 1, resource: this.textureManager.viewOf(texture) },

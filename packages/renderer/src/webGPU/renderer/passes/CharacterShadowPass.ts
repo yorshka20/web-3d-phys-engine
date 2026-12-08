@@ -4,13 +4,7 @@ import { mat4, vec3 } from 'gl-matrix';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GeometryManager } from '../../core/GeometryManager';
-import {
-  getOrCreateEmptyBindGroup,
-  getOrCreateEmptyBindGroupLayout,
-  HGRP_DISSOLVE_CLIP_GROUP,
-} from '../../core/HGRPDissolveResources';
 import type { FamilyDepthHooks, MaterialFamilies, MaterialFamily } from '../../core/materialFamily';
-import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
@@ -23,6 +17,12 @@ import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { persistent } from '../../core/resourceGraph';
 import { drawGeometryId } from '../../core/drawOwnership';
+import {
+  DEPTH_CLIP_GROUP,
+  getOrCreateCharacterShadowCutoutBindGroupLayout,
+  getOrCreateEmptyBindGroup,
+  getOrCreateEmptyBindGroupLayout,
+} from '../../core/shadingResources';
 
 // A renderable a material family casts into the map
 interface CasterDraw {
@@ -88,7 +88,7 @@ export class CharacterShadowPass {
 
   // (texel size in uv, unused, strength, valid) and (normal offset, offset toward the light,
   // 0, 0) in world units — the two rows the SceneLighting uniform carries for the shading's
-  // lookup (lighting/hgrp_shadow.wgsl scales both offsets by its slope term).
+  // lookup (lighting/character_shadow.wgsl scales both offsets by its slope term).
   shadowParams(): [number, number, number, number] {
     const size = this.targets.getShadowMapSize();
     return [1 / size, 0, sceneSettings.shadow.strength, this.valid ? 1 : 0];
@@ -244,7 +244,7 @@ export class CharacterShadowPass {
         boundCutout = cutout;
       }
       if (dissolve && dissolve !== boundDissolve) {
-        renderPass.setBindGroup(HGRP_DISSOLVE_CLIP_GROUP, dissolve);
+        renderPass.setBindGroup(DEPTH_CLIP_GROUP, dissolve);
         boundDissolve = dissolve;
       }
       const geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
@@ -350,7 +350,7 @@ export class CharacterShadowPass {
     }
     const label = `character_shadow${cutout ? '_cutout' : ''}${dissolve ? '_dissolve' : ''}`;
     const cutoutLayout = cutout
-      ? getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager)
+      ? getOrCreateCharacterShadowCutoutBindGroupLayout(this.bindGroupManager)
       : getOrCreateEmptyBindGroupLayout(this.bindGroupManager);
     const bindGroupLayouts = dissolve
       ? [mvpLayout, this.cameraLayout(), cutoutLayout, depth.clipLayout()]

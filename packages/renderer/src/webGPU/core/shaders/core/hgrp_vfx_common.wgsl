@@ -24,7 +24,7 @@ fn hgrp_vfx_rotate(uv: vec2<f32>, m: vec4<f32>) -> vec2<f32> {
 
 // The UV sets a VFXDitherAlpha or VFXWater layer weights: uv0, uv1 (TEXCOORD0.zw on a particle)
 // and the polar set (zero unless the material enables it), in Unity's v-up UV space
-// (core/hgrp_uv.wgsl). The screen set (weight w) is not built for these shaders.
+// (core/unity_uv.wgsl). The screen set (weight w) is not built for these shaders.
 struct HGRPVfxUvSets {
     a: vec2<f32>,
     b: vec2<f32>,
@@ -111,8 +111,8 @@ fn hgrp_vfx_offset_dir(normal_dir: vec3<f32>, offset_dir: vec4<f32>, switch_dir:
 // custom-data channel (speed.zw), unrotated — computed in Unity's v-up UV space, returned in the
 // engine's for the sample.
 fn hgrp_vfx_offset_uv(uv: vec2<f32>, st: vec4<f32>, speed: vec4<f32>, custom: f32) -> vec2<f32> {
-    return hgrp_unity_uv(
-        hgrp_unity_uv(uv) * st.xy + st.zw + speed.xy * time_data.time + speed.zw * custom,
+    return unity_uv(
+        unity_uv(uv) * st.xy + st.zw + speed.xy * time_data.time + speed.zw * custom,
     );
 }
 

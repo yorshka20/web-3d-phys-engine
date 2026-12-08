@@ -6,7 +6,7 @@
 fn hgrp_vfxditheralpha_dissolve(sets: HGRPVfxUvSets, custom1: vec4<f32>, disturb: vec2<f32>) -> vec2<f32> {
     let p = hgrp_vfxditheralpha;
     let uv = hgrp_vfx_layer_uv(sets, p.dissolve_uv_weights, p.dissolve_uv_speed, custom1.y, p.dissolve_uv_rotate, p.dissolve_st);
-    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, hgrp_unity_uv(uv + disturb * p.dissolve_use_disturb)).x;
+    let noise = textureSample(dissolve_tex, dissolve_tex_sampler, unity_uv(uv + disturb * p.dissolve_use_disturb)).x;
     let x = noise - ((p.dissolve_schedule_offset + custom1.z) * 2.02 - 1.01);
     return vec2<f32>(
         clamp(x * p.dissolve_edge_sharp, 0.0, 1.0),

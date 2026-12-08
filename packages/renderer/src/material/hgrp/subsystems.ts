@@ -351,7 +351,7 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     textures: ['_MatcapTex'],
     wgsl: {
       include: 'lighting/hgrp/matcap_reflection.wgsl',
-      hooks: [{ fn: 'hgrp_env_radiance', off: 'hgrp_env_cube(reflect(-view_dir, n), roughness)' }],
+      hooks: [{ fn: 'hgrp_env_radiance', off: 'env_cube(reflect(-view_dir, n), roughness)' }],
     },
   },
   // UV2 color (_UV2_COLOR, hgrp-shading-model §1.20): a second-UV mask tints the base at the roots

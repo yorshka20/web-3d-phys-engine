@@ -34,11 +34,11 @@ fn hgrp_vfxwater_lighting(
     let diffuse = albedo * (1.0 - p.metallic);
     let f0 = vec3<f32>(0.08 * p.specular * (1.0 - p.metallic)) + albedo * p.metallic;
 
-    let irradiance = hgrp_env_irradiance(normal) * diffuse;
+    let irradiance = env_irradiance(normal) * diffuse;
     let mean = vec3<f32>((irradiance.r + irradiance.g + irradiance.b) / 3.0);
     let indirect = mean + (irradiance - mean) * p.indirect_saturation;
 
-    let l = hgrp_light_dir();
+    let l = key_light_dir();
     let h = normalize(l + view);
     let ndotl = clamp(dot(l, normal), 0.0, 1.0);
     let ndotv = clamp(dot(normal, view), 0.0, 1.0);
@@ -46,7 +46,7 @@ fn hgrp_vfxwater_lighting(
     let vdoth = clamp(dot(view, h), 0.0, 1.0);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
     let lobe = clamp(
-        min(fresnel * hgrp_ggx_d_vis(ndotl, ndotv, ndoth, p.roughness), vec3<f32>(2048.0)),
+        min(fresnel * ggx_d_vis(ndotl, ndotv, ndoth, p.roughness), vec3<f32>(2048.0)),
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     );
@@ -64,11 +64,11 @@ fn hgrp_lit_effect_vertex_offset(normal_dir: vec3<f32>, texcoord0: vec4<f32>, te
 @fragment
 fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxwater;
-    // Unity's v-up UV space (core/hgrp_uv.wgsl): flipped in here, back at each sample
-    let uv0 = hgrp_unity_uv(input.texcoord0.xy);
+    // Unity's v-up UV space (core/unity_uv.wgsl): flipped in here, back at each sample
+    let uv0 = unity_uv(input.texcoord0.xy);
     let sets = HGRPVfxUvSets(
         uv0,
-        hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
+        unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle)),
         vec2<f32>(0.0),
     );
     let custom1 = input.texcoord1 * p.in_particle;
@@ -86,7 +86,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     main_uv.y = main_uv.y * (1.0 + min(random, 0.5));
     let disturb = hgrp_vfxwater_disturb(sets, custom1.y);
     let main = hgrp_vfx_as_alpha(
-        textureSample(main_tex, main_tex_sampler, hgrp_unity_uv(main_uv + vec2<f32>(random) + disturb)),
+        textureSample(main_tex, main_tex_sampler, unity_uv(main_uv + vec2<f32>(random) + disturb)),
         p.main_as_alpha,
     );
     let vcol = mix(input.color, vec4<f32>(1.0), p.disable_vert_color);

@@ -10,8 +10,8 @@ fn hgrp_vfxdecal_parallax(uv: vec2<f32>, view_tangent: vec3<f32>) -> vec2<f32> {
     let p = hgrp_vfxdecal;
     let layer_step = 1.0 / f32(HGRP_VFXDECAL_PARALLAX_STEPS);
     let step_uv = view_tangent.xy / view_tangent.z * -p.parallax_scale * layer_step;
-    let ddx_uv = dpdx(hgrp_unity_uv(uv));
-    let ddy_uv = dpdy(hgrp_unity_uv(uv));
+    let ddx_uv = dpdx(unity_uv(uv));
+    let ddy_uv = dpdy(unity_uv(uv));
     var offset = step_uv;
     var layer = 1.0 - layer_step;
     var height = 0.0;
@@ -20,7 +20,7 @@ fn hgrp_vfxdecal_parallax(uv: vec2<f32>, view_tangent: vec3<f32>) -> vec2<f32> {
     var prev_height = 0.0;
     var hit = false;
     for (var i = 0; i <= HGRP_VFXDECAL_PARALLAX_STEPS; i++) {
-        let sampled = textureSampleGrad(depth_tex, depth_tex_sampler, hgrp_unity_uv(uv + offset), ddx_uv, ddy_uv).x;
+        let sampled = textureSampleGrad(depth_tex, depth_tex_sampler, unity_uv(uv + offset), ddx_uv, ddy_uv).x;
         height = select(sampled, height, hit);
         let now = hit || sampled > layer;
         prev_offset = select(offset, prev_offset, now);
@@ -43,9 +43,9 @@ fn hgrp_vfxdecal_crack(
     parallax: vec2<f32>,
 ) -> vec3<f32> {
     let p = hgrp_vfxdecal;
-    let crack = textureSample(crack_mask, crack_mask_sampler, hgrp_unity_uv(main_uv)).x;
+    let crack = textureSample(crack_mask, crack_mask_sampler, unity_uv(main_uv)).x;
     let layer = hgrp_vfxdecal_uv(uv, p.crack_noise_switch_uv) * p.crack_noise_st.xy + p.crack_noise_st.zw +
         p.crack_noise_speed.xy * time_data.time + disturb * p.crack_noise_use_disturb + parallax;
-    let noise = textureSample(crack_noise_tex, crack_noise_tex_sampler, hgrp_unity_uv(layer));
+    let noise = textureSample(crack_noise_tex, crack_noise_tex_sampler, unity_uv(layer));
     return mix(p.crack_color * crack, noise * p.crack_noise_color * p.crack_noise_intensity, vec4<f32>(crack)).rgb;
 }

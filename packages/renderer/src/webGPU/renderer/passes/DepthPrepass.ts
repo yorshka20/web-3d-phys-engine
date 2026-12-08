@@ -6,17 +6,17 @@ import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
 import depthPrepassShader from '../../core/shaders/passes/depth_prepass.wgsl';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { GeometryManager } from '../../core/GeometryManager';
-import {
-  getOrCreateEmptyBindGroup,
-  getOrCreateEmptyBindGroupLayout,
-  HGRP_DISSOLVE_CLIP_GROUP,
-} from '../../core/HGRPDissolveResources';
 import type { FamilyDepthHooks, MaterialFamilies, MaterialFamily } from '../../core/materialFamily';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
+import {
+  DEPTH_CLIP_GROUP,
+  getOrCreateEmptyBindGroup,
+  getOrCreateEmptyBindGroupLayout,
+} from '../../core/shadingResources';
 
 // A renderable a material family draws into the prepass
 interface PrepassDraw {
@@ -133,7 +133,7 @@ export class DepthPrepass {
           boundPipeline = pipeline;
         }
         if (dissolve && dissolve !== boundDissolve) {
-          renderPass.setBindGroup(HGRP_DISSOLVE_CLIP_GROUP, dissolve);
+          renderPass.setBindGroup(DEPTH_CLIP_GROUP, dissolve);
           boundDissolve = dissolve;
         }
         const geometry = this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {

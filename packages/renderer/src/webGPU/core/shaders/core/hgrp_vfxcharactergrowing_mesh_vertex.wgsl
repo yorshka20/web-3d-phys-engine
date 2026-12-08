@@ -49,7 +49,7 @@ fn vs_main(input: GLTFVertexInput) -> HGRPVfxCharacterGrowingVaryings {
     let base = hgrp_vertex_output(input);
 
     // _Time.x is seconds ÷ 20
-    let lattice = (hgrp_unity_uv(input.texcoord_0) * vec2<f32>(p.jitter_uv_scale_x, p.jitter_uv_scale_y) +
+    let lattice = (unity_uv(input.texcoord_0) * vec2<f32>(p.jitter_uv_scale_x, p.jitter_uv_scale_y) +
         vec2<f32>(fract(time_data.time / 20.0 * p.jitter_speed))) * 30.0;
     let noise = vec2<f32>(hgrp_vfxgrowing_noise(lattice), hgrp_vfxgrowing_noise(lattice.yx)) * 2.0 -
         vec2<f32>(1.0);

@@ -15,7 +15,7 @@
 //             custom1 = T1 × InParticle
 //   uv(layer) = rotate(uv0·w.x + uv1·w.y + polar·w.z + screen·w.w + speed.xy·t + speed.zw·c − ½) + ½,
 //               × ST.xy + ST.zw; c = custom1.x for the main map, custom1.y for the others; in
-//               Unity's v-up UV space (core/hgrp_uv.wgsl): the UV sets are flipped in, a layer's
+//               Unity's v-up UV space (core/unity_uv.wgsl): the UV sets are flipped in, a layer's
 //               UV flipped back for its sample
 //   color     col = TintColor × lerp(vcolor, 1, DisableVertColor) × (I, I, I, TintAlpha)
 //                   × lerp(main, (1, 1, 1, main.x), UseMainTexAsAlpha) [× mask]
@@ -87,15 +87,15 @@ fn hgrp_vfxadvance_uv(
 ) -> vec2<f32> {
     let uv = sets.uv0 * weights.x + sets.uv1 * weights.y + sets.polar * weights.z
         + sets.screen * weights.w + speed.xy * time_data.time + speed.zw * custom;
-    return hgrp_unity_uv(hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw);
+    return unity_uv(hgrp_vfx_rotate(uv, rotate) * st.xy + st.zw);
 }
 
 @fragment
 fn fs_main(input: HGRPVfxAdvanceVaryings, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let p = hgrp_vfxadvance;
     var sets: HGRPVfxAdvanceUvSets;
-    sets.uv0 = hgrp_unity_uv(input.texcoord0.xy);
-    sets.uv1 = hgrp_unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
+    sets.uv0 = unity_uv(input.texcoord0.xy);
+    sets.uv1 = unity_uv(mix(input.texcoord1.xy, input.texcoord0.zw, p.in_particle));
     sets.polar = hgrp_vfxbase_polar_uv(sets.uv0);
     sets.screen = hgrp_vfxbase_screen_uv(input.position, input.world_position);
     sets.custom1 = input.texcoord1 * p.in_particle;

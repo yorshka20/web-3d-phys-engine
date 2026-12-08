@@ -2,10 +2,7 @@ import { FrameData } from '../../frame/types';
 import { HGRPMaterialDescriptor } from '../../material/hgrp';
 import { BindGroupManager } from '../core/BindGroupManager';
 import { GeometryManager } from '../core/GeometryManager';
-import {
-  getOrCreateHGRPFrameBindGroupLayout,
-  getOrCreateHGRPMaterialBindGroupLayout,
-} from '../core/HGRPMaterialResources';
+import { getOrCreateHGRPMaterialBindGroupLayout } from '../core/HGRPMaterialResources';
 import { MaterialBinder } from '../core/MaterialBinder';
 import { MVPUniformManager, mvpBindingKey } from '../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../core/pipeline/PipelineCache';
@@ -17,6 +14,7 @@ import { WebGPUContext } from '../core/WebGPUContext';
 import { DrawItem } from '../renderer/frame/DrawListBuilder';
 import type { ForwardStageGlobals } from '../core/materialFamily';
 import { drawGeometryId } from '../core/drawOwnership';
+import { getOrCreateShadingFrameBindGroupLayout } from '../core/shadingResources';
 
 /**
  * HGRP Fur Prepass Stage
@@ -161,7 +159,7 @@ export class HGRPFurPrepassStage {
               timeLayout,
               mvpLayout,
               getOrCreateHGRPMaterialBindGroupLayout(this.bindGroupManager, material.permutation),
-              getOrCreateHGRPFrameBindGroupLayout(this.bindGroupManager),
+              getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager),
             ],
           }),
           vertex: {
