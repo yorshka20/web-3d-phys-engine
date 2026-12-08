@@ -1,4 +1,4 @@
-import { quat } from 'gl-matrix';
+import { quat, type vec3 } from 'gl-matrix';
 import type { VmdBoneTrack, VmdIkTrack, VmdMorphTrack } from './vmd';
 import { VMD_CHANNEL_ROTATION } from './vmd';
 
@@ -65,7 +65,7 @@ const rotationB = quat.create();
 export function sampleVmdBone(
   track: VmdBoneTrack,
   frame: number,
-  translation: Float32Array | number[],
+  translation: vec3,
   rotation: quat,
 ): void {
   const { frames, translations, rotations, curves } = track;
