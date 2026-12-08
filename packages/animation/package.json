@@ -8,6 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@noname0310/mmd-parser": "0.1.6",
     "gl-matrix": "3.4.4"
   },
   "license": "MIT"
