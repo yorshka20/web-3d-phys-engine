@@ -473,3 +473,29 @@
   border: 1px solid rgba(80, 150, 255, 0.95);
   background: rgba(60, 130, 255, 0.14);
 }
+
+.factory-port-labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.factory-port-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(214, 140, 40, 0.92);
+  color: #fff;
+  font:
+    600 11px 'Inter',
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.factory-port-label[data-input='true'] {
+  background: rgba(60, 130, 210, 0.92);
+}

@@ -360,10 +360,11 @@ fn produce(@builtin(global_invocation_id) id: vec3u) {
       continue;
     }
     let phase = g(p.g_link_phase, link);
+    let only = g(p.g_link_item, link);
     for (var j = 0; j < slots; j++) {
       let slot = first + (cursor + k + j) % slots;
       let item = s(p.s_slot_item, slot);
-      if (item < 0) {
+      if (item < 0 || (only >= 0 && item != only)) {
         continue;
       }
       if (phase != LINK_ANY && g(p.g_item_solid, item) != select(0, 1, phase == LINK_SOLID)) {

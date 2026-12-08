@@ -126,10 +126,7 @@ export class FactoryWorld {
         z: b.z,
         rot: b.rot,
         mined: role?.kind === 'miner' ? this.layout.minedYield(b).item : undefined,
-        outputs:
-          role?.kind === 'depot'
-            ? b.def.outputs.map((_, port) => this.layout.outputItem(b, port))
-            : undefined,
+        outputs: b.def.outputs.map((_, port) => this.layout.outputItem(b, port)),
         pinned,
         state,
       };
@@ -177,8 +174,9 @@ export class FactoryWorld {
       if (role?.kind === 'miner' && role.yields.some((y) => y.item === saved.mined)) {
         layout.setMinedItem(handle, saved.mined!);
       }
+      const placed = layout.buildings.get(handle)!;
       saved.outputs?.forEach((item, port) => {
-        if (port < def.outputs.length && known(item) && rules.items.get(item)!.solid) {
+        if (item !== null && layout.canOutput(placed, port, item)) {
           layout.setOutputItem(handle, port, item);
         }
       });

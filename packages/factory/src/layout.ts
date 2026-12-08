@@ -72,8 +72,8 @@ type Occupant =
   | { readonly kind: Layer };
 
 /**
- * What stands where, and what the player set on it: buildings with the item a miner mines or a
- * depot output gives, belts and pipes (a cell holds one of the three). Structure only; the running state lives in `FactoryState`, built
+ * What stands where, and what the player set on it: buildings with the item a miner mines and the
+ * item each output port gives, belts and pipes (a cell holds one of the three). Structure only; the running state lives in `FactoryState`, built
  * from a compiled graph of this layout.
  */
 export class FactoryLayout {
@@ -81,8 +81,10 @@ export class FactoryLayout {
   readonly belts = new Map<number, PlacedBelt>();
   readonly pipes = new Map<number, PlacedBelt>();
   private readonly occupancy = new Map<number, Occupant>();
-  /** Per building: a miner's mined item at 0, a depot door's item per output port. */
+  /** Per building: the item each output port gives (`outputItem`). */
   private readonly itemChoices = new Map<BuildingHandle, (ItemId | null)[]>();
+  /** Per miner: the item it mines, when chosen. */
+  private readonly mined = new Map<BuildingHandle, ItemId>();
   private nextHandle = 1;
   /** Bumps on every structural change. */
   version = 0;
@@ -203,6 +205,7 @@ export class FactoryLayout {
     this.pipes.clear();
     this.occupancy.clear();
     this.itemChoices.clear();
+    this.mined.clear();
     this.version++;
   }
 
@@ -223,6 +226,7 @@ export class FactoryLayout {
       }
       this.buildings.delete(occupant.handle);
       this.itemChoices.delete(occupant.handle);
+      this.mined.delete(occupant.handle);
     }
     this.version++;
     return true;
@@ -293,7 +297,7 @@ export class FactoryLayout {
   minedYield(building: PlacedBuilding): MinerYield {
     const role = building.def.role;
     if (role?.kind !== 'miner') throw new Error(`${building.def.id} is not a miner`);
-    const chosen = this.itemChoices.get(building.handle)?.[0];
+    const chosen = this.mined.get(building.handle);
     return role.yields.find((y) => y.item === chosen) ?? role.yields[0];
   }
 
@@ -302,21 +306,33 @@ export class FactoryLayout {
     const role = building?.def.role;
     if (role?.kind !== 'miner' || !role.yields.some((y) => y.item === item))
       throw new Error(`Building ${handle} cannot mine ${item}`);
-    this.setChoice(handle, 0, item);
+    if (this.mined.get(handle) === item) return;
+    this.mined.set(handle, item);
+    this.version++;
   }
 
-  /** The item a depot door's output port gives, null for none. */
+  /**
+   * The item an output port gives: for a depot door, null for none; for any other building, the
+   * one item the port sends, null for whatever its layer carries.
+   */
   outputItem(building: PlacedBuilding, port: number): ItemId | null {
     return this.itemChoices.get(building.handle)?.[port] ?? null;
   }
 
-  /** Sets the item a depot door's output port gives; only belt items. */
+  /** Whether output `port` of a building may be set to give `item`: one its layer carries. */
+  canOutput(building: PlacedBuilding, port: number, item: ItemId): boolean {
+    const def = this.rules.items.get(item);
+    const portDef = building.def.outputs[port];
+    return !!def && !!portDef && def.solid === !portDef.pipe;
+  }
+
+  /** Sets the item an output port gives (`outputItem`). */
   setOutputItem(handle: BuildingHandle, port: number, item: ItemId | null): void {
     const building = this.buildings.get(handle);
-    if (building?.def.role?.kind !== 'depot' || port < 0 || port >= building.def.outputs.length)
-      throw new Error(`Building ${handle} has no depot output ${port}`);
-    if (item !== null && !this.rules.items.get(item)?.solid)
-      throw new Error(`${item} does not ride belts`);
+    if (!building || port < 0 || port >= building.def.outputs.length)
+      throw new Error(`Building ${handle} has no output ${port}`);
+    if (item !== null && !this.canOutput(building, port, item))
+      throw new Error(`Output ${port} of building ${handle} does not carry ${item}`);
     this.setChoice(handle, port, item);
   }
 

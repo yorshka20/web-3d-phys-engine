@@ -123,7 +123,10 @@ export interface FactoryGraph extends PowerGrids {
   readonly linkCount: number;
   readonly linkSrcNode: Int32Array;
   readonly linkDstNode: Int32Array;
-  /** The item a link out of the depot carries, -1 for none (and on every other link). */
+  /**
+   * The item a link out of the depot carries (-1 for none), or the one item a link out of a
+   * building's output port may carry (-1 for any); -1 on every other link.
+   */
   readonly linkItem: Int32Array;
   /** What a link out of a building may carry (`LINK_*`). */
   readonly linkPhase: Uint8Array;
@@ -370,7 +373,7 @@ export function compileGraph(
       const srcPort = door ? depotOut++ : port.index;
       const receiver = receiverOf(port.x, port.z, port.dir, port.layer);
       if (!receiver) continue;
-      const item = door ? layout.outputItem(building, port.index) : null;
+      const item = layout.outputItem(building, port.index);
       links.push({
         src: node,
         srcPort,

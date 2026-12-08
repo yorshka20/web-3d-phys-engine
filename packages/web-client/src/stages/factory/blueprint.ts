@@ -73,7 +73,7 @@ export function captureBlueprint(
         z: b.z - az,
         rot: b.rot,
         mined: role?.kind === 'miner' ? layout.minedYield(b).item : undefined,
-        outputs: role?.kind === 'depot' ? b.def.outputs.map((_, p) => layout.outputItem(b, p)) : [],
+        outputs: b.def.outputs.map((_, p) => layout.outputItem(b, p)),
         recipe: pinned >= 0 ? graph.recipes[pinned] : undefined,
       };
     }),

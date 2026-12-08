@@ -8,6 +8,7 @@ import type { Cell } from '@factory/index';
 import { orbitPickRay, orbitProject } from '../../ui/camera/pick';
 import { registerShortcut } from '../../ui/shortcuts';
 import { FactoryCameraViews } from './camera';
+import { installPortLabels } from './portLabels';
 import { type FactorySession, HOTBAR_SLOTS } from './session';
 
 /**
@@ -25,6 +26,7 @@ export function installFactoryInput(world: World, session: FactorySession): () =
   );
   if (!camera || !control) return () => {};
 
+  const uninstallPortLabels = installPortLabels(camera, session);
   const views = new FactoryCameraViews(control);
   session.camera = views;
   views.show(session.store.getState().view);
@@ -264,6 +266,7 @@ export function installFactoryInput(world: World, session: FactorySession): () =
     document.removeEventListener('pointerup', onUp);
     window.removeEventListener('keydown', onClipboardKey);
     frame.remove();
+    uninstallPortLabels();
     for (const off of keys) off();
   };
 }

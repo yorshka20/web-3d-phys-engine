@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Cell } from '../grid';
+import { type Cell, cellKey } from '../grid';
 import { FactoryWorld } from '../world';
 import { rules } from './fixtures';
 
@@ -93,5 +93,28 @@ describe('FactoryWorld item moves', () => {
     world.sync();
     expect(world.contents(furnace.handle).get('ingot')).toBeUndefined();
     expect(world.depotContents().get('ingot')).toBe(ingots);
+  });
+});
+
+describe('FactoryWorld output ports', () => {
+  it('sends only the item a port is set to through it', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    const furnace = world.layout.place('furnace', { x: 10, z: 0 }, 0);
+    // Its front ports, 0 and 1, at x 10 and 11, each onto a belt toward -z
+    world.layout.placeBelt(column(10, -1, -4));
+    world.layout.placeBelt(column(11, -1, -4));
+    world.layout.setOutputItem(furnace, 0, 'brick');
+    expect(() => world.layout.setOutputItem(furnace, 1, 'water')).toThrow();
+    world.give('ore', 10);
+    world.fill(furnace, 0, 10);
+    steps(world, 600);
+    const onColumn = (x: number) =>
+      world
+        .save()
+        .belt.filter((entry) => [-1, -2, -3, -4].some((z) => entry.cell === cellKey(x, z) * 2))
+        .map((entry) => entry.item);
+    expect(onColumn(10)).toEqual([]);
+    expect(onColumn(11).length).toBeGreaterThan(0);
+    expect(new Set(onColumn(11))).toEqual(new Set(['ingot']));
   });
 });

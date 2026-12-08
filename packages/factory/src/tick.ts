@@ -92,8 +92,8 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
   const sending = transfer > 0 && s.transferTimer[b] >= transfer;
 
   // Offer from the slots that hold output: a crafter's / miner's output slots, any storage slot.
-  // A belt port offers only solids, a pipe port only fluids. A link into the depot takes a whole
-  // stack; the transfer link offers only while sending.
+  // A belt port offers only solids, a pipe port only fluids, a port set to one item only that.
+  // A link into the depot takes a whole stack; the transfer link offers only while sending.
   const first = outputSlotStart(g, b);
   const slots = outputSlotCount(g, b);
   let sent = false;
@@ -107,10 +107,11 @@ function produceAndOffer(g: FactoryGraph, s: FactoryState, node: number): void {
     s.accepted[link] = 0;
     if (transferring && !sending) continue;
     const phase = g.linkPhase[link];
+    const only = g.linkItem[link];
     for (let j = 0; j < slots; j++) {
       const slot = first + ((s.cursor[b] + k + j) % slots);
       const item = s.slotItem[slot];
-      if (item < 0) continue;
+      if (item < 0 || (only >= 0 && item !== only)) continue;
       if (phase !== LINK_ANY && g.itemSolid[item] !== (phase === LINK_SOLID ? 1 : 0)) continue;
       let reserved = 0;
       for (let e = 0; e < k; e++) {

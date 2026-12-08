@@ -5,6 +5,7 @@ import { useStore } from 'zustand';
 import { ITEM_GROUPS, itemGroup } from '../../stages/factory/items';
 import type {
   FactoryInspection,
+  FactoryOutputPort,
   FactorySession,
   FactorySlot,
   FactoryStack,
@@ -550,34 +551,44 @@ function ItemMenu({ session }: { session: FactorySession }) {
   );
 }
 
-/** What a depot output may give: the belt items the depot holds, and the current choice. */
+/**
+ * What an output port gives: a depot door's, one of the belt items the depot holds; any other
+ * building's, one of what it makes that the port carries, or anything.
+ */
 function OutputPicker({
   session,
+  index,
   port,
-  item,
+  depotDoor,
 }: {
   session: FactorySession;
-  port: number;
-  item: string | null;
+  index: number;
+  port: FactoryOutputPort;
+  depotDoor: boolean;
 }) {
   const catalog = session.catalog!;
   const editing = useStore(session.store, (s) => s.editing);
   const depot = useStore(session.store, (s) => s.depot);
-  const choices = depot
-    .map((stack) => stack.item)
-    .filter((id) => catalog.items[id]?.phase === HGRP_ITEM_PHASE.solid);
-  if (item !== null && !choices.includes(item)) choices.unshift(item);
+  const choices = depotDoor
+    ? depot
+        .map((stack) => stack.item)
+        .filter((id) => catalog.items[id]?.phase === HGRP_ITEM_PHASE.solid)
+    : [...port.choices];
+  if (port.item !== null && !choices.includes(port.item)) choices.unshift(port.item);
+  const label = `出口 ${index + 1}${port.pipe ? '（管道）' : ''}`;
   return (
     <select
       className="factory-select"
       disabled={!editing}
-      value={item ?? ''}
-      onChange={(event) => session.setOutputItem(port, event.target.value || null)}
+      value={port.item ?? ''}
+      onChange={(event) => session.setOutputItem(index, event.target.value || null)}
     >
-      <option value="">出口 {port + 1}：不出货</option>
+      <option value="">
+        {label}：{depotDoor ? '不出货' : '任意产物'}
+      </option>
       {choices.map((id) => (
         <option key={id} value={id}>
-          出口 {port + 1}：{itemName(catalog, id)}
+          {label}：只出 {itemName(catalog, id)}
         </option>
       ))}
     </select>
@@ -679,9 +690,16 @@ function Inspector({ session }: { session: FactorySession }) {
           电网 用电 {inspection.grid.demand} / 发电 {inspection.grid.supply}
         </div>
       )}
-      {inspection.role === 'depot' &&
-        inspection.outputs.map((item, port) => (
-          <OutputPicker key={port} session={session} port={port} item={item} />
+      {(inspection.role === 'depot' ||
+        (inspection.outputs.length > 1 && inspection.outputs.some((p) => p.choices.length > 0))) &&
+        inspection.outputs.map((port, index) => (
+          <OutputPicker
+            key={index}
+            session={session}
+            index={index}
+            port={port}
+            depotDoor={inspection.role === 'depot'}
+          />
         ))}
       {inspection.role === 'crafter' && (
         <>

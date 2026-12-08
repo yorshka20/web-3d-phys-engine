@@ -52,6 +52,23 @@ export interface FactoryStack {
   readonly count: number;
 }
 
+export interface FactoryOutputPort {
+  /** A depot door's: the item the port gives, null for none; any other building's: the one item it sends, null for any */
+  readonly item: string | null;
+  readonly pipe: boolean;
+  /** What the building makes that the port can carry; empty for a depot door, which gives what the depot holds */
+  readonly choices: readonly string[];
+}
+
+/** A port of the selected building, where it is drawn: its number among its inputs or outputs. */
+export interface FactoryPortMark {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly input: boolean;
+  readonly number: number;
+}
+
 export interface FactorySlot {
   readonly input: boolean;
   /** Null for a storage slot holding nothing */
@@ -77,8 +94,8 @@ export interface FactoryInspection {
   /** A miner's: what it can mine, and what it mines */
   readonly yields: readonly string[];
   readonly mined?: string;
-  /** A depot door's: the item each output port gives */
-  readonly outputs: readonly (string | null)[];
+  /** Its output ports, numbered from 1 in this order (`portMarks`) */
+  readonly outputs: readonly FactoryOutputPort[];
   /** Its slots in order, inputs first: what each holds, and how much it takes */
   readonly slots: readonly FactorySlot[];
   /** The power grid the building is part of: what it gives and what its working members draw */
@@ -572,7 +589,7 @@ export class FactorySession {
     this.inspect();
   }
 
-  /** The selected depot door's output `port` gives `item`, or nothing. */
+  /** Output `port` of the selected building gives (a depot door) or sends only `item`, or with null, nothing (a depot door) or anything. */
   setOutputItem(port: number, item: string | null): void {
     const { selected, editing } = this.store.getState();
     if (!this.factory || selected === undefined || !editing) return;
@@ -810,6 +827,46 @@ export class FactorySession {
     if (blocked !== this.store.getState().blocked) this.store.setState({ blocked });
   }
 
+  // What a building makes, in the items' fixed order
+  private products(building: PlacedBuilding): string[] {
+    const { rules } = this.factory!.factory;
+    const role = building.def.role;
+    const items = new Set<string>();
+    if (role?.kind === 'crafter') {
+      for (const id of role.recipes)
+        for (const s of rules.recipes.get(id)!.outputs) items.add(s.item);
+    } else if (role?.kind === 'miner') {
+      for (const y of role.yields) items.add(y.item);
+    }
+    return [...items].sort((a, b) => (this.itemRanks.get(a) ?? 0) - (this.itemRanks.get(b) ?? 0));
+  }
+
+  /**
+   * Where the selected building's ports are, a little outside its footprint: what the port
+   * numbers are drawn at.
+   */
+  portMarks(): FactoryPortMark[] {
+    const { selected } = this.store.getState();
+    const layout = this.factory?.factory.layout;
+    const building = selected === undefined ? undefined : layout?.buildings.get(selected);
+    if (!layout || !building) return [];
+    const mark = (port: PlacedPort, input: boolean, number: number): FactoryPortMark => {
+      // An input's cell is entered across its edge opposite `dir`, an output's left across `dir`
+      const side = input ? -0.75 : 0.75;
+      return {
+        x: port.x + side * DIR_X[port.dir],
+        y: port.layer === 'pipe' ? (this.factory!.visuals?.pipe.height ?? 1) : 0.3,
+        z: port.z + side * DIR_Z[port.dir],
+        input,
+        number,
+      };
+    };
+    return [
+      ...layout.inputPorts(building).map((port, i) => mark(port, true, i + 1)),
+      ...layout.outputPorts(building).map((port, i) => mark(port, false, i + 1)),
+    ];
+  }
+
   private inspect(): void {
     const component = this.factory;
     if (!component) return;
@@ -858,10 +915,16 @@ export class FactorySession {
         pinned: pinnedIndex >= 0 ? graph.recipes[pinnedIndex] : undefined,
         yields: role?.kind === 'miner' ? role.yields.map((y) => y.item) : [],
         mined: role?.kind === 'miner' ? factory.layout.minedYield(building).item : undefined,
-        outputs:
-          role?.kind === 'depot'
-            ? building.def.outputs.map((_, port) => factory.layout.outputItem(building, port))
-            : [],
+        outputs: building.def.outputs.map((def, port) => ({
+          item: factory.layout.outputItem(building, port),
+          pipe: !!def.pipe,
+          choices:
+            role?.kind === 'depot'
+              ? []
+              : this.products(building).filter((item) =>
+                  factory.layout.canOutput(building, port, item),
+                ),
+        })),
         slots: Array.from(
           { length: graph.inSlotCount[index] + graph.outSlotCount[index] },
           (_, i) => {
