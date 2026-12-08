@@ -1,0 +1,89 @@
+// _factory/factory.json, as hgrp-cook factory writes it: the factory units, their materials and
+// the factory tables, trimmed. Cells and port directions are in the engine frame (directions as
+// quarter turns: 0 = +z, 1 = +x, 2 = -z, 3 = -x); time fields are as the tables give them.
+
+export const HGRP_FACTORY_SCHEMA_VERSION = 1;
+
+export type HGRPFactoryCell = [x: number, z: number];
+
+export interface HGRPFactoryPort {
+  cell: HGRPFactoryCell;
+  dir: 0 | 1 | 2 | 3;
+}
+
+export interface HGRPFactoryStack {
+  item: string;
+  count: number;
+}
+
+export interface HGRPFactoryUnit {
+  file: string;
+  /** One per glb primitive, in order. */
+  submeshes: { material: string }[];
+}
+
+export interface HGRPFactoryMaterial {
+  kind: 'lit' | 'belt' | 'cargo' | 'other';
+  textures: Partial<
+    Record<'baseColor' | 'normal' | 'mro' | 'nro' | 'emissive' | 'blend' | 'blend2', string>
+  >;
+  floats: Record<string, number>;
+  colors: Record<string, [number, number, number, number]>;
+}
+
+export interface HGRPFactoryBuilding {
+  name: string;
+  type: number;
+  category: string;
+  footprint: [width: number, depth: number];
+  inputs: HGRPFactoryPort[];
+  outputs: HGRPFactoryPort[];
+  pipeInputs: HGRPFactoryPort[];
+  pipeOutputs: HGRPFactoryPort[];
+  power: number;
+  needPower: boolean;
+  unit: string;
+  base: { logistic: string; plain: string };
+  icon?: string;
+}
+
+export interface HGRPFactoryRecipe {
+  machine: string;
+  group: string;
+  inputs: HGRPFactoryStack[];
+  outputs: HGRPFactoryStack[];
+  totalProgress: number;
+  progressRound: number;
+  sort: number;
+}
+
+/** Item phase: the bit the item's ports and containers carry (solid items ride belts). */
+export const HGRP_ITEM_PHASE = { solid: 1, liquid: 2, gas: 4 } as const;
+
+export interface HGRPFactoryItem {
+  name: string;
+  stackLimit: number;
+  phase: number;
+  iconCell?: number;
+}
+
+export interface HGRPFactoryCatalog {
+  schemaVersion: typeof HGRP_FACTORY_SCHEMA_VERSION;
+  iconAtlas: { file: string; cell: number; columns: number };
+  units: Record<string, HGRPFactoryUnit>;
+  materials: Record<string, HGRPFactoryMaterial>;
+  buildings: Record<string, HGRPFactoryBuilding>;
+  crafters: Record<string, { modes: { mode: string; group: string }[] }>;
+  recipes: Record<string, HGRPFactoryRecipe>;
+  miners: Record<
+    string,
+    { msPerRound: number; mineCell: HGRPFactoryCell; yields: HGRPFactoryStack[] }
+  >;
+  storages: Record<string, { capacity: number }>;
+  belt: {
+    msPerRound: number;
+    pieces: { straight: string; left: string; right: string; inside: string };
+  };
+  cargo: string;
+  items: Record<string, HGRPFactoryItem>;
+}
