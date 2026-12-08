@@ -654,18 +654,18 @@ export function StageTab() {
       title: t.debugView,
       badge:
         sceneSettings.debugView.view !== 'off' ||
-        sceneSettings.debugView.slot !== 'off' ||
-        sceneSettings.debugView.term !== 'off'
+        sceneSettings.debugView.slot >= 0 ||
+        sceneSettings.debugView.term !== 0
           ? t.active
           : undefined,
       render: () => (
         <div className="hgrp-field-list">
           <SelectField
             label={t.lightingTerm}
-            value={sceneSettings.debugView.term}
-            options={opts.terms.map((name) => ({ value: name, label: name }))}
+            value={String(sceneSettings.debugView.term)}
+            options={opts.terms.map((name, index) => ({ value: String(index), label: name }))}
             onValueChange={(value) => {
-              sceneSettings.debugView.term = value as typeof sceneSettings.debugView.term;
+              sceneSettings.debugView.term = Number(value);
               bump();
             }}
           />
@@ -690,19 +690,22 @@ export function StageTab() {
           />
           <SelectField
             label={t.textureSlot}
-            value={sceneSettings.debugView.slot}
-            options={opts.slots.map((name) => ({ value: name, label: name }))}
+            value={String(sceneSettings.debugView.slot)}
+            options={[
+              { value: '-1', label: 'off' },
+              ...opts.slots.map((name, index) => ({ value: String(index), label: name })),
+            ]}
             onValueChange={(value) => {
-              sceneSettings.debugView.slot = value as typeof sceneSettings.debugView.slot;
+              sceneSettings.debugView.slot = Number(value);
               bump();
             }}
           />
           <SelectField
             label={t.channel}
-            value={sceneSettings.debugView.channel}
-            options={opts.channels.map((name) => ({ value: name, label: name }))}
+            value={String(sceneSettings.debugView.channel)}
+            options={opts.channels.map((name, index) => ({ value: String(index), label: name }))}
             onValueChange={(value) => {
-              sceneSettings.debugView.channel = value as typeof sceneSettings.debugView.channel;
+              sceneSettings.debugView.channel = Number(value);
               bump();
             }}
           />

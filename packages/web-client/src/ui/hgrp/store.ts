@@ -13,6 +13,11 @@ import { AnimationClip } from '@animation/clip/types';
 import { createStore } from 'zustand/vanilla';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@renderer/material/hgrp/descriptor';
+import {
+  HGRP_DEBUG_CHANNELS,
+  HGRP_DEBUG_SLOTS,
+  HGRP_DEBUG_TERMS,
+} from '@renderer/material/hgrp/debugView';
 import { hgrpMaterialTunables } from '@renderer/material/hgrp/gui';
 import {
   applyHGRPShading,
@@ -34,9 +39,6 @@ import { countSceneLights, sceneLights } from '@renderer/webGPU/renderer/sceneLi
 import {
   AntiAliasingMode,
   DEBUG_VIEW_MODES,
-  HGRP_DEBUG_CHANNELS,
-  HGRP_DEBUG_TERMS,
-  HGRP_DEBUG_SLOT_NAMES,
   sceneSettings,
 } from '@renderer/webGPU/renderer/sceneSettings';
 import {
@@ -1014,7 +1016,7 @@ export function setStageGlobalScale(scale: number): void {
 
 export function getStageDebugOptions() {
   return {
-    slots: HGRP_DEBUG_SLOT_NAMES,
+    slots: HGRP_DEBUG_SLOTS,
     channels: HGRP_DEBUG_CHANNELS,
     terms: HGRP_DEBUG_TERMS,
     views: DEBUG_VIEW_MODES,

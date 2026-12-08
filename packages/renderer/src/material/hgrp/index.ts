@@ -12,12 +12,14 @@
 //   particle.ts     the particle path: vertex streams -> TEXCOORD mapping, particle shader ids
 //   override.ts     an entity VFX's runtime material override applied to a descriptor
 //   gui.ts          calibration GUI schema
+//   debugView.ts    the names of the debug view's slot, channel and term indices
 //   shadingState.ts a model's calibration state: snapshot, apply, compare, optional layers
 //   validate.ts     cross-table self-check, run below at module load
 //
 // GPU-object factories (bind group layouts) live in webGPU/core/HGRPMaterialResources.ts; the
 // shader modules and the pass stages in webGPU/hgrp/ (the material family).
 
+export * from './debugView';
 export * from './descriptor';
 export * from './gui';
 export * from './layout';

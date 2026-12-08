@@ -1,4 +1,3 @@
-import { HGRP_TEXTURE_SLOTS } from '../../material/hgrp';
 import { sceneEnvironment } from './sceneEnvironment';
 import { sceneWeather } from './sceneWeather';
 
@@ -112,10 +111,14 @@ export const sceneSettings = {
   // pixel with one term of its shading — the character's shadow, the lighting ceiling, the
   // diffuse shade, the key light's specular or the IBL — scaled by termGain; it takes
   // precedence over the material view.
+  //
+  // The material view and the term view are the material family's (its debug fragment switches
+  // on these indices): `slot` the texture slot's index in the family's slot table (-1 shades
+  // normally), `channel` how the slot's channels show, `term` the lighting term (0 = none).
   debugView: {
-    slot: 'off' as string,
-    channel: 'plateau' as HGRPDebugChannel,
-    term: 'off' as HGRPDebugTerm,
+    slot: -1,
+    channel: 5,
+    term: 0,
     termGain: 1,
     // Leaves the OverlayShadow shells out of the frame, to see what they contribute
     hideShadowShells: false,
@@ -131,42 +134,18 @@ export type DebugViewMode = (typeof DEBUG_VIEW_MODES)[number];
 // the frame view; 'off' means the production chain presents
 export type ActiveDebugView = DebugViewMode | 'material';
 
-// Channel modes of the debug view, in the order the shader switches on
-// (core/hgrp_debug.wgsl): single channels as grey, the raw rgb, or the R channel quantized to
-// the _MetallicGlossMap plateaus (0 / ~0.4 / ~0.73 / 1.0 -> grey / green / blue / red).
-export const HGRP_DEBUG_CHANNELS = ['R', 'G', 'B', 'A', 'RGB', 'plateau'] as const;
-export type HGRPDebugChannel = (typeof HGRP_DEBUG_CHANNELS)[number];
-
-// Lighting terms of the term view, in the order core/hgrp_debug.wgsl switches on (index 0 = off)
-export const HGRP_DEBUG_TERMS = [
-  'off',
-  'shadow',
-  'occlusion',
-  'diffuse',
-  'specular',
-  'ibl',
-] as const;
-export type HGRPDebugTerm = (typeof HGRP_DEBUG_TERMS)[number];
-
-// Slot ids the debug view switches on: the slot's index in the HGRP_TEXTURE_SLOTS registry,
-// the same numbering the generated debug fragment uses for its cases.
-export const HGRP_DEBUG_SLOT_NAMES = ['off', ...Object.keys(HGRP_TEXTURE_SLOTS)] as const;
-
 export const MATERIAL_DEBUG_VIEW_BYTE_SIZE = 16;
 
 export function packMaterialDebugView(out: Float32Array = new Float32Array(4)): Float32Array {
-  const slotIndex = Object.keys(HGRP_TEXTURE_SLOTS).indexOf(sceneSettings.debugView.slot);
-  out[0] = slotIndex;
-  out[1] = HGRP_DEBUG_CHANNELS.indexOf(sceneSettings.debugView.channel);
-  out[2] = HGRP_DEBUG_TERMS.indexOf(sceneSettings.debugView.term);
+  out[0] = sceneSettings.debugView.slot;
+  out[1] = sceneSettings.debugView.channel;
+  out[2] = sceneSettings.debugView.term;
   out[3] = sceneSettings.debugView.termGain;
   return out;
 }
 
 export function isMaterialDebugViewOn(): boolean {
-  return (
-    sceneSettings.debugView.slot in HGRP_TEXTURE_SLOTS || sceneSettings.debugView.term !== 'off'
-  );
+  return sceneSettings.debugView.slot >= 0 || sceneSettings.debugView.term !== 0;
 }
 
 export function activeDebugView(): ActiveDebugView {
