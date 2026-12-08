@@ -5,19 +5,20 @@ import {
   type BeltEnds,
   blueprintFits,
   buildBlueprint,
-  type BuildingRole,
   captureBlueprint,
   type Cell,
   cellKey,
   DIR_X,
   DIR_Z,
   type FactoryBlueprint,
+  type FactoryInspection,
   type FactoryLayout,
   type FactorySave,
   type FactorySpeed,
   FactoryWorld,
   type Layer,
   footprintSize,
+  inspectBuilding,
   type PlaceCheck,
   placeBlueprint,
   type PlacedBlueprint,
@@ -25,9 +26,6 @@ import {
   type PlacedBuilding,
   type PlacedPort,
   type Rotation,
-  STATUS_BLOCKED,
-  STATUS_UNPOWERED,
-  STATUS_WORKING,
   turn,
   turnBlueprint,
 } from '@factory/index';
@@ -52,14 +50,6 @@ export interface FactoryStack {
   readonly count: number;
 }
 
-export interface FactoryOutputPort {
-  /** A depot door's: the item the port gives, null for none; any other building's: the one item it sends, null for any */
-  readonly item: string | null;
-  readonly pipe: boolean;
-  /** What the building makes that the port can carry; empty for a depot door, which gives what the depot holds */
-  readonly choices: readonly string[];
-}
-
 /** A port of the selected building, where it is drawn: its number among its inputs or outputs. */
 export interface FactoryPortMark {
   readonly x: number;
@@ -68,49 +58,6 @@ export interface FactoryPortMark {
   readonly input: boolean;
   readonly number: number;
 }
-
-export interface FactorySlot {
-  readonly input: boolean;
-  /** Null for a storage slot holding nothing */
-  readonly item: string | null;
-  readonly count: number;
-  readonly limit: number;
-  /** An input slot with a fixed item, which the depot can fill */
-  readonly fillable: boolean;
-}
-
-/** The selected building as the inspector shows it, sampled a few times a second. */
-export interface FactoryInspection {
-  readonly handle: BuildingHandle;
-  readonly building: string;
-  /** Absent for a building that only has components (a power pole) */
-  readonly role?: BuildingRole['kind'];
-  readonly status: 'idle' | 'working' | 'blocked' | 'unpowered';
-  readonly recipe?: string;
-  /** Of the running recipe or mining period, 0..1 */
-  readonly progress: number;
-  readonly recipes: readonly string[];
-  readonly pinned?: string;
-  /** A miner's: what it can mine, and what it mines */
-  readonly yields: readonly string[];
-  readonly mined?: string;
-  /** Its output ports, numbered from 1 in this order (`portMarks`) */
-  readonly outputs: readonly FactoryOutputPort[];
-  /** Its slots in order, inputs first: what each holds, and how much it takes */
-  readonly slots: readonly FactorySlot[];
-  /** The power grid the building is part of: what it gives and what its working members draw */
-  readonly grid?: { readonly supply: number; readonly demand: number };
-  /** A generator's burning fuel */
-  readonly fuel?: string;
-  /** The transfer component's clock toward its next send into the depot, 0..1 */
-  readonly transfer?: number;
-}
-
-const STATUS_NAMES = {
-  [STATUS_WORKING]: 'working',
-  [STATUS_BLOCKED]: 'blocked',
-  [STATUS_UNPOWERED]: 'unpowered',
-} as const satisfies Record<number, FactoryInspection['status']>;
 
 /** 'build': straight down on the grid; 'normal': the player turns and moves the camera. */
 export type FactoryView = 'build' | 'normal';
@@ -816,20 +763,6 @@ export class FactorySession {
     if (blocked !== this.store.getState().blocked) this.store.setState({ blocked });
   }
 
-  // What a building makes, in the items' fixed order
-  private products(building: PlacedBuilding): string[] {
-    const { rules } = this.factory!.factory;
-    const role = building.def.role;
-    const items = new Set<string>();
-    if (role?.kind === 'crafter') {
-      for (const id of role.recipes)
-        for (const s of rules.recipes.get(id)!.outputs) items.add(s.item);
-    } else if (role?.kind === 'miner') {
-      for (const y of role.yields) items.add(y.item);
-    }
-    return [...items].sort((a, b) => (this.itemRanks.get(a) ?? 0) - (this.itemRanks.get(b) ?? 0));
-  }
-
   /**
    * Where the selected building's ports are, a little outside its footprint: what the port
    * numbers are drawn at.
@@ -863,88 +796,20 @@ export class FactorySession {
     const tick = factory.state.tick;
     const depot = [...factory.depotContents()]
       .map(([item, count]) => ({ item, count }))
-      .sort((a, b) => (this.itemRanks.get(a.item) ?? 0) - (this.itemRanks.get(b.item) ?? 0));
+      .sort((a, b) => this.compareItems(a.item, b.item));
     const { selected } = this.store.getState();
-    const building = selected === undefined ? undefined : factory.layout.buildings.get(selected);
-    if (!building) {
+    if (selected === undefined || !factory.layout.buildings.has(selected)) {
       this.store.setState({ tick, depot, inspection: undefined, selected: undefined });
       return;
     }
-    const index = factory.buildingIndex(building.handle);
+    const inspection = inspectBuilding(factory, selected, this.compareItems);
     // Placed and not compiled yet: the GPU has not taken the edit
-    if (index < 0) return;
-    const { graph, state } = factory;
-    const role = building.def.role;
-    const recipeIndex = state.activeRecipe[index];
-    const recipe = recipeIndex >= 0 ? graph.recipes[recipeIndex] : undefined;
-    const fuelIndex = state.fuel[index];
-    const duration =
-      role?.kind === 'miner'
-        ? graph.minerPeriod[index]
-        : role?.kind === 'generator'
-          ? fuelIndex >= 0
-            ? graph.fuelMs[fuelIndex]
-            : 0
-          : recipe
-            ? graph.recipeDuration[recipeIndex]
-            : 0;
-    const pinnedIndex = state.pinnedRecipe[index];
-    const grid = graph.gridOf[index];
-    this.store.setState({
-      tick,
-      depot,
-      inspection: {
-        handle: building.handle,
-        building: building.def.id,
-        role: role?.kind,
-        status: STATUS_NAMES[state.status[index] as keyof typeof STATUS_NAMES] ?? 'idle',
-        recipe,
-        progress: duration > 0 ? Math.min(1, state.progress[index] / duration) : 0,
-        recipes: role?.kind === 'crafter' ? role.recipes : [],
-        pinned: pinnedIndex >= 0 ? graph.recipes[pinnedIndex] : undefined,
-        yields: role?.kind === 'miner' ? role.yields.map((y) => y.item) : [],
-        mined: role?.kind === 'miner' ? factory.layout.minedYield(building).item : undefined,
-        outputs: building.def.outputs.map((def, port) => ({
-          item: factory.layout.outputItem(building, port),
-          pipe: !!def.pipe,
-          choices:
-            role?.kind === 'depot'
-              ? []
-              : this.products(building).filter((item) =>
-                  factory.layout.canOutput(building, port, item),
-                ),
-        })),
-        slots: Array.from(
-          { length: graph.inSlotCount[index] + graph.outSlotCount[index] },
-          (_, i) => {
-            const slot = graph.slotStart[index] + i;
-            const item = state.slotItem[slot];
-            return {
-              input: i < graph.inSlotCount[index],
-              item: item >= 0 ? graph.items[item] : null,
-              count: item >= 0 ? state.slotCount[slot] : 0,
-              limit: graph.slotLimit[index] || (item >= 0 ? graph.stackLimit[item] : 0),
-              fillable: i < graph.inSlotCount[index] && graph.slotItemInit[slot] >= 0,
-            };
-          },
-        ),
-        grid:
-          grid >= 0
-            ? { supply: state.gridSupply[grid], demand: state.gridDemand[grid] }
-            : undefined,
-        transfer:
-          graph.transferMs[index] > 0
-            ? state.transferTimer[index] / graph.transferMs[index]
-            : undefined,
-        fuel:
-          fuelIndex >= 0
-            ? graph.items[
-                state.slotItem[graph.slotStart[index] + fuelIndex - graph.fuelStart[index]]
-              ]
-            : undefined,
-      },
-    });
+    if (inspection) this.store.setState({ tick, depot, inspection });
   }
+
+  // The items' fixed order (`itemRanks`)
+  private readonly compareItems = (a: string, b: string) =>
+    (this.itemRanks.get(a) ?? 0) - (this.itemRanks.get(b) ?? 0);
 }
 
 // A cell outside each port, flowing the way the port takes or gives items: which side goes in

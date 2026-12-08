@@ -3,11 +3,9 @@ import { HGRP_ITEM_PHASE, type HGRPFactoryCatalog } from '@hgrp/formats/factory'
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { ITEM_GROUPS, itemGroup } from '../../stages/factory/items';
+import type { FactoryInspection, FactoryOutputPort, FactorySlot } from '@factory/index';
 import type {
-  FactoryInspection,
-  FactoryOutputPort,
   FactorySession,
-  FactorySlot,
   FactoryStack,
   FactoryTool,
   FactoryUIState,

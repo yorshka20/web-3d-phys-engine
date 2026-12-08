@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Cell } from '../grid';
+import { inspectBuilding } from '../inspect';
 import { STATUS_BLOCKED, STATUS_IDLE, STATUS_UNPOWERED } from '../state';
 import { FactoryWorld } from '../world';
 import { rules } from './fixtures';
@@ -48,6 +49,19 @@ describe('FactoryWorld', () => {
     seconds(world, 10);
     expect(world.contents(chest).get('ingot')).toBe(ingots + 5);
     expect(world.state.status[world.buildingIndex(furnace)]).not.toBe(STATUS_BLOCKED);
+  });
+
+  it('reads a building out of the graph and state for inspection', () => {
+    const { world, furnace } = smeltLine();
+    expect(inspectBuilding(world, furnace)).toBeUndefined();
+    seconds(world, 30);
+    const inspection = inspectBuilding(world, furnace)!;
+    expect(inspection.building).toBe('furnace');
+    expect(inspection.role).toBe('crafter');
+    expect(inspection.slots.length).toBeGreaterThan(0);
+    expect(inspection.outputs.every((port) => port.choices.length > 0)).toBe(true);
+    expect(inspection.progress).toBeGreaterThanOrEqual(0);
+    expect(inspection.progress).toBeLessThanOrEqual(1);
   });
 
   it('is deterministic', () => {
