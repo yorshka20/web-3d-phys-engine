@@ -1,7 +1,9 @@
 // A glTF material drawn once per instance of an InstanceBatch (frame/types.ts MESH_INSTANCE):
 // the world matrix comes from the instance record instead of the draw's MVP block, whose
 // model matrix is identity here. With an atlas, the instance's cell is laid over the base
-// color through the second UV set. Shaded by the scene's Default Lit model (key light and the
+// color through the second UV set. With a vertex animation texture, the vertices follow its
+// bones at the instance's frame. With an emission, the emissive map's red channel glows in the
+// instance's colour, its green and blue channels in the batch's. Shaded by the scene's Default Lit model (key light and the
 // baked environment, lighting/hgrp_default_lit.wgsl); a ghost batch is that colour tinted and
 // see-through.
 
@@ -13,32 +15,107 @@ struct InstanceInput {
 }
 
 struct InstanceBatchUniforms {
-    // x: columns, y: rows, z: 1 when the batch has an atlas
+    // x: columns, y: rows, z: 1 when the batch has an atlas; w: 1 when it has a vertex animation
     atlas: vec4<f32>,
     // rgb: the tint a ghost batch's colour turns toward; a: its opacity, 0 for a solid batch
     ghost: vec4<f32>,
     // x: what the flow material's speeds are multiplied by
     flow: vec4<f32>,
+    // x: 1 when the batch emits; y: the emissive map's UV set; z: 1 when the emission is
+    // multiplied by the base colour; w: 1 when it is kept through the post pass's exposure
+    emission: vec4<f32>,
+    emission_green: vec4<f32>,
+    emission_blue: vec4<f32>,
+}
+
+// GLTFVertexOutput, without the rest pose, with the instance's emission colour
+struct InstancedVertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world_position: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) world_tangent: vec3<f32>,
+    @location(3) world_bitangent: vec3<f32>,
+    @location(4) uv0: vec2<f32>,
+    @location(5) uv1: vec2<f32>,
+    @location(6) color: vec4<f32>,
+    // The emissive map's UV, and the colour of its red channel
+    @location(7) emission_uv: vec2<f32>,
+    @location(8) @interpolate(flat) emission: vec3<f32>,
 }
 
 @group(1) @binding(1) var<uniform> batch: InstanceBatchUniforms;
 @group(1) @binding(2) var atlas_texture: texture_2d<f32>;
 @group(1) @binding(3) var atlas_sampler: sampler;
+// Row = frame; per bone two texels, its rotation quaternion and its translation (w = 1)
+@group(1) @binding(4) var vat_texture: texture_2d<f32>;
+
+struct VatPose {
+    rotation: vec4<f32>,
+    translation: vec3<f32>,
+}
+
+// MESH_INSTANCE params.zw (frame/types.ts encodeInstanceEmission)
+fn decode_instance_emission(params: vec2<f32>) -> vec3<f32> {
+    let packed = u32(params.x);
+    let hue = vec3<f32>(f32((packed >> 16u) & 255u), f32((packed >> 8u) & 255u), f32(packed & 255u));
+    return hue / 255.0 * params.y;
+}
+
+// A bone's pose at a fractional frame, between that row and the next
+fn vat_pose(bone: u32, frame: f32) -> VatPose {
+    let row = i32(floor(frame));
+    let next = min(row + 1, i32(textureDimensions(vat_texture).y) - 1);
+    let blend = frame - floor(frame);
+    let column = i32(bone) * 2;
+    let q0 = textureLoad(vat_texture, vec2<i32>(column, row), 0);
+    var q1 = textureLoad(vat_texture, vec2<i32>(column, next), 0);
+    if dot(q0, q1) < 0.0 {
+        q1 = -q1;
+    }
+    var pose: VatPose;
+    pose.rotation = normalize(mix(q0, q1, blend));
+    pose.translation = mix(
+        textureLoad(vat_texture, vec2<i32>(column + 1, row), 0).xyz,
+        textureLoad(vat_texture, vec2<i32>(column + 1, next), 0).xyz,
+        blend,
+    );
+    return pose;
+}
 
 @vertex
-fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> GLTFVertexOutput {
-    var output: GLTFVertexOutput;
+fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> InstancedVertexOutput {
+    var output: InstancedVertexOutput;
 
-    let local = vec4<f32>(input.position, 1.0);
+    // A vertex follows up to two bones, q·p + t of its rest position; one with no weight rests
+    var position = input.position;
+    var normal = input.normal;
+    var tangent = input.tangent.xyz;
+    if batch.atlas.w > 0.0 {
+        let rest = 1.0 - input.weights_0.x - input.weights_0.y;
+        position = input.position * rest;
+        normal = input.normal * rest;
+        tangent = input.tangent.xyz * rest;
+        for (var k = 0u; k < 2u; k++) {
+            let weight = input.weights_0[k];
+            if weight > 0.0 {
+                let pose = vat_pose(input.joints_0[k], instance.params.y);
+                position += weight * (quat_rotate(pose.rotation, input.position) + pose.translation);
+                normal += weight * quat_rotate(pose.rotation, input.normal);
+                tangent += weight * quat_rotate(pose.rotation, input.tangent.xyz);
+            }
+        }
+    }
+
+    let local = vec4<f32>(position, 1.0);
     let world_position = vec3<f32>(dot(instance.row0, local), dot(instance.row1, local), dot(instance.row2, local));
     output.world_position = world_position;
     output.position = mvp.projection_matrix * mvp.view_matrix * vec4<f32>(world_position, 1.0);
 
     // Rotation and uniform scale only (MESH_INSTANCE): the linear part carries normals too
     let linear = transpose(mat3x3<f32>(instance.row0.xyz, instance.row1.xyz, instance.row2.xyz));
-    output.world_normal = normalize(linear * input.normal);
-    if length(input.tangent.xyz) > 0.0 {
-        output.world_tangent = normalize(linear * input.tangent.xyz);
+    output.world_normal = normalize(linear * normal);
+    if length(tangent) > 0.0 {
+        output.world_tangent = normalize(linear * tangent);
         output.world_bitangent = cross(output.world_normal, output.world_tangent) * input.tangent.w;
     } else {
         output.world_tangent = vec3<f32>(1.0, 0.0, 0.0);
@@ -47,6 +124,8 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> GLTFVertexOutput 
 
     output.uv0 = input.texcoord_0;
     output.uv1 = input.texcoord_1;
+    output.emission_uv = select(input.texcoord_0, input.texcoord_1, batch.emission.y > 0.0);
+    output.emission = decode_instance_emission(instance.params.zw);
     if batch.atlas.z > 0.0 {
         let columns = batch.atlas.x;
         let cell = instance.params.x;
@@ -54,14 +133,11 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> GLTFVertexOutput 
         output.uv1 = (corner + input.texcoord_1) / batch.atlas.xy;
     }
     output.color = input.color_0;
-    output.rest_position = input.position;
-    output.rest_normal = input.normal;
-    output.rest_tangent = input.tangent;
     return output;
 }
 
 @fragment
-fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
     var base_color = textureSample(base_color_texture, base_color_sampler, input.uv0);
     let cell = textureSample(atlas_texture, atlas_sampler, input.uv1);
     if batch.atlas.z > 0.0 {
@@ -89,8 +165,15 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     surface.occlusion = mix(1.0, occlusion, material.occlusion_strength);
     surface.normal = normalize(tbn * normalize(tangent_normal));
     let view = normalize(mvp.camera_pos - input.world_position);
-    let emissive = textureSample(emissive_texture, emissive_sampler, input.uv0).rgb *
+    var emissive = textureSample(emissive_texture, emissive_sampler, input.uv0).rgb *
         material.emissive_factor;
+    let mask = textureSample(emissive_texture, emissive_sampler, input.emission_uv).rgb;
+    if batch.emission.x > 0.0 {
+        let glow = mask.r * input.emission + mask.g * batch.emission_green.rgb +
+            mask.b * batch.emission_blue.rgb;
+        emissive += glow * mix(vec3<f32>(1.0), base_color.rgb, batch.emission.z) *
+            hgrp_vfx_exposure_scale(batch.emission.w);
+    }
     let color = hgrp_default_lit(surface, view) + emissive;
 
     if batch.ghost.a > 0.0 {

@@ -1007,12 +1007,15 @@ export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
     sourceCode: shaderFragmentRegistry.get('materials/GltfInstanced.wgsl') || '',
     includes: [
       'core/constants.wgsl',
+      'math/quaternion.wgsl',
       'core/uniforms.wgsl',
       'core/gltf_types.wgsl',
       'bindings/gltf_bindings.wgsl',
       'bindings/hgrp_frame_bindings.wgsl',
       'lighting/hgrp_scene_light.wgsl',
       'lighting/hgrp_default_lit.wgsl',
+      'core/hgrp_uv.wgsl',
+      'core/hgrp_vfx_common.wgsl',
     ],
     compilationOptions: {
       vertexFormat: ['gltf'],

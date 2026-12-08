@@ -1,6 +1,7 @@
+import type { VatAnimation } from '@animation/vat/playback';
 import type { BuildingPlacement, FactoryWorld, ItemId, PlacedBelt, Rotation } from '@factory/index';
 import type { FactoryJob } from '@renderer/frame/factory';
-import type { InstanceAtlas, InstanceMaterial } from '@renderer/frame/types';
+import type { InstanceAtlas, InstanceEmission, InstanceMaterial } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { Component } from '../../core/ecs/Component';
@@ -14,6 +15,25 @@ export interface FactoryMeshPart {
   readonly material: InstanceMaterial;
   /** Over the base color, one cell per instance (MESH_INSTANCE params.x) */
   readonly atlas?: InstanceAtlas;
+  /**
+   * The vertex animation texture the part's vertices follow (InstanceBatch.vat), at the frame
+   * of its building's animation (FactoryVisuals.animations)
+   */
+  readonly vat?: string;
+  /**
+   * How the part glows from its material's emissive map (InstanceBatch.emission), and the linear
+   * HDR colour of the map's red channel on a building with no light for its state
+   */
+  readonly emission?: { readonly look: InstanceEmission; readonly rest: FactoryColor };
+}
+
+export type FactoryColor = readonly [number, number, number];
+
+/** What a building's emissive parts glow with in one state: linear HDR. */
+export interface FactoryLight {
+  readonly color: FactoryColor;
+  /** Blinks toward `color` of its own, once every `period` seconds */
+  readonly flash?: { readonly color: FactoryColor; readonly period: number };
 }
 
 /**
@@ -35,6 +55,13 @@ export interface FactoryVisuals {
   /** The registered assets the parts draw (models, textures): held while the factory is. */
   readonly assets: readonly string[];
   readonly buildings: ReadonlyMap<string, readonly FactoryMeshPart[]>;
+  /**
+   * A building's machine animation, by building id: it has the states `open`, played while the
+   * building works, and `close`, played while it does not
+   */
+  readonly animations: ReadonlyMap<string, VatAnimation>;
+  /** A building's lights, by building id, then by simulated status (FactoryState.status) */
+  readonly lights: ReadonlyMap<string, ReadonlyMap<number, FactoryLight>>;
   readonly belt: {
     readonly straight: FactoryBeltPiece;
     readonly left: FactoryBeltPiece;

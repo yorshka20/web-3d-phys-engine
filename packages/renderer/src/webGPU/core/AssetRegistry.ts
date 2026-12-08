@@ -19,6 +19,7 @@ import { GLTFModel } from '../../assets/GltfModel';
 import { PMXModel } from '@renderer/assets/PMXModel';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 import type { CompressedTexture } from '../../assets/ktx2/types';
+import type { RawTexture } from '../../assets/rawTexture';
 
 export type AssetLifecycle = 'scene' | 'persistent';
 
@@ -38,7 +39,7 @@ export interface AssetDescriptor<T extends AssetType = AssetType> {
 export interface AssetRawDataTypeMap {
   pmx_model: PMXModel;
   pmx_material: PMXModel;
-  texture: HTMLImageElement | ImageBitmap | CompressedTexture;
+  texture: HTMLImageElement | ImageBitmap | CompressedTexture | RawTexture;
   material: WebGPUMaterialDescriptor;
   mesh: GeometryData;
   geometry: GeometryData;

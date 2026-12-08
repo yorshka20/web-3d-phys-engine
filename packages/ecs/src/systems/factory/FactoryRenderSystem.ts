@@ -1,7 +1,19 @@
-import { beltCellsPerSecond, type FactoryGraph, type FactoryWorld } from '@factory/index';
-import type { InstanceBatch, InstanceRecords } from '@renderer/frame/types';
+import { VatPlayback } from '@animation/vat/playback';
+import {
+  beltCellsPerSecond,
+  type BuildingHandle,
+  type FactoryGraph,
+  type FactoryWorld,
+  STATUS_WORKING,
+} from '@factory/index';
+import {
+  encodeInstanceEmission,
+  type InstanceBatch,
+  type InstanceRecords,
+} from '@renderer/frame/types';
 import {
   FactoryComponent,
+  type FactoryLight,
   type FactoryMeshPart,
   type FactoryVisuals,
 } from '../../components/factory/FactoryComponent';
@@ -10,7 +22,7 @@ import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { cargoIconCells, factoryJob } from './factoryJob';
-import { PartBatches, sceneInstances } from './factoryInstances';
+import { type DrawnBuilding, PartBatches, sceneInstances } from './factoryInstances';
 
 // A placement not made yet is drawn see-through in one of these tints (rgb, opacity)
 const GHOST: InstanceBatch['ghost'] = [0.35, 0.8, 1, 0.45];
@@ -24,6 +36,25 @@ interface Drawn {
   readonly layout: PartBatches;
   readonly preview: PartBatches;
   readonly recipes: PartBatches;
+  /** Where each placed building with a machine animation stands in it. */
+  readonly playbacks: Map<BuildingHandle, VatPlayback>;
+  /** Seconds the factory has run while drawn: the clock its lights blink by. */
+  clock: number;
+  /** Each placed building's light this frame, as MESH_INSTANCE params.zw. */
+  readonly glows: Map<BuildingHandle, readonly [number, number]>;
+}
+
+// A flashing light eases to its flash colour and back once a period
+function lightAt(light: FactoryLight, clock: number): readonly [number, number] {
+  let [r, g, b] = light.color;
+  if (light.flash) {
+    const t = 0.5 - 0.5 * Math.cos((2 * Math.PI * clock) / light.flash.period);
+    const [fr, fg, fb] = light.flash.color;
+    r += (fr - r) * t;
+    g += (fg - g) * t;
+    b += (fb - b) * t;
+  }
+  return encodeInstanceEmission(r, g, b);
 }
 
 /**
@@ -98,7 +129,50 @@ export class FactoryRenderSystem extends System {
     });
   }
 
-  update(): void {
+  // Advance each placed building's animation toward what its simulated status asks for
+  private animate(factory: FactoryWorld, visuals: FactoryVisuals, drawn: Drawn, seconds: number) {
+    const { graph, state, layout } = factory;
+    for (const handle of drawn.playbacks.keys()) {
+      if (!layout.buildings.has(handle)) drawn.playbacks.delete(handle);
+    }
+    graph.buildings.forEach((building, b) => {
+      const animation = visuals.animations.get(building.def.id);
+      if (!animation) return;
+      let playback = drawn.playbacks.get(building.handle);
+      if (!playback) {
+        playback = new VatPlayback(animation);
+        drawn.playbacks.set(building.handle, playback);
+      }
+      playback.request(state.status[b] === STATUS_WORKING ? 'open' : 'close');
+      playback.advance(seconds);
+    });
+  }
+
+  // Light each placed building for its simulated status
+  private illuminate(
+    factory: FactoryWorld,
+    visuals: FactoryVisuals,
+    drawn: Drawn,
+    seconds: number,
+  ) {
+    const { graph, state } = factory;
+    drawn.clock += seconds;
+    drawn.glows.clear();
+    graph.buildings.forEach((building, b) => {
+      const light = visuals.lights.get(building.def.id)?.get(state.status[b]);
+      if (light) drawn.glows.set(building.handle, lightAt(light, drawn.clock));
+    });
+  }
+
+  private frameOf(visuals: FactoryVisuals, drawn: Drawn, building: DrawnBuilding): number {
+    const playback =
+      building.handle === undefined ? undefined : drawn.playbacks.get(building.handle);
+    if (playback) return playback.frame();
+    const animation = visuals.animations.get(building.def.id);
+    return animation?.states.get(animation.initial)?.start ?? 0;
+  }
+
+  update(deltaTime: number): void {
     for (const entity of this.world.getEntitiesWithComponents([
       FactoryComponent,
       InstanceRenderComponent,
@@ -118,6 +192,9 @@ export class FactoryRenderSystem extends System {
           layout: new PartBatches(),
           preview: new PartBatches(),
           recipes: new PartBatches(),
+          playbacks: new Map(),
+          clock: 0,
+          glows: new Map(),
         };
         this.drawn.set(entity.numericId, drawn);
       }
@@ -132,6 +209,23 @@ export class FactoryRenderSystem extends System {
       }
       sceneInstances(preview ?? { buildings: [], belts: [] }, visuals, drawn.preview);
       this.recipeInstances(factory, visuals, drawn.recipes);
+      const seconds = component.paused ? 0 : deltaTime;
+      this.animate(factory, visuals, drawn, seconds);
+      this.illuminate(factory, visuals, drawn, seconds);
+      const frameOf = (building: DrawnBuilding) => this.frameOf(visuals, drawn, building);
+      for (const batches of [drawn.layout, drawn.preview]) {
+        for (const instances of batches.parts.values()) {
+          const { vat, emission } = instances.part;
+          if (vat) instances.animate(frameOf);
+          if (emission) {
+            const rest = encodeInstanceEmission(...emission.rest);
+            const glows = drawn.glows;
+            instances.illuminate((building) =>
+              building.handle === undefined ? rest : (glows.get(building.handle) ?? rest),
+            );
+          }
+        }
+      }
 
       const cargoParts = visuals.cargo.parts;
       const job = factoryJob(entity.numericId, component, (graph) => ({
@@ -199,6 +293,8 @@ function batchOf(
     materialKey: part.material.materialKey,
     material: part.material,
     atlas: part.atlas,
+    vat: part.vat,
+    emission: part.emission?.look,
     records,
   };
 }

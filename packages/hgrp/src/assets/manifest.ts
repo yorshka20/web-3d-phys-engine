@@ -104,11 +104,12 @@ export const HGRP_ASSET_KINDS = {
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,
   vfxEntityPreset: /^_vfx\/entity\/[^/]+\.preset\.json$/,
   // The factory (hgrp-cook factory, formats/factory.ts): the catalog, the units' geometry, their
-  // textures, the item icon atlas and the building icons
+  // textures, the item icon atlas, the building icons and the vertex animation textures
   factoryCatalog: /^_factory\/factory\.json$/,
   factoryUnit: /^_factory\/units\/[^/]+\.glb$/,
   factoryTexture: /^_factory\/textures\/[^/]+\.(?:png|ktx2)$/,
   factoryIcon: /^_factory\/icons\/(?:items\.png|buildings\/[^/]+\.png)$/,
+  factoryVat: /^_factory\/vat\/[^/]+\.bin$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;

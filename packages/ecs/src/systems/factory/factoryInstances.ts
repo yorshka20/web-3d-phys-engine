@@ -1,4 +1,4 @@
-import { type PlacedBelt, turn } from '@factory/index';
+import { type BuildingHandle, type BuildingPlacement, type PlacedBelt, turn } from '@factory/index';
 import { MESH_INSTANCE, MESH_INSTANCE_FLOATS } from '@renderer/frame/types';
 import type {
   FactoryBeltPiece,
@@ -7,10 +7,15 @@ import type {
   FactoryVisuals,
 } from '../../components/factory/FactoryComponent';
 
+/** A building an instance draws: placed (with its handle), or about to be. */
+export type DrawnBuilding = BuildingPlacement & { readonly handle?: BuildingHandle };
+
 /** The instances of one mesh part: a growable array of MESH_INSTANCE records. */
 export class PartInstances {
   instances = new Float32Array(MESH_INSTANCE_FLOATS * 64);
   count = 0;
+  /** Per instance, the building it draws, if it draws one. */
+  readonly owners: (DrawnBuilding | undefined)[] = [];
 
   constructor(readonly part: FactoryMeshPart) {}
 
@@ -18,12 +23,22 @@ export class PartInstances {
    * Appends an instance turned about +y so that its +z points along (dirX, dirZ), a unit
    * vector, scaled by `scale` and placed at (x, y, z).
    */
-  push(x: number, y: number, z: number, dirX: number, dirZ: number, param = 0, scale = 1): void {
+  push(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    param = 0,
+    scale = 1,
+    owner?: DrawnBuilding,
+  ): void {
     if ((this.count + 1) * MESH_INSTANCE_FLOATS > this.instances.length) {
       const grown = new Float32Array(this.instances.length * 2);
       grown.set(this.instances);
       this.instances = grown;
     }
+    this.owners[this.count] = owner;
     const o = this.count++ * MESH_INSTANCE_FLOATS;
     const out = this.instances;
     const c = dirZ * scale;
@@ -32,6 +47,24 @@ export class PartInstances {
     out.set([0, scale, 0, y], o + MESH_INSTANCE.row1);
     out.set([-s, 0, c, z], o + MESH_INSTANCE.row2);
     out.set([param, 0, 0, 0], o + MESH_INSTANCE.params);
+  }
+
+  /** Sets each instance's emission colour (params.zw) to that of the building it draws. */
+  illuminate(glowOf: (building: DrawnBuilding) => readonly [number, number]): void {
+    for (let i = 0; i < this.count; i++) {
+      const owner = this.owners[i];
+      if (owner)
+        this.instances.set(glowOf(owner), i * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params + 2);
+    }
+  }
+
+  /** Sets each instance's vertex animation frame (params.y) to that of the building it draws. */
+  animate(frameOf: (building: DrawnBuilding) => number): void {
+    for (let i = 0; i < this.count; i++) {
+      const owner = this.owners[i];
+      if (owner)
+        this.instances[i * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params + 1] = frameOf(owner);
+    }
   }
 }
 
@@ -71,7 +104,7 @@ export function sceneInstances(
     const x = building.x + (building.width - 1) / 2;
     const z = building.z + (building.depth - 1) / 2;
     for (const part of parts) {
-      out.of(part).push(x, 0, z, TURN_X[building.rot], TURN_Z[building.rot]);
+      out.of(part).push(x, 0, z, TURN_X[building.rot], TURN_Z[building.rot], 0, 1, building);
     }
   }
   for (const belt of scene.belts) {

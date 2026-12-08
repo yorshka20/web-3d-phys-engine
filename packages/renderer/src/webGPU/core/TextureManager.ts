@@ -7,6 +7,7 @@ import { ResourceType, SamplerDescriptor, TextureDescriptor } from './types';
 
 import mipmapShader from './shaders/passes/mipmap.wgsl';
 import { compressedTextureFormat, type CompressedTexture } from '../../assets/ktx2/types';
+import type { RawTexture } from '../../assets/rawTexture';
 import type { HGRPSamplerState } from '../../material/hgrp/textures';
 
 type SamplerId = 'linear' | 'nearest' | 'clamp';
@@ -180,6 +181,26 @@ export class TextureManager {
       this.generateMipmaps(texture);
     }
 
+    return texture;
+  }
+
+  /** A texture from its texels (assets/rawTexture), one level, never filtered. */
+  @SmartResource(ResourceType.TEXTURE, {
+    cache: true,
+  })
+  createRawTexture(id: ResourceId, source: RawTexture): GPUTexture {
+    const texture = this.device.createTexture({
+      size: { width: source.width, height: source.height },
+      format: source.format,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      label: id.id,
+    });
+    this.device.queue.writeTexture(
+      { texture },
+      source.data,
+      { bytesPerRow: source.width * source.bytesPerTexel, rowsPerImage: source.height },
+      { width: source.width, height: source.height },
+    );
     return texture;
   }
 

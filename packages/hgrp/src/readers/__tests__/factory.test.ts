@@ -23,6 +23,7 @@ const catalog: HGRPFactoryCatalog = {
   schemaVersion: 1,
   iconAtlas: { file: 'icons/items.png', cell: 128, columns: 25 },
   units: {},
+  lights: [],
   materials: {},
   buildings: {
     miner: { ...machine('miner'), inputs: [] },

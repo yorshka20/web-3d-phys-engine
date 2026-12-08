@@ -20,6 +20,45 @@ export interface HGRPFactoryUnit {
   file: string;
   /** One per glb primitive, in order. */
   submeshes: { material: string }[];
+  /** Its vertex animation: the primitives of VAT materials carry JOINTS_0 / WEIGHTS_0. */
+  vat?: HGRPFactoryVat;
+  /** Its state lights: an index into `HGRPFactoryCatalog.lights`. */
+  lights?: number;
+}
+
+/** The emission one building state lights a unit with: a gamma colour and an HDR intensity. */
+export interface HGRPFactoryLight {
+  color: [number, number, number];
+  intensity: number;
+  /** Blinks toward another light, once every `duration` milliseconds. */
+  flash?: { color: [number, number, number]; intensity: number; duration: number };
+}
+
+/** A unit's lights, keyed by building state name (FacBuildingState: Idle, Normal, Blocked ...). */
+export type HGRPFactoryLights = Record<string, HGRPFactoryLight>;
+
+/**
+ * A unit's vertex animation texture (RGBA half floats, row = frame, two columns per bone: its
+ * rotation quaternion, then its translation with w = 1; q·p + t of a rest position, engine
+ * frame) and the state machine over its clips.
+ */
+export interface HGRPFactoryVat {
+  texture: string;
+  size: [width: number, height: number];
+  frameRate: number;
+  initial: string;
+  states: Record<string, HGRPFactoryVatState>;
+}
+
+export interface HGRPFactoryVatState {
+  /** First row of the state's clip. */
+  start: number;
+  /** Seconds. */
+  length: number;
+  loop: boolean;
+  speed: number;
+  /** A crossfade's `duration` (seconds) is not played: the state switches at `exitTime`. */
+  next?: { state: string; exitTime: number; duration: number };
 }
 
 export interface HGRPFactoryMaterial {
@@ -81,6 +120,7 @@ export interface HGRPFactoryCatalog {
   schemaVersion: typeof HGRP_FACTORY_SCHEMA_VERSION;
   iconAtlas: { file: string; cell: number; columns: number };
   units: Record<string, HGRPFactoryUnit>;
+  lights: HGRPFactoryLights[];
   materials: Record<string, HGRPFactoryMaterial>;
   buildings: Record<string, HGRPFactoryBuilding>;
   crafters: Record<string, { modes: { mode: string; group: string }[] }>;

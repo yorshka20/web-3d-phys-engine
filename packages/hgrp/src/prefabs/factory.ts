@@ -5,6 +5,7 @@ import type { InstanceAtlas, InstanceMaterial } from '@renderer/frame/types';
 import type { FlowMaterial } from '@renderer/material/flow';
 import type { IconMaterial } from '@renderer/material/icon';
 import { createGltfQuad } from '@renderer/geometry/gltfQuad';
+import type { RawTexture } from '@renderer/assets/rawTexture';
 import { isCompressedTexture } from '@renderer/assets/ktx2/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -13,8 +14,12 @@ import {
   HGRP_FACTORY_SCHEMA_VERSION,
   type HGRPFactoryCatalog,
   type HGRPFactoryMaterial,
+  type HGRPFactoryVat,
 } from '../formats/factory';
 import { readFactoryRules } from '../readers/factory';
+import { readFactoryLights } from '../readers/factoryLights';
+import { readFactoryVat } from '../readers/factoryVat';
+import { srgbToLinear } from '../frames';
 
 const ROOT = '_factory/';
 
@@ -43,6 +48,45 @@ const RECIPE_ICON: Omit<IconMaterial, 'materialKey'> = {
 // Above the belt's surface, so the icon is not lost in it
 const CARGO_HEIGHT = 0.12;
 
+// A unit animates as a machine (FactoryVisuals.animations) when its state machine has both
+const MACHINE_STATES = ['open', 'close'];
+
+function isMachine(vat: HGRPFactoryVat | undefined): vat is HGRPFactoryVat {
+  return vat !== undefined && MACHINE_STATES.every((state) => state in vat.states);
+}
+
+// A material whose vertices follow its unit's VAT
+function followsVat(material: HGRPFactoryMaterial): boolean {
+  return (
+    material.floats?._EnableFactoryVAT === 1 && (material.floats._FactoryVATBoneCount ?? 0) > 0
+  );
+}
+
+// A lit material's emission from its emissive map: the map's red channel takes each building's
+// colour (its rest colour the material's per-instance initial value), green and blue the
+// material's own [HDR] colours, which only the RGB emissive type reads
+function emissionOf(material: HGRPFactoryMaterial): FactoryMeshPart['emission'] {
+  const { floats = {}, colors = {} } = material;
+  if (material.kind !== 'lit' || floats._EnableEmissiveMap !== 1 || !material.textures.emissive) {
+    return undefined;
+  }
+  const rgb = (name: string): [number, number, number] | undefined => {
+    const color = colors[name];
+    return color && [color[0], color[1], color[2]];
+  };
+  const channels = floats._EmissiveType === 1;
+  return {
+    look: {
+      uvSet: floats._EmissiveUVSet === 1 ? 1 : 0,
+      green: channels ? rgb('_EmissiveColorG') : undefined,
+      blue: channels ? rgb('_EmissiveColorB') : undefined,
+      albedo: floats._AlbedoAffectEmissive === 0,
+      ignoreExposure: floats._IgnorePostExposure === 1,
+    },
+    rest: rgb('unity_Float4x5_Param1_InitValue') ?? [1, 1, 1],
+  };
+}
+
 export interface HGRPFactory {
   readonly catalog: HGRPFactoryCatalog;
   readonly rules: FactoryRules;
@@ -55,8 +99,8 @@ export interface HGRPFactory {
  *
  * The lit materials are read as glTF PBR: base color, normal, the ORM map (occlusion,
  * roughness, metallic), alpha test. The belts' are flow materials: unlit, translucent, their
- * sweep and arrows travelling along the belt. Emission is the factory material module's
- * (design factory §5) and stays off here.
+ * sweep and arrows travelling along the belt. A lit material's emissive map glows per building
+ * (FactoryMeshPart.emission, FactoryVisuals.lights).
  */
 export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
   const catalog = await set.json<HGRPFactoryCatalog>(
@@ -92,6 +136,17 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     atlas,
   });
 
+  const animations = new Map<string, ReturnType<typeof readFactoryVat>>();
+  for (const id of rules.buildings.keys()) {
+    const vat = catalog.units[catalog.buildings[id].unit]?.vat;
+    if (isMachine(vat)) animations.set(id, readFactoryVat(vat));
+  }
+  const lights = new Map<string, ReturnType<typeof readFactoryLights>>();
+  for (const id of rules.buildings.keys()) {
+    const set = catalog.units[catalog.buildings[id].unit]?.lights;
+    if (set !== undefined) lights.set(id, readFactoryLights(catalog.lights[set]));
+  }
+
   const iconCell = new Map<string, number>();
   for (const [id, item] of Object.entries(catalog.items)) {
     if (item.iconCell !== undefined) iconCell.set(id, item.iconCell);
@@ -102,6 +157,8 @@ export async function loadHGRPFactory(set: HGRPAssetSet): Promise<HGRPFactory> {
     visuals: {
       assets: loader.assets(),
       buildings: new Map(buildings),
+      animations,
+      lights,
       // Piece frames: the straight piece runs along z; the corners are cut so that the left one
       // takes items in moving −x and the right one moving +x (each turning onto +z)
       belt: {
@@ -121,6 +178,7 @@ const ICON_QUAD_GEOMETRY = createGltfQuad();
 class FactoryLoader {
   private readonly units = new Map<string, Promise<FactoryMeshPart[]>>();
   private readonly materials = new Map<string, Promise<InstanceMaterial>>();
+  private readonly vats = new Map<string, Promise<string>>();
   private readonly loaded = new Set<string>();
 
   constructor(
@@ -174,14 +232,21 @@ class FactoryLoader {
         `[hgrp] factory unit ${name}: ${primitives.length} primitives for ${unit.submeshes.length} submeshes`,
       );
     }
+    const vat = isMachine(unit.vat) ? await this.vatTexture(unit.vat) : undefined;
     return Promise.all(
-      primitives.map(async ({ geometryId, geometryData, index }) => ({
-        assetId,
-        geometryId,
-        geometryData,
-        material: await this.material(unit.submeshes[index].material),
-        atlas,
-      })),
+      primitives.map(async ({ geometryId, geometryData, index }) => {
+        const material = unit.submeshes[index].material;
+        const source = this.catalog.materials[material];
+        return {
+          assetId,
+          geometryId,
+          geometryData,
+          material: await this.material(material),
+          atlas,
+          vat: vat !== undefined && followsVat(source) ? vat : undefined,
+          emission: emissionOf(source),
+        };
+      }),
     );
   }
 
@@ -201,17 +266,24 @@ class FactoryLoader {
     const { textures, floats, colors } = source;
     const texture = (path: string | undefined) =>
       path === undefined ? Promise.resolve(undefined) : this.texture(path);
-    const [baseColor, normal, orm] = await Promise.all([
+    const [baseColor, normal, orm, emissive] = await Promise.all([
       texture(textures.baseColor),
       texture(textures.normal),
       texture(textures.orm),
+      texture(textures.emissive),
     ]);
     const alphaTest = floats._EnableAlphaTest === 1;
     const color = colors._BaseColor ?? [1, 1, 1, 1];
     return {
       materialType: 'gltf',
       materialKey: `factory:${name}`,
-      baseColorFactor: [color[0], color[1], color[2], color[3]],
+      // A plain Color property, authored in sRGB
+      baseColorFactor: [
+        srgbToLinear(color[0]),
+        srgbToLinear(color[1]),
+        srgbToLinear(color[2]),
+        color[3],
+      ],
       baseColorTexture: baseColor,
       metallicFactor: orm ? 1 : 0,
       roughnessFactor: 1,
@@ -220,7 +292,9 @@ class FactoryLoader {
       occlusionStrength: floats._OcclusionStrength ?? 1,
       normalTexture: normal,
       normalScale: floats._NormalScale ?? 1,
+      // The emissive map drives the batch's emission (InstanceBatch.emission), not this factor
       emissiveFactor: [0, 0, 0],
+      emissiveTexture: emissive,
       alphaMode: alphaTest ? 'mask' : 'opaque',
       // The shader tests alpha whenever the cutoff is above zero
       alphaCutoff: alphaTest ? (floats._AlphaClipThreshold ?? 0.5) : 0,
@@ -262,6 +336,42 @@ class FactoryLoader {
       },
       doubleSided: floats._CullMode === 0,
     };
+  }
+
+  private vatTexture(vat: HGRPFactoryVat): Promise<string> {
+    let texture = this.vats.get(vat.texture);
+    if (!texture) {
+      texture = this.loadVatTexture(vat);
+      this.vats.set(vat.texture, texture);
+    }
+    return texture;
+  }
+
+  // RGBA half floats, 8 bytes a texel
+  private async loadVatTexture(vat: HGRPFactoryVat): Promise<string> {
+    const id = `factory:${vat.texture}`;
+    if (!assetRegistry.getAssetDescriptor(id)) {
+      const data = await this.source(vat.texture).read();
+      const [width, height] = vat.size;
+      if (data.byteLength !== width * height * 8) {
+        throw new Error(`[hgrp] factory VAT ${vat.texture} is not ${width}×${height} RGBA16F`);
+      }
+      const texture: RawTexture = {
+        kind: 'raw',
+        format: 'rgba16float',
+        width,
+        height,
+        bytesPerTexel: 8,
+        data,
+      };
+      assetRegistry.register(id, texture, {
+        type: 'texture',
+        dependencies: [],
+        memorySize: data.byteLength,
+      });
+    }
+    this.loaded.add(id);
+    return id;
   }
 
   private size(texture: string): { width: number; height: number } {

@@ -34,7 +34,7 @@ import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './inst
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
 // materials/GltfInstanced.wgsl InstanceBatchUniforms
-const BATCH_UNIFORM_FLOATS = 12;
+const BATCH_UNIFORM_FLOATS = 24;
 
 /**
  * Instance Stage
@@ -42,7 +42,8 @@ const BATCH_UNIFORM_FLOATS = 12;
  * Draws FrameData.instances: one instanced draw per batch, after the opaque walk, in the same
  * pass, the solid glTF-material batches first, then the blended ones testing depth without
  * writing it: flow and icon materials, then ghosts. Buffer 0 is the batch's glTF primitive, buffer 1 its
- * instance records; group 1 the world-space camera and the batch's uniforms and atlas, group 2
+ * instance records; group 1 the world-space camera and the batch's uniforms, atlas and vertex
+ * animation texture, group 2
  * the material as MaterialBinder builds it for a single draw, group 3 (glTF materials) the
  * HGRP frame globals their scene lighting reads. The pipelines are the stage's own: an instance
  * buffer is what the semantic mesh key cannot express.
@@ -193,9 +194,18 @@ export class InstanceStage {
     data[0] = batch.atlas?.columns ?? 1;
     data[1] = batch.atlas?.rows ?? 1;
     data[2] = batch.atlas ? 1 : 0;
-    data[3] = 0;
+    data[3] = batch.vat ? 1 : 0;
     data.set(batch.ghost ?? [0, 0, 0, 0], 4);
     data.set([batch.carrySpeed ?? 0, batch.carrySpeed === undefined ? 0 : 1, 0, 0], 8);
+    const { emission } = batch;
+    data.set(
+      emission
+        ? [1, emission.uvSet, emission.albedo ? 1 : 0, emission.ignoreExposure ? 1 : 0]
+        : [0, 0, 0, 0],
+      12,
+    );
+    data.set(emission?.green ?? [0, 0, 0], 16);
+    data.set(emission?.blue ?? [0, 0, 0], 20);
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(
@@ -203,6 +213,7 @@ export class InstanceStage {
       'gltf_default_white',
       true,
     );
+    const vat = this.materialBinder.resolveTexture(batch.vat, 'gltf_default_white');
     const id = scoped(batchKey(batch), 'group1');
     return this.bindGroupManager.createBindGroup(id, {
       layout: this.transformLayout(),
@@ -214,6 +225,7 @@ export class InstanceStage {
         { binding: 1, resource: { buffer: uniforms } },
         { binding: 2, resource: this.textureManager.viewOf(atlas) },
         { binding: 3, resource: this.textureManager.getSampler('linear') },
+        { binding: 4, resource: this.textureManager.viewOf(vat) },
       ],
       label: id.id,
     });
@@ -227,6 +239,11 @@ export class InstanceStage {
         { binding: 1, visibility, buffer: { type: 'uniform' } },
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.VERTEX,
+          texture: { sampleType: 'unfilterable-float' },
+        },
       ],
       label: 'Instance Transform Bind Group Layout',
     });

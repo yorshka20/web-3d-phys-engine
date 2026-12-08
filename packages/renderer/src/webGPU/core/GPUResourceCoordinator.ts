@@ -13,6 +13,7 @@ import { TextureManager } from './TextureManager';
 import { ResourceType } from './types/constant';
 import { GeometryCacheItem } from './types/geometry';
 import { isCompressedTexture } from '../../assets/ktx2/types';
+import { isRawTexture } from '../../assets/rawTexture';
 import { persistent, scoped, ownedKey, assetRoot, type ResourceId } from './resourceGraph';
 
 // GPU resource return types based on asset type
@@ -118,6 +119,12 @@ export class GPUResourceCoordinator {
         scoped(ownedKey(assetRoot(assetId)), 'raw'),
         image,
         false,
+      );
+    }
+    if (isRawTexture(image)) {
+      return this.textureManager.createRawTexture(
+        scoped(ownedKey(assetRoot(assetId)), 'raw'),
+        image,
       );
     }
 

@@ -293,7 +293,9 @@ export interface ParticleBatch {
 // Per-instance record of an InstanceBatch, float32: the instance's world matrix as the three
 // rows of an affine transform (its linear part a rotation times a uniform scale: normals are
 // carried by it unnormalized), then four floats of per-instance parameters. params.x selects the
-// batch atlas's cell, row-major from the top left; negative for none.
+// batch atlas's cell, row-major from the top left; negative for none. params.y is the frame of
+// the batch's vertex animation, a fractional row of its texture. params.zw is the colour of the
+// red channel of the batch's emission (encodeInstanceEmission).
 export const MESH_INSTANCE = {
   row0: 0, // vec4
   row1: 4, // vec4
@@ -301,6 +303,30 @@ export const MESH_INSTANCE = {
   params: 12, // vec4
 } as const;
 export const MESH_INSTANCE_FLOATS = 16;
+
+/**
+ * A linear HDR colour as MESH_INSTANCE params.zw: z its hue, 8 bits a channel packed into an
+ * integer (exact in a float32), w its brightest channel.
+ */
+export function encodeInstanceEmission(r: number, g: number, b: number): [number, number] {
+  const peak = Math.max(r, g, b);
+  if (peak <= 0) return [0, 0];
+  const byte = (channel: number) => Math.round((channel / peak) * 255);
+  return [byte(r) * 65536 + byte(g) * 256 + byte(b), peak];
+}
+
+// How a glTF material's batch emits from its emissive map: the map's red channel in each
+// instance's colour (MESH_INSTANCE params.zw), its green and blue channels in the batch's
+export interface InstanceEmission {
+  uvSet: 0 | 1;
+  // Linear HDR colours of the green and blue channels; black when absent
+  green?: [number, number, number];
+  blue?: [number, number, number];
+  // Multiplied by the surface's base colour
+  albedo: boolean;
+  // Kept as authored through the post pass's exposure
+  ignoreExposure: boolean;
+}
 
 // A texture of equal cells over a batch's base color, laid onto the mesh's second UV set: one
 // mesh showing a different picture per instance (an item's icon on a crate)
@@ -333,11 +359,16 @@ export interface InstanceBatch {
   materialKey: string;
   material: InstanceMaterial;
   atlas?: InstanceAtlas;
+  // A vertex animation texture (the shader's layout: materials/GltfInstanced.wgsl) whose bones
+  // the vertices follow, by JOINTS_0 / WEIGHTS_0: a glTF material's batch only
+  vat?: string;
   // Drawn see-through, its colour turned toward rgb, at opacity a: a thing not built yet
   ghost?: [number, number, number, number];
   // How fast, in V units per second, the surface carries what lies on it: a flow material's
   // arrows travel at it (at the material's own speed when absent)
   carrySpeed?: number;
+  // Emission from the material's emissive map: a glTF material's batch only
+  emission?: InstanceEmission;
   records: InstanceRecords;
 }
 
