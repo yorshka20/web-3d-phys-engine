@@ -1,9 +1,4 @@
 import { FrameData, RenderData } from '@renderer/frame/types';
-import {
-  HGRPMaterialDescriptor,
-  hgrpCastsCharacterShadow,
-  hgrpPermutationEnables,
-} from '@renderer/material/hgrp';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
@@ -12,10 +7,9 @@ import { GeometryManager } from '../../core/GeometryManager';
 import {
   getOrCreateEmptyBindGroup,
   getOrCreateEmptyBindGroupLayout,
-  getOrCreateHGRPDissolveClipBindGroupLayout,
   HGRP_DISSOLVE_CLIP_GROUP,
 } from '../../core/HGRPDissolveResources';
-import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
+import type { FamilyDepthHooks, MaterialFamilies, MaterialFamily } from '../../core/materialFamily';
 import { getOrCreateHGRPShadowCutoutBindGroupLayout } from '../../core/HGRPMaterialResources';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
@@ -29,7 +23,15 @@ import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { persistent } from '../../core/resourceGraph';
 import { drawGeometryId } from '../../core/drawOwnership';
-import { HGRPMaterialBinder } from '../../hgrp/HGRPMaterialBinder';
+
+// A renderable a material family casts into the map
+interface CasterDraw {
+  renderable: RenderData;
+  family: MaterialFamily;
+  depth: FamilyDepthHooks;
+  cutout: boolean;
+  clips: boolean;
+}
 
 /**
  * Character self-shadow pass
@@ -57,9 +59,10 @@ export interface CharacterShadowTargets {
 const POSE_PADDING = 1.25;
 
 export class CharacterShadowPass {
-  // One pipeline per (cutout, dissolve) combination a caster asks for
+  // One pipeline per (family, cutout, dissolve) combination a caster asks for
   private readonly pipelines = new RenderPipelineCache(() => this.device);
-  private shaderModule?: GPUShaderModule;
+  // One module per family: each splices its own clip
+  private readonly shaderModules = new Map<MaterialFamily, GPUShaderModule>();
   private cameraBindGroup?: GPUBindGroup;
   // This frame's cutout bind group per alpha-tested material, resolved in prepare
   private readonly cutoutBindings = new Map<string, GPUBindGroup>();
@@ -79,7 +82,7 @@ export class CharacterShadowPass {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
   @Inject(ServiceTokens.BUFFER_MANAGER) private accessor bufferManager!: BufferManager;
-  private readonly hgrpBinder = new HGRPMaterialBinder();
+  @Inject(ServiceTokens.MATERIAL_FAMILIES) private accessor families!: MaterialFamilies;
 
   constructor(private readonly targets: CharacterShadowTargets) {}
 
@@ -108,15 +111,13 @@ export class CharacterShadowPass {
    */
   async preload(frameData: FrameData): Promise<void> {
     const compiling: Promise<unknown>[] = [];
-    for (const renderable of this.casters(frameData)) {
-      const cutout = isCutout(renderable);
-      const dissolve = isDissolving(renderable);
-      compiling.push(this.pipelines.compile(this.pipelineRequest(cutout, dissolve)));
+    for (const { renderable, family, depth, cutout, clips } of this.casters(frameData)) {
+      compiling.push(this.pipelines.compile(this.pipelineRequest(family, cutout, clips)));
       this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
         geometryData: renderable.geometryData,
       });
-      if (cutout) await this.hgrpBinder.ensureShadowCutoutBindGroup(renderable);
-      if (dissolve) await this.hgrpBinder.ensureDissolveClipBindGroup(renderable);
+      if (cutout) await depth.bindShadowCutout(renderable);
+      if (clips) await depth.bindClip(renderable);
     }
     await Promise.all(compiling);
   }
@@ -141,7 +142,7 @@ export class CharacterShadowPass {
     const min = vec3.fromValues(Infinity, Infinity, Infinity);
     const max = vec3.fromValues(-Infinity, -Infinity, -Infinity);
     const corner = vec3.create();
-    for (const renderable of casters) {
+    for (const { renderable } of casters) {
       const bounds = renderable.geometryData.bounds;
       for (let i = 0; i < 8; i++) {
         vec3.set(
@@ -183,18 +184,12 @@ export class CharacterShadowPass {
 
     this.device.queue.writeBuffer(this.cameraBuffer(), 0, new Float32Array(this.lightViewProj));
 
-    for (const renderable of casters) {
-      if (isCutout(renderable) && !this.cutoutBindings.has(renderable.materialKey)) {
-        this.cutoutBindings.set(
-          renderable.materialKey,
-          await this.hgrpBinder.ensureShadowCutoutBindGroup(renderable),
-        );
+    for (const { renderable, depth, cutout, clips } of casters) {
+      if (cutout && !this.cutoutBindings.has(renderable.materialKey)) {
+        this.cutoutBindings.set(renderable.materialKey, await depth.bindShadowCutout(renderable));
       }
-      if (isDissolving(renderable) && !this.dissolveBindings.has(renderable.materialKey)) {
-        this.dissolveBindings.set(
-          renderable.materialKey,
-          await this.hgrpBinder.ensureDissolveClipBindGroup(renderable),
-        );
+      if (clips && !this.dissolveBindings.has(renderable.materialKey)) {
+        this.dissolveBindings.set(renderable.materialKey, await depth.bindClip(renderable));
       }
     }
   }
@@ -223,22 +218,18 @@ export class CharacterShadowPass {
     renderPass.setBindGroup(1, this.ensureCameraBindGroup());
 
     // Grouped by pipeline: solid, cutout, dissolving, dissolving cutout
-    const rank = (renderable: RenderData) =>
-      (isCutout(renderable) ? 1 : 0) + (isDissolving(renderable) ? 2 : 0);
+    const rank = (draw: CasterDraw) => (draw.cutout ? 1 : 0) + (draw.clips ? 2 : 0);
     const ordered = [...casters].sort((a, b) => rank(a) - rank(b));
     let boundPipeline: GPURenderPipeline | undefined;
     let boundCutout: GPUBindGroup | undefined;
     let boundDissolve: GPUBindGroup | undefined;
     let boundGeometryId: string | undefined;
     let boundMvpKey: string | undefined;
-    for (const renderable of ordered) {
-      const cutout = isCutout(renderable)
-        ? this.cutoutBindings.get(renderable.materialKey)
-        : undefined;
-      const dissolve = isDissolving(renderable)
-        ? this.dissolveBindings.get(renderable.materialKey)
-        : undefined;
-      const pipeline = this.pipelines.get(this.pipelineRequest(!!cutout, !!dissolve));
+    for (const draw of ordered) {
+      const { renderable, family } = draw;
+      const cutout = draw.cutout ? this.cutoutBindings.get(renderable.materialKey) : undefined;
+      const dissolve = draw.clips ? this.dissolveBindings.get(renderable.materialKey) : undefined;
+      const pipeline = this.pipelines.get(this.pipelineRequest(family, !!cutout, !!dissolve));
       if (pipeline !== boundPipeline) {
         renderPass.setPipeline(pipeline);
         boundPipeline = pipeline;
@@ -278,14 +269,24 @@ export class CharacterShadowPass {
     renderPass.end();
   }
 
-  // Which materials occlude is the contract's call (material/hgrp hgrpCastsCharacterShadow)
-  private casters(frameData: FrameData): RenderData[] {
-    return frameData.renderables.filter(
-      (renderable) =>
-        renderable.material.materialType === 'hgrp' &&
-        renderable.castShadow &&
-        hgrpCastsCharacterShadow(renderable.material as HGRPMaterialDescriptor),
-    );
+  // Which materials occlude is their family's call (MaterialFamily.depth)
+  private casters(frameData: FrameData): CasterDraw[] {
+    const casters: CasterDraw[] = [];
+    for (const renderable of frameData.renderables) {
+      if (!renderable.castShadow) continue;
+      const family = this.families.of(renderable.material.materialType);
+      const depth = family?.depth;
+      if (family && depth?.castsCharacterShadow(renderable.material)) {
+        casters.push({
+          renderable,
+          family,
+          depth,
+          cutout: depth.shadowCutout(renderable.material),
+          clips: depth.clips(renderable.material),
+        });
+      }
+    }
+    return casters;
   }
 
   private cameraBuffer(): GPUBuffer {
@@ -317,34 +318,42 @@ export class CharacterShadowPass {
     );
   }
 
-  private pipelineRequest(cutout: boolean, dissolve: boolean): RenderPipelineRequest {
+  private pipelineRequest(
+    family: MaterialFamily,
+    cutout: boolean,
+    dissolve: boolean,
+  ): RenderPipelineRequest {
     return {
-      key: `${cutout ? 'cutout' : 'solid'}${dissolve ? ':dissolve' : ''}`,
-      describe: () => this.describePipeline(cutout, dissolve),
+      key: `${family.materialType}:${cutout ? 'cutout' : 'solid'}${dissolve ? ':dissolve' : ''}`,
+      describe: () => this.describePipeline(family, family.depth!, cutout, dissolve),
     };
   }
 
-  private describePipeline(cutout: boolean, dissolve: boolean): GPURenderPipelineDescriptor {
+  private describePipeline(
+    family: MaterialFamily,
+    depth: FamilyDepthHooks,
+    cutout: boolean,
+    dissolve: boolean,
+  ): GPURenderPipelineDescriptor {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the character shadow pipeline');
     }
 
-    this.shaderModule ??= this.device.createShaderModule({
-      label: 'character_shadow_shader',
-      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${hgrpDissolveClipWgsl()}\n${characterShadowShader}`,
-    });
+    let shaderModule = this.shaderModules.get(family);
+    if (!shaderModule) {
+      shaderModule = this.device.createShaderModule({
+        label: 'character_shadow_shader',
+        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${depth.clipWgsl()}\n${characterShadowShader}`,
+      });
+      this.shaderModules.set(family, shaderModule);
+    }
     const label = `character_shadow${cutout ? '_cutout' : ''}${dissolve ? '_dissolve' : ''}`;
     const cutoutLayout = cutout
       ? getOrCreateHGRPShadowCutoutBindGroupLayout(this.bindGroupManager)
       : getOrCreateEmptyBindGroupLayout(this.bindGroupManager);
     const bindGroupLayouts = dissolve
-      ? [
-          mvpLayout,
-          this.cameraLayout(),
-          cutoutLayout,
-          getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
-        ]
+      ? [mvpLayout, this.cameraLayout(), cutoutLayout, depth.clipLayout()]
       : cutout
         ? [mvpLayout, this.cameraLayout(), cutoutLayout]
         : [mvpLayout, this.cameraLayout()];
@@ -363,12 +372,12 @@ export class CharacterShadowPass {
         bindGroupLayouts,
       }),
       vertex: {
-        module: this.shaderModule,
+        module: shaderModule,
         entryPoint: dissolve ? 'vs_dissolve' : cutout ? 'vs_cutout' : 'vs_main',
         buffers: [createGltfVertexBufferLayout()],
       },
       fragment: fragmentEntry
-        ? { module: this.shaderModule, entryPoint: fragmentEntry, targets: [] }
+        ? { module: shaderModule, entryPoint: fragmentEntry, targets: [] }
         : undefined,
       // Cull nothing: hair cards and skirts are open surfaces, and culling either face of them
       // punches holes in the occluder. Acne is handled by the depth bias below plus the
@@ -383,17 +392,4 @@ export class CharacterShadowPass {
       },
     };
   }
-}
-
-// A dissolving material casts only what its color pass keeps (material/hgrp characterDissolve)
-function isDissolving(renderable: RenderData): boolean {
-  return hgrpPermutationEnables(
-    (renderable.material as HGRPMaterialDescriptor).permutation,
-    'characterDissolve',
-  );
-}
-
-// Alpha-tested materials cast through the cutout pipeline (material/hgrp hgrpShadowCutout)
-function isCutout(renderable: RenderData): boolean {
-  return (renderable.material as HGRPMaterialDescriptor).alphaMode === 'mask';
 }

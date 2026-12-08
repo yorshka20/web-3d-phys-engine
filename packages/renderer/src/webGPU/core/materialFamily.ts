@@ -45,6 +45,25 @@ export interface ForwardStageGlobals {
 }
 
 /**
+ * A family's materials in the renderer's depth-only passes: the depth prepass (the scene depth
+ * the shading samples) and the character shadow map. Membership is the family's; so is the
+ * clip that keeps a depth-only draw to the pixels its color draw keeps (a dissolve), which the
+ * passes splice in as WGSL (`clipWgsl`: `hgrp_dissolve_clip` and its vertex output, group 3
+ * bound by `bindClip` under `clipLayout`). An alpha-tested shadow caster binds its cutout
+ * texture under the shadow pass's own cutout layout (group 2).
+ */
+export interface FamilyDepthHooks {
+  inDepthPrepass(material: MaterialPipelineFacts): boolean;
+  castsCharacterShadow(material: MaterialPipelineFacts): boolean;
+  shadowCutout(material: MaterialPipelineFacts): boolean;
+  bindShadowCutout(source: MaterialSource): GPUBindGroup;
+  clips(material: MaterialPipelineFacts): boolean;
+  clipWgsl(): string;
+  clipLayout(): GPUBindGroupLayout;
+  bindClip(source: MaterialSource): GPUBindGroup;
+}
+
+/**
  * A family's own draws inside the forward pass: re-draws of its renderables with pipelines of
  * its own (hulls, overlays, pre-draws), encoded at the anchors. What it draws at an anchor, and
  * in which order, is the family's; it binds its own pipelines, groups and stencil reference.
@@ -97,6 +116,8 @@ export interface MaterialFamily {
   route(material: MaterialPipelineFacts): MaterialDrawRoute;
   /** The family's forward stage, created once per renderer; none if it has no draws of its own. */
   createForwardStage?(globals: ForwardStageGlobals): FamilyForwardStage;
+  /** The family's materials in the depth-only passes; none if they draw in neither. */
+  readonly depth?: FamilyDepthHooks;
 
   /** The family's fixed shader modules, registered with the renderer's catalog. */
   shaderModules(): ShaderModule[];

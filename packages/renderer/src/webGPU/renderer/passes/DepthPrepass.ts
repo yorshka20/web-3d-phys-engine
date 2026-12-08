@@ -1,7 +1,6 @@
 import { FrameData, RenderData } from '@renderer/frame/types';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';
-import { HGRPMaterialDescriptor, hgrpPermutationEnables } from '@renderer/material/hgrp';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
 import depthPrepassShader from '../../core/shaders/passes/depth_prepass.wgsl';
@@ -10,16 +9,22 @@ import { GeometryManager } from '../../core/GeometryManager';
 import {
   getOrCreateEmptyBindGroup,
   getOrCreateEmptyBindGroupLayout,
-  getOrCreateHGRPDissolveClipBindGroupLayout,
   HGRP_DISSOLVE_CLIP_GROUP,
 } from '../../core/HGRPDissolveResources';
-import { hgrpDissolveClipWgsl } from '../../core/shaders/dissolveClip';
+import type { FamilyDepthHooks, MaterialFamilies, MaterialFamily } from '../../core/materialFamily';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
-import { HGRPMaterialBinder } from '../../hgrp/HGRPMaterialBinder';
+
+// A renderable a material family draws into the prepass
+interface PrepassDraw {
+  renderable: RenderData;
+  family: MaterialFamily;
+  depth: FamilyDepthHooks;
+  clips: boolean;
+}
 
 /** The prepass depth texture is recreated on resize, so its view arrives as a closure. */
 export interface DepthPrepassTargets {
@@ -29,7 +34,8 @@ export interface DepthPrepassTargets {
 /**
  * Depth Prepass
  *
- * Renders the HGRP character (opaque + mask draws) depth-only into its own depth texture,
+ * Renders the material families' prepass draws (MaterialFamily.depth: the HGRP character's
+ * opaque + mask draws) depth-only into its own depth texture,
  * which the forward pass samples for screen-space effects — the depth rim needs the scene
  * depth around a fragment while that fragment is being shaded, which the forward pass's own
  * depth attachment cannot provide. The game runs the same structure (its opaque materials
@@ -45,7 +51,8 @@ export interface DepthPrepassTargets {
  * Renderer-private, constructor-wired — same rules as ForwardPass.
  */
 export class DepthPrepass {
-  private shaderModule?: GPUShaderModule;
+  // One module per family: each splices its own clip
+  private readonly shaderModules = new Map<MaterialFamily, GPUShaderModule>();
   private readonly pipelines = new RenderPipelineCache(() => this.device);
   // This frame's dissolve clip bind group per dissolving material, resolved in prepare
   private readonly dissolveBindings = new Map<string, GPUBindGroup>();
@@ -56,7 +63,7 @@ export class DepthPrepass {
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
-  private readonly hgrpBinder = new HGRPMaterialBinder();
+  @Inject(ServiceTokens.MATERIAL_FAMILIES) private accessor families!: MaterialFamilies;
 
   constructor(private readonly targets: DepthPrepassTargets) {}
 
@@ -66,13 +73,12 @@ export class DepthPrepass {
    */
   async preload(frameData: FrameData): Promise<void> {
     const compiling: Promise<unknown>[] = [];
-    for (const renderable of this.items(frameData)) {
-      const dissolve = isDissolving(renderable);
-      compiling.push(this.pipelines.compile(this.pipelineRequest(dissolve)));
-      this.geometryManager.createGeometryFromData(drawGeometryId(renderable), {
-        geometryData: renderable.geometryData,
+    for (const draw of this.draws(frameData)) {
+      compiling.push(this.pipelines.compile(this.pipelineRequest(draw.family, draw.clips)));
+      this.geometryManager.createGeometryFromData(drawGeometryId(draw.renderable), {
+        geometryData: draw.renderable.geometryData,
       });
-      if (dissolve) await this.hgrpBinder.ensureDissolveClipBindGroup(renderable);
+      if (draw.clips) await draw.depth.bindClip(draw.renderable);
     }
     await Promise.all(compiling);
   }
@@ -80,18 +86,15 @@ export class DepthPrepass {
   /** Resolves the dissolving materials' clip bindings, which the synchronous encode reads. */
   async prepare(frameData: FrameData): Promise<void> {
     this.dissolveBindings.clear();
-    for (const renderable of this.items(frameData)) {
-      if (isDissolving(renderable) && !this.dissolveBindings.has(renderable.materialKey)) {
-        this.dissolveBindings.set(
-          renderable.materialKey,
-          await this.hgrpBinder.ensureDissolveClipBindGroup(renderable),
-        );
+    for (const { renderable, depth, clips } of this.draws(frameData)) {
+      if (clips && !this.dissolveBindings.has(renderable.materialKey)) {
+        this.dissolveBindings.set(renderable.materialKey, await depth.bindClip(renderable));
       }
     }
   }
 
   execute(commandEncoder: GPUCommandEncoder, frameData: FrameData): void {
-    const items = this.items(frameData);
+    const draws = this.draws(frameData);
 
     // The pass always runs: rim sampling expects a cleared (far-plane) texture even when
     // nothing is drawn into it.
@@ -107,21 +110,19 @@ export class DepthPrepass {
       },
     });
 
-    if (items.length > 0) {
+    if (draws.length > 0) {
       // Solid draws first, then the dissolving ones under the clip pipeline
       const ordered = [
-        ...items.filter((renderable) => !isDissolving(renderable)),
-        ...items.filter(isDissolving),
+        ...draws.filter((draw) => !draw.clips),
+        ...draws.filter((draw) => draw.clips),
       ];
       let boundPipeline: GPURenderPipeline | undefined;
       let boundDissolve: GPUBindGroup | undefined;
       let boundGeometryId: string | undefined;
       let boundMvpKey: string | undefined;
-      for (const renderable of ordered) {
-        const dissolve = isDissolving(renderable)
-          ? this.dissolveBindings.get(renderable.materialKey)
-          : undefined;
-        const pipeline = this.pipelines.get(this.pipelineRequest(!!dissolve));
+      for (const { renderable, family, clips } of ordered) {
+        const dissolve = clips ? this.dissolveBindings.get(renderable.materialKey) : undefined;
+        const pipeline = this.pipelines.get(this.pipelineRequest(family, !!dissolve));
         if (pipeline !== boundPipeline) {
           renderPass.setPipeline(pipeline);
           if (dissolve) {
@@ -160,52 +161,57 @@ export class DepthPrepass {
     renderPass.end();
   }
 
-  private items(frameData: FrameData): RenderData[] {
-    return frameData.renderables.filter(
-      (renderable) =>
-        renderable.material.materialType === 'hgrp' &&
-        (renderable.material as HGRPMaterialDescriptor).alphaMode !== 'blend',
-    );
+  private draws(frameData: FrameData): PrepassDraw[] {
+    const draws: PrepassDraw[] = [];
+    for (const renderable of frameData.renderables) {
+      const family = this.families.of(renderable.material.materialType);
+      const depth = family?.depth;
+      if (family && depth?.inDepthPrepass(renderable.material)) {
+        draws.push({ renderable, family, depth, clips: depth.clips(renderable.material) });
+      }
+    }
+    return draws;
   }
 
-  private ensureShaderModule(): GPUShaderModule {
-    this.shaderModule ??= this.device.createShaderModule({
-      label: 'depth_prepass_shader',
-      // Standalone pass source, so the shared skinning fragment and the dissolve clip are
-      // spliced in here rather than through the material-shader include machinery
-      code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${hgrpDissolveClipWgsl()}\n${depthPrepassShader}`,
-    });
-    return this.shaderModule;
+  private ensureShaderModule(family: MaterialFamily, depth: FamilyDepthHooks): GPUShaderModule {
+    let module = this.shaderModules.get(family);
+    if (!module) {
+      module = this.device.createShaderModule({
+        label: 'depth_prepass_shader',
+        // Standalone pass source, so the shared skinning fragment and the dissolve clip are
+        // spliced in here rather than through the material-shader include machinery
+        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${depth.clipWgsl()}\n${depthPrepassShader}`,
+      });
+      this.shaderModules.set(family, module);
+    }
+    return module;
   }
 
-  private pipelineRequest(dissolve: boolean): RenderPipelineRequest {
+  private pipelineRequest(family: MaterialFamily, dissolve: boolean): RenderPipelineRequest {
     return {
-      key: dissolve ? 'dissolve' : 'solid',
-      describe: () => this.describePipeline(dissolve),
+      key: `${family.materialType}:${dissolve ? 'dissolve' : 'solid'}`,
+      describe: () => this.describePipeline(family, family.depth!, dissolve),
     };
   }
 
-  private describePipeline(dissolve: boolean): GPURenderPipelineDescriptor {
+  private describePipeline(
+    family: MaterialFamily,
+    depth: FamilyDepthHooks,
+    dissolve: boolean,
+  ): GPURenderPipelineDescriptor {
     const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
     if (!mvpLayout) {
       throw new Error('MVP bind group layout not found for the depth prepass pipeline');
     }
     const empty = getOrCreateEmptyBindGroupLayout(this.bindGroupManager);
     const label = dissolve ? 'depth_prepass_dissolve' : 'depth_prepass';
-    const shaderModule = this.ensureShaderModule();
+    const shaderModule = this.ensureShaderModule(family, depth);
 
     return {
       label: `${label}_pipeline`,
       layout: this.device.createPipelineLayout({
         label: `${label}_pipeline_layout`,
-        bindGroupLayouts: dissolve
-          ? [
-              mvpLayout,
-              empty,
-              empty,
-              getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
-            ]
-          : [mvpLayout],
+        bindGroupLayouts: dissolve ? [mvpLayout, empty, empty, depth.clipLayout()] : [mvpLayout],
       }),
       vertex: {
         module: shaderModule,
@@ -226,12 +232,4 @@ export class DepthPrepass {
       },
     };
   }
-}
-
-// The character dissolve clips the depth as it clips the color (material/hgrp characterDissolve)
-function isDissolving(renderable: RenderData): boolean {
-  return hgrpPermutationEnables(
-    (renderable.material as HGRPMaterialDescriptor).permutation,
-    'characterDissolve',
-  );
 }

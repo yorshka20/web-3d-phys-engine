@@ -2,6 +2,7 @@ import {
   HGRP_STENCIL_EYE_BIT,
   hgrpDepthWriteProperty,
   hgrpDrawListGateOn,
+  hgrpCastsCharacterShadow,
   hgrpFixedDepthCompare,
   hgrpFurPrepass,
   hgrpGeneratedFragment,
@@ -19,6 +20,8 @@ import {
 } from '../../material/hgrp';
 import type { MaterialPipelineFacts } from '../../material/types';
 import { BindGroupManager } from '../core/BindGroupManager';
+import { getOrCreateHGRPDissolveClipBindGroupLayout } from '../core/HGRPDissolveResources';
+import { hgrpDissolveClipWgsl } from '../core/shaders/dissolveClip';
 import { Inject, ServiceTokens } from '../core/decorators';
 import {
   getOrCreateHGRPMaterialBindGroupLayout,
@@ -26,6 +29,7 @@ import {
 } from '../core/HGRPMaterialResources';
 import type { MaterialSource } from '../core/MaterialBinder';
 import type {
+  FamilyDepthHooks,
   ForwardStageGlobals,
   MaterialDrawRoute,
   MaterialFamily,
@@ -180,6 +184,24 @@ export class HGRPMaterialFamily implements MaterialFamily {
   createForwardStage(globals: ForwardStageGlobals): HGRPForwardStage {
     return new HGRPForwardStage(globals);
   }
+
+  readonly depth: FamilyDepthHooks = {
+    // The character draws its opaque and alpha-tested depth for the screen-space depth rim
+    inDepthPrepass: (material) => material.alphaMode !== 'blend',
+    // Which materials occlude is the contract's call
+    castsCharacterShadow: (material) =>
+      hgrpCastsCharacterShadow(material as HGRPMaterialDescriptor),
+    // Alpha-tested materials cast through the cutout pipeline (material/hgrp hgrpShadowCutout)
+    shadowCutout: (material) => material.alphaMode === 'mask',
+    bindShadowCutout: (source) => this.binder.ensureShadowCutoutBindGroup(source),
+    // The character dissolve clips the depth as it clips the color (material/hgrp
+    // characterDissolve)
+    clips: (material) =>
+      hgrpPermutationEnables((material as HGRPMaterialDescriptor).permutation, 'characterDissolve'),
+    clipWgsl: () => hgrpDissolveClipWgsl(),
+    clipLayout: () => getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
+    bindClip: (source) => this.binder.ensureDissolveClipBindGroup(source),
+  };
 }
 
 /** The HGRP material family, as the renderer draws it. */
