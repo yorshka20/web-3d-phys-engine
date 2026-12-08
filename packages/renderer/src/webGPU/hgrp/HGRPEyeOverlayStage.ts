@@ -1,23 +1,23 @@
-import { FrameData } from '../../../../frame/types';
-import { HGRPMaterialDescriptor, hgrpStencilRef } from '../../../../material/hgrp';
-import { BindGroupManager } from '../../../core/BindGroupManager';
-import { GeometryManager } from '../../../core/GeometryManager';
+import { FrameData } from '../../frame/types';
+import { HGRPMaterialDescriptor, hgrpStencilRef } from '../../material/hgrp';
+import { BindGroupManager } from '../core/BindGroupManager';
+import { GeometryManager } from '../core/GeometryManager';
 import {
   getOrCreateHGRPFrameBindGroupLayout,
   getOrCreateHGRPMaterialBindGroupLayout,
   hgrpStencilState,
-} from '../../../core/HGRPMaterialResources';
-import { MaterialBinder } from '../../../core/MaterialBinder';
-import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
-import { RenderPipelineCache, RenderPipelineRequest } from '../../../core/pipeline/PipelineCache';
-import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
-import { hgrpPassShaderId } from '../../../hgrp/shaderModules';
-import { ShaderManager } from '../../../core/shaders/ShaderManager';
-import { Inject, ServiceTokens } from '../../../core/decorators';
-import { WebGPUContext } from '../../../core/WebGPUContext';
-import { DrawItem } from '../../frame/DrawListBuilder';
-import { HGRPFrameGlobals } from './types';
-import { drawGeometryId } from '../../../core/drawOwnership';
+} from '../core/HGRPMaterialResources';
+import { MaterialBinder } from '../core/MaterialBinder';
+import { MVPUniformManager, mvpBindingKey } from '../core/MVPUniformManager';
+import { RenderPipelineCache, RenderPipelineRequest } from '../core/pipeline/PipelineCache';
+import { createGltfVertexBufferLayout } from '../core/pipeline/vertexLayouts';
+import { hgrpPassShaderId } from './shaderModules';
+import { ShaderManager } from '../core/shaders/ShaderManager';
+import { Inject, ServiceTokens } from '../core/decorators';
+import { WebGPUContext } from '../core/WebGPUContext';
+import { DrawItem } from '../renderer/frame/DrawListBuilder';
+import type { ForwardStageGlobals } from '../core/materialFamily';
+import { drawGeometryId } from '../core/drawOwnership';
 
 /**
  * HGRP Eye Overlay Stage
@@ -48,7 +48,7 @@ export class HGRPEyeOverlayStage {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
-  constructor(private readonly globals: HGRPFrameGlobals) {}
+  constructor(private readonly globals: ForwardStageGlobals) {}
 
   /**
    * What prepare resolves for these draws, built ahead of the frame that first draws them:

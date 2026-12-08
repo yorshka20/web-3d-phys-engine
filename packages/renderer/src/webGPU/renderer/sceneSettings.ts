@@ -86,7 +86,7 @@ export const sceneSettings = {
     strength: 1,
   },
 
-  // How much the bangs cover the brows and eyes they yield to (passes/hgrp/
+  // How much the bangs cover the brows and eyes they yield to (webGPU/hgrp/
   // HGRPHairUnderBrowStage.ts). The stencil yield leaves the brow and the iris fully in front of
   // the bangs, yet in the reference renders the strands read as a translucent veil over them
   // (Pelica, 2026-12-02); how that blend is made is not in the export, so this is a calibrated

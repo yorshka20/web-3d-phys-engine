@@ -1,30 +1,27 @@
-import { FrameData } from '../../../../frame/types';
-import { BindGroupManager } from '../../../core/BindGroupManager';
-import { GeometryManager } from '../../../core/GeometryManager';
+import { FrameData } from '../../frame/types';
+import { BindGroupManager } from '../core/BindGroupManager';
+import { GeometryManager } from '../core/GeometryManager';
 import {
   getOrCreateHGRPFrameBindGroupLayout,
   getOrCreateHGRPOutlineBindGroupLayout,
-} from '../../../core/HGRPMaterialResources';
-import type { HGRPFrameGlobals } from './types';
-import { MVPUniformManager, mvpBindingKey } from '../../../core/MVPUniformManager';
-import { RenderPipelineCache, RenderPipelineRequest } from '../../../core/pipeline/PipelineCache';
-import { createGltfVertexBufferLayout } from '../../../core/pipeline/vertexLayouts';
-import { ShaderManager } from '../../../core/shaders/ShaderManager';
+} from '../core/HGRPMaterialResources';
+import type { ForwardStageGlobals } from '../core/materialFamily';
+import { MVPUniformManager, mvpBindingKey } from '../core/MVPUniformManager';
+import { RenderPipelineCache, RenderPipelineRequest } from '../core/pipeline/PipelineCache';
+import { createGltfVertexBufferLayout } from '../core/pipeline/vertexLayouts';
+import { ShaderManager } from '../core/shaders/ShaderManager';
 import {
   HGRP_STENCIL_EYE_BIT,
   HGRPMaterialDescriptor,
   hgrpPermutationEnables,
-} from '../../../../material/hgrp';
-import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from '../../../core/HGRPDissolveResources';
-import {
-  HGRP_OUTLINE_DISSOLVE_SHADER_ID,
-  HGRP_OUTLINE_SHADER_ID,
-} from '../../../hgrp/shaderModules';
-import { Inject, ServiceTokens } from '../../../core/decorators';
-import { WebGPUContext } from '../../../core/WebGPUContext';
-import { DrawItem } from '../../frame/DrawListBuilder';
-import { drawGeometryId } from '../../../core/drawOwnership';
-import { HGRPMaterialBinder } from '../../../hgrp/HGRPMaterialBinder';
+} from '../../material/hgrp';
+import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from '../core/HGRPDissolveResources';
+import { HGRP_OUTLINE_DISSOLVE_SHADER_ID, HGRP_OUTLINE_SHADER_ID } from './shaderModules';
+import { Inject, ServiceTokens } from '../core/decorators';
+import { WebGPUContext } from '../core/WebGPUContext';
+import { DrawItem } from '../renderer/frame/DrawListBuilder';
+import { drawGeometryId } from '../core/drawOwnership';
+import { HGRPMaterialBinder } from './HGRPMaterialBinder';
 
 /**
  * Depth comparison of one material's outline hull, from `_OutlineZTest`.
@@ -110,7 +107,7 @@ export class HGRPOutlineStage {
 
   // The frame group carries the prepass depth (its size is the half-pixel floor of the stroke
   // width) and the scene lighting the stroke color is lit with.
-  constructor(private readonly globals: HGRPFrameGlobals) {}
+  constructor(private readonly globals: ForwardStageGlobals) {}
 
   /**
    * What prepare resolves for these hulls, built ahead of the frame that first draws them:

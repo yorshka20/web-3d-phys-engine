@@ -336,7 +336,7 @@ self-check), which also drive the CPU packer and the bind group layouts. Change 
 never a derived copy; `hgrp_outline.wgsl` is the one hand-written group-2 layout left. Pass
 shaders that shade through a material's bind group (eye overlay, brow-through, hair stencil)
 carry the material's permutation suffix and get one pipeline per permutation in their stage
-(`webGPU/renderer/passes/hgrp/`). Numeric gates (`_Pantyhose`, `_EyeHighLight`) stay uniform
+(`webGPU/hgrp/`). Numeric gates (`_Pantyhose`, `_EyeHighLight`) stay uniform
 fields; the uniform struct itself is shared by every permutation of a variant.
 
 ### web-client

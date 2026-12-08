@@ -16,8 +16,7 @@
 //   validate.ts     cross-table self-check, run below at module load
 //
 // GPU-object factories (bind group layouts) live in webGPU/core/HGRPMaterialResources.ts; the
-// shader module factory in webGPU/core/shaders/create.ts; the pass stages in
-// webGPU/renderer/passes/hgrp/.
+// shader modules and the pass stages in webGPU/hgrp/ (the material family).
 
 export * from './descriptor';
 export * from './gui';

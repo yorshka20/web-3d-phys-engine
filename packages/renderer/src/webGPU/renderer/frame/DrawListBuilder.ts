@@ -1,15 +1,4 @@
 import { FrameData, InstanceBatch, ParticleBatch, RenderData } from '../../../frame/types';
-import {
-  HGRPMaterialDescriptor,
-  HGRP_STENCIL_EYE_BIT,
-  hgrpDrawListGateOn,
-  hgrpFurPrepass,
-  hgrpPermutationEnables,
-  HGRPRenderPhase,
-  hgrpRenderPhase,
-  hgrpStencilRef,
-  hgrpStencilRole,
-} from '../../../material/hgrp';
 import { vec3 } from 'gl-matrix';
 import {
   particlePipelineKey,
@@ -18,9 +7,13 @@ import {
 } from '../../core/pipeline/particlePipeline';
 import { materialFaceCulling } from '../../../material/types';
 import { generateSemanticCacheKey, generateSemanticPipelineKey } from '../../core/pipeline/types';
-import type { MaterialFamilies } from '../../core/materialFamily';
+import type {
+  DrawWalk,
+  MaterialDrawRoute,
+  MaterialFamilies,
+  MaterialFamily,
+} from '../../core/materialFamily';
 import { GeometryCacheItem } from '../../core/types';
-import { sceneSettings } from '../sceneSettings';
 
 /**
  * One sortable draw in the frame's ordered draw lists.
@@ -44,10 +37,12 @@ export interface DrawItem {
   /** `_TransparentSortPriority`: higher renders later (on top), between renderOrder and depth. */
   sortPriority?: number;
   /**
-   * Stencil reference the draw runs with (the HGRP stencil groups, material/hgrp
-   * hgrpStencilRef); undefined leaves the pass's current reference in place.
+   * Stencil reference the draw runs with (its material family's MaterialDrawRoute);
+   * undefined leaves the pass's current reference in place.
    */
   stencilRef?: number;
+  /** MaterialDrawRoute.opaqueRank: the opaque walk's order after renderOrder. */
+  opaqueRank?: number;
   /** Resolved in the prepare phase — see the interface note. */
   pipeline?: GPURenderPipeline;
   /** Resolved in the prepare phase — see the interface note. */
@@ -104,20 +99,15 @@ export function isParticleDraw(item: TransparentDrawItem): item is ParticleDrawI
 /**
  * The frame's draws, split by the order ForwardPass has to encode them in.
  *
- * A renderable lands in exactly one of `opaque` / `transparent` / `eyeOverlay` (its main
- * draw), and may additionally appear in the hull and under-brow lists, which re-draw the same
- * geometry with a different pipeline.
+ * A renderable's main draw lands in at most one of `opaque` / `transparent` / `distortion` /
+ * `afterDistortion`, and it may additionally appear in its material family's stage lists,
+ * which re-draw the same geometry with the stage's own pipelines.
  */
 export interface DrawLists {
   /**
-   * The opaque fur's strand-coverage pre-draws (see HGRPFurPrepassStage), encoded before the
-   * opaque walk: the fur's main draw there tests Equal against the depth they leave.
-   */
-  furPrepass: DrawItem[];
-  /**
    * Main draws of every non-blend material, encoded first. Sorted by renderOrder, then by the
-   * HGRP stencil group (see `stencilOrder`), then by state-change cost, since depth testing
-   * makes the order otherwise free.
+   * family's opaque rank (the HGRP stencil groups), then by state-change cost, since depth
+   * testing makes the order otherwise free.
    */
   opaque: DrawItem[];
   /**
@@ -133,7 +123,7 @@ export interface DrawLists {
    */
   transparent: TransparentDrawItem[];
   /**
-   * The distortion shaders' draws (material/hgrp hgrpRenderPhase), encoded after everything
+   * The distortion shaders' draws (MaterialDrawRoute.walk), encoded after everything
    * the transparent walk and its hulls drew, in a pass of their own over a copy of the scene
    * color they sample. Sorted like `transparent`.
    */
@@ -144,51 +134,12 @@ export interface DrawLists {
    */
   afterDistortion: TransparentDrawItem[];
   /**
-   * Inverted-hull outline draws of the non-blend materials with `_EnableOutline`, encoded
-   * right after the opaque walk. One pipeline per distinct `_OutlineZTest`
-   * (see HGRPOutlineStage).
-   *
-   * The hull is meant to show only in the silhouette ring, and what rejects it everywhere
-   * else is the object's OWN depth — which is why the list is split by walk rather than
-   * being one list encoded at one point.
+   * Each material family's stage lists (MaterialDrawRoute.stageLists), encoded by the family's
+   * forward stage. Their draws rely on the depth test, not on order, so each list is in
+   * state-cost order.
    */
-  outline: DrawItem[];
-  /**
-   * Inverted-hull outline draws of the blend materials with `_EnableOutline`, encoded after
-   * the transparent walk for the reason above: encoded any earlier, the shell would pass the
-   * depth test across the whole silhouette and fill it with outline color instead of ringing
-   * it. What puts a blend material's depth in the buffer in time is its own ZWrite state
-   * (`_ZWrite`), which every material reaching this list carries.
-   */
-  transparentOutline: DrawItem[];
-  /**
-   * Iris draws, encoded after the opaque walk with a depth-biased projection
-   * (see HGRPEyeOverlayStage) instead of taking part in the opaque walk at all.
-   *
-   * Membership is the descriptor's declared `eyeLayer` within the `_PreZStencilRefOption`
-   * show-through group; the brow shares that group but stays an ordinary opaque draw. The
-   * 36 group (cloth/hair) is a different system.
-   */
-  eyeOverlay: DrawItem[];
-  /**
-   * The hair strands inside the brow cut-out, re-drawn right after the opaque walk with the
-   * hair stencil yield (see HGRPHairUnderBrowStage): the hair whose permutation enables
-   * browThrough (`_DrawUnderBrow` with its sw_M mask present). The hair's main draw in `opaque`
-   * leaves those strands out.
-   */
-  hairUnderBrow: DrawItem[];
+  stages: Map<MaterialFamily, Map<string, DrawItem[]>>;
 }
-
-/**
- * `pipelineKey` of a draw routed to a pass-private stage. The stage owns its pipeline, so
- * these are labels for debugging and for keeping the field non-empty, not cache keys.
- */
-const STAGE_TAG = {
-  furPrepass: 'hgrp_fur_prepass',
-  outline: 'hgrp_outline',
-  eyeOverlay: 'hgrp_eye_overlay',
-  hairUnderBrow: 'hgrp_hair_under_brow',
-} as const;
 
 // Plain code-unit comparison: sort keys are opaque cache ids, locale rules must not apply.
 function compareKeys(a: string, b: string): number {
@@ -205,20 +156,6 @@ function byStateCost(a: DrawItem, b: DrawItem): number {
     compareKeys(a.renderable.materialKey, b.renderable.materialKey) ||
     compareKeys(a.renderable.geometryId, b.renderable.geometryId)
   );
-}
-
-/**
- * Position of an opaque draw in the HGRP stencil choreography (material/hgrp hgrpStencilRole,
- * in PreGBuffer order): the eye group stamps first (0), so that everything else (1)
- * restamps its own pixels wherever it is in front of a brow; the under-brow hair strands, which
- * skip every pixel still carrying the eye bit, are a separate stage after the walk.
- */
-function stencilOrder(item: DrawItem): number {
-  const material = hgrpMaterialOf(item.renderable);
-  if (!material || hgrpStencilRole(material) !== 'stamp') {
-    return 1;
-  }
-  return (hgrpStencilRef(material) & HGRP_STENCIL_EYE_BIT) !== 0 ? 0 : 1;
 }
 
 const scratchBoundsCenter = vec3.create();
@@ -253,12 +190,12 @@ function transparentOrder(item: TransparentDrawItem): number {
  */
 function particleDraw(
   batch: ParticleBatch,
+  route: MaterialDrawRoute,
   viewMatrix: Float32Array,
   idle: boolean,
   families: MaterialFamilies,
 ): ParticleDrawItem | null {
-  const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
-  if ((batch.count === 0 && !idle) || material?.enabled === false) {
+  if ((batch.count === 0 && !idle) || !route.walk) {
     return null;
   }
   vec3.set(scratchBoundsCenter, batch.center[0], batch.center[1], batch.center[2]);
@@ -269,9 +206,9 @@ function particleDraw(
     pipelineState,
     pipelineKey: particlePipelineKey(pipelineState),
     order: batch.sortingOrder,
-    sortPriority: material?.floats._TransparentSortPriority ?? 0,
+    sortPriority: route.sortPriority ?? 0,
     viewDepth: -scratchBoundsCenter[2] + batch.sortingFudge,
-    stencilRef: drawStencilRef(material),
+    stencilRef: route.stencilRef,
   };
 }
 
@@ -292,33 +229,12 @@ function instanceLayer(batch: InstanceBatch): number {
   return batch.ghost ? 3 : INSTANCE_LAYER[batch.material.materialType];
 }
 
-/** The stencil reference of a draw of this material; undefined where it reads no stencil. */
-function drawStencilRef(material: HGRPMaterialDescriptor | undefined): number | undefined {
-  return material && hgrpStencilRole(material) !== 'none' ? hgrpStencilRef(material) : undefined;
-}
-
-/** The HGRP descriptor behind a renderable, or undefined for every other material family. */
-function hgrpMaterialOf(renderable: RenderData): HGRPMaterialDescriptor | undefined {
-  return renderable.material.materialType === 'hgrp'
-    ? (renderable.material as HGRPMaterialDescriptor)
-    : undefined;
-}
-
-/** A draw that a pass-private stage encodes: fixed tag, no depth ordering. */
-function stageDraw(renderable: RenderData, tag: string): DrawItem {
-  return { renderable, pipelineKey: tag, viewDepth: 0 };
-}
-
-/**
- * Build the frame's ordered draw lists. Routing (which lists a renderable joins) and ordering
- * (how each list is sorted) are kept apart on purpose: the first is material semantics, the
- * second is a property of the pass that encodes the list.
- */
-// The OverlayShadow shells (hair shadow on the forehead, eye-white shadow under the lid)
-function isShadowShell(renderable: RenderData): boolean {
+/** The route of a material: its family's, or the renderer's own (blend or not). */
+function routeOf(material: RenderData['material'], families: MaterialFamilies): MaterialDrawRoute {
   return (
-    renderable.material.materialType === 'hgrp' &&
-    (renderable.material as HGRPMaterialDescriptor).variant === 'CharacterNPR_OverlayShadow'
+    families.of(material.materialType)?.route(material) ?? {
+      walk: material.alphaMode === 'blend' ? 'transparent' : 'opaque',
+    }
   );
 }
 
@@ -330,35 +246,34 @@ export interface DrawListOptions {
   idleBatches?: boolean;
 }
 
+/**
+ * Build the frame's ordered draw lists. Routing (which lists a renderable joins) and ordering
+ * (how each list is sorted) are kept apart on purpose: the first is material semantics, the
+ * second is a property of the pass that encodes the list.
+ */
 export function buildDrawLists(
   frameData: FrameData,
   families: MaterialFamilies,
   options: DrawListOptions = {},
 ): DrawLists {
   const lists: DrawLists = {
-    furPrepass: [],
     opaque: [],
     instanced: [],
     transparent: [],
     distortion: [],
     afterDistortion: [],
-    outline: [],
-    transparentOutline: [],
-    eyeOverlay: [],
-    hairUnderBrow: [],
+    stages: new Map(),
   };
   const viewMatrix = frameData.scene.camera.viewMatrix;
 
-  const hideShells = sceneSettings.debugView.hideShadowShells;
   for (const renderable of frameData.renderables) {
-    if (hideShells && isShadowShell(renderable)) continue;
     route(renderable, lists, viewMatrix, families);
   }
   for (const batch of frameData.particles) {
-    const item = particleDraw(batch, viewMatrix, options.idleBatches ?? false, families);
+    const route = routeOf(batch.material, families);
+    const item = particleDraw(batch, route, viewMatrix, options.idleBatches ?? false, families);
     if (item) {
-      const material = batch.material.materialType === 'hgrp' ? batch.material : undefined;
-      phaseList(lists, material ? hgrpRenderPhase(material) : 'main').push(item);
+      walkList(lists, route.walk === 'opaque' ? 'transparent' : route.walk!).push(item);
     }
   }
 
@@ -370,7 +285,7 @@ export function buildDrawLists(
   lists.opaque.sort(
     (a, b) =>
       a.renderable.renderOrder - b.renderable.renderOrder ||
-      stencilOrder(a) - stencilOrder(b) ||
+      (a.opaqueRank ?? 0) - (b.opaqueRank ?? 0) ||
       compareKeys(a.pipelineKey, b.pipelineKey) ||
       byStateCost(a, b),
   );
@@ -384,13 +299,11 @@ export function buildDrawLists(
   lists.transparent.sort(byTransparentOrder);
   lists.distortion.sort(byTransparentOrder);
   lists.afterDistortion.sort(byTransparentOrder);
-  // The hulls write depth and test against it, so overlapping shells resolve correctly
-  // whatever order they are encoded in — state cost is the only thing left to optimize.
-  lists.furPrepass.sort(byStateCost);
-  lists.outline.sort(byStateCost);
-  lists.transparentOutline.sort(byStateCost);
-  lists.eyeOverlay.sort(byStateCost);
-  lists.hairUnderBrow.sort(byStateCost);
+  // The stage draws write depth or test against it, so whatever order they are encoded in
+  // resolves the same — state cost is the only thing left to optimize.
+  for (const stageLists of lists.stages.values()) {
+    for (const draws of stageLists.values()) draws.sort(byStateCost);
+  }
 
   return lists;
 }
@@ -404,14 +317,14 @@ function byTransparentOrder(a: TransparentDrawItem, b: TransparentDrawItem): num
   );
 }
 
-/** The depth-sorted list a draw of the given render phase joins. */
-function phaseList(lists: DrawLists, phase: HGRPRenderPhase): TransparentDrawItem[] {
-  switch (phase) {
+/** The depth-sorted list of a transparent walk. */
+function walkList(lists: DrawLists, walk: Exclude<DrawWalk, 'opaque'>): TransparentDrawItem[] {
+  switch (walk) {
     case 'distortion':
       return lists.distortion;
     case 'afterDistortion':
       return lists.afterDistortion;
-    case 'main':
+    case 'transparent':
       return lists.transparent;
   }
 }
@@ -423,61 +336,49 @@ function route(
   viewMatrix: Float32Array,
   families: MaterialFamilies,
 ): void {
-  const material = hgrpMaterialOf(renderable);
+  const family = families.of(renderable.material.materialType);
+  const route = routeOf(renderable.material, families);
 
-  // An optional material layer this character has not unlocked (HGRPCharacterFlags) draws
-  // nowhere at all.
-  if (material?.enabled === false) {
-    return;
+  if (family && route.stageLists?.length) {
+    let stageLists = lists.stages.get(family);
+    if (!stageLists) {
+      stageLists = new Map();
+      lists.stages.set(family, stageLists);
+    }
+    for (const id of route.stageLists) {
+      let draws = stageLists.get(id);
+      if (!draws) {
+        draws = [];
+        stageLists.set(id, draws);
+      }
+      // The stage owns the pipeline: the key is only a label
+      draws.push({ renderable, pipelineKey: id, viewDepth: 0 });
+    }
   }
 
-  // The iris leaves the opaque walk entirely rather than joining it as well.
-  if (material?.eyeLayer === 'iris' && material.floats._PreZStencilRefOption !== undefined) {
-    lists.eyeOverlay.push(stageDraw(renderable, STAGE_TAG.eyeOverlay));
+  if (!route.walk) {
     return;
-  }
-
-  const isBlend = renderable.material.alphaMode === 'blend';
-
-  // The outline gate decides whether a material outlines at all — read through the contract,
-  // which knows which variants' shaders have the pass (an effect material keeps the property
-  // without the pass). Which of the two hull lists it joins is a separate question about depth
-  // availability, not about outlining. Gating this on the opaque branch silently dropped every
-  // blend material's outline.
-  if (material && hgrpDrawListGateOn(material, 'outline')) {
-    (isBlend ? lists.transparentOutline : lists.outline).push(
-      stageDraw(renderable, STAGE_TAG.outline),
-    );
   }
 
   const semanticKey = generateSemanticPipelineKey(
     renderable.material,
     renderable.geometryData,
     {},
-    families.of(renderable.material.materialType),
+    family,
   );
   const item: DrawItem = {
     renderable,
     pipelineKey: generateSemanticCacheKey(semanticKey),
     viewDepth: 0,
-    stencilRef: drawStencilRef(material),
+    stencilRef: route.stencilRef,
   };
 
-  const phase = material ? hgrpRenderPhase(material) : 'main';
-  if (isBlend || phase !== 'main') {
-    item.viewDepth = computeViewDepth(renderable, viewMatrix);
-    item.sortPriority = material?.floats._TransparentSortPriority ?? 0;
-    phaseList(lists, phase).push(item);
+  if (route.walk === 'opaque') {
+    item.opaqueRank = route.opaqueRank;
+    lists.opaque.push(item);
     return;
   }
-
-  lists.opaque.push(item);
-
-  if (material && hgrpFurPrepass(material)) {
-    lists.furPrepass.push(stageDraw(renderable, STAGE_TAG.furPrepass));
-  }
-
-  if (material && hgrpPermutationEnables(material.permutation, 'browThrough')) {
-    lists.hairUnderBrow.push(stageDraw(renderable, STAGE_TAG.hairUnderBrow));
-  }
+  item.viewDepth = computeViewDepth(renderable, viewMatrix);
+  item.sortPriority = route.sortPriority ?? 0;
+  walkList(lists, route.walk).push(item);
 }

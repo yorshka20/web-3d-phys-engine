@@ -1,8 +1,66 @@
 import type { VfxVertexStream } from '../../assets/vfx/types';
+import type { FrameData } from '../../frame/types';
 import type { MaterialPipelineFacts } from '../../material/types';
 import type { MaterialSource } from './MaterialBinder';
 import type { MaterialDepthFacts } from './pipeline/types';
 import type { ShaderModule } from './shaders/types/shader';
+import type { DrawItem } from '../renderer/frame/DrawListBuilder';
+
+/** The forward walk a material's main draw joins. */
+export type DrawWalk = 'opaque' | 'transparent' | 'distortion' | 'afterDistortion';
+
+/** Where a family material's draws go in the forward pass. */
+export interface MaterialDrawRoute {
+  /** The walk of the main draw; none: the material has no main draw. */
+  walk?: DrawWalk;
+  /** Stencil reference the draws run with; none leaves the pass's current reference. */
+  stencilRef?: number;
+  /** Rank inside the opaque walk after renderOrder, lower first. */
+  opaqueRank?: number;
+  /** Render-queue priority inside a transparent walk, higher on top. */
+  sortPriority?: number;
+  /** The family stage's draw lists the renderable also joins (ids the stage defines). */
+  stageLists?: readonly string[];
+}
+
+/** A family stage's draws of one frame, by list id, each in state-cost order. */
+export type FamilyStageDraws = ReadonlyMap<string, DrawItem[]>;
+
+/**
+ * The points of the forward pass where a family stage encodes: before the opaque walk, after
+ * the opaque walk and the instance batches (the opaque depth complete), and after the
+ * transparent walk.
+ */
+export type ForwardAnchor = 'beforeOpaque' | 'afterOpaque' | 'afterTransparent';
+
+/**
+ * What a family's forward stage needs that the container cannot provide.
+ *
+ * The group-3 bind group carries the per-frame shading globals (the prepass depth texture, the
+ * scene lighting, the debug view). It is rebuilt whenever that texture is recreated, so it is
+ * renderer-owned lifecycle state reached through a closure, not a service.
+ */
+export interface ForwardStageGlobals {
+  getFrameBindGroup(): GPUBindGroup;
+}
+
+/**
+ * A family's own draws inside the forward pass: re-draws of its renderables with pipelines of
+ * its own (hulls, overlays, pre-draws), encoded at the anchors. What it draws at an anchor, and
+ * in which order, is the family's; it binds its own pipelines, groups and stencil reference.
+ */
+export interface FamilyForwardStage {
+  /** Compile what these draws need, off the frame. */
+  preload(draws: FamilyStageDraws): Promise<void>;
+  /** Resolve this frame's GPU resources, before the pass begins. */
+  prepare(draws: FamilyStageDraws): Promise<void>;
+  encode(
+    anchor: ForwardAnchor,
+    renderPass: GPURenderPassEncoder,
+    draws: FamilyStageDraws,
+    frameData: FrameData,
+  ): void;
+}
 
 /**
  * A material family the renderer draws without defining it: its materials (`materialType`), the
@@ -30,6 +88,15 @@ export interface MaterialFamily {
   bindMaterial(source: MaterialSource): GPUBindGroup;
   /** The shader a particle batch of a family material draws with, given its vertex streams. */
   particleShaderId(material: MaterialPipelineFacts, streams: readonly VfxVertexStream[]): string;
+
+  /**
+   * Where a material's draws go. A particle batch of the material draws in the transparent
+   * walk of the route's phase (an opaque walk reads as the main transparent one), and joins no
+   * stage list.
+   */
+  route(material: MaterialPipelineFacts): MaterialDrawRoute;
+  /** The family's forward stage, created once per renderer; none if it has no draws of its own. */
+  createForwardStage?(globals: ForwardStageGlobals): FamilyForwardStage;
 
   /** The family's fixed shader modules, registered with the renderer's catalog. */
   shaderModules(): ShaderModule[];

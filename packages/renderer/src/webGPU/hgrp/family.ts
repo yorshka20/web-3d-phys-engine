@@ -1,5 +1,7 @@
 import {
+  HGRP_STENCIL_EYE_BIT,
   hgrpDepthWriteProperty,
+  hgrpDrawListGateOn,
   hgrpFixedDepthCompare,
   hgrpFurPrepass,
   hgrpGeneratedFragment,
@@ -7,8 +9,11 @@ import {
   hgrpParticleShaderForId,
   hgrpParticleShaderId,
   hgrpPermutationForShaderId,
+  hgrpPermutationEnables,
   hgrpPermutationShaderId,
+  hgrpRenderPhase,
   type HGRPStencilRole,
+  hgrpStencilRef,
   hgrpStencilRole,
   isHGRPShaderId,
 } from '../../material/hgrp';
@@ -20,13 +25,19 @@ import {
   hgrpStencilState,
 } from '../core/HGRPMaterialResources';
 import type { MaterialSource } from '../core/MaterialBinder';
-import type { MaterialFamily } from '../core/materialFamily';
+import type {
+  ForwardStageGlobals,
+  MaterialDrawRoute,
+  MaterialFamily,
+} from '../core/materialFamily';
 import {
   type MaterialDepthFacts,
   materialFloat,
   unityCompareFunction,
 } from '../core/pipeline/types';
 import type { ShaderModule } from '../core/shaders/types/shader';
+import { sceneSettings } from '../renderer/sceneSettings';
+import { HGRP_STAGE_LIST, HGRPForwardStage } from './HGRPForwardStage';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
 import { deriveHGRPShaderModule, hgrpShaderModules } from './shaderModules';
 
@@ -108,6 +119,66 @@ export class HGRPMaterialFamily implements MaterialFamily {
       hgrpPermutationShaderId((material as HGRPMaterialDescriptor).permutation),
       streams,
     );
+  }
+
+  route(descriptor: MaterialPipelineFacts): MaterialDrawRoute {
+    const material = descriptor as HGRPMaterialDescriptor;
+    // An optional material layer this character has not unlocked (HGRPCharacterFlags) draws
+    // nowhere at all; nor do the OverlayShadow shells (hair shadow on the forehead, eye-white
+    // shadow under the lid) while the debug view hides them.
+    if (
+      material.enabled === false ||
+      (sceneSettings.debugView.hideShadowShells &&
+        material.variant === 'CharacterNPR_OverlayShadow')
+    ) {
+      return {};
+    }
+
+    // The iris leaves the opaque walk entirely rather than joining it as well.
+    if (material.eyeLayer === 'iris' && material.floats._PreZStencilRefOption !== undefined) {
+      return { stageLists: [HGRP_STAGE_LIST.eyeOverlay] };
+    }
+
+    const isBlend = material.alphaMode === 'blend';
+    const stageLists: string[] = [];
+    // The outline gate decides whether a material outlines at all — read through the contract,
+    // which knows which variants' shaders have the pass (an effect material keeps the property
+    // without the pass). Which of the two hull lists it joins is a separate question about
+    // depth availability, not about outlining. Gating this on the opaque branch silently
+    // dropped every blend material's outline.
+    if (hgrpDrawListGateOn(material, 'outline')) {
+      stageLists.push(isBlend ? HGRP_STAGE_LIST.transparentOutline : HGRP_STAGE_LIST.outline);
+    }
+    const role = hgrpStencilRole(material);
+    const stencilRef = role !== 'none' ? hgrpStencilRef(material) : undefined;
+    const sortPriority = material.floats._TransparentSortPriority ?? 0;
+
+    const phase = hgrpRenderPhase(material);
+    if (isBlend || phase !== 'main') {
+      return {
+        walk: phase === 'main' ? 'transparent' : phase,
+        stencilRef,
+        sortPriority,
+        stageLists,
+      };
+    }
+
+    if (hgrpFurPrepass(material)) {
+      stageLists.push(HGRP_STAGE_LIST.furPrepass);
+    }
+    if (hgrpPermutationEnables(material.permutation, 'browThrough')) {
+      stageLists.push(HGRP_STAGE_LIST.hairUnderBrow);
+    }
+    // The stencil choreography (hgrpStencilRole, in PreGBuffer order): the eye group stamps
+    // first, so that everything else restamps its own pixels wherever it is in front of a
+    // brow; the under-brow hair strands, which skip every pixel still carrying the eye bit, are
+    // a stage list drawn after the walk.
+    const eyeStamp = role === 'stamp' && (stencilRef! & HGRP_STENCIL_EYE_BIT) !== 0;
+    return { walk: 'opaque', stencilRef, opaqueRank: eyeStamp ? -1 : 0, sortPriority, stageLists };
+  }
+
+  createForwardStage(globals: ForwardStageGlobals): HGRPForwardStage {
+    return new HGRPForwardStage(globals);
   }
 }
 

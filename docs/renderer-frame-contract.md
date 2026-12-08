@@ -143,9 +143,14 @@ runs). Ordering is the first-class contract because transparency and `renderOrde
 *global* order, which any state-axis grouping structurally breaks.
 
 ```
-build:   partition by alphaMode — blend → transparent, opaque/mask → opaque
-opaque:  sort by renderOrder → HGRP stencil group (eye stamps → body stamps → hair yields; the
-         prepass order that matches the reference look, so a brow shows through the hair but not through the face)
+build:   partition by the material's route — a registered material family's route
+         (MaterialFamily.route: main walk, stencil reference, opaque rank, the family stage's
+         lists), otherwise by alphaMode — blend → transparent, opaque/mask → opaque
+stages:  a family's stage lists, state-cost sorted, drawn by its forward stage
+         (MaterialFamily.createForwardStage) at the forward pass's three anchors: beforeOpaque,
+         afterOpaque (opaque depth complete, after the instance batches), afterTransparent
+opaque:  sort by renderOrder → the family's opaque rank (HGRP: the stencil group (eye stamps → body stamps → hair yields; the
+         prepass order that matches the reference look, so a brow shows through the hair but not through the face))
          → pipelineKey (semantic cache key) → materialKey → geometryId
 transp.: sort by renderOrder → sortPriority → view-space depth, back to front (correctness over
          state dedup); the overlay-shadow shells multiply here, gated on the stencil the
@@ -197,7 +202,7 @@ per asset (two entities sharing one PMX asset would fight); uniforms are rewritt
   sampleable depth texture (format authority `WebGPUContext.getPrepassDepthFormat`), bound to
   every HGRP pipeline as group 3 (per-frame globals) and read by the screen-space depth rim.
   The forward pass still writes its own depth attachment. The one Equal-tested draw is the
-  opaque fur (`material/hgrp` `hgrpFurPrepass`): `passes/hgrp/HGRPFurPrepassStage.ts` cuts its
+  opaque fur (`material/hgrp` `hgrpFurPrepass`): `webGPU/hgrp/HGRPFurPrepassStage.ts` cuts its
   strands depth-only into the forward depth ahead of the opaque walk, and the main draw tests
   Equal with no discard, so the early depth test leaves one shell per pixel to shade.
 - `webGPU/renderer/passes/BloomPass.ts` — the bloom chain (URP's, with a character

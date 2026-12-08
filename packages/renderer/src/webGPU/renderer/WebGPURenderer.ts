@@ -6,7 +6,12 @@ import { MVPUniformManager, TimeManager, WebGPUContext, WebGPUResourceManager } 
 import { BindGroupManager } from '../core/BindGroupManager';
 import { BufferManager } from '../core/BufferManager';
 import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../core/decorators';
-import type { RendererExtensions } from '../core/materialFamily';
+import type {
+  FamilyForwardStage,
+  MaterialFamilies,
+  MaterialFamily,
+  RendererExtensions,
+} from '../core/materialFamily';
 import { initializeRendererServices, provideRendererServices } from '../core/services';
 import { GeometryManager } from '../core/GeometryManager';
 import { GPUPassTimer } from '../core/GPUPassTimer';
@@ -67,10 +72,6 @@ import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
 import { SceneDepthResolvePass } from './passes/SceneDepthResolvePass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
-import { HGRPEyeOverlayStage } from './passes/hgrp/HGRPEyeOverlayStage';
-import { HGRPFurPrepassStage } from './passes/hgrp/HGRPFurPrepassStage';
-import { HGRPHairUnderBrowStage } from './passes/hgrp/HGRPHairUnderBrowStage';
-import { HGRPOutlineStage } from './passes/hgrp/HGRPOutlineStage';
 import { InstanceStage } from './instancing/InstanceStage';
 import { ParticleStage } from './particles/ParticleStage';
 import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
@@ -163,6 +164,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private accessor shadingParamsManager!: ShadingParamsManager;
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
   @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
+  @Inject(ServiceTokens.MATERIAL_FAMILIES) private accessor materialFamilies!: MaterialFamilies;
 
   // frame orchestration (renderer-private, constructor-wired)
   private readonly computePass: ComputePass;
@@ -403,25 +405,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Every service these passes use they now inject themselves; what is passed in is what a
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
-    const furPrepassStage = new HGRPFurPrepassStage({
-      getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
-    });
-    const outlineStage = new HGRPOutlineStage({
-      getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
-    });
-    const eyeOverlayStage = new HGRPEyeOverlayStage({
-      getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
-    });
-    const hairUnderBrowStage = new HGRPHairUnderBrowStage({
-      getFrameBindGroup: () => this.getHGRPFrameBindGroup(),
-    });
+    const stageGlobals = { getFrameBindGroup: () => this.getHGRPFrameBindGroup() };
+    const familyStages = new Map<MaterialFamily, FamilyForwardStage>();
+    for (const family of this.materialFamilies.all) {
+      const stage = family.createForwardStage?.(stageGlobals);
+      if (stage) familyStages.set(family, stage);
+    }
 
     const forwardPass = new ForwardPass(
       {
-        furPrepassStage,
-        outlineStage,
-        eyeOverlayStage,
-        hairUnderBrowStage,
+        familyStages,
         particleStage: new ParticleStage(),
         instanceStage: new InstanceStage(),
         sceneColorScaleStage: new SceneColorScaleStage(),

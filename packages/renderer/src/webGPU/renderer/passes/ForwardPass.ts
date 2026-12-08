@@ -3,7 +3,13 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { FrameData, ParticleBatch, RenderData } from '../../../frame/types';
 import { GeometryManager } from '../../core/GeometryManager';
 import { MaterialBinder, MaterialBindings, MaterialSource } from '../../core/MaterialBinder';
-import type { MaterialFamilies } from '../../core/materialFamily';
+import type {
+  FamilyForwardStage,
+  FamilyStageDraws,
+  ForwardAnchor,
+  MaterialFamilies,
+  MaterialFamily,
+} from '../../core/materialFamily';
 import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
 import { PipelineFactory } from '../../core/pipeline/PipelineFactory';
 import { PMXAnimationBufferManager } from '../../core/PMXAnimationBufferManager';
@@ -20,15 +26,13 @@ import {
 import { InstanceStage } from '../instancing/InstanceStage';
 import { ParticleStage } from '../particles/ParticleStage';
 import { sceneSettings } from '../sceneSettings';
-import { HGRPEyeOverlayStage } from './hgrp/HGRPEyeOverlayStage';
-import { HGRPFurPrepassStage } from './hgrp/HGRPFurPrepassStage';
-import { HGRPHairUnderBrowStage } from './hgrp/HGRPHairUnderBrowStage';
-import { HGRPOutlineStage } from './hgrp/HGRPOutlineStage';
 import { SceneColorScaleStage } from './SceneColorScaleStage';
 import { SceneDepthResolvePass } from './SceneDepthResolvePass';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
 import { persistent } from '../../core/resourceGraph';
+
+const NO_STAGE_DRAWS: FamilyStageDraws = new Map();
 
 // GPU resources resolved once per frame during prepare, consumed by the synchronous encode.
 interface FrameResources {
@@ -64,10 +68,8 @@ export interface ForwardPassTargets {
 
 /** The draw stages the forward pass encodes between its own walks. Renderer-private, not services. */
 export interface ForwardPassStages {
-  furPrepassStage: HGRPFurPrepassStage;
-  outlineStage: HGRPOutlineStage;
-  eyeOverlayStage: HGRPEyeOverlayStage;
-  hairUnderBrowStage: HGRPHairUnderBrowStage;
+  /** The material families' own stages (MaterialFamily.createForwardStage). */
+  familyStages: ReadonlyMap<MaterialFamily, FamilyForwardStage>;
   particleStage: ParticleStage;
   instanceStage: InstanceStage;
   sceneColorScaleStage: SceneColorScaleStage;
@@ -148,11 +150,10 @@ export class ForwardPass {
       });
       await bind(renderable);
     }
+    for (const [family, stage] of this.stages.familyStages) {
+      compiling.push(stage.preload(lists.stages.get(family) ?? NO_STAGE_DRAWS));
+    }
     compiling.push(
-      this.stages.furPrepassStage.preload(lists.furPrepass),
-      this.stages.outlineStage.preload([...lists.outline, ...lists.transparentOutline]),
-      this.stages.eyeOverlayStage.preload(lists.eyeOverlay),
-      this.stages.hairUnderBrowStage.preload(lists.hairUnderBrow),
       this.stages.sceneColorScaleStage.preload(),
       this.stages.sceneDepthResolve.preload(),
     );
@@ -163,18 +164,10 @@ export class ForwardPass {
     // Prepare phase (async): build the ordered draw lists and resolve every GPU resource up
     // front, so the encode phase below is fully synchronous — no await between beginRenderPass
     // and end.
-    const {
-      furPrepass,
-      opaque,
-      instanced,
-      transparent,
-      distortion,
-      afterDistortion,
-      outline,
-      transparentOutline,
-      eyeOverlay,
-      hairUnderBrow,
-    } = buildDrawLists(frameData, this.families);
+    const { opaque, instanced, transparent, distortion, afterDistortion, stages } = buildDrawLists(
+      frameData,
+      this.families,
+    );
     const frame: FrameResources = {
       pipelines: new Map(),
       materials: new Map(),
@@ -191,12 +184,14 @@ export class ForwardPass {
     await this.prepare(transparent, frame, frameData);
     await this.prepare(distortion, frame, frameData);
     await this.prepare(afterDistortion, frame, frameData);
-    await this.stages.furPrepassStage.prepare(furPrepass);
-    // One prepare over both hull lists: the stage's per-frame bind groups are keyed by
-    // materialKey and cleared on entry, so preparing them separately would drop the first set.
-    await this.stages.outlineStage.prepare([...outline, ...transparentOutline]);
-    await this.stages.eyeOverlayStage.prepare(eyeOverlay);
-    await this.stages.hairUnderBrowStage.prepare(hairUnderBrow);
+    for (const [family, stage] of this.stages.familyStages) {
+      await stage.prepare(stages.get(family) ?? NO_STAGE_DRAWS);
+    }
+    const encodeStages = (anchor: ForwardAnchor, pass: GPURenderPassEncoder) => {
+      for (const [family, stage] of this.stages.familyStages) {
+        stage.encode(anchor, pass, stages.get(family) ?? NO_STAGE_DRAWS, frameData);
+      }
+    };
 
     const renderPass = commandEncoder.beginRenderPass({
       label: 'main_render_pass',
@@ -222,19 +217,18 @@ export class ForwardPass {
 
     this.setFrameBindGroups(renderPass);
 
-    // The opaque fur's strand coverage into the depth first, which its main draw in the opaque
-    // walk tests Equal against. Then opaque (state-sorted, eye group before the rest —
-    // DrawLists.opaque) and the instance batches, then the hair strands inside the brow cut-out with the stencil yield
-    // that lets the brow show through them, then the HGRP outline hulls (depth-tested against the opaque geometry), then the
-    // depth-biased iris overlays, then the bangs' translucent veil over the brow and iris
-    // they yielded, then — in a second pass, once the scene depth holds the opaque depth —
+    // The family stages' pre-draws into the depth first (the opaque fur's strand coverage, which
+    // its main draw in the opaque walk tests Equal against). Then opaque (state-sorted, eye group
+    // before the rest — DrawLists.opaque) and the instance batches, then the family stages'
+    // draws over the complete opaque depth (the HGRP outline hulls, iris overlays and the hair
+    // around the brow), then — in a second pass, once the scene depth holds the opaque depth —
     // transparent (back-to-front, the particle batches sorted in among the
     // blend meshes and drawn by the particle stage) on top of everything — the
     // overlay-shadow shells multiply over the iris and the forehead, gated by the stencil the
     // earlier walks left. Between the two, the effects' scene darkening scales what is there,
     // the characters excepted. The stages bind their own pipeline/groups and stencil reference,
     // so the transparent walk starts from a fresh state cache.
-    this.stages.furPrepassStage.encode(renderPass, furPrepass, frameData);
+    encodeStages('beforeOpaque', renderPass);
     this.encode(renderPass, opaque, frameData, frame, {});
     this.stages.instanceStage.encode(
       renderPass,
@@ -242,10 +236,7 @@ export class ForwardPass {
       instanceMaterials,
       this.targets.getHGRPFrameBindGroup(),
     );
-    this.stages.hairUnderBrowStage.encode(renderPass, hairUnderBrow, frameData);
-    this.stages.outlineStage.encode(renderPass, outline, frameData);
-    this.stages.eyeOverlayStage.encode(renderPass, eyeOverlay, frameData);
-    this.stages.hairUnderBrowStage.encodeOverBrow(renderPass, hairUnderBrow, frameData);
+    encodeStages('afterOpaque', renderPass);
     this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
     renderPass.end();
 
@@ -266,9 +257,7 @@ export class ForwardPass {
     });
     this.setFrameBindGroups(transparentPass);
     this.encode(transparentPass, transparent, frameData, frame, {});
-    // A blend material's hull comes last: it needs that material's own depth in the buffer
-    // to be rejected outside the silhouette ring (see DrawLists.transparentOutline).
-    this.stages.outlineStage.encode(transparentPass, transparentOutline, frameData);
+    encodeStages('afterTransparent', transparentPass);
 
     if (distortion.length === 0) {
       this.encode(transparentPass, afterDistortion, frameData, frame, {});
@@ -396,10 +385,10 @@ export class ForwardPass {
       return;
     }
     const bindings = await this.materialBinder.ensureMaterialBindings(source);
-    // Group 3 of HGRP pipelines is pass-level state (per-frame globals: prepass
+    // Group 3 of a material family's pipelines is pass-level state (per-frame globals: prepass
     // depth), so the pass completes the binding plan here — the encode walk below
     // binds whatever prepare resolved, with no per-family knowledge.
-    if (source.material.materialType === 'hgrp') {
+    if (this.families.of(source.material.materialType)) {
       bindings.group3 = this.targets.getHGRPFrameBindGroup();
     }
     frame.materials.set(source.materialKey, bindings);
