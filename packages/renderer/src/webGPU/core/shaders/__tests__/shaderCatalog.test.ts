@@ -410,8 +410,6 @@ describe('HGRP derived shader modules', () => {
         createShaderModules().find((module) => module.id === 'gltf_instanced_shader')!,
         createShaderModules().find((module) => module.id === FLOW_INSTANCED_SHADER_ID)!,
         createShaderModules().find((module) => module.id === ICON_INSTANCED_SHADER_ID)!,
-        // The factory tick, with its generated params struct
-        createShaderModules().find((module) => module.id === 'factory_tick')!,
       ];
       for (const module of modules) {
         fs.writeFileSync(

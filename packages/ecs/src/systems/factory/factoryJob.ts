@@ -1,3 +1,4 @@
+import { factoryTickProgram } from '@factory/gpu/program';
 import type { FactoryGraph } from '@factory/index';
 import { encodeInstanceEmission } from '@renderer/frame/types';
 import type { FactoryJob } from '@renderer/frame/factory';
@@ -37,6 +38,7 @@ export function factoryJob(
   const { state } = world;
   return {
     entityId,
+    program: factoryTickProgram,
     graph: world.graph,
     state: upload ? state : undefined,
     ticks,

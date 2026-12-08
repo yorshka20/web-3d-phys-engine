@@ -1,29 +1,45 @@
-// A factory simulation as the GPU ticks it (webGPU/renderer/compute/factory): the tables of a
-// compiled factory graph and of its running state, by name. The lists below are the one source
-// of the GPU layout: the packer, the WGSL offsets and the readback all derive from them.
-//
-// What the tables mean is the simulation's (a belt line is a run of belt cells stored tail to
-// head, a link joins one output port to one input port, ...); the renderer only runs the tick
-// over them, which is written to give exactly the integers the CPU reference tick gives.
+// A factory simulation as the GPU ticks it (webGPU/renderer/compute/factory): a compiled graph's
+// tables and its running state's, packed by the names its tick program lists. What the tables
+// mean is the simulation's; the renderer runs the program over them and draws the belt items.
 
 /** Small tables may be bytes; every table is int32 on the GPU. */
 export type FactoryTable = Int32Array | Uint8Array;
 
-export const FACTORY_GRAPH_SCALARS = [
-  'tickMs',
-  'beltSpacing',
-  'nodeCount',
-  'lineCount',
-  'linkCount',
-  'depotNode',
-  'depotLimit',
-  'gridCount',
-] as const;
+/**
+ * A compiled graph, or a running state: its scalars and tables by the program's names
+ * (`FactoryTickProgram`), and a state its `tick`. The object's identity is its version.
+ */
+export type FactoryTableSet = object;
+export type FactoryStateSet = FactoryTableSet & { tick: number };
 
-export const FACTORY_GRAPH_TABLES = [
-  'stackLimit',
-  'itemSolid',
-  'nodeKind',
+/**
+ * The simulation's tick as GPU kernels, supplied by the simulation (the renderer runs it, and
+ * knows nothing of what the tables mean). Its fragments are composed after the renderer's
+ * shaders/compute/factory/tables.wgsl, whose `p` holds every scalar by its snake_case name and
+ * every table's offset as `g_<table>` / `s_<table>` (and `s_tick`), and whose `g(table, i)`,
+ * `s(table, i)` and `set_s(table, i, value)` read and write them.
+ */
+export interface FactoryTickProgram {
+  /** The shader module's id */
+  readonly id: string;
+  /** WGSL fragments by file name, composed in this order */
+  readonly fragments: ReadonlyMap<string, string>;
+  /** The entry points of one tick, dispatched in this order, one thread per node each */
+  readonly kernels: readonly string[];
+  readonly graphScalars: readonly string[];
+  readonly graphTables: readonly string[];
+  /** Every table of the state: what the GPU holds and a readback writes */
+  readonly stateTables: readonly string[];
+}
+
+/**
+ * What every program's tables include: the node count its kernels are dispatched over, and what
+ * the renderer's emit kernel reads (the belt items and fluid as instance records) — a belt line
+ * is a run of cells stored tail to head, its items a ring buffer of positions toward its head,
+ * and the lines are the first nodes.
+ */
+export const FACTORY_REQUIRED_SCALARS = ['nodeCount', 'lineCount'] as const;
+export const FACTORY_REQUIRED_GRAPH_TABLES = [
   'cellXZ',
   'cellInDir',
   'cellOutDir',
@@ -32,79 +48,14 @@ export const FACTORY_GRAPH_TABLES = [
   'lineCapacity',
   'lineLength',
   'lineItemStart',
-  'lineSpeed',
   'linePipe',
-  'slotStart',
-  'inSlotCount',
-  'outSlotCount',
-  'slotLimit',
-  'recipeListStart',
-  'recipeListCount',
-  'recipeList',
-  'minerPeriod',
-  'minerYield',
-  'minerConsume',
-  'transferMs',
-  'transferLink',
-  'fuelStart',
-  'fuelCount',
-  'fuelPower',
-  'fuelMs',
-  'gridOf',
-  'gridMemberStart',
-  'gridMemberCount',
-  'gridMembers',
-  'powerUse',
-  'powerSupply',
-  'recipeDuration',
-  'recipeInStart',
-  'recipeInCount',
-  'recipeOutStart',
-  'recipeOutCount',
-  'stackItem',
-  'stackCount',
-  'outLinkStart',
-  'outLinkCount',
-  'outLinks',
-  'inLinkStart',
-  'inLinkCount',
-  'inLinks',
-  'linkItem',
-  'linkPhase',
-  'linkDstNode',
 ] as const;
-
-export const FACTORY_STATE_TABLES = [
+export const FACTORY_REQUIRED_STATE_TABLES = [
   'itemPos',
   'itemId',
   'lineHead',
   'lineItems',
-  'slotItem',
-  'slotCount',
-  'depot',
-  'activeRecipe',
-  'progress',
-  'pinnedRecipe',
-  'lastRecipe',
-  'status',
-  'cursor',
-  'fuel',
-  'transferTimer',
-  'gridSupply',
-  'gridDemand',
-  'offer',
-  'offerCount',
-  'offerSlot',
-  'accepted',
 ] as const;
-
-export type FactoryGraphTables = Record<(typeof FACTORY_GRAPH_SCALARS)[number], number> &
-  Record<(typeof FACTORY_GRAPH_TABLES)[number], FactoryTable>;
-
-export type FactoryStateTables = { tick: number } & Record<
-  (typeof FACTORY_STATE_TABLES)[number],
-  FactoryTable
->;
 
 // Records a compute stage writes into an instance buffer, counted on the GPU: the instance
 // batches that name it draw indirectly, one indirect draw each
@@ -145,16 +96,17 @@ export interface FactoryFluid {
 export interface FactoryJob {
   // The factory entity's numeric id: its removal releases the GPU copy
   entityId: number;
+  program: FactoryTickProgram;
   // A new graph object (a recompile) replaces the GPU's tables; it comes with its state
-  graph: FactoryGraphTables;
+  graph: FactoryTableSet;
   // The state the GPU takes before this frame's ticks (the first frame, after an edit); unset,
   // the GPU's own state carries on
-  state?: FactoryStateTables;
+  state?: FactoryStateSet;
   // Fixed steps to run this frame
   ticks: number;
   cargo: FactoryCargo;
   fluid: FactoryFluid;
   // Asks for the GPU state as it stands before this frame's ticks: written into `into` when the
   // copy comes back, a frame or more later, then `done` is called with its tick
-  readback?: { into: FactoryStateTables; done(tick: number): void };
+  readback?: { into: FactoryStateSet; done(tick: number): void };
 }

@@ -155,7 +155,11 @@ Six source packages plus an asset submodule:
   (`tick.ts`: produce + offer / accept / commit phases, node-parallel by construction — it is
   the reference the GPU tick is checked against). `FactoryWorld` (`world.ts`) recompiles after
   an edit and carries the state over; edits and recipe pins wait for `sync()`. At runtime the GPU
-  ticks (renderer `compute/factory/`, tables named in `@renderer/frame/factory`) and `state` is
+  ticks: the tick's kernels and the table names are the package's (`gpu/`: one `.wgsl` per phase,
+  `program.ts` — WGSL constants generated from the TS ones), handed to the renderer in each
+  `FactoryJob` as a `FactoryTickProgram` (`@renderer/frame/factory`), which renderer
+  `compute/factory/` registers on first sight and runs beside its own table access and emit
+  kernels (`shaders/compute/factory/`); the renderer still never imports factory. `state` is
   its read-back mirror: ecs's `factoryJob` stops the GPU, reads back, syncs and re-uploads on an
   edit. Content comes in as `FactoryRules`; the package imports no other package.
 - `packages/renderer` — WebGPU renderer, shared canvas-layer base (`src/base/`), and the legacy

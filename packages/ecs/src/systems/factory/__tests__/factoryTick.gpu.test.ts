@@ -11,11 +11,8 @@ import {
   STATUS_BLOCKED,
   STATUS_UNPOWERED,
 } from '@factory/index';
-import {
-  FACTORY_STATE_TABLES,
-  type FactoryJob,
-  type InstanceStream,
-} from '@renderer/frame/factory';
+import { FACTORY_STATE_TABLES, factoryTickProgram } from '@factory/gpu/program';
+import type { FactoryJob, InstanceStream } from '@renderer/frame/factory';
 import { MESH_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { ServiceTokens } from '@renderer/webGPU/core/decorators/DIContainer';
 import { FactoryStage } from '@renderer/webGPU/renderer/compute/factory/FactoryStage';
@@ -412,6 +409,7 @@ class GpuFactory {
     this.fluidStream.capacity = this.world.layout.pipes.size * 2;
     const job: FactoryJob = {
       entityId: this.entityId,
+      program: factoryTickProgram,
       graph: this.world.graph,
       state: this.send,
       ticks,

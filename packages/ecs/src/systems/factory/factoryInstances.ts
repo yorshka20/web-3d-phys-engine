@@ -177,7 +177,7 @@ function pipeInstances(cell: PlacedBelt, pipe: FactoryVisuals['pipe'], out: Part
  * The tubes of a pipe cell, each facing the way the fluid flows through it: a straight cell is
  * one tube a cell long; a corner is a half tube from its entry edge and one to its exit edge,
  * each reaching past the centre by the tube's radius so the outside of the bend is closed. The
- * GPU writes a pipe's fluid with the same segments (shaders/compute/factory_tick.wgsl).
+ * GPU writes a pipe's fluid with the same segments (renderer shaders/compute/factory/emit.wgsl).
  */
 export function pipeSegments(
   cell: PlacedBelt,

@@ -1101,7 +1101,7 @@ export function createIconInstancedShaderModule(): IconInstancedShaderModule {
 // compiled. Adding a shader = one .wgsl file under shaders/ (auto-registered by the fragment
 // registry glob) + one factory entry here. HGRP material and pass shaders are not listed: they
 // are derived per permutation (createDerivedShaderModule).
-function createComputeShaderModule(
+export function createComputeShaderModule(
   id: string,
   fileName: string,
   includes: string[],
@@ -1147,17 +1147,6 @@ export function createPalettePatchShaderModule(): ShaderModule {
   );
 }
 
-export const FACTORY_TICK_SHADER = 'factory_tick';
-
-export function createFactoryTickShaderModule(): ShaderModule {
-  return createComputeShaderModule(
-    FACTORY_TICK_SHADER,
-    'compute/factory_tick.wgsl',
-    ['generated/factory_params.wgsl'],
-    'Factory simulation: one fixed step per three dispatches, then the belt items as instances',
-  );
-}
-
 export function createShaderModules(): ShaderModule[] {
   return [
     createDefaultShaderModule(),
@@ -1177,6 +1166,5 @@ export function createShaderModules(): ShaderModule[] {
     createHGRPOutlineShaderModule(true),
     createClothSimulateShaderModule(),
     createPalettePatchShaderModule(),
-    createFactoryTickShaderModule(),
   ];
 }

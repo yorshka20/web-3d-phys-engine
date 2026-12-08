@@ -1,4 +1,4 @@
-import type { FactoryGraphTables, FactoryJob } from '../../../../frame/factory';
+import type { FactoryJob, FactoryTableSet, FactoryTickProgram } from '../../../../frame/factory';
 import { MESH_INSTANCE_FLOATS } from '../../../../frame/types';
 import { BindGroupManager } from '../../../core/BindGroupManager';
 import { BufferManager } from '../../../core/BufferManager';
@@ -6,7 +6,8 @@ import { Inject, ServiceTokens } from '../../../core/decorators';
 import { instanceKey } from '../../../core/drawOwnership';
 import { ComputePipelineCache, ComputePipelineRequest } from '../../../core/pipeline/PipelineCache';
 import { type OwnedKey, scoped } from '../../../core/resourceGraph';
-import { FACTORY_TICK_SHADER } from '../../../core/shaders/create';
+import { createComputeShaderModule } from '../../../core/shaders/create';
+import { registerShaderFragment } from '../../../core/shaders/registry';
 import { ShaderManager } from '../../../core/shaders/ShaderManager';
 import { BufferType } from '../../../core/types';
 import { instanceStreamBuffers } from '../../instancing/instanceStream';
@@ -15,20 +16,26 @@ import {
   FACTORY_BINDINGS,
   FACTORY_EMIT,
   FACTORY_FINISH,
-  FACTORY_PARAMS_BYTES,
-  FACTORY_TICK_PHASES,
+  FactoryProgramLayout,
+  factoryScalar,
   factoryWorkgroups,
-  packFactoryGraph,
-  packFactoryParams,
-  packFactoryState,
-  type FactoryStateOffsets,
   type PackedTables,
-  unpackFactoryState,
+  type TableOffsets,
 } from './factoryLayout';
 
-type Kernel = (typeof FACTORY_TICK_PHASES)[number] | typeof FACTORY_EMIT | typeof FACTORY_FINISH;
+const TABLES_WGSL = 'compute/factory/tables.wgsl';
+const EMIT_WGSL = 'compute/factory/emit.wgsl';
+
+// A tick program as the stage runs it: its layout, and its shader modules once registered
+interface FactoryProgramRun {
+  readonly layout: FactoryProgramLayout;
+  readonly tickModule: string;
+  readonly emitModule: string;
+  readonly paramData: ArrayBuffer;
+}
 
 interface FactoryDispatch {
+  run: FactoryProgramRun;
   bindGroup: GPUBindGroup;
   ticks: number;
   nodeWorkgroups: number;
@@ -36,8 +43,8 @@ interface FactoryDispatch {
 }
 
 /**
- * Runs the frame's factory simulations (shaders/compute/factory_tick.wgsl): the job's ticks,
- * three node-parallel dispatches each, then the belt items into the cargo instance stream and
+ * Runs the frame's factory simulations: the job's ticks, one node-parallel dispatch per kernel of
+ * its tick program (supplied by the simulation, registered on first sight), then the belt items into the cargo instance stream and
  * the pipes' fluid into the fluid stream, which the factory's batches draw indirectly. The GPU holds the authoritative state; the CPU sends
  * a whole state when it replaces it (the first frame, after an edit) and reads it back when it
  * asks.
@@ -50,13 +57,13 @@ export class FactoryStage implements ComputeStage {
   private readonly pipelines = new ComputePipelineCache(() => this.device);
   private layout?: GPUBindGroupLayout;
   private readonly dispatches: FactoryDispatch[] = [];
-  private readonly paramData = new ArrayBuffer(FACTORY_PARAMS_BYTES);
+  private readonly runs = new Map<FactoryTickProgram, FactoryProgramRun>();
   private readonly zero = new Uint32Array(2);
-  private readonly packedGraphs = new WeakMap<FactoryGraphTables, PackedTables<string>>();
+  private readonly packedGraphs = new WeakMap<FactoryTableSet, PackedTables>();
   // What each GPU copy holds: the graph a graph buffer was written from, the table layout a
   // state buffer was written with, and the state buffers with a readback on the way
-  private readonly graphOf = new WeakMap<GPUBuffer, FactoryGraphTables>();
-  private readonly stateLayoutOf = new WeakMap<GPUBuffer, FactoryStateOffsets>();
+  private readonly graphOf = new WeakMap<GPUBuffer, FactoryTableSet>();
+  private readonly stateLayoutOf = new WeakMap<GPUBuffer, TableOffsets>();
   private readonly reading = new WeakSet<GPUBuffer>();
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -65,8 +72,12 @@ export class FactoryStage implements ComputeStage {
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
 
   async preload(frame: ComputeFrame): Promise<void> {
-    if (frame.factories.length === 0) return;
-    await Promise.all(this.kernels().map((kernel) => this.pipelines.compile(this.request(kernel))));
+    const runs = new Set(frame.factories.map((job) => this.run(job.program)));
+    await Promise.all(
+      [...runs].flatMap((run) =>
+        this.kernels(run).map((kernel) => this.pipelines.compile(this.request(run, kernel))),
+      ),
+    );
   }
 
   prepare(frame: ComputeFrame): boolean {
@@ -79,8 +90,11 @@ export class FactoryStage implements ComputeStage {
   }
 
   encode(pass: GPUComputePassEncoder): void {
-    const phases = FACTORY_TICK_PHASES.map((phase) => this.pipelines.get(this.request(phase)));
     for (const dispatch of this.dispatches) {
+      const { run } = dispatch;
+      const phases = run.layout.program.kernels.map((kernel) =>
+        this.pipelines.get(this.request(run, kernel)),
+      );
       pass.setBindGroup(0, dispatch.bindGroup);
       for (let tick = 0; tick < dispatch.ticks; tick++) {
         for (const pipeline of phases) {
@@ -88,9 +102,9 @@ export class FactoryStage implements ComputeStage {
           pass.dispatchWorkgroups(dispatch.nodeWorkgroups);
         }
       }
-      pass.setPipeline(this.pipelines.get(this.request(FACTORY_EMIT)));
+      pass.setPipeline(this.pipelines.get(this.request(run, FACTORY_EMIT)));
       pass.dispatchWorkgroups(dispatch.lineWorkgroups);
-      pass.setPipeline(this.pipelines.get(this.request(FACTORY_FINISH)));
+      pass.setPipeline(this.pipelines.get(this.request(run, FACTORY_FINISH)));
       pass.dispatchWorkgroups(1);
     }
   }
@@ -98,8 +112,10 @@ export class FactoryStage implements ComputeStage {
   private prepareJob(job: FactoryJob): FactoryDispatch | undefined {
     const owner = instanceKey(job, `factory_${job.entityId}`);
     const queue = this.device.queue;
+    const run = this.run(job.program);
+    const { layout } = run;
 
-    const graph = this.packedGraph(job);
+    const graph = this.packedGraph(layout, job);
     const graphBuffer = this.buffer(owner, 'graph', graph.data.byteLength, GPUBufferUsage.STORAGE);
     if (this.graphOf.get(graphBuffer) !== job.graph) {
       queue.writeBuffer(graphBuffer, 0, graph.data);
@@ -108,7 +124,7 @@ export class FactoryStage implements ComputeStage {
 
     let stateBuffer: GPUBuffer | undefined;
     if (job.state) {
-      const state = packFactoryState(job.state);
+      const state = layout.packState(job.state);
       stateBuffer = this.buffer(owner, 'state', state.data.byteLength, GPUBufferUsage.STORAGE);
       queue.writeBuffer(stateBuffer, 0, state.data);
       this.stateLayoutOf.set(stateBuffer, state.offsets);
@@ -118,7 +134,7 @@ export class FactoryStage implements ComputeStage {
     const stateLayout = stateBuffer && this.stateLayoutOf.get(stateBuffer);
     // Nothing to run before the CPU has sent a state
     if (!stateBuffer || !stateLayout) return undefined;
-    if (job.readback) this.readback(stateBuffer, stateLayout, job.readback);
+    if (job.readback) this.readback(layout, stateBuffer, stateLayout, job.readback);
 
     const { cargo, fluid } = job;
     const stream = instanceStreamBuffers(this.bufferManager, cargo.stream);
@@ -127,9 +143,9 @@ export class FactoryStage implements ComputeStage {
     queue.writeBuffer(counts, 0, this.zero);
 
     const records = (buffer: GPUBuffer) => buffer.size / (MESH_INSTANCE_FLOATS * 4);
-    const params = this.buffer(owner, 'params', FACTORY_PARAMS_BYTES, GPUBufferUsage.UNIFORM);
-    packFactoryParams(
-      this.paramData,
+    const params = this.buffer(owner, 'params', layout.paramsBytes, GPUBufferUsage.UNIFORM);
+    layout.packParams(
+      run.paramData,
       job.graph,
       graph.offsets,
       stateLayout,
@@ -142,7 +158,7 @@ export class FactoryStage implements ComputeStage {
         scale: fluid.scale,
       },
     );
-    queue.writeBuffer(params, 0, this.paramData);
+    queue.writeBuffer(params, 0, run.paramData);
 
     const id = scoped(owner, 'bindGroup');
     const bindGroup = this.bindGroupManager.createBindGroup(id, {
@@ -160,10 +176,11 @@ export class FactoryStage implements ComputeStage {
       label: id.id,
     });
     return {
+      run,
       bindGroup,
       ticks: job.ticks,
-      nodeWorkgroups: factoryWorkgroups(job.graph.nodeCount),
-      lineWorkgroups: factoryWorkgroups(job.graph.lineCount),
+      nodeWorkgroups: factoryWorkgroups(factoryScalar(job.graph, 'nodeCount')),
+      lineWorkgroups: factoryWorkgroups(factoryScalar(job.graph, 'lineCount')),
     };
   }
 
@@ -171,8 +188,9 @@ export class FactoryStage implements ComputeStage {
   // which the queue orders ahead of the frame's. One readback per factory at a time; a request
   // while one is on the way is dropped, and the CPU asks again.
   private readback(
+    layout: FactoryProgramLayout,
     stateBuffer: GPUBuffer,
-    layout: FactoryStateOffsets,
+    offsets: TableOffsets,
     request: NonNullable<FactoryJob['readback']>,
   ): void {
     if (this.reading.has(stateBuffer)) return;
@@ -180,17 +198,17 @@ export class FactoryStage implements ComputeStage {
     this.bufferManager.readBuffer(stateBuffer).then(
       (data) => {
         this.reading.delete(stateBuffer);
-        request.done(unpackFactoryState(new Int32Array(data), layout, request.into));
+        request.done(layout.unpackState(new Int32Array(data), offsets, request.into));
       },
       // The factory went away (its state buffer destroyed) or the device was lost
       () => this.reading.delete(stateBuffer),
     );
   }
 
-  private packedGraph(job: FactoryJob): PackedTables<string> {
+  private packedGraph(layout: FactoryProgramLayout, job: FactoryJob): PackedTables {
     let packed = this.packedGraphs.get(job.graph);
     if (!packed) {
-      packed = packFactoryGraph(job.graph, job.cargo, job.fluid);
+      packed = layout.packGraph(job.graph, job.cargo, job.fluid);
       this.packedGraphs.set(job.graph, packed);
     }
     return packed;
@@ -216,18 +234,61 @@ export class FactoryStage implements ComputeStage {
     return this.layout;
   }
 
-  private kernels(): Kernel[] {
-    return [...FACTORY_TICK_PHASES, FACTORY_EMIT, FACTORY_FINISH];
+  // A program seen for the first time: its fragments and its params struct into the shader
+  // registry, and two modules, its tick kernels and the emit kernels over its tables
+  private run(program: FactoryTickProgram): FactoryProgramRun {
+    let run = this.runs.get(program);
+    if (run) return run;
+    const layout = new FactoryProgramLayout(program);
+    const params = `${program.id}/params.wgsl`;
+    registerShaderFragment(params, layout.paramsWgsl());
+    const fragments = [...program.fragments].map(([file, source]) => {
+      const path = `${program.id}/${file}`;
+      registerShaderFragment(path, source);
+      return path;
+    });
+    const main = fragments.pop();
+    if (!main) throw new Error(`factory program ${program.id} has no fragments`);
+    run = {
+      layout,
+      tickModule: program.id,
+      emitModule: `${program.id}_emit`,
+      paramData: new ArrayBuffer(layout.paramsBytes),
+    };
+    this.shaderManager.registerShaderModule(
+      createComputeShaderModule(
+        run.tickModule,
+        main,
+        [params, TABLES_WGSL, ...fragments],
+        `Factory tick (${program.id}): one fixed step, one dispatch per kernel`,
+      ),
+    );
+    this.shaderManager.registerShaderModule(
+      createComputeShaderModule(
+        run.emitModule,
+        EMIT_WGSL,
+        [params, TABLES_WGSL],
+        `Factory (${program.id}): the belt items and fluid as instance records`,
+      ),
+    );
+    this.runs.set(program, run);
+    return run;
   }
 
-  private request(kernel: Kernel): ComputePipelineRequest {
+  private kernels(run: FactoryProgramRun): string[] {
+    return [...run.layout.program.kernels, FACTORY_EMIT, FACTORY_FINISH];
+  }
+
+  private request(run: FactoryProgramRun, kernel: string): ComputePipelineRequest {
+    const emit = kernel === FACTORY_EMIT || kernel === FACTORY_FINISH;
+    const module = emit ? run.emitModule : run.tickModule;
     return {
-      key: kernel,
+      key: `${module}:${kernel}`,
       describe: () => ({
-        label: `factory_${kernel}`,
+        label: `${module}_${kernel}`,
         layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.bindGroupLayout()] }),
         compute: {
-          module: this.shaderManager.getShaderModule(FACTORY_TICK_SHADER),
+          module: this.shaderManager.getShaderModule(module),
           entryPoint: kernel,
         },
       }),
