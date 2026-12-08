@@ -185,6 +185,11 @@ describe('render dump', () => {
           path.join(out, 'commands.jsonl'),
           commands.map((c) => JSON.stringify(c)).join('\n'),
         );
+        const modules = path.join(out, 'modules');
+        fs.mkdirSync(modules, { recursive: true });
+        for (const [hash, code] of gpu.shaderSources()) {
+          fs.writeFileSync(path.join(modules, `${hash}.wgsl`), code);
+        }
       } finally {
         quiet.forEach((k, i) => (console[k] = saved[i]));
       }

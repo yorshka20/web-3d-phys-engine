@@ -85,6 +85,8 @@ export interface RecordingGPU {
   pipelines(): unknown[];
   /** The calls recorded on command encoders since the last `takeCommands`. */
   takeCommands(): unknown[][];
+  /** The source of every shader module, by the hash a described module carries. */
+  shaderSources(): ReadonlyMap<string, string>;
 }
 
 function texture(descriptor: GPUTextureDescriptor): object {
@@ -117,6 +119,7 @@ function texture(descriptor: GPUTextureDescriptor): object {
 export function createRecordingGPU(): RecordingGPU {
   const pipelines: object[] = [];
   const log: unknown[][] = [];
+  const sources = new Map<string, string>();
 
   const features = new Set<string>(['timestamp-query', 'texture-compression-bc']);
   const limits: Record<string, number> = {
@@ -183,10 +186,12 @@ export function createRecordingGPU(): RecordingGPU {
     createPipelineLayout: (descriptor: GPUPipelineLayoutDescriptor) =>
       create('pipelineLayout', descriptor),
     createBindGroup: (descriptor: GPUBindGroupDescriptor) => create('bindGroup', descriptor),
-    createShaderModule: (descriptor: GPUShaderModuleDescriptor) =>
-      create('shaderModule', descriptor, {
+    createShaderModule: (descriptor: GPUShaderModuleDescriptor) => {
+      sources.set(sha(descriptor.code), descriptor.code);
+      return create('shaderModule', descriptor, {
         getCompilationInfo: async () => ({ messages: [] }),
-      }),
+      });
+    },
     createRenderPipeline: renderPipeline,
     createRenderPipelineAsync: async (descriptor: GPURenderPipelineDescriptor) =>
       renderPipeline(descriptor),
@@ -209,6 +214,7 @@ export function createRecordingGPU(): RecordingGPU {
         return { kind, ...(describe(descriptor) as object) };
       }),
     takeCommands: () => log.splice(0),
+    shaderSources: () => sources,
   };
 }
 
