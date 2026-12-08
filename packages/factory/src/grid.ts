@@ -1,7 +1,8 @@
 /**
  * Grid conventions of the factory: integer cells on the ground plane, one cell per metre.
- * A direction is a quarter turn: 0 = +z, 1 = +x, 2 = -z, 3 = -x, so adding 1 turns clockwise
- * seen from above with +x to the right of +z.
+ * A direction is a quarter turn: 0 = +z, 1 = +x, 2 = -z, 3 = -x, so adding 1 turns +z toward
+ * +x: a positive turn about +y, counterclockwise seen from above (the engine frame is
+ * right-handed, y up). Heading +z, a turn to +x is a left turn.
  */
 export type Dir = 0 | 1 | 2 | 3;
 export type Rotation = Dir;
@@ -54,8 +55,8 @@ export function footprintSize(width: number, depth: number, rot: Rotation): [num
 }
 
 /**
- * A cell of an unrotated `width` x `depth` footprint, after `rot` clockwise quarter turns of the
- * footprint about itself; the result is again relative to the rotated footprint's min corner.
+ * A cell of an unrotated `width` x `depth` footprint, after `rot` quarter turns (as `turn`) of
+ * the footprint about itself; the result is again relative to the rotated footprint's min corner.
  */
 export function rotateFootprintCell(
   x: number,

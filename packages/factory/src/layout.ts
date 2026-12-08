@@ -1,6 +1,8 @@
 import {
   type Cell,
   cellKey,
+  DIR_X,
+  DIR_Z,
   type Dir,
   dirBetween,
   footprintSize,
@@ -38,6 +40,12 @@ export interface PlacedPort {
   readonly x: number;
   readonly z: number;
   readonly dir: Dir;
+}
+
+/** How items enter the first cell and leave the last cell of a belt path. */
+export interface BeltEnds {
+  readonly start?: Dir;
+  readonly end?: Dir;
 }
 
 export type PlaceCheck =
@@ -113,27 +121,41 @@ export class FactoryLayout {
   }
 
   /**
-   * Lays belts along `path`, a run of orthogonally adjacent cells; the items move from the first
-   * cell to the last. `endDir` turns the last cell (default: straight on). Cells already holding a
-   * belt are replaced; a building anywhere on the path rejects the whole path.
+   * The belts a run of orthogonally adjacent cells becomes; the items move from the first cell
+   * to the last. `ends.start` is the way items enter the first cell and `ends.end` the way they
+   * leave the last (default: straight on), so a belt can start or end on a corner. Undefined
+   * when the cells are not a run.
    */
-  placeBelt(path: readonly Cell[], endDir?: Dir): boolean {
-    if (path.length === 0) return false;
+  planBelt(path: readonly Cell[], ends: BeltEnds = {}): PlacedBelt[] | undefined {
+    if (path.length === 0) return undefined;
     const dirs: Dir[] = [];
     for (let i = 1; i < path.length; i++) {
       const dir = dirBetween(path[i - 1], path[i]);
-      if (dir === undefined) return false;
+      if (dir === undefined) return undefined;
       dirs.push(dir);
     }
+    const last = dirs.length ? dirs[dirs.length - 1] : (ends.end ?? ends.start ?? 0);
+    return path.map((cell, i) => ({
+      x: cell.x,
+      z: cell.z,
+      inDir: i > 0 ? dirs[i - 1] : (ends.start ?? dirs[0] ?? last),
+      outDir: i < dirs.length ? dirs[i] : (ends.end ?? last),
+    }));
+  }
+
+  /**
+   * Lays the belts `planBelt` plans. Cells already holding a belt are replaced; a building
+   * anywhere on the path rejects the whole path.
+   */
+  placeBelt(path: readonly Cell[], ends: BeltEnds = {}): boolean {
+    const belts = this.planBelt(path, ends);
+    if (!belts) return false;
     for (const cell of path) {
       if (this.occupancy.get(cellKey(cell.x, cell.z))?.kind === 'building') return false;
     }
-    const last = dirs.length ? dirs[dirs.length - 1] : (endDir ?? 0);
-    for (let i = 0; i < path.length; i++) {
-      const inDir = i > 0 ? dirs[i - 1] : (dirs[0] ?? last);
-      const outDir = i < dirs.length ? dirs[i] : (endDir ?? last);
-      const key = cellKey(path[i].x, path[i].z);
-      this.belts.set(key, { x: path[i].x, z: path[i].z, inDir, outDir });
+    for (const belt of belts) {
+      const key = cellKey(belt.x, belt.z);
+      this.belts.set(key, belt);
       this.occupancy.set(key, { kind: 'belt' });
     }
     this.version++;
@@ -171,6 +193,33 @@ export class FactoryLayout {
     return building.def.outputs.map((port, index) =>
       this.placePort(building, port.cell, port.dir, index),
     );
+  }
+
+  /** The direction of the building output port that sends items into `cell`, if any. */
+  outputInto(cell: Cell): Dir | undefined {
+    return this.portBeside(cell, (building) => this.outputPorts(building), 1);
+  }
+
+  /** The direction of the building input port that takes items from `cell`, if any. */
+  inputFrom(cell: Cell): Dir | undefined {
+    return this.portBeside(cell, (building) => this.inputPorts(building), -1);
+  }
+
+  // A port on a neighbouring building whose cell stepped `sign` × its direction is `cell`
+  private portBeside(
+    cell: Cell,
+    ports: (building: PlacedBuilding) => PlacedPort[],
+    sign: 1 | -1,
+  ): Dir | undefined {
+    for (const side of [0, 1, 2, 3] as const) {
+      const occupant = this.occupancy.get(cellKey(cell.x + DIR_X[side], cell.z + DIR_Z[side]));
+      if (occupant?.kind !== 'building') continue;
+      const port = ports(this.buildings.get(occupant.handle)!).find(
+        (p) => p.x + sign * DIR_X[p.dir] === cell.x && p.z + sign * DIR_Z[p.dir] === cell.z,
+      );
+      if (port) return port.dir;
+    }
+    return undefined;
   }
 
   /** The item a miner placed so would mine, if its mine cell covers a node it can mine. */

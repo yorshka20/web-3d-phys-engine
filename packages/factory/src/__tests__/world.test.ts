@@ -120,4 +120,47 @@ describe('FactoryWorld', () => {
     seconds(world, 30);
     expect(world.state.lineItems.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
   });
+
+  it('finds the ports a belt cell meets', () => {
+    const { world } = smeltLine();
+    // The miner's front row outputs toward -z; the furnace's back row takes items moving -z
+    expect(world.layout.outputInto({ x: 11, z: 9 })).toBe(2);
+    expect(world.layout.inputFrom({ x: 11, z: 3 })).toBe(2);
+    expect(world.layout.outputInto({ x: 9, z: 9 })).toBeUndefined();
+    expect(world.layout.inputFrom({ x: 11, z: 4 })).toBeUndefined();
+  });
+
+  it('turns a belt at its ends onto the ports it joins', () => {
+    const world = new FactoryWorld(rules, { tickMs: TICK });
+    // Leaves a port heading -z, runs +x, enters a port heading +z
+    const belts = world.layout.planBelt(
+      [
+        { x: 0, z: 0 },
+        { x: 1, z: 0 },
+        { x: 2, z: 0 },
+      ],
+      { start: 2, end: 0 },
+    );
+    expect(belts?.map((b) => [b.inDir, b.outDir])).toEqual([
+      [2, 1],
+      [1, 1],
+      [1, 0],
+    ]);
+    // A single cell takes the start's direction through, or the end's when there is no start
+    expect(world.layout.planBelt([{ x: 0, z: 0 }], { start: 3 })?.[0]).toMatchObject({
+      inDir: 3,
+      outDir: 3,
+    });
+    expect(world.layout.planBelt([{ x: 0, z: 0 }], { end: 1 })?.[0]).toMatchObject({
+      inDir: 1,
+      outDir: 1,
+    });
+    // Cells that do not touch break the path
+    expect(
+      world.layout.planBelt([
+        { x: 0, z: 0 },
+        { x: 2, z: 0 },
+      ]),
+    ).toBeUndefined();
+  });
 });
