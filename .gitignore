@@ -114,3 +114,6 @@ ROADMAP.md
 
 # Machine-local Claude Code settings
 .claude/settings.local.json
+
+
+.vitest/
