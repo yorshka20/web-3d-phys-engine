@@ -17,6 +17,11 @@ export interface AnimationChannel {
   sampler: number; // index into AnimationClip.samplers
 }
 
+export interface ClipFrame {
+  translation: AnimationSampler;
+  rotation: AnimationSampler;
+}
+
 export interface AnimationClip {
   name: string;
   channels: AnimationChannel[];
@@ -27,6 +32,11 @@ export interface AnimationClip {
   // A Unity humanoid clip's body: muscle/root/goal curves as channel-less samplers (from the
   // animation's extras.HGRP_humanoid), solved against the model's Avatar when played.
   humanoid?: HumanoidClip;
+  // Where the clip carries the character's own frame, by time: a transform in the model's space
+  // (translation 3 floats, rotation 4 per key) of the frame the character stands in. The
+  // channels pose the skeleton in that carried frame, so whoever places the entity moves it
+  // along (`rootFrameOf`) — a choreography authored on a stage rather than in place.
+  frame?: ClipFrame;
   // The face clip that accompanies this body clip (extras.HGRP_facial): ctrl weight curves on
   // their own timeline, layered on the face bones by the facial layer.
   facial?: FacialClip;

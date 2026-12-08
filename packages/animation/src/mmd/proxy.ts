@@ -100,9 +100,15 @@ function restOf(
     case '全ての親':
       return vec3.create();
     case 'センター':
+    case 'センター2':
     case 'グルーブ':
-    case '腰':
-      return anchor('グルーブ') ?? anchor('下半身');
+    case 'グルーブ2':
+    case '腰': {
+      const pivot = anchor('グルーブ2') ?? anchor('グルーブ') ?? anchor('下半身');
+      return pivot && vec3.clone(pivot);
+    }
+    case '上半身1':
+      return mid('上半身', '上半身2');
   }
   if (name.startsWith('腰キャンセル')) {
     const p = anchor(`${name.slice(-1)}足`);

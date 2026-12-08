@@ -100,6 +100,15 @@ describe('buildMmdProxy', () => {
     at('左腕捩', [0.275, 1.4, 0]);
     expect(p.unit).toBeCloseTo(0.9 / MMD_REFERENCE_LEG_HEIGHT, 6);
   });
+
+  it('places the trunk extensions in series with the trunk', () => {
+    const p = proxy();
+    const parent = (name: string) => p.bones[p.bones[p.index.get(name)!].parent].name;
+    expect(parent('グルーブ')).toBe('センター2');
+    expect(parent('腰')).toBe('グルーブ2');
+    expect(parent('上半身2')).toBe('上半身1');
+    expect(vec3.distance(p.bones[p.index.get('上半身1')!].rest, [0, 1.1, 0])).toBeLessThan(1e-6);
+  });
 });
 
 describe('MmdPoseEvaluator', () => {
@@ -151,6 +160,33 @@ describe('MmdPoseEvaluator', () => {
       // The deform bones follow the solved legs
       expect(vec3.distance(position(e, `${s}足首D`), position(e, `${s}足首`))).toBeLessThan(1e-6);
     }
+  });
+
+  it('moves the body by a trunk extension the motion keys', () => {
+    const e = new MmdPoseEvaluator(proxy());
+    const shift = 0.1 / e.proxy.unit;
+    e.evaluate(motion({ センター2: track([{ frame: 0, t: [shift, 0, 0] }]) }), 0);
+    expect(position(e, '上半身')[0]).toBeCloseTo(0.1, 5);
+  });
+
+  it('keeps a knee bent under soft IK where the exact solve straightens it', () => {
+    const lift = (soft: number) => {
+      const e = new MmdPoseEvaluator(proxy(), { softIk: soft });
+      // Hips raised just past full reach
+      e.evaluate(motion({ センター: track([{ frame: 0, t: [0, 0.01 / e.proxy.unit, 0] }]) }), 0);
+      const hip = position(e, '左足');
+      const ankle = position(e, '左足首');
+      return { e, reach: vec3.distance(hip, ankle) };
+    };
+    const exact = lift(0);
+    const soft = lift(0.02);
+    // Chain 0.8 m: exact stretches to (nearly) full length, soft stops short of it
+    expect(exact.reach).toBeGreaterThan(0.799);
+    expect(soft.reach).toBeLessThan(0.8 - 0.002);
+    expect(soft.reach).toBeGreaterThan(0.8 - 0.016);
+    expect(angle(rotation(soft.e, '左ひざ'), rotation(soft.e, '左足'))).toBeGreaterThan(
+      angle(rotation(exact.e, '左ひざ'), rotation(exact.e, '左足')) + 0.05,
+    );
   });
 
   it('leaves the legs to their keys while the IK is off', () => {

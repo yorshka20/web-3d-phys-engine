@@ -1,8 +1,9 @@
 import { Component } from '@ecs/core/ecs/Component';
 import { Vec3 } from '@ecs/types/types';
-import { mat4, quat } from 'gl-matrix';
+import { mat3, mat4, quat } from 'gl-matrix';
 
 const scratchRotation = quat.create();
+const scratchMatrix: mat3 = new Float64Array(9);
 
 interface Transform3DProps {
   position: Vec3;
@@ -91,6 +92,26 @@ export class Transform3DComponent extends Component {
     this.rotation[1] = rotation[1];
     this.rotation[2] = rotation[2];
     // console.log('Transform3DComponent setRotation', JSON.stringify(this.rotation, null, 2));
+  }
+
+  /**
+   * Sets the rotation from a quaternion: the Euler angles getWorldMatrix turns back into it
+   * (gl-matrix's default order, R = Rz · Ry · Rx).
+   */
+  setRotationQuat(rotation: quat): void {
+    if (this.fixed) return;
+    mat3.fromQuat(scratchMatrix, rotation);
+    // Column-major: m[row + 3 · column]; y from atan2, as asin loses its precision near ±90°
+    const cy = Math.hypot(scratchMatrix[0], scratchMatrix[1]);
+    this.rotation[1] = Math.atan2(-scratchMatrix[2], cy);
+    if (cy > 1e-6) {
+      this.rotation[0] = Math.atan2(scratchMatrix[5], scratchMatrix[8]);
+      this.rotation[2] = Math.atan2(scratchMatrix[1], scratchMatrix[0]);
+    } else {
+      // Gimbal lock: x and z turn about the same axis, so z takes it all
+      this.rotation[0] = 0;
+      this.rotation[2] = Math.atan2(-scratchMatrix[3], scratchMatrix[4]);
+    }
   }
 
   rotate(dx: number, dy: number, dz: number): void {

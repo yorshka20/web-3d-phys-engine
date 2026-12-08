@@ -12,6 +12,16 @@ import type { VmdBoneTrack, VmdIkTrack, VmdMotion } from './vmd';
  * reached), then the bones that read the IK's result (the D bones). Within a phase, parents come
  * before children.
  */
+export interface MmdEvaluateOptions {
+  /**
+   * Soft IK for a bending chain (a leg), as a share of the chain's length: a target closer to
+   * full reach than this is eased in, so the chain never quite straightens. Near full reach the
+   * bend angle moves without bound per unit of target distance; easing the reach bounds it,
+   * which is what keeps a knee from snapping straight and back. 0 solves to the exact target.
+   */
+  softIk?: number;
+}
+
 export class MmdPoseEvaluator {
   readonly worldRotations: Float32Array;
   readonly worldPositions: Float32Array;
@@ -28,8 +38,28 @@ export class MmdPoseEvaluator {
     ik: (VmdIkTrack | undefined)[];
   };
 
-  constructor(readonly proxy: MmdProxy) {
+  private readonly softIk: number;
+  // Per IK bone with a bending link, the length of its chain at rest
+  private readonly chainLength: Float32Array;
+
+  constructor(
+    readonly proxy: MmdProxy,
+    options: MmdEvaluateOptions = {},
+  ) {
     const n = proxy.bones.length;
+    this.softIk = options.softIk ?? 0;
+    this.chainLength = new Float32Array(n);
+    proxy.bones.forEach((bone, i) => {
+      if (!bone.ik?.links.some((link) => link.limitX)) return;
+      let from = proxy.bones[bone.ik.effector].rest;
+      let length = 0;
+      for (const link of bone.ik.links) {
+        const to = proxy.bones[link.bone].rest;
+        length += vec3.distance(from, to);
+        from = to;
+      }
+      this.chainLength[i] = length;
+    });
     this.worldRotations = new Float32Array(n * 4);
     this.worldPositions = new Float32Array(n * 3);
     this.keyed = new Float32Array(n * 4);
@@ -153,6 +183,11 @@ export class MmdPoseEvaluator {
       this.worldPositions[i * 3 + 2],
     );
     const effector = solver.effector;
+    const length = this.chainLength[i];
+    if (length > 0 && this.softIk > 0) {
+      const root = solver.links[solver.links.length - 1].bone;
+      softenReach(target, positionOf(scratchP, this.worldPositions, root), length, this.softIk);
+    }
     for (let iteration = 0; iteration < solver.iterations; iteration++) {
       for (let l = 0; l < solver.links.length; l++) {
         const link = solver.links[l];
@@ -220,6 +255,21 @@ export class MmdPoseEvaluator {
     this.ik.set(ik, link * 4);
     this.updateSubtree(link);
   }
+}
+
+/**
+ * Moves `target` toward `root` so that its distance d becomes, past L − s (L the chain length,
+ * s = softness · L), L − s + s · (1 − e^(−(d − L + s) / s)): the same below that, approaching L
+ * smoothly above it (the soft IK curve).
+ */
+function softenReach(target: vec3, root: vec3, length: number, softness: number): void {
+  const soft = softness * length;
+  const offset = vec3.subtract(scratchV, target, root);
+  const distance = vec3.length(offset);
+  const start = length - soft;
+  if (distance <= start || distance < 1e-8) return;
+  const eased = start + soft * (1 - Math.exp(-(distance - start) / soft));
+  vec3.scaleAndAdd(target, root, offset, eased / distance);
 }
 
 // The rotation's angle about x (its twist about the x axis), in (-π, π]

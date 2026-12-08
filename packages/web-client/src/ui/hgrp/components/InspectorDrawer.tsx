@@ -3,6 +3,7 @@ import { Sliders, X } from 'lucide-react';
 import { InspectorTabId, setInspectorOpen, setInspectorTab } from '../store';
 import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
+import { MmdTab } from './MmdTab';
 import { SceneTab } from './SceneTab';
 import { StageTab } from './StageTab';
 import { useMessages } from './messages';
@@ -55,6 +56,7 @@ export function InspectorDrawer() {
           <Tabs.Trigger value="character">{t.tabs.character}</Tabs.Trigger>
           <Tabs.Trigger value="camera">{t.tabs.camera}</Tabs.Trigger>
           <Tabs.Trigger value="scene">{t.tabs.scene}</Tabs.Trigger>
+          <Tabs.Trigger value="mmd">{t.tabs.mmd}</Tabs.Trigger>
         </Tabs.List>
 
         <div className="hgrp-inspector-scroll">
@@ -62,6 +64,7 @@ export function InspectorDrawer() {
           {activeTab === 'character' && <CharacterTab />}
           {activeTab === 'camera' && <CameraTab />}
           {activeTab === 'scene' && <SceneTab />}
+          {activeTab === 'mmd' && <MmdTab />}
         </div>
       </Tabs.Root>
     </aside>

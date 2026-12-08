@@ -1,5 +1,6 @@
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
+import { RootFrameComponent } from '@ecs/components/rendering/RootFrameComponent';
 import { entityWorldScale, jointWorldPosition, type WorldSphere } from '@ecs/utils/worldBounds';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { World } from '@ecs/core/ecs/World';
@@ -301,14 +302,28 @@ function playHGRPEntrance(character: HGRPStageCharacter): void {
   }
 }
 
-function loadStageCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
-  return loadHGRPCharacter(world, hgrpContent(), character, {
+async function loadStageCharacter(world: World, character: HGRPStageCharacter): Promise<void> {
+  await loadHGRPCharacter(world, hgrpContent(), character, {
     flags: characterFlags(),
     refined: refinedFromUrl(),
     lightScreen: hgrpLightRig.page,
     clip: requestedClipOf(character)?.name,
     onProgress: notifyLoadProgress,
   });
+  homeHGRPCharacter(world, character);
+}
+
+/**
+ * Stands the character at its place on the stage (applyHGRPPlacement), carried from there by
+ * the clips it plays: a motion that travels over its own stage dances away from the spot and back.
+ */
+export function homeHGRPCharacter(world: World, character: HGRPStageCharacter): void {
+  const entity = character.entity;
+  if (!entity) return;
+  if (!entity.tryGetComponent(RootFrameComponent)) {
+    entity.addComponent(world.createComponent(RootFrameComponent, {}));
+  }
+  applyHGRPPlacement(character);
 }
 
 // The entity exists from early in the load on (the rest of the load hangs its clips, effects
@@ -401,6 +416,13 @@ export function applyHGRPPlacement(character: HGRPStageCharacter): void {
     (rotation.z * Math.PI) / 180,
   ]);
   transform.setScale([worldScale, worldScale, worldScale]);
+
+  const home = character.entity?.tryGetComponent(RootFrameComponent)?.home;
+  if (home) {
+    vec3.set(home.position, transform.position[0], transform.position[1], transform.position[2]);
+    quat.copy(home.rotation, scratchQuat);
+    vec3.set(home.scale, worldScale, worldScale, worldScale);
+  }
 }
 
 export function applyAllHGRPPlacements(): void {

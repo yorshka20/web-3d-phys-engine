@@ -98,6 +98,7 @@ import {
 } from '@hgrp/prefabs/animator';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
 import { hgrpPlayingClip } from '@hgrp/prefabs/clipEffects';
+import type { HGRPMmdBakeSettings, HGRPMmdMotion } from '@hgrp/prefabs/mmdMotion';
 import {
   canControlHGRPCharacter,
   enterHGRPControl,
@@ -124,7 +125,12 @@ import { frameSampleStore } from './frameSample';
 import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
-export type InspectorTabId = 'stage' | 'character' | 'camera' | 'scene';
+const INSPECTOR_TABS = ['stage', 'character', 'camera', 'scene', 'mmd'] as const;
+export type InspectorTabId = (typeof INSPECTOR_TABS)[number];
+
+function isInspectorTab(value: unknown): value is InspectorTabId {
+  return (INSPECTOR_TABS as readonly unknown[]).includes(value);
+}
 
 export interface WorkbenchCharacter {
   assetId: string;
@@ -223,13 +229,9 @@ function readLayoutMemory(): WorkbenchLayoutState {
         typeof parsed.transportOpen === 'boolean' ? parsed.transportOpen : defaults.transportOpen,
       inspectorOpen:
         typeof parsed.inspectorOpen === 'boolean' ? parsed.inspectorOpen : defaults.inspectorOpen,
-      inspectorTab:
-        parsed.inspectorTab === 'stage' ||
-        parsed.inspectorTab === 'character' ||
-        parsed.inspectorTab === 'camera' ||
-        parsed.inspectorTab === 'scene'
-          ? parsed.inspectorTab
-          : defaults.inspectorTab,
+      inspectorTab: isInspectorTab(parsed.inspectorTab)
+        ? parsed.inspectorTab
+        : defaults.inspectorTab,
       fpsVisible: typeof parsed.fpsVisible === 'boolean' ? parsed.fpsVisible : defaults.fpsVisible,
       stateMachineOpen:
         typeof parsed.stateMachineOpen === 'boolean'
@@ -809,6 +811,22 @@ export async function selectClipForCharacter(
   } catch (error) {
     console.error(error);
   }
+}
+
+/** Bakes a VMD file onto the subject and plays it, looping. */
+export async function playSubjectMmdMotion(
+  file: File,
+  settings?: HGRPMmdBakeSettings,
+): Promise<HGRPMmdMotion> {
+  const subject = subjectHGRPCharacter();
+  if (!subject) throw new Error('no character selected');
+  const { attachHGRPMmdMotion } = await import('@hgrp/prefabs/mmdMotion');
+  const motion = attachHGRPMmdMotion(subject, await file.arrayBuffer(), file.name, settings);
+  releaseControlOf(subject);
+  playHGRPClip(subject, motion.clip, { loop: true });
+  setHGRPPlaying(subject, true);
+  refreshStage();
+  return motion;
 }
 
 export async function selectSubjectClip(name: string): Promise<void> {

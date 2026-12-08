@@ -12,6 +12,7 @@ import {
   switchSquadLeader,
   takeCharacterControl,
 } from '@ecs/entities/controlledCharacter';
+import { RootFrameComponent } from '@ecs/components/rendering/RootFrameComponent';
 import { CameraModeManager, type FollowView } from '@ecs/systems/rendering/CameraModeManager';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -19,7 +20,7 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { cameraViews } from '../../ui/camera/views';
 import type { Text } from '../../ui/i18n/text';
 import {
-  applyHGRPPlacement,
+  homeHGRPCharacter,
   hgrpCharacterName,
   type HGRPStageCharacter,
   hgrpStage,
@@ -417,6 +418,8 @@ export async function enterHGRPControl(
   const members: SquadMember[] = [];
   const join = ({ member, bodyType, options, skills, lookAt }: typeof leading.value) => {
     const playback = takeCharacterControl(world, member.entity!, options);
+    // Under control the character moves itself: no longer carried from a home
+    member.entity!.removeComponent(RootFrameComponent.componentName);
     if (!hasHGRPSkillVfx(member)) attachHGRPSkillVfx(world, member, skills);
     setHGRPSkillCamera(world, member, skills);
     chosenBodyTypes.set(member.assetId, bodyType);
@@ -577,7 +580,7 @@ export function releaseHGRPCharacter(world: World, character: HGRPStageCharacter
 function giveBack(world: World, { character, playback }: SquadMember): void {
   setHGRPSkillCamera(world, character, undefined);
   if (character.entity) releaseCharacterControl(character.entity, playback);
-  applyHGRPPlacement(character);
+  homeHGRPCharacter(world, character);
 }
 
 /** Gives the characters back to the stage: their row slots, what they played and the orbit camera. */

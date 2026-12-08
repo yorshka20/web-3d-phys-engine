@@ -2,6 +2,7 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { AnimEventsComponent } from '../../components/rendering/AnimEventsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
+import { RootFrameComponent } from '../../components/rendering/RootFrameComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
@@ -11,7 +12,7 @@ import { clipEventsPassed } from '@animation/clip/events';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { PoseInertializer } from '@animation/graph/inertialization';
 import type { AnimPlayback } from '@animation/graph/program';
-import { rootMotionOf } from '@animation/locomotion/rootMotion';
+import { rootFrameOf, rootMotionOf } from '@animation/locomotion/rootMotion';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { resolveGLTFModel } from './skeletonModel';
@@ -36,7 +37,8 @@ import { resolveGLTFModel } from './skeletonModel';
  *
  * Beside the pose, the clips' Animator parameter curves go to the entity's AnimCurvesComponent
  * and, on a frame the graph advanced, the motion of the advance to its RootMotionComponent and
- * the AnimationEvents the playing state's clip passed to its AnimEventsComponent.
+ * the AnimationEvents the playing state's clip passed to its AnimEventsComponent; where the
+ * clips carry the entity's frame, playing or paused, to its RootFrameComponent.
  */
 export class SkeletalAnimationSystem extends System {
   // Models a humanoid clip was asked to play on without an Avatar to solve it against; warned once
@@ -74,6 +76,8 @@ export class SkeletalAnimationSystem extends System {
       const graph = animation?.graph;
       const motion = entity.tryGetComponent(RootMotionComponent);
       motion?.clear();
+      const frame = entity.tryGetComponent(RootFrameComponent);
+      if (frame) rootFrameOf([], frame);
       if (animation && graph) {
         const clips = clipSourceOf(model);
         if (animation.playing) graph.advance(deltaTime * animation.speed, clips);
@@ -87,6 +91,7 @@ export class SkeletalAnimationSystem extends System {
           }
         }
         if (motion && animation.playing) rootMotionOf(model, contributions, motion);
+        if (frame) rootFrameOf(contributions, frame);
         animation.current = graph.current(clips);
       } else if (animation) {
         animation.current = undefined;

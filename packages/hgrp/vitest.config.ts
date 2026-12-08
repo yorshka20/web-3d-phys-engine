@@ -15,6 +15,8 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     exclude: ['node_modules', 'dist', '.idea', '.git', '.cache'],
     testTimeout: 10000,
+    // Shipped as undeclared ES modules: see the animation package's config
+    server: { deps: { inline: ['@noname0310/mmd-parser'] } },
   },
   resolve: {
     alias: [
@@ -22,7 +24,10 @@ export default defineConfig({
       { find: /^@ecs$/, replacement: resolve(import.meta.dirname, '../ecs/src') },
       { find: /^@renderer\/(.*)/, replacement: resolve(import.meta.dirname, '../renderer/src/$1') },
       { find: /^@renderer$/, replacement: resolve(import.meta.dirname, '../renderer/src') },
-      { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, '../animation/src/$1') },
+      {
+        find: /^@animation\/(.*)/,
+        replacement: resolve(import.meta.dirname, '../animation/src/$1'),
+      },
       { find: /^@animation$/, replacement: resolve(import.meta.dirname, '../animation/src') },
       { find: /^@factory\/(.*)/, replacement: resolve(import.meta.dirname, '../factory/src/$1') },
       { find: /^@factory$/, replacement: resolve(import.meta.dirname, '../factory/src') },

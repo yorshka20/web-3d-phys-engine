@@ -105,10 +105,14 @@ function side(s: '左' | '右'): MmdBoneDef[] {
 export const MMD_SEMI_STANDARD: readonly MmdBoneDef[] = [
   { name: '全ての親', parent: null },
   { name: 'センター', parent: '全ての親' },
-  { name: 'グルーブ', parent: 'センター' },
-  { name: '腰', parent: 'グルーブ' },
+  // センター2 / グルーブ2 / 上半身1: common extensions motions key in series with the trunk
+  { name: 'センター2', parent: 'センター' },
+  { name: 'グルーブ', parent: 'センター2' },
+  { name: 'グルーブ2', parent: 'グルーブ' },
+  { name: '腰', parent: 'グルーブ2' },
   { name: '上半身', parent: '腰' },
-  { name: '上半身2', parent: '上半身' },
+  { name: '上半身1', parent: '上半身' },
+  { name: '上半身2', parent: '上半身1' },
   { name: '首', parent: '上半身2' },
   { name: '頭', parent: '首' },
   { name: '下半身', parent: '腰' },
