@@ -24,6 +24,8 @@ export default defineConfig({
       { find: /^@renderer$/, replacement: resolve(import.meta.dirname, '../renderer/src') },
       { find: /^@animation\/(.*)/, replacement: resolve(import.meta.dirname, '../animation/src/$1') },
       { find: /^@animation$/, replacement: resolve(import.meta.dirname, '../animation/src') },
+      { find: /^@factory\/(.*)/, replacement: resolve(import.meta.dirname, '../factory/src/$1') },
+      { find: /^@factory$/, replacement: resolve(import.meta.dirname, '../factory/src') },
       { find: /^@hgrp\/(.*)/, replacement: resolve(import.meta.dirname, 'src/$1') },
       { find: /^@hgrp$/, replacement: resolve(import.meta.dirname, 'src') },
     ],

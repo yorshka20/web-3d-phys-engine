@@ -37,7 +37,7 @@ const REACT_VENDOR =
 const HGRP_UI =
   /[\\/]web-client[\\/]src[\\/]ui[\\/]hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)/;
 const HGRP_ENTITY_TAB = /[\\/]web-client[\\/]src[\\/]ui[\\/](entityTab\.ts|inspector[\\/])/;
-const HGRP_CORE = /[\\/]packages[\\/](ecs|renderer|animation|hgrp|web-client)[\\/]src[\\/]/;
+const HGRP_CORE = /[\\/]packages[\\/](ecs|renderer|animation|factory|hgrp|web-client)[\\/]src[\\/]/;
 const HGRP_ENTRY = /[\\/]web-client[\\/]src[\\/]hgrp\.ts$/;
 function hgrpChunk(id: string): string | undefined {
   if (HGRP_UI.test(id)) return 'ui';
@@ -122,6 +122,7 @@ export default defineConfig(({ mode, command }) => {
         '@renderer': resolve(import.meta.dirname, '../renderer/src'),
         '@renderer/*': resolve(import.meta.dirname, '../renderer/src'),
         '@animation': resolve(import.meta.dirname, '../animation/src'),
+        '@factory': resolve(import.meta.dirname, '../factory/src'),
         '@hgrp': resolve(import.meta.dirname, '../hgrp/src'),
       },
     },

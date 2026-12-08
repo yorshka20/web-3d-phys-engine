@@ -1,0 +1,207 @@
+import { CELL, compileGraph, type FactoryGraph, NODE_STORAGE } from './graph';
+import { cellKey } from './grid';
+import { type BuildingHandle, FactoryLayout } from './layout';
+import type { FactoryRules, ItemId } from './rules';
+import { FactoryState } from './state';
+import { tick } from './tick';
+
+export interface FactoryWorldOptions {
+  /** Length of one simulation step. */
+  readonly tickMs: number;
+}
+
+/**
+ * A layout with its compiled graph and running state. Edits go to `layout`; the next `sync()`
+ * (which `step()` does first) recompiles and carries the running state over: items stay on the
+ * belt cells that still exist, buildings keep their buffers, recipe and progress.
+ */
+export class FactoryWorld {
+  readonly layout: FactoryLayout;
+  graph: FactoryGraph;
+  state: FactoryState;
+  private compiledVersion: number;
+
+  constructor(
+    readonly rules: FactoryRules,
+    readonly options: FactoryWorldOptions,
+  ) {
+    this.layout = new FactoryLayout(rules);
+    this.graph = compileGraph(this.layout, options.tickMs);
+    this.state = new FactoryState(this.graph);
+    this.compiledVersion = this.layout.version;
+  }
+
+  step(): void {
+    this.sync();
+    tick(this.graph, this.state);
+  }
+
+  sync(): void {
+    if (this.compiledVersion === this.layout.version) return;
+    const snapshot = takeSnapshot(this.graph, this.state);
+    this.graph = compileGraph(this.layout, this.options.tickMs);
+    this.state = new FactoryState(this.graph);
+    restoreSnapshot(this.graph, this.state, snapshot);
+    this.state.tick = snapshot.tick;
+    this.compiledVersion = this.layout.version;
+  }
+
+  /** Index of a building in the current graph's building arrays. */
+  buildingIndex(handle: BuildingHandle): number {
+    this.sync();
+    return this.graph.buildings.findIndex((b) => b.handle === handle);
+  }
+
+  /** Pins a building to one recipe, or back to automatic choice with null. */
+  setRecipe(handle: BuildingHandle, recipe: string | null): void {
+    const b = this.buildingIndex(handle);
+    if (b < 0) throw new Error(`No building ${handle}`);
+    if (recipe === null) {
+      this.state.pinnedRecipe[b] = -1;
+      return;
+    }
+    const index = this.graph.recipeIndex.get(recipe);
+    const list = this.graph.recipeList.subarray(
+      this.graph.recipeListStart[b],
+      this.graph.recipeListStart[b] + this.graph.recipeListCount[b],
+    );
+    if (index === undefined || !list.includes(index))
+      throw new Error(`${recipe} is not a recipe of building ${handle}`);
+    this.state.pinnedRecipe[b] = index;
+  }
+
+  /** The stacks a building holds, by item. */
+  contents(handle: BuildingHandle): Map<ItemId, number> {
+    const b = this.buildingIndex(handle);
+    const result = new Map<ItemId, number>();
+    const g = this.graph;
+    const slots = g.inSlotCount[b] + g.outSlotCount[b];
+    for (let i = 0; i < slots; i++) {
+      const slot = g.slotStart[b] + i;
+      const item = this.state.slotItem[slot];
+      if (item < 0 || this.state.slotCount[slot] === 0) continue;
+      const id = g.items[item];
+      result.set(id, (result.get(id) ?? 0) + this.state.slotCount[slot]);
+    }
+    return result;
+  }
+}
+
+interface Snapshot {
+  tick: number;
+  /** Belt items: cell, distance to the cell's exit edge, item. */
+  belt: { cell: number; within: number; item: ItemId }[];
+  buildings: Map<
+    BuildingHandle,
+    {
+      slots: { item: ItemId; count: number }[];
+      active: string | null;
+      pinned: string | null;
+      progress: number;
+      cursor: number;
+    }
+  >;
+}
+
+function takeSnapshot(g: FactoryGraph, s: FactoryState): Snapshot {
+  const belt: Snapshot['belt'] = [];
+  for (let l = 0; l < g.lineCount; l++) {
+    const cells = g.lineCellCount[l];
+    const head = g.lineCellStart[l] + cells - 1;
+    for (let i = 0; i < s.lineItems[l]; i++) {
+      const slot = g.lineItemStart[l] + ((s.lineHead[l] + i) % g.lineCapacity[l]);
+      const k = Math.min(Math.floor(s.itemPos[slot] / CELL), cells - 1);
+      const cell = head - k;
+      belt.push({
+        cell: cellKey(g.cellXZ[cell * 2], g.cellXZ[cell * 2 + 1]),
+        within: s.itemPos[slot] - k * CELL,
+        item: g.items[s.itemId[slot]],
+      });
+    }
+  }
+  const buildings: Snapshot['buildings'] = new Map();
+  g.buildings.forEach((building, b) => {
+    const slots: { item: ItemId; count: number }[] = [];
+    for (let i = 0; i < g.inSlotCount[b] + g.outSlotCount[b]; i++) {
+      const slot = g.slotStart[b] + i;
+      if (s.slotItem[slot] >= 0 && s.slotCount[slot] > 0) {
+        slots.push({ item: g.items[s.slotItem[slot]], count: s.slotCount[slot] });
+      }
+    }
+    buildings.set(building.handle, {
+      slots,
+      active: s.activeRecipe[b] >= 0 ? g.recipes[s.activeRecipe[b]] : null,
+      pinned: s.pinnedRecipe[b] >= 0 ? g.recipes[s.pinnedRecipe[b]] : null,
+      progress: s.progress[b],
+      cursor: s.cursor[b],
+    });
+  });
+  return { tick: s.tick, belt, buildings };
+}
+
+function restoreSnapshot(g: FactoryGraph, s: FactoryState, snapshot: Snapshot): void {
+  // Belt items, re-spaced in head-first order on the lines that now hold their cells.
+  const cellLine = new Map<number, { line: number; fromHead: number }>();
+  for (let l = 0; l < g.lineCount; l++) {
+    const cells = g.lineCellCount[l];
+    for (let i = 0; i < cells; i++) {
+      const cell = g.lineCellStart[l] + i;
+      cellLine.set(cellKey(g.cellXZ[cell * 2], g.cellXZ[cell * 2 + 1]), {
+        line: l,
+        fromHead: cells - 1 - i,
+      });
+    }
+  }
+  const perLine = new Map<number, { pos: number; item: number }[]>();
+  for (const entry of snapshot.belt) {
+    const at = cellLine.get(entry.cell);
+    if (!at) continue;
+    const list = perLine.get(at.line) ?? [];
+    list.push({ pos: at.fromHead * CELL + entry.within, item: g.itemIndex.get(entry.item)! });
+    perLine.set(at.line, list);
+  }
+  for (const [line, list] of perLine) {
+    list.sort((a, b) => a.pos - b.pos);
+    const base = g.lineItemStart[line];
+    const entry = g.lineLength[line] - g.beltSpacing;
+    let limit = 0;
+    let count = 0;
+    for (const { pos, item } of list) {
+      const placed = Math.max(pos, limit);
+      if (placed > entry || count >= g.lineCapacity[line]) break;
+      s.itemPos[base + count] = placed;
+      s.itemId[base + count] = item;
+      limit = placed + g.beltSpacing;
+      count++;
+    }
+    s.lineItems[line] = count;
+  }
+
+  g.buildings.forEach((building, b) => {
+    const old = snapshot.buildings.get(building.handle);
+    if (!old) return;
+    const start = g.slotStart[b];
+    const slots = g.inSlotCount[b] + g.outSlotCount[b];
+    if (g.nodeKind[g.lineCount + b] === NODE_STORAGE) {
+      old.slots.slice(0, slots).forEach(({ item, count }, i) => {
+        s.slotItem[start + i] = g.itemIndex.get(item)!;
+        s.slotCount[start + i] = count;
+      });
+    } else {
+      for (const { item, count } of old.slots) {
+        const index = g.itemIndex.get(item)!;
+        for (let i = 0; i < slots; i++) {
+          if (s.slotItem[start + i] === index) {
+            s.slotCount[start + i] = count;
+            break;
+          }
+        }
+      }
+    }
+    const active = old.active === null ? undefined : g.recipeIndex.get(old.active);
+    s.activeRecipe[b] = active ?? -1;
+    s.progress[b] = active === undefined && old.active !== null ? 0 : old.progress;
+    s.pinnedRecipe[b] = old.pinned === null ? -1 : (g.recipeIndex.get(old.pinned) ?? -1);
+    s.cursor[b] = old.cursor;
+  });
+}

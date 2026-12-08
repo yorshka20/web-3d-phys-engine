@@ -96,6 +96,8 @@ importers:
         specifier: 4.0.3
         version: 4.0.3
 
+  packages/factory: {}
+
   packages/hgrp:
     dependencies:
       gl-matrix:
