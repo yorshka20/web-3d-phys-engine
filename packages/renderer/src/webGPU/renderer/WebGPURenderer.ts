@@ -299,6 +299,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         load: (url) => AssetLoader.loadTextureFromURL(url, url),
       },
       this.resourceManager.graph,
+      this.materialFamilies,
     );
     // An evicted asset's GPU copies go with it
     this.stopAssetEvictions = assetRegistry.onEvicted((assetId) =>

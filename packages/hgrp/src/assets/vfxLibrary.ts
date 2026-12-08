@@ -1,8 +1,8 @@
-import { type ByteSource, readJson } from '../download';
-import type { GLTFModel, GLTFPrimitive } from '../GltfModel';
-import type { EntityVfxFile } from './entityTypes';
-import type { EntityRenderVfxAsset, ParticleEffectResources } from './resources';
-import type { VfxEffect } from './types';
+import { type ByteSource, readJson } from '@renderer/assets/download';
+import type { GLTFModel, GLTFPrimitive } from '@renderer/assets/GltfModel';
+import type { EntityVfxFile } from '@renderer/assets/vfx/entityTypes';
+import type { EntityRenderVfxAsset, ParticleEffectResources } from '@renderer/assets/vfx/resources';
+import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
   createHGRPMaterialFromPreset,
   type HGRPMaterialDescriptor,
@@ -11,11 +11,11 @@ import {
   hgrpUndrawnReason,
   hgrpVariantForShader,
   unityFaceCulling,
-} from '../../material/hgrp/descriptor';
-import { hgrpParticleVariantForShader } from '../../material/hgrp/particle';
-import { WebGPUMaterialDescriptor } from '../../material/types';
-import { AssetLoader } from '../../webGPU/core/AssetLoader';
-import { assetRegistry } from '../../webGPU/core/AssetRegistry';
+} from '@renderer/material/hgrp/descriptor';
+import { hgrpParticleVariantForShader } from '@renderer/material/hgrp/particle';
+import { WebGPUMaterialDescriptor } from '@renderer/material/types';
+import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 
 // The cooked effect library (`<hgrp root>/_vfx/`, hgrp-cook vfx) as the particle
 // simulation consumes it. Effects and their presets come in packs (`packs/`,

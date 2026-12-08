@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   FrameData,
   ParticleBatch,
@@ -6,8 +6,17 @@ import type {
   RenderMaterialOverride,
 } from '../../../../frame/types';
 import { createHGRPMaterialFromPreset, HGRPMaterialDescriptor } from '../../../../material/hgrp';
+import { MaterialFamilies } from '../../../core/materialFamily';
 import { ResourceGraph } from '../../../core/resourceGraph';
+import { createHGRPMaterialFamily } from '../../../hgrp/family';
 import { EntityVfxResolver } from '../EntityVfxResolver';
+
+// The HGRP family's layout tables read the WebGPU flag constants at import
+vi.hoisted(() => {
+  Object.assign(globalThis, { GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 } });
+});
+
+const families = new MaterialFamilies([createHGRPMaterialFamily()]);
 
 function override(partial: Partial<RenderMaterialOverride>): RenderMaterialOverride {
   return { keywords: [], floats: {}, vectors: {}, textures: {}, ...partial };
@@ -68,9 +77,11 @@ describe('EntityVfxResolver', () => {
       override: override({ floats: { _TintColorAlpha: 0.25 } }),
     };
     const input = frame([], [plain, curved] as unknown as ParticleBatch[]);
-    const { particles } = await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(
-      input,
-    );
+    const { particles } = await new EntityVfxResolver(
+      NO_TEXTURES,
+      new ResourceGraph(),
+      families,
+    ).resolve(input);
     expect(particles[0]).toBe(plain);
     expect(particles[1].materialKey).toBe('hgrp_fx_sheet#vfx:e:1');
     expect((particles[1].material as HGRPMaterialDescriptor).floats._TintColorAlpha).toBe(0.25);
@@ -80,9 +91,9 @@ describe('EntityVfxResolver', () => {
 
   it('leaves a frame without entity VFX as it is', async () => {
     const input = frame([draw({})]);
-    expect(await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(input)).toBe(
-      input,
-    );
+    expect(
+      await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph(), families).resolve(input),
+    ).toBe(input);
   });
 
   it('gives an overridden draw its own material and draws the overlays after it on its geometry', async () => {
@@ -104,9 +115,11 @@ describe('EntityVfxResolver', () => {
       }),
       other,
     ]);
-    const { renderables } = await new EntityVfxResolver(NO_TEXTURES, new ResourceGraph()).resolve(
-      input,
-    );
+    const { renderables } = await new EntityVfxResolver(
+      NO_TEXTURES,
+      new ResourceGraph(),
+      families,
+    ).resolve(input);
 
     expect(renderables.map((r) => r.materialKey)).toEqual([
       'hgrp_c_cloth#vfx:e1',
@@ -137,7 +150,7 @@ describe('EntityVfxResolver', () => {
   it("releases a derived material's record with the entity that derived it", async () => {
     const graph = new ResourceGraph();
     const textures = { has: () => true, load: async () => {} };
-    const resolver = new EntityVfxResolver(textures, graph);
+    const resolver = new EntityVfxResolver(textures, graph, families);
     const dissolving = (textures: Record<string, string>) =>
       frame([draw({ vfx: { key: 'e1', override: override({ textures }), overlays: [] } })]);
     const keyOf = async (input: FrameData) => (await resolver.resolve(input)).renderables[0];

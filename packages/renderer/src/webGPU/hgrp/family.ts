@@ -1,5 +1,7 @@
+import type { RenderMaterialOverride } from '../../frame/types';
 import {
   HGRP_STENCIL_EYE_BIT,
+  hgrpApplyMaterialOverride,
   hgrpDepthWriteProperty,
   hgrpDrawListGateOn,
   hgrpCastsCharacterShadow,
@@ -202,6 +204,34 @@ export class HGRPMaterialFamily implements MaterialFamily {
     clipLayout: () => getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
     bindClip: (source) => this.binder.ensureDissolveClipBindGroup(source),
   };
+
+  applyOverride(
+    base: HGRPMaterialDescriptor,
+    override: RenderMaterialOverride,
+    materialKey: string,
+    textureAssetId: (url: string) => string | undefined,
+    report: (id: string, message: string) => void,
+  ): HGRPMaterialDescriptor {
+    const { material, unknown, dropped } = hgrpApplyMaterialOverride(
+      base,
+      override,
+      materialKey,
+      textureAssetId,
+    );
+    for (const name of unknown) {
+      report(
+        `${base.variant}:${name}`,
+        `[EntityVfx] ${base.variant} does not read ${name} (set by an entity VFX override)`,
+      );
+    }
+    for (const entry of dropped) {
+      report(
+        `${base.materialKey}:${entry.subsystem}`,
+        `[EntityVfx] ${base.materialName}: ${entry.subsystem} switched on without ${entry.missing.join('/')}, left off`,
+      );
+    }
+    return material;
+  }
 }
 
 /** The HGRP material family, as the renderer draws it. */

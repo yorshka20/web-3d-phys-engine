@@ -8,7 +8,7 @@ import {
   readJson,
   urlByteSource,
 } from '@renderer/assets/download';
-import type { VfxLibrarySource } from '@renderer/assets/vfx/library';
+import type { VfxLibrarySource } from './vfxLibrary';
 import {
   type HGRPAssetKind,
   type HGRPAssetManifest,

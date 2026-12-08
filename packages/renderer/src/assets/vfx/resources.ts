@@ -1,6 +1,6 @@
 import type { ParticleBatch } from '../../frame/types';
 import type { GeometryData } from '../../geometry/GeometryFactory';
-import type { HGRPMaterialDescriptor } from '../../material/hgrp/descriptor';
+import type { FamilyMaterialDescriptor } from '../../material/types';
 import type { EntityVfx } from './entityTypes';
 
 export type ParticleMaterial = ParticleBatch['material'];
@@ -30,9 +30,9 @@ export interface ParticleEffectResources {
 export interface EntityRenderVfxAsset {
   effect: EntityVfx;
   // An additive effect's material; without one the effect draws nothing
-  overlay?: { materialKey: string; material: HGRPMaterialDescriptor };
+  overlay?: { materialKey: string; material: FamilyMaterialDescriptor };
   // A dissolve effect's _DissolveTex
   dissolveTexture?: string;
   // An afterimage effect's ghost material; without one the effect draws nothing
-  capture?: { materialKey: string; material: HGRPMaterialDescriptor };
+  capture?: { materialKey: string; material: FamilyMaterialDescriptor };
 }

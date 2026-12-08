@@ -1,6 +1,6 @@
 import type { VfxVertexStream } from '../../assets/vfx/types';
-import type { FrameData } from '../../frame/types';
-import type { MaterialPipelineFacts } from '../../material/types';
+import type { FrameData, RenderMaterialOverride } from '../../frame/types';
+import type { FamilyMaterialDescriptor, MaterialPipelineFacts } from '../../material/types';
 import type { MaterialSource } from './MaterialBinder';
 import type { MaterialDepthFacts } from './pipeline/types';
 import type { ShaderModule } from './shaders/types/shader';
@@ -118,6 +118,21 @@ export interface MaterialFamily {
   createForwardStage?(globals: ForwardStageGlobals): FamilyForwardStage;
   /** The family's materials in the depth-only passes; none if they draw in neither. */
   readonly depth?: FamilyDepthHooks;
+
+  /**
+   * A material of the family under a runtime property override (an entity VFX, an effect
+   * clip's material curves): a material of its own, identified by `materialKey`.
+   * `textureAssetId` maps an override texture URL to its registered asset; undefined keeps the
+   * material's own texture. What of the override the material does not apply goes to `report`,
+   * once per `id`. None: the family's materials take no overrides.
+   */
+  applyOverride?(
+    material: FamilyMaterialDescriptor,
+    override: RenderMaterialOverride,
+    materialKey: string,
+    textureAssetId: (url: string) => string | undefined,
+    report: (id: string, message: string) => void,
+  ): FamilyMaterialDescriptor;
 
   /** The family's fixed shader modules, registered with the renderer's catalog. */
   shaderModules(): ShaderModule[];

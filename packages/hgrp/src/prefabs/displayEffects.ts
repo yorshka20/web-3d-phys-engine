@@ -11,7 +11,7 @@ import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vf
 import type { HGRPContent } from '../content';
 import type { HGRPCharacter } from './character';
 import { hgrpVfxDisplayConfig } from './clipEffects';
-import type { LoadedVfxEffect } from '@renderer/assets/vfx/library';
+import type { LoadedVfxEffect } from '../assets/vfxLibrary';
 
 // The particle effects a character's display config plays outside its Animator
 // (CharUIModelMono): the weapon change effects, fired when a weapon is put in its hands, and the

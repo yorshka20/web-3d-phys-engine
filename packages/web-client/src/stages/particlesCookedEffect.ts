@@ -12,10 +12,10 @@ import {
   loadVfxEffect,
   type VfxLibrary,
   type VfxMaterialReport,
-} from '@renderer/assets/vfx/library';
+} from '@hgrp/assets/vfxLibrary';
 
 // The particles page's "Cooked effect" section: one effect of the cooked library
-// (`<hgrp root>/_vfx/`, loaded by renderer assets/vfx/library.ts as the HGRP stage loads it), played by the
+// (`<hgrp root>/_vfx/`, loaded by hgrp assets/vfxLibrary.ts as the HGRP stage loads it), played by the
 // real ParticleEffectComponent + ParticleSimulationSystem on a free clock, with what its
 // materials could not take on listed.
 

@@ -5,7 +5,8 @@ import {
   RenderEntityVfx,
   RenderMaterialOverride,
 } from '../../../frame/types';
-import { hgrpApplyMaterialOverride, HGRPMaterialDescriptor } from '../../../material/hgrp';
+import { type FamilyMaterialDescriptor, isFamilyMaterial } from '../../../material/types';
+import type { MaterialFamilies } from '../../core/materialFamily';
 import { entityRoot, type ResourceGraph } from '../../core/resourceGraph';
 
 /** Where override textures come from: the asset registry, keyed by the texture's URL. */
@@ -63,10 +64,11 @@ export class EntityVfxResolver {
   constructor(
     private readonly textures: EntityVfxTextureSource,
     private readonly graph: ResourceGraph,
+    private readonly families: MaterialFamilies,
   ) {}
 
   /**
-   * `report`: whether what does not apply (an override on a non-HGRP material, a property the
+   * `report`: whether what does not apply (an override on a material that takes none, a property the
    * material does not read) is reported — by a draw, not by a preload, which applies every
    * effect a renderer may get to it at once.
    */
@@ -88,18 +90,19 @@ export class EntityVfxResolver {
       }
       renderables.push(this.hostDraw(renderable, vfx, report));
       vfx.overlays.forEach((overlay, index) => {
-        const material = this.derive(
+        const derived = this.derive(
           renderable.entityId,
           overlay.material,
           overlay.override,
           `${overlay.materialKey}#vfx:${vfx.key}/${index}`,
           report,
         );
+        if (!derived) return;
         renderables.push({
           ...renderable,
           assetId: undefined,
-          material,
-          materialKey: material.materialKey,
+          material: derived.material,
+          materialKey: derived.materialKey,
           vfx: undefined,
         });
       });
@@ -108,52 +111,52 @@ export class EntityVfxResolver {
   }
 
   private particleDraw(batch: ParticleBatch, report: boolean): ParticleBatch {
-    if (!batch.override || batch.material.materialType !== 'hgrp') return batch;
-    const material = this.derive(
+    if (!batch.override || !isFamilyMaterial(batch.material)) return batch;
+    const derived = this.derive(
       batch.entityId,
-      batch.material as HGRPMaterialDescriptor,
+      batch.material,
       batch.override,
       `${batch.materialKey}#vfx:${batch.batchKey}`,
       report,
     );
-    return { ...batch, material, materialKey: material.materialKey, override: undefined };
+    if (!derived) return batch;
+    return { ...batch, ...derived, override: undefined };
   }
 
   private hostDraw(renderable: RenderData, vfx: RenderEntityVfx, report: boolean): RenderData {
     if (!vfx.override) {
       return { ...renderable, vfx: undefined };
     }
-    if (renderable.material.materialType !== 'hgrp') {
+    const derived = isFamilyMaterial(renderable.material)
+      ? this.derive(
+          renderable.entityId,
+          renderable.material,
+          vfx.override,
+          `${renderable.materialKey}#vfx:${vfx.key}`,
+          report,
+        )
+      : undefined;
+    if (!derived) {
       if (report)
         this.reportOnce(
           `host:${renderable.materialKey}`,
-          `[EntityVfx] ${renderable.materialKey}: a material override applies to HGRP materials only`,
+          `[EntityVfx] ${renderable.materialKey}: its material takes no material override`,
         );
       return { ...renderable, vfx: undefined };
     }
-    const material = this.derive(
-      renderable.entityId,
-      renderable.material as HGRPMaterialDescriptor,
-      vfx.override,
-      `${renderable.materialKey}#vfx:${vfx.key}`,
-      report,
-    );
-    return {
-      ...renderable,
-      assetId: undefined,
-      material,
-      materialKey: material.materialKey,
-      vfx: undefined,
-    };
+    return { ...renderable, assetId: undefined, ...derived, vfx: undefined };
   }
 
+  // Undefined when the material's family takes no overrides
   private derive(
     entityId: number,
-    base: HGRPMaterialDescriptor,
+    base: FamilyMaterialDescriptor,
     override: RenderMaterialOverride,
     key: string,
     report: boolean,
-  ): HGRPMaterialDescriptor {
+  ): { material: FamilyMaterialDescriptor; materialKey: string } | undefined {
+    const applyOverride = this.families.of(base.materialType)?.applyOverride;
+    if (!applyOverride) return undefined;
     const signature = Object.entries(override.textures)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([slot, url]) => `${slot}=${url}`)
@@ -171,25 +174,14 @@ export class EntityVfxResolver {
     const materialKey = entry.generation === 0 ? key : `${key}~${entry.generation}`;
     if (materialKey !== key) this.graph.hold(materialKey, key);
 
-    const { material, unknown, dropped } = hgrpApplyMaterialOverride(
+    const material = applyOverride(
       base,
       override,
       materialKey,
       (url) => (this.textures.has(url) ? url : undefined),
+      report ? (id, message) => this.reportOnce(id, message) : () => {},
     );
-    for (const name of report ? unknown : []) {
-      this.reportOnce(
-        `${base.variant}:${name}`,
-        `[EntityVfx] ${base.variant} does not read ${name} (set by an entity VFX override)`,
-      );
-    }
-    for (const entry of report ? dropped : []) {
-      this.reportOnce(
-        `${base.materialKey}:${entry.subsystem}`,
-        `[EntityVfx] ${base.materialName}: ${entry.subsystem} switched on without ${entry.missing.join('/')}, left off`,
-      );
-    }
-    return material;
+    return { material, materialKey };
   }
 
   private async loadTextures(renderables: readonly RenderData[]): Promise<void> {

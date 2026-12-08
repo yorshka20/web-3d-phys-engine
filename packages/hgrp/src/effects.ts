@@ -5,7 +5,7 @@ import {
   type LoadedVfxEffect,
   loadVfxEffect,
   type VfxLibrary,
-} from '@renderer/assets/vfx/library';
+} from './assets/vfxLibrary';
 import type { HGRPAssetSet } from './assets/assetSet';
 
 /**

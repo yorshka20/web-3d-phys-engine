@@ -61,6 +61,12 @@ export interface FamilyMaterialDescriptors {}
 
 export type FamilyMaterialDescriptor = FamilyMaterialDescriptors[keyof FamilyMaterialDescriptors];
 
+const RENDERER_MATERIAL_TYPES: ReadonlySet<string> = new Set(['normal', 'pmx', 'gltf']);
+
+export function isFamilyMaterial(material: BaseMaterial): material is FamilyMaterialDescriptor {
+  return !RENDERER_MATERIAL_TYPES.has(material.materialType);
+}
+
 // A PMX draw's entry in the frame contract. The GPU-side material (textures, uniform buffer,
 // bind group) is built by PMXMaterialProcessor from the asset and material index that RenderData
 // already carries; what travels with the renderable is only what picks the pipeline. Kept apart
