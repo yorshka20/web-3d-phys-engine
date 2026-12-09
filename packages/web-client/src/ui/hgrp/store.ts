@@ -33,8 +33,14 @@ import { sharpenSettings } from '@renderer/webGPU/renderer/passes/SharpenPass';
 import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
-import { HGRP_HDRIS, hgrpEnvironment, selectHGRPEnvironment } from '../../stages/hgrp/environment';
+import {
+  HGRP_HDRIS,
+  hgrpEnvironment,
+  selectHGRPEnvironment,
+  setHGRPSky,
+} from '../../stages/hgrp/environment';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
+import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
 import { SCENE_LIGHT_CAPACITY } from '@renderer/webGPU/renderer/sceneLights';
 import { countHGRPLights } from '@hgrp/render/lights';
 import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
@@ -953,6 +959,13 @@ export function selectLookPreset(id: string): void {
   }
 }
 
+/** Shows a set (or none), under the look it opens with when it names one. */
+export function selectScenery(world: World, id: HGRPSceneryId | 'none'): Promise<void> {
+  const scenery = HGRP_SCENERY.find((entry) => entry.id === id);
+  if (scenery && 'look' in scenery) selectLookPreset(scenery.look);
+  return selectHGRPScenery(world, id);
+}
+
 export function saveCurrentLook(label: string): void {
   const saved = saveLookPreset(label);
   patch({ looks: lookPresets(), activeLookId: saved.id });
@@ -1048,6 +1061,7 @@ export function getStageDebugOptions() {
     hgrpEnvironment,
     hdris: HGRP_HDRIS,
     selectHGRPEnvironment,
+    setHGRPSky,
     bloomSettings,
     tonemapSettings,
     taaSettings,

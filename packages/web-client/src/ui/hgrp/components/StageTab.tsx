@@ -43,6 +43,7 @@ export function StageTab() {
     hgrpEnvironment,
     hdris,
     selectHGRPEnvironment,
+    setHGRPSky,
     bloomSettings,
     tonemapSettings,
     taaSettings,
@@ -400,6 +401,14 @@ export function StageTab() {
               const done = selectHGRPEnvironment(value as typeof hgrpEnvironment.hdri);
               bump();
               void done.then(bump);
+            }}
+          />
+          <SwitchField
+            label={t.sky}
+            checked={hgrpEnvironment.sky}
+            onCheckedChange={(v) => {
+              setHGRPSky({ sky: v });
+              bump();
             }}
           />
           <SliderField

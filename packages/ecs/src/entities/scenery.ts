@@ -12,8 +12,10 @@ export interface SceneryProps {
   label: string;
   // A registered glTF asset
   assetId: string;
-  // Where the model's root sits in the world (column-major)
-  placement: ReadonlyMat4;
+  // Where each copy of the model's root sits in the world (column-major): every node of the
+  // model is instanced once per placement, so a repeated piece (a ground tile, a rock) stays one
+  // draw per primitive however many copies there are
+  placements: readonly ReadonlyMat4[];
   // InstanceBatch.cameraClearance of every batch but the ground's: the set never hides what the
   // camera frames, and never cuts away what the figure stands on
   cameraClearance?: InstanceBatch['cameraClearance'];
@@ -35,9 +37,9 @@ export function isSceneryGround(
 
 /**
  * Adds a static glTF model — a room, a building, a set — as instance batches: one batch per
- * primitive of each mesh, one instance per node that references the mesh. Instance batches are
- * shaded by the scene lighting (key light, environment IBL and probe), the same lighting the
- * characters stand in, and a mesh the document reuses across nodes is one draw.
+ * primitive of each mesh, one instance per node that references the mesh and placement.
+ * Instance batches are shaded by the scene lighting (key light, environment IBL and probe), the
+ * same lighting the characters stand in, and a mesh the document reuses across nodes is one draw.
  *
  * Skinned meshes and primitives whose material belongs to a material family are left out: a
  * scenery model is static PBR.
@@ -60,15 +62,16 @@ export function createScenery(world: World, props: SceneryProps): Entity {
 function sceneryBatches(
   entity: Entity,
   model: GLTFModel,
-  { assetId, placement, cameraClearance, ground }: SceneryProps,
+  { assetId, placements, cameraClearance, ground }: SceneryProps,
 ): InstanceBatch[] {
   const placed = new Map<number, mat4[]>();
   for (const instance of model.instances) {
     if (instance.skinIndex !== undefined) continue;
-    const world = mat4.multiply(mat4.create(), placement, instance.worldMatrix);
-    const list = placed.get(instance.meshIndex);
-    if (list) list.push(world);
-    else placed.set(instance.meshIndex, [world]);
+    let list = placed.get(instance.meshIndex);
+    if (!list) placed.set(instance.meshIndex, (list = []));
+    for (const placement of placements) {
+      list.push(mat4.multiply(mat4.create(), placement, instance.worldMatrix));
+    }
   }
 
   const batches: InstanceBatch[] = [];

@@ -9,6 +9,7 @@ import {
   seekPlayback,
   selectClipForCharacter,
   selectLookPreset,
+  selectScenery,
   setAboutOpen,
   setPlaybackPlaying,
   setStageGlobalScale,
@@ -22,13 +23,14 @@ import {
   setHGRPCharacterVisible,
   hgrpOnStage,
 } from './characters';
+import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { previewHGRPSkills } from './control';
 import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { HGRP_SCENERY, HGRPSceneryId, selectHGRPScenery } from './scenery';
+import { HGRP_SCENERY, HGRPSceneryId } from './scenery';
 import { chooseHGRPClipState, pickHGRPPlayingClip } from '@hgrp/prefabs/animator';
 import { ensureHGRPClip } from '@hgrp/prefabs/character';
 import { hgrpWeather, hgrpWeatherLoaded } from './weather';
@@ -84,6 +86,16 @@ function onStage(): HGRPStageCharacter[] {
 
 async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
   if (request.scale !== undefined) setStageGlobalScale(request.scale);
+  // A set opens with its own look, which a look the request names then replaces
+  if (request.scenery !== undefined) {
+    await selectScenery(
+      world,
+      oneOf<HGRPSceneryId | 'none'>('scenery', request.scenery, [
+        'none',
+        ...HGRP_SCENERY.map((entry) => entry.id),
+      ]),
+    );
+  }
   if (request.look !== undefined) {
     selectLookPreset(
       oneOf(
@@ -103,15 +115,8 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   // Whatever the request did to the environment, the picture waits for its image; a decoded
   // image is cached, so an unchanged one costs nothing
   await selectHGRPEnvironment(hgrpEnvironment.hdri);
-  if (request.scenery !== undefined) {
-    await selectHGRPScenery(
-      world,
-      oneOf<HGRPSceneryId | 'none'>('scenery', request.scenery, [
-        'none',
-        ...HGRP_SCENERY.map((entry) => entry.id),
-      ]),
-    );
-  }
+  // A look may light with the procedural sky; an HDRI the request names wins over it
+  if (request.hdri !== undefined) sceneEnvironment.source = 'hdri';
   if (request.page !== undefined) {
     setHGRPLightPage(oneOf<HGRPLightPage>('page', request.page, HGRP_LIGHT_PAGES), {
       fade: false,

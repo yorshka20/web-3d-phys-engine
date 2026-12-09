@@ -27,7 +27,17 @@ export const hgrpEnvironment = {
   hdri: 'studio' as HGRPHdriId,
   // The id whose image is in flight, so a newer selection wins over a slower earlier fetch
   loading: undefined as HGRPHdriId | undefined,
+  // The look shows its environment as the sky (a studio's HDRI is a light source, not a view)
+  sky: false,
+  // The set on stage is open to the sky; indoors, or on the bare stage floor, nothing is
+  openAir: false,
 };
+
+/** The sky is drawn where the look has one and the set is open to it. */
+export function setHGRPSky(change: { sky?: boolean; openAir?: boolean }): void {
+  Object.assign(hgrpEnvironment, change);
+  sceneEnvironment.background = hgrpEnvironment.sky && hgrpEnvironment.openAir;
+}
 
 const decoded = new Map<HGRPHdriId, Promise<EquirectImage>>();
 

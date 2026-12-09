@@ -1,4 +1,4 @@
-import { mat4 } from 'gl-matrix';
+import { mat4, quat } from 'gl-matrix';
 import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRenderComponent';
 import type { World } from '@ecs/core/ecs/World';
 import { createScenery, type SceneryGround } from '@ecs/entities/scenery';
@@ -8,23 +8,116 @@ import { createStore } from 'zustand/vanilla';
 
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import { hgrpStage } from './characters';
+import { setHGRPSky } from './environment';
+import { groundTileGLB } from './groundTile';
 
 // The sets a character can stand in: static glTF models authored in metres with their floor at
 // y = 0, placed in the stage's layout frame (its global scale and ground height) like the
-// characters. The stage's own floor plane is hidden while one is shown.
+// characters. An open-air set shows the look's environment as its sky and opens with the look it
+// names; any other look can be picked after. A set is a list of parts, each a model placed one or
+// more times (a part placed many times is still one draw per primitive). The stage's own floor
+// plane is hidden while one is shown.
+
+interface ScenePlacement {
+  // Layout metres on the ground plane
+  at: [x: number, z: number];
+  // Degrees about +Y
+  yaw?: number;
+  scale?: number;
+}
+
+type ScenePartSource =
+  | { kind: 'gltf'; url: string }
+  // A Poly Haven texture set tiled as ground (groundTile.ts): `metres` is the set's real-world size
+  | { kind: 'ground'; texture: string; metres: number };
+
+interface ScenePart {
+  // Names the part's registered asset, so a part shared by two sets is loaded once
+  name: string;
+  source: ScenePartSource;
+  placements: readonly ScenePlacement[];
+  ground?: SceneryGround;
+}
+
+const POLYHAVEN = import.meta.env.VITE_POLYHAVEN_ASSETS_BASE;
+
+function polyHavenModel(id: string, placements: readonly ScenePlacement[]): ScenePart {
+  return {
+    name: id,
+    source: { kind: 'gltf', url: `${POLYHAVEN}/${id}/${id}_1k.gltf` },
+    placements,
+  };
+}
+
+function groundGrid(tile: number, tilesPerSide: number): ScenePlacement[] {
+  const first = (-(tilesPerSide - 1) / 2) * tile;
+  return Array.from({ length: tilesPerSide * tilesPerSide }, (_, i) => ({
+    at: [first + (i % tilesPerSide) * tile, first + Math.floor(i / tilesPerSide) * tile],
+  }));
+}
+
+const FOREST_GROUND_METRES = 3.15;
+
 export const HGRP_SCENERY = [
   {
     id: 'sponza',
-    // Khronos glTF sample (CC BY 3.0, Crytek / Frank Meinl): fetched like stages/gltf.ts
-    url: `${import.meta.env.VITE_GLTF_SAMPLES_BASE}/Sponza/glTF/Sponza.gltf`,
-    // The courtyard floor, its kerbs and steps, the gallery floor
-    ground: [
-      { mesh: 0, primitive: 46 },
-      { mesh: 0, primitive: 45 },
-      { mesh: 0, primitive: 9 },
+    sky: false,
+    parts: [
+      {
+        name: 'sponza',
+        // Khronos glTF sample (CC BY 3.0, Crytek / Frank Meinl): fetched like stages/gltf.ts
+        source: {
+          kind: 'gltf',
+          url: `${import.meta.env.VITE_GLTF_SAMPLES_BASE}/Sponza/glTF/Sponza.gltf`,
+        },
+        placements: [{ at: [0, 0] }],
+        // The courtyard floor, its kerbs and steps, the gallery floor
+        ground: [
+          { mesh: 0, primitive: 46 },
+          { mesh: 0, primitive: 45 },
+          { mesh: 0, primitive: 9 },
+        ],
+      },
     ],
   },
-] as const satisfies readonly { id: string; url: string; ground?: SceneryGround }[];
+  {
+    // Open air under the environment alone: a forest-floor patch with rocks, a fallen trunk
+    // and ferns around the characters. Poly Haven assets, all CC0.
+    id: 'meadow',
+    sky: true,
+    look: 'day',
+    parts: [
+      {
+        name: 'ground_forest_ground_04',
+        source: { kind: 'ground', texture: 'forest_ground_04', metres: FOREST_GROUND_METRES },
+        placements: groundGrid(FOREST_GROUND_METRES, 12),
+        ground: 'all',
+      },
+      polyHavenModel('boulder_01', [
+        { at: [-4.5, -6], yaw: 30, scale: 1.6 },
+        { at: [6, -7.5], yaw: 200, scale: 2.4 },
+      ]),
+      polyHavenModel('namaqualand_boulder_02', [
+        { at: [7.5, -1.5], yaw: 70, scale: 1.2 },
+        { at: [-7.5, 1], yaw: 150 },
+      ]),
+      polyHavenModel('dead_tree_trunk', [{ at: [-2.5, -4], yaw: 20 }]),
+      polyHavenModel('fern_02', [
+        { at: [-2, -2.2], yaw: 0, scale: 1.2 },
+        { at: [2.6, -2.8], yaw: 90 },
+        { at: [-5.2, -4], yaw: 45, scale: 1.5 },
+        { at: [5.8, -5], yaw: 160, scale: 1.3 },
+        { at: [3.6, 2.4], yaw: 250 },
+        { at: [-3.4, 2.2], yaw: 300, scale: 1.1 },
+      ]),
+    ],
+  },
+] as const satisfies readonly {
+  id: string;
+  sky: boolean;
+  look?: string;
+  parts: readonly ScenePart[];
+}[];
 
 export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'];
 
@@ -77,31 +170,57 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
   if (scenery) floorSettings.mode = 'hidden';
   else if (shown.length > 0 && floorSettings.mode === 'hidden') floorSettings.mode = 'checker';
   applyFloorSettings();
+  setHGRPSky({ openAir: scenery?.sky ?? false });
   if (!scenery) return;
 
-  const assetId = `scenery_${scenery.id}`;
-  if (!assetRegistry.getAssetDescriptor(assetId)) {
-    hgrpScenery.setState({ loading: scenery.id });
-    try {
-      await AssetLoader.loadAssets([
-        { type: 'gltf_model_url', url: scenery.url, assetId, priority: 'normal' },
-      ]);
-    } finally {
-      hgrpScenery.setState({ loading: undefined });
-    }
+  const parts: readonly ScenePart[] = scenery.parts;
+  hgrpScenery.setState({ loading: scenery.id });
+  try {
+    await Promise.all(parts.map(loadScenePart));
+  } finally {
+    hgrpScenery.setState({ loading: undefined });
   }
   const { globalScale, groundY } = hgrpStage;
-  const placement = mat4.fromRotationTranslationScale(
-    mat4.create(),
-    [0, 0, 0, 1],
-    [0, groundY, 0],
-    [globalScale, globalScale, globalScale],
+  for (const part of parts) {
+    createScenery(world, {
+      label: LABEL_PREFIX + id,
+      assetId: scenePartAssetId(part),
+      placements: part.placements.map(({ at, yaw = 0, scale = 1 }) =>
+        mat4.fromRotationTranslationScale(
+          mat4.create(),
+          quat.fromEuler(quat.create(), 0, yaw, 0),
+          [at[0] * globalScale, groundY, at[1] * globalScale],
+          [globalScale * scale, globalScale * scale, globalScale * scale],
+        ),
+      ),
+      cameraClearance: CAMERA_CLEARANCE,
+      ground: part.ground,
+    });
+  }
+}
+
+function scenePartAssetId(part: ScenePart): string {
+  return `scenery_${part.name}`;
+}
+
+async function loadScenePart(part: ScenePart): Promise<void> {
+  const assetId = scenePartAssetId(part);
+  if (assetRegistry.getAssetDescriptor(assetId)) return;
+  const { source } = part;
+  if (source.kind === 'gltf') {
+    await AssetLoader.loadAssets([
+      { type: 'gltf_model_url', url: source.url, assetId, priority: 'normal' },
+    ]);
+    return;
+  }
+  const maps = `${POLYHAVEN}/${source.texture}/textures/${source.texture}`;
+  const glb = await groundTileGLB(
+    {
+      baseColor: `${maps}_diff_1k.jpg`,
+      normal: `${maps}_nor_gl_1k.jpg`,
+      roughness: `${maps}_rough_1k.jpg`,
+    },
+    source.metres,
   );
-  createScenery(world, {
-    label: LABEL_PREFIX + id,
-    assetId,
-    placement,
-    cameraClearance: CAMERA_CLEARANCE,
-    ground: scenery.ground,
-  });
+  await AssetLoader.loadGLB({ id: assetId, read: async () => glb }, assetId);
 }

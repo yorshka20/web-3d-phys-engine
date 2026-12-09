@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 import { gltfLoader, wgslLoader } from '../../scripts/vite-asset-loaders.ts';
 import { lowerDecorators } from '../../scripts/vite-decorators.ts';
 import { hgrpAssetManifestDevPlugin } from './hgrpAssets.ts';
+import { polyHavenAssetsDevPlugin } from './polyHavenAssets.ts';
 
 const packageJson = fs.readJSONSync(resolve(import.meta.dirname, '../../package.json'));
 
@@ -74,6 +75,7 @@ export default defineConfig(({ mode, command }) => {
       wgslLoader(),
       gltfLoader(),
       hgrpAssetManifestDevPlugin(),
+      polyHavenAssetsDevPlugin(),
       ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
     ],
     worker: {

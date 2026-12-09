@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../../stages/hgrp/scenery';
-import { getWorkbenchWorld } from '../store';
+import { HGRP_SCENERY, type HGRPSceneryId } from '../../../stages/hgrp/scenery';
+import { getWorkbenchWorld, selectScenery } from '../store';
 import { LazyAccordion, SectionDefinition, SelectField } from './ControlFields';
 import { useScenery } from './hooks';
 import { useMessages } from './messages';
@@ -63,7 +63,7 @@ function SceneryFields() {
         }))}
         onValueChange={(value) => {
           const world = getWorkbenchWorld();
-          if (world) void selectHGRPScenery(world, value as HGRPSceneryId | 'none');
+          if (world) void selectScenery(world, value as HGRPSceneryId | 'none');
         }}
       />
     </div>
