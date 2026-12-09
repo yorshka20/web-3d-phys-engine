@@ -1,7 +1,7 @@
 import { mat4 } from 'gl-matrix';
 import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRenderComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { createScenery } from '@ecs/entities/scenery';
+import { createScenery, type SceneryGround } from '@ecs/entities/scenery';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { createStore } from 'zustand/vanilla';
@@ -17,16 +17,21 @@ export const HGRP_SCENERY = [
     id: 'sponza',
     // Khronos glTF sample (CC BY 3.0, Crytek / Frank Meinl): fetched like stages/gltf.ts
     url: `${import.meta.env.VITE_GLTF_SAMPLES_BASE}/Sponza/glTF/Sponza.gltf`,
+    // The courtyard floor, its kerbs and steps, the gallery floor
+    ground: [
+      { mesh: 0, primitive: 46 },
+      { mesh: 0, primitive: 45 },
+      { mesh: 0, primitive: 9 },
+    ],
   },
-] as const;
+] as const satisfies readonly { id: string; url: string; ground?: SceneryGround }[];
 
 export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'];
 
 const LABEL_PREFIX = 'scenery:';
-// The circle about the camera's target a set is cleared from, as a fraction of the view's half
-// height, and the metres before the target that stay (the ground at the character's feet)
-const CAMERA_CLEARANCE_SCREEN = 0.7;
-const CAMERA_CLEARANCE_MARGIN_METRES = 0.5;
+// The circle about the camera's target a set is cleared from (its ground excepted), as a
+// fraction of the view's half height
+const CAMERA_CLEARANCE = 0.7;
 
 export interface HGRPSceneryState {
   // The set last asked for
@@ -96,9 +101,7 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
     label: LABEL_PREFIX + id,
     assetId,
     placement,
-    cameraClearance: {
-      screen: CAMERA_CLEARANCE_SCREEN,
-      margin: CAMERA_CLEARANCE_MARGIN_METRES * globalScale,
-    },
+    cameraClearance: CAMERA_CLEARANCE,
+    ground: scenery.ground,
   });
 }

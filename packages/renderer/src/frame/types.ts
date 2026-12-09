@@ -377,11 +377,10 @@ export interface InstanceBatch {
   // World-space box around every instance: a batch with one is skipped while it lies outside
   // the camera's view; one without is always drawn
   bounds?: { min: Vec3; max: Vec3 };
-  // What of this batch dithers out so it never hides what the view frames: its surfaces in a
-  // circle about the camera's target, `screen` of the view's half height across (one size on
-  // screen at every depth and zoom), nearer the camera than `margin` world units before the
-  // target. A glTF material's batch only
-  cameraClearance?: { screen: number; margin: number };
+  // What of this batch dithers out so it never hides what the view frames: its surfaces nearer
+  // the camera than its target, in a circle about the target this fraction of the view's half
+  // height across (one size on screen at every depth and zoom). A glTF material's batch only
+  cameraClearance?: number;
   records: InstanceRecords;
 }
 

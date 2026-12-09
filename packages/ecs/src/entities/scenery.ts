@@ -14,8 +14,23 @@ export interface SceneryProps {
   assetId: string;
   // Where the model's root sits in the world (column-major)
   placement: ReadonlyMat4;
-  // InstanceBatch.cameraClearance of every batch: the set never hides what the camera frames
+  // InstanceBatch.cameraClearance of every batch but the ground's: the set never hides what the
+  // camera frames, and never cuts away what the figure stands on
   cameraClearance?: InstanceBatch['cameraClearance'];
+  // What of the model is ground: surfaces figures stand and walk on
+  ground?: SceneryGround;
+}
+
+// The ground of a scenery model: all of it, or the listed primitives of its meshes
+export type SceneryGround = 'all' | readonly { mesh: number; primitive: number }[];
+
+export function isSceneryGround(
+  ground: SceneryGround | undefined,
+  mesh: number,
+  primitive: number,
+): boolean {
+  if (ground === 'all') return true;
+  return ground?.some((entry) => entry.mesh === mesh && entry.primitive === primitive) ?? false;
 }
 
 /**
@@ -45,7 +60,7 @@ export function createScenery(world: World, props: SceneryProps): Entity {
 function sceneryBatches(
   entity: Entity,
   model: GLTFModel,
-  { assetId, placement, cameraClearance }: SceneryProps,
+  { assetId, placement, cameraClearance, ground }: SceneryProps,
 ): InstanceBatch[] {
   const placed = new Map<number, mat4[]>();
   for (const instance of model.instances) {
@@ -71,7 +86,9 @@ function sceneryBatches(
         geometryData: primitive.geometry,
         materialKey: material.materialKey,
         material,
-        cameraClearance,
+        cameraClearance: isSceneryGround(ground, meshIndex, primitiveIndex)
+          ? undefined
+          : cameraClearance,
         records: { kind: 'static', count: matrices.length, data },
       });
     });

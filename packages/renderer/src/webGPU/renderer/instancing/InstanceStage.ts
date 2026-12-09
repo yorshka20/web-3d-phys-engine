@@ -230,13 +230,12 @@ export class InstanceStage {
     data.set(emission?.green ?? [0, 0, 0], 16);
     data.set(emission?.blue ?? [0, 0, 0], 20);
     const { position, target } = frameData.scene.camera;
-    data[24] = batch.cameraClearance?.screen ?? 0;
+    data[24] = batch.cameraClearance ?? 0;
     data[25] = Math.hypot(
       target[0] - position[0],
       target[1] - position[1],
       target[2] - position[2],
     );
-    data[26] = batch.cameraClearance?.margin ?? 0;
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(
