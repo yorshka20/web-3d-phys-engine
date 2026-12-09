@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import type { AnimationClip } from '../../clip/types';
+import { itemTimeAt, SequenceRun, sharesAt, type SequenceShare } from '../evaluate';
+import {
+  readSequence,
+  sequenceDuration,
+  writeSequence,
+  type Sequence,
+  type SequenceItem,
+} from '../types';
+
+const clip = (name: string, duration: number): AnimationClip =>
+  ({ name, channels: [], samplers: [], duration, events: [] }) as unknown as AnimationClip;
+
+const clips = new Map([
+  ['a', clip('a', 10)],
+  ['b', clip('b', 10)],
+]);
+
+function sequence(items: SequenceItem[]): Sequence {
+  return { name: 's', tracks: [{ kind: 'body', name: 'body', items }], sources: [] };
+}
+
+const weights = (shares: SequenceShare[]) => shares.map((s) => [s.item.source, s.weight]);
+
+describe('sequence evaluation', () => {
+  const a: SequenceItem = { source: 'a', start: 0, in: 2, out: 6 };
+  const b: SequenceItem = { source: 'b', start: 3, in: 0, out: 4, blendIn: 2 };
+
+  it('plays a cut from its in point, held at its out point', () => {
+    expect(itemTimeAt(a, 1)).toBe(3);
+    expect(itemTimeAt(a, 9)).toBe(6);
+    expect(itemTimeAt({ ...a, speed: 2 }, 1)).toBe(4);
+    expect(itemTimeAt({ ...a, loop: true }, 5)).toBe(3);
+  });
+
+  it('fades an item in over the one before it, which plays on', () => {
+    const shares: SequenceShare[] = [];
+    sharesAt([a, b], 2, shares);
+    expect(weights(shares)).toEqual([['a', 1]]);
+    sharesAt([a, b], 4, shares);
+    expect(weights(shares)).toEqual([
+      ['b', 0.5],
+      ['a', 0.5],
+    ]);
+    sharesAt([a, b], 5, shares);
+    expect(weights(shares)).toEqual([['b', 1]]);
+    // Before the first item, it holds its in point; in a gap, the last holds its out point
+    sharesAt([b], 1, shares);
+    expect(weights(shares)).toEqual([['b', 1]]);
+  });
+
+  it('gives the pose of a time alone, whatever was played before', () => {
+    const run = new SequenceRun(sequence([a, b]), (source) => source);
+    const source = (name: string) => clips.get(name);
+    run.seek(4);
+    const seeked = run.evaluate(source).map((c) => [c.clip.name, c.time, c.weight]);
+    const played = new SequenceRun(sequence([a, b]), (s) => s);
+    for (let k = 0; k < 40; k++) played.advance(0.1);
+    expect(played.evaluate(source).map((c) => [c.clip.name, c.time, c.weight])).toEqual(
+      seeked.map(([n, t, w]) => [
+        n,
+        expect.closeTo(t as number, 6),
+        expect.closeTo(w as number, 6),
+      ]),
+    );
+    expect(run.takeInertialization()).toBe(0);
+    // At an even share the item that came in last is the one playing
+    expect(run.current()?.clip.name).toBe('b');
+  });
+
+  it('wraps at the end when it loops, holds there when not', () => {
+    const run = new SequenceRun(sequence([a, b]), (s) => s);
+    expect(run.duration).toBe(7);
+    run.advance(8);
+    expect(run.time).toBeCloseTo(1);
+    run.loop = false;
+    run.advance(10);
+    expect(run.time).toBe(7);
+  });
+
+  it('leaves the share of a source not baked yet to the rest', () => {
+    const run = new SequenceRun(sequence([a, { ...b, source: 'missing' }]), (s) => s);
+    run.seek(4);
+    expect(run.evaluate((name) => clips.get(name)).map((c) => [c.clip.name, c.weight])).toEqual([
+      ['a', 1],
+    ]);
+  });
+
+  it('round-trips through its file', () => {
+    const s = sequence([a, b]);
+    expect(readSequence(writeSequence(s))).toEqual(s);
+    expect(sequenceDuration(s)).toBe(7);
+    expect(() => readSequence('{}')).toThrow();
+  });
+});
