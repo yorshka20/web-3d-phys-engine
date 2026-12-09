@@ -17,6 +17,7 @@ import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { animatorHash } from '@animation/clip/parameters';
 import type { ClothJson } from '@animation/cloth/cloth';
 import { attachFacialRig } from '@animation/facial/facial';
+import { hgrpFacialEmotion } from '../readers/emotion';
 import { attachHumanoidRig } from '@animation/humanoid/binding';
 import { nodePaths } from '@animation/rig';
 import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
@@ -418,7 +419,12 @@ export async function loadHGRPCharacterModel(
   }
   const { facial, cloth, attachments } = character.source;
   if (facial) {
-    attachFacialRig(model, await readJson(facial));
+    const rig = attachFacialRig(model, await readJson(facial));
+    // The library's copy of the resting emotion also carries its eye darting
+    const library = await content.emotions();
+    if (library?.emotions[rig.resting.name]) {
+      rig.resting = hgrpFacialEmotion(library, rig, rig.resting.name);
+    }
   }
   if (cloth) {
     attachSkinnedClothRig(model, await readJson<ClothJson>(cloth), { weave: options.weaveCloth });

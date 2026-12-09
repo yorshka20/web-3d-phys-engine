@@ -18,6 +18,8 @@ export class FacialComponent extends Component {
   blinkTime = -1;
   // Seconds until the next blink starts
   nextBlink = 0;
+  // Seconds of the emotion's eye darting played
+  speyeTime = 0;
 
   constructor() {
     super(FacialComponent.componentName);
@@ -30,5 +32,6 @@ export class FacialComponent extends Component {
     this.weights = undefined;
     this.blinkTime = -1;
     this.nextBlink = 0;
+    this.speyeTime = 0;
   }
 }

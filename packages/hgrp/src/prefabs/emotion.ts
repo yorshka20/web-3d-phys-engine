@@ -1,33 +1,7 @@
 import { FacialComponent } from '@ecs/components/rendering/FacialComponent';
-import { facialEmotion, type FacialEmotion, type FacialRig } from '@animation/facial/facial';
 import type { HGRPContent } from '../content';
-import type { HGRPEmotionLibrary } from '../formats/emotions';
+import { hgrpFacialEmotion } from '../readers/emotion';
 import { hgrpCharacterModel, type HGRPCharacter } from './character';
-
-/** An emotion of the library on a face rig: its pose and the blink it schedules. */
-export function hgrpFacialEmotion(
-  library: HGRPEmotionLibrary,
-  rig: FacialRig,
-  name: string,
-): FacialEmotion {
-  const emotion = library.emotions[name];
-  if (!emotion) throw new Error(`[hgrp] no emotion ${name} in the library`);
-  const anim = emotion.blink && library.anims[emotion.blink.anim];
-  return facialEmotion(
-    rig,
-    name,
-    emotion.pose,
-    emotion.blink &&
-      anim && {
-        interval: emotion.blink.interval,
-        intervalRandomRange: emotion.blink.intervalRandomRange,
-        speed: emotion.blink.speed,
-        duration: anim.duration,
-        sampleRate: library.sampleRate,
-        curves: anim.curves,
-      },
-  );
-}
 
 /** The emotion the character's face rests in now. */
 export function hgrpEmotionName(character: HGRPCharacter): string | undefined {

@@ -90,6 +90,22 @@ export interface FacialEmotion {
   name: string;
   pose: Float32Array;
   blink?: FacialBlink;
+  speye?: FacialSpeye;
+}
+
+/** The eye darting an emotion plays: a face animation looped under the pose, added to it. */
+export interface FacialSpeye {
+  speed: number;
+  duration: number;
+  sampleRate: number;
+  curves: { ctrl: number; values: Float32Array }[];
+}
+
+/** A face animation as the data gives it: dense weights per ctrl name. */
+export interface FacialAnimData {
+  duration: number;
+  sampleRate: number;
+  curves: Record<string, ArrayLike<number>>;
 }
 
 /** A blink as the data gives it: a face animation (dense per-ctrl weights) and its schedule. */
@@ -264,6 +280,7 @@ export function facialEmotion(
   name: string,
   weights: Readonly<Record<string, number>>,
   blinkData?: FacialBlinkData,
+  speyeData?: FacialAnimData & { speed: number },
 ): FacialEmotion {
   const { ctrlNames, ctrlIndex, ctrlRegion } = rig;
   const pose = new Float32Array(ctrlNames.length);
@@ -291,7 +308,30 @@ export function facialEmotion(
       return [curve];
     }),
   };
-  return { name, pose, blink };
+  const speye: FacialSpeye | undefined = speyeData && {
+    speed: speyeData.speed,
+    duration: speyeData.duration,
+    sampleRate: speyeData.sampleRate,
+    curves: Object.entries(speyeData.curves).flatMap(([ctrl, values]) => {
+      const c = ctrlIndex.get(ctrl);
+      return c === undefined ? [] : [{ ctrl: c, values: Float32Array.from(values) }];
+    }),
+  };
+  return { name, pose, blink, speye };
+}
+
+/** Add the eye darting at `time` (seconds of play, looped) to `weights`. */
+export function applySpeyeWeights(speye: FacialSpeye, time: number, weights: Float32Array): void {
+  const length = speye.duration * speye.sampleRate;
+  if (!(length > 0)) return;
+  const frame = (time * speye.sampleRate) % length;
+  const f0 = Math.floor(frame);
+  const u = frame - f0;
+  for (const { ctrl, values } of speye.curves) {
+    const a = values[Math.min(f0, values.length - 1)];
+    const b = values[Math.min(f0 + 1, values.length - 1)];
+    weights[ctrl] += a + (b - a) * u;
+  }
 }
 
 const sampleScratch = new Float32Array(1);
