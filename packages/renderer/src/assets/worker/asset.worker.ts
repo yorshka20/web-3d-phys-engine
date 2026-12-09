@@ -8,6 +8,7 @@ import { convertGLTFClipDocument } from '../gltfAnimations';
 import { applyGLTFDocumentEdits } from '../gltfEdits';
 import { withGLTFCodecs } from '../gltfIO';
 import { parseGLTFDocument } from '../gltfParse';
+import { generateMissingTangents } from '../gltfTangents';
 import { instantiateBasis, transcodeKTX2File, type BasisModule } from '../ktx2/basis';
 import type { AssetJobKind, AssetJobs } from './protocol';
 import { transferablesOf } from './transfer';
@@ -31,6 +32,7 @@ const jobs: {
         ? await reader.read(source.url)
         : await reader.readBinary(new Uint8Array(source.bytes));
     if (edits) applyGLTFDocumentEdits(doc, edits);
+    await generateMissingTangents(doc);
     return parseGLTFDocument(doc, posed);
   },
   async clip({ bytes, modelPaths }) {

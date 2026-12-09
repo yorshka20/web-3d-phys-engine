@@ -77,6 +77,9 @@ export default defineConfig(({ mode, command }) => {
       ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
     ],
     worker: {
+      // Module workers: the asset worker imports WebAssembly as an ES module (mikktspace), whose
+      // instantiation is a top-level await that a classic (iife) worker cannot hold
+      format: 'es',
       plugins: () => [lowerDecorators(), wgslLoader(), gltfLoader()],
       rolldownOptions: { treeshake: dropDiagnosticLogs },
     },
