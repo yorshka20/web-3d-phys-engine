@@ -571,3 +571,34 @@
   font-size: 11px;
   color: var(--hgrp-text-muted);
 }
+
+.hgrp-emotion-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 160px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--hgrp-border-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--hgrp-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hgrp-emotion-trigger:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.hgrp-emotion-popover {
+  width: min(280px, calc(100vw - 28px));
+}
+
+.hgrp-emotion-popover .hgrp-cmdk-list {
+  max-height: min(360px, 50vh);
+}

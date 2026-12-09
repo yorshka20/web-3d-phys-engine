@@ -3,6 +3,7 @@ import { IconButton, Popover, SegmentedControl, Select, Slider, Tooltip } from '
 import { ChevronDown, ChevronUp, ChevronsUpDown, Film, Pause, Play, Repeat } from 'lucide-react';
 import { ReactNode, useRef, useState } from 'react';
 import { ClipBrowser } from './ClipBrowser';
+import { EmotionPicker } from './EmotionPicker';
 import {
   seekPlayback,
   selectClipState,
@@ -175,6 +176,8 @@ export function TransportBar() {
               </Select.Content>
             </Select.Root>
           )}
+
+          <EmotionPicker subjectId={subjectId} />
 
           <div className="hgrp-transport-controls">
             <Tooltip content={playback.playing ? m.common.pause : m.common.play}>
