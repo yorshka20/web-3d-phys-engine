@@ -1,3 +1,4 @@
+import type { quat, vec3 } from 'gl-matrix';
 import { animatorHash } from '../clip/parameters';
 import { sampleClipParameter } from '../clip/parameters';
 import { clipTimeAt } from '../clip/pose';
@@ -42,6 +43,15 @@ export interface AnimContribution {
   // included); outside any state, the graph's own clock
   state: string | undefined;
   elapsed: number;
+  // Where the clip's carried frame (AnimationClip.frame) starts from: the frame it carries is
+  // this transform composed with the clip's own; none is the identity
+  origin?: ClipOrigin;
+}
+
+/** A transform of a carried frame in the model's space: rotate, then translate. */
+export interface ClipOrigin {
+  translation: vec3;
+  rotation: quat;
 }
 
 /**

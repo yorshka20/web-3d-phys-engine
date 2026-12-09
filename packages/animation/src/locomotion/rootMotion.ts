@@ -1,6 +1,7 @@
 import { quat, vec3 } from 'gl-matrix';
 import type { AnimatedModel } from '../rig';
 import { sampleAnimationSampler } from '../clip/sampler';
+import type { ClipFrame } from '../clip/types';
 import { unityToModelSpace } from '../humanoid/binding';
 import { sampleHumanoidMotion, type HumanoidClip } from '../humanoid/clip';
 import type { HumanoidRoot } from '../humanoid/humanoid';
@@ -13,6 +14,7 @@ const wrap: HumanoidRoot = { translation: vec3.create(), rotation: quat.create()
 const sum = vec3.create();
 const sampled = new Float32Array(4);
 const carried = quat.create();
+const moved = vec3.create();
 
 /**
  * How far the frame's clips moved the character over the last advance (AnimContribution's
@@ -86,7 +88,7 @@ function relative(out: HumanoidRoot, a: HumanoidRoot, b: HumanoidRoot): void {
  * Where the frame's clips carry the character's own frame (AnimationClip.frame), blended by
  * weight: a clip without one stands the character where the entity is (identity), so a
  * transition into or out of a carried clip carries it back gradually. Identity for a frame of
- * no clips.
+ * no clips. A contribution's `origin` places where its clip's frame starts.
  */
 export function rootFrameOf(
   contributions: readonly AnimContribution[],
@@ -95,22 +97,37 @@ export function rootFrameOf(
   vec3.set(out.translation, 0, 0, 0);
   quat.identity(out.rotation);
   let total = 0;
-  for (const { clip, time, weight } of contributions) {
+  for (const { clip, time, weight, origin } of contributions) {
     if (weight <= 0) continue;
     total += weight;
-    const frame = clip.frame;
-    if (!frame) {
-      quat.slerp(out.rotation, out.rotation, quat.identity(carried), weight / total);
-      continue;
+    sampleCarriedFrame(clip.frame, time, moved, carried);
+    if (origin) {
+      vec3.transformQuat(moved, moved, origin.rotation);
+      vec3.add(moved, moved, origin.translation);
+      quat.multiply(carried, origin.rotation, carried);
     }
-    sampleAnimationSampler(frame.translation, time, 3, false, sampled, 0);
-    out.translation[0] += sampled[0] * weight;
-    out.translation[1] += sampled[1] * weight;
-    out.translation[2] += sampled[2] * weight;
-    sampleAnimationSampler(frame.rotation, time, 4, true, sampled, 0);
-    quat.set(carried, sampled[0], sampled[1], sampled[2], sampled[3]);
-    quat.slerp(out.rotation, out.rotation, quat.normalize(carried, carried), weight / total);
+    vec3.scaleAndAdd(out.translation, out.translation, moved, weight);
+    quat.slerp(out.rotation, out.rotation, carried, weight / total);
   }
   if (total > 0) vec3.scale(out.translation, out.translation, 1 / total);
   return out;
+}
+
+/** Where a clip's carried frame stands at `time` (identity for a clip that carries none). */
+export function sampleCarriedFrame(
+  frame: ClipFrame | undefined,
+  time: number,
+  translation: vec3,
+  rotation: quat,
+): void {
+  if (!frame) {
+    vec3.set(translation, 0, 0, 0);
+    quat.identity(rotation);
+    return;
+  }
+  sampleAnimationSampler(frame.translation, time, 3, false, sampled, 0);
+  vec3.set(translation, sampled[0], sampled[1], sampled[2]);
+  sampleAnimationSampler(frame.rotation, time, 4, true, sampled, 0);
+  quat.set(rotation, sampled[0], sampled[1], sampled[2], sampled[3]);
+  quat.normalize(rotation, rotation);
 }

@@ -1,11 +1,15 @@
+import { quat, vec3 } from 'gl-matrix';
+import { sampleCarriedFrame } from '../locomotion/rootMotion';
 import type {
   AnimClipSource,
   AnimContribution,
   AnimLayerSample,
   AnimOverlaySample,
   AnimPlayback,
+  ClipOrigin,
 } from '../graph/program';
 import type { AnimPoseSource } from '../graph/source';
+import type { ClipFrame as AnimationClipFrame } from '../clip/types';
 import { sequenceDuration, type Sequence, type SequenceItem } from './types';
 
 const NO_OVERLAYS: AnimOverlaySample[] = [];
@@ -58,6 +62,53 @@ export function sharesAt(sorted: readonly SequenceItem[], t: number, out: Sequen
   }
 }
 
+const atTranslation = vec3.create();
+const atRotation = quat.create();
+const turned = vec3.create();
+
+// a ← a · (translation, rotation)
+function compose(a: ClipOrigin, translation: vec3, rotation: quat): void {
+  vec3.add(a.translation, a.translation, vec3.transformQuat(turned, translation, a.rotation));
+  quat.multiply(a.rotation, a.rotation, rotation);
+  quat.normalize(a.rotation, a.rotation);
+}
+
+/**
+ * Where each item's carried frame (AnimationClip.frame) starts, items by start: the first's in
+ * point stands at the entity's home, and every later item's in point where the item before it
+ * stands when it starts. So a cut picks up where the timeline left the character instead of
+ * jumping to wherever its source stood at that moment. `complete` is false while a clip is
+ * not attached (its frame counts as standing still).
+ */
+export function sequenceOrigins(
+  sorted: readonly SequenceItem[],
+  clipOf: (item: SequenceItem) => { frame?: AnimationClipFrame } | undefined,
+): { origins: ClipOrigin[]; complete: boolean } {
+  const origins: ClipOrigin[] = [];
+  let complete = true;
+  sorted.forEach((item, k) => {
+    const clip = clipOf(item);
+    if (!clip) complete = false;
+    const origin: ClipOrigin = { translation: vec3.create(), rotation: quat.create() };
+    if (k > 0) {
+      const previous = sorted[k - 1];
+      const before = origins[k - 1];
+      vec3.copy(origin.translation, before.translation);
+      quat.copy(origin.rotation, before.rotation);
+      const time = itemTimeAt(previous, item.start);
+      sampleCarriedFrame(clipOf(previous)?.frame, time, atTranslation, atRotation);
+      compose(origin, atTranslation, atRotation);
+    }
+    sampleCarriedFrame(clip?.frame, item.in, atTranslation, atRotation);
+    quat.invert(atRotation, atRotation);
+    vec3.transformQuat(atTranslation, atTranslation, atRotation);
+    vec3.negate(atTranslation, atTranslation);
+    compose(origin, atTranslation, atRotation);
+    origins.push(origin);
+  });
+  return { origins, complete };
+}
+
 /**
  * A sequence played on one character: the timeline's clock, and the pose its body track gives
  * at that time. The pose is a function of the time alone, so a seek needs nothing but the new
@@ -74,6 +125,8 @@ export class SequenceRun implements AnimPoseSource {
   private cut: number | undefined;
   private sorted: SequenceItem[] = [];
   private sortedOf: Sequence | undefined;
+  private origins: Map<SequenceItem, ClipOrigin> | undefined;
+  private originsNow: Map<SequenceItem, ClipOrigin> | undefined;
   private readonly shares: SequenceShare[] = [];
   private readonly output: AnimContribution[] = [];
   private readonly pool: AnimContribution[] = [];
@@ -118,6 +171,16 @@ export class SequenceRun implements AnimPoseSource {
     if (this.sortedOf !== this.sequence) {
       this.sorted = [...track.items].sort((a, b) => a.start - b.start);
       this.sortedOf = this.sequence;
+      this.origins = undefined;
+    }
+    if (!this.origins) {
+      const { origins, complete } = sequenceOrigins(this.sorted, (item) =>
+        clips(this.clipOf(item.source)),
+      );
+      const byItem = new Map(this.sorted.map((item, k) => [item, origins[k]]));
+      // A clip attached later moves the origins after it: worked out again next frame
+      if (complete) this.origins = byItem;
+      this.originsNow = byItem;
     }
     sharesAt(this.sorted, this.time, this.shares);
     let total = 0;
@@ -138,6 +201,7 @@ export class SequenceRun implements AnimPoseSource {
       contribution.previous = itemTimeAt(item, this.from);
       contribution.weight = weight;
       contribution.elapsed = Math.max(0, this.time - item.start);
+      contribution.origin = this.originsNow?.get(item);
       this.output.push(contribution);
       total += weight;
     }

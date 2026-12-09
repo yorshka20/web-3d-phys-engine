@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimationClip } from '../../clip/types';
+import { quat, vec3 } from 'gl-matrix';
+import { rootFrameOf } from '../../locomotion/rootMotion';
 import { itemTimeAt, SequenceRun, sharesAt, type SequenceShare } from '../evaluate';
 import {
   readSequence,
@@ -92,5 +94,42 @@ describe('sequence evaluation', () => {
     expect(readSequence(writeSequence(s))).toEqual(s);
     expect(sequenceDuration(s)).toBe(7);
     expect(() => readSequence('{}')).toThrow();
+  });
+
+  it('starts a cut where the item before it left the character', () => {
+    // Walks 1 m per second along x, turning nothing
+    const walk = {
+      ...clip('walk', 10),
+      frame: {
+        translation: {
+          input: Float32Array.of(0, 10),
+          output: Float32Array.of(0, 0, 0, 10, 0, 0),
+          interpolation: 'LINEAR' as const,
+        },
+        rotation: {
+          input: Float32Array.of(0),
+          output: Float32Array.of(0, 0, 0, 1),
+          interpolation: 'LINEAR' as const,
+        },
+      },
+    } as AnimationClip;
+    const run = new SequenceRun(
+      sequence([
+        { source: 'walk', start: 0, in: 0, out: 10 },
+        { source: 'walk', start: 10, in: 2, out: 10 },
+      ]),
+      (s) => s,
+    );
+    const out = { translation: vec3.create(), rotation: quat.create() };
+    const placed = (t: number) => {
+      run.seek(t);
+      return rootFrameOf(
+        run.evaluate(() => walk),
+        out,
+      ).translation[0];
+    };
+    expect(placed(9.9)).toBeCloseTo(9.9);
+    expect(placed(10)).toBeCloseTo(10);
+    expect(placed(13)).toBeCloseTo(13);
   });
 });
