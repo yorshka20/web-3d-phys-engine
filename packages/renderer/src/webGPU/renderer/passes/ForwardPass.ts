@@ -167,6 +167,7 @@ export class ForwardPass {
     const { opaque, instanced, transparent, distortion, afterDistortion, stages } = buildDrawLists(
       frameData,
       this.families,
+      { cull: frameData.config.enableFrustumCulling },
     );
     const frame: FrameResources = {
       pipelines: new Map(),

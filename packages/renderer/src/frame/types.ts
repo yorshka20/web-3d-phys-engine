@@ -373,6 +373,9 @@ export interface InstanceBatch {
   carrySpeed?: number;
   // Emission from the material's emissive map: a glTF material's batch only
   emission?: InstanceEmission;
+  // World-space box around every instance: a batch with one is skipped while it lies outside
+  // the camera's view; one without is always drawn
+  bounds?: { min: Vec3; max: Vec3 };
   records: InstanceRecords;
 }
 

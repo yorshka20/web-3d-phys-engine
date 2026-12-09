@@ -1,6 +1,7 @@
-import { mat4, type ReadonlyMat4 } from 'gl-matrix';
+import { mat4, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import { gltfGeometryId, type GLTFMaterial, type GLTFModel } from '@renderer/assets/GltfModel';
 import { MESH_INSTANCE, MESH_INSTANCE_FLOATS, type InstanceBatch } from '@renderer/frame/types';
+import type { Vec3 } from '@renderer/types/base';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { InstanceRenderComponent } from '../components/rendering/InstanceRenderComponent';
 import type { Entity } from '../core/ecs/Entity';
@@ -61,6 +62,7 @@ function sceneryBatches(
       const material = primitive.material as GLTFMaterial;
       batches.push({
         batchKey: `${entity.id}:m${meshIndex}p${primitiveIndex}`,
+        bounds: worldBounds(primitive.geometry.bounds, matrices),
         entityId: entity.numericId,
         assetId,
         geometryId: gltfGeometryId(assetId, meshIndex, primitiveIndex),
@@ -85,4 +87,30 @@ function instanceRecords(matrices: readonly mat4[]): Float32Array {
     data.set([-1, 0, 0, 0], o + MESH_INSTANCE.params);
   });
   return data;
+}
+
+// The world-space box around a primitive's local box under every instance matrix
+function worldBounds(
+  local: { min: Vec3; max: Vec3 },
+  matrices: readonly mat4[],
+): { min: Vec3; max: Vec3 } {
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const corner = vec3.create();
+  for (const m of matrices) {
+    for (let i = 0; i < 8; i++) {
+      vec3.set(
+        corner,
+        i & 1 ? local.max[0] : local.min[0],
+        i & 2 ? local.max[1] : local.min[1],
+        i & 4 ? local.max[2] : local.min[2],
+      );
+      vec3.transformMat4(corner, corner, m);
+      for (let a = 0; a < 3; a++) {
+        min[a] = Math.min(min[a], corner[a]);
+        max[a] = Math.max(max[a], corner[a]);
+      }
+    }
+  }
+  return { min, max };
 }

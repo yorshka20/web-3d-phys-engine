@@ -14,6 +14,7 @@ import type {
   MaterialFamily,
 } from '../../core/materialFamily';
 import { GeometryCacheItem } from '../../core/types';
+import { boxInFrustum, frustumPlanes } from './frustum';
 
 /**
  * One sortable draw in the frame's ordered draw lists.
@@ -244,6 +245,11 @@ export interface DrawListOptions {
    * a preload wants them, since their pipelines are what the frame they first fill in needs.
    */
   idleBatches?: boolean;
+  /**
+   * Leave out the instance batches whose bounds lie outside the camera's view. The frame's
+   * lists cull; a preload's do not, since what it builds is for whatever the camera turns to.
+   */
+  cull?: boolean;
 }
 
 /**
@@ -277,9 +283,15 @@ export function buildDrawLists(
     }
   }
 
+  const frustum = options.cull
+    ? frustumPlanes(frameData.scene.camera.viewProjectionMatrix)
+    : undefined;
   for (const batch of frameData.instances) {
-    const empty = batch.records.kind === 'upload' && batch.records.count === 0;
-    if (!empty || options.idleBatches) lists.instanced.push(instanceDraw(batch));
+    const { records, bounds } = batch;
+    const empty = records.kind !== 'stream' && records.count === 0;
+    if (empty && !options.idleBatches) continue;
+    if (frustum && bounds && !boxInFrustum(frustum, bounds.min, bounds.max)) continue;
+    lists.instanced.push(instanceDraw(batch));
   }
 
   lists.opaque.sort(
