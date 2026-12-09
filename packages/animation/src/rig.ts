@@ -1,4 +1,4 @@
-import { mat4 } from 'gl-matrix';
+import { mat4, quat, vec3 } from 'gl-matrix';
 import type { AnimationClip } from './clip/types';
 import type { ClothRig } from './cloth/cloth';
 import type { FacialRig } from './facial/facial';
@@ -24,6 +24,10 @@ export interface AnimatedModel {
   // The character's bone cloth bound to this hierarchy (attachClothRig): the chains a solver
   // moves over the animated pose, and the colliders they keep out of.
   cloth?: ClothRig;
+  // Nodes outside the hierarchy whose model-space matrix is a blend of two hierarchy nodes'
+  // (composeDerivedNodes), after the hierarchy is composed: bones a rig adds between the
+  // authored ones, which skins bind like any joint
+  derivedNodes?: DerivedNode[];
   meshes: readonly AnimatedMesh[];
   // The mesh-carrying nodes of the default scene, flattened
   instances: readonly AnimatedMeshInstance[];
@@ -51,6 +55,53 @@ export interface RigNode {
   children: number[]; // child node indices
 }
 
+/** A node placed `t` of the way from node `a`'s model-space matrix to node `b`'s. */
+export interface DerivedNode {
+  node: number;
+  a: number;
+  b: number;
+  t: number;
+}
+
+const blendScratch = {
+  ta: vec3.create(),
+  tb: vec3.create(),
+  sa: vec3.create(),
+  sb: vec3.create(),
+  ra: quat.create(),
+  rb: quat.create(),
+  ma: mat4.create(),
+  mb: mat4.create(),
+};
+
+/**
+ * `t` of the way from matrix `a` to matrix `b`: translation and scale interpolated, rotation
+ * slerped, so the blend of two rigid frames stays a rigid frame.
+ */
+export function blendMatrices(out: mat4, a: mat4, b: mat4, t: number): mat4 {
+  const s = blendScratch;
+  mat4.getTranslation(s.ta, a);
+  mat4.getTranslation(s.tb, b);
+  mat4.getScaling(s.sa, a);
+  mat4.getScaling(s.sb, b);
+  mat4.getRotation(s.ra, a);
+  mat4.getRotation(s.rb, b);
+  vec3.lerp(s.ta, s.ta, s.tb, t);
+  vec3.lerp(s.sa, s.sa, s.sb, t);
+  quat.slerp(s.ra, s.ra, s.rb, t);
+  return mat4.fromRotationTranslationScale(out, s.ra, s.ta, s.sa);
+}
+
+/** The model's derived nodes' matrices in `world` (16 per node), from their sources'. */
+export function composeDerivedNodes(model: AnimatedModel, world: Float32Array): void {
+  const s = blendScratch;
+  for (const d of model.derivedNodes ?? []) {
+    mat4.copy(s.ma, world.subarray(d.a * 16, d.a * 16 + 16));
+    mat4.copy(s.mb, world.subarray(d.b * 16, d.b * 16 + 16));
+    world.set(blendMatrices(s.ma, s.ma, s.mb, d.t), d.node * 16);
+  }
+}
+
 /** Every node's model-space matrix in the model's rest pose (its nodes' own TRS), 16 per node. */
 export function restWorldMatrices(model: AnimatedModel): Float32Array {
   const nodes = model.nodes ?? [];
@@ -65,6 +116,7 @@ export function restWorldMatrices(model: AnimatedModel): Float32Array {
     for (const child of n.children) visit(child, world);
   };
   for (const root of model.roots ?? []) visit(root, undefined);
+  composeDerivedNodes(model, out);
   return out;
 }
 

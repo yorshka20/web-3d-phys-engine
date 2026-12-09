@@ -440,8 +440,13 @@ export interface ClothJob {
   // The scene's wind: its world velocity (m/s) in xyz, the simulation time its gusts run on in w
   wind: Float32Array;
   dt: number;
-  // How much of the simulation shows over the animation, 0..1
-  weight: number;
+  // Damping ratio of the chains' pull back to the animated shape, acting on the particles'
+  // deviation from the animated motion: 1 follows the body's own motion without swinging, below
+  // 1 the cloth lags behind it and swings back past it
+  swingDamping: number;
+  // Per particle, how freely it moves, 0..1: below 1 it restores toward its animated pose that
+  // much harder (wholly at 0), still colliding
+  weights: Float32Array;
   // Restart from the animated pose (first frame, teleport)
   reset: boolean;
   palettes: ClothPalette[];

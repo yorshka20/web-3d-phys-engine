@@ -10,7 +10,7 @@ export const PARTICLE_BYTES = 64;
 export const CLOTH_BYTES = 64;
 export const COLLIDER_BYTES = 48;
 export const STATE_BYTES = 96;
-export const STEP_BYTES = 96;
+export const STEP_BYTES = 112;
 export const PATCH_BYTES = 80;
 export const MATRIX_BYTES = 64;
 
@@ -27,13 +27,19 @@ export interface PackedClothRig {
   slack: Float32Array; // ClothRig.colliderSlack
 }
 
-/** Where `indices` keeps each list, and how many levels it holds. */
+const colliderTotal = (rig: ClothRig) =>
+  rig.cloths.reduce((sum, cloth) => sum + cloth.colliders.length, 0);
+
+/** Where `indices` keeps each list, and how many levels and link groups it holds. */
 export function clothIndexOffsets(rig: ClothRig) {
   const childrenOffset = rig.levels.length;
   return {
     levelCount: rig.levels.length - 1,
     childrenOffset,
     collidersOffset: childrenOffset + rig.children.length,
+    linksOffset: childrenOffset + rig.children.length + colliderTotal(rig),
+    linkGroupsOffset: childrenOffset + rig.children.length + colliderTotal(rig) + rig.links.length,
+    linkGroupCount: rig.linkGroups.length - 1,
   };
 }
 
@@ -58,14 +64,16 @@ export function packClothRig(rig: ClothRig): PackedClothRig {
     pf[o + 10] = rig.worldRotation[i];
     pf[o + 11] = rig.stiffness[i];
     pu[o + 12] = rig.slackStart[i];
+    // Parents come first, so a parent's root is already written
+    pu[o + 13] = rig.parent[i] < 0 ? i : pu[rig.parent[i] * (PARTICLE_BYTES / 4) + 13];
   }
 
-  const colliderLists = rig.cloths.map((cloth) => cloth.colliders);
-  const colliderTotal = colliderLists.reduce((sum, list) => sum + list.length, 0);
-  const { childrenOffset, collidersOffset } = clothIndexOffsets(rig);
-  const indices = new Uint32Array(Math.max(1, collidersOffset + colliderTotal));
+  const { childrenOffset, collidersOffset, linksOffset, linkGroupsOffset } = clothIndexOffsets(rig);
+  const indices = new Uint32Array(Math.max(1, linkGroupsOffset + rig.linkGroups.length));
   indices.set(rig.levels, 0);
   indices.set(rig.children, childrenOffset);
+  indices.set(rig.links, linksOffset);
+  indices.set(rig.linkGroups, linkGroupsOffset);
 
   const cloths = new ArrayBuffer(Math.max(1, rig.cloths.length) * CLOTH_BYTES);
   const cf = new Float32Array(cloths);
@@ -129,11 +137,14 @@ export function packClothStep(job: ClothJob, out: ArrayBuffer): void {
   u[13] = offsets.levelCount;
   u[14] = clothSubsteps(job.dt);
   u[15] = job.reset ? 1 : 0;
-  f[16] = job.weight;
   u[17] = offsets.childrenOffset;
   u[18] = offsets.collidersOffset;
   u[19] = job.rig.colliders.count;
   f.set(job.wind, 20);
+  f[24] = job.swingDamping;
+  u[25] = offsets.linksOffset;
+  u[26] = offsets.linkGroupsOffset;
+  u[27] = offsets.linkGroupCount;
 }
 
 export const PATCH_STEP_BYTES = 16;

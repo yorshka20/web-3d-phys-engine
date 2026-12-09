@@ -1,6 +1,7 @@
 import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
+import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { WindComponent } from '../../components/environment/WindComponent';
 import { ClothComponent } from '../../components/rendering/ClothComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
@@ -8,6 +9,7 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
 import type { ClothRig } from '@animation/cloth/cloth';
+import type { AnimationClip } from '@animation/clip/types';
 import { clothSkinEntries, poseClothColliders, poseClothParticles } from '@animation/cloth/cloth';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { ClothJob, ClothPalette } from '@renderer/frame/types';
@@ -22,10 +24,36 @@ const WEIGHT_UNSET = 1e-6;
 const WEIGHT_RISE_RATE = 8;
 const WEIGHT_FALL_RATE = 6;
 
+// Per rig and clip, which particles the clip animates: the weight curve asks the garment to
+// keep to the clip's animation, and a bone the clip does not animate has none to keep to (a clip
+// made for another character leaves this one's garments at their bind pose). A bone is animated
+// when the clip keys it or a bone above it in its chain; a derived bone when both its sources are
+const animatedParticles = new WeakMap<ClothRig, WeakMap<AnimationClip, Uint8Array>>();
+
+function animatedBy(rig: ClothRig, model: GLTFModel, clip: AnimationClip): Uint8Array {
+  let byClip = animatedParticles.get(rig);
+  if (!byClip) animatedParticles.set(rig, (byClip = new WeakMap()));
+  let animated = byClip.get(clip);
+  if (!animated) {
+    const keyed = new Set(clip.channels.map((channel) => channel.node));
+    for (const d of model.derivedNodes ?? []) {
+      if (keyed.has(d.a) && keyed.has(d.b)) keyed.add(d.node);
+    }
+    // Parents come before their children
+    const flags = new Uint8Array(rig.particleCount);
+    for (let i = 0; i < rig.particleCount; i++) {
+      const parent = rig.parent[i];
+      flags[i] = keyed.has(rig.node[i]) || (parent >= 0 && flags[parent] === 1) ? 1 : 0;
+    }
+    byClip.set(clip, (animated = flags));
+  }
+  return animated;
+}
+
 /**
  * Hands each character's bone cloth (ClothComponent, `model.cloth`) its frame: the animated
  * pose of the cloth bones and the colliders' nodes, how the character itself moved since the
- * last frame, and how much of the simulation shows. The renderer's cloth stage simulates it on
+ * last frame, and how freely the simulation moves. The renderer's cloth stage simulates it on
  * the GPU and writes the result into the skins' palettes, so nothing here reads it back: the
  * CPU skeleton keeps the animated pose of the cloth bones.
  *
@@ -68,7 +96,7 @@ export class ClothSystem extends System {
         continue;
       }
       const job = (cloth.job ??= this.createJob(entity, model, rig));
-      this.fill(job, entity, cloth, skeleton, deltaTime);
+      this.fill(job, entity, model, cloth, skeleton, deltaTime);
       const speed = wind?.speed ?? 0;
       const direction = wind?.direction ?? [0, 0, 0];
       job.wind[0] = direction[0] * speed;
@@ -109,7 +137,8 @@ export class ClothSystem extends System {
       worldToModel: new Float32Array([0, 0, 0, 1]),
       wind: new Float32Array(4),
       dt: 0,
-      weight: 1,
+      swingDamping: 1,
+      weights: new Float32Array(rig.particleCount).fill(1),
       reset: true,
       palettes,
     };
@@ -118,6 +147,7 @@ export class ClothSystem extends System {
   private fill(
     job: ClothJob,
     entity: Entity,
+    model: GLTFModel,
     cloth: ClothComponent,
     skeleton: SkeletonComponent,
     deltaTime: number,
@@ -166,9 +196,16 @@ export class ClothSystem extends System {
       const rate = target < cloth.weight ? WEIGHT_FALL_RATE : WEIGHT_RISE_RATE;
       cloth.weight += (target - cloth.weight) * Math.min(rate * deltaTime, 1);
     }
-    job.weight = cloth.weight;
+    const clip = entity.tryGetComponent(AnimGraphComponent)?.current?.clip;
+    if (clip && cloth.weight < 1) {
+      const animated = animatedBy(rig, model, clip);
+      for (let i = 0; i < rig.particleCount; i++) job.weights[i] = animated[i] ? cloth.weight : 1;
+    } else {
+      job.weights.fill(1);
+    }
     if (reset) job.previousColliders.set(job.colliders);
     job.dt = deltaTime;
+    job.swingDamping = cloth.swingDamping;
     job.reset = reset;
   }
 }

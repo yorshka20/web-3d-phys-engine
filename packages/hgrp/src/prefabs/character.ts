@@ -14,11 +14,12 @@ import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRender
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { preloadEntities } from '@ecs/systems/rendering/preload';
-import { attachClothRig } from '@animation/cloth/cloth';
 import { animatorHash } from '@animation/clip/parameters';
+import type { ClothJson } from '@animation/cloth/cloth';
 import { attachFacialRig } from '@animation/facial/facial';
 import { attachHumanoidRig } from '@animation/humanoid/binding';
 import { nodePaths } from '@animation/rig';
+import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { type ModelBounds, modelBounds } from '@renderer/assets/modelBounds';
 import type { HGRPCharacterFlags } from '../render/material/descriptor';
@@ -366,6 +367,9 @@ export interface HGRPCharacterModelOptions {
   refined: boolean;
   // The light rig's screen it is lit for at once (lighting.json `states`)
   lightScreen: string;
+  // Whether the garments' bone chains are woven into a net (attachSkinnedClothRig); off, the
+  // chains simulate and skin as authored
+  weaveCloth: boolean;
   onProgress?: (progress: HGRPLoadProgress) => void;
 }
 
@@ -417,7 +421,7 @@ export async function loadHGRPCharacterModel(
     attachFacialRig(model, await readJson(facial));
   }
   if (cloth) {
-    attachClothRig(model, await readJson(cloth));
+    attachSkinnedClothRig(model, await readJson<ClothJson>(cloth), { weave: options.weaveCloth });
   }
   const layout = attachments ? await readJson<HGRPAttachmentLayout>(attachments) : undefined;
   character.mounts = resolveMounts(model, layout);

@@ -11,13 +11,20 @@ struct ClothStep {
   level_count: u32,
   substeps: u32,
   reset: u32,
-  weight: f32,
+  _pad3: f32,
   children_offset: u32,
   colliders_offset: u32,
   // colliders holds this frame's, then last frame's
   collider_count: u32,
   // The scene wind's world velocity (m/s), and in w the simulation time its gusts run on
   wind: vec4f,
+  // Damping ratio of the restore spring, on the deviation from the animated motion
+  swing_damping: f32,
+  // Where indices holds the links (particle pairs) and their groups' offsets, and how many
+  // groups there are
+  links_offset: u32,
+  link_groups_offset: u32,
+  link_group_count: u32,
 }
 
 struct ClothParticle {
@@ -35,7 +42,8 @@ struct ClothParticle {
   stiffness: f32,
   // Where colliders_slack holds this particle's rest overlap with each collider of its chain
   slack_start: u32,
-  _pad0: u32,
+  // The anchored root of its chain
+  root: u32,
   _pad1: u32,
   _pad2: u32,
 }

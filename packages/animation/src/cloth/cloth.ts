@@ -54,6 +54,9 @@ export interface ClothChainJson {
   // How the chain takes the scene's wind: the share of the wind's velocity its air moves at, how
   // far gusts vary that speed (0..1), and how much all its particles gust together (1: as one)
   wind?: { influence: number; randomScale: number; synchronization: number };
+  // Pairs of its nodes (indices into `nodes`) held side by side: the garment's bones across its
+  // chains (weaveCloth), which may draw together but not apart
+  links?: [number, number][];
 }
 
 export interface ClothChainSettings {
@@ -104,6 +107,10 @@ export interface ClothRig {
   worldMove: Float32Array; // share of the character's movement the particle lags behind
   worldRotation: Float32Array;
   stiffness: Float32Array; // share of a bone length error corrected per step
+  // Particle pairs held side by side (ClothChainJson.links), two per link, grouped so that no
+  // two links of a group share a particle: group g is links [linkGroups[g], linkGroups[g + 1])
+  links: Uint32Array;
+  linkGroups: Uint32Array;
   cloths: ClothChainSettings[];
   colliders: ClothColliders;
   // How deep each particle, and the bone from its parent, already sit in each collider of its
@@ -248,11 +255,46 @@ function restColliderSlack(rig: ClothRig, model: AnimatedModel): void {
   }
 }
 
+// The chains' links as particle pairs, greedily grouped so a group's links touch disjoint
+// particles and a solver can project a whole group at once
+function readLinks(
+  rig: ClothRig,
+  json: ClothJson,
+  sources: { chain: number; local: number }[],
+  sortedOf: Int32Array,
+): void {
+  const flatOf = new Map<string, number>();
+  sources.forEach((s, flat) => flatOf.set(`${s.chain}|${s.local}`, flat));
+  const pairs: [number, number][] = [];
+  json.cloths.forEach((chain, c) => {
+    for (const [i, j] of chain.links ?? []) {
+      pairs.push([sortedOf[flatOf.get(`${c}|${i}`)!], sortedOf[flatOf.get(`${c}|${j}`)!]]);
+    }
+  });
+  const groups: [number, number][][] = [];
+  const used: Set<number>[] = [];
+  for (const pair of pairs) {
+    let g = used.findIndex((set) => !set.has(pair[0]) && !set.has(pair[1]));
+    if (g < 0) {
+      g = groups.length;
+      groups.push([]);
+      used.push(new Set());
+    }
+    groups[g].push(pair);
+    used[g].add(pair[0]).add(pair[1]);
+  }
+  rig.links = Uint32Array.from(groups.flat(2));
+  rig.linkGroups = new Uint32Array(groups.length + 1);
+  groups.forEach((group, g) => (rig.linkGroups[g + 1] = rig.linkGroups[g] + group.length));
+}
+
 /** Build a model's cloth rig from cloth.json; the model must carry its node hierarchy. */
 export function readClothRig(model: AnimatedModel, json: ClothJson): ClothRig {
   if (!model.nodes || !model.roots)
     throw new Error('readClothRig: the model carries no node hierarchy');
   const paths = nodePaths(model.nodes, model.roots);
+  // A derived node (weaveCloth's) sits outside the hierarchy: the chains name it by name
+  for (const d of model.derivedNodes ?? []) paths.set(model.nodes[d.node].name, d.node);
   const nodeOf = (path: string) => {
     const node = paths.get(path);
     if (node === undefined) throw new Error(`readClothRig: no node ${path} on the model`);
@@ -270,12 +312,16 @@ export function readClothRig(model: AnimatedModel, json: ClothJson): ClothRig {
   const sources: Source[] = [];
   json.cloths.forEach((chain, c) => {
     const base = sources.length;
+    // The chains may list a particle before its parent
     const depth: number[] = [];
+    const depthOf = (i: number, seen = 0): number => {
+      if (seen > chain.nodes.length) throw new Error(`readClothRig: ${chain.name} has a cycle`);
+      const parent = chain.parents[i];
+      return (depth[i] ??= parent < 0 ? 0 : depthOf(parent, seen + 1) + 1);
+    };
     chain.nodes.forEach((path, i) => {
       const parent = chain.parents[i];
-      if (parent >= i)
-        throw new Error(`readClothRig: ${chain.name} lists a particle before its parent`);
-      depth[i] = parent < 0 ? 0 : depth[parent] + 1;
+      depthOf(i);
       sources.push({
         chain: c,
         local: i,
@@ -314,6 +360,8 @@ export function readClothRig(model: AnimatedModel, json: ClothJson): ClothRig {
     worldMove: new Float32Array(n),
     worldRotation: new Float32Array(n),
     stiffness: new Float32Array(n),
+    links: new Uint32Array(0),
+    linkGroups: new Uint32Array(1),
     cloths: [],
     colliders: readColliders(json, nodeOf),
     slackStart: new Uint32Array(n),
@@ -346,6 +394,8 @@ export function readClothRig(model: AnimatedModel, json: ClothJson): ClothRig {
     const p = rig.parent[i];
     if (p >= 0) rig.children[rig.childStart[p] + filled[p]++] = i;
   }
+
+  readLinks(rig, json, sources, sortedOf);
 
   rig.cloths = json.cloths.map((chain) => {
     const g = chain.gravityDirection;

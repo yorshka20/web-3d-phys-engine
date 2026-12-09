@@ -307,6 +307,7 @@ async function loadStageCharacter(world: World, character: HGRPStageCharacter): 
     flags: characterFlags(),
     refined: refinedFromUrl(),
     lightScreen: hgrpLightRig.page,
+    weaveCloth: hgrpPageRequest().weave ?? true,
     clip: requestedClipOf(character)?.name,
     onProgress: notifyLoadProgress,
   });

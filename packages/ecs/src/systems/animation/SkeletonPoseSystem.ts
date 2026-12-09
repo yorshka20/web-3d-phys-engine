@@ -5,7 +5,7 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4At } from '@animation/math';
-import { RigNode } from '@animation/rig';
+import { composeDerivedNodes, RigNode } from '@animation/rig';
 import { mat4, quat, vec3 } from 'gl-matrix';
 import { nodesByName, poseFromSource } from './poseFromSource';
 import { resolveGLTFModel } from './skeletonModel';
@@ -46,6 +46,7 @@ export class SkeletonPoseSystem extends System {
       const poseSource = entity.tryGetComponent(PoseSourceComponent);
       if (poseSource) this.takePose(poseSource, skeleton, model);
       this.composeWorldMatrices(skeleton, model.nodes, model.roots);
+      composeDerivedNodes(model, skeleton.worldMatrices!);
       this.composePalettes(skeleton, model);
     }
   }

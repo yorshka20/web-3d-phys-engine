@@ -19,6 +19,8 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //   ui=0                   every overlay hidden
 //   scale=4                the layout's global scale
 //   refined=1              weapons in their max-refinement variant (at load)
+//   weave=0                garments' bone chains left as authored, not woven into a net
+//                          with virtual bones between them (at load)
 //   maxpotential=1         max potential unlocked: the CharacterNPR_VFX layer and the
 //                          potential effects on (at load)
 //   weather=rain,wet[,soak,y[,snow]]  every character shown wet (the weather preview): rain
@@ -52,6 +54,7 @@ export interface HGRPSceneRequest {
   ui?: boolean;
   scale?: number;
   refined?: boolean;
+  weave?: boolean;
   maxPotential?: boolean;
   weather?: WeatherPreview | 'off';
   rain?: number;
@@ -119,6 +122,7 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
     ui: flag(params.get('ui')),
     scale: number(params.get('scale')),
     refined: flag(params.get('refined')),
+    weave: flag(params.get('weave')),
     maxPotential: flag(params.get('maxpotential')),
     weather: weatherPreview(params.get('weather')),
     rain: number(params.get('rain')),

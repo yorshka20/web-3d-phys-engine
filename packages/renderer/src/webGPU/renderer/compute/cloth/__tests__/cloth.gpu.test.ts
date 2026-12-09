@@ -104,7 +104,8 @@ function jobOf(rig: ClothRig, colliders: Float32Array): ClothJob {
     worldToModel: new Float32Array([0, 0, 0, 1]),
     wind: new Float32Array(4),
     dt: 1 / 60,
-    weight: 1,
+    swingDamping: 1,
+    weights: new Float32Array(rig.particleCount).fill(1),
     reset: true,
     palettes: [],
   };
@@ -230,6 +231,44 @@ describe('cloth_simulate.wgsl', () => {
     expect(after.every((z) => z * sign > -1e-3)).toBe(true);
   });
 
+  it('lags behind the body’s own motion and swings back past it when the swing damping is below 1', async () => {
+    // A weightless restoring chain; one frame the animation moves the whole chain 0.1 to -z
+    const shifted = (job: ClothJob, frame: number) => {
+      job.swingDamping = 0.2;
+      if (frame === 10) {
+        for (let i = 0; i < job.rig.particleCount; i++) job.anim[i * 16 + 14] = -0.1;
+      }
+    };
+    const { recorded } = await simulate(
+      chainJson({ gravity: [0, 0, 0, 0], drag: [0, 0, 0, 0], restore: [0, 0.05, 0.05, 0.05] }),
+      new Float32Array(0),
+      240,
+      shifted,
+      (world) => world[3 * 16 + 14] + 0.1, // the tip's z from its animated place
+    );
+    const after = recorded.slice(10);
+    // Left behind first, then past the animated place on the other side, then settled
+    expect(after[0]).toBeGreaterThan(0.05);
+    expect(Math.min(...after)).toBeLessThan(-0.01);
+    expect(Math.abs(after[after.length - 1])).toBeLessThan(2e-3);
+  });
+
+  it('sags a restoring chain under gravity as far whatever the substep length', async () => {
+    const sag = async (dt: number) => {
+      const json = chainJson({ restore: [0, 0.1, 0.1, 0.1], drag: [0, 0.2, 0.2, 0.2] });
+      const { rig, world } = await simulate(json, new Float32Array(0), 900, (job) => {
+        job.dt = dt;
+      });
+      return position(world, rig.particleCount - 1)[1];
+    };
+    const reference = await sag(1 / 90); // one 1/90 s substep a frame
+    const finer = await sag(1 / 60); // two 1/120 s substeps
+    expect(reference).toBeLessThan(-0.01);
+    // One projection per substep leaves the restore's coupling with the bone length a little
+    // step-dependent; each spring alone is not
+    expect(Math.abs(finer - reference)).toBeLessThan(Math.abs(reference) * 0.08);
+  });
+
   it('keeps the particles out of a capsule under the chain', async () => {
     // A horizontal capsule along z, 0.15 below the chain's middle, radius 0.05
     const capsule: ClothJson['colliders'] = [
@@ -251,6 +290,72 @@ describe('cloth_simulate.wgsl', () => {
       const p = position(world, i);
       expect(Math.hypot(p[0] - 0.2, p[1] + 0.15)).toBeGreaterThan(0.05 + 0.01 - 1e-3);
     }
+  });
+
+  it('levers a whole chain open from its root when a limb pushes it low down', async () => {
+    // The chain hangs straight down, held there by its animation and a 20° angle limit. A thigh
+    // (a capsule along z) rises against its lower half from the front: the chain must swing out
+    // from the root around it, not just fold behind it at the joint the thigh reaches
+    const hanging = (job: ClothJob) => {
+      for (let i = 0; i < job.rig.particleCount; i++) {
+        job.anim.set(
+          [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -(job.rig.node[i] - 1) * 0.1, 0, 1],
+          i * 16,
+        );
+      }
+    };
+    const center = [0.03, -0.26];
+    const thigh = new Float32Array([center[0], center[1], -1, 0.06, center[0], center[1], 1, 0.06]);
+    const capsule: ClothJson['colliders'] = [
+      {
+        node: 'Leg',
+        shape: 'capsule',
+        a: [0.03, -0.26, -1],
+        b: [0.03, -0.26, 1],
+        ra: 0.06,
+        rb: 0.06,
+      },
+    ];
+    const { rig, world } = await simulate(
+      chainJson({ restore: [0.2, 0.2, 0.2, 0.2], clampAngle: [0, 20, 20, 20] }, capsule),
+      thigh,
+      300,
+      (job) => hanging(job),
+    );
+    for (let i = 0; i < rig.particleCount; i++) {
+      const p = position(world, i);
+      expect(Math.hypot(p[0] - center[0], p[1] - center[1])).toBeGreaterThan(0.06 + 0.01 - 2e-3);
+    }
+    // The first bone, above the thigh, swings out with the rest, and the joint the thigh
+    // reaches stays near its animated (straight) bend: one-way, it folds there by over 50°
+    expect(position(world, 1)[0]).toBeLessThan(-0.005);
+    const [p1, p2, p3] = [1, 2, 3].map((i) => position(world, i));
+    const upper = [p2[0] - p1[0], p2[1] - p1[1]];
+    const lower = [p3[0] - p2[0], p3[1] - p2[1]];
+    const fold = Math.acos(
+      (upper[0] * lower[0] + upper[1] * lower[1]) / (Math.hypot(...upper) * Math.hypot(...lower)),
+    );
+    expect((fold * 180) / Math.PI).toBeLessThan(20);
+  });
+
+  it('holds a chain to its animation at weight 0 and still keeps it out of a collider', async () => {
+    // The animated chain runs along +x straight through a capsule along z at x = 0.2
+    const capsule: ClothJson['colliders'] = [
+      { node: 'Leg', shape: 'capsule', a: [0.2, 0, -1], b: [0.2, 0, 1], ra: 0.03, rb: 0.03 },
+    ];
+    const { rig, world } = await simulate(
+      chainJson({ restore: [0.1, 0.1, 0.1, 0.1] }, capsule),
+      new Float32Array([0.2, 0, -1, 0.03, 0.2, 0, 1, 0.03]),
+      300,
+      (job) => job.weights.fill(0),
+    );
+    for (let i = 0; i < rig.particleCount; i++) {
+      const p = position(world, i);
+      expect(Math.hypot(p[0] - 0.2, p[1])).toBeGreaterThan(0.03 + 0.01 - 2e-3);
+    }
+    // Short of the capsule it keeps to its animation, gravity notwithstanding, but for the
+    // little the chain turns about its root to clear the capsule
+    expect(distance(position(world, 1), [0.1, 0, 0])).toBeLessThan(0.03);
   });
 
   it('keeps the bones, not only the joints, out of a capsule thinner than the joint spacing', async () => {
@@ -356,6 +461,77 @@ describe('cloth_simulate.wgsl', () => {
     const full = await tipZ(1, 10);
     expect(half).toBeGreaterThan(0.01);
     expect(full).toBeGreaterThan(half);
+  });
+
+  it('holds linked chains no farther apart than the animation has them, give or take the pleats', async () => {
+    // Two chains side by side along +x, 0.1 apart in z: A weightless, B pulled toward +z
+    const pair: AnimatedModel = {
+      nodes: [
+        node('Root', [1, 5]),
+        node('A0', [2]),
+        node('A1', [3]),
+        node('A2', [4]),
+        node('A3'),
+        node('B0', [6]),
+        node('B1', [7]),
+        node('B2', [8]),
+        node('B3'),
+      ],
+      roots: [0],
+      meshes: [],
+      instances: [],
+    };
+    const tipGap = async (linked: boolean) => {
+      const base = chainJson({ drag: Array(8).fill(0.1), restore: Array(8).fill(0) }).cloths[0];
+      const nodes = ['A0', 'A0/A1', 'A0/A1/A2', 'A0/A1/A2/A3'];
+      const json: ClothJson = {
+        schemaVersion: 1,
+        colliders: [],
+        cloths: [
+          {
+            ...base,
+            nodes: [...nodes, ...nodes.map((n) => n.replaceAll('A', 'B'))],
+            parents: [-1, 0, 1, 2, -1, 4, 5, 6],
+            radius: Array(8).fill(0.01),
+            gravity: [0, 0, 0, 0, 0, 9.8, 9.8, 9.8],
+            gravityDirection: [0, 0, 1],
+            worldMove: Array(8).fill(0),
+            worldRotation: Array(8).fill(0),
+            stiffness: Array(8).fill(1),
+            links: linked
+              ? [
+                  [1, 5],
+                  [2, 6],
+                  [3, 7],
+                ]
+              : undefined,
+          },
+        ],
+      };
+      const rig = readClothRig(pair, json);
+      const job = jobOf(rig, new Float32Array(0));
+      for (let i = 0; i < rig.particleCount; i++) {
+        const chainB = rig.node[i] >= 5;
+        const depth = rig.node[i] - (chainB ? 5 : 1);
+        job.anim.set(
+          [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, depth * 0.1, 0, chainB ? 0.1 : 0, 1],
+          i * 16,
+        );
+      }
+      for (let frame = 0; frame < 300; frame++) {
+        job.reset = frame === 0;
+        await compute.run({ cloth: [job] });
+      }
+      const world = await read(clothOwner(job), 'world');
+      const tipOf = (n: number) => position(world, Array.from(rig.node).indexOf(n));
+      return { gap: distance(tipOf(4), tipOf(8)), aTipZ: tipOf(4)[2] };
+    };
+    const free = await tipGap(false);
+    const linked = await tipGap(true);
+    expect(free.gap).toBeGreaterThan(0.15);
+    expect(linked.gap).toBeLessThan(0.1 * 1.3 + 2e-3);
+    // A is drawn along by B
+    expect(linked.aTipZ).toBeGreaterThan(0.02);
   });
 
   it('turns each bone to point at its simulated child', async () => {

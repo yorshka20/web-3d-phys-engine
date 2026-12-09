@@ -105,6 +105,8 @@ export class ClothStage implements ComputeStage {
     const world = this.buffer(owner, 'world', n * MATRIX_BYTES, GPUBufferUsage.STORAGE);
 
     const queue = this.device.queue;
+    // A particle's weight rides in its animated matrix's unused column 0 w (cloth_simulate.wgsl)
+    for (let i = 0; i < n; i++) job.anim[i * 16 + 3] = job.weights[i];
     queue.writeBuffer(anim, 0, job.anim);
     if (rig.colliders.count > 0) {
       const bytes = rig.colliders.count * 2 * COLLIDER_BYTES;
