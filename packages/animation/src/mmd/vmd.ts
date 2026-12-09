@@ -1,4 +1,5 @@
 import { MMDParser } from '@noname0310/mmd-parser';
+import { vmdCameraTrack, type VmdCameraTrack } from './camera';
 
 /** MMD motion runs at a fixed 30 keyframes per second. */
 export const VMD_FRAME_RATE = 30;
@@ -33,8 +34,9 @@ export interface VmdMotion {
   bones: Map<string, VmdBoneTrack>;
   morphs: Map<string, VmdMorphTrack>;
   ik: Map<string, VmdIkTrack>;
-  // The last keyed frame of any track
+  // The last keyed frame of any bone or morph track
   frameCount: number;
+  camera?: VmdCameraTrack;
 }
 
 export const VMD_CHANNEL_X = 0;
@@ -42,7 +44,7 @@ export const VMD_CHANNEL_Y = 1;
 export const VMD_CHANNEL_Z = 2;
 export const VMD_CHANNEL_ROTATION = 3;
 
-/** Reads a VMD file's bone, morph and IK tracks. */
+/** Reads a VMD file's bone, morph, IK and camera tracks. */
 export function readVmd(buffer: ArrayBuffer): VmdMotion {
   const vmd = MMDParser.parseVmd(buffer, false);
   let frameCount = 0;
@@ -105,7 +107,8 @@ export function readVmd(buffer: ArrayBuffer): VmdMotion {
     });
   }
 
-  return { name: vmd.metadata.name, bones, morphs, ik, frameCount };
+  const camera = vmdCameraTrack(vmd.cameras ?? []);
+  return { name: vmd.metadata.name, bones, morphs, ik, frameCount, camera };
 }
 
 // Keys sorted by frame; of keys sharing a frame the file's last wins

@@ -9,8 +9,15 @@ import type {
   ClipOrigin,
 } from '../graph/program';
 import type { AnimPoseSource } from '../graph/source';
+import type { CameraPose, CameraSampler } from '../camera/pose';
 import type { ClipFrame as AnimationClipFrame } from '../clip/types';
-import { sequenceDuration, trackItems, type Sequence, type SequenceItem } from './types';
+import {
+  cameraItemAt,
+  sequenceDuration,
+  trackItems,
+  type Sequence,
+  type SequenceItem,
+} from './types';
 
 const NO_OVERLAYS: AnimOverlaySample[] = [];
 const NO_LAYERS: AnimLayerSample[] = [];
@@ -123,6 +130,8 @@ export class SequenceRun implements AnimPoseSource {
   loop = true;
   // A clock the timeline follows while it gives a time (the music's), in place of `advance`'s
   clock: (() => number | undefined) | undefined;
+  // The camera animation a camera source plays (in the frame the motions are placed in)
+  cameraOf: ((source: string) => CameraSampler | undefined) | undefined;
   private from = 0;
   private cut: number | undefined;
   private sorted: SequenceItem[] = [];
@@ -230,6 +239,15 @@ export class SequenceRun implements AnimPoseSource {
     playback.time = heaviest.time;
     playback.elapsed = heaviest.elapsed;
     return playback;
+  }
+
+  /** The camera track's pose now into `out`; false where no camera item has the view. */
+  camera(out: CameraPose): boolean {
+    const item = cameraItemAt(this.sequence, this.time);
+    const sampler = item && this.cameraOf?.(item.source);
+    if (!item || !sampler) return false;
+    sampler(itemTimeAt(item, this.time), out);
+    return true;
   }
 
   takeInertialization(): number | undefined {

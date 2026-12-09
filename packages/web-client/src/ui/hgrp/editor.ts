@@ -1,5 +1,6 @@
 import { SequenceAudio } from '@ecs/audio/SequenceAudio';
 import { SequenceComponent } from '@ecs/components/rendering/SequenceComponent';
+import type { CameraSampler } from '@animation/camera/pose';
 import { SequenceRun } from '@animation/sequence/evaluate';
 import {
   emptySequence,
@@ -18,6 +19,13 @@ import { onHGRPControlChange } from '../../stages/hgrp/control';
 import { frameSampleStore } from './frameSample';
 import { motionFileId } from './motionFile';
 import { getWorkbenchWorld, isControlling, subjectHGRPCharacter, workbench } from './store';
+
+// The editor on a character: its timeline run, and the camera sources as scaled to it
+interface EditorBinding {
+  character: HGRPStageCharacter;
+  run: SequenceRun;
+  cameras: Map<string, CameraSampler>;
+}
 
 /** An item, by its track and its index there. */
 export interface EditorItemRef {
@@ -43,7 +51,9 @@ export interface EditorState {
   zoom: number;
   busy: boolean;
   error: string;
-  binding: { character: HGRPStageCharacter; run: SequenceRun } | undefined;
+  // Whether the camera track takes the view
+  cameraView: boolean;
+  binding: EditorBinding | undefined;
   audio: SequenceAudio | undefined;
 }
 
@@ -61,6 +71,7 @@ export const editor = createStore<EditorState>()(() => ({
   zoom: 40,
   busy: false,
   error: '',
+  cameraView: true,
   binding: undefined,
   audio: undefined,
 }));
@@ -78,8 +89,17 @@ function withItems(sequence: Sequence, kind: SequenceTrackKind, items: SequenceI
 }
 
 // A motion file bakes onto the body; anything else is taken for sound
-const partOf = (file: File): SequenceTrackKind =>
-  file.name.toLowerCase().endsWith('.vmd') ? 'body' : 'audio';
+// The parts a file brings: a motion file its body motion and its camera, whichever it keys
+async function partsOf(file: File, data: ArrayBuffer): Promise<SequenceTrackKind[]> {
+  if (!file.name.toLowerCase().endsWith('.vmd')) return ['audio'];
+  const { readVmd } = await import('@animation/mmd/vmd');
+  const motion = readVmd(data);
+  const parts: SequenceTrackKind[] = [];
+  if (motion.bones.size > 0) parts.push('body');
+  if (motion.camera) parts.push('camera');
+  if (parts.length === 0) throw new Error(`${file.name}: no motion or camera keys`);
+  return parts;
+}
 
 // Whether there is sound to play: then the music is the timeline's clock
 function hasSound(state: EditorState): boolean {
@@ -126,11 +146,31 @@ async function bake(
     .duration;
 }
 
-async function bakeAll(character: HGRPStageCharacter): Promise<void> {
+// The camera of a motion file, scaled to the character; its length
+async function scaleCamera(
+  character: HGRPStageCharacter,
+  cameras: Map<string, CameraSampler>,
+  id: string,
+  file: File,
+): Promise<number> {
+  const { hgrpMmdCamera } = await import('@hgrp/prefabs/mmdMotion');
+  const camera = hgrpMmdCamera(character, await file.arrayBuffer());
+  if (!camera) throw new Error(`${file.name}: no camera keys`);
+  cameras.set(id, camera.sample);
+  return camera.duration;
+}
+
+// Readies every source whose file is at hand on the character
+async function prepareAll(
+  character: HGRPStageCharacter,
+  cameras: Map<string, CameraSampler>,
+): Promise<void> {
   const { sequence, files } = editor.getState();
   for (const source of sequence.sources) {
     const file = files.get(source.id);
-    if (file && source.part === 'body') await bake(character, source, file);
+    if (!file) continue;
+    if (source.part === 'body') await bake(character, source, file);
+    if (source.part === 'camera') await scaleCamera(character, cameras, source.id, file);
   }
 }
 
@@ -145,7 +185,8 @@ async function bind(character: HGRPStageCharacter): Promise<void> {
   const world = getWorkbenchWorld();
   const entity = character.entity;
   if (!world || !entity) return;
-  await bakeAll(character);
+  const cameras = new Map<string, CameraSampler>();
+  await prepareAll(character, cameras);
   const { hgrpMmdClipName } = await import('@hgrp/prefabs/mmdMotion');
   const state = editor.getState();
   const run = new SequenceRun(state.sequence, (id) => {
@@ -154,8 +195,15 @@ async function bind(character: HGRPStageCharacter): Promise<void> {
   });
   run.loop = state.loop;
   run.clock = () => editor.getState().audio?.now();
-  entity.addComponent(world.createComponent(SequenceComponent, { run, playing: state.playing }));
-  editor.setState({ binding: { character, run } });
+  run.cameraOf = (id) => cameras.get(id);
+  entity.addComponent(
+    world.createComponent(SequenceComponent, {
+      run,
+      playing: state.playing,
+      camera: state.cameraView,
+    }),
+  );
+  editor.setState({ binding: { character, run, cameras } });
 }
 
 function componentOf(state: EditorState): SequenceComponent | undefined {
@@ -207,22 +255,22 @@ export function connectEditor(): () => void {
 
 // The item a new cut of `source` becomes: at the end of its track, a motion fading in over the
 // one before it
-function appended(sequence: Sequence, source: SequenceSource): SequenceItem {
+function appended(sequence: Sequence, source: SequenceSource, start?: number): SequenceItem {
   const items = trackItems(sequence, source.part);
   const end = items.reduce((last, item) => Math.max(last, item.start + itemLength(item)), 0);
   return {
     source: source.id,
-    start: end,
+    start: start ?? end,
     in: 0,
     out: source.duration,
     ...(source.part === 'body' && items.length > 0 ? { blendIn: CHAIN_BLEND } : {}),
   };
 }
 
-function append(sequence: Sequence, source: SequenceSource): Partial<EditorState> {
+function append(sequence: Sequence, source: SequenceSource, start?: number): Partial<EditorState> {
   const items = trackItems(sequence, source.part);
   return {
-    sequence: withItems(sequence, source.part, [...items, appended(sequence, source)]),
+    sequence: withItems(sequence, source.part, [...items, appended(sequence, source, start)]),
     selected: { track: source.part, index: items.length },
   };
 }
@@ -236,6 +284,9 @@ async function prepare(source: Pick<SequenceSource, 'id' | 'fit' | 'part'>, file
     return audio.load(source.id, await file.arrayBuffer());
   }
   if (!binding) throw new Error('no character to bake on');
+  if (source.part === 'camera') {
+    return scaleCamera(binding.character, binding.cameras, source.id, file);
+  }
   return bake(binding.character, source, file);
 }
 
@@ -247,26 +298,33 @@ async function prepare(source: Pick<SequenceSource, 'id' | 'fit' | 'part'>, file
 export function addFiles(list: Iterable<File>): Promise<void> {
   return busy(async () => {
     for (const file of list) {
-      const part = partOf(file);
-      const id = `${await motionFileId(await file.arrayBuffer())}#${part}`;
-      const known = editor.getState().sequence.sources.find((source) => source.id === id);
-      const source: SequenceSource = known ?? {
-        id,
-        file: file.name,
-        part,
-        duration: 0,
-        ...(part === 'body' ? { fit: FIT_DEFAULTS } : {}),
-      };
-      const duration = await prepare(source, file);
-      const state = editor.getState();
-      const files = new Map(state.files).set(id, file);
-      if (known) {
-        editor.setState({ files });
-        continue;
+      const data = await file.arrayBuffer();
+      const hash = await motionFileId(data);
+      // A file's parts start together: its camera where its motion starts
+      let start: number | undefined;
+      for (const part of await partsOf(file, data)) {
+        const id = `${hash}#${part}`;
+        const known = editor.getState().sequence.sources.find((source) => source.id === id);
+        const source: SequenceSource = known ?? {
+          id,
+          file: file.name,
+          part,
+          duration: 0,
+          ...(part === 'body' ? { fit: FIT_DEFAULTS } : {}),
+        };
+        const duration = await prepare(source, file);
+        const state = editor.getState();
+        const files = new Map(state.files).set(id, file);
+        if (known) {
+          editor.setState({ files });
+          continue;
+        }
+        const added = { ...source, duration };
+        const sequence = { ...state.sequence, sources: [...state.sequence.sources, added] };
+        const placed = append(sequence, added, start);
+        start ??= trackItems(placed.sequence!, part).at(-1)?.start;
+        editor.setState({ files, ...placed });
       }
-      const added = { ...source, duration };
-      const sequence = { ...state.sequence, sources: [...state.sequence.sources, added] };
-      editor.setState({ files, ...append(sequence, added) });
     }
     cueAudio();
   });
@@ -340,6 +398,12 @@ export function seekEditor(time: number): void {
   if (state.audio?.playing) cueAudio();
 }
 
+export function setEditorCameraView(cameraView: boolean): void {
+  const component = componentOf(editor.getState());
+  if (component) component.camera = cameraView;
+  editor.setState({ cameraView });
+}
+
 export function setEditorZoom(zoom: number): void {
   editor.setState({ zoom: Math.min(Math.max(zoom, 5), 400) });
 }
@@ -362,8 +426,8 @@ export function openSequence(file: File): Promise<void> {
   return busy(async () => {
     const sequence = readSequence(await file.text());
     editor.setState({ sequence, selected: undefined });
-    const character = editor.getState().binding?.character;
-    if (character) await bakeAll(character);
+    const binding = editor.getState().binding;
+    if (binding) await prepareAll(binding.character, binding.cameras);
     editor.getState().binding?.run.seek(0);
     cueAudio();
   });

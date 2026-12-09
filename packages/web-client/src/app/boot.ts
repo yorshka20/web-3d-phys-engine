@@ -32,6 +32,7 @@ import { Transform3DSystem } from '@ecs/systems/physics/Transform3DSystem';
 import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { EffectMeshSystem } from '@ecs/systems/rendering/EffectMeshSystem';
 import { FollowCameraSystem } from '@ecs/systems/rendering/FollowCameraSystem';
+import { SequenceCameraSystem } from '@ecs/systems/rendering/SequenceCameraSystem';
 import { SkillCameraSystem } from '@ecs/systems/rendering/SkillCameraSystem';
 import { EntityRenderVfxSystem } from '@ecs/systems/rendering/EntityRenderVfxSystem';
 import { LightGroupSystem } from '@ecs/systems/rendering/LightGroupSystem';
@@ -131,6 +132,7 @@ export async function bootApp({
   world.addSystem(new LightGroupSystem());
   world.addSystem(new FollowCameraSystem());
   world.addSystem(new SkillCameraSystem());
+  world.addSystem(new SequenceCameraSystem());
   world.addSystem(new WebGPURenderSystem(rootElement, rendererExtensions));
 
   const camera = create3DCamera(world, cameraConfig);

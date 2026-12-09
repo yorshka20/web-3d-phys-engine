@@ -10,6 +10,7 @@ import {
   Repeat,
   Save,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -29,6 +30,7 @@ import {
   saveSequence,
   seekEditor,
   selectItem,
+  setEditorCameraView,
   setEditorLoop,
   setEditorPlaying,
   setEditorZoom,
@@ -57,7 +59,7 @@ function formatClock(seconds: number): string {
   return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
 }
 
-const TRACKS: readonly SequenceTrackKind[] = ['body', 'audio'];
+const TRACKS: readonly SequenceTrackKind[] = ['body', 'camera', 'audio'];
 const ACCEPT = '.vmd,audio/*,.mp3,.wav,.ogg,.m4a,.flac';
 
 function EditorClock() {
@@ -249,7 +251,13 @@ function Library() {
           data-missing={!files.has(source.id) || undefined}
           title={files.has(source.id) ? source.id : t.missing}
         >
-          {source.part === 'audio' ? <Music size={12} /> : <PersonStanding size={12} />}
+          {source.part === 'audio' ? (
+            <Music size={12} />
+          ) : source.part === 'camera' ? (
+            <Video size={12} />
+          ) : (
+            <PersonStanding size={12} />
+          )}
           <span className="hgrp-seq-source-name">
             {t.source(source.file, source.duration.toFixed(1))}
           </span>
@@ -377,6 +385,7 @@ function ItemFields({ at }: { at: EditorItemRef }) {
 export function SequenceEditor() {
   const playing = useEditor((state) => state.playing);
   const loop = useEditor((state) => state.loop);
+  const cameraView = useEditor((state) => state.cameraView);
   const busy = useEditor((state) => state.busy);
   const error = useEditor((state) => state.error);
   const zoom = useEditor((state) => state.zoom);
@@ -411,6 +420,17 @@ export function SequenceEditor() {
                 aria-label={t.loop}
               >
                 <Repeat size={13} />
+              </ToggleIconButton>
+            </Tooltip>
+            <Tooltip content={t.cameraView}>
+              <ToggleIconButton
+                size="1"
+                pressed={cameraView}
+                color="amber"
+                onClick={() => setEditorCameraView(!cameraView)}
+                aria-label={t.cameraView}
+              >
+                <Video size={13} />
               </ToggleIconButton>
             </Tooltip>
             <span className="hgrp-time-readout hgrp-mono">

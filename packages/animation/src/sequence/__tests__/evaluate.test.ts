@@ -25,6 +25,7 @@ function sequence(items: SequenceItem[]): Sequence {
     name: 's',
     tracks: [
       { kind: 'body', name: 'body', items },
+      { kind: 'camera', name: 'camera', items: [] },
       { kind: 'audio', name: 'audio', items: [] },
     ],
     sources: [],
@@ -101,7 +102,7 @@ describe('sequence evaluation', () => {
     const s = sequence([a, b]);
     expect(readSequence(writeSequence(s))).toEqual(s);
     // A file without a track of some kind gets an empty one
-    expect(readSequence('{"format":1,"name":"x","tracks":[],"sources":[]}').tracks).toHaveLength(2);
+    expect(readSequence('{"format":1,"name":"x","tracks":[],"sources":[]}').tracks).toHaveLength(3);
     expect(sequenceDuration(s)).toBe(7);
     expect(() => readSequence('{}')).toThrow();
   });
@@ -156,7 +157,7 @@ describe('sequence evaluation', () => {
 
   it('cues the sounds still to play from a time', () => {
     const s = sequence([]);
-    s.tracks[1].items = [
+    s.tracks[2].items = [
       { source: 'm', start: 1, in: 10, out: 70 },
       { source: 'n', start: 0, in: 0, out: 2 },
     ];
@@ -167,5 +168,27 @@ describe('sequence evaluation', () => {
     expect(audioCues(s, 5)).toEqual([
       { source: 'm', delay: 0, offset: 14, duration: 56, speed: 1 },
     ]);
+  });
+
+  it('gives the view to the camera item whose cut is running, none in a gap', () => {
+    const s = sequence([]);
+    s.tracks[1].items = [
+      { source: 'c1', start: 0, in: 5, out: 7 },
+      { source: 'c2', start: 4, in: 0, out: 1 },
+    ];
+    const run = new SequenceRun(s, (x) => x);
+    const seen: string[] = [];
+    run.cameraOf = (source) => (time, out) => {
+      seen.push(`${source}@${time}`);
+      out.fov = 1;
+    };
+    const out = { position: vec3.create(), rotation: quat.create(), fov: 0 };
+    run.seek(1);
+    expect(run.camera(out)).toBe(true);
+    run.seek(3);
+    expect(run.camera(out)).toBe(false);
+    run.seek(4.5);
+    expect(run.camera(out)).toBe(true);
+    expect(seen).toEqual(['c1@6', 'c2@0.5']);
   });
 });

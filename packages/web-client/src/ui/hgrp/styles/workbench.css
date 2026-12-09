@@ -1178,3 +1178,11 @@
 .hgrp-seq-lane + .hgrp-seq-lane {
   border-top: 1px solid var(--hgrp-border);
 }
+
+.hgrp-seq-lane[data-kind='camera'] .hgrp-seq-item {
+  background: rgba(62, 99, 221, 0.28);
+}
+
+.hgrp-seq-lane[data-kind='camera'] .hgrp-seq-item[data-selected] {
+  background: rgba(62, 99, 221, 0.45);
+}

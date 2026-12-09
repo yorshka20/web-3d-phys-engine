@@ -1,4 +1,5 @@
-import { mat3, mat4, quat, vec3, type ReadonlyVec3 } from 'gl-matrix';
+import { mat4, quat, vec3, type ReadonlyVec3 } from 'gl-matrix';
+import { lookRotation } from '@animation/camera/pose';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -259,30 +260,4 @@ function sampleTrack(
   const b = quat.fromValues(r[j * 4], r[j * 4 + 1], r[j * 4 + 2], r[j * 4 + 3]);
   quat.slerp(rotation, a, b, t);
   out.fov = track.fov ? track.fov[i] + (track.fov[j] - track.fov[i]) * t : 0;
-}
-
-const lookAxes = mat3.create();
-const lookX = vec3.create();
-const lookY = vec3.create();
-const lookZ = vec3.create();
-
-// The rotation that turns local +Z onto `forward`, +Y as near `up` as it can
-function lookRotation(out: quat, forward: ReadonlyVec3, up: ReadonlyVec3): quat {
-  vec3.normalize(lookZ, forward);
-  vec3.cross(lookX, up, lookZ);
-  vec3.normalize(lookX, lookX);
-  vec3.cross(lookY, lookZ, lookX);
-  mat3.set(
-    lookAxes,
-    lookX[0],
-    lookX[1],
-    lookX[2],
-    lookY[0],
-    lookY[1],
-    lookY[2],
-    lookZ[0],
-    lookZ[1],
-    lookZ[2],
-  );
-  return quat.normalize(out, quat.fromMat3(out, lookAxes));
 }

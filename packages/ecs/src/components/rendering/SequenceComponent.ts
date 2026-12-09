@@ -5,6 +5,7 @@ export interface SequenceComponentProps {
   run?: SequenceRun;
   playing?: boolean;
   speed?: number;
+  camera?: boolean;
 }
 
 /**
@@ -18,12 +19,15 @@ export class SequenceComponent extends Component {
   run: SequenceRun | undefined;
   playing: boolean;
   speed: number;
+  // Whether its camera track takes the view (SequenceCameraSystem)
+  camera: boolean;
 
   constructor(props: SequenceComponentProps = {}) {
     super(SequenceComponent.componentName);
     this.run = props.run;
     this.playing = props.playing ?? false;
     this.speed = props.speed ?? 1;
+    this.camera = props.camera ?? true;
   }
 
   recreate(props: SequenceComponentProps = {}): void {
@@ -31,6 +35,7 @@ export class SequenceComponent extends Component {
     this.run = props.run;
     this.playing = props.playing ?? false;
     this.speed = props.speed ?? 1;
+    this.camera = props.camera ?? true;
   }
 
   reset(): void {
@@ -38,5 +43,6 @@ export class SequenceComponent extends Component {
     this.run = undefined;
     this.playing = false;
     this.speed = 1;
+    this.camera = true;
   }
 }

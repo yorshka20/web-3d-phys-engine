@@ -1,6 +1,8 @@
 import { findVmdDiscontinuities, type VmdDiscontinuity } from '@animation/mmd/filter';
-import { bakeMmdClip, unplayedMmdBones } from '@animation/mmd/retarget';
-import { readVmd } from '@animation/mmd/vmd';
+import type { CameraSampler } from '@animation/camera/pose';
+import { mmdCameraSampler } from '@animation/mmd/camera';
+import { bakeMmdClip, MmdRetarget, unplayedMmdBones } from '@animation/mmd/retarget';
+import { readVmd, VMD_FRAME_RATE } from '@animation/mmd/vmd';
 import { hgrpMmdTarget } from '../readers/mmdTarget';
 import { hgrpCharacterModel, type HGRPCharacter } from './character';
 
@@ -66,5 +68,26 @@ export function attachHGRPMmdMotion(
     jumps: findVmdDiscontinuities(motion),
     settings,
     bakeMs,
+  };
+}
+
+/**
+ * A VMD file's camera, scaled to the character as its motions are: the stage the camera was
+ * authored on is the one the character's motion stands on. Undefined for a file without camera
+ * keys; throws as `attachHGRPMmdMotion` does.
+ */
+export function hgrpMmdCamera(
+  character: HGRPCharacter,
+  vmd: ArrayBuffer,
+): { sample: CameraSampler; duration: number } | undefined {
+  const model = hgrpCharacterModel(character);
+  if (!model) throw new Error(`${character.assetId}: not loaded`);
+  const target = hgrpMmdTarget(model);
+  if (!target) throw new Error(`${character.assetId}: no humanoid skeleton to scale to`);
+  const track = readVmd(vmd).camera;
+  if (!track) return undefined;
+  return {
+    sample: mmdCameraSampler(track, new MmdRetarget(target).proxy.unit),
+    duration: track.frames[track.frames.length - 1] / VMD_FRAME_RATE,
   };
 }

@@ -8,7 +8,7 @@ export interface Sequence {
   sources: SequenceSource[];
 }
 
-export type SequenceTrackKind = 'body' | 'audio';
+export type SequenceTrackKind = 'body' | 'camera' | 'audio';
 
 export interface SequenceTrack {
   kind: SequenceTrackKind;
@@ -45,7 +45,7 @@ export interface SequenceSource {
 
 export const SEQUENCE_FORMAT = 1;
 
-const TRACK_KINDS: readonly SequenceTrackKind[] = ['body', 'audio'];
+export const TRACK_KINDS: readonly SequenceTrackKind[] = ['body', 'camera', 'audio'];
 
 export function emptySequence(name = 'untitled'): Sequence {
   return {
@@ -125,4 +125,22 @@ export function audioCues(sequence: Sequence, from: number): AudioCue[] {
     });
   }
   return cues;
+}
+
+/**
+ * The camera item that has the view at `t`: the latest to have started, until its cut ends.
+ * Undefined in a gap, where the view is the viewer's own.
+ */
+export function cameraItemAt(sequence: Sequence, t: number): SequenceItem | undefined {
+  let found: SequenceItem | undefined;
+  for (const item of trackItems(sequence, 'camera')) {
+    if (
+      item.start <= t &&
+      t < item.start + itemLength(item) &&
+      (!found || item.start >= found.start)
+    ) {
+      found = item;
+    }
+  }
+  return found;
 }
