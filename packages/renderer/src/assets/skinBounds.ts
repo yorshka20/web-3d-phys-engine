@@ -1,8 +1,11 @@
 import type { GeometryData } from '../geometry/GeometryFactory';
 import { createGltfVertexBufferLayout } from '../webGPU/core/pipeline/vertexLayouts';
 
-/** A box in mesh space: min xyz, max xyz. */
-export type Box = Float32Array;
+/** A box in mesh space. */
+export interface Box {
+  min: Float32Array;
+  max: Float32Array;
+}
 
 const LAYOUT = createGltfVertexBufferLayout();
 const STRIDE = Number(LAYOUT.arrayStride) / 4;
@@ -34,13 +37,16 @@ export function jointBoxes(geometry: GeometryData): ReadonlyMap<number, Box> {
         const joint = ints[base + JOINTS + k];
         let box = boxes.get(joint);
         if (!box) {
-          box = Float32Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
+          box = {
+            min: Float32Array.of(Infinity, Infinity, Infinity),
+            max: Float32Array.of(-Infinity, -Infinity, -Infinity),
+          };
           boxes.set(joint, box);
         }
         for (let c = 0; c < 3; c++) {
           const p = floats[base + POSITION + c];
-          if (p < box[c]) box[c] = p;
-          if (p > box[c + 3]) box[c + 3] = p;
+          if (p < box.min[c]) box.min[c] = p;
+          if (p > box.max[c]) box.max[c] = p;
         }
       }
     }

@@ -1,4 +1,5 @@
 import { FrameData, RenderData } from '@renderer/frame/types';
+import { growByTransformedBox } from '../../../geometry/bounds';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
@@ -141,20 +142,8 @@ export class CharacterShadowPass {
 
     const min = vec3.fromValues(Infinity, Infinity, Infinity);
     const max = vec3.fromValues(-Infinity, -Infinity, -Infinity);
-    const corner = vec3.create();
     for (const { renderable } of casters) {
-      const bounds = renderable.geometryData.bounds;
-      for (let i = 0; i < 8; i++) {
-        vec3.set(
-          corner,
-          i & 1 ? bounds.max[0] : bounds.min[0],
-          i & 2 ? bounds.max[1] : bounds.min[1],
-          i & 4 ? bounds.max[2] : bounds.min[2],
-        );
-        vec3.transformMat4(corner, corner, renderable.worldMatrix);
-        vec3.min(min, min, corner);
-        vec3.max(max, max, corner);
-      }
+      growByTransformedBox(min, max, renderable.worldMatrix, renderable.geometryData.bounds);
     }
 
     const center = vec3.create();

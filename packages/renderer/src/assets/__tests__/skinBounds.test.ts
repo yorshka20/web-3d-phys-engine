@@ -34,7 +34,9 @@ describe('jointBoxes', () => {
       ]),
     );
     expect([...boxes.keys()].sort()).toEqual([0, 1]);
-    expect(Array.from(boxes.get(0)!)).toEqual([0, 0, 0, 1, 2, 3]);
-    expect(Array.from(boxes.get(1)!)).toEqual([-1, 2, 0, 1, 5, 3]);
+    expect(Array.from(boxes.get(0)!.min)).toEqual([0, 0, 0]);
+    expect(Array.from(boxes.get(0)!.max)).toEqual([1, 2, 3]);
+    expect(Array.from(boxes.get(1)!.min)).toEqual([-1, 2, 0]);
+    expect(Array.from(boxes.get(1)!.max)).toEqual([1, 5, 3]);
   });
 });

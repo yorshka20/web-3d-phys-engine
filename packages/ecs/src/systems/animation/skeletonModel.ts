@@ -2,7 +2,8 @@ import { Mesh3DComponent } from '../../components/physics/mesh/Mesh3DComponent';
 import type { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { Entity } from '@ecs/core/ecs/Entity';
 import { GLTFMeshInstance, GLTFModel } from '@renderer/assets/GltfModel';
-import { type Box, jointBoxes } from '@renderer/assets/skinBounds';
+import { jointBoxes } from '@renderer/assets/skinBounds';
+import { growByTransformedBox } from '@renderer/geometry/bounds';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { mat4At } from '@animation/math';
 import { mat4, vec3 } from 'gl-matrix';
@@ -36,17 +37,6 @@ export function gltfInstanceWorldMatrix(
 
 const scratchNode = mat4.create();
 const scratchMatrix = mat4.create();
-const scratchCorner = vec3.create();
-
-// Grows `min`/`max` by the box carried by `matrix`
-function growByBox(min: vec3, max: vec3, matrix: mat4, box: ArrayLike<number>): void {
-  for (let c = 0; c < 8; c++) {
-    vec3.set(scratchCorner, box[c & 1 ? 3 : 0], box[c & 2 ? 4 : 1], box[c & 4 ? 5 : 2]);
-    vec3.transformMat4(scratchCorner, scratchCorner, matrix);
-    vec3.min(min, min, scratchCorner);
-    vec3.max(max, max, scratchCorner);
-  }
-}
 
 /**
  * Grows `min`/`max` (world space) by where a primitive of a mesh instance stands now: a rigid
@@ -66,12 +56,11 @@ export function growByInstanceBounds(
     instance.skinIndex === undefined ? undefined : skeleton?.palettes[instance.skinIndex];
   if (!palette) {
     gltfInstanceWorldMatrix(scratchMatrix, entityWorld, instance, skeleton);
-    const { min: lo, max: hi } = geometry.bounds;
-    growByBox(min, max, scratchMatrix, [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
+    growByTransformedBox(min, max, scratchMatrix, geometry.bounds);
     return;
   }
-  for (const [joint, box] of jointBoxes(geometry) as ReadonlyMap<number, Box>) {
+  for (const [joint, box] of jointBoxes(geometry)) {
     mat4.multiply(scratchMatrix, entityWorld, mat4At(scratchNode, palette, joint * 16));
-    growByBox(min, max, scratchMatrix, box);
+    growByTransformedBox(min, max, scratchMatrix, box);
   }
 }
