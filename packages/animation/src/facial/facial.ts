@@ -40,14 +40,7 @@ interface FacialJson {
   emotion: {
     name: string;
     pose: Record<string, number>;
-    blink?: {
-      interval: number;
-      intervalRandomRange: number;
-      speed: number;
-      duration: number;
-      sampleRate: number;
-      curves: Record<string, number[]>;
-    };
+    blink?: FacialBlinkData;
   };
 }
 
@@ -88,9 +81,25 @@ export interface FacialRig {
   // The morph targets the ctrls drive, resolved to the model's mesh instances (a target name
   // may live on several meshes: pelica's two brows carry the same four)
   blendShapes: FacialBlendShape[];
-  emotion: string;
-  pose: Float32Array; // resting emotion's weight per ctrl
+  // The emotion the converter wrote beside the rig: what the face rests in unless told otherwise
+  resting: FacialEmotion;
+}
+
+/** A face the character rests in: a weight per ctrl of its rig, and the blink it schedules. */
+export interface FacialEmotion {
+  name: string;
+  pose: Float32Array;
   blink?: FacialBlink;
+}
+
+/** A blink as the data gives it: a face animation (dense per-ctrl weights) and its schedule. */
+export interface FacialBlinkData {
+  interval: number;
+  intervalRandomRange: number;
+  speed: number;
+  duration: number;
+  sampleRate: number;
+  curves: Record<string, ArrayLike<number>>;
 }
 
 export interface FacialBlendShape {
@@ -225,32 +234,6 @@ export function attachFacialRig(model: AnimatedModel, facialJson: unknown): Faci
       });
     }
   });
-  const pose = new Float32Array(ctrlNames.length);
-  for (const [ctrl, weight] of Object.entries(json.emotion.pose)) {
-    const c = ctrlIndex.get(ctrl);
-    if (c !== undefined) pose[c] = weight;
-  }
-  const blinkJson = json.emotion.blink;
-  const blinkRegions = new Set<FacialRegion>();
-  const blink: FacialBlink | undefined = blinkJson && {
-    interval: blinkJson.interval,
-    intervalRandomRange: blinkJson.intervalRandomRange,
-    speed: blinkJson.speed,
-    duration: blinkJson.duration,
-    sampleRate: blinkJson.sampleRate,
-    curves: Object.entries(blinkJson.curves).flatMap(([ctrl, values]) => {
-      const c = ctrlIndex.get(ctrl);
-      if (c === undefined || !BLINK_REGIONS.has(ctrlRegion[c])) return [];
-      const curve: FacialBlink['curves'][number] = { ctrl: c, values: Float32Array.from(values) };
-      if (!blinkRegions.has(ctrlRegion[c])) {
-        blinkRegions.add(ctrlRegion[c]);
-        curve.region = Int32Array.from(
-          ctrlNames.flatMap((_, i) => (ctrlRegion[i] === ctrlRegion[c] ? [i] : [])),
-        );
-      }
-      return [curve];
-    }),
-  };
   const rig: FacialRig = {
     name: json.rig,
     disableBlink: json.disableBlink,
@@ -268,29 +251,65 @@ export function attachFacialRig(model: AnimatedModel, facialJson: unknown): Faci
     ctrlBones,
     ctrlOffsets,
     blendShapes,
-    emotion: json.emotion.name,
-    pose,
-    blink,
+    resting: { name: json.emotion.name, pose: new Float32Array(ctrlNames.length) },
   };
+  rig.resting = facialEmotion(rig, json.emotion.name, json.emotion.pose, json.emotion.blink);
   model.facial = rig;
   return rig;
+}
+
+/** An emotion's pose and blink on `rig`; ctrls the rig lacks are left out. */
+export function facialEmotion(
+  rig: Pick<FacialRig, 'ctrlNames' | 'ctrlIndex' | 'ctrlRegion'>,
+  name: string,
+  weights: Readonly<Record<string, number>>,
+  blinkData?: FacialBlinkData,
+): FacialEmotion {
+  const { ctrlNames, ctrlIndex, ctrlRegion } = rig;
+  const pose = new Float32Array(ctrlNames.length);
+  for (const [ctrl, weight] of Object.entries(weights)) {
+    const c = ctrlIndex.get(ctrl);
+    if (c !== undefined) pose[c] = weight;
+  }
+  const blinkRegions = new Set<FacialRegion>();
+  const blink: FacialBlink | undefined = blinkData && {
+    interval: blinkData.interval,
+    intervalRandomRange: blinkData.intervalRandomRange,
+    speed: blinkData.speed,
+    duration: blinkData.duration,
+    sampleRate: blinkData.sampleRate,
+    curves: Object.entries(blinkData.curves).flatMap(([ctrl, values]) => {
+      const c = ctrlIndex.get(ctrl);
+      if (c === undefined || !BLINK_REGIONS.has(ctrlRegion[c])) return [];
+      const curve: FacialBlink['curves'][number] = { ctrl: c, values: Float32Array.from(values) };
+      if (!blinkRegions.has(ctrlRegion[c])) {
+        blinkRegions.add(ctrlRegion[c]);
+        curve.region = Int32Array.from(
+          ctrlNames.flatMap((_, i) => (ctrlRegion[i] === ctrlRegion[c] ? [i] : [])),
+        );
+      }
+      return [curve];
+    }),
+  };
+  return { name, pose, blink };
 }
 
 const sampleScratch = new Float32Array(1);
 
 /**
- * The ctrl weights at `clipTime` of the playing body clip: the resting emotion, with the regions
+ * The ctrl weights at `clipTime` of the playing body clip: the resting emotion's `pose`, with the regions
  * the face clip keys replaced by its curves. A face clip is authored per region (its eye curves
  * fade `normal` out while another eye ctrl fades in), so a region it keys is entirely its own.
  * Curves for ctrls this rig lacks (a clip of another character) are skipped.
  */
 export function facialClipWeights(
   rig: FacialRig,
+  pose: Float32Array,
   clip: FacialClip | undefined,
   clipTime: number,
   out: Float32Array,
 ): void {
-  out.set(rig.pose);
+  out.set(pose);
   if (!clip) return;
   const keyed = new Set<FacialRegion>();
   for (const curve of clip.curves) {

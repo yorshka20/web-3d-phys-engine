@@ -1,6 +1,6 @@
 import { Badge, Button, TextField } from '@radix-ui/themes';
 import { Download, RotateCcw, Save, Search, Upload } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   hgrpCharacterName,
   hgrpContent,
@@ -10,6 +10,7 @@ import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboa
 import { ClothComponent } from '@ecs/components/rendering/ClothComponent';
 import { resolveGLTFModel } from '@ecs/systems/animation/skeletonModel';
 import { hgrpHasPotentialEffects } from '@hgrp/prefabs/displayEffects';
+import { hgrpEmotionName, setHGRPEmotion } from '@hgrp/prefabs/emotion';
 import { hgrpWeaponsFor } from '@hgrp/prefabs/weapon';
 import {
   applyHGRPPlacement,
@@ -41,12 +42,48 @@ import {
 } from './ControlFields';
 import { hgrpGatedLayers } from '@hgrp/render/material/shadingState';
 import { gameText } from '../../i18n/text';
+import { refitEditorFaces } from '../editor';
 import { useMessages } from './messages';
 import { useText, useWorkbench } from './hooks';
 
 // The character blackboard values the user switches, where a character holds them: values its
 // skills branch on that come from stats the asset set does not carry
 const BLACKBOARD_SWITCHES = { EntityBB_wisd_greater_will: 'wisdGreaterWill' } as const;
+
+// The emotions the face can rest in, once the library is read; empty without one
+function useEmotionNames(): readonly string[] {
+  const [names, setNames] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void hgrpContent()
+      .emotions()
+      .then((library) => live && setNames(Object.keys(library?.emotions ?? {}).sort()));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return names;
+}
+
+function EmotionField({ character }: { character: HGRPStageCharacter }) {
+  const names = useEmotionNames();
+  const [current, setCurrent] = useState(() => hgrpEmotionName(character));
+  const t = useMessages().character;
+  if (names.length === 0 || !current) return null;
+  return (
+    <SelectField
+      label={t.emotion}
+      value={current}
+      options={names.map((name) => ({ value: name, label: name }))}
+      onValueChange={(next) => {
+        void setHGRPEmotion(hgrpContent(), character, next).then(() => {
+          setCurrent(hgrpEmotionName(character));
+          void refitEditorFaces();
+        });
+      }}
+    />
+  );
+}
 
 interface CharacterInspectorProps {
   character: HGRPStageCharacter;
@@ -171,6 +208,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
               }}
             />
           )}
+          <EmotionField character={character} />
           {Object.entries(BLACKBOARD_SWITCHES).map(([key, label]) => {
             const board = character.entity?.tryGetComponent(EntityBlackboardComponent);
             const value = board?.values.get(key);

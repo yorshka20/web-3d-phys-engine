@@ -97,7 +97,7 @@ describe('facial layer', () => {
   it('binds bones by node name and rejects a rig for another model', () => {
     const rig = attachFacialRig(model(), facialJson);
     expect(Array.from(rig.nodes)).toEqual([1]);
-    expect(rig.pose[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
+    expect(rig.resting.pose[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(1);
     expect(() =>
       attachFacialRig(model(), {
         ...facialJson,
@@ -242,7 +242,7 @@ describe('facial layer', () => {
       ],
     };
     const weights = new Float32Array(rig.ctrlNames.length);
-    facialClipWeights(rig, clip, 0.25, weights);
+    facialClipWeights(rig, rig.resting.pose, clip, 0.25, weights);
     expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBe(0);
     expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.25, 6);
     expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0.5);
@@ -251,9 +251,9 @@ describe('facial layer', () => {
   it('fades the blinking region out by its first curve, then sets the curves', () => {
     const rig = attachFacialRig(model(), facialJson);
     const weights = new Float32Array(rig.ctrlNames.length);
-    facialClipWeights(rig, undefined, 0, weights);
+    facialClipWeights(rig, rig.resting.pose, undefined, 0, weights);
     weights[rig.ctrlIndex.get('eye_close_R_ctrl')!] = 0.8;
-    applyBlinkWeights(rig.blink!, 0.25, weights);
+    applyBlinkWeights(rig.resting.blink!, 0.25, weights);
     expect(weights[rig.ctrlIndex.get('eye_close_R_ctrl')!]).toBeCloseTo(0.5, 6);
     expect(weights[rig.ctrlIndex.get('eye_normal_R_ctrl')!]).toBeCloseTo(0.5, 6);
     expect(weights[rig.ctrlIndex.get('brow_down_R_ctrl')!]).toBe(0.5);

@@ -1,3 +1,4 @@
+import type { FacialEmotion } from '@animation/facial/facial';
 import { Component } from '@ecs/core/ecs/Component';
 
 /**
@@ -10,6 +11,8 @@ export class FacialComponent extends Component {
   static componentName = 'Facial';
 
   enabled = true;
+  // The emotion the face rests in, on the entity's rig; unset: the rig's own (FacialRig.resting)
+  emotion: FacialEmotion | undefined = undefined;
   weights?: Float32Array;
   // Seconds into the blink being played; negative while the eyes are open
   blinkTime = -1;
@@ -23,6 +26,7 @@ export class FacialComponent extends Component {
   reset(): void {
     super.reset();
     this.enabled = true;
+    this.emotion = undefined;
     this.weights = undefined;
     this.blinkTime = -1;
     this.nextBlink = 0;

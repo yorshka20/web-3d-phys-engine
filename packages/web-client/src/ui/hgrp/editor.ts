@@ -15,7 +15,7 @@ import {
   type SequenceTrackKind,
 } from '@animation/sequence/types';
 import { createStore } from 'zustand/vanilla';
-import type { HGRPStageCharacter } from '../../stages/hgrp/characters';
+import { hgrpContent, type HGRPStageCharacter } from '../../stages/hgrp/characters';
 import { onHGRPControlChange } from '../../stages/hgrp/control';
 import { registerShortcut } from '../shortcuts';
 import { frameSampleStore } from './frameSample';
@@ -98,7 +98,7 @@ async function partsOf(file: File, data: ArrayBuffer): Promise<SequenceTrackKind
   if (!file.name.toLowerCase().endsWith('.vmd')) return ['audio'];
   const { readVmd } = await import('@animation/mmd/vmd');
   const motion = readVmd(data);
-  const { hgrpMmdFaceParts } = await import('@hgrp/prefabs/mmdFace');
+  const { hgrpMmdFaceParts } = await import('@hgrp/readers/mmdFace');
   const parts: SequenceTrackKind[] = [];
   if (motion.bones.size > 0) parts.push('body');
   parts.push(...hgrpMmdFaceParts(motion.morphs.keys()));
@@ -175,7 +175,7 @@ async function fitFace(
 ): Promise<number> {
   const { hgrpMmdFace } = await import('@hgrp/prefabs/mmdFace');
   const part = source.part === 'lip' ? 'lip' : 'face';
-  const face = hgrpMmdFace(character, await file.arrayBuffer(), part);
+  const face = await hgrpMmdFace(hgrpContent(), character, await file.arrayBuffer(), part);
   if (!face) throw new Error(`${file.name}: no ${part} expressions this character can make`);
   faces.set(source.id, face.sample);
   return face.duration;
@@ -436,6 +436,23 @@ export function removeItem(ref: EditorItemRef): void {
 
 export function selectItem(ref: EditorItemRef | undefined): void {
   editor.setState({ selected: ref });
+}
+
+/**
+ * Fits the face and lip sources to the bound character again: its mouth speaks in the phoneme
+ * family of the emotion its face rests in, which has changed.
+ */
+export function refitEditorFaces(): Promise<void> {
+  const { binding, sequence, files } = editor.getState();
+  if (!binding) return Promise.resolve();
+  return busy(async () => {
+    for (const source of sequence.sources) {
+      const file = files.get(source.id);
+      if (file && (source.part === 'face' || source.part === 'lip')) {
+        await fitFace(binding.character, binding.faces, source, file);
+      }
+    }
+  }).then(() => undefined);
 }
 
 /** Changes how a source is fitted to the character, baking it again. */

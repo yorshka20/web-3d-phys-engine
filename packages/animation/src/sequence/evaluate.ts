@@ -257,11 +257,11 @@ export class SequenceRun implements AnimPoseSource {
   }
 
   /**
-   * The face and lip tracks' ctrl weights now, into `out` over the rig's resting pose: the
+   * The face and lip tracks' ctrl weights now, into `out` over the resting `pose`: the
    * regions they key give the resting pose up, and the two tracks add. Undefined where neither
    * has a running item (the face is the character's own); else whether they pause the blink.
    */
-  facial(rig: FacialRig, out: Float32Array): boolean | undefined {
+  facial(rig: FacialRig, pose: Float32Array, out: Float32Array): boolean | undefined {
     let running = 0;
     for (const kind of FACIAL_TRACKS) {
       const item = runningItemAt(this.sequence, kind, this.time);
@@ -272,7 +272,7 @@ export class SequenceRun implements AnimPoseSource {
       }
     }
     if (running === 0) return undefined;
-    out.set(rig.pose);
+    out.set(pose);
     let pausesBlink = false;
     for (let k = 0; k < running; k++) {
       const { regions } = this.facialSamplers[k];

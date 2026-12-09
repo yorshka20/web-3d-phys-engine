@@ -53,7 +53,7 @@ export class FacialSystem extends System {
       if (!face.weights || face.weights.length !== rig.ctrlNames.length) {
         face.weights = new Float32Array(rig.ctrlNames.length);
         face.blinkTime = -1;
-        face.nextBlink = rig.blink ? this.blinkInterval(rig.blink) : 0;
+        face.nextBlink = rig.resting.blink ? this.blinkInterval(rig.resting.blink) : 0;
       }
 
       const playing = entity.tryGetComponent(AnimGraphComponent)?.current;
@@ -63,14 +63,19 @@ export class FacialSystem extends System {
         continue;
       }
       const clip = playing?.clip.facial;
+      const { pose, blink } = face.emotion ?? rig.resting;
       // A timeline's face and lip tracks, where one plays, in place of the clip's face
-      const timeline = entity.tryGetComponent(SequenceComponent)?.run?.facial(rig, face.weights);
-      if (timeline === undefined) facialClipWeights(rig, clip, playing?.time ?? 0, face.weights);
+      const timeline = entity
+        .tryGetComponent(SequenceComponent)
+        ?.run?.facial(rig, pose, face.weights);
+      if (timeline === undefined) {
+        facialClipWeights(rig, pose, clip, playing?.time ?? 0, face.weights);
+      }
       const pausesBlink = timeline ?? clip?.pauseAutoBlink;
 
-      if (rig.blink && !rig.disableBlink && !pausesBlink) {
-        this.advanceBlink(face, rig.blink, deltaTime);
-        if (face.blinkTime >= 0) applyBlinkWeights(rig.blink, face.blinkTime, face.weights);
+      if (blink && !rig.disableBlink && !pausesBlink) {
+        this.advanceBlink(face, blink, deltaTime);
+        if (face.blinkTime >= 0) applyBlinkWeights(blink, face.blinkTime, face.weights);
       } else {
         face.blinkTime = -1;
       }

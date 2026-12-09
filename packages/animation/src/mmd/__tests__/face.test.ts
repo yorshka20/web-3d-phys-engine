@@ -16,8 +16,8 @@ const rig = {
   ctrlNames: ctrls.map(([name]) => name),
   ctrlIndex: new Map(ctrls.map(([name], i) => [name, i])),
   ctrlRegion: ctrls.map(([, region]) => region),
-  pose: Float32Array.from([1, 0, 0, 0.5]),
 } as unknown as FacialRig;
+const pose = Float32Array.from([1, 0, 0, 0.5]);
 
 const track = (frames: number[], weights: number[]): VmdMorphTrack => ({
   frames: Float32Array.from(frames),
@@ -62,9 +62,9 @@ describe('MMD expressions on a face rig', () => {
     run.facialOf = (source) => (source === 'f' ? face : undefined);
     const out = new Float32Array(4);
     run.seek(0.5);
-    expect(run.facial(rig, out)).toBeUndefined();
+    expect(run.facial(rig, pose, out)).toBeUndefined();
     run.seek(1.5);
-    expect(run.facial(rig, out)).toBe(true);
+    expect(run.facial(rig, pose, out)).toBe(true);
     // eye and mouth from the motion; the brow keeps the resting pose
     expect(Array.from(out).map((v) => Math.round(v * 100) / 100)).toEqual([0, 0.5, 0.4, 0.5]);
   });

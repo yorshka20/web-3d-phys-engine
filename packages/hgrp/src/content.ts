@@ -3,9 +3,12 @@ import type { HGRPAssetSet } from './assets/assetSet';
 import { type HGRPWeaponSource, readHGRPWeaponLibrary } from './assets/sources';
 import { HGRPEffects } from './effects';
 import { HGRP_BATTLE_SCHEMA, type HGRPBattle } from './formats/battle';
+import { HGRP_EMOTION_LIBRARY_SCHEMA, type HGRPEmotionLibrary } from './formats/emotions';
 import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettings } from './formats/gameplaySettings';
 import { playedHGRPSkill } from './readers/skillTimeline';
 import { type HGRPEntityLibrary, openHGRPEntityLibrary } from './prefabs/entityModels';
+
+const HGRP_EMOTION_LIBRARY_PATH = '_global/emotions.json';
 
 /**
  * What every character loaded from one asset set shares: the set, its weapon library, its
@@ -21,6 +24,8 @@ export interface HGRPContent {
   gameplaySettings(): Promise<HGRPGameplaySettings>;
   /** The models skill-spawned entities show (`_entities/`); undefined when the set has none. */
   entities(): Promise<HGRPEntityLibrary | undefined>;
+  /** The emotion library the face rigs share; undefined when the set has none. */
+  emotions(): Promise<HGRPEmotionLibrary | undefined>;
 }
 
 export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent> {
@@ -28,6 +33,7 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
   const battles = new Map<string, Promise<HGRPBattle>>();
   let settings: Promise<HGRPGameplaySettings> | undefined;
   let entities: Promise<HGRPEntityLibrary | undefined> | undefined;
+  let emotions: Promise<HGRPEmotionLibrary | undefined> | undefined;
   return {
     assets,
     weapons,
@@ -64,6 +70,17 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
       entities ??= openHGRPEntityLibrary(assets);
       entities.catch(() => (entities = undefined));
       return entities;
+    },
+    emotions() {
+      emotions ??= assets.file(HGRP_EMOTION_LIBRARY_PATH)
+        ? assets.json<HGRPEmotionLibrary>(
+            HGRP_EMOTION_LIBRARY_PATH,
+            HGRP_EMOTION_LIBRARY_SCHEMA,
+            'hgrp-cook convert --emotions-only',
+          )
+        : Promise.resolve(undefined);
+      emotions.catch(() => (emotions = undefined));
+      return emotions;
     },
   };
 }

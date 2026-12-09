@@ -96,6 +96,8 @@ export const HGRP_ASSET_KINDS = {
   // the rain textures' tiling and the textures themselves
   weather: /^_global\/weather\.json$/,
   weatherTexture: /^_global\/weather\/[^/]+\.png$/,
+  // The emotion library every face rig shares (hgrp-cook emotions, formats/emotions.ts)
+  emotionLibrary: /^_global\/emotions\.json$/,
   // The roster's names and head-card portraits (hgrp-cook roster, roster.ts)
   roster: /^_global\/roster\.json$/,
   rosterPortrait: /^_global\/roster\/[^/]+\.png$/,
