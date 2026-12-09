@@ -4,6 +4,7 @@
 
 import { useStore } from 'zustand';
 import { localeStore } from '../../i18n/locale';
+import { type HGRPSceneryState, hgrpScenery } from '../../../stages/hgrp/scenery';
 import type { Locale, Text } from '../../i18n/text';
 import { type CombatStatusView, combatStatus } from '../combatStatus';
 import { type ControlStateView, controlState } from '../controlState';
@@ -20,6 +21,11 @@ import {
 /** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
 export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
   return useStore(workbench, selector);
+}
+
+/** One part of the scenery selection, re-rendering the component when it changes. */
+export function useScenery<T>(selector: (state: HGRPSceneryState) => T): T {
+  return useStore(hgrpScenery, selector);
 }
 
 /** The current locale, re-rendering the component when it changes. */

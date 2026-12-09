@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../../stages/hgrp/scenery';
 import { getWorkbenchWorld } from '../store';
-import { LazyAccordion, SectionDefinition } from './ControlFields';
+import { LazyAccordion, SectionDefinition, SelectField } from './ControlFields';
+import { useScenery } from './hooks';
 import { useMessages } from './messages';
 
 function EmbeddedEntityTab() {
@@ -40,9 +42,43 @@ function EmbeddedEntityTab() {
   return <div ref={hostRef} className="hgrp-tweakpane-host" />;
 }
 
+const SCENERY_OPTIONS: readonly (HGRPSceneryId | 'none')[] = [
+  'none',
+  ...HGRP_SCENERY.map((entry) => entry.id),
+];
+
+function SceneryFields() {
+  const t = useMessages().scene;
+  const selected = useScenery((state) => state.selected);
+  const loading = useScenery((state) => state.loading);
+
+  return (
+    <div className="hgrp-field-list">
+      <SelectField
+        label={t.set}
+        value={selected}
+        options={SCENERY_OPTIONS.map((id) => ({
+          value: id,
+          label: loading === id ? t.setLoading(t.sets[id]) : t.sets[id],
+        }))}
+        onValueChange={(value) => {
+          const world = getWorkbenchWorld();
+          if (world) void selectHGRPScenery(world, value as HGRPSceneryId | 'none');
+        }}
+      />
+    </div>
+  );
+}
+
 export function SceneTab() {
   const t = useMessages().scene;
   const sections: SectionDefinition[] = [
+    {
+      id: 'scenery',
+      title: t.scenery,
+      defaultOpen: true,
+      render: () => <SceneryFields />,
+    },
     {
       id: 'entities',
       title: t.entities,

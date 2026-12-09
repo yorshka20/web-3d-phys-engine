@@ -4,6 +4,7 @@ import type { World } from '@ecs/core/ecs/World';
 import { createScenery } from '@ecs/entities/scenery';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import { createStore } from 'zustand/vanilla';
 
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import { hgrpStage } from './characters';
@@ -23,8 +24,40 @@ export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'];
 
 const LABEL_PREFIX = 'scenery:';
 
-/** Shows one set (replacing the one shown), or none. */
-export async function selectHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promise<void> {
+export interface HGRPSceneryState {
+  // The set last asked for
+  selected: HGRPSceneryId | 'none';
+  // The set whose parts are being fetched
+  loading: HGRPSceneryId | undefined;
+}
+
+export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
+  selected: 'none',
+  loading: undefined,
+}));
+
+// Selections run one after another, so a set is only ever removed once it is built: a set built
+// and then replaced gives its assets back through the entity's release (InstanceRenderComponent
+// → AssetRegistry → the resource graph), whereas a set abandoned mid-load would leave its
+// registered assets with no user to release them.
+let selections: Promise<void> = Promise.resolve();
+
+/**
+ * Shows one set (replacing the one shown), or none. The replaced set leaves with its entities:
+ * removing them releases their instance buffers (the entity's resource root) and their models,
+ * whose textures and GPU copies are evicted with their last user at the renderer's next collect.
+ * A selection that a newer one overtakes while it waits for its turn is skipped.
+ */
+export function selectHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promise<void> {
+  hgrpScenery.setState({ selected: id });
+  const run = selections.then(() => {
+    if (hgrpScenery.getState().selected === id) return showHGRPScenery(world, id);
+  });
+  selections = run.catch(() => {});
+  return run;
+}
+
+async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promise<void> {
   const shown = [...world.getEntitiesWithComponents([InstanceRenderComponent])].filter((entity) =>
     entity.getLabel().startsWith(LABEL_PREFIX),
   );
@@ -39,9 +72,14 @@ export async function selectHGRPScenery(world: World, id: HGRPSceneryId | 'none'
 
   const assetId = `scenery_${scenery.id}`;
   if (!assetRegistry.getAssetDescriptor(assetId)) {
-    await AssetLoader.loadAssets([
-      { type: 'gltf_model_url', url: scenery.url, assetId, priority: 'normal' },
-    ]);
+    hgrpScenery.setState({ loading: scenery.id });
+    try {
+      await AssetLoader.loadAssets([
+        { type: 'gltf_model_url', url: scenery.url, assetId, priority: 'normal' },
+      ]);
+    } finally {
+      hgrpScenery.setState({ loading: undefined });
+    }
   }
   const { globalScale, groundY } = hgrpStage;
   const placement = mat4.fromRotationTranslationScale(

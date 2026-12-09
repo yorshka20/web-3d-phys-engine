@@ -366,6 +366,10 @@ const en = {
   },
   scene: {
     entities: 'ECS Entities',
+    scenery: 'Scenery',
+    set: 'Set',
+    sets: { none: 'None', sponza: 'Sponza', meadow: 'Meadow' },
+    setLoading: (label: string) => `${label} (loading…)`,
   },
   about: {
     title: 'About HGRP Viewer',
@@ -766,6 +770,10 @@ const zh: Messages = {
   },
   scene: {
     entities: 'ECS 实体',
+    scenery: '场景布景',
+    set: '布景',
+    sets: { none: '无', sponza: 'Sponza 中庭', meadow: '林间草地' },
+    setLoading: (label) => `${label}（加载中…）`,
   },
   about: {
     title: '关于 HGRP Viewer',
