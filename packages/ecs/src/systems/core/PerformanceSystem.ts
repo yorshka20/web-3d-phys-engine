@@ -234,9 +234,9 @@ export class PerformanceSystem extends System {
       if (this.isInPerformanceMode) {
         // In critical performance mode, lower priority of non-essential systems
         // (higher number = lower priority)
-        this.world.updateSystemPriority('CollisionSystem', SystemPriorities.COLLISION + 1000);
-        this.world.updateSystemPriority('AISystem', SystemPriorities.AI + 1000);
-        this.world.updateSystemPriority('WeaponSystem', SystemPriorities.WEAPON + 1000);
+        this.world.updateSystemPriority('CollisionSystem', SystemPriorities.DEFERRED_COLLISION);
+        this.world.updateSystemPriority('AISystem', SystemPriorities.DEFERRED_AI);
+        this.world.updateSystemPriority('WeaponSystem', SystemPriorities.DEFERRED_WEAPON);
 
         // lower the priority of non-essential systems to ensure essential system are updated.
         // essential systems: CollisionSystem, DamageSystem, DeathSystem, PickupSystem, MovementSystem, InputSystem

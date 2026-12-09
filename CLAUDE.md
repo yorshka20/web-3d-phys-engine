@@ -226,7 +226,9 @@ any new renderer→ecs import as a layering violation, not a convenience.
 
 - `World` (`packages/ecs/src/core/ecs/World.ts`) is the coordinator — there is no separate
   SystemManager. Systems register with a `SystemPriorities` value (lower = earlier;
-  SPATIAL_GRID=0 … PHYSICS=700 … RENDER=9999, see `packages/ecs/src/constants/systemPriorities.ts`)
+  per-group ranges `group * 1000`, step 10 inside a group, so a new system takes a free value
+  without shifting the others; SPATIAL_GRID=0 … PHYSICS=3000 … RENDER=19000, see
+  `packages/ecs/src/constants/systemPriorities.ts`)
   and a `systemType` of `'logic' | 'render' | 'both'`, which routes them into `updateLogic` /
   `updateRender`. `World` is a pseudo-singleton (`World.instance`); constructing a second one
   returns a broken object.
@@ -251,7 +253,7 @@ any new renderer→ecs import as a layering violation, not a convenience.
   `world.updateRender(dt)` — and **it also feeds the logic accumulator**, so logic time only
   advances while frames are presented.
 
-Per frame: render systems run in priority order, ending at `WebGPURenderSystem` (priority 9999),
+Per frame: render systems run in priority order, ending at `WebGPURenderSystem` (`SystemPriorities.RENDER`),
 which extracts per-entity render data, assembles `FrameData`, and calls
 `WebGPURenderer.render(dt, frameData)`.
 

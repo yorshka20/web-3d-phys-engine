@@ -1,4 +1,3 @@
-import { SystemPriorities } from '../../constants/systemPriorities';
 import { SpatialGridComponent } from '../../components/physics/SpatialGridComponent';
 import { Entity } from './Entity';
 import { World } from './World';
@@ -27,7 +26,7 @@ export abstract class System implements ISystem {
 
   constructor(
     public readonly name: string,
-    public readonly priority: SystemPriorities,
+    public readonly priority: number,
     public readonly systemType: SystemType = 'logic',
     options?: {
       isSkippable?: boolean;

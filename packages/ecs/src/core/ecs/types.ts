@@ -1,4 +1,3 @@
-import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { IPoolable, IPoolableConfig } from '../pool/IPoolable';
 import { ComponentData } from './Component';
 import { World } from './World';
@@ -97,7 +96,7 @@ export type SystemClock = 'simulation' | 'presentation';
 
 export interface ISystem {
   readonly name: string;
-  readonly priority: SystemPriorities;
+  readonly priority: number;
   readonly systemType: SystemType;
   readonly clock: SystemClock;
   enabled: boolean;
