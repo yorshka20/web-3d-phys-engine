@@ -28,6 +28,7 @@ import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
+import { HGRP_SCENERY, HGRPSceneryId, selectHGRPScenery } from './scenery';
 import { chooseHGRPClipState, pickHGRPPlayingClip } from '@hgrp/prefabs/animator';
 import { ensureHGRPClip } from '@hgrp/prefabs/character';
 import { hgrpWeather, hgrpWeatherLoaded } from './weather';
@@ -102,6 +103,15 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   // Whatever the request did to the environment, the picture waits for its image; a decoded
   // image is cached, so an unchanged one costs nothing
   await selectHGRPEnvironment(hgrpEnvironment.hdri);
+  if (request.scenery !== undefined) {
+    await selectHGRPScenery(
+      world,
+      oneOf<HGRPSceneryId | 'none'>('scenery', request.scenery, [
+        'none',
+        ...HGRP_SCENERY.map((entry) => entry.id),
+      ]),
+    );
+  }
   if (request.page !== undefined) {
     setHGRPLightPage(oneOf<HGRPLightPage>('page', request.page, HGRP_LIGHT_PAGES), {
       fade: false,
@@ -240,6 +250,7 @@ function catalog() {
     looks: lookPresets().map((preset) => preset.id),
     views: [...CAMERA_VIEW_PRESETS.map((preset) => preset.id), 'face', 'home'],
     hdris: HGRP_HDRIS.map((hdri) => hdri.id),
+    scenery: HGRP_SCENERY.map((entry) => entry.id),
     pages: [...HGRP_LIGHT_PAGES],
   };
 }

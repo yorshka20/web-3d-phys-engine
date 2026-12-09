@@ -13,6 +13,7 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //   cam=az,el,dist[,x,y,z] an explicit orbit pose, degrees and world units; overrides view
 //   look=studio|...        a look preset (lookPresets.ts)
 //   hdri=<id>              an environment HDRI (environment.ts)
+//   scenery=<id>|none      a set the characters stand in (scenery.ts), or the bare floor
 //   page=overview|...      the Character Info page the light rigs are lit for
 //   clock=3.0 | clock=live the shader clock frozen at this many seconds (time-driven effects),
 //                          or running again
@@ -49,6 +50,7 @@ export interface HGRPSceneRequest {
   camera?: HGRPCameraPose;
   look?: string;
   hdri?: string;
+  scenery?: string;
   page?: string;
   clock?: number | 'live';
   ui?: boolean;
@@ -117,6 +119,7 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
     camera: cameraPose(params.get('cam')),
     look: text('look'),
     hdri: text('hdri'),
+    scenery: text('scenery'),
     page: text('page'),
     clock: params.get('clock') === 'live' ? 'live' : number(params.get('clock')),
     ui: flag(params.get('ui')),

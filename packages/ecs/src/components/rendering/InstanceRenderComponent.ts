@@ -1,5 +1,12 @@
 import type { InstanceBatch } from '@renderer/frame/types';
+import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { Component } from '../../core/ecs/Component';
+import type { IEntity } from '../../core/ecs/types';
+
+export interface InstanceRenderProps {
+  batches?: InstanceBatch[];
+  assets?: readonly string[];
+}
 
 /**
  * The instance batches one entity draws: the seam between whatever lays out many copies of a
@@ -11,17 +18,38 @@ export class InstanceRenderComponent extends Component {
   static componentName = 'InstanceRender';
 
   batches: InstanceBatch[] = [];
+  // The registered assets the batches draw from, kept loaded while the component is attached.
+  // A producer that manages its assets' lifetime itself (the factory) leaves this empty.
+  assets: readonly string[] = [];
+  private using: readonly string[] = [];
 
-  constructor() {
+  constructor(props?: InstanceRenderProps) {
     super(InstanceRenderComponent.componentName);
+    this.batches = props?.batches ?? [];
+    this.assets = props?.assets ?? [];
   }
 
-  recreate(): void {
+  recreate(props?: InstanceRenderProps): void {
     this.reset();
+    this.batches = props?.batches ?? [];
+    this.assets = props?.assets ?? [];
+  }
+
+  onAttach(entity: IEntity): void {
+    super.onAttach(entity);
+    for (const asset of this.assets) assetRegistry.acquire(asset);
+    this.using = this.assets;
+  }
+
+  onDetach(): void {
+    for (const asset of this.using) assetRegistry.release(asset);
+    this.using = [];
+    super.onDetach();
   }
 
   reset(): void {
     super.reset();
     this.batches = [];
+    this.assets = [];
   }
 }
