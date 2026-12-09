@@ -67,7 +67,7 @@ function sceneryBatches(
         geometryData: primitive.geometry,
         materialKey: material.materialKey,
         material,
-        records: { kind: 'upload', count: matrices.length, data },
+        records: { kind: 'static', count: matrices.length, data },
       });
     });
   }

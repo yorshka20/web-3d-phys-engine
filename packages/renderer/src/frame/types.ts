@@ -338,9 +338,12 @@ export interface InstanceAtlas {
 }
 
 // Where a batch's instance records come from: uploaded from the CPU every frame it is drawn (as
-// a particle batch's are), or a stream a compute stage writes, drawn indirectly
+// a particle batch's are); uploaded once and kept on the GPU (static: the producer replaces the
+// array, never writes into it, when what it shows changes); or a stream a compute stage writes,
+// drawn indirectly
 export type InstanceRecords =
   | { kind: 'upload'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
+  | { kind: 'static'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
   | { kind: 'stream'; stream: InstanceStream; draw: number };
 
 // What an instance batch is drawn with: a glTF material (shaded, in the opaque walk), or a flow

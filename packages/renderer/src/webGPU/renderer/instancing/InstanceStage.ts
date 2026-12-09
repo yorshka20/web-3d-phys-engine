@@ -67,6 +67,9 @@ export class InstanceStage {
   // An indirect indexed draw's index count, and its first index, base vertex and first instance
   private readonly indirectHead = new Uint32Array(1);
   private readonly indirectTail = new Uint32Array(3);
+  // The static records each instance buffer holds. Keyed by the buffer, so a buffer the batch
+  // outgrew or released takes its entry with it and its successor uploads afresh
+  private readonly resident = new WeakMap<GPUBuffer, Float32Array>();
 
   /** The pipeline, geometry and material of a batch that does not draw yet. */
   async preload(item: InstanceDrawItem): Promise<void> {
@@ -81,9 +84,9 @@ export class InstanceStage {
     item.geometry = this.geometryOf(item.batch);
     const { records } = item.batch;
     item.instanceBuffer =
-      records.kind === 'upload'
-        ? this.uploadInstances(item.batch, records)
-        : this.streamInstances(item, records);
+      records.kind === 'stream'
+        ? this.streamInstances(item, records)
+        : this.uploadInstances(item.batch, records);
     item.transform = this.updateTransformBindGroup(item.batch, frameData);
     return this.materialOf(item.batch);
   }
@@ -103,7 +106,7 @@ export class InstanceStage {
     let materialKey: string | undefined;
     for (const item of items) {
       const { records } = item.batch;
-      if (records.kind === 'upload' && records.count === 0) continue;
+      if (records.kind !== 'stream' && records.count === 0) continue;
       if (item.pipelineKey !== pipelineKey) {
         renderPass.setPipeline(item.pipeline!);
         pipelineKey = item.pipelineKey;
@@ -117,7 +120,7 @@ export class InstanceStage {
       renderPass.setVertexBuffer(0, geometry.vertexBuffer);
       renderPass.setVertexBuffer(1, item.instanceBuffer!);
       renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-      if (records.kind === 'upload') {
+      if (records.kind !== 'stream') {
         renderPass.drawIndexed(geometry.indexCount, records.count);
       } else {
         renderPass.drawIndexedIndirect(item.indirect!.buffer, item.indirect!.offset);
@@ -144,18 +147,25 @@ export class InstanceStage {
   }
 
   /**
-   * Upload this frame's records. The buffer grows geometrically and is never shrunk: a batch's
-   * count follows what the scene holds, and reallocating at every new peak would churn memory.
+   * Upload this frame's records, or static records the buffer does not hold yet. The buffer
+   * grows geometrically and is never shrunk: a batch's count follows what the scene holds, and
+   * reallocating at every new peak would churn memory.
    */
   private uploadInstances(
     batch: InstanceBatch,
-    records: Extract<InstanceRecords, { kind: 'upload' }>,
+    records: Extract<InstanceRecords, { kind: 'upload' | 'static' }>,
   ): GPUBuffer {
     const buffer = this.bufferManager.sizedBuffer(scoped(batchKey(batch), 'instances'), {
       type: BufferType.VERTEX,
       size: growCapacity(records.count) * MESH_INSTANCE_FLOATS * 4,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
+    if (records.kind === 'static') {
+      if (this.resident.get(buffer) === records.data) return buffer;
+      this.resident.set(buffer, records.data);
+    } else {
+      this.resident.delete(buffer);
+    }
     if (records.count > 0) {
       this.device.queue.writeBuffer(
         buffer,
