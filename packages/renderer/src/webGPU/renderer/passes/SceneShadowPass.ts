@@ -16,6 +16,7 @@ import { persistent } from '../../core/resourceGraph';
 import gltfTypesShader from '../../core/shaders/core/gltf_types.wgsl';
 import sceneShadowInstancedShader from '../../core/shaders/passes/scene_shadow_instanced.wgsl';
 import { BufferType } from '../../core/types';
+import type { CullView } from '../compute/cull/InstanceCullStage';
 import { GLTF_MATERIAL_LAYOUT_ID, InstanceStage } from '../instancing/InstanceStage';
 import { sceneSettings, ShadowLookup } from '../sceneSettings';
 import { CharacterShadowPass } from './CharacterShadowPass';
@@ -26,9 +27,9 @@ export interface SceneShadowTargets {
   getShadowFormat(): GPUTextureFormat;
 }
 
-type UploadedBatch = InstanceBatch & {
+type CasterBatch = InstanceBatch & {
   material: GLTFMaterial;
-  records: Extract<InstanceRecords, { kind: 'upload' | 'static' }>;
+  records: Extract<InstanceRecords, { kind: 'upload' | 'static' | 'culled' }>;
 };
 
 /**
@@ -89,6 +90,19 @@ export class SceneShadowPass {
         return this.pipelines.compile(this.pipelineRequest(this.cutout(batch)));
       }),
     );
+  }
+
+  /**
+   * The light's view, which the cull sets' casters are culled against: valid once `prepare` has
+   * fitted this frame's volume. A caster's size on the map is its world size over the texel's.
+   */
+  cullView(): CullView | undefined {
+    if (!this.valid) return undefined;
+    return {
+      name: 'shadow',
+      viewProj: this.lightViewProj,
+      pixelScale: this.targets.getShadowMapSize() / (2 * this.radius),
+    };
   }
 
   /** Fits the volume to this frame's camera and writes its light camera. */
@@ -160,11 +174,16 @@ export class SceneShadowPass {
         renderPass.setBindGroup(1, bindings.group2!);
         boundMaterial = batch.materialKey;
       }
-      const { geometry, instances } = this.instanceStage.casterBuffers(batch);
+      const { geometry, instances, instanceOffset, indirect } =
+        this.instanceStage.casterBuffers(batch);
       renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-      renderPass.setVertexBuffer(1, instances);
+      renderPass.setVertexBuffer(1, instances, instanceOffset);
       renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-      renderPass.drawIndexed(geometry.indexCount, batch.records.count);
+      if (batch.records.kind === 'culled') {
+        renderPass.drawIndexedIndirect(indirect!.buffer, indirect!.offset);
+      } else {
+        renderPass.drawIndexed(geometry.indexCount, batch.records.count);
+      }
     }
 
     this.characterCameraBindGroup ??= this.characters.createCameraBindGroup(
@@ -175,21 +194,21 @@ export class SceneShadowPass {
     renderPass.end();
   }
 
-  // The glTF batches whose records the CPU writes. A stream's records and a vertex
-  // animation's pose exist only once the forward pass draws them, and see-through and unlit
-  // batches cast nothing.
-  private casters(frameData: FrameData): UploadedBatch[] {
+  // The glTF batches whose records the CPU writes or a cull set holds. A stream's records and a
+  // vertex animation's pose exist only once the forward pass draws them, and see-through and
+  // unlit batches cast nothing.
+  private casters(frameData: FrameData): CasterBatch[] {
     return frameData.instances.filter(
-      (batch): batch is UploadedBatch =>
+      (batch): batch is CasterBatch =>
         batch.material.materialType === 'gltf' &&
         batch.records.kind !== 'stream' &&
-        batch.records.count > 0 &&
+        (batch.records.kind === 'culled' || batch.records.count > 0) &&
         batch.vat === undefined &&
         batch.ghost === undefined,
     );
   }
 
-  private cutout(batch: UploadedBatch): boolean {
+  private cutout(batch: CasterBatch): boolean {
     return batch.material.alphaMode === 'mask';
   }
 

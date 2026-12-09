@@ -427,8 +427,10 @@ Current state that is easy to misread as bugs or dead code — check here before
   every render pass, running `ComputeStage`s in dependency order (bone cloth, `ClothStage`, which
   rewrites skin palettes after the CPU upload; `FactoryStage`, the factory simulation's
   authoritative tick, whose belt items it writes straight into an instance stream drawn
-  indirectly). Only work whose result the GPU alone reads this frame goes there; IK stays on the
-  CPU. Kernel tests are `*.gpu.test.ts` (`pnpm --filter @web-3d-phys-engine/renderer test:gpu`,
+  indirectly; `InstanceCullStage`, which culls every instance cull set — scenery's static
+  instances, `records: { kind: 'culled' }` — per instance against the camera and the scene
+  shadow's light into indirect draws). Only work whose result the GPU alone reads this frame goes
+  there; IK stays on the CPU. Kernel tests are `*.gpu.test.ts` (`pnpm --filter @web-3d-phys-engine/renderer test:gpu`,
   headless Chromium on SwiftShader; run `pnpm exec playwright install chromium` once); ecs has
   the same runner (`test:gpu`) for kernels checked against a CPU reference the renderer may not
   import (the factory tick against `packages/factory`). Both take their config from

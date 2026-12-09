@@ -449,7 +449,9 @@ export class WebGPURenderSystem extends System {
       if (!this.shown(entity)) continue;
       for (const batch of entity.tryGetComponent(InstanceRenderComponent)?.batches ?? []) {
         const { records } = batch;
-        if (records.kind === 'stream' || records.count > 0) batches.push(batch);
+        const empty =
+          (records.kind === 'upload' || records.kind === 'static') && records.count === 0;
+        if (!empty) batches.push(batch);
       }
     }
     return batches;

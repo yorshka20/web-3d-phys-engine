@@ -596,6 +596,17 @@ export function createPalettePatchShaderModule(): ShaderModule {
   );
 }
 
+export const INSTANCE_CULL_SHADER = 'instance_cull';
+
+export function createInstanceCullShaderModule(): ShaderModule {
+  return createComputeShaderModule(
+    INSTANCE_CULL_SHADER,
+    'compute/instance_cull.wgsl',
+    ['core/instance_cull_types.wgsl', 'bindings/instance_cull_bindings.wgsl'],
+    "Culls a set's static instances against one view into indirect draws",
+  );
+}
+
 export const SKY_SHADER_ID = 'sky_shader';
 
 export function createSkyShaderModule(): ShaderModule {
@@ -634,6 +645,7 @@ export function createShaderModules(): ShaderModule[] {
     createParticleUnlitShaderModule(),
     createClothSimulateShaderModule(),
     createPalettePatchShaderModule(),
+    createInstanceCullShaderModule(),
     createSkyShaderModule(),
   ];
 }

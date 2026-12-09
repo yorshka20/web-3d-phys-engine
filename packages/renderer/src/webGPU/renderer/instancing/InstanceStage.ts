@@ -28,6 +28,7 @@ import { TextureManager } from '../../core/TextureManager';
 import { BufferType } from '../../core/types';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { InstanceDrawItem } from '../frame/DrawListBuilder';
+import { cullViewDraw } from '../compute/cull/InstanceCullStage';
 import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './instanceStream';
 import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
 
@@ -83,24 +84,43 @@ export class InstanceStage {
     item.pipeline = this.pipelines.get(this.pipelineRequest(item));
     item.geometry = this.geometryOf(item.batch);
     const { records } = item.batch;
+    item.instanceOffset = 0;
     item.instanceBuffer =
       records.kind === 'stream'
         ? this.streamInstances(item, records)
-        : this.uploadInstances(item.batch, records);
+        : records.kind === 'culled'
+          ? this.culledInstances(item, records)
+          : this.uploadInstances(item.batch, records);
     item.transform = this.updateTransformBindGroup(item.batch, frameData);
     return this.materialOf(item.batch);
   }
 
   /**
-   * The geometry and this frame's instance buffer of a CPU-recorded batch, for a pass that draws it
-   * ahead of the forward pass (the scene shadow's casters); the records upload as in `prepare`.
+   * The geometry and this frame's instance buffer of a batch the scene shadow casts, a pass that
+   * draws it ahead of the forward pass: CPU records upload as in `prepare`; a cull set's batch
+   * draws indirectly what the light's cull kept.
    */
   casterBuffers(
-    batch: InstanceBatch & { records: Extract<InstanceRecords, { kind: 'upload' | 'static' }> },
-  ) {
+    batch: InstanceBatch & {
+      records: Extract<InstanceRecords, { kind: 'upload' | 'static' | 'culled' }>;
+    },
+  ): {
+    geometry: ReturnType<InstanceStage['geometryOf']>;
+    instances: GPUBuffer;
+    instanceOffset?: number;
+    indirect?: { buffer: GPUBuffer; offset: number };
+  } {
+    const geometry = this.geometryOf(batch);
+    const { records } = batch;
+    if (records.kind !== 'culled') {
+      return { geometry, instances: this.uploadInstances(batch, records) };
+    }
+    const view = cullViewDraw(this.bufferManager, records.set, records.draw, 'shadow');
     return {
-      geometry: this.geometryOf(batch),
-      instances: this.uploadInstances(batch, batch.records),
+      geometry,
+      instances: view.records,
+      instanceOffset: view.recordsOffset,
+      indirect: { buffer: view.args, offset: view.argsOffset },
     };
   }
 
@@ -119,7 +139,7 @@ export class InstanceStage {
     let materialKey: string | undefined;
     for (const item of items) {
       const { records } = item.batch;
-      if (records.kind !== 'stream' && records.count === 0) continue;
+      if ((records.kind === 'upload' || records.kind === 'static') && records.count === 0) continue;
       if (item.pipelineKey !== pipelineKey) {
         renderPass.setPipeline(item.pipeline!);
         pipelineKey = item.pipelineKey;
@@ -131,9 +151,9 @@ export class InstanceStage {
       const geometry = item.geometry!;
       renderPass.setBindGroup(1, item.transform!);
       renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-      renderPass.setVertexBuffer(1, item.instanceBuffer!);
+      renderPass.setVertexBuffer(1, item.instanceBuffer!, item.instanceOffset);
       renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-      if (records.kind !== 'stream') {
+      if (records.kind === 'upload' || records.kind === 'static') {
         renderPass.drawIndexed(geometry.indexCount, records.count);
       } else {
         renderPass.drawIndexedIndirect(item.indirect!.buffer, item.indirect!.offset);
@@ -205,6 +225,17 @@ export class InstanceStage {
     this.device.queue.writeBuffer(buffers.args, offset + 8, this.indirectTail);
     item.indirect = { buffer: buffers.args, offset };
     return buffers.records;
+  }
+
+  // A cull set's batch draws what the camera's cull kept of its range (InstanceCullStage)
+  private culledInstances(
+    item: InstanceDrawItem,
+    records: Extract<InstanceRecords, { kind: 'culled' }>,
+  ): GPUBuffer {
+    const view = cullViewDraw(this.bufferManager, records.set, records.draw, 'camera');
+    item.indirect = { buffer: view.args, offset: view.argsOffset };
+    item.instanceOffset = view.recordsOffset;
+    return view.records;
   }
 
   private updateTransformBindGroup(batch: InstanceBatch, frameData: FrameData): GPUBindGroup {

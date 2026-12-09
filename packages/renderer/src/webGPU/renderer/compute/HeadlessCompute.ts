@@ -39,10 +39,14 @@ export class HeadlessCompute {
   }
 
   /** One frame of the stages' work, run to completion. */
-  async run(work: Partial<Pick<ComputeFrame, 'cloth' | 'factories'>>): Promise<void> {
+  async run(
+    work: Partial<Pick<ComputeFrame, 'cloth' | 'factories' | 'instances' | 'cullViews'>>,
+  ): Promise<void> {
     const frame: ComputeFrame = {
       cloth: work.cloth ?? [],
       factories: work.factories ?? [],
+      instances: work.instances ?? [],
+      cullViews: work.cullViews ?? [],
       globalUniforms: {
         time: 0,
         deltaTime: 0,

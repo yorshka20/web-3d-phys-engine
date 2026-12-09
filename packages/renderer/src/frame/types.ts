@@ -340,12 +340,32 @@ export interface InstanceAtlas {
 
 // Where a batch's instance records come from: uploaded from the CPU every frame it is drawn (as
 // a particle batch's are); uploaded once and kept on the GPU (static: the producer replaces the
-// array, never writes into it, when what it shows changes); or a stream a compute stage writes,
-// drawn indirectly
+// array, never writes into it, when what it shows changes); a stream a compute stage writes,
+// drawn indirectly; or one range of a cull set, of which each view draws what it sees
 export type InstanceRecords =
   | { kind: 'upload'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
   | { kind: 'static'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
-  | { kind: 'stream'; stream: InstanceStream; draw: number };
+  | { kind: 'stream'; stream: InstanceStream; draw: number }
+  | { kind: 'culled'; set: InstanceCullSet; draw: number };
+
+/**
+ * Static instances of several batches, uploaded once and culled per instance on the GPU against
+ * every view that draws them, the camera's and the scene shadow's (webGPU/renderer/compute/cull):
+ * the cost of a large scene follows what is in view, not what it holds. Batch `draw`'s instances
+ * are the records `ranges[2 * draw]` on, `ranges[2 * draw + 1]` of them. Built by
+ * `buildInstanceCullSet`; replaced, never written into.
+ */
+export interface InstanceCullSet {
+  // Identity of the set's buffers, held by its entity
+  key: string;
+  entityId: number;
+  records: Float32Array; // count × MESH_INSTANCE_FLOATS
+  // Per instance: its world-space bounding sphere, center xyz and radius
+  spheres: Float32Array;
+  // Per instance: its batch's draw
+  draws: Uint32Array;
+  ranges: Uint32Array;
+}
 
 // What an instance batch is drawn with: a glTF material (shaded, in the opaque walk), or a flow
 // or icon material (unlit and blended, after the opaque batches)

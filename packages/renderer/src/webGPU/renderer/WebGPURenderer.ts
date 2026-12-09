@@ -54,6 +54,7 @@ import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { SceneShadowPass } from './passes/SceneShadowPass';
 import { ClothStage } from './compute/cloth/ClothStage';
+import { CullView, InstanceCullStage } from './compute/cull/InstanceCullStage';
 import { FactoryStage } from './compute/factory/FactoryStage';
 import { ComputePass } from './compute/ComputePass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
@@ -491,7 +492,7 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     return {
       // In dependency order: a stage reading another's output comes after it
-      computePass: new ComputePass([new ClothStage(), new FactoryStage()]),
+      computePass: new ComputePass([new ClothStage(), new FactoryStage(), new InstanceCullStage()]),
       environmentBakePass,
       sharpenPass: new SharpenPass(),
       characterShadowPass,
@@ -990,12 +991,27 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
   }
 
+  // The views the frame's cull sets are drawn from: the camera's, then the scene shadow's light
+  private cullViews(frameData: FrameData): CullView[] {
+    const { camera } = frameData.scene;
+    const views: CullView[] = [
+      {
+        name: 'camera',
+        viewProj: camera.viewProjectionMatrix,
+        pixelScale: (camera.projectionMatrix[5] * this.context.getContext().canvas.height) / 2,
+      },
+    ];
+    const shadow = this.sceneShadowPass.cullView();
+    if (shadow) views.push(shadow);
+    return views;
+  }
+
   async preload(sourceFrame: FrameData): Promise<void> {
     this.encoding++;
     try {
       const frameData = await this.entityVfxResolver.resolve(sourceFrame, false);
       await Promise.all([
-        this.computePass.preload(frameData),
+        this.computePass.preload({ ...frameData, cullViews: [] }),
         this.characterShadowPass.preload(frameData),
         this.sceneShadowPass.preload(frameData),
         this.depthPrepass.preload(frameData),
@@ -1051,18 +1067,19 @@ export class WebGPURenderer implements IWebGPURenderer {
       (2 * jitterY) / canvas.height,
     );
 
+    // The shadow volume ahead of compute: the cull sets' casters are culled against its light.
+    this.sceneShadowPass.prepare(frameData);
     // Compute first: its stages write buffers the passes below read, and must be the frame's
     // first writer of those the passes upload too (ComputeStage)
-    this.computePass.prepare(frameData);
-    // The light rig and the shadow volume first: the SceneLighting uniform carries the rig's
-    // count and the shadow map's light camera to the shading.
+    this.computePass.prepare({ ...frameData, cullViews: this.cullViews(frameData) });
+    // The light rig first: the SceneLighting uniform carries the rig's count and the shadow
+    // map's light camera to the shading.
     const lightCount = packSceneLights(
       this.punctualLightData,
       frameData.scene.lights,
       this.materialFamilies,
     );
     await this.characterShadowPass.prepare(frameData);
-    this.sceneShadowPass.prepare(frameData);
     await this.depthPrepass.prepare(frameData);
     if (lightCount > 0) {
       this.device.queue.writeBuffer(

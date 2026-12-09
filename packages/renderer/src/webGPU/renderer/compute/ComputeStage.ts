@@ -1,7 +1,16 @@
 import type { FrameData } from '../../../frame/types';
+import type { CullView } from './cull/InstanceCullStage';
 
-/** What of a frame the compute stages read: their jobs, and the frame's identity. */
-export type ComputeFrame = Pick<FrameData, 'cloth' | 'factories' | 'globalUniforms'>;
+/**
+ * What of a frame the compute stages read: their jobs, the frame's identity, and the views its
+ * instance cull sets are drawn from.
+ */
+export type ComputeFrame = Pick<
+  FrameData,
+  'cloth' | 'factories' | 'globalUniforms' | 'instances'
+> & {
+  cullViews: readonly CullView[];
+};
 
 /**
  * One kind of per-frame GPU work whose result only the GPU reads this frame (a CPU reader

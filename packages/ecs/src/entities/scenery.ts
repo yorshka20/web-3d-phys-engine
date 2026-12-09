@@ -1,7 +1,8 @@
 import { mat4, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import { type BoxBounds, growByTransformedBox } from '@renderer/geometry/bounds';
 import { gltfGeometryId, type GLTFMaterial, type GLTFModel } from '@renderer/assets/GltfModel';
-import { MESH_INSTANCE, MESH_INSTANCE_FLOATS, type InstanceBatch } from '@renderer/frame/types';
+import { buildInstanceCullSet } from '@renderer/frame/instanceCull';
+import type { InstanceBatch, InstanceEmission } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import type { Vec3 } from '@renderer/types/base';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -74,6 +75,8 @@ export interface SceneryPiece {
   matrices: readonly ReadonlyMat4[];
   // A surface figures stand and walk on: never cleared from the camera's view
   ground?: boolean;
+  // Glow from the material's emissive map (InstanceBatch.emission), its red channel in `red`
+  emission?: { batch: InstanceEmission; red?: [number, number, number] };
 }
 
 export interface SceneryPiecesProps {
@@ -92,7 +95,18 @@ export interface SceneryPiecesProps {
 export function createSceneryPieces(world: World, props: SceneryPiecesProps): Entity {
   const entity = world.createEntity('object');
   entity.setLabel(props.label);
-  const batches: InstanceBatch[] = props.pieces.map((piece) => ({
+  // Every piece's instances in one set the GPU culls per instance: a large scene costs what is in
+  // view, not what it holds
+  const set = buildInstanceCullSet(
+    `${entity.id}:instances`,
+    entity.numericId,
+    props.pieces.map((piece) => ({
+      bounds: piece.geometryData.bounds,
+      matrices: piece.matrices,
+      emission: piece.emission?.red,
+    })),
+  );
+  const batches: InstanceBatch[] = props.pieces.map((piece, draw) => ({
     batchKey: `${entity.id}:${piece.key}`,
     bounds: instancedBounds(piece.geometryData.bounds, piece.matrices),
     entityId: entity.numericId,
@@ -102,17 +116,15 @@ export function createSceneryPieces(world: World, props: SceneryPiecesProps): En
     materialKey: piece.material.materialKey,
     material: piece.material,
     cameraClearance: piece.ground ? undefined : props.cameraClearance,
-    records: {
-      kind: 'static',
-      count: piece.matrices.length,
-      data: instanceRecords(piece.matrices),
-    },
+    emission: piece.emission?.batch,
+    records: { kind: 'culled', set, draw },
   }));
   entity.addComponent(
     world.createComponent(InstanceRenderComponent, { batches, assets: props.assets }),
   );
   const collider = sceneryMeshCollider(props.pieces, props.collisionTolerance);
-  if (collider) entity.addComponent(world.createComponent(ColliderComponent, { shape3D: collider }));
+  if (collider)
+    entity.addComponent(world.createComponent(ColliderComponent, { shape3D: collider }));
   world.addEntity(entity);
   return entity;
 }
@@ -147,19 +159,6 @@ function modelPieces(
     });
   }
   return pieces;
-}
-
-// MESH_INSTANCE records: the affine rows of each matrix (gl-matrix is column-major), no atlas cell
-function instanceRecords(matrices: readonly ReadonlyMat4[]): Float32Array {
-  const data = new Float32Array(matrices.length * MESH_INSTANCE_FLOATS);
-  matrices.forEach((m, i) => {
-    const o = i * MESH_INSTANCE_FLOATS;
-    data.set([m[0], m[4], m[8], m[12]], o + MESH_INSTANCE.row0);
-    data.set([m[1], m[5], m[9], m[13]], o + MESH_INSTANCE.row1);
-    data.set([m[2], m[6], m[10], m[14]], o + MESH_INSTANCE.row2);
-    data.set([-1, 0, 0, 0], o + MESH_INSTANCE.params);
-  });
-  return data;
 }
 
 // The world-space box around a primitive's local box under every instance matrix

@@ -86,7 +86,9 @@ export interface InstanceDrawItem {
   pipeline?: GPURenderPipeline;
   geometry?: GeometryCacheItem;
   instanceBuffer?: GPUBuffer;
-  /** A stream batch's indirect draw. */
+  /** Byte offset of the batch's records in `instanceBuffer` (a cull set's range). */
+  instanceOffset?: number;
+  /** A stream or cull set batch's indirect draw. */
   indirect?: { buffer: GPUBuffer; offset: number };
   transform?: GPUBindGroup;
 }
@@ -288,7 +290,7 @@ export function buildDrawLists(
     : undefined;
   for (const batch of frameData.instances) {
     const { records, bounds } = batch;
-    const empty = records.kind !== 'stream' && records.count === 0;
+    const empty = (records.kind === 'upload' || records.kind === 'static') && records.count === 0;
     if (empty && !options.idleBatches) continue;
     if (frustum && bounds && !boxInFrustum(frustum, bounds.min, bounds.max)) continue;
     lists.instanced.push(instanceDraw(batch));

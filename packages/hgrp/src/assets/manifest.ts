@@ -112,6 +112,13 @@ export const HGRP_ASSET_KINDS = {
   factoryTexture: /^_factory\/textures\/[^/]+\.(?:png|ktx2)$/,
   factoryIcon: /^_factory\/icons\/(?:items\.png|buildings\/[^/]+\.png)$/,
   factoryVat: /^_factory\/vat\/[^/]+\.bin$/,
+  // Static scenes (hgrp-cook scenes, formats/scene.ts): the scene list, each scene's tables and
+  // instances, and the geometry and textures every scene shares
+  sceneIndex: /^_scenes\/index\.json$/,
+  scene: /^_scenes\/[^/]+\/scene\.json$/,
+  sceneInstances: /^_scenes\/[^/]+\/instances\.bin$/,
+  sceneMesh: /^_scenes\/meshes\/[^/]+\.glb$/,
+  sceneTexture: /^_scenes\/textures\/[^/]+\.(?:png|ktx2)$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;

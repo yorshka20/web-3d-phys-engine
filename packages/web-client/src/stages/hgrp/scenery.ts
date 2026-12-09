@@ -1,13 +1,14 @@
 import { mat4, quat } from 'gl-matrix';
 import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRenderComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { createScenery, type SceneryGround } from '@ecs/entities/scenery';
+import { createScenery, createSceneryPieces, type SceneryGround } from '@ecs/entities/scenery';
+import { loadHGRPScene, readHGRPSceneList } from '@hgrp/prefabs/scene';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { createStore } from 'zustand/vanilla';
 
 import { applyFloorSettings, floorSettings } from '../backdrop';
-import { hgrpStage } from './characters';
+import { hgrpContent, hgrpStage } from './characters';
 import { setHGRPSky } from './environment';
 import { groundTileGLB } from './groundTile';
 
@@ -119,7 +120,14 @@ export const HGRP_SCENERY = [
   parts: readonly ScenePart[];
 }[];
 
-export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'];
+// A catalog set, or a static scene the asset set publishes (`scene:<id>`)
+export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'] | `scene:${string}`;
+
+export interface HGRPSceneEntry {
+  id: `scene:${string}`;
+  name: string;
+  file: string;
+}
 
 const LABEL_PREFIX = 'scenery:';
 // The circle about the camera's target a set is cleared from (its ground excepted), as a
@@ -142,12 +150,23 @@ export interface HGRPSceneryState {
   selected: HGRPSceneryId | 'none';
   // The set whose parts are being fetched
   loading: HGRPSceneryId | undefined;
+  // The asset set's static scenes, listed once it is open
+  scenes: readonly HGRPSceneEntry[];
 }
 
 export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
   selected: 'none',
   loading: undefined,
+  scenes: [],
 }));
+
+/** Lists the open asset set's static scenes beside the catalog sets. */
+export async function listHGRPScenes(): Promise<void> {
+  const scenes = await readHGRPSceneList(hgrpContent().assets);
+  hgrpScenery.setState({
+    scenes: scenes.map(({ id, name, file }) => ({ id: `scene:${id}`, name, file })),
+  });
+}
 
 // Selections run one after another, so a set is only ever removed once it is built: a set built
 // and then replaced gives its assets back through the entity's release (InstanceRenderComponent
@@ -177,6 +196,8 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
   if (shown.some((entity) => entity.getLabel() === LABEL_PREFIX + id)) return;
   for (const entity of shown) world.removeEntity(entity);
 
+  const scene = hgrpScenery.getState().scenes.find((entry) => entry.id === id);
+  if (scene) return showHGRPScene(world, scene);
   const scenery = HGRP_SCENERY.find((entry) => entry.id === id);
   if (scenery) floorSettings.mode = 'hidden';
   else if (shown.length > 0 && floorSettings.mode === 'hidden') floorSettings.mode = 'checker';
@@ -207,6 +228,33 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
       ground: part.ground,
       ...stageSceneryProps(globalScale),
     });
+  }
+}
+
+// A published scene is placed with its spawn point on the stage's ground at the origin. It is
+// open to the sky (its windows and open courts show the environment) and declares no ground: the
+// cooked scene carries nothing that tells a floor from a wall.
+async function showHGRPScene(world: World, entry: HGRPSceneEntry): Promise<void> {
+  floorSettings.mode = 'hidden';
+  applyFloorSettings();
+  setHGRPSky({ openAir: true });
+  const { globalScale, groundY } = hgrpStage;
+  hgrpScenery.setState({ loading: entry.id });
+  try {
+    const loaded = await loadHGRPScene(hgrpContent().assets, entry.file, ({ spawn }) => {
+      const placement = mat4.fromTranslation(mat4.create(), [0, groundY, 0]);
+      mat4.scale(placement, placement, [globalScale, globalScale, globalScale]);
+      const [x, y, z] = spawn.position;
+      return mat4.translate(placement, placement, [-x, -y, -z]);
+    });
+    createSceneryPieces(world, {
+      label: LABEL_PREFIX + entry.id,
+      pieces: loaded.pieces,
+      assets: loaded.assets,
+      ...stageSceneryProps(globalScale),
+    });
+  } finally {
+    hgrpScenery.setState({ loading: undefined });
   }
 }
 

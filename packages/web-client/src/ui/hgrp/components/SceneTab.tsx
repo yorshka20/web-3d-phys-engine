@@ -42,24 +42,25 @@ function EmbeddedEntityTab() {
   return <div ref={hostRef} className="hgrp-tweakpane-host" />;
 }
 
-const SCENERY_OPTIONS: readonly (HGRPSceneryId | 'none')[] = [
-  'none',
-  ...HGRP_SCENERY.map((entry) => entry.id),
-];
-
 function SceneryFields() {
   const t = useMessages().scene;
   const selected = useScenery((state) => state.selected);
   const loading = useScenery((state) => state.loading);
+  const scenes = useScenery((state) => state.scenes);
+  const options: { id: HGRPSceneryId | 'none'; label: string }[] = [
+    { id: 'none', label: t.sets.none },
+    ...HGRP_SCENERY.map((entry) => ({ id: entry.id, label: t.sets[entry.id] })),
+    ...scenes.map((entry) => ({ id: entry.id, label: entry.name })),
+  ];
 
   return (
     <div className="hgrp-field-list">
       <SelectField
         label={t.set}
         value={selected}
-        options={SCENERY_OPTIONS.map((id) => ({
+        options={options.map(({ id, label }) => ({
           value: id,
-          label: loading === id ? t.setLoading(t.sets[id]) : t.sets[id],
+          label: loading === id ? t.setLoading(label) : label,
         }))}
         onValueChange={(value) => {
           const world = getWorkbenchWorld();

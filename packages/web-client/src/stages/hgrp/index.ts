@@ -7,6 +7,7 @@ import type { CameraConfig } from '../../app/boot';
 import { cameraViews } from '../../ui/camera/views';
 import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
+import { listHGRPScenes } from './scenery';
 import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { captureStudioLook } from './lookPresets';
@@ -42,6 +43,7 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
   captureStudioLook();
 
   await resetHGRPStage();
+  await listHGRPScenes();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
   installHGRPWeather(world);
 
