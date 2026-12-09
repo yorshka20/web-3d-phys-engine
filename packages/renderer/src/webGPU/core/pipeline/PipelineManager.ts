@@ -311,7 +311,7 @@ export class PipelineManager {
           break;
 
         case 'gltf_material_shader':
-          // GLTF Pipeline: TIME + MVP + GLTF_PBR_MATERIAL
+          // GLTF Pipeline: TIME + MVP + GLTF_PBR_MATERIAL + the shading frame
           await this.addGltfBindGroups(bindGroupLayouts, gpuKey);
           break;
 
@@ -400,6 +400,9 @@ export class PipelineManager {
     // Group 2: GLTF PBR Material layout with textures and samplers
     const gltfMaterialLayout = this.createGltfMaterialBindGroupLayout();
     bindGroupLayouts.push(gltfMaterialLayout);
+
+    // Group 3: the shading frame (scene lighting, environment, key light shadows)
+    bindGroupLayouts.push(getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager));
   }
 
   /**

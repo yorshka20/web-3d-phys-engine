@@ -69,10 +69,35 @@ fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     return output;
 }
 
+// Shaded by the scene's Default Lit model (lighting/default_lit.wgsl), as instanced glTF and the
+// scene's other PBR surfaces are.
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
-    // Sample the base color texture
     var base_color = textureSample(base_color_texture, base_color_sampler, input.uv0);
     base_color = base_color * material.base_color_factor * input.color;
-    return gltf_shade(input, base_color);
+    if material.alpha_cutoff > 0.0 && base_color.a < material.alpha_cutoff {
+        discard;
+    }
+
+    // The ORM map: occlusion, roughness, metallic in R, G, B
+    let orm = textureSample(metallic_roughness_texture, metallic_roughness_sampler, input.uv0);
+    let occlusion = textureSample(occlusion_texture, occlusion_sampler, input.uv0).r;
+    let tangent_normal = (textureSample(normal_texture, normal_sampler, input.uv0).xyz * 2.0 - 1.0) *
+        vec3<f32>(material.normal_scale, material.normal_scale, 1.0);
+    let tbn = mat3x3<f32>(
+        normalize(input.world_tangent),
+        normalize(input.world_bitangent),
+        normalize(input.world_normal),
+    );
+    var surface: DefaultLitSurface;
+    surface.albedo = base_color.rgb;
+    surface.metallic = orm.b * material.metallic_factor;
+    surface.roughness = clamp(orm.g * material.roughness_factor, 0.02, 1.0);
+    surface.occlusion = mix(1.0, occlusion, material.occlusion_strength);
+    surface.normal = normalize(tbn * normalize(tangent_normal));
+    let view = normalize(mvp.camera_pos - input.world_position);
+    let emissive = textureSample(emissive_texture, emissive_sampler, input.uv0).rgb *
+        material.emissive_factor;
+    let color = default_lit(surface, view, input.world_position) + emissive;
+    return vec4<f32>(color, base_color.a);
 }

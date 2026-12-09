@@ -419,7 +419,10 @@ export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
       'core/uniforms.wgsl',
       'core/gltf_types.wgsl',
       'bindings/gltf_bindings.wgsl',
-      'lighting/gltf_shading.wgsl',
+      'bindings/shading_frame_bindings.wgsl',
+      'lighting/scene_light.wgsl',
+      'lighting/scene_shadow.wgsl',
+      'lighting/default_lit.wgsl',
     ],
     compilationOptions: {
       vertexFormat: ['full'],
