@@ -129,6 +129,14 @@ const CAMERA_CLEARANCE = 0.7;
 // can feel, far above a scanned model's triangle size
 const COLLISION_TOLERANCE_METRES = 0.0125;
 
+// What the stage asks of every set it shows, whatever its source
+function stageSceneryProps(globalScale: number) {
+  return {
+    cameraClearance: CAMERA_CLEARANCE,
+    collisionTolerance: COLLISION_TOLERANCE_METRES * globalScale,
+  };
+}
+
 export interface HGRPSceneryState {
   // The set last asked for
   selected: HGRPSceneryId | 'none';
@@ -196,9 +204,8 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
           [globalScale * scale, globalScale * scale, globalScale * scale],
         ),
       ),
-      cameraClearance: CAMERA_CLEARANCE,
       ground: part.ground,
-      collisionTolerance: COLLISION_TOLERANCE_METRES * globalScale,
+      ...stageSceneryProps(globalScale),
     });
   }
 }
