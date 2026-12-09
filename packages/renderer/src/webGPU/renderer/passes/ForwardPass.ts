@@ -28,6 +28,7 @@ import { ParticleStage } from '../particles/ParticleStage';
 import { sceneSettings } from '../sceneSettings';
 import { SceneColorScaleStage } from './SceneColorScaleStage';
 import { SceneDepthResolvePass } from './SceneDepthResolvePass';
+import { SkyStage } from './SkyStage';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
 import { persistent } from '../../core/resourceGraph';
@@ -74,6 +75,7 @@ export interface ForwardPassStages {
   instanceStage: InstanceStage;
   sceneColorScaleStage: SceneColorScaleStage;
   sceneDepthResolve: SceneDepthResolvePass;
+  skyStage: SkyStage;
 }
 
 /**
@@ -238,6 +240,12 @@ export class ForwardPass {
       this.targets.getShadingFrameBindGroup(),
     );
     encodeStages('afterOpaque', renderPass);
+    // Behind everything opaque, and darkened with the rest of the scene
+    this.stages.skyStage.encode(
+      renderPass,
+      frameData.scene.camera,
+      this.targets.getShadingFrameBindGroup(),
+    );
     this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
     renderPass.end();
 

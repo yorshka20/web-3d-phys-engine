@@ -1,6 +1,12 @@
 import bakeShader from '../../core/shaders/passes/environment_bake.wgsl';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import { effectiveEnvironmentSource, sceneEnvironment } from '../sceneEnvironment';
+import {
+  effectiveEnvironmentSource,
+  packProceduralSky,
+  PROCEDURAL_SKY_FLOATS,
+  sceneEnvironment,
+} from '../sceneEnvironment';
+import { resolveShaderFragment } from '../../core/shaders/registry';
 import { sceneSettings } from '../sceneSettings';
 import type { EquirectImage } from '../../../assets/hdr';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
@@ -31,9 +37,11 @@ export class EnvironmentBakePass {
   private sourceTexture?: GPUTexture;
   private iblTexture?: GPUTexture;
   private iblCubeView?: GPUTextureView;
+  private sourceView?: GPUTextureView;
   private shBuffer?: GPUBuffer;
   private linearSampler?: GPUSampler;
   private proceduralBuffer?: GPUBuffer;
+  private readonly proceduralData = new Float32Array(PROCEDURAL_SKY_FLOATS);
   private equirectTexture?: GPUTexture;
   private equirectImage?: EquirectImage;
   private pipelines?: {
@@ -43,12 +51,23 @@ export class EnvironmentBakePass {
     prefilter: GPURenderPipeline;
     sh: GPUComputePipeline;
   };
-  // What the textures hold: the HDRI object, or the procedural sky's sun direction
+  // What the textures hold: the HDRI object, or the procedural sky's packed parameters
   private bakedKey?: EquirectImage | string;
 
   getIBLView(): GPUTextureView {
     this.ensureResources();
     return this.iblCubeView!;
+  }
+
+  /** The source cubemap at full resolution (mip 0), before the IBL's prefiltering. */
+  getSourceView(): GPUTextureView {
+    this.ensureResources();
+    this.sourceView ??= this.sourceTexture!.createView({
+      dimension: 'cube',
+      baseMipLevel: 0,
+      mipLevelCount: 1,
+    });
+    return this.sourceView;
   }
 
   getSampler(): GPUSampler {
@@ -65,17 +84,18 @@ export class EnvironmentBakePass {
   execute(commandEncoder: GPUCommandEncoder): void {
     this.ensureResources();
     const source = effectiveEnvironmentSource();
-    const key =
-      source === 'hdri'
-        ? sceneEnvironment.hdri!
-        : `procedural:${sceneSettings.lightDirection.join(',')}`;
+    const procedural =
+      source === 'procedural'
+        ? packProceduralSky(sceneSettings.lightDirection, this.proceduralData)
+        : undefined;
+    const key = procedural ? `procedural:${procedural.join(',')}` : sceneEnvironment.hdri!;
     if (key === this.bakedKey) {
       return;
     }
     this.bakedKey = key;
     const pipelines = this.ensurePipelines();
 
-    if (source === 'hdri') {
+    if (!procedural) {
       const bindGroup = this.device.createBindGroup({
         layout: pipelines.equirect.getBindGroupLayout(0),
         entries: [
@@ -84,8 +104,7 @@ export class EnvironmentBakePass {
       });
       this.renderFaces(commandEncoder, pipelines.equirect, bindGroup, this.sourceTexture!, 0);
     } else {
-      const [x, y, z] = sceneSettings.lightDirection;
-      this.device.queue.writeBuffer(this.proceduralBuffer!, 0, new Float32Array([x, y, z, 0]));
+      this.device.queue.writeBuffer(this.proceduralBuffer!, 0, procedural);
       const bindGroup = this.device.createBindGroup({
         layout: pipelines.procedural.getBindGroupLayout(0),
         entries: [{ binding: 1, resource: { buffer: this.proceduralBuffer! } }],
@@ -230,7 +249,7 @@ export class EnvironmentBakePass {
     });
     this.proceduralBuffer = this.device.createBuffer({
       label: 'environmentProcedural',
-      size: 16,
+      size: PROCEDURAL_SKY_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.linearSampler = this.device.createSampler({
@@ -245,7 +264,10 @@ export class EnvironmentBakePass {
     if (this.pipelines) {
       return this.pipelines;
     }
-    const module = this.device.createShaderModule({ label: 'environment_bake', code: bakeShader });
+    const module = this.device.createShaderModule({
+      label: 'environment_bake',
+      code: `${resolveShaderFragment('lighting/procedural_sky.wgsl')}\n${bakeShader}`,
+    });
     const render = (entryPoint: string): GPURenderPipeline =>
       this.device.createRenderPipeline({
         label: `environment_${entryPoint}`,

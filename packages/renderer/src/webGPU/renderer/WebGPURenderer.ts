@@ -69,6 +69,7 @@ import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { AssetLoader } from '../core/AssetLoader';
 import { assetRegistry } from '../core/AssetRegistry';
 import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
+import { SkyStage } from './passes/SkyStage';
 import { SceneDepthResolvePass } from './passes/SceneDepthResolvePass';
 import { ForwardPass } from './passes/ForwardPass';
 import { FXAAPass } from './passes/FXAAPass';
@@ -424,12 +425,14 @@ export class WebGPURenderer implements IWebGPURenderer {
       if (stage) familyStages.set(family, stage);
     }
 
+    const environmentBakePass = new EnvironmentBakePass();
     const forwardPass = new ForwardPass(
       {
         familyStages,
         particleStage: new ParticleStage(),
         instanceStage,
         sceneColorScaleStage: new SceneColorScaleStage(),
+        skyStage: new SkyStage(environmentBakePass),
         sceneDepthResolve: new SceneDepthResolvePass({
           getForwardDepthTexture: () => this.sizedTextures.depth,
           getSceneDepthView: () => this.sizedTextures.sceneDepth.createView(),
@@ -489,7 +492,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     return {
       // In dependency order: a stage reading another's output comes after it
       computePass: new ComputePass([new ClothStage(), new FactoryStage()]),
-      environmentBakePass: new EnvironmentBakePass(),
+      environmentBakePass,
       sharpenPass: new SharpenPass(),
       characterShadowPass,
       sceneShadowPass,

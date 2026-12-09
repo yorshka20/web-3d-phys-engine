@@ -596,6 +596,27 @@ export function createPalettePatchShaderModule(): ShaderModule {
   );
 }
 
+export const SKY_SHADER_ID = 'sky_shader';
+
+export function createSkyShaderModule(): ShaderModule {
+  return {
+    id: SKY_SHADER_ID,
+    name: 'Sky',
+    description: 'The baked environment drawn behind the scene, as the shading reads it',
+    type: 'render',
+    fileName: 'passes/sky.wgsl',
+    sourceCode: shaderFragmentRegistry.get('passes/sky.wgsl') || '',
+    includes: [
+      'core/constants.wgsl',
+      'core/uniforms.wgsl',
+      'bindings/shading_frame_bindings.wgsl',
+      'lighting/scene_light.wgsl',
+      'lighting/procedural_sky.wgsl',
+    ],
+    compilationOptions: { vertexFormat: [] },
+  };
+}
+
 export function createShaderModules(): ShaderModule[] {
   return [
     createDefaultShaderModule(),
@@ -613,5 +634,6 @@ export function createShaderModules(): ShaderModule[] {
     createParticleUnlitShaderModule(),
     createClothSimulateShaderModule(),
     createPalettePatchShaderModule(),
+    createSkyShaderModule(),
   ];
 }

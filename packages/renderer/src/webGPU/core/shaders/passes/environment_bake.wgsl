@@ -10,7 +10,8 @@
 //      dot(SHA_c, float4(N, 1)) is the radiance a white Lambertian surface facing N reflects,
 //      plus the peak the shading normalizes the environment's level with (cs_sh).
 //
-// Standalone source, imported by the pass (same rule as tonemap.wgsl). Every face/mip draw is
+// Imported by the pass with lighting/procedural_sky.wgsl prepended, otherwise standalone (same
+// rule as tonemap.wgsl). Every face/mip draw is
 // a fullscreen triangle; the instance index carries face + 6 x mip, so no per-draw uniform is
 // written (queue writes all land before the submit, which would make one buffer last-write-wins).
 
@@ -88,29 +89,12 @@ fn fs_equirect(in: BakeVertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(sample_equirect(face_direction(in.face, in.uv)), 1.0);
 }
 
-// The procedural sky: an overcast-to-clear gradient above the horizon, a darker ground below,
-// and a soft glow toward the key light. The sun disc itself is left out — the key light is
-// already the direct term, and a disc in the probe would pull the ambient's dominant direction
-// onto the sun. Only the shape matters: the shading normalizes the level (EnvironmentBakePass).
-struct ProceduralSky {
-    // xyz: toward the key light
-    sun_dir: vec4<f32>,
-}
-
+// The procedural sky (lighting/procedural_sky.wgsl, prepended by the pass), without its disc
 @group(0) @binding(1) var<uniform> procedural: ProceduralSky;
 
 @fragment
 fn fs_procedural(in: BakeVertexOutput) -> @location(0) vec4<f32> {
-    let dir = face_direction(in.face, in.uv);
-    let zenith = vec3<f32>(0.30, 0.45, 0.80);
-    let horizon = vec3<f32>(0.80, 0.84, 0.90);
-    let ground = vec3<f32>(0.22, 0.20, 0.18);
-    let up = clamp(dir.y, 0.0, 1.0);
-    let sky = mix(horizon, zenith, sqrt(up));
-    // The ground darkens over the first few degrees below the horizon
-    let below = smoothstep(0.0, -0.15, dir.y);
-    let glow = pow(max(dot(dir, normalize(procedural.sun_dir.xyz)), 0.0), 8.0) * vec3<f32>(1.0, 0.92, 0.8);
-    return vec4<f32>(mix(sky, ground, below) + glow * (1.0 - below), 1.0);
+    return vec4<f32>(procedural_sky_radiance(face_direction(in.face, in.uv), procedural), 1.0);
 }
 
 // --- Mip chain of the source ------------------------------------------------------------------
