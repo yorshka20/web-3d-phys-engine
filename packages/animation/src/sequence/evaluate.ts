@@ -10,7 +10,7 @@ import type {
 } from '../graph/program';
 import type { AnimPoseSource } from '../graph/source';
 import type { ClipFrame as AnimationClipFrame } from '../clip/types';
-import { sequenceDuration, type Sequence, type SequenceItem } from './types';
+import { sequenceDuration, trackItems, type Sequence, type SequenceItem } from './types';
 
 const NO_OVERLAYS: AnimOverlaySample[] = [];
 const NO_LAYERS: AnimLayerSample[] = [];
@@ -121,6 +121,8 @@ export class SequenceRun implements AnimPoseSource {
   time = 0;
   // Wraps to the start at the end; otherwise holds there
   loop = true;
+  // A clock the timeline follows while it gives a time (the music's), in place of `advance`'s
+  clock: (() => number | undefined) | undefined;
   private from = 0;
   private cut: number | undefined;
   private sorted: SequenceItem[] = [];
@@ -155,6 +157,13 @@ export class SequenceRun implements AnimPoseSource {
   }
 
   advance(delta: number): void {
+    const external = this.clock?.();
+    if (external !== undefined) {
+      this.from = this.time;
+      this.time = external;
+      if (this.time < this.from) this.seek(external);
+      return;
+    }
     const duration = this.duration;
     this.from = this.time;
     let time = this.time + delta;
@@ -166,10 +175,8 @@ export class SequenceRun implements AnimPoseSource {
 
   evaluate(clips: AnimClipSource): readonly AnimContribution[] {
     this.output.length = 0;
-    const track = this.sequence.tracks.find((candidate) => candidate.kind === 'body');
-    if (!track) return this.output;
     if (this.sortedOf !== this.sequence) {
-      this.sorted = [...track.items].sort((a, b) => a.start - b.start);
+      this.sorted = [...trackItems(this.sequence, 'body')].sort((a, b) => a.start - b.start);
       this.sortedOf = this.sequence;
       this.origins = undefined;
     }

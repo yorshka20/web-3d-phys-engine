@@ -4,6 +4,7 @@ import { quat, vec3 } from 'gl-matrix';
 import { rootFrameOf } from '../../locomotion/rootMotion';
 import { itemTimeAt, SequenceRun, sharesAt, type SequenceShare } from '../evaluate';
 import {
+  audioCues,
   readSequence,
   sequenceDuration,
   writeSequence,
@@ -20,7 +21,14 @@ const clips = new Map([
 ]);
 
 function sequence(items: SequenceItem[]): Sequence {
-  return { name: 's', tracks: [{ kind: 'body', name: 'body', items }], sources: [] };
+  return {
+    name: 's',
+    tracks: [
+      { kind: 'body', name: 'body', items },
+      { kind: 'audio', name: 'audio', items: [] },
+    ],
+    sources: [],
+  };
 }
 
 const weights = (shares: SequenceShare[]) => shares.map((s) => [s.item.source, s.weight]);
@@ -92,6 +100,8 @@ describe('sequence evaluation', () => {
   it('round-trips through its file', () => {
     const s = sequence([a, b]);
     expect(readSequence(writeSequence(s))).toEqual(s);
+    // A file without a track of some kind gets an empty one
+    expect(readSequence('{"format":1,"name":"x","tracks":[],"sources":[]}').tracks).toHaveLength(2);
     expect(sequenceDuration(s)).toBe(7);
     expect(() => readSequence('{}')).toThrow();
   });
@@ -131,5 +141,31 @@ describe('sequence evaluation', () => {
     expect(placed(9.9)).toBeCloseTo(9.9);
     expect(placed(10)).toBeCloseTo(10);
     expect(placed(13)).toBeCloseTo(13);
+  });
+
+  it('follows a clock while it gives a time', () => {
+    let now: number | undefined = 3;
+    const run = new SequenceRun(sequence([a, b]), (s) => s);
+    run.clock = () => now;
+    run.advance(0.016);
+    expect(run.time).toBe(3);
+    now = undefined;
+    run.advance(1);
+    expect(run.time).toBe(4);
+  });
+
+  it('cues the sounds still to play from a time', () => {
+    const s = sequence([]);
+    s.tracks[1].items = [
+      { source: 'm', start: 1, in: 10, out: 70 },
+      { source: 'n', start: 0, in: 0, out: 2 },
+    ];
+    expect(audioCues(s, 0)).toEqual([
+      { source: 'm', delay: 1, offset: 10, duration: 60, speed: 1 },
+      { source: 'n', delay: 0, offset: 0, duration: 2, speed: 1 },
+    ]);
+    expect(audioCues(s, 5)).toEqual([
+      { source: 'm', delay: 0, offset: 14, duration: 56, speed: 1 },
+    ]);
   });
 });

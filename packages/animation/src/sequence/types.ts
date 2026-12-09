@@ -1,6 +1,6 @@
 /**
- * A timeline: tracks of items, each item a cut of a source motion placed at a time. Plain data,
- * saved as JSON; it names its sources and never holds their motion data.
+ * A timeline: tracks of items, each item a cut of a source (a motion, a sound) placed at a
+ * time. Plain data, saved as JSON; it names its sources and never holds their data.
  */
 export interface Sequence {
   name: string;
@@ -8,8 +8,10 @@ export interface Sequence {
   sources: SequenceSource[];
 }
 
+export type SequenceTrackKind = 'body' | 'audio';
+
 export interface SequenceTrack {
-  kind: 'body';
+  kind: SequenceTrackKind;
   name: string;
   items: SequenceItem[];
 }
@@ -23,28 +25,41 @@ export interface SequenceItem {
   in: number;
   out: number;
   speed?: number;
-  // Plays the cut over again until the next item takes over
+  // Plays the cut over again until the next item takes over (body)
   loop?: boolean;
-  // Seconds it takes to fade in over what played before it, which plays on meanwhile
+  // Seconds it takes to fade in over what played before it, which plays on meanwhile (body)
   blendIn?: number;
 }
 
-/** A source an item plays: one part of a motion file, known by the file's content hash. */
+/** A source an item plays: one part of a file, known by the file's content hash. */
 export interface SequenceSource {
   // `<content hash>#<part>`
   id: string;
   // The file's name, to ask for it again by
   file: string;
-  part: 'body';
+  part: SequenceTrackKind;
   duration: number;
-  // How the motion is fitted to a character as it is baked (MmdBakeOptions)
-  fit: { softIk: number; smoothing: number };
+  // How a motion is fitted to a character as it is baked (MmdBakeOptions)
+  fit?: { softIk: number; smoothing: number };
 }
 
 export const SEQUENCE_FORMAT = 1;
 
+const TRACK_KINDS: readonly SequenceTrackKind[] = ['body', 'audio'];
+
 export function emptySequence(name = 'untitled'): Sequence {
-  return { name, tracks: [{ kind: 'body', name: 'body', items: [] }], sources: [] };
+  return {
+    name,
+    tracks: TRACK_KINDS.map((kind) => ({ kind, name: kind, items: [] })),
+    sources: [],
+  };
+}
+
+const NO_ITEMS: SequenceItem[] = [];
+
+/** The items of a sequence's track of `kind` (its first). */
+export function trackItems(sequence: Sequence, kind: SequenceTrackKind): SequenceItem[] {
+  return sequence.tracks.find((track) => track.kind === kind)?.items ?? NO_ITEMS;
 }
 
 /** An item's length on the timeline (one pass of its cut). */
@@ -76,5 +91,38 @@ export function readSequence(json: string): Sequence {
   ) {
     throw new Error('not a sequence file');
   }
-  return { name: String(data.name ?? 'untitled'), tracks: data.tracks, sources: data.sources };
+  // Every kind of track is there to edit, whether the file has items on it or not
+  const tracks = TRACK_KINDS.map(
+    (kind) => data.tracks!.find((track) => track.kind === kind) ?? { kind, name: kind, items: [] },
+  );
+  return { name: String(data.name ?? 'untitled'), tracks, sources: data.sources };
+}
+
+/** A sound an audio item plays from a timeline time on (`audioCues`). */
+export interface AudioCue {
+  source: string;
+  // Timeline seconds from then until it starts
+  delay: number;
+  // Where in the source it starts, and how much of it plays, source seconds
+  offset: number;
+  duration: number;
+  speed: number;
+}
+
+/** The sounds of the audio track still to play, or playing, when the timeline is at `from`. */
+export function audioCues(sequence: Sequence, from: number): AudioCue[] {
+  const cues: AudioCue[] = [];
+  for (const item of trackItems(sequence, 'audio')) {
+    const speed = item.speed ?? 1;
+    const offset = item.in + Math.max(0, from - item.start) * speed;
+    if (offset >= item.out) continue;
+    cues.push({
+      source: item.source,
+      delay: Math.max(0, item.start - from),
+      offset,
+      duration: item.out - offset,
+      speed,
+    });
+  }
+  return cues;
 }

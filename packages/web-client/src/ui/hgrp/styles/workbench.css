@@ -1166,3 +1166,15 @@
   gap: 2px;
   width: 78px;
 }
+
+.hgrp-seq-lane[data-kind='audio'] .hgrp-seq-item {
+  background: rgba(70, 167, 88, 0.25);
+}
+
+.hgrp-seq-lane[data-kind='audio'] .hgrp-seq-item[data-selected] {
+  background: rgba(70, 167, 88, 0.42);
+}
+
+.hgrp-seq-lane + .hgrp-seq-lane {
+  border-top: 1px solid var(--hgrp-border);
+}

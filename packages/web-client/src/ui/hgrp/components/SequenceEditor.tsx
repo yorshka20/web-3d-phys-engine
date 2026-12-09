@@ -1,9 +1,27 @@
 import { Button, IconButton, Slider, TextField, Tooltip } from '@radix-ui/themes';
-import { FileUp, FolderOpen, Pause, Play, Plus, Repeat, Save, Trash2, X } from 'lucide-react';
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { itemLength, sequenceDuration, type SequenceItem } from '@animation/sequence/types';
 import {
-  addMotionFiles,
+  FileUp,
+  FolderOpen,
+  Music,
+  Pause,
+  PersonStanding,
+  Play,
+  Plus,
+  Repeat,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  itemLength,
+  sequenceDuration,
+  trackItems,
+  type SequenceItem,
+  type SequenceTrackKind,
+} from '@animation/sequence/types';
+import {
+  addFiles,
   appendSource,
   closeEditor,
   openSequence,
@@ -16,7 +34,7 @@ import {
   setEditorZoom,
   setSourceFit,
   updateItem,
-  type EditorState,
+  type EditorItemRef,
 } from '../editor';
 import { SliderField, SwitchField } from './ControlFields';
 import { ToggleIconButton } from './ToggleIconButton';
@@ -39,10 +57,8 @@ function formatClock(seconds: number): string {
   return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
 }
 
-const NO_ITEMS: SequenceItem[] = [];
-
-const bodyItemsOf = (state: EditorState) =>
-  state.sequence.tracks.find((track) => track.kind === 'body')?.items ?? NO_ITEMS;
+const TRACKS: readonly SequenceTrackKind[] = ['body', 'audio'];
+const ACCEPT = '.vmd,audio/*,.mp3,.wav,.ogg,.m4a,.flac';
 
 function EditorClock() {
   return <>{formatClock(useEditorTime())}</>;
@@ -77,14 +93,103 @@ function snapStart(start: number, length: number, others: SequenceItem[], zoom: 
   return Math.max(0, best === start ? toFrame(start) : best);
 }
 
-function Timeline() {
-  const items = useEditor(bodyItemsOf);
+type Scrub = (event: ReactPointerEvent<HTMLElement>) => void;
+
+function Lane({
+  kind,
+  zoom,
+  scrubStart,
+  scrub,
+}: {
+  kind: SequenceTrackKind;
+  zoom: number;
+  scrubStart: Scrub;
+  scrub: Scrub;
+}) {
+  const items = useEditor((state) => trackItems(state.sequence, kind));
   const sources = useEditor((state) => state.sequence.sources);
   const files = useEditor((state) => state.files);
-  const zoom = useEditor((state) => state.zoom);
-  const selected = useEditor((state) => state.selected);
+  const selected = useEditor((state) =>
+    state.selected?.track === kind ? state.selected.index : undefined,
+  );
   const drag = useRef<Drag | undefined>(undefined);
   const t = useMessages().editor;
+
+  const grab = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
+    const offset = event.clientX - box.left;
+    const mode = offset < EDGE_PX ? 'in' : offset > box.width - EDGE_PX ? 'out' : 'move';
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { mode, index, x: event.clientX, item: items[index] };
+    selectItem({ track: kind, index });
+  };
+
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!current) return;
+    const { item, index } = current;
+    const ref = { track: kind, index };
+    const dt = (event.clientX - current.x) / zoom;
+    const speed = item.speed ?? 1;
+    if (current.mode === 'move') {
+      const others = items.filter((_, i) => i !== index);
+      updateItem(ref, { start: snapStart(item.start + dt, itemLength(item), others, zoom) });
+    } else if (current.mode === 'in') {
+      const cut = Math.min(Math.max(toFrame(item.in + dt * speed), 0), item.out - MIN_CUT);
+      updateItem(ref, { in: cut, start: item.start + (cut - item.in) / speed });
+    } else {
+      const length = sources.find((source) => source.id === item.source)?.duration ?? item.out;
+      updateItem(ref, {
+        out: Math.min(Math.max(toFrame(item.out + dt * speed), item.in + MIN_CUT), length),
+      });
+    }
+  };
+
+  const release = () => {
+    drag.current = undefined;
+  };
+
+  return (
+    <div
+      className="hgrp-seq-lane"
+      data-kind={kind}
+      aria-label={t.tracks[kind]}
+      onPointerDown={(event) => {
+        selectItem(undefined);
+        scrubStart(event);
+      }}
+      onPointerMove={scrub}
+    >
+      {items.map((item, index) => {
+        const source = sources.find((candidate) => candidate.id === item.source);
+        const missing = !files.has(item.source);
+        return (
+          <div
+            key={index}
+            className="hgrp-seq-item"
+            data-selected={index === selected || undefined}
+            data-missing={missing || undefined}
+            title={missing ? t.missing : source?.file}
+            style={{ left: item.start * zoom, width: itemLength(item) * zoom }}
+            onPointerDown={(event) => grab(event, index)}
+            onPointerMove={move}
+            onPointerUp={release}
+            onPointerCancel={release}
+          >
+            {(item.blendIn ?? 0) > 0 && (
+              <div className="hgrp-seq-blend" style={{ width: (item.blendIn ?? 0) * zoom }} />
+            )}
+            <span className="hgrp-seq-item-label">{source?.file ?? item.source}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Timeline() {
+  const zoom = useEditor((state) => state.zoom);
   const duration = useEditor((state) => sequenceDuration(state.sequence));
   const width = (duration + 10) * zoom;
   const step = RULER_STEPS.find((candidate) => candidate * zoom >= 60) ?? 120;
@@ -94,47 +199,13 @@ function Timeline() {
     return Math.max(0, (event.clientX - lane.left) / zoom);
   };
 
-  const scrubStart = (event: ReactPointerEvent<HTMLElement>) => {
+  const scrubStart: Scrub = (event) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     seekEditor(timeAt(event));
   };
 
-  const scrub = (event: ReactPointerEvent<HTMLElement>) => {
+  const scrub: Scrub = (event) => {
     if (event.buttons === 1) seekEditor(timeAt(event));
-  };
-
-  const grab = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
-    event.stopPropagation();
-    const box = event.currentTarget.getBoundingClientRect();
-    const offset = event.clientX - box.left;
-    const mode = offset < EDGE_PX ? 'in' : offset > box.width - EDGE_PX ? 'out' : 'move';
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { mode, index, x: event.clientX, item: items[index] };
-    selectItem(index);
-  };
-
-  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current) return;
-    const { item, index } = current;
-    const dt = (event.clientX - current.x) / zoom;
-    const speed = item.speed ?? 1;
-    if (current.mode === 'move') {
-      const others = items.filter((_, i) => i !== index);
-      updateItem(index, { start: snapStart(item.start + dt, itemLength(item), others, zoom) });
-    } else if (current.mode === 'in') {
-      const cut = Math.min(Math.max(toFrame(item.in + dt * speed), 0), item.out - MIN_CUT);
-      updateItem(index, { in: cut, start: item.start + (cut - item.in) / speed });
-    } else {
-      const length = sources.find((source) => source.id === item.source)?.duration ?? item.out;
-      updateItem(index, {
-        out: Math.min(Math.max(toFrame(item.out + dt * speed), item.in + MIN_CUT), length),
-      });
-    }
-  };
-
-  const release = () => {
-    drag.current = undefined;
   };
 
   return (
@@ -154,39 +225,9 @@ function Timeline() {
             </span>
           ))}
         </div>
-        <div
-          className="hgrp-seq-lane"
-          aria-label={t.track}
-          onPointerDown={(event) => {
-            selectItem(undefined);
-            scrubStart(event);
-          }}
-          onPointerMove={scrub}
-        >
-          {items.map((item, index) => {
-            const source = sources.find((candidate) => candidate.id === item.source);
-            const missing = !files.has(item.source);
-            return (
-              <div
-                key={index}
-                className="hgrp-seq-item"
-                data-selected={index === selected || undefined}
-                data-missing={missing || undefined}
-                title={missing ? t.missing : source?.file}
-                style={{ left: item.start * zoom, width: itemLength(item) * zoom }}
-                onPointerDown={(event) => grab(event, index)}
-                onPointerMove={move}
-                onPointerUp={release}
-                onPointerCancel={release}
-              >
-                {(item.blendIn ?? 0) > 0 && (
-                  <div className="hgrp-seq-blend" style={{ width: (item.blendIn ?? 0) * zoom }} />
-                )}
-                <span className="hgrp-seq-item-label">{source?.file ?? item.source}</span>
-              </div>
-            );
-          })}
-        </div>
+        {TRACKS.map((kind) => (
+          <Lane key={kind} kind={kind} zoom={zoom} scrubStart={scrubStart} scrub={scrub} />
+        ))}
         <Playhead zoom={zoom} />
       </div>
     </div>
@@ -208,6 +249,7 @@ function Library() {
           data-missing={!files.has(source.id) || undefined}
           title={files.has(source.id) ? source.id : t.missing}
         >
+          {source.part === 'audio' ? <Music size={12} /> : <PersonStanding size={12} />}
           <span className="hgrp-seq-source-name">
             {t.source(source.file, source.duration.toFixed(1))}
           </span>
@@ -259,16 +301,17 @@ function NumberInput({
   );
 }
 
-function ItemFields({ index }: { index: number }) {
-  const item = useEditor((state) => bodyItemsOf(state)[index]);
+function ItemFields({ at }: { at: EditorItemRef }) {
+  const item = useEditor((state) => trackItems(state.sequence, at.track)[at.index]);
   const source = useEditor((state) =>
     state.sequence.sources.find((candidate) => candidate.id === item?.source),
   );
   const m = useMessages();
   const t = m.editor;
-  const [smoothing, setSmoothing] = useState(source?.fit.smoothing ?? 0);
+  const [smoothing, setSmoothing] = useState(source?.fit?.smoothing ?? 0);
   if (!item) return null;
-  const set = (patch: Partial<SequenceItem>) => updateItem(index, patch);
+  const set = (patch: Partial<SequenceItem>) => updateItem(at, patch);
+  const fit = source?.fit;
   const length = source?.duration ?? item.out;
   return (
     <div className="hgrp-seq-fields">
@@ -290,22 +333,26 @@ function ItemFields({ index }: { index: number }) {
         min={0.05}
         onChange={(speed) => set({ speed })}
       />
-      <NumberInput
-        label={t.blendIn}
-        value={item.blendIn ?? 0}
-        step={0.1}
-        onChange={(blendIn) => set({ blendIn })}
-      />
-      <SwitchField
-        label={t.loopItem}
-        checked={item.loop ?? false}
-        onCheckedChange={(loop) => set({ loop })}
-      />
-      {source && (
+      {at.track === 'body' && (
+        <>
+          <NumberInput
+            label={t.blendIn}
+            value={item.blendIn ?? 0}
+            step={0.1}
+            onChange={(blendIn) => set({ blendIn })}
+          />
+          <SwitchField
+            label={t.loopItem}
+            checked={item.loop ?? false}
+            onCheckedChange={(loop) => set({ loop })}
+          />
+        </>
+      )}
+      {source && fit && (
         <>
           <SwitchField
             label={m.mmd.softIk}
-            checked={source.fit.softIk > 0}
+            checked={fit.softIk > 0}
             onCheckedChange={(on) => void setSourceFit(source.id, { softIk: on ? 0.02 : 0 })}
           />
           <SliderField
@@ -319,7 +366,7 @@ function ItemFields({ index }: { index: number }) {
           />
         </>
       )}
-      <Button size="1" variant="soft" color="red" onClick={() => removeItem(index)}>
+      <Button size="1" variant="soft" color="red" onClick={() => removeItem(at)}>
         <Trash2 size={12} />
         {t.remove}
       </Button>
@@ -416,15 +463,15 @@ export function SequenceEditor() {
           <Library />
           <Timeline />
         </div>
-        {selected !== undefined && <ItemFields index={selected} />}
+        {selected && <ItemFields key={`${selected.track}:${selected.index}`} at={selected} />}
         <input
           ref={vmdInput}
           type="file"
-          accept=".vmd"
+          accept={ACCEPT}
           multiple
           hidden
           onChange={(event) => {
-            if (event.target.files) void addMotionFiles(Array.from(event.target.files));
+            if (event.target.files) void addFiles(Array.from(event.target.files));
             event.target.value = '';
           }}
         />
