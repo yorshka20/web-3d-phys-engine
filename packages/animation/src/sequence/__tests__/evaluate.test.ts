@@ -5,11 +5,14 @@ import { rootFrameOf } from '../../locomotion/rootMotion';
 import { itemTimeAt, SequenceRun, sharesAt, type SequenceShare } from '../evaluate';
 import {
   audioCues,
+  emptySequence,
   readSequence,
   sequenceDuration,
+  TRACK_KINDS,
   writeSequence,
   type Sequence,
   type SequenceItem,
+  type SequenceTrackKind,
 } from '../types';
 
 const clip = (name: string, duration: number): AnimationClip =>
@@ -20,16 +23,12 @@ const clips = new Map([
   ['b', clip('b', 10)],
 ]);
 
+const track = (s: Sequence, kind: SequenceTrackKind) => s.tracks.find((t) => t.kind === kind)!;
+
 function sequence(items: SequenceItem[]): Sequence {
-  return {
-    name: 's',
-    tracks: [
-      { kind: 'body', name: 'body', items },
-      { kind: 'camera', name: 'camera', items: [] },
-      { kind: 'audio', name: 'audio', items: [] },
-    ],
-    sources: [],
-  };
+  const s = emptySequence('s');
+  s.tracks[0].items = items;
+  return s;
 }
 
 const weights = (shares: SequenceShare[]) => shares.map((s) => [s.item.source, s.weight]);
@@ -102,7 +101,9 @@ describe('sequence evaluation', () => {
     const s = sequence([a, b]);
     expect(readSequence(writeSequence(s))).toEqual(s);
     // A file without a track of some kind gets an empty one
-    expect(readSequence('{"format":1,"name":"x","tracks":[],"sources":[]}').tracks).toHaveLength(3);
+    expect(readSequence('{"format":1,"name":"x","tracks":[],"sources":[]}').tracks).toHaveLength(
+      TRACK_KINDS.length,
+    );
     expect(sequenceDuration(s)).toBe(7);
     expect(() => readSequence('{}')).toThrow();
   });
@@ -157,7 +158,7 @@ describe('sequence evaluation', () => {
 
   it('cues the sounds still to play from a time', () => {
     const s = sequence([]);
-    s.tracks[2].items = [
+    track(s, 'audio').items = [
       { source: 'm', start: 1, in: 10, out: 70 },
       { source: 'n', start: 0, in: 0, out: 2 },
     ];
@@ -172,7 +173,7 @@ describe('sequence evaluation', () => {
 
   it('gives the view to the camera item whose cut is running, none in a gap', () => {
     const s = sequence([]);
-    s.tracks[1].items = [
+    track(s, 'camera').items = [
       { source: 'c1', start: 0, in: 5, out: 7 },
       { source: 'c2', start: 4, in: 0, out: 1 },
     ];

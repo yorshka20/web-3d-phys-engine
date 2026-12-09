@@ -1017,11 +1017,12 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 120px;
+  max-height: 218px;
   overflow-y: auto;
 }
 
 .hgrp-seq-source {
+  cursor: grab;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1176,7 +1177,7 @@
 }
 
 .hgrp-seq-lane + .hgrp-seq-lane {
-  border-top: 1px solid var(--hgrp-border);
+  box-shadow: inset 0 1px 0 var(--hgrp-border);
 }
 
 .hgrp-seq-lane[data-kind='camera'] .hgrp-seq-item {
@@ -1185,4 +1186,53 @@
 
 .hgrp-seq-lane[data-kind='camera'] .hgrp-seq-item[data-selected] {
   background: rgba(62, 99, 221, 0.45);
+}
+
+.hgrp-seq-heads {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: 19px;
+}
+
+.hgrp-seq-head {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-seq-lane + .hgrp-seq-lane {
+  box-shadow: inset 0 1px 0 var(--hgrp-border);
+}
+
+.hgrp-seq-lane-empty {
+  position: absolute;
+  left: 8px;
+  font-size: 11px;
+  line-height: 40px;
+  color: var(--hgrp-text-muted);
+  pointer-events: none;
+}
+
+.hgrp-seq-drop {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--hgrp-accent);
+  pointer-events: none;
+}
+
+.hgrp-seq-lane[data-kind='face'] .hgrp-seq-item,
+.hgrp-seq-lane[data-kind='lip'] .hgrp-seq-item {
+  background: rgba(214, 64, 159, 0.24);
+}
+
+.hgrp-seq-lane[data-kind='face'] .hgrp-seq-item[data-selected],
+.hgrp-seq-lane[data-kind='lip'] .hgrp-seq-item[data-selected] {
+  background: rgba(214, 64, 159, 0.42);
 }

@@ -8,7 +8,7 @@ export interface Sequence {
   sources: SequenceSource[];
 }
 
-export type SequenceTrackKind = 'body' | 'camera' | 'audio';
+export type SequenceTrackKind = 'body' | 'face' | 'lip' | 'camera' | 'audio';
 
 export interface SequenceTrack {
   kind: SequenceTrackKind;
@@ -45,7 +45,7 @@ export interface SequenceSource {
 
 export const SEQUENCE_FORMAT = 1;
 
-export const TRACK_KINDS: readonly SequenceTrackKind[] = ['body', 'camera', 'audio'];
+export const TRACK_KINDS: readonly SequenceTrackKind[] = ['body', 'face', 'lip', 'camera', 'audio'];
 
 export function emptySequence(name = 'untitled'): Sequence {
   return {
@@ -128,19 +128,19 @@ export function audioCues(sequence: Sequence, from: number): AudioCue[] {
 }
 
 /**
- * The camera item that has the view at `t`: the latest to have started, until its cut ends.
- * Undefined in a gap, where the view is the viewer's own.
+ * The item of a `kind` track whose cut is running at `t`: the latest to have started, until its
+ * cut ends. Undefined in a gap, where what the track drives is left to the character (the
+ * viewer's camera, the resting face).
  */
-export function cameraItemAt(sequence: Sequence, t: number): SequenceItem | undefined {
+export function runningItemAt(
+  sequence: Sequence,
+  kind: SequenceTrackKind,
+  t: number,
+): SequenceItem | undefined {
   let found: SequenceItem | undefined;
-  for (const item of trackItems(sequence, 'camera')) {
-    if (
-      item.start <= t &&
-      t < item.start + itemLength(item) &&
-      (!found || item.start >= found.start)
-    ) {
-      found = item;
-    }
+  for (const item of trackItems(sequence, kind)) {
+    const running = item.start <= t && t < item.start + itemLength(item);
+    if (running && (!found || item.start >= found.start)) found = item;
   }
   return found;
 }

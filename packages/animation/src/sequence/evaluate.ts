@@ -11,8 +11,9 @@ import type {
 import type { AnimPoseSource } from '../graph/source';
 import type { CameraPose, CameraSampler } from '../camera/pose';
 import type { ClipFrame as AnimationClipFrame } from '../clip/types';
+import type { FacialRig, FacialSampler } from '../facial/facial';
 import {
-  cameraItemAt,
+  runningItemAt,
   sequenceDuration,
   trackItems,
   type Sequence,
@@ -21,6 +22,7 @@ import {
 
 const NO_OVERLAYS: AnimOverlaySample[] = [];
 const NO_LAYERS: AnimLayerSample[] = [];
+const FACIAL_TRACKS = ['face', 'lip'] as const;
 // A share below this is dropped: what faded out has no measurable part in the pose
 const NEGLIGIBLE = 1e-4;
 
@@ -132,6 +134,10 @@ export class SequenceRun implements AnimPoseSource {
   clock: (() => number | undefined) | undefined;
   // The camera animation a camera source plays (in the frame the motions are placed in)
   cameraOf: ((source: string) => CameraSampler | undefined) | undefined;
+  // The ctrl weights a face or lip source plays, on the character's rig
+  facialOf: ((source: string) => FacialSampler | undefined) | undefined;
+  private readonly facialItems: SequenceItem[] = [];
+  private readonly facialSamplers: FacialSampler[] = [];
   private from = 0;
   private cut: number | undefined;
   private sorted: SequenceItem[] = [];
@@ -243,11 +249,40 @@ export class SequenceRun implements AnimPoseSource {
 
   /** The camera track's pose now into `out`; false where no camera item has the view. */
   camera(out: CameraPose): boolean {
-    const item = cameraItemAt(this.sequence, this.time);
+    const item = runningItemAt(this.sequence, 'camera', this.time);
     const sampler = item && this.cameraOf?.(item.source);
     if (!item || !sampler) return false;
     sampler(itemTimeAt(item, this.time), out);
     return true;
+  }
+
+  /**
+   * The face and lip tracks' ctrl weights now, into `out` over the rig's resting pose: the
+   * regions they key give the resting pose up, and the two tracks add. Undefined where neither
+   * has a running item (the face is the character's own); else whether they pause the blink.
+   */
+  facial(rig: FacialRig, out: Float32Array): boolean | undefined {
+    let running = 0;
+    for (const kind of FACIAL_TRACKS) {
+      const item = runningItemAt(this.sequence, kind, this.time);
+      const sampler = item && this.facialOf?.(item.source);
+      if (item && sampler) {
+        this.facialItems[running] = item;
+        this.facialSamplers[running++] = sampler;
+      }
+    }
+    if (running === 0) return undefined;
+    out.set(rig.pose);
+    let pausesBlink = false;
+    for (let k = 0; k < running; k++) {
+      const { regions } = this.facialSamplers[k];
+      for (let c = 0; c < out.length; c++) if (regions.has(rig.ctrlRegion[c])) out[c] = 0;
+      pausesBlink ||= this.facialSamplers[k].pausesBlink;
+    }
+    for (let k = 0; k < running; k++) {
+      this.facialSamplers[k].add(itemTimeAt(this.facialItems[k], this.time), out);
+    }
+    return pausesBlink;
   }
 
   takeInertialization(): number | undefined {

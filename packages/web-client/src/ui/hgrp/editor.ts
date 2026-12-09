@@ -1,6 +1,7 @@
 import { SequenceAudio } from '@ecs/audio/SequenceAudio';
 import { SequenceComponent } from '@ecs/components/rendering/SequenceComponent';
 import type { CameraSampler } from '@animation/camera/pose';
+import type { FacialSampler } from '@animation/facial/facial';
 import { SequenceRun } from '@animation/sequence/evaluate';
 import {
   emptySequence,
@@ -16,6 +17,7 @@ import {
 import { createStore } from 'zustand/vanilla';
 import type { HGRPStageCharacter } from '../../stages/hgrp/characters';
 import { onHGRPControlChange } from '../../stages/hgrp/control';
+import { registerShortcut } from '../shortcuts';
 import { frameSampleStore } from './frameSample';
 import { motionFileId } from './motionFile';
 import { getWorkbenchWorld, isControlling, subjectHGRPCharacter, workbench } from './store';
@@ -25,6 +27,7 @@ interface EditorBinding {
   character: HGRPStageCharacter;
   run: SequenceRun;
   cameras: Map<string, CameraSampler>;
+  faces: Map<string, FacialSampler>;
 }
 
 /** An item, by its track and its index there. */
@@ -60,6 +63,7 @@ export interface EditorState {
 const FIT_DEFAULTS = { softIk: 0.02, smoothing: 1 };
 // The fade a file added after another gets
 const CHAIN_BLEND = 0.5;
+const FRAME = 1 / 30;
 
 export const editor = createStore<EditorState>()(() => ({
   open: false,
@@ -94,10 +98,12 @@ async function partsOf(file: File, data: ArrayBuffer): Promise<SequenceTrackKind
   if (!file.name.toLowerCase().endsWith('.vmd')) return ['audio'];
   const { readVmd } = await import('@animation/mmd/vmd');
   const motion = readVmd(data);
+  const { hgrpMmdFaceParts } = await import('@hgrp/prefabs/mmdFace');
   const parts: SequenceTrackKind[] = [];
   if (motion.bones.size > 0) parts.push('body');
+  parts.push(...hgrpMmdFaceParts(motion.morphs.keys()));
   if (motion.camera) parts.push('camera');
-  if (parts.length === 0) throw new Error(`${file.name}: no motion or camera keys`);
+  if (parts.length === 0) throw new Error(`${file.name}: no motion, expression or camera keys`);
   return parts;
 }
 
@@ -160,17 +166,45 @@ async function scaleCamera(
   return camera.duration;
 }
 
-// Readies every source whose file is at hand on the character
-async function prepareAll(
+// A motion file's face or lip expressions on the character's face rig; their length
+async function fitFace(
   character: HGRPStageCharacter,
-  cameras: Map<string, CameraSampler>,
-): Promise<void> {
+  faces: Map<string, FacialSampler>,
+  source: Pick<SequenceSource, 'id' | 'part'>,
+  file: File,
+): Promise<number> {
+  const { hgrpMmdFace } = await import('@hgrp/prefabs/mmdFace');
+  const part = source.part === 'lip' ? 'lip' : 'face';
+  const face = hgrpMmdFace(character, await file.arrayBuffer(), part);
+  if (!face) throw new Error(`${file.name}: no ${part} expressions this character can make`);
+  faces.set(source.id, face.sample);
+  return face.duration;
+}
+
+// Readies a source's file on the character; its length
+function prepareOn(
+  binding: Omit<EditorBinding, 'run'>,
+  source: Pick<SequenceSource, 'id' | 'fit' | 'part'>,
+  file: File,
+): Promise<number> {
+  const { character } = binding;
+  switch (source.part) {
+    case 'camera':
+      return scaleCamera(character, binding.cameras, source.id, file);
+    case 'face':
+    case 'lip':
+      return fitFace(character, binding.faces, source, file);
+    default:
+      return bake(character, source, file);
+  }
+}
+
+// Readies every source whose file is at hand on the character
+async function prepareAll(binding: Omit<EditorBinding, 'run'>): Promise<void> {
   const { sequence, files } = editor.getState();
   for (const source of sequence.sources) {
     const file = files.get(source.id);
-    if (!file) continue;
-    if (source.part === 'body') await bake(character, source, file);
-    if (source.part === 'camera') await scaleCamera(character, cameras, source.id, file);
+    if (file && source.part !== 'audio') await prepareOn(binding, source, file);
   }
 }
 
@@ -186,7 +220,8 @@ async function bind(character: HGRPStageCharacter): Promise<void> {
   const entity = character.entity;
   if (!world || !entity) return;
   const cameras = new Map<string, CameraSampler>();
-  await prepareAll(character, cameras);
+  const faces = new Map<string, FacialSampler>();
+  await prepareAll({ character, cameras, faces });
   const { hgrpMmdClipName } = await import('@hgrp/prefabs/mmdMotion');
   const state = editor.getState();
   const run = new SequenceRun(state.sequence, (id) => {
@@ -196,6 +231,7 @@ async function bind(character: HGRPStageCharacter): Promise<void> {
   run.loop = state.loop;
   run.clock = () => editor.getState().audio?.now();
   run.cameraOf = (id) => cameras.get(id);
+  run.facialOf = (id) => faces.get(id);
   entity.addComponent(
     world.createComponent(SequenceComponent, {
       run,
@@ -203,7 +239,7 @@ async function bind(character: HGRPStageCharacter): Promise<void> {
       camera: state.cameraView,
     }),
   );
-  editor.setState({ binding: { character, run, cameras } });
+  editor.setState({ binding: { character, run, cameras, faces } });
 }
 
 function componentOf(state: EditorState): SequenceComponent | undefined {
@@ -243,8 +279,31 @@ export function connectEditor(): () => void {
     state.binding.run.sequence = state.sequence;
     if (state.audio?.playing) cueAudio();
   });
+  const editing = () => editor.getState().open;
+  const offKeys = [
+    registerShortcut({
+      code: 'KeyB',
+      key: 'B',
+      description: {
+        en: 'Cut the selected clip at the playhead (editor)',
+        zh: '在播放头处切开选中的片段（编辑器）',
+      },
+      handler: splitSelected,
+      when: editing,
+    }),
+    ...(['Delete', 'Backspace'] as const).map((code) =>
+      registerShortcut({
+        code,
+        key: code === 'Delete' ? 'Delete' : 'Backspace',
+        description: { en: 'Remove the selected clip (editor)', zh: '删除选中的片段（编辑器）' },
+        handler: removeSelected,
+        when: editing,
+      }),
+    ),
+  ];
   return () => {
     closeEditor();
+    offKeys.forEach((off) => off());
     offControl();
     offSubject();
     offSequence();
@@ -258,12 +317,16 @@ export function connectEditor(): () => void {
 function appended(sequence: Sequence, source: SequenceSource, start?: number): SequenceItem {
   const items = trackItems(sequence, source.part);
   const end = items.reduce((last, item) => Math.max(last, item.start + itemLength(item)), 0);
+  const at = start ?? end;
+  const follows = items.some(
+    (item) => item.start < at && at <= item.start + itemLength(item) + FRAME,
+  );
   return {
     source: source.id,
-    start: start ?? end,
+    start: at,
     in: 0,
     out: source.duration,
-    ...(source.part === 'body' && items.length > 0 ? { blendIn: CHAIN_BLEND } : {}),
+    ...(source.part === 'body' && follows ? { blendIn: CHAIN_BLEND } : {}),
   };
 }
 
@@ -284,10 +347,7 @@ async function prepare(source: Pick<SequenceSource, 'id' | 'fit' | 'part'>, file
     return audio.load(source.id, await file.arrayBuffer());
   }
   if (!binding) throw new Error('no character to bake on');
-  if (source.part === 'camera') {
-    return scaleCamera(binding.character, binding.cameras, source.id, file);
-  }
-  return bake(binding.character, source, file);
+  return prepareOn(binding, source, file);
 }
 
 /**
@@ -295,13 +355,13 @@ async function prepare(source: Pick<SequenceSource, 'id' | 'fit' | 'part'>, file
  * the end of its track; a file a saved sequence names is matched by its content and fills that
  * source in.
  */
-export function addFiles(list: Iterable<File>): Promise<void> {
+export function addFiles(list: Iterable<File>, at?: number): Promise<void> {
   return busy(async () => {
     for (const file of list) {
       const data = await file.arrayBuffer();
       const hash = await motionFileId(data);
       // A file's parts start together: its camera where its motion starts
-      let start: number | undefined;
+      let start = at;
       for (const part of await partsOf(file, data)) {
         const id = `${hash}#${part}`;
         const known = editor.getState().sequence.sources.find((source) => source.id === id);
@@ -330,11 +390,34 @@ export function addFiles(list: Iterable<File>): Promise<void> {
   });
 }
 
-/** Places another cut of a source at the end of its track. */
-export function appendSource(id: string): void {
-  const { sequence } = editor.getState();
+/** Places another cut of a source on its track at `start`, the playhead by default. */
+export function placeSource(id: string, start?: number): void {
+  const { sequence, binding } = editor.getState();
   const source = sequence.sources.find((candidate) => candidate.id === id);
-  if (source) editor.setState(append(sequence, source));
+  if (source) editor.setState(append(sequence, source, start ?? binding?.run.time ?? 0));
+}
+
+/** Cuts the selected item in two at the playhead. */
+export function splitSelected(): void {
+  const { sequence, selected, binding } = editor.getState();
+  if (!selected) return;
+  const items = trackItems(sequence, selected.track).slice();
+  const item = items[selected.index];
+  const t = binding?.run.time ?? 0;
+  if (!item || t <= item.start + FRAME || t >= item.start + itemLength(item) - FRAME) return;
+  const cut = item.in + (t - item.start) * (item.speed ?? 1);
+  const { blendIn: _, ...rest } = item;
+  items[selected.index] = { ...item, out: cut };
+  items.splice(selected.index + 1, 0, { ...rest, start: t, in: cut });
+  editor.setState({
+    sequence: withItems(sequence, selected.track, items),
+    selected: { track: selected.track, index: selected.index + 1 },
+  });
+}
+
+export function removeSelected(): void {
+  const { selected } = editor.getState();
+  if (selected) removeItem(selected);
 }
 
 export function updateItem(ref: EditorItemRef, patch: Partial<SequenceItem>): void {
@@ -427,7 +510,7 @@ export function openSequence(file: File): Promise<void> {
     const sequence = readSequence(await file.text());
     editor.setState({ sequence, selected: undefined });
     const binding = editor.getState().binding;
-    if (binding) await prepareAll(binding.character, binding.cameras);
+    if (binding) await prepareAll(binding);
     editor.getState().binding?.run.seek(0);
     cueAudio();
   });

@@ -2,6 +2,7 @@ import { Button, IconButton, Slider, TextField, Tooltip } from '@radix-ui/themes
 import {
   FileUp,
   FolderOpen,
+  MessageCircle,
   Music,
   Pause,
   PersonStanding,
@@ -9,23 +10,31 @@ import {
   Plus,
   Repeat,
   Save,
+  Scissors,
+  Smile,
   Trash2,
   Video,
   X,
 } from 'lucide-react';
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   itemLength,
   sequenceDuration,
   trackItems,
+  TRACK_KINDS,
   type SequenceItem,
   type SequenceTrackKind,
 } from '@animation/sequence/types';
 import {
   addFiles,
-  appendSource,
   closeEditor,
   openSequence,
+  placeSource,
   removeItem,
   saveSequence,
   seekEditor,
@@ -35,6 +44,7 @@ import {
   setEditorPlaying,
   setEditorZoom,
   setSourceFit,
+  splitSelected,
   updateItem,
   type EditorItemRef,
 } from '../editor';
@@ -59,7 +69,7 @@ function formatClock(seconds: number): string {
   return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
 }
 
-const TRACKS: readonly SequenceTrackKind[] = ['body', 'camera', 'audio'];
+const TRACKS = TRACK_KINDS;
 const ACCEPT = '.vmd,audio/*,.mp3,.wav,.ogg,.m4a,.flac';
 
 function EditorClock() {
@@ -69,6 +79,15 @@ function EditorClock() {
 function Playhead({ zoom }: { zoom: number }) {
   const time = useEditorTime();
   return <div className="hgrp-seq-playhead" style={{ left: time * zoom }} />;
+}
+
+// A library source dragged onto the lanes: the data type names the track it goes on, so a lane
+// can tell during the drag (when the data itself is unreadable) whether it takes the drop
+const sourceType = (kind: SequenceTrackKind) => `application/x-hgrp-source-${kind}`;
+
+function takesDrop(event: ReactDragEvent, kind: SequenceTrackKind): boolean {
+  const { types } = event.dataTransfer;
+  return types.includes(sourceType(kind)) || types.includes('Files');
 }
 
 type Drag = { mode: 'move' | 'in' | 'out'; index: number; x: number; item: SequenceItem };
@@ -115,7 +134,30 @@ function Lane({
     state.selected?.track === kind ? state.selected.index : undefined,
   );
   const drag = useRef<Drag | undefined>(undefined);
+  const [dropAt, setDropAt] = useState<number | undefined>(undefined);
   const t = useMessages().editor;
+
+  const dropTime = (event: ReactDragEvent<HTMLDivElement>) =>
+    toFrame(Math.max(0, (event.clientX - event.currentTarget.getBoundingClientRect().left) / zoom));
+
+  const over = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!takesDrop(event, kind)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropAt(dropTime(event));
+  };
+
+  const drop = (event: ReactDragEvent<HTMLDivElement>) => {
+    setDropAt(undefined);
+    if (!takesDrop(event, kind)) return;
+    event.preventDefault();
+    const time = dropTime(event);
+    const source = event.dataTransfer.getData(sourceType(kind));
+    if (source) placeSource(source, time);
+    else if (event.dataTransfer.files.length > 0) {
+      void addFiles(Array.from(event.dataTransfer.files), time);
+    }
+  };
 
   const grab = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
     event.stopPropagation();
@@ -162,7 +204,12 @@ function Lane({
         scrubStart(event);
       }}
       onPointerMove={scrub}
+      onDragOver={over}
+      onDragLeave={() => setDropAt(undefined)}
+      onDrop={drop}
     >
+      {items.length === 0 && <span className="hgrp-seq-lane-empty">{t.dropHere}</span>}
+      {dropAt !== undefined && <div className="hgrp-seq-drop" style={{ left: dropAt * zoom }} />}
       {items.map((item, index) => {
         const source = sources.find((candidate) => candidate.id === item.source);
         const missing = !files.has(item.source);
@@ -236,6 +283,33 @@ function Timeline() {
   );
 }
 
+const TRACK_ICONS = {
+  body: PersonStanding,
+  face: Smile,
+  lip: MessageCircle,
+  camera: Video,
+  audio: Music,
+} as const;
+
+function TrackIcon({ kind }: { kind: SequenceTrackKind }) {
+  const Icon = TRACK_ICONS[kind];
+  return <Icon size={12} />;
+}
+
+function TrackHeads() {
+  const t = useMessages().editor;
+  return (
+    <div className="hgrp-seq-heads">
+      {TRACKS.map((kind) => (
+        <div key={kind} className="hgrp-seq-head" data-kind={kind}>
+          <TrackIcon kind={kind} />
+          {t.tracks[kind]}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Library() {
   const sources = useEditor((state) => state.sequence.sources);
   const files = useEditor((state) => state.files);
@@ -249,25 +323,24 @@ function Library() {
           key={source.id}
           className="hgrp-seq-source"
           data-missing={!files.has(source.id) || undefined}
-          title={files.has(source.id) ? source.id : t.missing}
+          title={files.has(source.id) ? t.dragSource : t.missing}
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.setData(sourceType(source.part), source.id);
+            event.dataTransfer.effectAllowed = 'copy';
+          }}
         >
-          {source.part === 'audio' ? (
-            <Music size={12} />
-          ) : source.part === 'camera' ? (
-            <Video size={12} />
-          ) : (
-            <PersonStanding size={12} />
-          )}
+          <TrackIcon kind={source.part} />
           <span className="hgrp-seq-source-name">
             {t.source(source.file, source.duration.toFixed(1))}
           </span>
-          <Tooltip content={t.append}>
+          <Tooltip content={t.place}>
             <IconButton
               size="1"
               variant="ghost"
               color="gray"
-              onClick={() => appendSource(source.id)}
-              aria-label={t.append}
+              onClick={() => placeSource(source.id)}
+              aria-label={t.place}
             >
               <Plus size={12} />
             </IconButton>
@@ -374,6 +447,12 @@ function ItemFields({ at }: { at: EditorItemRef }) {
           />
         </>
       )}
+      <Tooltip content={t.splitHint}>
+        <Button size="1" variant="soft" color="gray" onClick={splitSelected}>
+          <Scissors size={12} />
+          {t.split}
+        </Button>
+      </Tooltip>
       <Button size="1" variant="soft" color="red" onClick={() => removeItem(at)}>
         <Trash2 size={12} />
         {t.remove}
@@ -481,6 +560,7 @@ export function SequenceEditor() {
         {error && <div className="hgrp-readout-pill">{error}</div>}
         <div className="hgrp-seq-body">
           <Library />
+          <TrackHeads />
           <Timeline />
         </div>
         {selected && <ItemFields key={`${selected.track}:${selected.index}`} at={selected} />}

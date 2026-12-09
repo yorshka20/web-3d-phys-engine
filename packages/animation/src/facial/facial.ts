@@ -100,6 +100,17 @@ export interface FacialBlendShape {
   maxWeight: number;
 }
 
+/**
+ * A face animation built for one rig (a motion file's expressions mapped onto its ctrls): its
+ * ctrl weights at a time, added into the rig's weights.
+ */
+export interface FacialSampler {
+  // The regions it keys, whose resting pose gives way while it plays
+  regions: ReadonlySet<FacialRegion>;
+  pausesBlink: boolean;
+  add(time: number, out: Float32Array): void;
+}
+
 /** A face clip as it ships in a body clip's glb (`extras.HGRP_facial`). */
 export interface FacialClip {
   clip: string;

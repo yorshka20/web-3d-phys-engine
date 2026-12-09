@@ -3,6 +3,7 @@ import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesCompon
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
+import { SequenceComponent } from '../../components/rendering/SequenceComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
@@ -26,7 +27,8 @@ import { resolveGLTFModel } from './skeletonModel';
  * over it unless the face clip pauses it. The same weights drive the rig's blendshapes (the brow morph targets).
  * How far the rig's pose replaces the body clip's own face channels is the clip's
  * `AnimEmotionWeight` curve (facialApplyWeight): a clip that animates the face itself switches
- * the rig off. A clip a rigless host's state plays (Character Info's display model,
+ * the rig off. A timeline (SequenceComponent) playing a face or lip track stands in for the face
+ * clip. A clip a rigless host's state plays (Character Info's display model,
  * AnimatorStateComponent.faceRig) leaves the face to the clip entirely.
  */
 export class FacialSystem extends System {
@@ -61,9 +63,12 @@ export class FacialSystem extends System {
         continue;
       }
       const clip = playing?.clip.facial;
-      facialClipWeights(rig, clip, playing?.time ?? 0, face.weights);
+      // A timeline's face and lip tracks, where one plays, in place of the clip's face
+      const timeline = entity.tryGetComponent(SequenceComponent)?.run?.facial(rig, face.weights);
+      if (timeline === undefined) facialClipWeights(rig, clip, playing?.time ?? 0, face.weights);
+      const pausesBlink = timeline ?? clip?.pauseAutoBlink;
 
-      if (rig.blink && !rig.disableBlink && !clip?.pauseAutoBlink) {
+      if (rig.blink && !rig.disableBlink && !pausesBlink) {
         this.advanceBlink(face, rig.blink, deltaTime);
         if (face.blinkTime >= 0) applyBlinkWeights(rig.blink, face.blinkTime, face.weights);
       } else {
