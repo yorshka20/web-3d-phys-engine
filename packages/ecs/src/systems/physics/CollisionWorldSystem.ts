@@ -1,0 +1,289 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
+import { mat4, quat, vec3 } from 'gl-matrix';
+import type { MeshoptSimplifier } from 'meshoptimizer';
+import {
+  ColliderComponent,
+  type Collider3DShape,
+} from '../../components/physics/ColliderComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
+import { System } from '../../core/ecs/System';
+import type { Vec3 } from '../../types/types';
+import { collisionMesh } from './collisionMesh';
+
+type Rapier = typeof RAPIER;
+
+// Collision groups (rapier InteractionGroups: membership in the high 16 bits, filter in the low)
+const STATIC = 1 << 0;
+const CHARACTER = 1 << 1;
+const groups = (membership: number, filter: number) => (membership << 16) | filter;
+// Static geometry meets everything; a character meets the static world only
+const STATIC_GROUPS = groups(STATIC, 0xffff);
+const CHARACTER_GROUPS = groups(CHARACTER, STATIC);
+// What a ground query sees
+const GROUND_QUERY = groups(0xffff, STATIC);
+
+// The character controller's tolerances, as shares of the body's height, so they hold at any
+// scale the stage draws characters at: the skin it keeps off surfaces, the highest step it
+// climbs, the farthest drop it stays glued to the ground over (walking down a slope or a step)
+const SKIN = 0.01;
+const STEP_HEIGHT = 0.25;
+const STEP_MIN_WIDTH = 0.1;
+const SNAP_DISTANCE = 0.25;
+// Steepest slope walked up, and the slope a character slides down from
+const MAX_CLIMB = (50 * Math.PI) / 180;
+const MIN_SLIDE = (55 * Math.PI) / 180;
+
+interface Body {
+  entity: Entity;
+  shape: Collider3DShape;
+  collider: RAPIER.Collider;
+  controller?: RAPIER.KinematicCharacterController;
+  // The transform the collider was last placed at (static shapes)
+  placed: Float32Array;
+}
+
+export interface CharacterMove {
+  // The bottom of the body after the move, world units
+  feet: Vec3;
+  // Standing on something after the move
+  grounded: boolean;
+}
+
+export interface GroundHit {
+  point: Vec3;
+  normal: Vec3;
+  distance: number;
+}
+
+/**
+ * The 3D collision world: one rapier world holding a collider for every 3D ColliderComponent
+ * (ColliderComponent.shape3D) on the entities, and the queries the other systems ask it —
+ * moving a character's body through the world (moveCharacter) and casting rays at the static
+ * geometry (castGround).
+ *
+ * Each frame, ahead of the character movement, it brings the world up to the components: a new
+ * component gets its collider, one whose entity or component is gone has it removed, `enabled`
+ * switches the collider on and off, and a static shape follows its entity's transform. Nothing
+ * is simulated (no rigid bodies): the world exists to be queried, and only after a change does
+ * it step, which is what refreshes rapier's query structures.
+ *
+ * The world is the system's own: created in init (rapier's wasm loads then), freed in destroy.
+ */
+export class CollisionWorldSystem extends System {
+  static readonly systemName = 'CollisionWorldSystem';
+
+  private rapier: Rapier | undefined;
+  private physics: RAPIER.World | undefined;
+  private readonly bodies = new Map<ColliderComponent, Body>();
+  private readonly seen = new Set<ColliderComponent>();
+  private readonly matrix = mat4.create();
+  private simplifier: typeof MeshoptSimplifier | undefined;
+  private readonly rotation = quat.create();
+  private readonly translation = vec3.create();
+
+  constructor() {
+    super(CollisionWorldSystem.systemName, SystemPriorities.COLLISION_WORLD, 'render');
+  }
+
+  async init(): Promise<void> {
+    const rapier = (await import('@dimforge/rapier3d-compat')).default;
+    await rapier.init();
+    this.rapier = rapier;
+    this.physics = new rapier.World({ x: 0, y: 0, z: 0 });
+    const { MeshoptSimplifier: simplifier } = await import('meshoptimizer');
+    await simplifier.ready;
+    this.simplifier = simplifier;
+  }
+
+  update(): void {
+    const physics = this.physics;
+    if (!physics) return;
+    let changed = false;
+    this.seen.clear();
+    for (const entity of this.world.getEntitiesWithComponents([ColliderComponent])) {
+      const component = entity.getComponent<ColliderComponent>(ColliderComponent.componentName);
+      const shape = component.shape3D;
+      if (!shape) continue;
+      this.seen.add(component);
+      let body = this.bodies.get(component);
+      if (body && (body.shape !== shape || body.entity !== entity)) {
+        this.release(component, body);
+        body = undefined;
+      }
+      if (!body) {
+        body = this.create(entity, shape);
+        this.bodies.set(component, body);
+        changed = true;
+      }
+      if (body.collider.isEnabled() !== component.enabled) {
+        body.collider.setEnabled(component.enabled);
+        changed = true;
+      }
+      if (shape.kind !== 'capsule' && this.place(body)) changed = true;
+    }
+    for (const [component, body] of this.bodies) {
+      if (!this.seen.has(component)) {
+        this.release(component, body);
+        changed = true;
+      }
+    }
+    if (changed) physics.step();
+  }
+
+  // Whether `entity` has a body that takes part in collision (an enabled capsule in the world)
+  hasBody(entity: Entity): boolean {
+    const component = entity.tryGetComponent(ColliderComponent);
+    const body = component && this.bodies.get(component);
+    return !!body?.controller && component!.enabled && body.collider.isEnabled();
+  }
+
+  /**
+   * Moves the body of `entity` (a capsule collider) from standing on `feet` by `desired`, world
+   * units: it slides along what it meets, climbs steps, and keeps to the ground over small drops.
+   * A walk on the ground asks no vertical move (rapier climbs no step under a downward one);
+   * staying on the ground down a slope or a step is the snap's. `feet` is the point the body
+   * stands on: the capsule floats its skin above it, which the controller keeps off surfaces.
+   * Undefined when the entity's body takes no part in collision — no capsule, or disabled —
+   * and nothing stops it.
+   */
+  moveCharacter(entity: Entity, feet: Vec3, desired: Vec3): CharacterMove | undefined {
+    const component = entity.tryGetComponent(ColliderComponent);
+    const body = component && this.bodies.get(component);
+    if (!body?.controller || body.shape.kind !== 'capsule' || !component!.enabled) return undefined;
+    const half = body.shape.height / 2 + body.controller.offset();
+    body.collider.setTranslation({ x: feet[0], y: feet[1] + half, z: feet[2] });
+    body.controller.computeColliderMovement(
+      body.collider,
+      { x: desired[0], y: desired[1], z: desired[2] },
+      undefined,
+      CHARACTER_GROUPS,
+    );
+    const moved = body.controller.computedMovement();
+    const at: Vec3 = [feet[0] + moved.x, feet[1] + moved.y, feet[2] + moved.z];
+    body.collider.setTranslation({ x: at[0], y: at[1] + half, z: at[2] });
+    return { feet: at, grounded: body.controller.computedGrounded() };
+  }
+
+  /**
+   * The first static surface along the ray from `origin` in the unit direction `direction`,
+   * within `maxDistance` world units.
+   */
+  castGround(origin: Vec3, direction: Vec3, maxDistance: number): GroundHit | undefined {
+    const rapier = this.rapier;
+    const physics = this.physics;
+    if (!rapier || !physics) return undefined;
+    const ray = new rapier.Ray(
+      { x: origin[0], y: origin[1], z: origin[2] },
+      { x: direction[0], y: direction[1], z: direction[2] },
+    );
+    const hit = physics.castRayAndGetNormal(ray, maxDistance, true, undefined, GROUND_QUERY);
+    if (!hit) return undefined;
+    const t = hit.timeOfImpact;
+    return {
+      point: [
+        origin[0] + direction[0] * t,
+        origin[1] + direction[1] * t,
+        origin[2] + direction[2] * t,
+      ],
+      normal: [hit.normal.x, hit.normal.y, hit.normal.z],
+      distance: t,
+    };
+  }
+
+  // The number of colliders in the world
+  get colliderCount(): number {
+    return this.physics?.colliders.len() ?? 0;
+  }
+
+  destroy(): void {
+    this.physics?.free();
+    this.physics = undefined;
+    this.bodies.clear();
+  }
+
+  private create(entity: Entity, shape: Collider3DShape): Body {
+    const rapier = this.rapier!;
+    const physics = this.physics!;
+    let desc: RAPIER.ColliderDesc;
+    switch (shape.kind) {
+      case 'mesh': {
+        const mesh =
+          shape.tolerance === undefined
+            ? shape
+            : collisionMesh(this.simplifier!, shape, shape.tolerance);
+        desc = rapier.ColliderDesc.trimesh(mesh.positions, mesh.indices);
+        break;
+      }
+      case 'box':
+        desc = rapier.ColliderDesc.cuboid(
+          shape.halfExtents[0],
+          shape.halfExtents[1],
+          shape.halfExtents[2],
+        );
+        break;
+      case 'capsule': {
+        const radius = Math.min(shape.radius, shape.height / 2);
+        desc = rapier.ColliderDesc.capsule(shape.height / 2 - radius, radius);
+        break;
+      }
+    }
+    desc.setCollisionGroups(shape.kind === 'capsule' ? CHARACTER_GROUPS : STATIC_GROUPS);
+    const collider = physics.createCollider(desc);
+    const body: Body = { entity, shape, collider, placed: new Float32Array(7).fill(NaN) };
+    if (shape.kind === 'capsule') {
+      const controller = physics.createCharacterController(SKIN * shape.height);
+      controller.setUp({ x: 0, y: 1, z: 0 });
+      controller.setSlideEnabled(true);
+      controller.enableAutostep(STEP_HEIGHT * shape.height, STEP_MIN_WIDTH * shape.height, false);
+      controller.enableSnapToGround(SNAP_DISTANCE * shape.height);
+      controller.setMaxSlopeClimbAngle(MAX_CLIMB);
+      controller.setMinSlopeSlideAngle(MIN_SLIDE);
+      body.controller = controller;
+    }
+    return body;
+  }
+
+  // Places a static collider at its entity's transform (and its box's center); whether it moved
+  private place(body: Body): boolean {
+    const transform = body.entity.tryGetComponent(Transform3DComponent);
+    if (transform) {
+      transform.getWorldMatrix(this.matrix);
+      mat4.getTranslation(this.translation, this.matrix);
+      mat4.getRotation(this.rotation, this.matrix);
+    } else {
+      vec3.zero(this.translation);
+      quat.identity(this.rotation);
+    }
+    if (body.shape.kind === 'box') {
+      const center = vec3.transformQuat(vec3.create(), body.shape.center, this.rotation);
+      vec3.add(this.translation, this.translation, center);
+    }
+    const placed = body.placed;
+    const t = this.translation;
+    const r = this.rotation;
+    if (
+      placed[0] === t[0] &&
+      placed[1] === t[1] &&
+      placed[2] === t[2] &&
+      placed[3] === r[0] &&
+      placed[4] === r[1] &&
+      placed[5] === r[2] &&
+      placed[6] === r[3]
+    ) {
+      return false;
+    }
+    placed.set([t[0], t[1], t[2], r[0], r[1], r[2], r[3]]);
+    body.collider.setTranslation({ x: t[0], y: t[1], z: t[2] });
+    body.collider.setRotation({ x: r[0], y: r[1], z: r[2], w: r[3] });
+    return true;
+  }
+
+  private release(component: ColliderComponent, body: Body): void {
+    const physics = this.physics!;
+    if (body.controller) physics.removeCharacterController(body.controller);
+    physics.removeCollider(body.collider, false);
+    this.bodies.delete(component);
+  }
+}

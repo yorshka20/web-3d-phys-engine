@@ -41,6 +41,8 @@ import {
   type SquadSetting,
 } from '../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../components/movement/SquadFollowerComponent';
+import { ColliderComponent } from '../components/physics/ColliderComponent';
+import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { SquadMemberComponent, type SquadRoles } from '../components/movement/SquadMemberComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
@@ -56,6 +58,9 @@ export interface ControlledCharacterOptions {
   clip: (name: string) => AnimationClip;
   // The model-space point the character stands on and turns about
   pivot: readonly [number, number, number];
+  // Its body in the collision world, an upright capsule standing on the pivot, in its model
+  // units; without one nothing stops it
+  body?: { radius: number; height: number };
   // How it moves under the player's keys, in its model units; the set's cycles are blended at
   // the gaits' speeds
   movement: MovementTuning;
@@ -88,6 +93,7 @@ export type ControlledPlayback = Pick<AnimGraphComponent, 'graph' | 'pick' | 'pl
 // The components control adds, and takes away again
 const CONTROL_COMPONENTS = [
   MoveIntentComponent,
+  ColliderComponent,
   PlayerControlComponent,
   CharacterMovementComponent,
   LocomotionAnimComponent,
@@ -163,6 +169,20 @@ export function takeCharacterControl(
       pivot: [options.pivot[0], options.pivot[1], options.pivot[2]],
     }),
   );
+  if (options.body) {
+    // In world units: the scale the entity is drawn at when it is taken
+    const scale = entity.getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+      .scale[0];
+    entity.addComponent(
+      world.createComponent(ColliderComponent, {
+        shape3D: {
+          kind: 'capsule',
+          radius: options.body.radius * scale,
+          height: options.body.height * scale,
+        },
+      }),
+    );
+  }
   if (roles) entity.addComponent(world.createComponent(SquadMemberComponent, roles));
   entity.addComponent(
     world.createComponent(LocomotionAnimComponent, {

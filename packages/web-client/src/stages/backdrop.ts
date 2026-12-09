@@ -1,3 +1,4 @@
+import { ColliderComponent } from '@ecs/components/physics/ColliderComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { MaterialComponent } from '@ecs/components/rendering/render/MaterialComponent';
@@ -33,10 +34,13 @@ export const floorSettings = {
 
 // The plane's mesh is built at its base size; `size` scales it
 const FLOOR_MESH_SIZE = 400;
+// World units below the floor plane its collision slab reaches
+const FLOOR_THICKNESS = 4;
 
 let floorTransform: Transform3DComponent | undefined;
 let floorRender: MeshRenderComponent | undefined;
 let floorMaterial: MaterialComponent | undefined;
+let floorCollider: ColliderComponent | undefined;
 
 export function createFloor(world: World): Entity {
   const plane = world.createEntity('object');
@@ -65,7 +69,14 @@ export function createFloor(world: World): Entity {
       },
     }),
   );
+  // A slab under the plane: what figures stand on wherever no scenery covers the floor
+  plane.addComponent(
+    world.createComponent(ColliderComponent, {
+      shape3D: { kind: 'box', center: [0, -FLOOR_THICKNESS / 2, 0], halfExtents: [0, 0, 0] },
+    }),
+  );
   floorTransform = plane.tryGetComponent(Transform3DComponent);
+  floorCollider = plane.tryGetComponent(ColliderComponent);
   floorRender = plane.tryGetComponent(MeshRenderComponent);
   floorMaterial = plane.tryGetComponent(MaterialComponent);
   world.addEntity(plane);
@@ -75,12 +86,20 @@ export function createFloor(world: World): Entity {
 
 /** Push floorSettings onto the floor; call after editing them. */
 export function applyFloorSettings(): void {
-  if (!floorTransform || !floorRender || !floorMaterial) return;
+  if (!floorTransform || !floorRender || !floorMaterial || !floorCollider) return;
   const { mode, colorA, colorB, cellSize, offset, height, size, fadeStart, fadeEnd } =
     floorSettings;
   floorTransform.setPosition([0, height, 0]);
   floorTransform.setScale([size / FLOOR_MESH_SIZE, 1, size / FLOOR_MESH_SIZE]);
   floorRender.visible = mode !== 'hidden';
+  floorCollider.enabled = mode !== 'hidden';
+  if (floorCollider.shape3D?.kind === 'box' && floorCollider.shape3D.halfExtents[0] !== size / 2) {
+    floorCollider.shape3D = {
+      kind: 'box',
+      center: [0, -FLOOR_THICKNESS / 2, 0],
+      halfExtents: [size / 2, FLOOR_THICKNESS / 2, size / 2],
+    };
+  }
   floorMaterial.material.shaderParams = {
     cellSize,
     offset: [...offset],

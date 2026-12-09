@@ -125,6 +125,9 @@ const LABEL_PREFIX = 'scenery:';
 // The circle about the camera's target a set is cleared from (its ground excepted), as a
 // fraction of the view's half height
 const CAMERA_CLEARANCE = 0.7;
+// How far a set's collision surface may stray from the drawn one, in metres: under what a foot
+// can feel, far above a scanned model's triangle size
+const COLLISION_TOLERANCE_METRES = 0.0125;
 
 export interface HGRPSceneryState {
   // The set last asked for
@@ -195,6 +198,7 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
       ),
       cameraClearance: CAMERA_CLEARANCE,
       ground: part.ground,
+      collisionTolerance: COLLISION_TOLERANCE_METRES * globalScale,
     });
   }
 }

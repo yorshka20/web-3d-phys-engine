@@ -17,6 +17,18 @@ export interface HGRPMovementRole {
   follower: boolean;
 }
 
+// The collision proxy most characters' battle data carry (metres): the body of one without data
+const DEFAULT_BODY = { radius: 0.35, height: 1.66 };
+
+/**
+ * The character's body in the collision world, an upright capsule on its feet, in model units
+ * (metres): its battle data's collision proxy (CharacterMovementComponentData.proxyShape).
+ */
+export function hgrpBody(battle: HGRPBattle | undefined): { radius: number; height: number } {
+  const shape = battle?.movement?.proxyShape;
+  return shape ? { radius: shape.radius, height: shape.height } : DEFAULT_BODY;
+}
+
 /**
  * The movement of a character with `battle`'s per-character data (its gait speed multipliers)
  * under the Default MovementSetting. Without battle data the multipliers are 1.

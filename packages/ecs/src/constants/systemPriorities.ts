@@ -77,8 +77,10 @@ export const SystemPriorities = {
   LOCOMOTION_ANIM: base(SystemGroup.CONTROL) + 30, // Feed the characters' movement to the animation graphs' parameters
 
   ANIMATION: base(SystemGroup.POSE) + 0, // Process animation: sample clips into the local pose
+  COLLISION_WORLD: base(SystemGroup.POSE) + 5, // Bring the collision world up to the colliders' components (added, removed, enabled, moved)
   CHARACTER_MOVEMENT: base(SystemGroup.POSE) + 10, // Move characters from their intent and the root motion just played
   FACIAL: base(SystemGroup.POSE) + 20, // Layer the face (emotion, face clip, blink) on the sampled pose
+  FOOT_IK: base(SystemGroup.POSE) + 25, // Plant the feet on the ground under them (legs and pelvis of the local pose)
   SKELETON_POSE: base(SystemGroup.POSE) + 30, // Compose the local pose into world matrices and joint palettes
 
   SKILL_CAST: base(SystemGroup.SKILLS) + 0, // Report the skill the action just played casts (SkillCastComponent)

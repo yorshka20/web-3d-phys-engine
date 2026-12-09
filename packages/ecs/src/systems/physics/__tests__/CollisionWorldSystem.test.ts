@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ColliderComponent } from '../../../components/physics/ColliderComponent';
+import type { Entity } from '../../../core/ecs/Entity';
+import { World } from '../../../core/ecs/World';
+import type { Vec3 } from '../../../types/types';
+import { CollisionWorldSystem } from '../CollisionWorldSystem';
+
+// An axis-aligned box as a triangle soup (12 triangles, outward winding irrelevant to queries)
+function boxMesh(min: Vec3, max: Vec3) {
+  const positions = new Float32Array(24);
+  for (let i = 0; i < 8; i++) {
+    positions.set(
+      [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]],
+      i * 3,
+    );
+  }
+  // prettier-ignore
+  const indices = new Uint32Array([
+    0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
+    2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
+  ]);
+  return { kind: 'mesh' as const, positions, indices };
+}
+
+describe('CollisionWorldSystem', () => {
+  let world: World;
+  let collision: CollisionWorldSystem;
+  let floor: Entity;
+  let body: Entity;
+
+  const add = (shape: ColliderComponent['shape3D']) => {
+    const entity = world.createEntity('object');
+    entity.addComponent(world.createComponent(ColliderComponent, { shape3D: shape! }));
+    world.addEntity(entity);
+    return entity;
+  };
+
+  beforeEach(async () => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    collision = new CollisionWorldSystem();
+    world.addSystem(collision);
+    await world.initSystems();
+    // Floor top at y = 0; a step 0.3 high from x = 2; a wall at x = 10
+    floor = add({ kind: 'box', center: [0, -0.5, 0], halfExtents: [50, 0.5, 50] });
+    add(boxMesh([2, 0, -5], [6, 0.3, 5]));
+    add(boxMesh([10, 0, -5], [11, 5, 5]));
+    body = add({ kind: 'capsule', radius: 0.35, height: 1.7 });
+    await world.updateRender(1 / 60);
+  });
+
+  // Walks the body from `feet` along x in small steps; returns the last move
+  function walk(feet: Vec3, dx: number, steps: number) {
+    let at = feet;
+    let grounded = false;
+    for (let i = 0; i < steps; i++) {
+      const move = collision.moveCharacter(body, at, [dx, 0, 0])!;
+      at = move.feet;
+      grounded = move.grounded;
+    }
+    return { feet: at, grounded };
+  }
+
+  it('finds the ground under a point, with its normal', () => {
+    const hit = collision.castGround([0, 5, 0], [0, -1, 0], 10)!;
+    expect(hit.point[1]).toBeCloseTo(0, 4);
+    expect(hit.normal[1]).toBeCloseTo(1, 4);
+    expect(collision.castGround([3, 5, 0], [0, -1, 0], 10)!.point[1]).toBeCloseTo(0.3, 4);
+  });
+
+  it('stands on the floor and climbs a step', () => {
+    const { feet, grounded } = walk([0, 0, 0], 0.05, 80);
+    expect(grounded).toBe(true);
+    expect(feet[0]).toBeGreaterThan(3.5);
+    expect(feet[1]).toBeCloseTo(0.3, 3);
+  });
+
+  it('keeps to the ground down a step, and leaves it over an edge', () => {
+    const down = walk([5, 0.3, 0], 0.05, 40);
+    expect(down.grounded).toBe(true);
+    expect(down.feet[1]).toBeCloseTo(0, 3);
+  });
+
+  it('leaves the ground over a drop deeper than the snap', async () => {
+    world.removeEntity(floor);
+    await world.updateRender(1 / 60);
+    const off = walk([5, 0.3, 0], 0.05, 40);
+    expect(off.grounded).toBe(false);
+    expect(off.feet[0]).toBeGreaterThan(6.4);
+  });
+
+  it('is stopped by a wall', () => {
+    const { feet } = walk([8, 0, 0], 0.1, 60);
+    // The wall's face at x = 10 minus the body's radius
+    expect(feet[0]).toBeLessThan(10 - 0.3);
+    expect(feet[0]).toBeGreaterThan(10 - 0.4);
+  });
+
+  it('drops a disabled collider out of the queries, and takes it back', async () => {
+    floor.getComponent<ColliderComponent>(ColliderComponent.componentName).enabled = false;
+    await world.updateRender(1 / 60);
+    expect(collision.castGround([-20, 5, 0], [0, -1, 0], 10)).toBeUndefined();
+    floor.getComponent<ColliderComponent>(ColliderComponent.componentName).enabled = true;
+    await world.updateRender(1 / 60);
+    expect(collision.castGround([-20, 5, 0], [0, -1, 0], 10)).toBeDefined();
+  });
+
+  it('leaves a body that is disabled to move freely', async () => {
+    body.getComponent<ColliderComponent>(ColliderComponent.componentName).enabled = false;
+    await world.updateRender(1 / 60);
+    expect(collision.moveCharacter(body, [8, 0, 0], [5, 0, 0])).toBeUndefined();
+  });
+
+  it('removes the colliders of removed entities', async () => {
+    expect(collision.colliderCount).toBe(4);
+    world.removeEntity(floor);
+    world.removeEntity(body);
+    await world.updateRender(1 / 60);
+    expect(collision.colliderCount).toBe(2);
+    expect(collision.castGround([-20, 5, 0], [0, -1, 0], 10)).toBeUndefined();
+  });
+});

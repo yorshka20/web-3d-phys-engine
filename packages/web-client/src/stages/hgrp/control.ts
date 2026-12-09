@@ -36,7 +36,7 @@ import {
 import type { HGRPLocomotionSlot } from '@hgrp/formats/clips';
 import type { HGRPMontageClip } from '@hgrp/formats/battle';
 import { type HGRPCombat, hgrpCombat } from '@hgrp/readers/combat';
-import { hgrpMovementTuning } from '@hgrp/readers/movement';
+import { hgrpBody, hgrpMovementTuning } from '@hgrp/readers/movement';
 import { attachHGRPModeModels } from '@hgrp/prefabs/modeModels';
 import { attachHGRPSkillVfx, hasHGRPSkillVfx, setHGRPSkillCamera } from '@hgrp/prefabs/skills';
 import { hgrpCharacterSkills } from '@hgrp/prefabs/skills';
@@ -328,6 +328,7 @@ async function controlOptions(
       return clip;
     },
     pivot: character.anchor,
+    body: hgrpBody(battle),
     movement: hgrpMovementTuning(settings.movement, battle, { follower: false }),
     squad: {
       follow: hgrpMovementTuning(settings.movement, battle, { follower: true }),

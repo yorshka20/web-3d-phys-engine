@@ -2,11 +2,14 @@ import { mat4, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import { type BoxBounds, growByTransformedBox } from '@renderer/geometry/bounds';
 import { gltfGeometryId, type GLTFMaterial, type GLTFModel } from '@renderer/assets/GltfModel';
 import { MESH_INSTANCE, MESH_INSTANCE_FLOATS, type InstanceBatch } from '@renderer/frame/types';
+import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import type { Vec3 } from '@renderer/types/base';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
+import { ColliderComponent } from '../components/physics/ColliderComponent';
 import { InstanceRenderComponent } from '../components/rendering/InstanceRenderComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
+import { sceneryMeshCollider } from './sceneryCollider';
 
 export interface SceneryProps {
   label: string;
@@ -21,6 +24,8 @@ export interface SceneryProps {
   cameraClearance?: InstanceBatch['cameraClearance'];
   // What of the model is ground: surfaces figures stand and walk on
   ground?: SceneryGround;
+  // SceneryPiecesProps.collisionTolerance
+  collisionTolerance?: number;
 }
 
 // The ground of a scenery model: all of it, or the listed primitives of its meshes
@@ -45,25 +50,77 @@ export function isSceneryGround(
  * scenery model is static PBR.
  */
 export function createScenery(world: World, props: SceneryProps): Entity {
-  const entity = world.createEntity('object');
-  entity.setLabel(props.label);
   const model = assetRegistry.getAssetData(props.assetId) as GLTFModel | undefined;
   if (!model) throw new Error(`[scenery] ${props.assetId} is not a registered glTF model`);
+  return createSceneryPieces(world, {
+    label: props.label,
+    pieces: modelPieces(model, props),
+    assets: [props.assetId],
+    cameraClearance: props.cameraClearance,
+    collisionTolerance: props.collisionTolerance,
+  });
+}
+
+// One primitive drawn with one material at many places: a batch of a scenery entity
+export interface SceneryPiece {
+  // Unique among the entity's pieces
+  key: string;
+  // Owner of the geometry and material (InstanceBatch.assetId)
+  assetId: string;
+  geometryId: string;
+  geometryData: GeometryData;
+  material: GLTFMaterial;
+  // World matrices (column-major), one per instance
+  matrices: readonly ReadonlyMat4[];
+  // A surface figures stand and walk on: never cleared from the camera's view
+  ground?: boolean;
+}
+
+export interface SceneryPiecesProps {
+  label: string;
+  pieces: readonly SceneryPiece[];
+  // The registered assets the pieces draw from, held while the entity lives
+  assets: string[];
+  // InstanceBatch.cameraClearance of every piece but the ground's
+  cameraClearance?: InstanceBatch['cameraClearance'];
+  // How far, in world units, the collision surface may stray from the drawn pieces; without it
+  // the drawn triangles collide as they are
+  collisionTolerance?: number;
+}
+
+/** Adds static pieces as one entity's instance batches (see createScenery). */
+export function createSceneryPieces(world: World, props: SceneryPiecesProps): Entity {
+  const entity = world.createEntity('object');
+  entity.setLabel(props.label);
+  const batches: InstanceBatch[] = props.pieces.map((piece) => ({
+    batchKey: `${entity.id}:${piece.key}`,
+    bounds: instancedBounds(piece.geometryData.bounds, piece.matrices),
+    entityId: entity.numericId,
+    assetId: piece.assetId,
+    geometryId: piece.geometryId,
+    geometryData: piece.geometryData,
+    materialKey: piece.material.materialKey,
+    material: piece.material,
+    cameraClearance: piece.ground ? undefined : props.cameraClearance,
+    records: {
+      kind: 'static',
+      count: piece.matrices.length,
+      data: instanceRecords(piece.matrices),
+    },
+  }));
   entity.addComponent(
-    world.createComponent(InstanceRenderComponent, {
-      batches: sceneryBatches(entity, model, props),
-      assets: [props.assetId],
-    }),
+    world.createComponent(InstanceRenderComponent, { batches, assets: props.assets }),
   );
+  const collider = sceneryMeshCollider(props.pieces, props.collisionTolerance);
+  if (collider) entity.addComponent(world.createComponent(ColliderComponent, { shape3D: collider }));
   world.addEntity(entity);
   return entity;
 }
 
-function sceneryBatches(
-  entity: Entity,
+function modelPieces(
   model: GLTFModel,
-  { assetId, placements, cameraClearance, ground }: SceneryProps,
-): InstanceBatch[] {
+  { assetId, placements, ground }: SceneryProps,
+): SceneryPiece[] {
   const placed = new Map<number, mat4[]>();
   for (const instance of model.instances) {
     if (instance.skinIndex !== undefined) continue;
@@ -74,33 +131,26 @@ function sceneryBatches(
     }
   }
 
-  const batches: InstanceBatch[] = [];
+  const pieces: SceneryPiece[] = [];
   for (const [meshIndex, matrices] of placed) {
-    const data = instanceRecords(matrices);
     model.meshes[meshIndex].primitives.forEach((primitive, primitiveIndex) => {
       if (primitive.material.materialType !== 'gltf') return;
-      const material = primitive.material as GLTFMaterial;
-      batches.push({
-        batchKey: `${entity.id}:m${meshIndex}p${primitiveIndex}`,
-        bounds: instancedBounds(primitive.geometry.bounds, matrices),
-        entityId: entity.numericId,
+      pieces.push({
+        key: `m${meshIndex}p${primitiveIndex}`,
         assetId,
         geometryId: gltfGeometryId(assetId, meshIndex, primitiveIndex),
         geometryData: primitive.geometry,
-        materialKey: material.materialKey,
-        material,
-        cameraClearance: isSceneryGround(ground, meshIndex, primitiveIndex)
-          ? undefined
-          : cameraClearance,
-        records: { kind: 'static', count: matrices.length, data },
+        material: primitive.material as GLTFMaterial,
+        matrices,
+        ground: isSceneryGround(ground, meshIndex, primitiveIndex),
       });
     });
   }
-  return batches;
+  return pieces;
 }
 
 // MESH_INSTANCE records: the affine rows of each matrix (gl-matrix is column-major), no atlas cell
-function instanceRecords(matrices: readonly mat4[]): Float32Array {
+function instanceRecords(matrices: readonly ReadonlyMat4[]): Float32Array {
   const data = new Float32Array(matrices.length * MESH_INSTANCE_FLOATS);
   matrices.forEach((m, i) => {
     const o = i * MESH_INSTANCE_FLOATS;
@@ -113,7 +163,10 @@ function instanceRecords(matrices: readonly mat4[]): Float32Array {
 }
 
 // The world-space box around a primitive's local box under every instance matrix
-function instancedBounds(local: BoxBounds, matrices: readonly mat4[]): { min: Vec3; max: Vec3 } {
+function instancedBounds(
+  local: BoxBounds,
+  matrices: readonly ReadonlyMat4[],
+): { min: Vec3; max: Vec3 } {
   const min = vec3.fromValues(Infinity, Infinity, Infinity);
   const max = vec3.fromValues(-Infinity, -Infinity, -Infinity);
   for (const m of matrices) growByTransformedBox(min, max, m, local);

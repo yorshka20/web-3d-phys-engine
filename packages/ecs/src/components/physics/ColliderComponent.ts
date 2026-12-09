@@ -1,8 +1,8 @@
 import { Component } from '@ecs/core/ecs/Component';
-import { Point, RectArea } from '@ecs/types/types';
+import { Point, RectArea, Vec3 } from '@ecs/types/types';
 import { TransformComponent } from './TransformComponent';
 
-export interface ColliderProps {
+export interface Collider2DProps {
   type: 'circle' | 'rect' | 'laser';
   size: [number, number];
   offset?: [number, number];
@@ -12,14 +12,42 @@ export interface ColliderProps {
     laserWidth: number;
     laserLength: number;
   };
+  enabled?: boolean;
 }
+
+/**
+ * A 3D collision volume (CollisionWorldSystem). Static shapes are in the entity's frame, placed
+ * by its Transform3DComponent's translation and rotation (scale is not applied; an entity
+ * without one sits at the origin). A capsule stands upright with its bottom on a point the
+ * character movement owns (CharacterMovementComponent.ground).
+ */
+export type Collider3DShape =
+  // A static triangle soup. With a tolerance the collision world may collide with a reduced
+  // surface that strays from these triangles by at most that distance.
+  | { kind: 'mesh'; positions: Float32Array; indices: Uint32Array; tolerance?: number }
+  // A static box around `center`
+  | { kind: 'box'; center: Vec3; halfExtents: Vec3 }
+  // A character's body: `height` from the bottom of the capsule to its top
+  | { kind: 'capsule'; radius: number; height: number };
+
+export interface Collider3DProps {
+  shape3D: Collider3DShape;
+  isTrigger?: boolean;
+  enabled?: boolean;
+}
+
+export type ColliderProps = Collider2DProps | Collider3DProps;
 
 export class ColliderComponent extends Component {
   static componentName = 'Collider';
-  type: 'circle' | 'rect' | 'laser';
-  size: [number, number];
-  offset: [number, number];
-  private isTrigger: boolean; // If true, this collider will only trigger events without physical collision
+  type: 'circle' | 'rect' | 'laser' = 'circle';
+  size: [number, number] = [0, 0];
+  offset: [number, number] = [0, 0];
+  // The 3D volume; undefined on a 2D collider
+  shape3D: Collider3DShape | undefined = undefined;
+  // A disabled collider stays on the entity but takes part in no collision or query
+  enabled = true;
+  private isTrigger = false; // If true, this collider will only trigger events without physical collision
   private isColliding: boolean = false; // Current collision state of this collider
   private collidingEntities: Set<string> = new Set(); // Set of entity IDs that are currently colliding with this collider
   private laser?: {
@@ -34,10 +62,24 @@ export class ColliderComponent extends Component {
 
   constructor(props: ColliderProps) {
     super(ColliderComponent.componentName);
+    this.apply(props);
+  }
+
+  recreate(props: ColliderProps): void {
+    this.reset();
+    this.apply(props);
+  }
+
+  private apply(props: ColliderProps): void {
+    this.isTrigger = props.isTrigger || false;
+    this.enabled = props.enabled ?? true;
+    if ('shape3D' in props) {
+      this.shape3D = props.shape3D;
+      return;
+    }
     this.type = props.type;
     this.size = props.size;
     this.offset = props.offset || [0, 0];
-    this.isTrigger = props.isTrigger || false;
     this.laser = props.laser;
 
     // Pre-calculate laser direction if laser is provided
@@ -96,7 +138,7 @@ export class ColliderComponent extends Component {
     };
   }
 
-  getCollider(): ColliderProps {
+  getCollider(): Collider2DProps {
     return {
       type: this.type,
       size: this.size,
@@ -228,5 +270,7 @@ export class ColliderComponent extends Component {
     this.isColliding = false;
     this.collidingEntities.clear();
     this.laser = undefined;
+    this.shape3D = undefined;
+    this.enabled = true;
   }
 }

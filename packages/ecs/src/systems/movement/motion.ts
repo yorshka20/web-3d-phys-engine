@@ -163,9 +163,10 @@ export interface Fall {
 /**
  * Plays `dt` of a flight's height: rising under `gravity`, held at the apex under `apexGravity` for
  * `apexTime`, falling under `fallingGravity` no faster than `maxFallingSpeed`. Returns whether it
- * came back to the ground (height 0), where it stops.
+ * came down to `floor` (by default the height it left from), where it stops; a flight whose landing
+ * the collision world decides passes -Infinity and is never stopped here.
  */
-export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
+export function fall(state: Fall, tuning: MovementTuning, dt: number, floor = 0): boolean {
   let left = dt;
   while (left > 0) {
     const vy = state.verticalSpeed;
@@ -187,8 +188,8 @@ export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
     if (apex) state.apexIn = tuning.apexTime;
     state.verticalSpeed = next;
     left -= step;
-    if (state.height <= 0 && state.verticalSpeed < 0) {
-      state.height = 0;
+    if (state.height <= floor && state.verticalSpeed < 0) {
+      state.height = floor;
       state.verticalSpeed = 0;
       state.apexIn = 0;
       return true;
@@ -202,15 +203,21 @@ export function fall(state: Fall, tuning: MovementTuning, dt: number): boolean {
 /**
  * Plays `dt` of a flight's height moved by something other than gravity: by `step` units (a
  * clip's root motion), or, without one, by a straight drop at `speed`. Returns whether it came
- * back to the ground (height 0), where it stops.
+ * down to `floor`, where it stops (see fall).
  */
-export function carry(state: Fall, step: number | undefined, speed: number, dt: number): boolean {
+export function carry(
+  state: Fall,
+  step: number | undefined,
+  speed: number,
+  dt: number,
+  floor = 0,
+): boolean {
   const moved = step ?? -speed * dt;
   state.verticalSpeed = dt > 0 ? moved / dt : 0;
   state.apexIn = 0;
   state.height += moved;
-  if (state.height > 0 || moved >= 0) return false;
-  state.height = 0;
+  if (state.height > floor || moved >= 0) return false;
+  state.height = floor;
   state.verticalSpeed = 0;
   return true;
 }

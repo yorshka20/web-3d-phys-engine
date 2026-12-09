@@ -3,8 +3,11 @@ import { MoveIntentComponent } from '../../components/movement/MoveIntentCompone
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
+import { CollisionWorldSystem } from '../physics/CollisionWorldSystem';
 import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import type { Vec3 } from '../../types/types';
 import { skillDiveOf, skillMoveOf } from '../combat/skillMove';
 import { wrapAngle } from './angles';
 import {
@@ -45,6 +48,12 @@ const SETTLED_STEP = (0.01 * Math.PI) / 180;
  * any other frame, turning it toward the way it moves at the window's rate when the window
  * faces the move.
  *
+ * The collision world (CollisionWorldSystem) carries the move when the character has a body in
+ * it (a capsule ColliderComponent, enabled): the body slides along walls, climbs steps and keeps
+ * to the ground, the ground point follows the surface under it, a walk off an edge falls, and a
+ * flight lands where the body meets the ground. Without a body the character moves over the
+ * level plane through its ground point and lands back on it.
+ *
  * A render system, right after the animation: the motion the clips played this frame moves
  * the character on the frame it is drawn in, and a camera following it sees it move every
  * presented frame rather than at the logic tick's steps.
@@ -53,12 +62,17 @@ export class CharacterMovementSystem extends System {
   private readonly rotation = quat.create();
   private readonly offset = vec3.create();
   private readonly rooted = vec3.create();
+  private readonly desired: Vec3 = [0, 0, 0];
 
   constructor() {
     super('CharacterMovementSystem', SystemPriorities.CHARACTER_MOVEMENT, 'render');
   }
 
   update(deltaTime: number): void {
+    const collision = this.world.getSystem<CollisionWorldSystem>(
+      CollisionWorldSystem.systemName,
+      this.priority,
+    );
     for (const entity of this.world.getEntitiesWithComponents([
       CharacterMovementComponent,
       MoveIntentComponent,
@@ -93,6 +107,9 @@ export class CharacterMovementSystem extends System {
       const rootWeight = Math.min(Math.max(curves?.get(ROOT_MOTION_WEIGHT) ?? 0, 0), 1);
       const rotationWeight = curves?.get(ROOT_MOTION_ROTATION_WEIGHT) ?? 0;
       const motion = entity.tryGetComponent(RootMotionComponent);
+      // A body in the collision world decides the landing; without one the level plane does
+      const bodied = collision?.hasBody(entity) ?? false;
+      const heightBefore = movement.height;
 
       // The clips' travel: where their motion carries the pivot, in the world
       const yaw = movement.yaw;
@@ -115,6 +132,7 @@ export class CharacterMovementSystem extends System {
         intent,
         asked,
         deltaTime,
+        bodied ? -Infinity : 0,
         dive && {
           step: rootWeight > 0 ? (rootWeight * this.rooted[1]) / scale : undefined,
           speed: dive.speed ?? tuning.maxFallingSpeed,
@@ -164,11 +182,22 @@ export class CharacterMovementSystem extends System {
 
       const travel = scale * (flight ?? deltaTime);
       const ground = movement.ground;
-      ground[0] += (1 - weight) * v[0] * travel + weight * this.rooted[0];
-      ground[2] += (1 - weight) * v[1] * travel + weight * this.rooted[2];
+      const desired = this.desired;
+      desired[0] = (1 - weight) * v[0] * travel + weight * this.rooted[0];
+      desired[1] = movement.airborne ? (movement.height - heightBefore) * scale : 0;
+      desired[2] = (1 - weight) * v[1] * travel + weight * this.rooted[2];
+      const made = bodied
+        ? this.collide(collision!, entity, movement, heightBefore, scale)
+        : undefined;
+      if (made === undefined) {
+        ground[0] += desired[0];
+        ground[2] += desired[2];
+      }
       // The clips' pace along the facing (+Z of the character's own frame)
       const rootSpeed = motion && deltaTime > 0 ? motion.translation[2] / deltaTime : 0;
-      movement.speed = (1 - weight) * Math.hypot(v[0], v[1]) + weight * rootSpeed;
+      // What the character actually covers: held against a wall it stands, whatever is asked
+      movement.speed =
+        ((1 - weight) * Math.hypot(v[0], v[1]) + weight * rootSpeed) * (made ?? 1);
 
       // The transform that keeps the pivot on the ground point at this facing
       quat.fromEuler(this.rotation, 0, (movement.yaw * 180) / Math.PI, 0);
@@ -181,6 +210,58 @@ export class CharacterMovementSystem extends System {
         ground[2] - this.offset[2],
       ]);
     }
+  }
+
+  /**
+   * Moves the character's body by `this.desired` through the collision world, from where it
+   * stands (the ground point, lifted by the flight's height): on the ground the ground point
+   * follows the surface, or starts a fall when there is none under it; in the air the height is
+   * the body's above the point it left from, and the flight lands where the body meets the
+   * ground on the way down. Returns the share of the asked ground travel the body made (less
+   * than 1 against a wall), undefined when the world did not take the move.
+   */
+  private collide(
+    collision: CollisionWorldSystem,
+    entity: Entity,
+    movement: CharacterMovementComponent,
+    heightBefore: number,
+    scale: number,
+  ): number | undefined {
+    const ground = movement.ground!;
+    const from: Vec3 = [ground[0], ground[1] + heightBefore * scale, ground[2]];
+    const desired = this.desired;
+    const move = collision.moveCharacter(entity, from, desired);
+    if (!move) return undefined;
+    const [x, y, z] = move.feet;
+    const asked = Math.hypot(desired[0], desired[2]);
+    const made = asked > 0 ? Math.min(Math.hypot(x - ground[0], z - ground[2]) / asked, 1) : 1;
+    ground[0] = x;
+    ground[2] = z;
+    if (!movement.airborne) {
+      if (move.grounded || movement.jumping) {
+        ground[1] = y;
+        return made;
+      }
+      // Walked off an edge: a flight from here with no takeoff speed
+      movement.jumping = true;
+      movement.airborne = true;
+      movement.takeoffIn = 0;
+      movement.apexIn = 0;
+      movement.verticalSpeed = 0;
+      movement.airTurnSpeed = movement.tuning.airTurn.initial;
+      movement.height = (y - ground[1]) / scale;
+      return made;
+    }
+    movement.height = (y - ground[1]) / scale;
+    if (move.grounded && movement.verticalSpeed <= 0) {
+      ground[1] = y;
+      movement.height = 0;
+      movement.verticalSpeed = 0;
+      movement.apexIn = 0;
+      movement.airborne = false;
+      movement.jumping = false;
+    }
+    return made;
   }
 
   /**
@@ -228,6 +309,7 @@ export class CharacterMovementSystem extends System {
     intent: MoveIntentComponent,
     asked: readonly [number, number],
     deltaTime: number,
+    floor: number,
     dive?: { step: number | undefined; speed: number },
   ): number | undefined {
     const { tuning } = movement;
@@ -252,8 +334,8 @@ export class CharacterMovementSystem extends System {
       movement.verticalSpeed = Math.sqrt(2 * tuning.gravity * tuning.jumpHeight);
     }
     const down = dive
-      ? carry(movement, dive.step, dive.speed, flight)
-      : fall(movement, tuning, flight);
+      ? carry(movement, dive.step, dive.speed, flight, floor)
+      : fall(movement, tuning, flight, floor);
     if (down) {
       movement.airborne = false;
       movement.jumping = false;
