@@ -87,9 +87,11 @@ export class FollowCameraSystem extends System {
         point[1] + distance * Math.sin(state.pitch),
         point[2] + distance * Math.cos(state.pitch) * Math.cos(state.yaw),
       ]);
-      entity
-        .getComponent<Camera3DComponent>(Camera3DComponent.componentName)
-        .setTarget([point[0], point[1], point[2]]);
+      const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+      camera.setTarget([point[0], point[1], point[2]]);
+      // The camera's up is part of the view this controller owns: the controller that held the
+      // camera before (the orbit's tilted up) would otherwise roll the view as the yaw turns
+      camera.setUp([0, 1, 0]);
     }
   }
 

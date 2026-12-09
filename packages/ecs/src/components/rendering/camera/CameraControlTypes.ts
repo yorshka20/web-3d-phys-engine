@@ -222,7 +222,8 @@ export const DEFAULT_CAMERA_CONTROLS: Record<CameraControlMode, CameraControlCon
       rotationSensitivity: 0.005,
       zoomSensitivity: 0.002,
       minPitch: -0.6,
-      maxPitch: 1.2,
+      // Just short of straight down: at the pole itself the world-up view is undefined
+      maxPitch: Math.PI / 2 - 0.01,
       damping: 0.08,
       lockPointer: false,
     },
