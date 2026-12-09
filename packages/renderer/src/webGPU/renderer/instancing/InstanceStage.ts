@@ -34,7 +34,7 @@ import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResour
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
 // materials/GltfInstanced.wgsl InstanceBatchUniforms
-const BATCH_UNIFORM_FLOATS = 24;
+const BATCH_UNIFORM_FLOATS = 28;
 
 /**
  * Instance Stage
@@ -216,6 +216,14 @@ export class InstanceStage {
     );
     data.set(emission?.green ?? [0, 0, 0], 16);
     data.set(emission?.blue ?? [0, 0, 0], 20);
+    const { position, target } = frameData.scene.camera;
+    data[24] = batch.cameraClearance?.screen ?? 0;
+    data[25] = Math.hypot(
+      target[0] - position[0],
+      target[1] - position[1],
+      target[2] - position[2],
+    );
+    data[26] = batch.cameraClearance?.margin ?? 0;
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(

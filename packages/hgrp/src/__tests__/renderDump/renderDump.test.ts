@@ -116,6 +116,7 @@ function frameOf(materials: HGRPMaterialDescriptor[]): FrameData {
         inverseViewMatrix: identity,
         inverseProjectionMatrix: mat4.invert(mat4.create(), projection) as Float32Array,
         position: [0, 0, 0],
+        target: [0, 0, -1],
         forward: [0, 0, -1],
         up: [0, 1, 0],
         right: [1, 0, 0],

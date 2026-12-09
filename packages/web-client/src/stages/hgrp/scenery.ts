@@ -23,6 +23,10 @@ export const HGRP_SCENERY = [
 export type HGRPSceneryId = (typeof HGRP_SCENERY)[number]['id'];
 
 const LABEL_PREFIX = 'scenery:';
+// The circle about the camera's target a set is cleared from, as a fraction of the view's half
+// height, and the metres before the target that stay (the ground at the character's feet)
+const CAMERA_CLEARANCE_SCREEN = 0.7;
+const CAMERA_CLEARANCE_MARGIN_METRES = 0.5;
 
 export interface HGRPSceneryState {
   // The set last asked for
@@ -88,5 +92,13 @@ async function showHGRPScenery(world: World, id: HGRPSceneryId | 'none'): Promis
     [0, groundY, 0],
     [globalScale, globalScale, globalScale],
   );
-  createScenery(world, { label: LABEL_PREFIX + id, assetId, placement });
+  createScenery(world, {
+    label: LABEL_PREFIX + id,
+    assetId,
+    placement,
+    cameraClearance: {
+      screen: CAMERA_CLEARANCE_SCREEN,
+      margin: CAMERA_CLEARANCE_MARGIN_METRES * globalScale,
+    },
+  });
 }

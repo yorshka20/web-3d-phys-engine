@@ -1022,6 +1022,7 @@ export class WebGPURenderSystem extends System {
       inverseViewMatrix: new Float32Array(inverseViewMatrix),
       inverseProjectionMatrix: new Float32Array(inverseProjectionMatrix),
       position: [position[0], position[1], position[2]],
+      target: [target[0], target[1], target[2]],
       forward,
       up: [up[0], up[1], up[2]], // copy it
       right,

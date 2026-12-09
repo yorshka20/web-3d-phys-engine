@@ -26,6 +26,10 @@ struct InstanceBatchUniforms {
     emission: vec4<f32>,
     emission_green: vec4<f32>,
     emission_blue: vec4<f32>,
+    // x: the radius kept clear of the batch about the camera's target, in view half heights
+    // (0: none); y: the camera's distance to its target; z: the world units before the target
+    // that stay
+    camera_clearance: vec4<f32>,
 }
 
 // GLTFVertexOutput, without the rest pose, with the instance's emission colour
@@ -80,6 +84,34 @@ fn vat_pose(bone: u32, frame: f32) -> VatPose {
         blend,
     );
     return pose;
+}
+
+// Whether a fragment dithers out of the clearance about the camera's target: a circle a fixed
+// fraction of the view's half height across, so the cut keeps one size on screen at every depth
+// and zoom (a cone for a perspective lens, a cylinder for an orthographic one), up to a margin
+// before the target, so the ground the framed figure stands on stays. Interleaved gradient noise
+// (Jimenez) offset per TAA frame, so the accumulated picture fades instead of showing the
+// pattern.
+fn camera_clearance_cut(world_position: vec3<f32>, pixel: vec2<f32>) -> bool {
+    let screen = batch.camera_clearance.x;
+    let reach = batch.camera_clearance.y - batch.camera_clearance.z;
+    let offset = world_position - mvp.camera_pos;
+    let depth = dot(offset, mvp.camera_forward);
+    if screen <= 0.0 || depth <= 0.0 || depth >= reach {
+        return false;
+    }
+    // The view's half height at this depth: clip w over the projection's y scale
+    let projection = mvp.projection_matrix;
+    let half_height = (projection[3][3] - projection[2][3] * depth) / projection[1][1];
+    let radius = screen * half_height;
+    let axial = length(offset - depth * mvp.camera_forward);
+    let fade = (1.0 - smoothstep(0.75 * radius, radius, axial)) *
+        (1.0 - smoothstep(reach - batch.camera_clearance.z, reach, depth));
+    let noise = fract(52.982918 * fract(dot(
+        pixel + vec2<f32>(scene_lighting.frame_params.x),
+        vec2<f32>(0.06711056, 0.00583715),
+    )));
+    return fade > noise;
 }
 
 @vertex
@@ -138,6 +170,9 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> InstancedVertexOu
 
 @fragment
 fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
+    if camera_clearance_cut(input.world_position, input.position.xy) {
+        discard;
+    }
     var base_color = textureSample(base_color_texture, base_color_sampler, input.uv0);
     let cell = textureSample(atlas_texture, atlas_sampler, input.uv1);
     if batch.atlas.z > 0.0 {

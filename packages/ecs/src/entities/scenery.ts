@@ -13,6 +13,8 @@ export interface SceneryProps {
   assetId: string;
   // Where the model's root sits in the world (column-major)
   placement: ReadonlyMat4;
+  // InstanceBatch.cameraClearance of every batch: the set never hides what the camera frames
+  cameraClearance?: InstanceBatch['cameraClearance'];
 }
 
 /**
@@ -31,7 +33,7 @@ export function createScenery(world: World, props: SceneryProps): Entity {
   if (!model) throw new Error(`[scenery] ${props.assetId} is not a registered glTF model`);
   entity.addComponent(
     world.createComponent(InstanceRenderComponent, {
-      batches: sceneryBatches(entity, model, props.assetId, props.placement),
+      batches: sceneryBatches(entity, model, props),
       assets: [props.assetId],
     }),
   );
@@ -42,8 +44,7 @@ export function createScenery(world: World, props: SceneryProps): Entity {
 function sceneryBatches(
   entity: Entity,
   model: GLTFModel,
-  assetId: string,
-  placement: ReadonlyMat4,
+  { assetId, placement, cameraClearance }: SceneryProps,
 ): InstanceBatch[] {
   const placed = new Map<number, mat4[]>();
   for (const instance of model.instances) {
@@ -69,6 +70,7 @@ function sceneryBatches(
         geometryData: primitive.geometry,
         materialKey: material.materialKey,
         material,
+        cameraClearance,
         records: { kind: 'static', count: matrices.length, data },
       });
     });
