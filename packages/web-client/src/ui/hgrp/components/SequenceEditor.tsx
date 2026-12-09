@@ -1,0 +1,445 @@
+import { Button, IconButton, Slider, TextField, Tooltip } from '@radix-ui/themes';
+import { FileUp, FolderOpen, Pause, Play, Plus, Repeat, Save, Trash2, X } from 'lucide-react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { itemLength, sequenceDuration, type SequenceItem } from '@animation/sequence/types';
+import {
+  addMotionFiles,
+  appendSource,
+  closeEditor,
+  openSequence,
+  removeItem,
+  saveSequence,
+  seekEditor,
+  selectItem,
+  setEditorLoop,
+  setEditorPlaying,
+  setEditorZoom,
+  setSourceFit,
+  updateItem,
+  type EditorState,
+} from '../editor';
+import { SliderField, SwitchField } from './ControlFields';
+import { ToggleIconButton } from './ToggleIconButton';
+import { useEditor, useEditorTime } from './hooks';
+import { useMessages } from './messages';
+
+const FRAME = 1 / 30;
+// The shortest cut an edge can be dragged to
+const MIN_CUT = 2 * FRAME;
+// How close, in pixels, an edge comes to another before it snaps there
+const SNAP_PX = 8;
+const EDGE_PX = 6;
+const RULER_STEPS = [0.5, 1, 2, 5, 10, 30, 60];
+
+const toFrame = (seconds: number) => Math.round(seconds / FRAME) * FRAME;
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const mins = Math.floor(safe / 60);
+  return `${mins}:${(safe - mins * 60).toFixed(2).padStart(5, '0')}`;
+}
+
+const NO_ITEMS: SequenceItem[] = [];
+
+const bodyItemsOf = (state: EditorState) =>
+  state.sequence.tracks.find((track) => track.kind === 'body')?.items ?? NO_ITEMS;
+
+function EditorClock() {
+  return <>{formatClock(useEditorTime())}</>;
+}
+
+function Playhead({ zoom }: { zoom: number }) {
+  const time = useEditorTime();
+  return <div className="hgrp-seq-playhead" style={{ left: time * zoom }} />;
+}
+
+type Drag = { mode: 'move' | 'in' | 'out'; index: number; x: number; item: SequenceItem };
+
+// Where `start` lands when one of the item's edges comes within reach of another item's edge
+function snapStart(start: number, length: number, others: SequenceItem[], zoom: number): number {
+  let best = start;
+  let distance = SNAP_PX / zoom;
+  for (const other of others) {
+    const end = other.start + itemLength(other);
+    for (const [edge, offset] of [
+      [other.start, 0],
+      [end, 0],
+      [other.start, length],
+      [end, length],
+    ] as const) {
+      const candidate = edge - offset;
+      if (Math.abs(candidate - start) < distance) {
+        distance = Math.abs(candidate - start);
+        best = candidate;
+      }
+    }
+  }
+  return Math.max(0, best === start ? toFrame(start) : best);
+}
+
+function Timeline() {
+  const items = useEditor(bodyItemsOf);
+  const sources = useEditor((state) => state.sequence.sources);
+  const files = useEditor((state) => state.files);
+  const zoom = useEditor((state) => state.zoom);
+  const selected = useEditor((state) => state.selected);
+  const drag = useRef<Drag | undefined>(undefined);
+  const t = useMessages().editor;
+  const duration = useEditor((state) => sequenceDuration(state.sequence));
+  const width = (duration + 10) * zoom;
+  const step = RULER_STEPS.find((candidate) => candidate * zoom >= 60) ?? 120;
+
+  const timeAt = (event: ReactPointerEvent<HTMLElement>) => {
+    const lane = event.currentTarget.closest('.hgrp-seq-canvas')!.getBoundingClientRect();
+    return Math.max(0, (event.clientX - lane.left) / zoom);
+  };
+
+  const scrubStart = (event: ReactPointerEvent<HTMLElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    seekEditor(timeAt(event));
+  };
+
+  const scrub = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.buttons === 1) seekEditor(timeAt(event));
+  };
+
+  const grab = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
+    const offset = event.clientX - box.left;
+    const mode = offset < EDGE_PX ? 'in' : offset > box.width - EDGE_PX ? 'out' : 'move';
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { mode, index, x: event.clientX, item: items[index] };
+    selectItem(index);
+  };
+
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!current) return;
+    const { item, index } = current;
+    const dt = (event.clientX - current.x) / zoom;
+    const speed = item.speed ?? 1;
+    if (current.mode === 'move') {
+      const others = items.filter((_, i) => i !== index);
+      updateItem(index, { start: snapStart(item.start + dt, itemLength(item), others, zoom) });
+    } else if (current.mode === 'in') {
+      const cut = Math.min(Math.max(toFrame(item.in + dt * speed), 0), item.out - MIN_CUT);
+      updateItem(index, { in: cut, start: item.start + (cut - item.in) / speed });
+    } else {
+      const length = sources.find((source) => source.id === item.source)?.duration ?? item.out;
+      updateItem(index, {
+        out: Math.min(Math.max(toFrame(item.out + dt * speed), item.in + MIN_CUT), length),
+      });
+    }
+  };
+
+  const release = () => {
+    drag.current = undefined;
+  };
+
+  return (
+    <div
+      className="hgrp-seq-scroll"
+      onWheel={(event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        setEditorZoom(zoom * Math.exp(-event.deltaY * 0.002));
+      }}
+    >
+      <div className="hgrp-seq-canvas" style={{ width }}>
+        <div className="hgrp-seq-ruler" onPointerDown={scrubStart} onPointerMove={scrub}>
+          {Array.from({ length: Math.ceil(width / zoom / step) }, (_, k) => (
+            <span key={k} className="hgrp-seq-tick" style={{ left: k * step * zoom }}>
+              {formatClock(k * step)}
+            </span>
+          ))}
+        </div>
+        <div
+          className="hgrp-seq-lane"
+          aria-label={t.track}
+          onPointerDown={(event) => {
+            selectItem(undefined);
+            scrubStart(event);
+          }}
+          onPointerMove={scrub}
+        >
+          {items.map((item, index) => {
+            const source = sources.find((candidate) => candidate.id === item.source);
+            const missing = !files.has(item.source);
+            return (
+              <div
+                key={index}
+                className="hgrp-seq-item"
+                data-selected={index === selected || undefined}
+                data-missing={missing || undefined}
+                title={missing ? t.missing : source?.file}
+                style={{ left: item.start * zoom, width: itemLength(item) * zoom }}
+                onPointerDown={(event) => grab(event, index)}
+                onPointerMove={move}
+                onPointerUp={release}
+                onPointerCancel={release}
+              >
+                {(item.blendIn ?? 0) > 0 && (
+                  <div className="hgrp-seq-blend" style={{ width: (item.blendIn ?? 0) * zoom }} />
+                )}
+                <span className="hgrp-seq-item-label">{source?.file ?? item.source}</span>
+              </div>
+            );
+          })}
+        </div>
+        <Playhead zoom={zoom} />
+      </div>
+    </div>
+  );
+}
+
+function Library() {
+  const sources = useEditor((state) => state.sequence.sources);
+  const files = useEditor((state) => state.files);
+  const t = useMessages().editor;
+  return (
+    <div className="hgrp-seq-library">
+      <div className="hgrp-field-label">{t.library}</div>
+      {sources.length === 0 && <div className="hgrp-seq-hint">{t.libraryEmpty}</div>}
+      {sources.map((source) => (
+        <div
+          key={source.id}
+          className="hgrp-seq-source"
+          data-missing={!files.has(source.id) || undefined}
+          title={files.has(source.id) ? source.id : t.missing}
+        >
+          <span className="hgrp-seq-source-name">
+            {t.source(source.file, source.duration.toFixed(1))}
+          </span>
+          <Tooltip content={t.append}>
+            <IconButton
+              size="1"
+              variant="ghost"
+              color="gray"
+              onClick={() => appendSource(source.id)}
+              aria-label={t.append}
+            >
+              <Plus size={12} />
+            </IconButton>
+          </Tooltip>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NumberInput({
+  label,
+  value,
+  step = FRAME,
+  min = 0,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  step?: number;
+  min?: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="hgrp-seq-number">
+      <span className="hgrp-field-label">{label}</span>
+      <TextField.Root
+        size="1"
+        type="number"
+        step={step}
+        min={min}
+        value={Number(value.toFixed(3))}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isFinite(next) && next >= min) onChange(next);
+        }}
+      />
+    </label>
+  );
+}
+
+function ItemFields({ index }: { index: number }) {
+  const item = useEditor((state) => bodyItemsOf(state)[index]);
+  const source = useEditor((state) =>
+    state.sequence.sources.find((candidate) => candidate.id === item?.source),
+  );
+  const m = useMessages();
+  const t = m.editor;
+  const [smoothing, setSmoothing] = useState(source?.fit.smoothing ?? 0);
+  if (!item) return null;
+  const set = (patch: Partial<SequenceItem>) => updateItem(index, patch);
+  const length = source?.duration ?? item.out;
+  return (
+    <div className="hgrp-seq-fields">
+      <NumberInput label={t.start} value={item.start} onChange={(start) => set({ start })} />
+      <NumberInput
+        label={t.in}
+        value={item.in}
+        onChange={(cut) => set({ in: Math.min(cut, item.out - MIN_CUT) })}
+      />
+      <NumberInput
+        label={t.out}
+        value={item.out}
+        onChange={(cut) => set({ out: Math.min(Math.max(cut, item.in + MIN_CUT), length) })}
+      />
+      <NumberInput
+        label={t.speed}
+        value={item.speed ?? 1}
+        step={0.05}
+        min={0.05}
+        onChange={(speed) => set({ speed })}
+      />
+      <NumberInput
+        label={t.blendIn}
+        value={item.blendIn ?? 0}
+        step={0.1}
+        onChange={(blendIn) => set({ blendIn })}
+      />
+      <SwitchField
+        label={t.loopItem}
+        checked={item.loop ?? false}
+        onCheckedChange={(loop) => set({ loop })}
+      />
+      {source && (
+        <>
+          <SwitchField
+            label={m.mmd.softIk}
+            checked={source.fit.softIk > 0}
+            onCheckedChange={(on) => void setSourceFit(source.id, { softIk: on ? 0.02 : 0 })}
+          />
+          <SliderField
+            label={m.mmd.smoothing}
+            value={smoothing}
+            min={0}
+            max={3}
+            step={0.5}
+            onChange={setSmoothing}
+            onCommit={(smoothing) => void setSourceFit(source.id, { smoothing })}
+          />
+        </>
+      )}
+      <Button size="1" variant="soft" color="red" onClick={() => removeItem(index)}>
+        <Trash2 size={12} />
+        {t.remove}
+      </Button>
+    </div>
+  );
+}
+
+export function SequenceEditor() {
+  const playing = useEditor((state) => state.playing);
+  const loop = useEditor((state) => state.loop);
+  const busy = useEditor((state) => state.busy);
+  const error = useEditor((state) => state.error);
+  const zoom = useEditor((state) => state.zoom);
+  const selected = useEditor((state) => state.selected);
+  const duration = useEditor((state) => sequenceDuration(state.sequence));
+  const vmdInput = useRef<HTMLInputElement>(null);
+  const jsonInput = useRef<HTMLInputElement>(null);
+  const m = useMessages();
+  const t = m.editor;
+
+  return (
+    <footer className="hgrp-transport-wrap">
+      <div className="hgrp-seq hgrp-glass-panel">
+        <div className="hgrp-transport-row">
+          <div className="hgrp-transport-controls">
+            <span className="hgrp-panel-title">{t.title}</span>
+            <IconButton
+              size="1"
+              variant="solid"
+              color="amber"
+              onClick={() => setEditorPlaying(!playing)}
+              aria-label={playing ? m.common.pause : m.common.play}
+            >
+              {playing ? <Pause size={13} /> : <Play size={13} />}
+            </IconButton>
+            <Tooltip content={t.loop}>
+              <ToggleIconButton
+                size="1"
+                pressed={loop}
+                color="amber"
+                onClick={() => setEditorLoop(!loop)}
+                aria-label={t.loop}
+              >
+                <Repeat size={13} />
+              </ToggleIconButton>
+            </Tooltip>
+            <span className="hgrp-time-readout hgrp-mono">
+              <EditorClock /> / {formatClock(duration)}
+            </span>
+            <div className="hgrp-seq-zoom" title={t.zoom}>
+              <Slider
+                size="1"
+                min={Math.log(5)}
+                max={Math.log(400)}
+                step={0.01}
+                value={[Math.log(zoom)]}
+                onValueChange={([value]) => setEditorZoom(Math.exp(value))}
+                aria-label={t.zoom}
+              />
+            </div>
+            {busy && <span className="hgrp-seq-hint">{t.working}</span>}
+          </div>
+          <div className="hgrp-transport-controls hgrp-seq-actions">
+            <Button
+              size="1"
+              variant="soft"
+              disabled={busy}
+              onClick={() => vmdInput.current?.click()}
+            >
+              <FileUp size={12} />
+              {t.addFiles}
+            </Button>
+            <Button size="1" variant="soft" color="gray" onClick={() => jsonInput.current?.click()}>
+              <FolderOpen size={12} />
+              {t.open}
+            </Button>
+            <Button size="1" variant="soft" color="gray" onClick={saveSequence}>
+              <Save size={12} />
+              {t.save}
+            </Button>
+            <IconButton
+              size="1"
+              variant="ghost"
+              color="gray"
+              onClick={closeEditor}
+              aria-label={t.close}
+            >
+              <X size={14} />
+            </IconButton>
+          </div>
+        </div>
+        {error && <div className="hgrp-readout-pill">{error}</div>}
+        <div className="hgrp-seq-body">
+          <Library />
+          <Timeline />
+        </div>
+        {selected !== undefined && <ItemFields index={selected} />}
+        <input
+          ref={vmdInput}
+          type="file"
+          accept=".vmd"
+          multiple
+          hidden
+          onChange={(event) => {
+            if (event.target.files) void addMotionFiles(Array.from(event.target.files));
+            event.target.value = '';
+          }}
+        />
+        <input
+          ref={jsonInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void openSequence(file);
+            event.target.value = '';
+          }}
+        />
+      </div>
+    </footer>
+  );
+}

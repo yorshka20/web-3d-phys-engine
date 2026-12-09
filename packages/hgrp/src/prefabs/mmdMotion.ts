@@ -24,18 +24,24 @@ export interface HGRPMmdBakeSettings {
 
 export const HGRP_MMD_BAKE_DEFAULTS: HGRPMmdBakeSettings = { softIk: 0.02, smoothing: 1 };
 
-// Clips attach by a fresh name: the model's clip lookup is rebuilt when its clip count changes
-let loaded = 0;
+/**
+ * The clip a motion bakes to on a character, by the motion's id (its file's content hash) and
+ * the fit: a motion baked once with a fit is attached once, and played again by this name.
+ */
+export function hgrpMmdClipName(motion: string, settings: HGRPMmdBakeSettings): string {
+  return `mmd/${motion}/${settings.softIk}/${settings.smoothing}`;
+}
 
 /**
  * Bakes a VMD file's motion onto the character and attaches it as one of the model's clips,
- * ready to play by the returned name. Throws when the character is not loaded or its skeleton
- * is not one a motion can drive.
+ * ready to play by the returned name; a motion already baked with the same fit is not baked
+ * again (`bakeMs` 0). `id` identifies the motion (its file's content hash). Throws when the
+ * character is not loaded or its skeleton is not one a motion can drive.
  */
 export function attachHGRPMmdMotion(
   character: HGRPCharacter,
   vmd: ArrayBuffer,
-  label: string,
+  id: string,
   settings: HGRPMmdBakeSettings = HGRP_MMD_BAKE_DEFAULTS,
 ): HGRPMmdMotion {
   const model = hgrpCharacterModel(character);
@@ -43,10 +49,15 @@ export function attachHGRPMmdMotion(
   const target = hgrpMmdTarget(model);
   if (!target) throw new Error(`${character.assetId}: no humanoid skeleton to drive`);
   const motion = readVmd(vmd);
+  const name = hgrpMmdClipName(id, settings);
+  const animations = (model.animations ??= []);
   const started = performance.now();
-  const clip = bakeMmdClip(target, motion, { name: `mmd/${++loaded}/${label}`, ...settings });
+  let clip = animations.find((candidate) => candidate.name === name);
+  if (!clip) {
+    clip = bakeMmdClip(target, motion, { name, ...settings });
+    animations.push(clip);
+  }
   const bakeMs = performance.now() - started;
-  (model.animations ??= []).push(clip);
   return {
     clip: clip.name,
     duration: clip.duration,

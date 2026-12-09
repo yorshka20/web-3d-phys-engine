@@ -30,4 +30,5 @@ export * from './ModeModelsComponent';
 export * from './UltimateShowComponent';
 export * from './VisibilityParentComponent';
 export * from './RootFrameComponent';
+export * from './SequenceComponent';
 export * from './RootMotionComponent';

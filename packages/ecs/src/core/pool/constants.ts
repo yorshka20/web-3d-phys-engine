@@ -39,6 +39,7 @@ import { WeatherComponent } from '../../components/environment/WeatherComponent'
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { WindComponent } from '../../components/environment/WindComponent';
 import { RootFrameComponent } from '../../components/rendering/RootFrameComponent';
+import { SequenceComponent } from '../../components/rendering/SequenceComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
@@ -153,6 +154,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   RootMotionComponent,
   RootFrameComponent,
   AnimGraphComponent,
+  SequenceComponent,
   ParameterVisibilityComponent,
   ParameterToggleComponent,
   AnimatedMaterialComponent,

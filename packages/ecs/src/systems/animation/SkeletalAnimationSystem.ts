@@ -4,6 +4,7 @@ import { AnimEventsComponent } from '../../components/rendering/AnimEventsCompon
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { RootFrameComponent } from '../../components/rendering/RootFrameComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
+import { SequenceComponent } from '../../components/rendering/SequenceComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { System } from '@ecs/core/ecs/System';
@@ -12,13 +13,15 @@ import { clipEventsPassed } from '@animation/clip/events';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { PoseInertializer } from '@animation/graph/inertialization';
 import type { AnimPlayback } from '@animation/graph/program';
+import type { AnimPoseSource } from '@animation/graph/source';
 import { rootFrameOf, rootMotionOf } from '@animation/locomotion/rootMotion';
 import type { AnimationClip } from '@animation/clip/types';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
- * Plays each skinned entity's animation graph (AnimGraphComponent) into its local pose.
+ * Plays each skinned entity's animation graph (AnimGraphComponent) into its local pose — or its
+ * timeline (SequenceComponent), which takes the graph's place while it holds a run.
  *
  * Runs as a render system so it sits between the logic tick and the extraction in
  * WebGPURenderSystem: the palette SkeletonPoseSystem builds from this pose is read in the same
@@ -73,14 +76,17 @@ export class SkeletalAnimationSystem extends System {
       const accumulator = this.accumulatorOf(skeleton, model);
       accumulator.begin();
       const animation = entity.tryGetComponent(AnimGraphComponent);
-      const graph = animation?.graph;
+      const sequence = entity.tryGetComponent(SequenceComponent);
+      // A timeline poses the entity in place of its graph, on its own clock
+      const clock = sequence?.run ? sequence : animation;
+      const graph: AnimPoseSource | undefined = sequence?.run ?? animation?.graph;
       const motion = entity.tryGetComponent(RootMotionComponent);
       motion?.clear();
       const frame = entity.tryGetComponent(RootFrameComponent);
       if (frame) rootFrameOf([], frame);
-      if (animation && graph) {
+      if (clock && graph) {
         const clips = clipSourceOf(model);
-        if (animation.playing) graph.advance(deltaTime * animation.speed, clips);
+        if (clock.playing) graph.advance(deltaTime * clock.speed, clips);
         const contributions = graph.evaluate(clips);
         for (const { clip, time, weight, overlays } of contributions) {
           this.warnUnbound(accumulator.add(clip, time, weight, overlays), model, clip);
@@ -90,14 +96,14 @@ export class SkeletalAnimationSystem extends System {
             this.warnUnreferenced(accumulator.addAdditive(clip, time, layer.weight * weight), clip);
           }
         }
-        if (motion && animation.playing) rootMotionOf(model, contributions, motion);
+        if (motion && clock.playing) rootMotionOf(model, contributions, motion);
         if (frame) rootFrameOf(contributions, frame);
-        animation.current = graph.current(clips);
+        if (animation) animation.current = graph.current(clips);
       } else if (animation) {
         animation.current = undefined;
       }
       const events = entity.tryGetComponent(AnimEventsComponent);
-      if (events) this.collectEvents(events, animation?.current, animation?.playing ?? false);
+      if (events) this.collectEvents(events, animation?.current, clock?.playing ?? false);
       const pose = {
         translations: skeleton.translations!,
         rotations: skeleton.rotations!,
@@ -109,8 +115,8 @@ export class SkeletalAnimationSystem extends System {
         weights: skeleton.morphWeights,
         curves: entity.tryGetComponent(AnimCurvesComponent)?.values ?? this.unreadCurves,
       });
-      if (graph) {
-        const played = animation.playing ? deltaTime * animation.speed : 0;
+      if (clock && graph) {
+        const played = clock.playing ? deltaTime * clock.speed : 0;
         this.inertializerOf(accumulator, model).apply(pose, played, graph.takeInertialization());
       }
     }

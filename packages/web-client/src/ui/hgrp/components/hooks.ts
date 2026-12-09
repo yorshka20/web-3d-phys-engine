@@ -7,6 +7,7 @@ import { localeStore } from '../../i18n/locale';
 import type { Locale, Text } from '../../i18n/text';
 import { type CombatStatusView, combatStatus } from '../combatStatus';
 import { type ControlStateView, controlState } from '../controlState';
+import { editor, editorTime, type EditorState } from '../editor';
 import {
   frameRate,
   playhead,
@@ -59,4 +60,14 @@ export function useViewBasis(): ViewBasis {
 /** Frames presented per second, as the performance system last counted them. */
 export function useFrameRate(): number {
   return useStore(frameRate);
+}
+
+/** One slice of the editor; it re-renders when that slice changes. */
+export function useEditor<T>(selector: (state: EditorState) => T): T {
+  return useStore(editor, selector);
+}
+
+/** The editor timeline's time, re-rendering the component every frame it moves. */
+export function useEditorTime(): number {
+  return useStore(editorTime);
 }

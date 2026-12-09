@@ -5,6 +5,7 @@ import { registerShortcut } from '../shortcuts';
 import { installUIVisibility } from '../visibility';
 import { WorkbenchApp } from './components/WorkbenchApp';
 import { HGRP_SQUAD_SIZE } from '../../stages/hgrp/control';
+import { connectEditor } from './editor';
 import {
   connectHGRPWorkbench,
   isControlling,
@@ -30,6 +31,7 @@ export function mountHGRPWorkbench(world: World): () => void {
   document.body.appendChild(host);
 
   const disconnect = connectHGRPWorkbench(world);
+  const disconnectEditor = connectEditor();
   const root = createRoot(host);
   root.render(<WorkbenchApp />);
 
@@ -138,6 +140,7 @@ export function mountHGRPWorkbench(world: World): () => void {
     for (const off of offSquad) off();
     for (const off of offSkills) off();
     root.unmount();
+    disconnectEditor();
     disconnect();
     host.remove();
   };

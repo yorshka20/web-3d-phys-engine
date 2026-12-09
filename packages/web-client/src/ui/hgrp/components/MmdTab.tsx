@@ -1,10 +1,11 @@
 import { Button } from '@radix-ui/themes';
-import { FileUp } from 'lucide-react';
+import { Clapperboard, FileUp } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { HGRPMmdBakeSettings, HGRPMmdMotion } from '@hgrp/prefabs/mmdMotion';
+import { openEditor } from '../editor';
 import { playSubjectMmdMotion } from '../store';
 import { LazyAccordion, SectionDefinition, SliderField, SwitchField } from './ControlFields';
-import { useWorkbench } from './hooks';
+import { useEditor, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 
 // The last load outlives the tab, which unmounts whenever another tab is shown; its file is kept
@@ -16,6 +17,7 @@ const SOFT_IK = 0.02;
 
 export function MmdTab() {
   const subjectName = useWorkbench((state) => state.subjectName);
+  const editing = useEditor((state) => state.open);
   const [motion, setMotion] = useState(lastMotion);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,11 +52,22 @@ export function MmdTab() {
             <Button
               size="1"
               variant="soft"
-              disabled={!subjectName || busy}
+              disabled={!subjectName || busy || editing}
               onClick={() => input.current?.click()}
             >
               <FileUp size={12} />
               {busy ? t.loading : t.loadVmd}
+            </Button>
+            <Button
+              size="1"
+              variant="soft"
+              color="gray"
+              disabled={!subjectName || editing}
+              title={t.editorHint}
+              onClick={() => void openEditor()}
+            >
+              <Clapperboard size={12} />
+              {t.openEditor}
             </Button>
           </div>
           <input

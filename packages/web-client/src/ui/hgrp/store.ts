@@ -122,6 +122,7 @@ import {
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
 import { frameSampleStore } from './frameSample';
+import { motionFileId } from './motionFile';
 import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
@@ -821,7 +822,8 @@ export async function playSubjectMmdMotion(
   const subject = subjectHGRPCharacter();
   if (!subject) throw new Error('no character selected');
   const { attachHGRPMmdMotion } = await import('@hgrp/prefabs/mmdMotion');
-  const motion = attachHGRPMmdMotion(subject, await file.arrayBuffer(), file.name, settings);
+  const buffer = await file.arrayBuffer();
+  const motion = attachHGRPMmdMotion(subject, buffer, await motionFileId(buffer), settings);
   releaseControlOf(subject);
   playHGRPClip(subject, motion.clip, { loop: true });
   setHGRPPlaying(subject, true);

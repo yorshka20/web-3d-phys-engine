@@ -982,3 +982,187 @@
   background: var(--hgrp-text-muted);
   box-shadow: none;
 }
+
+/* ---- Editor mode: the sequence timeline ---- */
+
+.hgrp-seq {
+  width: min(1100px, calc(100vw - 28px));
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hgrp-seq-actions {
+  flex: 0 0 auto;
+}
+
+.hgrp-seq-zoom {
+  width: 110px;
+}
+
+.hgrp-seq-hint {
+  font-size: 11px;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-seq-body {
+  display: flex;
+  gap: 10px;
+  min-height: 0;
+}
+
+.hgrp-seq-library {
+  flex: 0 0 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.hgrp-seq-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.hgrp-seq-source-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hgrp-seq-source[data-missing] .hgrp-seq-source-name {
+  color: var(--red-11);
+}
+
+.hgrp-seq-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--hgrp-border);
+  border-radius: 6px;
+}
+
+.hgrp-seq-canvas {
+  position: relative;
+  min-width: 100%;
+}
+
+.hgrp-seq-ruler {
+  position: relative;
+  height: 18px;
+  border-bottom: 1px solid var(--hgrp-border);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.hgrp-seq-tick {
+  position: absolute;
+  top: 0;
+  padding-left: 3px;
+  border-left: 1px solid var(--hgrp-border-strong);
+  font-size: 10px;
+  line-height: 18px;
+  color: var(--hgrp-text-muted);
+  pointer-events: none;
+}
+
+.hgrp-seq-lane {
+  position: relative;
+  height: 40px;
+  touch-action: none;
+}
+
+.hgrp-seq-item {
+  position: absolute;
+  top: 5px;
+  height: 30px;
+  overflow: hidden;
+  border: 1px solid var(--hgrp-border-strong);
+  border-radius: 4px;
+  background: rgba(242, 194, 27, 0.22);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* The edges trim the cut */
+.hgrp-seq-item::before,
+.hgrp-seq-item::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.hgrp-seq-item::before {
+  left: 0;
+}
+
+.hgrp-seq-item::after {
+  right: 0;
+}
+
+.hgrp-seq-item[data-selected] {
+  border-color: var(--hgrp-accent);
+  background: rgba(242, 194, 27, 0.38);
+}
+
+.hgrp-seq-item[data-missing] {
+  background: rgba(229, 72, 77, 0.25);
+}
+
+.hgrp-seq-blend {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.45), transparent);
+  pointer-events: none;
+}
+
+.hgrp-seq-item-label {
+  position: relative;
+  display: block;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.hgrp-seq-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--hgrp-accent);
+  pointer-events: none;
+}
+
+.hgrp-seq-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.hgrp-seq-fields .hgrp-field-row {
+  min-width: 180px;
+}
+
+.hgrp-seq-number {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 78px;
+}
