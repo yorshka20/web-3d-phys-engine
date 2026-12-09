@@ -209,7 +209,7 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
         emissive += glow * mix(vec3<f32>(1.0), base_color.rgb, batch.emission.z) *
             post_exposure_scale(batch.emission.w);
     }
-    let color = default_lit(surface, view) + emissive;
+    let color = default_lit(surface, view, input.world_position) + emissive;
 
     if batch.ghost.a > 0.0 {
         return vec4<f32>(mix(color, batch.ghost.rgb, 0.6), batch.ghost.a);

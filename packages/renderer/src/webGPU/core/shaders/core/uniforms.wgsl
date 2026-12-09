@@ -56,6 +56,14 @@ struct SceneLighting {
     // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); z: world
     // units per metre (sceneSettings.worldUnitsPerMetre); w unused
     frame_params: vec4<f32>,
+    // The scene shadow map's light camera (passes/SceneShadowPass.ts), zero-to-one depth
+    scene_light_view_proj: mat4x4<f32>,
+    // x: one shadow-map texel in uv; y unused; z: strength; w: 1 when the map holds this
+    // frame's casters
+    scene_shadow_params: vec4<f32>,
+    // The lookup's offsets in world units before its slope scaling: x along the normal, y
+    // toward the light; zw unused
+    scene_shadow_params2: vec4<f32>,
 }
 
 // The baked environment probe (renderer/passes/EnvironmentBakePass.ts, passes/environment_bake.wgsl

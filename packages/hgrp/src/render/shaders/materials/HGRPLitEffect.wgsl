@@ -108,7 +108,7 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         layer.occlusion,
         normal,
     );
-    let color = default_lit(surface, view) + emissive + parallax +
+    let color = default_lit(surface, view, input.world_position) + emissive + parallax +
         p.dissolve_emissive_color.rgb * dissolve.x;
     if (dissolve.y < 0.0) {
         discard;

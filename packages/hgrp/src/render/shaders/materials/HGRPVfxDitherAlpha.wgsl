@@ -97,6 +97,6 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         normalize(select(-normal, normal, front_facing)),
     );
     let view = normalize(mvp.camera_pos - input.world_position);
-    let color = default_lit(surface, view) + rgb * (1.0 - p.use_lighting);
+    let color = default_lit(surface, view, input.world_position) + rgb * (1.0 - p.use_lighting);
     return hgrp_debug_view(vec4<f32>(color, 1.0), input.texcoord0.xy);
 }

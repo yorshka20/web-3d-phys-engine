@@ -32,7 +32,7 @@ import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './inst
 import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
 
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
-const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
+export const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
 // materials/GltfInstanced.wgsl InstanceBatchUniforms
 const BATCH_UNIFORM_FLOATS = 28;
 
@@ -89,6 +89,19 @@ export class InstanceStage {
         : this.uploadInstances(item.batch, records);
     item.transform = this.updateTransformBindGroup(item.batch, frameData);
     return this.materialOf(item.batch);
+  }
+
+  /**
+   * The geometry and this frame's instance buffer of a CPU-recorded batch, for a pass that draws it
+   * ahead of the forward pass (the scene shadow's casters); the records upload as in `prepare`.
+   */
+  casterBuffers(
+    batch: InstanceBatch & { records: Extract<InstanceRecords, { kind: 'upload' | 'static' }> },
+  ) {
+    return {
+      geometry: this.geometryOf(batch),
+      instances: this.uploadInstances(batch, batch.records),
+    };
   }
 
   /**

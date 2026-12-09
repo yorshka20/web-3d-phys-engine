@@ -85,6 +85,22 @@ export const sceneSettings = {
     strength: 1,
   },
 
+  // Scene shadow (passes/SceneShadowPass.ts): the key light's shadow on the scenery and the
+  // other Default Lit surfaces, cast by the scenery and the characters, over the camera's near
+  // range. Lengths are metres of the authored world (worldUnitsPerMetre converts them).
+  sceneShadow: {
+    enabled: true,
+    // How far from the camera the map reaches
+    distance: 30,
+    // How far beyond the camera's range, toward the light, a caster may stand and still cast
+    // into it (a roof above the view)
+    casterReach: 40,
+    // Lookup offsets against acne: toward the light in metres, along the normal in texels
+    depthBias: 0.03,
+    normalBias: 1.5,
+    strength: 1,
+  },
+
   // Material debug view (generated/hgrp_debug_<permutation>.wgsl): show one texture slot of
   // every HGRP material instead of its shading, so what each map controls can be seen on the
   // mesh. 'off' = shade normally. Materials whose permutation does not bind the slot show
@@ -142,19 +158,24 @@ export function activeDebugView(): ActiveDebugView {
   return isMaterialDebugViewOn() ? 'material' : sceneSettings.debugView.view;
 }
 
-// SceneLighting uniform block (core/uniforms.wgsl): three vec4s, the shadow map's light
-// view-projection (a mat4), two shadow parameter rows and the frame row, in struct order.
-export const SCENE_LIGHTING_BYTE_SIZE = 160;
+// SceneLighting uniform block (core/uniforms.wgsl): three vec4s, the character shadow map's
+// light view-projection (a mat4), two shadow parameter rows, the frame row, then the scene shadow
+// map's view-projection and its two parameter rows, in struct order.
+export const SCENE_LIGHTING_BYTE_SIZE = 256;
+
+// What the shading needs to look a shadow map up with
+export interface ShadowLookup {
+  lightViewProj: ArrayLike<number>;
+  params: readonly [number, number, number, number];
+  lookupOffsets: readonly [number, number];
+}
 
 export function packSceneLighting(
   out: Float32Array = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4),
   lightCount = 0,
-  shadow?: {
-    lightViewProj: ArrayLike<number>;
-    params: readonly [number, number, number, number];
-    lookupOffsets: readonly [number, number];
-  },
+  shadow?: ShadowLookup,
   ditherFrame = 0,
+  sceneShadow?: ShadowLookup,
 ): Float32Array {
   const [dx, dy, dz] = sceneSettings.lightDirection;
   const len = Math.hypot(dx, dy, dz) || 1;
@@ -173,5 +194,12 @@ export function packSceneLighting(
     out.fill(0, 12, 36);
   }
   out.set([ditherFrame, sceneWeather.textureTiling, sceneSettings.worldUnitsPerMetre, 0], 36);
+  if (sceneShadow) {
+    out.set(sceneShadow.lightViewProj, 40);
+    out.set(sceneShadow.params, 56);
+    out.set([...sceneShadow.lookupOffsets, 0, 0], 60);
+  } else {
+    out.fill(0, 40, 64);
+  }
   return out;
 }

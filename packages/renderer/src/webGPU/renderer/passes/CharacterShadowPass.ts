@@ -132,11 +132,20 @@ export class CharacterShadowPass {
     this.valid = false;
     this.cutoutBindings.clear();
     this.dissolveBindings.clear();
-    if (!sceneSettings.shadow.enabled) {
-      return;
-    }
     const casters = this.casters(frameData);
-    if (casters.length === 0) {
+    // The scene shadow draws the same casters (encodeCasters), so their bindings resolve
+    // whichever map is on
+    if (sceneSettings.shadow.enabled || sceneSettings.sceneShadow.enabled) {
+      for (const { renderable, depth, cutout, clips } of casters) {
+        if (cutout && !this.cutoutBindings.has(renderable.materialKey)) {
+          this.cutoutBindings.set(renderable.materialKey, await depth.bindShadowCutout(renderable));
+        }
+        if (clips && !this.dissolveBindings.has(renderable.materialKey)) {
+          this.dissolveBindings.set(renderable.materialKey, await depth.bindClip(renderable));
+        }
+      }
+    }
+    if (!sceneSettings.shadow.enabled || casters.length === 0) {
       return;
     }
 
@@ -172,20 +181,10 @@ export class CharacterShadowPass {
     this.valid = true;
 
     this.device.queue.writeBuffer(this.cameraBuffer(), 0, new Float32Array(this.lightViewProj));
-
-    for (const { renderable, depth, cutout, clips } of casters) {
-      if (cutout && !this.cutoutBindings.has(renderable.materialKey)) {
-        this.cutoutBindings.set(renderable.materialKey, await depth.bindShadowCutout(renderable));
-      }
-      if (clips && !this.dissolveBindings.has(renderable.materialKey)) {
-        this.dissolveBindings.set(renderable.materialKey, await depth.bindClip(renderable));
-      }
-    }
   }
 
   execute(commandEncoder: GPUCommandEncoder, frameData: FrameData): void {
-    const casters = this.valid ? this.casters(frameData) : [];
-    if (casters.length === 0) {
+    if (!this.valid) {
       // Nothing to render AND nothing to hide: `prepare` left the parameters marked invalid, so
       // the shading returns 1 without sampling and a stale map cannot leak into the picture.
       // Skipping the pass keeps a stage with no characters from clearing the map every frame.
@@ -204,7 +203,31 @@ export class CharacterShadowPass {
       },
     });
 
-    renderPass.setBindGroup(1, this.ensureCameraBindGroup());
+    this.encodeCasters(renderPass, frameData, this.ensureCameraBindGroup());
+    renderPass.end();
+  }
+
+  /** A bind group of the casters' light camera (group 1) over a view-projection buffer. */
+  createCameraBindGroup(label: string, buffer: GPUBuffer): GPUBindGroup {
+    return this.device.createBindGroup({
+      label,
+      layout: this.cameraLayout(),
+      entries: [{ binding: 0, resource: { buffer } }],
+    });
+  }
+
+  /**
+   * Draws this frame's character casters depth-only into an open pass, from the light camera
+   * `camera` holds: this pass's own map, or the scene shadow's. Resolved by `prepare`.
+   */
+  encodeCasters(
+    renderPass: GPURenderPassEncoder,
+    frameData: FrameData,
+    camera: GPUBindGroup,
+  ): void {
+    const casters = this.casters(frameData);
+    if (casters.length === 0) return;
+    renderPass.setBindGroup(1, camera);
 
     // Grouped by pipeline: solid, cutout, dissolving, dissolving cutout
     const rank = (draw: CasterDraw) => (draw.cutout ? 1 : 0) + (draw.clips ? 2 : 0);
@@ -254,8 +277,6 @@ export class CharacterShadowPass {
       }
       renderPass.drawIndexed(geometry.indexCount);
     }
-
-    renderPass.end();
   }
 
   // Which materials occlude is their family's call (MaterialFamily.depth)
@@ -287,13 +308,10 @@ export class CharacterShadowPass {
   }
 
   private ensureCameraBindGroup(): GPUBindGroup {
-    if (!this.cameraBindGroup) {
-      this.cameraBindGroup = this.device.createBindGroup({
-        label: 'character_shadow_camera_bind_group',
-        layout: this.cameraLayout(),
-        entries: [{ binding: 0, resource: { buffer: this.cameraBuffer() } }],
-      });
-    }
+    this.cameraBindGroup ??= this.createCameraBindGroup(
+      'character_shadow_camera_bind_group',
+      this.cameraBuffer(),
+    );
     return this.cameraBindGroup;
   }
 

@@ -13,11 +13,12 @@
 // and only the first scene_lighting.env_params.w entries hold this frame's lights, so the
 // count comes from the uniform rather than from arrayLength.
 @group(3) @binding(3) var<storage, read> punctual_lights: array<PunctualLight>;
-// The character self-shadow map (lighting/character_shadow.wgsl): depth from the key light, read
-// through a non-filtering sampler — the filter gathers raw depths to measure the blockers'
-// distance, which a comparison sampler would hide.
-@group(3) @binding(4) var character_shadow_map: texture_depth_2d;
-@group(3) @binding(5) var character_shadow_sampler: sampler;
+// The key light's shadow maps, one layer each: the character self-shadow
+// (lighting/character_shadow.wgsl) and the scene shadow (lighting/scene_shadow.wgsl). Depth from
+// the key light, read through a non-filtering sampler — the character filter gathers raw depths
+// to measure the blockers' distance, which a comparison sampler would hide.
+@group(3) @binding(4) var key_light_shadow_maps: texture_depth_2d_array;
+@group(3) @binding(5) var key_light_shadow_sampler: sampler;
 // The baked environment (renderer/passes/EnvironmentBakePass.ts): the IBL cubemap standing in
 // for `_CharMaxCubemap`, its trilinear sampler, and the probe's spherical harmonics
 @group(3) @binding(6) var env_map: texture_cube<f32>;

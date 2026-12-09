@@ -5,9 +5,9 @@
 // Schlick Fresnel, Lambert diffuse — neither lobe divided by π, which the light intensity
 // carries. The GBuffer occlusion darkens only the indirect terms.
 //
-// Left out, as no exported data carries them: the key light's stylized extras
-// (_DirectionalLightCustomData2: a specular scale and a direction bent toward a disk), the
-// cascade shadow and its ramp tint (effect geometry is outside the character shadow map), the
+// The key light is shadowed by the scene shadow map (lighting/scene_shadow.wgsl). Left out, as
+// no exported data carries them: the key light's stylized extras (_DirectionalLightCustomData2:
+// a specular scale and a direction bent toward a disk), the shadow's ramp tint, the
 // screen-space AO, fog, and the local lights. The multiple-scattering LUT is stood in for by
 // the split-sum fit's own energy compensation, on the indirect lobe only.
 
@@ -32,7 +32,7 @@ fn ggx_d_vis(ndotl: f32, ndotv: f32, ndoth: f32, roughness: f32) -> f32 {
     return d * vis;
 }
 
-fn default_lit(s: DefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
+fn default_lit(s: DefaultLitSurface, view: vec3<f32>, world_position: vec3<f32>) -> vec3<f32> {
     let diffuse = s.albedo * (1.0 - s.metallic);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
     let l = key_light_dir();
@@ -44,7 +44,8 @@ fn default_lit(s: DefaultLitSurface, view: vec3<f32>) -> vec3<f32> {
 
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
     let specular = min(fresnel * ggx_d_vis(ndotl, ndotv, ndoth, s.roughness), vec3<f32>(1000.0));
-    let direct = (diffuse + specular) * (ndotl * scene_lighting.light_color.rgb);
+    let direct = (diffuse + specular) *
+        (ndotl * sample_scene_shadow(world_position, s.normal) * scene_lighting.light_color.rgb);
 
     let ab = env_brdf(ndotv, s.roughness);
     let e = ab.x + ab.y;

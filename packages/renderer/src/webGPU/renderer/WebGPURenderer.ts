@@ -52,6 +52,7 @@ import { BlitPass } from './passes/BlitPass';
 import { BloomPass } from './passes/BloomPass';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
+import { SceneShadowPass } from './passes/SceneShadowPass';
 import { ClothStage } from './compute/cloth/ClothStage';
 import { FactoryStage } from './compute/factory/FactoryStage';
 import { ComputePass } from './compute/ComputePass';
@@ -91,6 +92,7 @@ interface FramePasses {
   environmentBakePass: EnvironmentBakePass;
   sharpenPass: SharpenPass;
   characterShadowPass: CharacterShadowPass;
+  sceneShadowPass: SceneShadowPass;
   depthPrepass: DepthPrepass;
   forwardPass: ForwardPass;
   bloomPass: BloomPass;
@@ -101,10 +103,14 @@ interface FramePasses {
   blitPass: BlitPass;
 }
 
-// The character shadow map. Square and canvas-independent: its resolution is the light
-// volume's, and the volume is fitted to the characters (CharacterShadowPass).
-const CHARACTER_SHADOW_MAP_SIZE = 2048;
-const CHARACTER_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
+// The key light's shadow maps, one layer each (lighting/character_shadow.wgsl and
+// lighting/scene_shadow.wgsl index them): the characters' self-shadow (CharacterShadowPass) and
+// the scene's (SceneShadowPass). Square and canvas-independent: a map's resolution is its light
+// volume's.
+const KEY_LIGHT_SHADOW_MAP_SIZE = 2048;
+const KEY_LIGHT_SHADOW_FORMAT: GPUTextureFormat = 'depth32float';
+const CHARACTER_SHADOW_LAYER = 0;
+const SCENE_SHADOW_LAYER = 1;
 
 /** The render targets whose size follows the canvas; recreated as a set on resize. */
 interface SizedTextures {
@@ -171,6 +177,7 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly environmentBakePass: EnvironmentBakePass;
   private readonly sharpenPass: SharpenPass;
   private readonly characterShadowPass: CharacterShadowPass;
+  private readonly sceneShadowPass: SceneShadowPass;
   private readonly depthPrepass: DepthPrepass;
   private readonly entityVfxResolver: EntityVfxResolver;
   // Frames and preloads encoding now: GPU resources are released only while there are none,
@@ -198,8 +205,9 @@ export class WebGPURenderer implements IWebGPURenderer {
   // (packSceneLights), rewritten every frame; the count travels in the SceneLighting uniform
   private punctualLightBuffer?: GPUBuffer;
   private readonly punctualLightData = new Float32Array(SCENE_LIGHT_CAPACITY * SCENE_LIGHT_FLOATS);
-  // Character self-shadow map (group 3 binding 4), written by CharacterShadowPass
-  private characterShadowMap?: GPUTexture;
+  // The key light's shadow maps (group 3 binding 4), written by CharacterShadowPass and
+  // SceneShadowPass
+  private keyLightShadowMaps?: GPUTexture;
   private characterShadowSampler?: GPUSampler;
   private sceneColorSampler?: GPUSampler;
   // Character rain textures (group 3 binding 11), built from sceneWeather.rainTextures: the
@@ -315,6 +323,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.environmentBakePass = passes.environmentBakePass;
     this.sharpenPass = passes.sharpenPass;
     this.characterShadowPass = passes.characterShadowPass;
+    this.sceneShadowPass = passes.sceneShadowPass;
     this.depthPrepass = passes.depthPrepass;
     this.forwardPass = passes.forwardPass;
     this.bloomPass = passes.bloomPass;
@@ -407,6 +416,8 @@ export class WebGPURenderer implements IWebGPURenderer {
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
     const stageGlobals = { getFrameBindGroup: () => this.getShadingFrameBindGroup() };
+    // Shared with the scene shadow, which draws the same batches' instance buffers first
+    const instanceStage = new InstanceStage();
     const familyStages = new Map<MaterialFamily, FamilyForwardStage>();
     for (const family of this.materialFamilies.all) {
       const stage = family.createForwardStage?.(stageGlobals);
@@ -417,7 +428,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       {
         familyStages,
         particleStage: new ParticleStage(),
-        instanceStage: new InstanceStage(),
+        instanceStage,
         sceneColorScaleStage: new SceneColorScaleStage(),
         sceneDepthResolve: new SceneDepthResolvePass({
           getForwardDepthTexture: () => this.sizedTextures.depth,
@@ -437,10 +448,19 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     // Not a sized target: the shadow map's resolution is the volume's, not the canvas's
     const characterShadowPass = new CharacterShadowPass({
-      getShadowView: () => this.getCharacterShadowMap().createView(),
-      getShadowMapSize: () => CHARACTER_SHADOW_MAP_SIZE,
-      getShadowFormat: () => CHARACTER_SHADOW_FORMAT,
+      getShadowView: () => this.getKeyLightShadowLayer(CHARACTER_SHADOW_LAYER),
+      getShadowMapSize: () => KEY_LIGHT_SHADOW_MAP_SIZE,
+      getShadowFormat: () => KEY_LIGHT_SHADOW_FORMAT,
     });
+    const sceneShadowPass = new SceneShadowPass(
+      {
+        getShadowView: () => this.getKeyLightShadowLayer(SCENE_SHADOW_LAYER),
+        getShadowMapSize: () => KEY_LIGHT_SHADOW_MAP_SIZE,
+        getShadowFormat: () => KEY_LIGHT_SHADOW_FORMAT,
+      },
+      characterShadowPass,
+      instanceStage,
+    );
     const bloomPass = new BloomPass({
       getInputTexture: () => this.sizedTextures.sceneColor,
       getDepthStencilTexture: () => this.sizedTextures.depth,
@@ -472,6 +492,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       environmentBakePass: new EnvironmentBakePass(),
       sharpenPass: new SharpenPass(),
       characterShadowPass,
+      sceneShadowPass,
       depthPrepass,
       forwardPass,
       bloomPass,
@@ -973,6 +994,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       await Promise.all([
         this.computePass.preload(frameData),
         this.characterShadowPass.preload(frameData),
+        this.sceneShadowPass.preload(frameData),
         this.depthPrepass.preload(frameData),
         this.forwardPass.preload(frameData),
       ]);
@@ -1037,6 +1059,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       this.materialFamilies,
     );
     await this.characterShadowPass.prepare(frameData);
+    this.sceneShadowPass.prepare(frameData);
     await this.depthPrepass.prepare(frameData);
     if (lightCount > 0) {
       this.device.queue.writeBuffer(
@@ -1059,6 +1082,7 @@ export class WebGPURenderer implements IWebGPURenderer {
           lookupOffsets: this.characterShadowPass.lookupOffsets(),
         },
         useTaa ? taaFrameIndex(frameData.globalUniforms.frameCount) : 0,
+        this.sceneShadowPass.lookup(),
       ),
     );
     this.device.queue.writeBuffer(
@@ -1069,6 +1093,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.computePass.encode(commandEncoder);
     this.environmentBakePass.execute(commandEncoder);
     this.characterShadowPass.execute(commandEncoder, frameData);
+    this.sceneShadowPass.execute(commandEncoder, frameData);
     this.depthPrepass.execute(commandEncoder, frameData);
     await this.forwardPass.execute(commandEncoder, frameData);
     if (debugView === 'off' || debugView === 'diff') {
@@ -1134,7 +1159,10 @@ export class WebGPURenderer implements IWebGPURenderer {
           { binding: 1, resource: { buffer: this.getSceneLightingBuffer() } },
           { binding: 2, resource: { buffer: this.getDebugViewBuffer() } },
           { binding: 3, resource: { buffer: this.getPunctualLightBuffer() } },
-          { binding: 4, resource: this.getCharacterShadowMap().createView() },
+          {
+            binding: 4,
+            resource: this.getKeyLightShadowMaps().createView({ dimension: '2d-array' }),
+          },
           { binding: 5, resource: this.getCharacterShadowSampler() },
           { binding: 6, resource: this.environmentBakePass.getIBLView() },
           { binding: 7, resource: this.environmentBakePass.getSampler() },
@@ -1163,16 +1191,22 @@ export class WebGPURenderer implements IWebGPURenderer {
     return this.debugViewBuffer;
   }
 
-  private getCharacterShadowMap(): GPUTexture {
-    if (!this.characterShadowMap) {
-      this.characterShadowMap = this.device.createTexture({
-        label: 'characterShadowMap',
-        size: [CHARACTER_SHADOW_MAP_SIZE, CHARACTER_SHADOW_MAP_SIZE],
-        format: CHARACTER_SHADOW_FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      });
-    }
-    return this.characterShadowMap;
+  private getKeyLightShadowMaps(): GPUTexture {
+    this.keyLightShadowMaps ??= this.device.createTexture({
+      label: 'keyLightShadowMaps',
+      size: [KEY_LIGHT_SHADOW_MAP_SIZE, KEY_LIGHT_SHADOW_MAP_SIZE, 2],
+      format: KEY_LIGHT_SHADOW_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    return this.keyLightShadowMaps;
+  }
+
+  private getKeyLightShadowLayer(layer: number): GPUTextureView {
+    return this.getKeyLightShadowMaps().createView({
+      dimension: '2d',
+      baseArrayLayer: layer,
+      arrayLayerCount: 1,
+    });
   }
 
   // A plain non-filtering sampler: the lookup gathers raw depths (textureGather) because the

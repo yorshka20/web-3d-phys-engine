@@ -48,10 +48,11 @@ export function getOrCreateShadingFrameBindGroupLayout(
         buffer: { type: 'read-only-storage' },
       },
       {
-        // The character self-shadow map and the non-filtering sampler its depths are gathered with
+        // The key light's shadow maps (character, scene) and the non-filtering sampler their
+        // depths are gathered with
         binding: 4,
         visibility: GPUShaderStage.FRAGMENT,
-        texture: { sampleType: 'depth' },
+        texture: { sampleType: 'depth', viewDimension: '2d-array' },
       },
       {
         binding: 5,

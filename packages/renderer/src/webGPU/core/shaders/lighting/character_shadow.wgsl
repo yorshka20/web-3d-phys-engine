@@ -65,6 +65,9 @@ const CHARACTER_SHADOW_ROTATIONS = array<vec2<f32>, 16>(
 
 const CHARACTER_SHADOW_RADIUS_TEXELS: f32 = 4.0;
 
+// The characters' layer of key_light_shadow_maps (renderer/WebGPURenderer.ts CHARACTER_SHADOW_LAYER)
+const CHARACTER_SHADOW_LAYER: i32 = 0;
+
 fn sample_character_shadow(
     world_position: vec3<f32>,
     n: vec3<f32>,
@@ -99,7 +102,12 @@ fn sample_character_shadow(
         let rotated = vec2<f32>(p.x * rotation.x - p.y * rotation.y, p.x * rotation.y + p.y * rotation.x);
         // textureGather on a depth texture reads the four raw depths of the 2x2 footprint
         let gap = vec4<f32>(reference) -
-            textureGather(character_shadow_map, character_shadow_sampler, uv + rotated * radius);
+            textureGather(
+                key_light_shadow_maps,
+                key_light_shadow_sampler,
+                uv + rotated * radius,
+                CHARACTER_SHADOW_LAYER,
+            );
         let hit = step(vec4<f32>(0.0), gap);
         gap_sum += dot(gap, hit);
         occluded += dot(hit, vec4<f32>(1.0));

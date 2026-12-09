@@ -304,7 +304,12 @@ function hgrpVfxBaseIncludes(
   }
   const lit =
     entries.lit === true
-      ? ['core/hgrp_lit_effect.wgsl', 'lighting/scene_light.wgsl', 'lighting/default_lit.wgsl']
+      ? [
+          'core/hgrp_lit_effect.wgsl',
+          'lighting/scene_light.wgsl',
+          'lighting/scene_shadow.wgsl',
+          'lighting/default_lit.wgsl',
+        ]
       : entries.lit === 'varyings'
         ? ['core/hgrp_lit_effect.wgsl']
         : [];

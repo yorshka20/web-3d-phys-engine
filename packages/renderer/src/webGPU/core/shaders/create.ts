@@ -458,6 +458,7 @@ export function createGLTFInstancedShaderModule(): GLTFInstancedShaderModule {
       'bindings/gltf_bindings.wgsl',
       'bindings/shading_frame_bindings.wgsl',
       'lighting/scene_light.wgsl',
+      'lighting/scene_shadow.wgsl',
       'lighting/default_lit.wgsl',
       'core/unity_uv.wgsl',
       'core/post_exposure.wgsl',
