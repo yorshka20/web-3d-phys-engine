@@ -52,6 +52,7 @@ import { AfterImageGhostComponent } from '../../components/rendering/AfterImageG
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
+import { FootIKComponent } from '../../components/rendering/FootIKComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
 import { HGRPLightComponent } from '../../components/rendering/HGRPLightComponent';
 import { LightGroupsComponent } from '../../components/rendering/LightGroupsComponent';
@@ -133,6 +134,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   ActiveCameraTag,
   PMXMeshComponent,
   FacialComponent,
+  FootIKComponent,
   SkeletonComponent,
   SocketComponent,
   PoseSourceComponent,

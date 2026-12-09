@@ -45,6 +45,7 @@ import { ColliderComponent } from '../components/physics/ColliderComponent';
 import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { SquadMemberComponent, type SquadRoles } from '../components/movement/SquadMemberComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
+import { FootIKComponent } from '../components/rendering/FootIKComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
@@ -92,6 +93,7 @@ export type ControlledPlayback = Pick<AnimGraphComponent, 'graph' | 'pick' | 'pl
 
 // The components control adds, and takes away again
 const CONTROL_COMPONENTS = [
+  FootIKComponent,
   MoveIntentComponent,
   ColliderComponent,
   PlayerControlComponent,
@@ -182,6 +184,8 @@ export function takeCharacterControl(
         },
       }),
     );
+    // A body that stands on the collision world's ground plants its feet on it
+    entity.addComponent(world.createComponent(FootIKComponent, {}));
   }
   if (roles) entity.addComponent(world.createComponent(SquadMemberComponent, roles));
   entity.addComponent(

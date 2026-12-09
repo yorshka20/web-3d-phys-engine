@@ -20,6 +20,7 @@ import { ParameterVisibilitySystem } from '@ecs/systems/animation/ParameterVisib
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
 import { CharacterMovementSystem } from '@ecs/systems/movement/CharacterMovementSystem';
 import { CollisionWorldSystem } from '@ecs/systems/physics/CollisionWorldSystem';
+import { FootIKSystem } from '@ecs/systems/animation/FootIKSystem';
 import { RootFrameSystem } from '@ecs/systems/movement/RootFrameSystem';
 import { LocomotionAnimSystem } from '@ecs/systems/movement/LocomotionAnimSystem';
 import { AttackComboSystem } from '@ecs/systems/combat/AttackComboSystem';
@@ -117,6 +118,7 @@ export async function bootApp({
   world.addSystem(new CharacterMovementSystem());
   world.addSystem(new RootFrameSystem());
   world.addSystem(new FacialSystem());
+  world.addSystem(new FootIKSystem());
   world.addSystem(new SkeletonPoseSystem());
   world.addSystem(new ClothSystem());
   world.addSystem(new StateSkillSystem());
