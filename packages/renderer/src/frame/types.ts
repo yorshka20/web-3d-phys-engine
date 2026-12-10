@@ -428,9 +428,16 @@ export interface SceneData {
   camera: CameraData; // extracted camera data, not Entity
   lights: LightData[]; // extracted light data
   environment: EnvironmentData; // environment light, skybox, etc.
-  // What the colour of everything drawn before the transparents, characters excepted, is
-  // scaled by (the effects' VFXSceneDark, VfxSceneDark); [1, 1, 1] leaves it
-  colorScale: Vec3;
+  // How the colour of everything drawn before the transparents, characters excepted, is
+  // adjusted (the effects' VFXSceneDark, VfxSceneDark)
+  colorAdjustment: SceneColorAdjustment;
+}
+
+export interface SceneColorAdjustment {
+  // Scales each component; [1, 1, 1] leaves it
+  scale: Vec3;
+  // Lerps the colour from its luminance before the scale; 1 leaves it
+  saturation: number;
 }
 
 export interface RenderConfig {

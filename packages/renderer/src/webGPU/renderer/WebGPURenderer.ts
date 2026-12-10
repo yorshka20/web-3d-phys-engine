@@ -69,7 +69,7 @@ import { EntityVfxResolver } from './frame/EntityVfxResolver';
 import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { AssetLoader } from '../core/AssetLoader';
 import { assetRegistry } from '../core/AssetRegistry';
-import { SceneColorScaleStage } from './passes/SceneColorScaleStage';
+import { SceneColorAdjustmentStage } from './passes/SceneColorAdjustmentStage';
 import { SkyStage } from './passes/SkyStage';
 import { SceneDepthResolvePass } from './passes/SceneDepthResolvePass';
 import { ForwardPass } from './passes/ForwardPass';
@@ -126,8 +126,9 @@ interface SizedTextures {
   /** HDR scene-color target: the forward pass renders here, the tonemap pass resolves it to
    *  the swapchain (format authority: WebGPUContext.getSceneColorFormat) */
   sceneColor: GPUTexture;
-  /** `_SceneColorTexture`: scene color as it stood after the transparent walk,
-   *  copied once per frame before the distortion objects draw over it and sample it */
+  /** `_SceneColorTexture`: scene color copied before the draws that sample it — the
+   *  desaturating scene colour adjustment before the transparents, then the distortion objects
+   *  after the transparent walk */
   sceneColorCopy: GPUTexture;
 }
 
@@ -432,7 +433,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         familyStages,
         particleStage: new ParticleStage(),
         instanceStage,
-        sceneColorScaleStage: new SceneColorScaleStage(),
+        sceneColorAdjustmentStage: new SceneColorAdjustmentStage(),
         skyStage: new SkyStage(environmentBakePass),
         sceneDepthResolve: new SceneDepthResolvePass({
           getForwardDepthTexture: () => this.sizedTextures.depth,

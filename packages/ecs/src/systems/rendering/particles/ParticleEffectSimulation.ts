@@ -7,6 +7,7 @@ import {
   PARTICLE_INSTANCE_FLOATS,
   type ParticleBatch,
   type RenderMaterialOverride,
+  type SceneColorAdjustment,
   TRAIL_SEGMENT,
 } from '@renderer/frame/types';
 import { mat3, mat4, vec3 } from 'gl-matrix';
@@ -608,12 +609,12 @@ export class ParticleEffectSimulation {
   }
 
   /**
-   * Scales `out` down, component by component, to the scene colour scale of each of the effect's
-   * VFXSceneDarks that is on at the time the last advance reached: the scene takes the
-   * component-wise minimum over every active one, and one at `dark` 0.99 or more scales nothing
-   * (VFXSceneDark.sceneDark).
+   * Lowers `out` to the scene colour adjustment of each of the effect's VFXSceneDarks that is on
+   * at the time the last advance reached: the scene takes the component-wise minimum of the
+   * scales and the lowest saturation over every active one. A scale at `dark` 0.99 or more
+   * scales nothing (VFXSceneDark.sceneDark); a null saturation leaves it alone.
    */
-  sceneColorScale(out: vec3): void {
+  sceneColorAdjustment(out: SceneColorAdjustment): void {
     if (!this.onStage) return;
     const state = this.sceneDark;
     for (const sceneDark of this.effect.sceneDarks ?? []) {
@@ -626,11 +627,16 @@ export class ParticleEffectSimulation {
           sceneDark.enabled && effectNodeToRoot(this.effect, sceneDark.node, this.frameNode).active;
         state.dark = sceneDark.dark;
         vec3.copy(state.color, sceneDark.color);
+        state.saturation = sceneDark.saturation;
       }
-      if (!on || state.dark >= 0.99) continue;
+      if (!on) continue;
+      if (state.saturation !== null) {
+        out.saturation = Math.min(out.saturation, Math.max(state.saturation, 0));
+      }
+      if (state.dark >= 0.99) continue;
       const dark = Math.min(Math.max(state.dark, 0), 1);
       for (let c = 0; c < 3; c++) {
-        out[c] = Math.min(out[c], state.color[c] + (1 - state.color[c]) * dark);
+        out.scale[c] = Math.min(out.scale[c], state.color[c] + (1 - state.color[c]) * dark);
       }
     }
   }

@@ -127,7 +127,7 @@ function frameOf(materials: HGRPMaterialDescriptor[]): FrameData {
       },
       lights: [],
       environment: { ambientColor: [1, 1, 1], ambientIntensity: 1 },
-      colorScale: [1, 1, 1],
+      colorAdjustment: { scale: [1, 1, 1], saturation: 1 },
     },
     renderables,
     particles,

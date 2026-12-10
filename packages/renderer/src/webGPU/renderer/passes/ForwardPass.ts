@@ -26,7 +26,7 @@ import {
 import { InstanceStage } from '../instancing/InstanceStage';
 import { ParticleStage } from '../particles/ParticleStage';
 import { sceneSettings } from '../sceneSettings';
-import { SceneColorScaleStage } from './SceneColorScaleStage';
+import { SceneColorAdjustmentStage } from './SceneColorAdjustmentStage';
 import { SceneDepthResolvePass } from './SceneDepthResolvePass';
 import { SkyStage } from './SkyStage';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
@@ -61,9 +61,12 @@ export interface ForwardPassTargets {
   getColorView(): GPUTextureView;
   getDepthView(): GPUTextureView;
   getShadingFrameBindGroup(): GPUBindGroup;
-  /** The color attachment's texture, copied before the distortion draws */
+  /** The color attachment's texture, copied before the draws that read it */
   getSceneColorTexture(): GPUTexture;
-  /** Where that copy goes: the texture the shading frame group binds for the distortion shaders */
+  /**
+   * Where that copy goes: the texture the shading frame group binds for the distortion shaders,
+   * also the scene colour adjustment's source when it desaturates
+   */
   getSceneColorCopyTexture(): GPUTexture;
 }
 
@@ -73,7 +76,7 @@ export interface ForwardPassStages {
   familyStages: ReadonlyMap<MaterialFamily, FamilyForwardStage>;
   particleStage: ParticleStage;
   instanceStage: InstanceStage;
-  sceneColorScaleStage: SceneColorScaleStage;
+  sceneColorAdjustmentStage: SceneColorAdjustmentStage;
   sceneDepthResolve: SceneDepthResolvePass;
   skyStage: SkyStage;
 }
@@ -156,7 +159,7 @@ export class ForwardPass {
       compiling.push(stage.preload(lists.stages.get(family) ?? NO_STAGE_DRAWS));
     }
     compiling.push(
-      this.stages.sceneColorScaleStage.preload(),
+      this.stages.sceneColorAdjustmentStage.preload(),
       this.stages.sceneDepthResolve.preload(),
     );
     await Promise.all(compiling);
@@ -246,24 +249,28 @@ export class ForwardPass {
       frameData.scene.camera,
       this.targets.getShadingFrameBindGroup(),
     );
-    this.stages.sceneColorScaleStage.encode(renderPass, frameData.scene.colorScale);
-    renderPass.end();
+    const adjustment = frameData.scene.colorAdjustment;
+    const adjustmentStage = this.stages.sceneColorAdjustmentStage;
+    const sceneColorCopy = this.targets.getSceneColorCopyTexture();
+    if (adjustmentStage.readsSceneColor(adjustment)) {
+      renderPass.end();
+      this.copySceneColor(commandEncoder);
+      const adjustmentPass = this.beginOverPass(commandEncoder, 'scene_color_adjustment_pass');
+      adjustmentStage.encode(adjustmentPass, adjustment, sceneColorCopy);
+      adjustmentPass.end();
+    } else {
+      adjustmentStage.encode(renderPass, adjustment, sceneColorCopy);
+      renderPass.end();
+    }
 
     // The scene depth takes the whole opaque depth here, for the transparents that read it: a
     // decal reconstructs the surface it projects onto, a soft fade measures its gap to it.
     this.stages.sceneDepthResolve.encode(commandEncoder);
-    const transparentPass = commandEncoder.beginRenderPass({
-      label: 'transparent_render_pass',
-      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'transparent'),
-      colorAttachments: [{ view: this.targets.getColorView(), loadOp: 'load', storeOp: 'store' }],
-      depthStencilAttachment: {
-        view: this.targets.getDepthView(),
-        depthLoadOp: 'load',
-        depthStoreOp: 'store',
-        stencilLoadOp: 'load',
-        stencilStoreOp: 'store',
-      },
-    });
+    const transparentPass = this.beginOverPass(
+      commandEncoder,
+      'transparent_render_pass',
+      this.gpuPassTimer.timestampWrites(commandEncoder, 'transparent'),
+    );
     this.setFrameBindGroups(transparentPass);
     this.encode(transparentPass, transparent, frameData, frame, {});
     encodeStages('afterTransparent', transparentPass);
@@ -279,15 +286,36 @@ export class ForwardPass {
     // distortion objects draw over the live target while sampling the copy — so they never see
     // each other — then the transparents that asked to come after them. A copy cannot be taken
     // inside a render pass, hence the second pass over the same attachments.
+    this.copySceneColor(commandEncoder);
+    const distortionPass = this.beginOverPass(
+      commandEncoder,
+      'distortion_render_pass',
+      this.gpuPassTimer.timestampWrites(commandEncoder, 'distortion'),
+    );
+    this.setFrameBindGroups(distortionPass);
+    this.encode(distortionPass, distortion, frameData, frame, {});
+    this.encode(distortionPass, afterDistortion, frameData, frame, {});
+    distortionPass.end();
+  }
+
+  private copySceneColor(commandEncoder: GPUCommandEncoder): void {
     const sceneColor = this.targets.getSceneColorTexture();
     commandEncoder.copyTextureToTexture(
       { texture: sceneColor },
       { texture: this.targets.getSceneColorCopyTexture() },
       [sceneColor.width, sceneColor.height],
     );
-    const distortionPass = commandEncoder.beginRenderPass({
-      label: 'distortion_render_pass',
-      timestampWrites: this.gpuPassTimer.timestampWrites(commandEncoder, 'distortion'),
+  }
+
+  // A pass that continues the forward target: colour, depth and stencil loaded and kept
+  private beginOverPass(
+    commandEncoder: GPUCommandEncoder,
+    label: string,
+    timestampWrites?: GPURenderPassTimestampWrites,
+  ): GPURenderPassEncoder {
+    return commandEncoder.beginRenderPass({
+      label,
+      timestampWrites,
       colorAttachments: [{ view: this.targets.getColorView(), loadOp: 'load', storeOp: 'store' }],
       depthStencilAttachment: {
         view: this.targets.getDepthView(),
@@ -297,10 +325,6 @@ export class ForwardPass {
         stencilStoreOp: 'store',
       },
     });
-    this.setFrameBindGroups(distortionPass);
-    this.encode(distortionPass, distortion, frameData, frame, {});
-    this.encode(distortionPass, afterDistortion, frameData, frame, {});
-    distortionPass.end();
   }
 
   /**

@@ -36,6 +36,7 @@ import {
   RenderData,
   RenderEntityVfx,
   RenderMaterialOverride,
+  SceneColorAdjustment,
 } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
@@ -44,7 +45,7 @@ import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { IWebGPURenderer } from '@renderer/webGPU/renderer/types/IWebGPURenderer';
 import { GlobalUniforms, RenderStats, ViewportData } from '@renderer/webGPU/types';
-import { mat3, mat4, vec3 } from 'gl-matrix';
+import { mat3, mat4 } from 'gl-matrix';
 import { gltfInstanceWorldMatrix } from '../animation/skeletonModel';
 import { entityVfxPreload, instanceEntityVfx } from './EntityRenderVfxSystem';
 import { emptyWrites, mergeWrites } from './entityVfx/writes';
@@ -334,7 +335,7 @@ export class WebGPURenderSystem extends System {
       this.generateRenderData(),
       this.gatherParticles(),
       this.gatherLights(),
-      this.sceneColorScale(),
+      this.sceneColorAdjustment(),
       this.gatherCloth(),
       this.gatherInstances(),
       this.gatherFactories(),
@@ -369,7 +370,7 @@ export class WebGPURenderSystem extends System {
     renderables: RenderData[],
     particles: ParticleBatch[],
     lights: LightData[],
-    colorScale: Vec3 = [1, 1, 1],
+    colorAdjustment: SceneColorAdjustment = { scale: [1, 1, 1], saturation: 1 },
     cloth: ClothJob[] = [],
     instances: InstanceBatch[] = [],
     factories: FactoryJob[] = [],
@@ -388,7 +389,7 @@ export class WebGPURenderSystem extends System {
           ambientColor: [0, 0, 0],
           ambientIntensity: 0,
         },
-        colorScale,
+        colorAdjustment,
       },
       renderables, // all renderable entities
       particles,
@@ -481,17 +482,17 @@ export class WebGPURenderSystem extends System {
     return lights;
   }
 
-  // The scene colour scale of the effects on screen (HGVFXManager: the minimum over them)
-  private sceneColorScale(): Vec3 {
-    const scale = vec3.fromValues(1, 1, 1);
+  // The scene colour adjustment of the effects on screen (HGVFXManager: the minimum over them)
+  private sceneColorAdjustment(): SceneColorAdjustment {
+    const adjustment: SceneColorAdjustment = { scale: [1, 1, 1], saturation: 1 };
     for (const entity of this.world.getEntitiesWithComponents([ParticleEffectComponent])) {
       const effect = entity.getComponent<ParticleEffectComponent>(
         ParticleEffectComponent.componentName,
       );
       if (!effect.effect.sceneDarks || !effect.simulation || !this.shown(entity)) continue;
-      effect.simulation.sceneColorScale(scale);
+      effect.simulation.sceneColorAdjustment(adjustment);
     }
-    return [scale[0], scale[1], scale[2]];
+    return adjustment;
   }
 
   // Drawn this frame: its own and its visibility parents' switches, and the camera's culling
