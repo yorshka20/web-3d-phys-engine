@@ -2511,6 +2511,55 @@ export const HGRP_VFXDECAL_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPFogSimpleParams — HGRP/FogSimple
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_FOGSIMPLE_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPFogSimpleParams',
+  uniformVar: 'hgrp_fogsimple',
+  variants: ['FogSimple'],
+  header:
+    'Uniform block for HGRP/FogSimple (materials/HGRPFogSimple.wgsl, its fogsimple\n' +
+    'ForwardOnly pass): the base color over the shape mask and noise, the wind scroll, the\n' +
+    'fresnel, the distance, top and soft fades.',
+  fields: [
+    vec4('base_color', 'fogSimple', color('_BaseColor', WHITE), 'HDR; a scales the opacity'),
+    vec4('main_st', 'fogSimple', vector('_MainTex_ST', IDENTITY_ST)),
+    vec4('noise_st', 'fogSimple', vector('_NoiseTex_ST', IDENTITY_ST)),
+    f32('base_alpha_intensity', 'fogSimple', float('_BaseAlphaIntensity', 1)),
+    f32('noise_intensity', 'fogSimple', float('_FogNoiseIntensity', 0)),
+    f32('use_lighting', 'fogSimple', float('_UseLighting', 1), 'the key light color tints'),
+    f32('use_wind', 'fogSimple', float('_UseWind', 0)),
+    f32('wind_noise_intensity', 'fogSimple', float('_WindNoiseIntensity', 1)),
+    f32('wind_noise_contrast', 'fogSimple', float('_WindNoiseContrast', 0)),
+    f32('wind_scale', 'fogSimple', float('_WindScale', 1)),
+    f32('use_separate_scale', 'fogSimple', float('_UseSeparateScale', 0)),
+    f32('wind_scale_x', 'fogSimple', float('_WindScaleX', 1)),
+    f32('wind_scale_y', 'fogSimple', float('_WindScaleY', 1)),
+    f32('wind_dir_x', 'fogSimple', float('_WindDirX', 1)),
+    f32('wind_dir_y', 'fogSimple', float('_WindDirY', 1)),
+    f32('wind_speed', 'fogSimple', float('_WindSpeed', 0)),
+    f32('use_fresnel', 'fogSimple', float('_UseFresnel', 0)),
+    f32('flip_fresnel', 'fogSimple', float('_FlipFresnel', 1)),
+    f32('fresnel_intensity', 'fogSimple', float('_FresnelIntensity', 0)),
+    f32('fresnel_contract', 'fogSimple', float('_FresnelContract', 1)),
+    f32(
+      'object_center_distance_fade',
+      'fogSimple',
+      float('_UseObjectCenterDistanceFade', 0),
+      'fade by the origin distance, else the view depth',
+    ),
+    f32('distance_fade_start', 'fogSimple', float('_DistanceFadeStart', 0.001)),
+    f32('distance_fade_end', 'fogSimple', float('_DistanceFadeEnd', 0.001)),
+    f32('near_fade_start', 'fogSimple', float('_NearCameraFadeDistanceStart', 0.001)),
+    f32('near_fade_end', 'fogSimple', float('_NearCameraFadeDistanceEnd', 0.001)),
+    f32('top_fade_contract', 'fogSimple', float('_TopFadeContract', 0)),
+    f32('top_fade_offset', 'fogSimple', float('_TopFadeOffset', 1)),
+    f32('soft_distance', 'softBlend', float('_SoftDistance', 1)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2527,6 +2576,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXCHARACTERGROWING_PARAMS,
   HGRP_VFXDECAL_PARAMS,
   HGRP_LEAF_PARAMS,
+  HGRP_FOGSIMPLE_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {

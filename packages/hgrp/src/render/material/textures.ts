@@ -138,6 +138,8 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // default
   _OffsetTex: { srgb: false, unset: 'white' },
   _OffsetMaskTex: { srgb: false, unset: 'white' },
+  // FogSimple's noise (.r), which thins the fog and, with _UseWind, scrolls over it
+  _NoiseTex: { srgb: false, unset: 'white' },
   // The Houdini VAT of VFXBaseV2 and LitEffect: one row of point positions per frame, in the
   // animation's bounds
   _PositionTexture: { srgb: false, unset: 'white' },
@@ -299,6 +301,8 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXWater: ['_MainTex', '_DisturbTex1', '_OffsetTex'],
     VFXCharacterOutline: [],
     VFXCharacterGrowing: [],
+    // The shape mask (.r) and the noise
+    FogSimple: ['_MainTex', '_NoiseTex'],
     VFXDecal: [
       '_MainTex',
       '_MaskTex',
@@ -409,6 +413,7 @@ export const HGRP_TEXTURE_SAMPLED_VARIANTS: ReadonlySet<HGRPShaderVariant> = new
   'VFXCaptureMesh',
   'VFXWater',
   'VFXDecal',
+  'FogSimple',
   'Leaf',
 ]);
 

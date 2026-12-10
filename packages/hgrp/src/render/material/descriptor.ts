@@ -58,6 +58,9 @@ export type HGRPShaderVariant =
   // HGRP/Effect/VFXDecal: a box projector that colors the opaque scene inside it, from the scene
   // depth (ground cracks and marks)
   | 'VFXDecal'
+  // HGRP/FogSimple: unlit fog cards, a radial mask under a noise, faded by distance, height and
+  // the scene depth behind them
+  | 'FogSimple'
   // HGRP/Foliage/Leaf: alpha-tested two-sided leaves (the scene foliage, and the flowers some
   // effects hold), drawn through the deferred "Two sided foliage" model
   | 'Leaf';
@@ -222,6 +225,7 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXWater',
   'VFXCharacterOutline',
   'VFXCharacterGrowing',
+  'FogSimple',
   'Leaf',
 ]);
 
@@ -504,9 +508,10 @@ export function createHGRPMaterialFromPreset(
   // material carries neither _SurfaceType nor blend factors. So is VFXDecal: its one pass
   // blends with _SrcBlend / _DstBlend whatever _SurfaceType says (which only feeds its
   // responsive-transparency output), and every exported decal sits in the transparent queue.
+  // FogSimple has no _SurfaceType: its one forward pass always blends (ZWrite Off).
   const overlayShadow = variant === 'CharacterNPR_OverlayShadow';
   const alphaMode: AlphaMode =
-    overlayShadow || variant === 'VFXDecal'
+    overlayShadow || variant === 'VFXDecal' || variant === 'FogSimple'
       ? 'blend'
       : floats._SurfaceType === 1
         ? 'blend'

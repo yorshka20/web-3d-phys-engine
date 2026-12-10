@@ -62,6 +62,7 @@ export type HGRPSubsystemId =
   | 'houdiniVat'
   | 'vertexOffsetMask'
   | 'vfxIce'
+  | 'fogSimple'
   | 'iceParallax'
   | 'iceFresnel'
   | 'iceDissolveTex'
@@ -548,7 +549,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'softBlend',
     gate: '_UseSoftBlend',
     tier: 'static',
-    shaders: ['VFXBaseV2'],
+    shaders: ['VFXBaseV2', 'FogSimple'],
+    variants: { FogSimple: { include: 'lighting/hgrp/fogsimple_soft_blend.wgsl' } },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_soft_blend.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_soft_blend', off: '1.0' }],
@@ -652,6 +654,9 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       hooks: [{ fn: 'hgrp_houdini_vat', off: 'vec3<f32>(0.0)' }],
     },
   },
+  // HGRP/FogSimple (materials/HGRPFogSimple.wgsl): unlit fog, the shape mask thinned by the
+  // noise. _USE_SOFTBLEND is softBlend; _USE_LIGHTING and _USE_FOG are not implemented.
+  { id: 'fogSimple', shaders: ['FogSimple'], textures: ['_MainTex', '_NoiseTex'] },
   // HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl): unlit, the main map under a tint plus the
   // NRE map's normal (for the rim) and emissive mask. Its keywords are static subsystems.
   { id: 'vfxIce', shaders: ['VFXIce'], textures: ['_MainTex', '_NREMap'] },

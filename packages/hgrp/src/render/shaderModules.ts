@@ -115,6 +115,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPVfxCharacterGrowing.wgsl',
     description: 'HGRP/Effect/VFXCharacterGrowing (lit band at an entity VFX cut-off plane)',
   },
+  FogSimple: {
+    fileName: 'materials/HGRPFogSimple.wgsl',
+    description: 'HGRP/FogSimple (unlit fog cards, distance / height / soft fades)',
+  },
   Leaf: {
     fileName: 'materials/HGRPLeaf.wgsl',
     description: 'HGRP/Foliage/Leaf (alpha-tested leaves under the two-sided foliage model)',
@@ -256,6 +260,7 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     particle: 'core/hgrp_vfxbase_particle_vertex.wgsl',
   },
   VFXIce: { mesh: 'core/hgrp_vfxice_mesh_vertex.wgsl' },
+  FogSimple: { mesh: 'core/hgrp_fogsimple_mesh_vertex.wgsl' },
   VFXRefract: {
     mesh: 'core/hgrp_effect_mesh_vertex.wgsl',
     particle: 'core/hgrp_effect_particle_vertex.wgsl',
@@ -403,6 +408,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXCharacterOutline':
     case 'VFXCharacterGrowing':
     case 'VFXDecal':
+    case 'FogSimple':
     case 'Leaf':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
