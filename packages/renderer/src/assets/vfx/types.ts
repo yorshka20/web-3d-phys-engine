@@ -328,6 +328,7 @@ export interface VfxEffect {
   meshRenderers: VfxMeshRenderer[];
   trailRenderers?: VfxTrailRenderer[];
   sceneDarks?: VfxSceneDark[];
+  screenEffects?: VfxScreenEffect[];
   lights?: VfxLight[];
   // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
   entityVfx: string[];
@@ -364,6 +365,49 @@ export interface VfxSceneDark {
   color: [number, number, number];
   saturation: number | null;
   stopAutoExposure: boolean;
+}
+
+/**
+ * A VFXPP component: while its node is active and it is enabled, it sets that effect of the
+ * whole picture (SceneScreenEffects); of several of a kind on screen, the most intense wins.
+ * `centerOnNode`: the radial centre is its node's origin, else the middle of the screen.
+ * Colours linear.
+ */
+export type VfxScreenEffect =
+  | {
+      kind: 'radialBlur';
+      node: number;
+      enabled: boolean;
+      intensity: number;
+      power: number;
+      averageSteps: boolean;
+      centerOnNode: boolean;
+    }
+  | {
+      kind: 'chromaticAberration';
+      node: number;
+      enabled: boolean;
+      intensity: number;
+      averageSteps: boolean;
+      centerOnNode: boolean;
+    }
+  | {
+      kind: 'vignette';
+      node: number;
+      enabled: boolean;
+      intensity: number;
+      color: [number, number, number];
+      smoothness: number;
+      rounded: boolean;
+    };
+
+/** A VfxScreenEffect's fields a clip keys: 1 per frame, the colour 3, enabled 1 / 0. */
+export interface VfxScreenEffectKeys {
+  intensity?: number[];
+  power?: number[];
+  smoothness?: number[];
+  color?: number[];
+  enabled?: number[];
 }
 
 /**
@@ -465,6 +509,8 @@ export interface VfxNodeTrack {
     saturation?: number[]; // 1 per frame
     enabled?: number[]; // 1 / 0 per frame
   };
+  // The node's VFXPP components' fields the clip keys, by kind
+  screenEffects?: Partial<Record<VfxScreenEffect['kind'], VfxScreenEffectKeys>>;
 }
 
 // A character's effect triggers (`<actor>/vfx.json`), cooked from the export's Animator state

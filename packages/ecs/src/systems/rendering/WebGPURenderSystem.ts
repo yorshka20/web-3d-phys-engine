@@ -36,7 +36,9 @@ import {
   RenderData,
   RenderEntityVfx,
   RenderMaterialOverride,
+  noScreenEffects,
   SceneColorAdjustment,
+  SceneScreenEffects,
 } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
@@ -336,6 +338,7 @@ export class WebGPURenderSystem extends System {
       this.gatherParticles(),
       this.gatherLights(),
       this.sceneColorAdjustment(),
+      this.screenEffects(),
       this.gatherCloth(),
       this.gatherInstances(),
       this.gatherFactories(),
@@ -362,7 +365,15 @@ export class WebGPURenderSystem extends System {
       (entity) => entity.tryGetComponent(InstanceRenderComponent)?.batches ?? [],
     );
     return this.renderer.preload(
-      this.frameDataOf(renderables, request.particles ?? [], [], undefined, cloth, instances),
+      this.frameDataOf(
+        renderables,
+        request.particles ?? [],
+        [],
+        undefined,
+        undefined,
+        cloth,
+        instances,
+      ),
     );
   }
 
@@ -371,6 +382,7 @@ export class WebGPURenderSystem extends System {
     particles: ParticleBatch[],
     lights: LightData[],
     colorAdjustment: SceneColorAdjustment = { scale: [1, 1, 1], saturation: 1 },
+    screenEffects: SceneScreenEffects = noScreenEffects(),
     cloth: ClothJob[] = [],
     instances: InstanceBatch[] = [],
     factories: FactoryJob[] = [],
@@ -390,6 +402,7 @@ export class WebGPURenderSystem extends System {
           ambientIntensity: 0,
         },
         colorAdjustment,
+        screenEffects,
       },
       renderables, // all renderable entities
       particles,
@@ -493,6 +506,22 @@ export class WebGPURenderSystem extends System {
       effect.simulation.sceneColorAdjustment(adjustment);
     }
     return adjustment;
+  }
+
+  // The screen effects of the effects drawn, wherever they are (HGVFXManager: the most intense
+  // of a kind)
+  private screenEffects(): SceneScreenEffects {
+    const effects = noScreenEffects();
+    for (const entity of this.world.getEntitiesWithComponents([ParticleEffectComponent])) {
+      const effect = entity.getComponent<ParticleEffectComponent>(
+        ParticleEffectComponent.componentName,
+      );
+      if (!effect.effect.screenEffects || !effect.simulation || !isDrawn(this.world, entity)) {
+        continue;
+      }
+      effect.simulation.screenEffects(effects);
+    }
+    return effects;
   }
 
   // Drawn this frame: its own and its visibility parents' switches, and the camera's culling

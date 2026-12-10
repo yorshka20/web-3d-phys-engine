@@ -1119,7 +1119,11 @@ export class WebGPURenderer implements IWebGPURenderer {
     await this.forwardPass.execute(commandEncoder, frameData);
     if (debugView === 'off' || debugView === 'diff') {
       this.bloomPass.execute(commandEncoder);
-      this.tonemapPass.execute(commandEncoder);
+      this.tonemapPass.execute(
+        commandEncoder,
+        frameData.scene.screenEffects,
+        frameData.scene.camera,
+      );
     } else if (debugView === 'bloom') {
       this.bloomPass.execute(commandEncoder);
     }

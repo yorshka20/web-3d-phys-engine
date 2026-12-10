@@ -4,6 +4,7 @@ import type {
   VfxLight,
   VfxNodeTrack,
   VfxSceneDark,
+  VfxScreenEffect,
 } from '@renderer/assets/vfx/types';
 import type { RenderMaterialOverride } from '@renderer/frame/types';
 import { mat4, quat, vec3 } from 'gl-matrix';
@@ -59,6 +60,24 @@ export interface SceneDarkState {
   dark: number;
   color: vec3;
   saturation: number | null;
+}
+
+/** A VFXPP component's fields at one time (VfxScreenEffect; what its kind does not have stays). */
+export interface ScreenEffectState {
+  intensity: number;
+  power: number;
+  smoothness: number;
+  color: vec3;
+}
+
+/** `effect`'s authored fields into `out`. */
+export function restScreenEffect(effect: VfxScreenEffect, out: ScreenEffectState): void {
+  out.intensity = effect.intensity;
+  if (effect.kind === 'radialBlur') out.power = effect.power;
+  if (effect.kind === 'vignette') {
+    out.smoothness = effect.smoothness;
+    vec3.copy(out.color, effect.color);
+  }
 }
 
 /** A light's fields at one time (VfxLight). */
@@ -268,6 +287,30 @@ export class EffectPose {
       if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
     }
     return this.compose(sceneDark.node, 0) && enabled;
+  }
+
+  /**
+   * `effect`'s fields at the posed time, as its node's clips key them over its authored values,
+   * into `out`; whether it is enabled and every node on its chain active.
+   */
+  screenEffectAt(effect: VfxScreenEffect, out: ScreenEffectState): boolean {
+    restScreenEffect(effect, out);
+    let enabled = effect.enabled;
+    for (const { animation, slot, track } of this.tracks[effect.node] ?? []) {
+      const keyed = track.screenEffects?.[effect.kind];
+      const clipTime = this.clipTimes[slot];
+      if (!keyed || animation.frames < 1 || Number.isNaN(clipTime)) continue;
+      this.frame(animation, clipTime);
+      const { i, j, u } = this;
+      if (keyed.intensity) out.intensity = keyed.intensity[i] * (1 - u) + keyed.intensity[j] * u;
+      if (keyed.power) out.power = keyed.power[i] * (1 - u) + keyed.power[j] * u;
+      if (keyed.smoothness) {
+        out.smoothness = keyed.smoothness[i] * (1 - u) + keyed.smoothness[j] * u;
+      }
+      if (keyed.color) lerp3(out.color, keyed.color, i, j, u);
+      if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
+    }
+    return this.compose(effect.node, 0) && enabled;
   }
 
   /**

@@ -18,6 +18,10 @@
 // split toning, curves, HSV) only the color filter is reproduced, in its own position ahead of
 // the curve; the rest sit at identity by default, and `grade` below stands in for them.
 //
+// The screen effects (SceneScreenEffects) run in the reference's uber-post position too: the
+// radial blur and chromatic aberration take the scene samples, the vignette scales the exposed,
+// bloomed colour ahead of the curve.
+//
 // The bloom composite is URP's uber-post bloom (hgrp-shading-model §15), which runs in this same
 // place: on the linear, pre-exposed scene color, ahead of the tone curve. bloom_threshold.wgsl is
 // prepended by the pass.
@@ -40,10 +44,19 @@ struct TonemapSettings {
     // (_BloomParams.z), the share of the extracted energy taken back out of the scene
     bloom_params: vec4<f32>,
     bloom_tint: vec4<f32>,
+    // xy = the radial centre (uv), z = the blur intensity (0 = off), w = its power
+    radial: vec4<f32>,
+    // x = the chromatic aberration intensity (0 = off), y = 1 to step along the unit direction
+    radial_split: vec4<f32>,
+    // rgb = the vignette colour, a = its intensity (0 = off)
+    vignette: vec4<f32>,
+    // x = the vignette's falloff exponent, y = the x scale of its distance (the aspect when
+    // rounded)
+    vignette_shape: vec4<f32>,
 }
 @group(0) @binding(1) var<uniform> tonemap_settings: TonemapSettings;
 @group(0) @binding(2) var bloom_tex: texture_2d<f32>;
-@group(0) @binding(3) var bloom_sampler: sampler;
+@group(0) @binding(3) var linear_clamp: sampler;
 
 struct TonemapVertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -114,6 +127,61 @@ fn bloom_composite(scene: vec3<f32>, bloom: vec3<f32>) -> vec3<f32> {
     return mix(scene, bloomed, tonemap_settings.bloom_params.x);
 }
 
+fn scene_at(uv: vec2<f32>) -> vec3<f32> {
+    return textureSampleLevel(scene_color, linear_clamp, uv, 0.0).rgb;
+}
+
+// Radial blur and chromatic aberration share one line from each pixel toward the centre. The
+// blur alone averages the pixel with five samples spread over 2.5 steps; the split alone takes
+// red at the pixel and green and blue further along; together each channel averages three
+// samples, the channels staggered by the split.
+fn radial_scene(uv: vec2<f32>) -> vec3<f32> {
+    let blur = tonemap_settings.radial.z;
+    let split = tonemap_settings.radial_split.x;
+    if (blur <= 0.0 && split <= 0.0) {
+        return scene_at(uv);
+    }
+    let offset = uv - tonemap_settings.radial.xy;
+    let reach = length(offset);
+    var stride = offset * pow(reach, tonemap_settings.radial.w);
+    if (tonemap_settings.radial_split.y > 0.5) {
+        stride = stride / max(reach, 0.01);
+    }
+    if (split <= 0.0) {
+        var sum = scene_at(uv);
+        for (var k = 1; k <= 5; k++) {
+            sum += scene_at(uv - stride * (0.5 * f32(k) * blur));
+        }
+        return sum / 6.0;
+    }
+    if (blur <= 0.01) {
+        return vec3<f32>(
+            scene_at(uv).r,
+            scene_at(uv - stride * (blur + 2.0 * split)).g,
+            scene_at(uv - stride * (2.0 * blur + 3.0 * split)).b,
+        );
+    }
+    var sum = vec3<f32>(0.0);
+    for (var j = 0; j < 3; j++) {
+        let along = f32(j) * blur;
+        sum.r += scene_at(uv - stride * (along + f32(j) * split)).r;
+        sum.g += scene_at(uv - stride * (along + f32(j + 1) * split)).g;
+        sum.b += scene_at(uv - stride * (along + f32(j + 2) * split)).b;
+    }
+    return sum / 3.0;
+}
+
+fn vignette(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let strength = tonemap_settings.vignette.a;
+    if (strength <= 0.0) {
+        return color;
+    }
+    var away = abs(uv - vec2<f32>(0.5)) * strength;
+    away.x *= tonemap_settings.vignette_shape.y;
+    let lit = pow(clamp(1.0 - dot(away, away), 0.0, 1.0), tonemap_settings.vignette_shape.x);
+    return color * mix(tonemap_settings.vignette.rgb, vec3<f32>(1.0), lit);
+}
+
 fn srgb_encode(x: vec3<f32>) -> vec3<f32> {
     let lo = x * 12.92;
     let hi = 1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055;
@@ -131,9 +199,9 @@ fn grade(encoded: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let hdr = textureLoad(scene_color, vec2<i32>(position.xy), 0).rgb;
     let uv = position.xy / vec2<f32>(textureDimensions(scene_color));
-    let bloom = textureSample(bloom_tex, bloom_sampler, uv).rgb;
-    let scene = hdr * tonemap_settings.params.x;
-    return vec4<f32>(grade(srgb_encode(aces_modified_tonemap(bloom_composite(scene, bloom)))), 1.0);
+    let bloom = textureSample(bloom_tex, linear_clamp, uv).rgb;
+    let scene = radial_scene(uv) * tonemap_settings.params.x;
+    let composed = vignette(bloom_composite(scene, bloom), uv);
+    return vec4<f32>(grade(srgb_encode(aces_modified_tonemap(composed))), 1.0);
 }

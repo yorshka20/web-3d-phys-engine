@@ -431,6 +431,9 @@ export interface SceneData {
   // How the colour of everything drawn before the transparents, characters excepted, is
   // adjusted (the effects' VFXSceneDark, VfxSceneDark)
   colorAdjustment: SceneColorAdjustment;
+  // The screen-space effects the tone mapping applies to the whole picture (the effects'
+  // VFXPP components)
+  screenEffects: SceneScreenEffects;
 }
 
 export interface SceneColorAdjustment {
@@ -438,6 +441,51 @@ export interface SceneColorAdjustment {
   scale: Vec3;
   // Lerps the colour from its luminance before the scale; 1 leaves it
   saturation: number;
+}
+
+/**
+ * Each pixel averages samples along the line from it toward `center`, each `intensity` of its
+ * reach further: the reach is the offset to the centre times its length to the `power`, or the
+ * unit direction when `averageSteps`. `center` is a world point, null the middle of the screen.
+ * Intensity 0 is off.
+ */
+export interface SceneRadialBlur {
+  intensity: number;
+  power: number;
+  averageSteps: boolean;
+  center: Vec3 | null;
+}
+
+/** Splits red, green and blue along the same radial line, `intensity` apart (SceneRadialBlur). */
+export interface SceneChromaticAberration {
+  intensity: number;
+  averageSteps: boolean;
+  center: Vec3 | null;
+}
+
+/**
+ * Darkens toward `color` away from the middle of the screen: `intensity` how far in it reaches,
+ * `smoothness` how gradual its edge, `rounded` a circle instead of the screen's shape.
+ */
+export interface SceneVignette {
+  intensity: number;
+  color: Vec3;
+  smoothness: number;
+  rounded: boolean;
+}
+
+export interface SceneScreenEffects {
+  radialBlur: SceneRadialBlur;
+  chromaticAberration: SceneChromaticAberration;
+  vignette: SceneVignette;
+}
+
+export function noScreenEffects(): SceneScreenEffects {
+  return {
+    radialBlur: { intensity: 0, power: 1, averageSteps: false, center: null },
+    chromaticAberration: { intensity: 0, averageSteps: false, center: null },
+    vignette: { intensity: 0, color: [0, 0, 0], smoothness: 0, rounded: false },
+  };
 }
 
 export interface RenderConfig {

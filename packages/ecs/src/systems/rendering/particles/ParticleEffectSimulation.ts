@@ -8,11 +8,19 @@ import {
   type ParticleBatch,
   type RenderMaterialOverride,
   type SceneColorAdjustment,
+  type SceneScreenEffects,
   TRAIL_SEGMENT,
 } from '@renderer/frame/types';
 import { mat3, mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
-import { EffectPose, type LightState, restLight, type SceneDarkState } from './effectPose';
+import {
+  EffectPose,
+  type LightState,
+  restLight,
+  restScreenEffect,
+  type SceneDarkState,
+  type ScreenEffectState,
+} from './effectPose';
 import {
   createParentParticle,
   type EmitterState,
@@ -192,6 +200,12 @@ export class ParticleEffectSimulation {
   private readonly systemMatrix = mat4.create();
   private readonly frameNode = mat4.create();
   private readonly sceneDark: SceneDarkState = { dark: 1, color: vec3.create(), saturation: null };
+  private readonly screenEffect: ScreenEffectState = {
+    intensity: 0,
+    power: 1,
+    smoothness: 0,
+    color: vec3.create(),
+  };
   private readonly light: LightState = {
     color: vec3.create(),
     intensity: 0,
@@ -651,6 +665,56 @@ export class ParticleEffectSimulation {
   }
 
   /**
+   * Raises `out` to each of the effect's VFXPP components that is on at the time the last
+   * advance reached, where it is more intense than what `out` holds of its kind: a component is
+   * on while it is enabled and every node on its chain active.
+   */
+  screenEffects(out: SceneScreenEffects): void {
+    if (!this.onStage) return;
+    const state = this.screenEffect;
+    for (const effect of this.effect.screenEffects ?? []) {
+      let on: boolean;
+      if (this.pose) {
+        this.pose.at(this.effectTime, this.stop);
+        on = this.pose.screenEffectAt(effect, state);
+        this.pose.nodeToRoot(effect.node, this.frameNode);
+      } else {
+        restScreenEffect(effect, state);
+        on = effect.enabled && effectNodeToRoot(this.effect, effect.node, this.frameNode).active;
+      }
+      if (!on || state.intensity <= out[effect.kind].intensity) continue;
+      if (effect.kind === 'vignette') {
+        out.vignette = {
+          intensity: state.intensity,
+          color: [state.color[0], state.color[1], state.color[2]],
+          smoothness: state.smoothness,
+          rounded: effect.rounded,
+        };
+        continue;
+      }
+      let center: [number, number, number] | null = null;
+      if (effect.centerOnNode) {
+        mat4.multiply(this.systemMatrix, this.frameRoot, this.frameNode);
+        center = [this.systemMatrix[12], this.systemMatrix[13], this.systemMatrix[14]];
+      }
+      if (effect.kind === 'radialBlur') {
+        out.radialBlur = {
+          intensity: state.intensity,
+          power: state.power,
+          averageSteps: effect.averageSteps,
+          center,
+        };
+      } else {
+        out.chromaticAberration = {
+          intensity: state.intensity,
+          averageSteps: effect.averageSteps,
+          center,
+        };
+      }
+    }
+  }
+
+  /**
    * Appends the effect's lights that are on at the time the last advance reached to `out`, in
    * world space, scaled by the effect's fade: a light is on while it is enabled, every node on
    * its chain active and its intensity above 0.
@@ -712,12 +776,14 @@ export class ParticleEffectSimulation {
 
   /**
    * The effect is over, or its systems are done: nothing alive, nothing more to emit. An effect
-   * that darkens the scene or lights it holds that until its end, whatever its systems do.
+   * that darkens the scene, sets a screen effect or lights it holds that until its end, whatever
+   * its systems do.
    */
   finished(stopEmittingAt: number | undefined): boolean {
     if (this.ended) return true;
     if (!this.started) return false;
-    if (this.effect.sceneDarks?.length || this.effect.lights?.length) return false;
+    const { sceneDarks, screenEffects, lights } = this.effect;
+    if (sceneDarks?.length || screenEffects?.length || lights?.length) return false;
     const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
     // A switched-off system is done once no clip can switch it on again
     const stop = this.stopsAt(stopEmittingAt);

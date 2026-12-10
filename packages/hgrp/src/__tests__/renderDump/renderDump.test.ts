@@ -3,7 +3,7 @@ import path from 'node:path';
 import { mat4 } from 'gl-matrix';
 import { describe, it } from 'vitest';
 import type { FrameData, ParticleBatch, RenderData } from '@renderer/frame/types';
-import { PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
+import { noScreenEffects, PARTICLE_INSTANCE_FLOATS } from '@renderer/frame/types';
 import { createGltfQuad } from '@renderer/geometry/gltfQuad';
 import {
   createHGRPMaterialFromPreset,
@@ -128,6 +128,7 @@ function frameOf(materials: HGRPMaterialDescriptor[]): FrameData {
       lights: [],
       environment: { ambientColor: [1, 1, 1], ambientIntensity: 1 },
       colorAdjustment: { scale: [1, 1, 1], saturation: 1 },
+      screenEffects: noScreenEffects(),
     },
     renderables,
     particles,
