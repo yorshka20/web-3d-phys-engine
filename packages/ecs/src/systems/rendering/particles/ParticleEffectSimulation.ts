@@ -53,6 +53,9 @@ interface SimulatedSystem {
   // its system and clears its particles; switched on, the system plays from its start
   // (playOnAwake), as Unity's ParticleSystem does on OnDisable / OnEnable
   active: boolean;
+  // It simulates: the effect's spawn plays every system active then; one switched off stops,
+  // and switched on again plays only when it plays on awake (VfxParticleSystem.playOnAwake)
+  playing: boolean;
   // A clip keys its emission rates (VfxNodeTrack.emission)
   keysEmission: boolean;
   // One per drawn submesh of a mesh-mode renderer (each with its own material), else one
@@ -258,6 +261,7 @@ export class ParticleEffectSimulation {
         nodeStart: this.pose ? mat4.clone(nodeMatrix) : nodeMatrix,
         nodeEnd: nodeMatrix,
         active: true,
+        playing: true,
         keysEmission: this.pose?.drivesEmission(def.node) ?? false,
         batches,
         trailBatch,
@@ -536,7 +540,7 @@ export class ParticleEffectSimulation {
       this.poseNodes(delay + next * PARTICLE_STEP);
       input.emitting = delay + this.steps * PARTICLE_STEP < stopAt;
       for (const system of this.systems) {
-        if (!system.active) continue;
+        if (!system.active || !system.playing) continue;
         mat4.multiply(input.previous, this.rootStart, system.nodeStart);
         mat4.multiply(input.current, this.rootEnd, system.nodeEnd);
         system.simulation.step(PARTICLE_STEP, input);
@@ -571,7 +575,12 @@ export class ParticleEffectSimulation {
       mat4.copy(system.nodeStart, system.nodeEnd);
       const active = pose.nodeToRoot(system.node, system.nodeEnd);
       if (system.keysEmission) pose.emissionAt(system.node, system.simulation.emissionKeys);
-      if (system.active && !active) system.simulation.reset();
+      if (system.active && !active) {
+        system.simulation.reset();
+        system.playing = false;
+      } else if (!system.active && active) {
+        system.playing = this.effect.systems[system.index].playOnAwake;
+      }
       system.active = active;
     }
   }
@@ -718,7 +727,9 @@ export class ParticleEffectSimulation {
       this.trails.every((t) => t.simulation.idle(this.effectTime));
     return (
       trailsDone &&
-      this.systems.every((s) => (!s.active && settled) || s.simulation.finished(emitting))
+      this.systems.every(
+        (s) => (!(s.active && s.playing) && settled) || s.simulation.finished(emitting),
+      )
     );
   }
 

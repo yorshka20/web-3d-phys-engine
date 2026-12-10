@@ -339,4 +339,32 @@ describe('animated effect simulation', () => {
     run(sim, 3.5, 60);
     expect(sim.finished(undefined)).toBe(true);
   });
+
+  it('leaves a system that does not play on awake stopped when its node is switched on', () => {
+    const fx = animated(
+      { frames: 4, tracks: [{ node: 1, active: [1, 0, 1, 1] }] },
+      effect(
+        system({
+          simulationSpace: 'local',
+          looping: true,
+          playOnAwake: false,
+          emission: { ...burst, bursts: [], rateOverTime: { kind: 'const', value: 10 } },
+          startLifetime: { kind: 'const', value: 5 },
+        }),
+      ),
+    );
+    fx.systems[0].node = 1;
+    const sim = simulate(fx);
+    // Active at the spawn, which plays it
+    run(sim, 0.9, 60);
+    expect(sim.batches[0].count).toBeGreaterThan(0);
+    run(sim, 1.5, 60);
+    expect(sim.batches[0].count).toBe(0);
+    run(sim, 2.9, 60);
+    expect(sim.batches[0].count).toBe(0);
+    fx.systems[0].playOnAwake = true;
+    const awake = simulate(fx);
+    run(awake, 2.9, 60);
+    expect(awake.batches[0].count).toBeGreaterThan(0);
+  });
 });

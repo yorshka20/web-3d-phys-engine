@@ -193,6 +193,9 @@ export interface VfxParticleSystem {
   duration: number;
   looping: boolean;
   prewarm: boolean;
+  // Plays when a clip switches its node on (Unity's playOnAwake on OnEnable); the effect's spawn
+  // plays it either way while its node is active
+  playOnAwake: boolean;
   startDelay: VfxCurve;
   simulationSpeed: number;
   simulationSpace: 'local' | 'world';

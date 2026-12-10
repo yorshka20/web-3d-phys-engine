@@ -13,6 +13,7 @@ export function system(overrides: Partial<VfxParticleSystem> = {}): VfxParticleS
     duration: 1,
     looping: false,
     prewarm: false,
+    playOnAwake: true,
     startDelay: { kind: 'const', value: 0 },
     simulationSpeed: 1,
     simulationSpace: 'local',
