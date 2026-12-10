@@ -2,6 +2,11 @@ import { GLTFMaterial } from '../../assets/GltfModel';
 import { RenderData } from '../../frame/types';
 import { FLOW_MATERIAL_FLOATS, type FlowMaterial, packFlowMaterial } from '../../material/flow';
 import { ICON_MATERIAL_FLOATS, type IconMaterial, packIconMaterial } from '../../material/icon';
+import {
+  PROCEDURAL_MATERIAL_FLOATS,
+  type ProceduralMaterial,
+  packProceduralMaterial,
+} from '../../material/procedural';
 import { WebGPUMaterialDescriptor } from '../../material/types';
 
 import { assetRegistry } from './AssetRegistry';
@@ -37,6 +42,7 @@ export interface MaterialBindings {
 // batch) leaves them to the renderer.
 const FLOW_MATERIAL_LAYOUT_ID = 'flowMaterialBindGroupLayout';
 const ICON_MATERIAL_LAYOUT_ID = 'iconMaterialBindGroupLayout';
+const PROCEDURAL_MATERIAL_LAYOUT_ID = 'proceduralMaterialBindGroupLayout';
 
 export type MaterialSource = Pick<RenderData, 'material' | 'materialKey'> &
   Partial<Pick<RenderData, 'entityId' | 'assetId'>>;
@@ -76,6 +82,7 @@ export class MaterialBinder {
 
   private readonly flowScratch = new Float32Array(FLOW_MATERIAL_FLOATS);
   private readonly iconScratch = new Float32Array(ICON_MATERIAL_FLOATS);
+  private readonly proceduralScratch = new Float32Array(PROCEDURAL_MATERIAL_FLOATS);
 
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
@@ -177,6 +184,40 @@ export class MaterialBinder {
         },
       ],
       label: 'Icon Material Bind Group Layout',
+    });
+  }
+
+  ensureProceduralMaterialBindGroup(
+    source: Omit<MaterialSource, 'material'> & { material: ProceduralMaterial },
+  ): GPUBindGroup {
+    const materialId = dataKey(source, source.materialKey);
+    const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
+      type: BufferType.UNIFORM,
+      size: PROCEDURAL_MATERIAL_FLOATS * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(
+      buffer,
+      0,
+      packProceduralMaterial(source.material, this.proceduralScratch),
+    );
+    return this.bindGroupManager.ensureBindGroup(scoped(materialId, 'bind'), () => ({
+      layout: this.proceduralMaterialLayout(),
+      entries: [{ binding: 0, resource: { buffer } }],
+      label: `${materialId.key}/bind`,
+    }));
+  }
+
+  proceduralMaterialLayout(): GPUBindGroupLayout {
+    return this.bindGroupManager.safeGetBindGroupLayout(PROCEDURAL_MATERIAL_LAYOUT_ID, {
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: { type: 'uniform' },
+        },
+      ],
+      label: 'Procedural Material Bind Group Layout',
     });
   }
 

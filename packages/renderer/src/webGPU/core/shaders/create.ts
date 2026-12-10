@@ -18,6 +18,12 @@ import {
   WaterMaterialShaderModule,
 } from './types/material';
 import { ShaderModule } from './types/shader';
+import {
+  PROCEDURAL_SHAPES,
+  type ProceduralShape,
+  proceduralShaderId,
+  proceduralShadowShaderId,
+} from '../../../material/procedural';
 
 /**
  * Create PMX Material Shader Module
@@ -545,6 +551,67 @@ export function createIconInstancedShaderModule(): IconInstancedShaderModule {
   };
 }
 
+/** A procedural material's instanced draw (material/procedural.ts), one module per shape. */
+export function createProceduralInstancedShaderModule(shape: ProceduralShape): ShaderModule {
+  return {
+    id: proceduralShaderId(shape),
+    name: `Procedural Instanced Shader (${shape})`,
+    description: 'A seeded procedural shape per instance, shaded by the scene lighting',
+    type: 'render',
+    fileName: 'materials/ProceduralInstanced.wgsl',
+    sourceCode: shaderFragmentRegistry.get('materials/ProceduralInstanced.wgsl') || '',
+    includes: [
+      'core/constants.wgsl',
+      'math/quaternion.wgsl',
+      'math/noise.wgsl',
+      'core/uniforms.wgsl',
+      'core/gltf_types.wgsl',
+      'core/procedural_types.wgsl',
+      'bindings/procedural_bindings.wgsl',
+      'bindings/shading_frame_bindings.wgsl',
+      'lighting/scene_light.wgsl',
+      'lighting/scene_shadow.wgsl',
+      'lighting/default_lit.wgsl',
+      'procedural/common.wgsl',
+      `procedural/shapes/${shape}.wgsl`,
+    ],
+    compilationOptions: { vertexFormat: ['gltf'] },
+    runtimeParams: {},
+    // The instance stage owns the pipeline; this block is descriptive only.
+    renderState: {
+      blendMode: 'replace',
+      depthTest: true,
+      depthWrite: true,
+      cullMode: 'none',
+      frontFace: 'ccw',
+      sampleCount: 1,
+    },
+    version: '1.0.0',
+    author: 'WebGPU 3D Physics Engine',
+    tags: ['material', 'instanced', 'procedural'],
+  };
+}
+
+/** The scene shadow's caster of a procedural material's shape (passes/SceneShadowPass). */
+export function createProceduralShadowShaderModule(shape: ProceduralShape): ShaderModule {
+  return {
+    id: proceduralShadowShaderId(shape),
+    name: `Scene Shadow Procedural Caster (${shape})`,
+    description: "A procedural shape's outline cut out of the scene shadow",
+    type: 'render',
+    fileName: 'passes/scene_shadow_procedural.wgsl',
+    sourceCode: shaderFragmentRegistry.get('passes/scene_shadow_procedural.wgsl') || '',
+    includes: [
+      'math/noise.wgsl',
+      'core/gltf_types.wgsl',
+      'core/procedural_types.wgsl',
+      'procedural/common.wgsl',
+      `procedural/shapes/${shape}.wgsl`,
+    ],
+    compilationOptions: { vertexFormat: ['gltf'] },
+  };
+}
+
 // Every fixed shader module the renderer knows about. Registering is this list; compilation
 // happens on first use (ShaderManager.ensureCompiled), so a module nothing draws is never
 // compiled. Adding a shader = one .wgsl file under shaders/ (auto-registered by the fragment
@@ -642,6 +709,8 @@ export function createShaderModules(): ShaderModule[] {
     createGLTFInstancedShaderModule(),
     createFlowInstancedShaderModule(),
     createIconInstancedShaderModule(),
+    ...PROCEDURAL_SHAPES.map(createProceduralInstancedShaderModule),
+    ...PROCEDURAL_SHAPES.map(createProceduralShadowShaderModule),
     createParticleUnlitShaderModule(),
     createClothSimulateShaderModule(),
     createPalettePatchShaderModule(),

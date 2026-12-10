@@ -380,6 +380,9 @@ const en = {
   physics: {
     props: 'Props',
     looseProps: 'Leaves and cubes',
+    leafFall: 'Falling leaves',
+    leavesFalling: 'Leaves falling',
+    leafIntensity: 'Leaf fall',
   },
   scene: {
     entities: 'ECS Entities',
@@ -801,6 +804,9 @@ const zh: Messages = {
   physics: {
     props: '道具',
     looseProps: '树叶和方块',
+    leafFall: '落叶',
+    leavesFalling: '落叶',
+    leafIntensity: '落叶量',
   },
   scene: {
     entities: 'ECS 实体',

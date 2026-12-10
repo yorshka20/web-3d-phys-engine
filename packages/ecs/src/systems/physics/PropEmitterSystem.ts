@@ -1,0 +1,91 @@
+import { quat } from 'gl-matrix';
+import { uniformFloat64 } from 'pure-rand/distribution/uniformFloat64';
+import { WeatherComponent } from '../../components/environment/WeatherComponent';
+import { PlayerControlComponent } from '../../components/movement/PlayerControlComponent';
+import { PropEmitterComponent } from '../../components/physics/PropEmitterComponent';
+import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
+import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
+import { SystemPriorities } from '../../constants/systemPriorities';
+import { System } from '../../core/ecs/System';
+import type { Vec3 } from '../../types/types';
+import { CollisionWorldSystem } from './CollisionWorldSystem';
+
+/**
+ * Lets the props of every emitter's field fall as fast as the weather asks (PropEmitterComponent),
+ * about the controlled character, or the camera's target without one: each at a random place
+ * over the disc and a random turn, at rest, handed to the collision world to fall from there.
+ */
+export class PropEmitterSystem extends System {
+  private readonly rotation = quat.create();
+
+  constructor() {
+    super('PropEmitterSystem', SystemPriorities.PROP_EMITTERS, 'render');
+  }
+
+  update(deltaTime: number): void {
+    const collision = this.world.getSystem<CollisionWorldSystem>(
+      CollisionWorldSystem.systemName,
+      this.priority,
+    );
+    if (!collision || deltaTime <= 0) return;
+    const weather = this.world
+      .getEntitiesWithComponents([WeatherComponent])[0]
+      ?.tryGetComponent(WeatherComponent);
+    const intensity = weather?.leavesFalling ? weather.leafIntensity : 0;
+    const share = Math.min(Math.max(intensity / 100, 0), 1);
+    const focus = this.focus();
+    for (const entity of this.world.getEntitiesWithComponents([
+      PropEmitterComponent,
+      RigidPropsComponent,
+      InstanceRenderComponent,
+    ])) {
+      const emitter = entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName);
+      const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+      if (share === 0 || !focus || field.props.length === 0) {
+        emitter.owed = 0;
+        continue;
+      }
+      emitter.owed += emitter.rate * share * deltaTime;
+      const next = () => uniformFloat64(emitter.generator);
+      const batches = entity.getComponent<InstanceRenderComponent>(
+        InstanceRenderComponent.componentName,
+      ).batches;
+      while (emitter.owed >= 1) {
+        // Uniform over the disc's area
+        const r = emitter.radius * Math.sqrt(next());
+        const a = 2 * Math.PI * next();
+        quat.fromEuler(this.rotation, 360 * next(), 360 * next(), 360 * next());
+        const placed = collision.placeProp(
+          field,
+          emitter.next,
+          [
+            focus[0] + r * Math.cos(a),
+            focus[1] + emitter.height * (0.75 + 0.5 * next()),
+            focus[2] + r * Math.sin(a),
+          ],
+          [this.rotation[0], this.rotation[1], this.rotation[2], this.rotation[3]],
+        );
+        if (!placed) break;
+        emitter.owed -= 1;
+        emitter.next = (emitter.next + 1) % field.props.length;
+      }
+      // The field's props are let go in their order: the first `live` of each kind are drawn
+      const live = field.liveCounts();
+      batches.forEach((batch, kind) => {
+        if (batch.records.kind === 'upload') batch.records.count = live[kind];
+      });
+    }
+  }
+
+  private focus(): Vec3 | undefined {
+    const controlled = this.world.getEntitiesWithComponents([PlayerControlComponent])[0];
+    const position = controlled?.tryGetComponent(Transform3DComponent)?.position;
+    if (position) return [position[0], position[1], position[2]];
+    const camera = this.world.getEntitiesWithComponents([ActiveCameraTag])[0];
+    const target = camera?.tryGetComponent(Camera3DComponent)?.target;
+    return target ? [target[0], target[1], target[2]] : undefined;
+  }
+}

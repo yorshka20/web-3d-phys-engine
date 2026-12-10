@@ -6,6 +6,7 @@ import type { FactoryJob, InstanceStream } from './factory';
 import { GeometryData } from '../geometry/GeometryFactory';
 import type { FlowMaterial } from '../material/flow';
 import type { IconMaterial } from '../material/icon';
+import type { ProceduralMaterial } from '../material/procedural';
 import {
   FamilyMaterialDescriptor,
   PMXMaterialRouting,
@@ -294,7 +295,8 @@ export interface ParticleBatch {
 // Per-instance record of an InstanceBatch, float32: the instance's world matrix as the three
 // rows of an affine transform (its linear part a rotation times a uniform scale: normals are
 // carried by it unnormalized), then four floats of per-instance parameters. params.x selects the
-// batch atlas's cell, row-major from the top left; negative for none. params.y is the frame of
+// batch atlas's cell, row-major from the top left; negative for none (a procedural material's:
+// the instance's seed, an integer). params.y is the frame of
 // the batch's vertex animation, a fractional row of its texture (an icon's: how far a
 // camera-facing quad moves toward the camera, IconMaterial). params.zw is the colour of the
 // red channel of the batch's emission (encodeInstanceEmission).
@@ -340,11 +342,11 @@ export interface InstanceAtlas {
 
 // Where a batch's instance records come from: uploaded from the CPU every frame it is drawn (as
 // a particle batch's are); uploaded once and kept on the GPU (static: the producer replaces the
-// array, never writes into it, when what it shows changes); a stream a compute stage writes,
+// array, never writes into it, when what it holds changes, and may draw only its first count); a stream a compute stage writes,
 // drawn indirectly; or one range of a cull set, of which each view draws what it sees
 export type InstanceRecords =
   | { kind: 'upload'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
-  | { kind: 'static'; count: number; data: Float32Array } // count × MESH_INSTANCE_FLOATS
+  | { kind: 'static'; count: number; data: Float32Array } // ≥ count × MESH_INSTANCE_FLOATS, all uploaded
   | { kind: 'stream'; stream: InstanceStream; draw: number }
   | { kind: 'culled'; set: InstanceCullSet; draw: number };
 
@@ -367,9 +369,33 @@ export interface InstanceCullSet {
   ranges: Uint32Array;
 }
 
-// What an instance batch is drawn with: a glTF material (shaded, in the opaque walk), or a flow
-// or icon material (unlit and blended, after the opaque batches)
-export type InstanceMaterial = GLTFMaterial | FlowMaterial | IconMaterial;
+// What an instance batch is drawn with: a glTF or procedural material (shaded, in the opaque
+// walk), or a flow or icon material (unlit and blended, after the opaque batches)
+export type InstanceMaterial = GLTFMaterial | FlowMaterial | IconMaterial | ProceduralMaterial;
+
+/**
+ * Instances that move themselves through a box kept about the camera (weather: snow, falling
+ * leaves): space is tiled by copies of the box, and each record's translation, world units in
+ * [0, box) on every axis, is its starting place in a tile; from there it falls, sways, turns and
+ * drifts with the wind, and is drawn in the one tile that lies about the camera (across it,
+ * when it lands on a ground). A procedural material's batch only.
+ */
+export interface InstanceDrift {
+  // World units: the box's edge
+  box: number;
+  // World units per second, each instance within ±30%
+  fall: number;
+  // World units: how far an instance swings from its path
+  sway: number;
+  // Radians per second an instance turns about its own axis
+  spin: number;
+  // World units per second
+  wind: Vec3;
+  // A ground the instances land on instead of wrapping through the box's floor: each falls from
+  // the box's height above it, lies on it `linger` seconds, fading out over the end of them, and
+  // starts again at a new place. Without it they wrap on every axis
+  ground?: { y: number; linger: number };
+}
 
 // Many copies of one glTF primitive with one material: one instanced draw
 export interface InstanceBatch {
@@ -401,6 +427,7 @@ export interface InstanceBatch {
   // the camera than its target, in a circle about the target this fraction of the view's half
   // height across (one size on screen at every depth and zoom). A glTF material's batch only
   cameraClearance?: number;
+  drift?: InstanceDrift;
   records: InstanceRecords;
 }
 

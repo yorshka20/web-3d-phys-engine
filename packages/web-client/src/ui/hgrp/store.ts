@@ -40,6 +40,7 @@ import {
   setHGRPSky,
 } from '../../stages/hgrp/environment';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
+import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
 import { hgrpLooseProps, setHGRPLooseProps } from '../../stages/hgrp/props';
 import { SCENE_LIGHT_CAPACITY } from '@renderer/webGPU/renderer/sceneLights';
@@ -970,6 +971,11 @@ export function selectScenery(world: World, id: HGRPSceneryId | 'none'): Promise
 /** Whether the loose props are out. */
 export function looseProps(): boolean {
   return connectedWorld ? hgrpLooseProps(connectedWorld) : false;
+}
+
+/** The scene's weather: what falls through the air with it (leaves) is the physics tab's. */
+export function stageWeather(): WeatherComponent | undefined {
+  return connectedWorld ? hgrpWeather(connectedWorld) : undefined;
 }
 
 /** Drops loose props around the controlled character, or takes them away. */

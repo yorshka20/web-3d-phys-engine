@@ -1,6 +1,8 @@
 import { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { WindComponent } from '@ecs/components/environment/WindComponent';
 import { World } from '@ecs/core/ecs/World';
+import { installHGRPDriftFields } from './driftFields';
+import { installHGRPLeafFall } from './leafFall';
 import {
   CHARACTER_RAIN_TEXTURE_LAYERS,
   type CharacterRainTextures,
@@ -63,6 +65,8 @@ export function installHGRPWeather(world: World): void {
   entity.addComponent(weather);
   entity.addComponent(world.createComponent(WindComponent, {}));
   world.addEntity(entity);
+  installHGRPDriftFields(world);
+  installHGRPLeafFall(world);
   loaded = loadWeather(weather);
 }
 

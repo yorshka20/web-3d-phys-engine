@@ -4,6 +4,7 @@ import {
   InstanceRecords,
   MESH_INSTANCE_FLOATS,
 } from '../../../frame/types';
+import { proceduralShaderId } from '../../../material/procedural';
 import { materialFaceCulling } from '../../../material/types';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { BufferManager } from '../../core/BufferManager';
@@ -34,8 +35,8 @@ import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResour
 
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 export const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
-// materials/GltfInstanced.wgsl InstanceBatchUniforms
-const BATCH_UNIFORM_FLOATS = 28;
+// materials/GltfInstanced.wgsl InstanceBatchUniforms, then core/procedural_types.wgsl's drift
+const BATCH_UNIFORM_FLOATS = 40;
 
 /**
  * Instance Stage
@@ -168,6 +169,8 @@ export class InstanceStage {
         return this.materialBinder.ensureFlowMaterialBindGroup({ ...batch, material });
       case 'icon':
         return this.materialBinder.ensureIconMaterialBindGroup({ ...batch, material });
+      case 'procedural':
+        return this.materialBinder.ensureProceduralMaterialBindGroup({ ...batch, material });
       default:
         return this.materialBinder.ensureMaterialBindings({ ...batch, material }).group2!;
     }
@@ -180,17 +183,20 @@ export class InstanceStage {
   }
 
   /**
-   * Upload this frame's records, or static records the buffer does not hold yet. The buffer
-   * grows geometrically and is never shrunk: a batch's count follows what the scene holds, and
-   * reallocating at every new peak would churn memory.
+   * Upload this frame's records, or static records the buffer does not hold yet: all of their
+   * data, of which a static batch draws the first `count`. The buffer grows geometrically and is
+   * never shrunk: a batch's count follows what the scene holds, and reallocating at every new
+   * peak would churn memory.
    */
   private uploadInstances(
     batch: InstanceBatch,
     records: Extract<InstanceRecords, { kind: 'upload' | 'static' }>,
   ): GPUBuffer {
+    const count =
+      records.kind === 'static' ? records.data.length / MESH_INSTANCE_FLOATS : records.count;
     const buffer = this.bufferManager.sizedBuffer(scoped(batchKey(batch), 'instances'), {
       type: BufferType.VERTEX,
-      size: growCapacity(records.count) * MESH_INSTANCE_FLOATS * 4,
+      size: growCapacity(count) * MESH_INSTANCE_FLOATS * 4,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     if (records.kind === 'static') {
@@ -199,13 +205,13 @@ export class InstanceStage {
     } else {
       this.resident.delete(buffer);
     }
-    if (records.count > 0) {
+    if (count > 0) {
       this.device.queue.writeBuffer(
         buffer,
         0,
         records.data.buffer,
         records.data.byteOffset,
-        records.count * MESH_INSTANCE_FLOATS * 4,
+        count * MESH_INSTANCE_FLOATS * 4,
       );
     }
     return buffer;
@@ -267,6 +273,15 @@ export class InstanceStage {
       target[1] - position[1],
       target[2] - position[2],
     );
+    const { drift } = batch;
+    data.set(drift ? [drift.box, drift.fall, drift.sway, drift.spin] : [0, 0, 0, 0], 28);
+    data.set(
+      drift
+        ? [drift.wind[0], drift.wind[1], drift.wind[2], drift.ground?.linger ?? 0]
+        : [0, 0, 0, 0],
+      32,
+    );
+    data.set([drift?.ground?.y ?? 0, 0, 0, 0], 36);
     this.device.queue.writeBuffer(uniforms, 0, data);
 
     const atlas = this.materialBinder.resolveTexture(
@@ -316,29 +331,34 @@ export class InstanceStage {
 
   private describePipeline(batch: InstanceBatch): GPURenderPipelineDescriptor {
     const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-    const family = batch.material.materialType;
-    const lit = family === 'gltf';
+    const { material } = batch;
+    const family = material.materialType;
+    const lit = family === 'gltf' || family === 'procedural';
     const blended = !lit || batch.ghost !== undefined;
     const materialLayout =
       family === 'flow'
         ? this.materialBinder.flowMaterialLayout()
         : family === 'icon'
           ? this.materialBinder.iconMaterialLayout()
-          : this.bindGroupManager.getBindGroupLayout(GLTF_MATERIAL_LAYOUT_ID);
+          : family === 'procedural'
+            ? this.materialBinder.proceduralMaterialLayout()
+            : this.bindGroupManager.getBindGroupLayout(GLTF_MATERIAL_LAYOUT_ID);
     if (!timeLayout || !materialLayout) {
       throw new Error('Bind group layouts of the instanced pipeline not found');
     }
     const groups = [timeLayout, this.transformLayout(), materialLayout];
     if (lit) groups.push(getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager));
     const shaderModule = this.shaderManager.getShaderModule(
-      family === 'flow'
-        ? FLOW_INSTANCED_SHADER_ID
-        : family === 'icon'
-          ? ICON_INSTANCED_SHADER_ID
-          : GLTF_INSTANCED_SHADER_ID,
+      material.materialType === 'procedural'
+        ? proceduralShaderId(material.shape)
+        : family === 'flow'
+          ? FLOW_INSTANCED_SHADER_ID
+          : family === 'icon'
+            ? ICON_INSTANCED_SHADER_ID
+            : GLTF_INSTANCED_SHADER_ID,
     );
-    const culling = materialFaceCulling(batch.material);
-    const label = `instance_pipeline_${batch.material.materialType}${batch.ghost ? '_ghost' : ''}_${culling}`;
+    const culling = materialFaceCulling(material);
+    const label = `instance_pipeline_${material.materialType === 'procedural' ? `procedural_${material.shape}` : family}${batch.ghost ? '_ghost' : ''}_${culling}`;
     return {
       label,
       layout: this.device.createPipelineLayout({

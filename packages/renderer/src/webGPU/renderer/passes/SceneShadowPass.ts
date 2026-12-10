@@ -1,5 +1,6 @@
 import { CameraData, FrameData, InstanceBatch, InstanceRecords } from '@renderer/frame/types';
 import type { GLTFMaterial } from '@renderer/assets/GltfModel';
+import { type ProceduralMaterial, proceduralShadowShaderId } from '@renderer/material/procedural';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
@@ -15,6 +16,7 @@ import {
 import { persistent } from '../../core/resourceGraph';
 import gltfTypesShader from '../../core/shaders/core/gltf_types.wgsl';
 import sceneShadowInstancedShader from '../../core/shaders/passes/scene_shadow_instanced.wgsl';
+import { ShaderManager } from '../../core/shaders/ShaderManager';
 import { BufferType } from '../../core/types';
 import type { CullView } from '../compute/cull/InstanceCullStage';
 import { GLTF_MATERIAL_LAYOUT_ID, InstanceStage } from '../instancing/InstanceStage';
@@ -28,15 +30,19 @@ export interface SceneShadowTargets {
 }
 
 type CasterBatch = InstanceBatch & {
-  material: GLTFMaterial;
+  material: GLTFMaterial | ProceduralMaterial;
   records: Extract<InstanceRecords, { kind: 'upload' | 'static' | 'culled' }>;
 };
+
+// What a caster's pipeline is: a glTF material's, solid or alpha-tested, or a procedural shape's
+type CasterKind = 'solid' | 'cutout' | ProceduralMaterial;
 
 /**
  * Scene shadow pass
  *
  * Renders the key light's shadow over the near range of the camera, depth-only: the static
- * glTF instance batches (scenery) and the characters cast, and the Default Lit model
+ * glTF instance batches (scenery), the procedural ones that do not drift, and the characters
+ * cast, and the Default Lit model
  * (lighting/default_lit.wgsl, lighting/scene_shadow.wgsl) receives it on its direct term.
  * Characters do not receive it: their shading keeps its own self-shadow (CharacterShadowPass),
  * whose map shares this one's texture as layer 0.
@@ -62,6 +68,7 @@ export class SceneShadowPass {
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   @Inject(ServiceTokens.BUFFER_MANAGER) private accessor bufferManager!: BufferManager;
   @Inject(ServiceTokens.MATERIAL_BINDER) private accessor materialBinder!: MaterialBinder;
+  @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
 
   constructor(
     private readonly targets: SceneShadowTargets,
@@ -86,8 +93,8 @@ export class SceneShadowPass {
   async preload(frameData: FrameData): Promise<void> {
     await Promise.all(
       this.casters(frameData).map((batch) => {
-        this.materialBinder.ensureMaterialBindings({ ...batch, material: batch.material });
-        return this.pipelines.compile(this.pipelineRequest(this.cutout(batch)));
+        this.casterMaterial(batch);
+        return this.pipelines.compile(this.pipelineRequest(this.casterKind(batch)));
       }),
     );
   }
@@ -161,17 +168,16 @@ export class SceneShadowPass {
     });
 
     renderPass.setBindGroup(0, this.ensureCameraBindGroup());
-    let boundCutout: boolean | undefined;
+    let boundPipeline: string | undefined;
     let boundMaterial: string | undefined;
     for (const batch of this.casters(frameData)) {
-      const cutout = this.cutout(batch);
-      if (cutout !== boundCutout) {
-        renderPass.setPipeline(this.pipelines.get(this.pipelineRequest(cutout)));
-        boundCutout = cutout;
+      const request = this.pipelineRequest(this.casterKind(batch));
+      if (request.key !== boundPipeline) {
+        renderPass.setPipeline(this.pipelines.get(request));
+        boundPipeline = request.key;
       }
       if (batch.materialKey !== boundMaterial) {
-        const bindings = this.materialBinder.ensureMaterialBindings({ ...batch });
-        renderPass.setBindGroup(1, bindings.group2!);
+        renderPass.setBindGroup(1, this.casterMaterial(batch));
         boundMaterial = batch.materialKey;
       }
       const { geometry, instances, instanceOffset, indirect } =
@@ -194,22 +200,32 @@ export class SceneShadowPass {
     renderPass.end();
   }
 
-  // The glTF batches whose records the CPU writes or a cull set holds. A stream's records and a
-  // vertex animation's pose exist only once the forward pass draws them, and see-through and
-  // unlit batches cast nothing.
+  // The glTF and procedural batches whose records the CPU writes or a cull set holds. A stream's
+  // records, a vertex animation's pose and a drift's places exist only once the forward pass
+  // draws them, and see-through and unlit batches cast nothing.
   private casters(frameData: FrameData): CasterBatch[] {
     return frameData.instances.filter(
       (batch): batch is CasterBatch =>
-        batch.material.materialType === 'gltf' &&
+        (batch.material.materialType === 'gltf' || batch.material.materialType === 'procedural') &&
         batch.records.kind !== 'stream' &&
         (batch.records.kind === 'culled' || batch.records.count > 0) &&
         batch.vat === undefined &&
+        batch.drift === undefined &&
         batch.ghost === undefined,
     );
   }
 
-  private cutout(batch: CasterBatch): boolean {
-    return batch.material.alphaMode === 'mask';
+  private casterKind(batch: CasterBatch): CasterKind {
+    const { material } = batch;
+    if (material.materialType === 'procedural') return material;
+    return material.alphaMode === 'mask' ? 'cutout' : 'solid';
+  }
+
+  private casterMaterial(batch: CasterBatch): GPUBindGroup {
+    const { material } = batch;
+    return material.materialType === 'procedural'
+      ? this.materialBinder.ensureProceduralMaterialBindGroup({ ...batch, material })
+      : this.materialBinder.ensureMaterialBindings({ ...batch, material }).group2!;
   }
 
   private cameraBuffer(): GPUBuffer {
@@ -236,10 +252,40 @@ export class SceneShadowPass {
     return this.cameraBindGroup;
   }
 
-  private pipelineRequest(cutout: boolean): RenderPipelineRequest {
+  private pipelineRequest(kind: CasterKind): RenderPipelineRequest {
+    if (typeof kind !== 'string') {
+      const id = proceduralShadowShaderId(kind.shape);
+      return { key: id, describe: () => this.describeProceduralPipeline(id) };
+    }
+    return { key: kind, describe: () => this.describePipeline(kind === 'cutout') };
+  }
+
+  private describeProceduralPipeline(shaderId: string): GPURenderPipelineDescriptor {
+    const module = this.shaderManager.getShaderModule(shaderId);
     return {
-      key: cutout ? 'cutout' : 'solid',
-      describe: () => this.describePipeline(cutout),
+      label: `${shaderId}_pipeline`,
+      layout: this.device.createPipelineLayout({
+        label: `${shaderId}_pipeline_layout`,
+        bindGroupLayouts: [this.cameraLayout(), this.materialBinder.proceduralMaterialLayout()],
+      }),
+      vertex: {
+        module,
+        entryPoint: 'vs_main',
+        buffers: [createGltfVertexBufferLayout(), createMeshInstanceBufferLayout()],
+      },
+      fragment: { module, entryPoint: 'fs_cutout', targets: [] },
+      primitive: { topology: 'triangle-list', cullMode: 'none', frontFace: 'ccw' },
+      depthStencil: this.depthState(),
+    };
+  }
+
+  private depthState(): GPUDepthStencilState {
+    return {
+      format: this.targets.getShadowFormat(),
+      depthWriteEnabled: true,
+      depthCompare: 'less',
+      depthBias: 2,
+      depthBiasSlopeScale: 2.5,
     };
   }
 
@@ -270,13 +316,7 @@ export class SceneShadowPass {
       // Both faces cast: a set's walls and drapes are often single-sided planes seen from
       // either side by the light
       primitive: { topology: 'triangle-list', cullMode: 'none', frontFace: 'ccw' },
-      depthStencil: {
-        format: this.targets.getShadowFormat(),
-        depthWriteEnabled: true,
-        depthCompare: 'less',
-        depthBias: 2,
-        depthBiasSlopeScale: 2.5,
-      },
+      depthStencil: this.depthState(),
     };
   }
 }

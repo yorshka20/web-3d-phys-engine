@@ -416,12 +416,13 @@ describe('HGRP derived shader modules', () => {
         hgrpShaderModules().find((module) => module.id === 'hgrp_outline_shader')!,
         hgrpShaderModules().find((module) => module.id === 'hgrp_outline_dissolve_shader')!,
         ...particleShaderIds().map(derive),
-        // The glTF material, its instanced draw, the instanced belt and icon splice no defines
-        // either
+        // The glTF material, its instanced draw, the instanced belt, icon and procedural shapes
+        // splice no defines either
         createShaderModules().find((module) => module.id === 'gltf_material_shader')!,
         createShaderModules().find((module) => module.id === 'gltf_instanced_shader')!,
         createShaderModules().find((module) => module.id === FLOW_INSTANCED_SHADER_ID)!,
         createShaderModules().find((module) => module.id === ICON_INSTANCED_SHADER_ID)!,
+        ...createShaderModules().filter((module) => /^(procedural_instanced|scene_shadow_procedural)\+/.test(module.id)),
       ];
       for (const module of modules) {
         fs.writeFileSync(

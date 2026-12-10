@@ -1,4 +1,5 @@
 import type { GLTFMaterial } from '@renderer/assets/GltfModel';
+import type { ProceduralMaterial } from '@renderer/material/procedural';
 import { Component } from '../../core/ecs/Component';
 import type { Vec3 } from '../../types/types';
 
@@ -8,7 +9,10 @@ import type { Vec3 } from '../../types/types';
  */
 export type RigidPropAir = 'plate' | 'body';
 
-/** A kind of loose prop: a box of its own size, weight and look. */
+/**
+ * A kind of loose prop: a box of its own size, weight and look. A glTF material draws the box; a
+ * procedural one (a leaf) draws its shape on a square as long as the box, each prop its own seed.
+ */
 export interface RigidPropKind {
   id: string;
   // Metres; a plate is thinnest along y
@@ -16,7 +20,7 @@ export interface RigidPropKind {
   // Kilograms
   mass: number;
   air: RigidPropAir;
-  material: GLTFMaterial;
+  material: GLTFMaterial | ProceduralMaterial;
 }
 
 /** One prop's starting pose, world units. */
@@ -25,6 +29,11 @@ export interface RigidProp {
   position: Vec3;
   // Quaternion x, y, z, w
   rotation: [number, number, number, number];
+  // What a procedural material draws this prop as (an integer; 0 when absent)
+  seed?: number;
+  // Not in the world yet: its body is off and it is not drawn until placed
+  // (CollisionWorldSystem.placeProp). A kind's dormant props come after its live ones
+  dormant?: boolean;
 }
 
 export interface RigidPropsProps {
@@ -54,10 +63,26 @@ export class RigidPropsComponent extends Component {
     this.assign(props);
   }
 
+  /**
+   * What a kind's pose is scaled by when drawn: a procedural shape's unit square up to the box's
+   * length, a box 1.
+   */
+  drawScale(kind: number): number {
+    const { material, halfExtents } = this.kinds[kind];
+    return material.materialType === 'procedural' ? 2 * halfExtents[0] * this.unit : 1;
+  }
+
   /** How many props there are of each kind. */
   counts(): number[] {
     const counts = this.kinds.map(() => 0);
     for (const prop of this.props) counts[prop.kind]++;
+    return counts;
+  }
+
+  /** How many props of each kind are in the world (not dormant). */
+  liveCounts(): number[] {
+    const counts = this.kinds.map(() => 0);
+    for (const prop of this.props) if (!prop.dormant) counts[prop.kind]++;
     return counts;
   }
 

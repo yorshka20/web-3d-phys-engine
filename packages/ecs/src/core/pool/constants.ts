@@ -28,6 +28,7 @@ import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
 import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { PropEmitterComponent } from '../../components/physics/PropEmitterComponent';
 import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
@@ -39,6 +40,7 @@ import { SpiralMovementComponent } from '../../components/projectile/SpiralProje
 import { AnimationComponent } from '../../components/rendering/AnimationComponent';
 import { AnimCurvesComponent } from '../../components/rendering/AnimCurvesComponent';
 import { AnimEventsComponent } from '../../components/rendering/AnimEventsComponent';
+import { DriftFieldComponent } from '../../components/environment/DriftFieldComponent';
 import { WeatherComponent } from '../../components/environment/WeatherComponent';
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { WindComponent } from '../../components/environment/WindComponent';
@@ -109,6 +111,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AIComponent,
   ColliderComponent,
   RigidPropsComponent,
+  PropEmitterComponent,
   WakeEmitterComponent,
   PhysicsComponent,
   TransformComponent,
@@ -189,6 +192,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SquadFollowerComponent,
   SquadMemberComponent,
   WeatherComponent,
+  DriftFieldComponent,
   WeatherExposureComponent,
   WindComponent,
 ];

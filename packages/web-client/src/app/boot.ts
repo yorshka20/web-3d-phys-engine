@@ -43,6 +43,8 @@ import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulat
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WeatherExposureSystem } from '@ecs/systems/environment/WeatherExposureSystem';
+import { DriftFieldSystem } from '@ecs/systems/environment/DriftFieldSystem';
+import { PropEmitterSystem } from '@ecs/systems/physics/PropEmitterSystem';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { Game } from '../game/Game';
 import { createBackdrop, floorSettings } from '../stages/backdrop';
@@ -129,7 +131,9 @@ export async function bootApp({
   world.addSystem(new ParameterVisibilitySystem());
   world.addSystem(new ParameterToggleSystem());
   world.addSystem(new WeatherExposureSystem());
+  world.addSystem(new DriftFieldSystem());
   world.addSystem(new SocketSystem());
+  world.addSystem(new PropEmitterSystem());
   world.addSystem(new PropDynamicsSystem());
   world.addSystem(new ParticleSimulationSystem());
   world.addSystem(new EffectMeshSystem());

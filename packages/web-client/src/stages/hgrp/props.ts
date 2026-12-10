@@ -11,6 +11,7 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import type { Vec3 } from '@ecs/types/types';
 import { GLTF_DEFAULT_MATERIAL, type GLTFMaterial } from '@renderer/assets/GltfModel';
 import { hgrpStage } from './characters';
+import { hgrpLeafLook } from './proceduralLooks';
 
 // Loose props to try the physics on: leaves that air lifts, and boxes it barely moves
 
@@ -26,19 +27,20 @@ function look(key: string, color: [number, number, number], roughness: number): 
   };
 }
 
-const leaf = (id: string, color: [number, number, number]): RigidPropKind => ({
-  id,
-  halfExtents: [0.04, 0.001, 0.025],
-  mass: 0.001,
-  air: 'plate',
-  material: look(id, color, 0.7),
-});
+/** A leaf as a loose prop: what air lifts, drawn procedurally under `materialKey`. */
+export function hgrpLeafProp(materialKey: string): RigidPropKind {
+  return {
+    id: 'leaf',
+    halfExtents: [0.04, 0.001, 0.025],
+    mass: 0.001,
+    air: 'plate',
+    material: hgrpLeafLook(materialKey),
+  };
+}
 
 // Colours linear
 const KINDS: RigidPropKind[] = [
-  leaf('leafGreen', [0.08, 0.2, 0.03]),
-  leaf('leafYellow', [0.35, 0.28, 0.03]),
-  leaf('leafBrown', [0.2, 0.08, 0.025]),
+  hgrpLeafProp('hgrp-loose-props:leaf'),
   {
     id: 'box',
     halfExtents: [0.06, 0.06, 0.06],
@@ -47,7 +49,7 @@ const KINDS: RigidPropKind[] = [
     material: look('box', [0.45, 0.3, 0.15], 0.6),
   },
 ];
-const COUNTS = [120, 120, 80, 24];
+const COUNTS = [320, 24];
 // Metres: the disc they fall on, and how high above its ground they drop from
 const RADIUS = 3;
 const DROP = 1;

@@ -89,12 +89,14 @@ export const SystemPriorities = {
   SKILL_EFFECTS: base(SystemGroup.SKILLS) + 30, // Spawn and place what the cast skill's timeline brings
   ANIMATION_DRIVEN: base(SystemGroup.SKILLS) + 40, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
   SOCKETS: base(SystemGroup.SKILLS) + 50, // Place carried entities on their host's composed pose
+  PROP_EMITTERS: base(SystemGroup.SKILLS) + 55, // Let the weather's props fall (leaves) into the collision world, before they are simulated
   PROP_DYNAMICS: base(SystemGroup.SKILLS) + 60, // Simulate the loose props against the frame's final poses (sockets placed)
 
   PARTICLES: base(SystemGroup.EFFECTS) + 0, // Simulate particle effects on the frame's final transforms (sockets placed)
   EFFECT_MESH: base(SystemGroup.EFFECTS) + 10, // Place and show effect mesh renderers from the frame's simulated effects
   ENTITY_VFX: base(SystemGroup.EFFECTS) + 20, // Evaluate entity render VFX on the frame's final transforms
   LIGHT_GROUPS: base(SystemGroup.EFFECTS) + 30, // Step light group cross-fades into the member lights' weights
+  DRIFT_FIELDS: base(SystemGroup.EFFECTS) + 40, // Show as much of the drift fields as the weather asks, on its wind
 
   FOLLOW_CAMERA: base(SystemGroup.CAMERA) + 0, // Place follow cameras on their targets' final transforms
   SKILL_CAMERA: base(SystemGroup.CAMERA) + 10, // Let a followed character's skill camera take over (or blend back to) the follow camera's view

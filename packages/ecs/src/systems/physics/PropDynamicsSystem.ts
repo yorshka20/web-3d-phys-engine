@@ -107,6 +107,7 @@ export class PropDynamicsSystem extends System {
       const eddies = this.eddies(field.unit);
       for (let i = 0; i < bodies.length; i++) {
         const body = bodies[i];
+        if (!body.isEnabled()) continue;
         if (deltaTime > 0) {
           this.blow(
             collision,
@@ -119,7 +120,13 @@ export class PropDynamicsSystem extends System {
         }
         const records = batches[field.props[i].kind].records;
         if (records.kind !== 'upload') continue;
-        writePose(records.data, field.slots[i] * MESH_INSTANCE_FLOATS, body, this.rotation);
+        writePose(
+          records.data,
+          field.slots[i] * MESH_INSTANCE_FLOATS,
+          body,
+          field.drawScale(field.props[i].kind),
+          this.rotation,
+        );
       }
     }
   }
@@ -413,16 +420,22 @@ export class PropDynamicsSystem extends System {
   }
 }
 
-// A body's pose as a MESH_INSTANCE record: the rows of its rotation matrix and translation
-function writePose(out: Float32Array, offset: number, body: RAPIER.RigidBody, m: mat3): void {
+// A body's pose as a MESH_INSTANCE record: the rows of its rotation matrix, scaled, and its
+// translation. The record's params are the batch maker's (createRigidProps)
+function writePose(
+  out: Float32Array,
+  offset: number,
+  body: RAPIER.RigidBody,
+  scale: number,
+  m: mat3,
+): void {
   const t = body.translation();
   const r = body.rotation();
   // Column-major: row i is m[i], m[i + 3], m[i + 6]
-  mat3.fromQuat(m, [r.x, r.y, r.z, r.w]);
+  mat3.multiplyScalar(m, mat3.fromQuat(m, [r.x, r.y, r.z, r.w]), scale);
   out.set([m[0], m[3], m[6], t.x], offset + MESH_INSTANCE.row0);
   out.set([m[1], m[4], m[7], t.y], offset + MESH_INSTANCE.row1);
   out.set([m[2], m[5], m[8], t.z], offset + MESH_INSTANCE.row2);
-  out[offset + MESH_INSTANCE.params] = -1;
 }
 
 // Whether the entity is drawn: one with nothing to draw counts as drawn

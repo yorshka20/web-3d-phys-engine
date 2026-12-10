@@ -219,15 +219,21 @@ function instanceDraw(batch: InstanceBatch): InstanceDrawItem {
   return { batch, pipelineKey: instancePipelineKey(batch) };
 }
 
-/** What separates two instance pipelines: the material family, ghost or solid, and the face culling. */
+/**
+ * What separates two instance pipelines: the material family (a procedural material's shape),
+ * ghost or solid, and the face culling.
+ */
 export function instancePipelineKey(batch: InstanceBatch): string {
   const ghost = batch.ghost ? '|ghost' : '';
-  return `instanced|${batch.material.materialType}${ghost}|${materialFaceCulling(batch.material)}`;
+  const { material } = batch;
+  const family =
+    material.materialType === 'procedural' ? `procedural+${material.shape}` : material.materialType;
+  return `instanced|${family}${ghost}|${materialFaceCulling(material)}`;
 }
 
 // The solid batches, then the blended ones over them: belts, the icons riding over them, then
 // ghosts
-const INSTANCE_LAYER = { gltf: 0, flow: 1, icon: 2 } as const;
+const INSTANCE_LAYER = { gltf: 0, procedural: 0, flow: 1, icon: 2 } as const;
 function instanceLayer(batch: InstanceBatch): number {
   return batch.ghost ? 3 : INSTANCE_LAYER[batch.material.materialType];
 }

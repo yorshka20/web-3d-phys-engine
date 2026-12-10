@@ -235,6 +235,28 @@ export class CollisionWorldSystem extends System {
     }
   }
 
+  /**
+   * Puts a prop of a field at `position` / `rotation` (world units), at rest, and into the world
+   * if it was dormant; false while the field's bodies do not exist yet.
+   */
+  placeProp(
+    component: RigidPropsComponent,
+    index: number,
+    position: Vec3,
+    rotation: [number, number, number, number],
+  ): boolean {
+    const body = this.props.get(component)?.bodies[index];
+    if (!body) return false;
+    const [x, y, z, w] = rotation;
+    body.setEnabled(true);
+    body.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
+    body.setRotation({ x, y, z, w }, true);
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    component.props[index].dormant = false;
+    return true;
+  }
+
   /** The dynamic bodies of a prop field, in its props' order; undefined until they exist. */
   propBodies(component: RigidPropsComponent): readonly RAPIER.RigidBody[] | undefined {
     return this.props.get(component)?.bodies;
@@ -402,7 +424,8 @@ export class CollisionWorldSystem extends System {
           .setRotation({ x, y, z, w })
           .setGravityScale(unit)
           .setAngularDamping(kind.air === 'plate' ? PLATE_SPIN_DAMPING : 0)
-          .setCcdEnabled(true),
+          .setCcdEnabled(true)
+          .setEnabled(!prop.dormant),
       );
       const [hx, hy, hz] = kind.halfExtents;
       physics.createCollider(

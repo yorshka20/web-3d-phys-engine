@@ -35,6 +35,9 @@ export class WeatherComponent extends Component {
   snowSettings: WetnessSettings | undefined;
   snowing = false;
   snowIntensity = 0;
+  // Leaves falling through the air (drift fields), on the same 0..100 scale; nothing gets wet
+  leavesFalling = false;
+  leafIntensity = 0;
   preview: WeatherPreview | undefined = undefined;
 
   constructor(props: WeatherComponentProps = {}) {
@@ -57,6 +60,8 @@ export class WeatherComponent extends Component {
     this.snowSettings = undefined;
     this.snowing = false;
     this.snowIntensity = 0;
+    this.leavesFalling = false;
+    this.leafIntensity = 0;
     this.preview = undefined;
   }
 }
