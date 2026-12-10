@@ -4,6 +4,7 @@ import {
   hgrpPermutation,
   hgrpPermutationForShaderId,
   hgrpPermutationSuffix,
+  hgrpShaderVariantName,
   hgrpSplitShaderId,
 } from './permutation';
 
@@ -134,8 +135,8 @@ export function hgrpParticleShaderBase(variant: HGRPShaderVariant): string {
 // The variant a preset's shader path (`HGRP/Effect/VFXBaseV2`) names, when that variant has a
 // particle path; undefined for a shader a particle system cannot draw with yet.
 export function hgrpParticleVariantForShader(shaderPath: string): HGRPShaderVariant | undefined {
-  const name = shaderPath.split('/').pop();
-  return name && name in PARTICLE_PATHS ? (name as HGRPShaderVariant) : undefined;
+  const name = hgrpShaderVariantName(shaderPath);
+  return name in PARTICLE_PATHS ? (name as HGRPShaderVariant) : undefined;
 }
 
 function streamsToken(streams: readonly HGRPParticleStream[]): string {

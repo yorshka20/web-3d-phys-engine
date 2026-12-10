@@ -57,6 +57,25 @@ export interface HGRPPermutation {
   enabled: readonly HGRPSubsystemId[];
 }
 
+// Shaders drawn by another shader's variant: their passes compile the same code under every
+// keyword they share with it. The keywords only they declare are listed; a material that
+// enables one is drawn without that feature (descriptor.ts warns).
+export const HGRP_SHADER_ALIASES: Readonly<
+  Record<string, { variant: HGRPShaderVariant; unimplementedKeywords: readonly string[] }>
+> = {
+  VFXWaterDitherAlpha: {
+    variant: 'VFXDitherAlpha',
+    unimplementedKeywords: ['_SUBSURFACE', '_USE_SEQUENCE_FRAME_NORMAL', '_USE_SEQUENCE_FRAME_MV'],
+  },
+};
+
+// The variant name a preset's shader path resolves to (`HGRP/Effect/VFXBaseV2` -> VFXBaseV2),
+// through HGRP_SHADER_ALIASES; whether the family implements it is the caller's lookup.
+export function hgrpShaderVariantName(shaderPath: string): string {
+  const name = shaderPath.split('/').pop() ?? '';
+  return HGRP_SHADER_ALIASES[name]?.variant ?? name;
+}
+
 export function hgrpVariantForShaderId(shaderId: string): HGRPShaderVariant | undefined {
   return (Object.keys(HGRP_SHADER_ID_BY_VARIANT) as HGRPShaderVariant[]).find(
     (variant) => HGRP_SHADER_ID_BY_VARIANT[variant] === shaderId,

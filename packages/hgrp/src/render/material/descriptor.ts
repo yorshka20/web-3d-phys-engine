@@ -6,11 +6,13 @@ import {
   TransparentBlendMode,
 } from '@renderer/material/types';
 import {
+  HGRP_SHADER_ALIASES,
   HGRP_SHADER_ID_BY_VARIANT,
   HGRPDroppedSubsystem,
   HGRPPermutation,
   hgrpPermutationShaderId,
   hgrpResolvePermutation,
+  hgrpShaderVariantName,
 } from './permutation';
 import type { UnitySamplerState } from '@renderer/webGPU/core/TextureManager';
 import type { HGRPPreset, HGRPPresetMaterial } from '../../formats/preset';
@@ -160,11 +162,11 @@ export function hgrpUndrawnReason(shader: string): string | undefined {
   return HGRP_UNDRAWN_SHADERS[shader];
 }
 
-// The family variant implementing a preset's shader (`HGRP/Effect/VFXBaseV2` -> VFXBaseV2),
-// undefined for a shader the family does not implement.
+// The family variant implementing a preset's shader (`HGRP/Effect/VFXBaseV2` -> VFXBaseV2,
+// an alias to its variant), undefined for a shader the family does not implement.
 export function hgrpVariantForShader(shader: string): HGRPShaderVariant | undefined {
-  const name = shader.split('/').pop();
-  return name && name in HGRP_SHADER_ID_BY_VARIANT ? (name as HGRPShaderVariant) : undefined;
+  const name = hgrpShaderVariantName(shader);
+  return name in HGRP_SHADER_ID_BY_VARIANT ? (name as HGRPShaderVariant) : undefined;
 }
 
 // Unity BlendMode enum values that survive in the preset: 1 = One, 5 = SrcAlpha,
@@ -478,6 +480,16 @@ export function createHGRPMaterialFromPreset(
     console.warn(
       `[hgrp] ${materialName}: shader "${preset.shader}" has no variant implementation, ` +
         'falling back to CharacterNPR — shading will be wrong for this material',
+    );
+  }
+  const unimplemented =
+    HGRP_SHADER_ALIASES[preset.shader.split('/').pop() ?? '']?.unimplementedKeywords.filter((k) =>
+      preset.keywords?.includes(k),
+    ) ?? [];
+  if (unimplemented.length) {
+    console.warn(
+      `[hgrp] ${materialName}: ${preset.shader} drawn as ${knownVariant} without ` +
+        unimplemented.join(', '),
     );
   }
   const variant: HGRPShaderVariant = knownVariant ?? 'CharacterNPR';
