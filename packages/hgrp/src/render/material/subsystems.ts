@@ -555,17 +555,18 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     },
   },
   // _USE_FRESNEL: a view rim that repaints toward _FresnelColor and, by _FresnelAffectOpacity,
-  // carries the opacity. Off: the color and opacity as they are. VFXAdvance runs the same rim on
-  // its own uniform block.
+  // carries the opacity. Off: the color and opacity as they are. VFXAdvance and VFXDitherAlpha run
+  // the same rim on their own uniform blocks.
   {
     id: 'fresnel',
     gate: '_UseFresnel',
     keyword: '_USE_FRESNEL',
     tier: 'static',
-    shaders: ['VFXBaseV2', 'VFXAdvance', 'VFXCaptureMesh'],
+    shaders: ['VFXBaseV2', 'VFXAdvance', 'VFXCaptureMesh', 'VFXDitherAlpha'],
     variants: {
       VFXAdvance: { textures: [], include: 'lighting/hgrp/vfxadvance_fresnel.wgsl' },
       VFXCaptureMesh: { textures: [], include: 'lighting/hgrp/vfxadvance_fresnel.wgsl' },
+      VFXDitherAlpha: { textures: [], include: 'lighting/hgrp/vfxditheralpha_fresnel.wgsl' },
     },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_fresnel.wgsl',

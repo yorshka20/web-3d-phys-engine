@@ -2,8 +2,9 @@
 // authored shader splits it over two passes: DepthOnly discards by the dither and writes depth,
 // then the HGBuffer pass (ZTest Equal) writes the surface where depth survived; here one opaque
 // fragment does both and shades the GBuffer surface through the Default Lit model
-// (lighting/default_lit.wgsl). Covers DepthOnly with _USE_DISTURB, _USE_MASK and
-// _USE_DISSOLVE, and HGBuffer with _NORMAL_MAP, _USE_DISTURB, _USE_DISSOLVE and _USE_MAIN2.
+// (lighting/default_lit.wgsl). Covers DepthOnly with _USE_DISTURB, _USE_MASK, _USE_DISSOLVE and
+// _USE_FRESNEL, and HGBuffer with _NORMAL_MAP, _USE_DISTURB, _USE_DISSOLVE, _USE_MAIN2 and
+// _USE_FRESNEL.
 //
 //   streams   uvA = TEXCOORD0.xy; with _InParticle uvB = TEXCOORD0.zw and custom1 = TEXCOORD1,
 //             else uvB = TEXCOORD1.xy and custom1 = 0
@@ -16,7 +17,8 @@
 //             sat(x·EdgeSharp), the color goes to EmissiveColor × edge × TintColorIntensity by
 //             edge = sat((EmissiveEdge − x)·EdgeSharp)
 //   color     Tint.rgb × vcol.rgb × TintColorIntensity × (main.rgb, or 1 when the alpha comes
-//             from red), × or + the second main map, toward the dissolve edge, ÷ exposure when
+//             from red), × or + the second main map, toward the fresnel rim (which also
+//             scales the coverage by _FresnelAffectOpacity), toward the dissolve edge, ÷ exposure when
 //             ignoring it, clamped to 0..1000; lit as the albedo with
 //             _UseLighting, else emitted — the GBuffer still carries _Metallic / _Roughness,
 //             so an emissive material keeps a faint dielectric reflection
@@ -69,23 +71,32 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
     let mask = hgrp_vfxditheralpha_mask(sets, custom1.y, disturb);
     let dissolve = hgrp_vfxditheralpha_dissolve(sets, custom1, disturb);
 
+    let facing_normal = normalize(select(-normal, normal, front_facing));
+    let view = normalize(mvp.camera_pos - input.world_position);
     let view_depth = hgrp_vfx_view_metres(input.world_position);
-    let coverage = p.tint_color.a * vcol.a * p.tint_alpha * main.a * mask * dissolve.x *
+    let rimmed = hgrp_vfxbase_fresnel(
+        vec4<f32>(
+            hgrp_vfxditheralpha_main2(
+                p.tint_color.rgb * vcol.rgb * p.tint_intensity * main.rgb,
+                sets,
+                custom1.y,
+                disturb,
+            ),
+            clamp(p.tint_color.a * vcol.a * p.tint_alpha * main.a, 0.0, 1.0),
+        ),
+        view,
+        facing_normal,
+    );
+    let coverage = rimmed.a * mask * dissolve.x *
         hgrp_vfx_near_fade(view_depth, p.near_fade, p.use_near_fade);
     let alpha = pow(clamp(coverage, 0.0, 1.0), p.dither_exp);
     if (!hgrp_vfx_dither_keep(alpha, input.position.xy, p.dither_tiling, p.dither_mode, p.dither_edge)) {
         discard;
     }
 
-    let tinted = hgrp_vfxditheralpha_main2(
-        p.tint_color.rgb * vcol.rgb * p.tint_intensity * main.rgb,
-        sets,
-        custom1.y,
-        disturb,
-    );
     let edge = p.dissolve_emissive_color.rgb * dissolve.y * p.tint_intensity;
     let rgb = clamp(
-        mix(tinted, edge, dissolve.y) * post_exposure_scale(p.ignore_post_exposure),
+        mix(rimmed.rgb, edge, dissolve.y) * post_exposure_scale(p.ignore_post_exposure),
         vec3<f32>(0.0),
         vec3<f32>(1000.0),
     );
@@ -94,9 +105,8 @@ fn fs_main(input: HGRPLitEffectVaryings, @builtin(front_facing) front_facing: bo
         p.metallic,
         p.roughness,
         1.0,
-        normalize(select(-normal, normal, front_facing)),
+        facing_normal,
     );
-    let view = normalize(mvp.camera_pos - input.world_position);
     let color = default_lit(surface, view, input.world_position) + rgb * (1.0 - p.use_lighting);
     return hgrp_debug_view(vec4<f32>(color, 1.0), input.texcoord0.xy);
 }

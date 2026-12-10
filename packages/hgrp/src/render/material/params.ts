@@ -1828,6 +1828,21 @@ export const HGRP_VFXDITHERALPHA_PARAMS: HGRPParamsStruct = {
     vec4('offset_mask_speed', 'ditherVertexOffsetMask', vector('_OffsetMaskSpeed', ZERO4)),
     vec4('offset_mask_st', 'ditherVertexOffsetMask', vector('_OffsetMaskTex_ST', IDENTITY_ST)),
     f32('offset_mask_power', 'ditherVertexOffsetMask', float('_OffsetMaskPower', 0)),
+    vec4(
+      'fresnel_color',
+      'fresnel',
+      color('_FresnelColor', WHITE),
+      'HDR rim color, a = how far it replaces the color',
+    ),
+    f32('fresnel_bias', 'fresnel', float('_FresnelBias', 0)),
+    f32('fresnel_power', 'fresnel', float('_FresnelPower', 1)),
+    f32(
+      'fresnel_flip',
+      'fresnel',
+      float('_FresnelFlip', 0.001),
+      'lerp between 1 - f (edges) and f (facing)',
+    ),
+    f32('fresnel_affect_opacity', 'fresnel', float('_FresnelAffectOpacity', 1)),
   ],
 };
 
