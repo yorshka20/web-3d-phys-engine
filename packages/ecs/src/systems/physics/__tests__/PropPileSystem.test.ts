@@ -87,6 +87,34 @@ describe('PropPileSystem', () => {
     );
   });
 
+  it('heaps only what rests on the ground: a leaf lying on a loose box stays a body', async () => {
+    const crate: RigidPropKind = {
+      id: 'crate',
+      halfExtents: [0.4, 0.15, 0.4],
+      mass: 20,
+      air: 'body',
+      material: GLTF_DEFAULT_MATERIAL,
+    };
+    createRigidProps(world, {
+      label: 'crate',
+      unit: UNIT,
+      kinds: [crate],
+      props: [{ kind: 0, position: [0.75, 0.15 * UNIT, 0.25], rotation: [0, 0, 0, 1] }],
+    });
+    // Two rows over the crate (x 0..1.5, z 0 and 0.5), two beside it on the floor
+    const { field } = leaves(8, 2);
+    field.props[6].position = [6, 2, 0];
+    field.props[7].position = [6.5, 2, 0];
+    await run(5);
+    const bodies = collision.propBodies(field)!;
+    for (let i = 0; i < 6; i++) {
+      expect(bodies[i].translation().y).toBeGreaterThan(0.2 * UNIT);
+      expect(field.pile!.holds(i)).toBe(false);
+    }
+    expect(field.pile!.holds(6)).toBe(true);
+    expect(field.pile!.holds(7)).toBe(true);
+  });
+
   it('gathers a pull’s leaves into a cluster at its center', async () => {
     const { field } = leaves(16, 0.5);
     await run(4);

@@ -612,6 +612,20 @@ export class PropPileSystem extends System {
     }
   }
 
+  // Whether a plate at `t` lies on the static ground or on the heap there (`top`): within its own
+  // half length of either, as far as one leaning on it stands
+  private onGround(
+    collision: CollisionWorldSystem,
+    kind: RigidPropKind,
+    field: RigidPropsComponent,
+    t: { x: number; y: number; z: number },
+    top: number | undefined,
+  ): boolean {
+    const reach = Math.max(kind.halfExtents[0], kind.halfExtents[2]) * field.unit;
+    if (top !== undefined && t.y - top <= reach) return true;
+    return collision.castGround([t.x, t.y, t.z], DOWN, reach) !== undefined;
+  }
+
   // Whether a plate comes to rest in its pile now: asleep where it lies, or falling onto a heap's
   // top, where it is laid down flat but for a lean
   private settle(
@@ -622,12 +636,16 @@ export class PropPileSystem extends System {
     index: number,
     collision: CollisionWorldSystem,
   ): boolean {
-    if (body.isSleeping()) return true;
-    const v = body.linvel();
-    if (Math.hypot(v.x, v.y, v.z) < SETTLED * field.unit && collision.touching(body)) return true;
     const t = body.translation();
     const half = this.layerOf(kind, field, index) / 2;
     const top = pile.topAt(t.x, t.z);
+    const v = body.linvel();
+    const resting =
+      body.isSleeping() ||
+      (Math.hypot(v.x, v.y, v.z) < SETTLED * field.unit && collision.touching(body));
+    // A heap stands on the ground and nothing else: what lies on a box or a character would be
+    // left in the air when that moves away, so it rests in a heap only on the ground or a heap
+    if (resting) return this.onGround(collision, kind, field, t, top);
     if (top === undefined || t.y - half > top || v.y > 0) return false;
     quatOf(this.orientation, body.rotation());
     vec3.transformQuat(this.point, UP, this.orientation);
