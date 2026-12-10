@@ -33,7 +33,12 @@ import {
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import { HGRPEnums } from './effectActions';
-import { HGRP_ATTACK_SWEEP, HGRP_LANDING_BLAST, HGRP_PROP_STRIKES } from './propStrikes';
+import {
+  HGRP_ATTACK_SWEEP,
+  HGRP_LANDING_BLAST,
+  HGRP_PROP_STRIKES,
+  hgrpImpactBlast,
+} from './propStrikes';
 import { HGRP_ULTIMATE_STATES, type HGRPUltimateState } from './ultimateStates';
 
 // A character's attacks and skills as its skill data gives them (battle.json): every skill its
@@ -578,6 +583,9 @@ function marker(skill: string, at: number): CombatEvent {
 // The strikes the skills deal to the loose props: the attacks' sweeps (HGRP_ATTACK_SWEEP), the
 // blast of the plunging attack's landing (HGRP_LANDING_BLAST) and what the skills on the keys do
 // (HGRP_PROP_STRIKES), each at every hit of the skill's timeline, for as long as the hit lasts
+// The blackboard entry a skill's area of effect reads its radius from (metres)
+const REACH_KEY = 'radius';
+
 function strikeHooks(
   battle: HGRPBattle,
   base: Partial<Record<SkillKey, string>>,
@@ -608,18 +616,33 @@ function strikeHooks(
     }
     effects.set(id, { ...rule, radius });
   }
-  return [...effects].flatMap(([id, effect]) => {
+  const strike = (id: string, effect: StrikeEffect, from: number, to: number): CombatHook => {
+    const { frameRate } = skillOf(battle, id);
+    return {
+      on: marker(id, from / frameRate),
+      action: { kind: 'strike', effect, lifetime: { kind: 'window', until: to / frameRate } },
+    };
+  };
+  const hits = [...effects].flatMap(([id, effect]) => {
     const skill = battle.skills[id];
     if (!skill) return [];
-    return actionsOf(skill, 'damage').map((hit): CombatHook => ({
-      on: marker(id, hit.start / skill.frameRate),
-      action: {
-        kind: 'strike',
-        effect,
-        lifetime: { kind: 'window', until: hit.end / skill.frameRate },
-      },
-    }));
+    return actionsOf(skill, 'damage').map((hit) => strike(id, effect, hit.start, hit.end));
   });
+  // Every impact of the character's moves blasts as hard as it shakes the camera, out to the
+  // skill's reach (its blackboard radius, the landing's without one). The landing blasts already
+  const moves = new Set([...attacks.flat(), ...Object.values(base)]);
+  if (landing) moves.delete(landing);
+  const impacts = [...moves].flatMap((id) => {
+    const skill = battle.skills[id];
+    if (!skill) return [];
+    const reach =
+      ((skill.blackboard ?? []) as HGRPBlackboardEntry[]).find((entry) => entry.key === REACH_KEY)
+        ?.valueDouble ?? HGRP_LANDING_BLAST.reach;
+    return actionsOf(skill, 'cameraImpulse').map((impact) =>
+      strike(id, hgrpImpactBlast(impact.amplitude, reach), impact.start, impact.end),
+    );
+  });
+  return [...hits, ...impacts];
 }
 
 // Where the timelines of the skills the character holds create `buff` and finish it, seconds of
@@ -980,11 +1003,13 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
     const cast = ACTION_STATES.cast(skill);
     // A cast that jumps at its start (playedTimeline) passes over the timeline before
     const jumped = playedTimeline(battle, skillOf(battle, skill)).from > 0;
-    animationsOf(battle, skill).forEach((action, k) => {
+    playedParts(battle, skill).forEach(({ action, from }, k) => {
       casts[ACTION_STATES.part(cast, k)] = {
         skill,
         cast,
-        offset: action.start / frameRate,
+        // A later part's state is entered at its clip's start (its transition's offset), and
+        // its clock counts from the clip's: the timeline is at the action's start there
+        offset: action.start / frameRate - (k > 0 ? from / action.playbackSpeed : 0),
         ...(jumped && k === 0 ? { jumped } : {}),
       };
     });
@@ -992,13 +1017,12 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
   for (const jump of plan.jumps) {
     const skill = skillOf(battle, jump.skill);
     const cast = ACTION_STATES.cast(jump.skill);
-    const action = animationsOf(battle, jump.skill)[jump.to];
-    const part = playedParts(battle, jump.skill)[jump.to];
-    const into = part.clip ? jump.at * part.clip.length - part.from : 0;
+    const { action, from } = playedParts(battle, jump.skill)[jump.to];
+    // Entered where the jump lands in the clip, its clock counting from the clip's start
     casts[ACTION_STATES.jumped(cast, jump.to)] = {
       skill: jump.skill,
       cast,
-      offset: action.start / skill.frameRate + into / action.playbackSpeed,
+      offset: action.start / skill.frameRate - from / action.playbackSpeed,
       jumped: true,
     };
   }
