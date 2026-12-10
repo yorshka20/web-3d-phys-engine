@@ -2,8 +2,25 @@ import { useState } from 'react';
 import { PROCEDURAL_SHAPE_PARAMS } from '@renderer/material/procedural';
 import { LEAF_FALL_PARAMS, type LeafFallSettings } from '../../../stages/hgrp/leafFall';
 import { LEAF_PALETTES } from '../../../stages/hgrp/proceduralLooks';
-import { leafFall, leafLook, looseProps, setLeafFall, setLooseProps, stageWeather } from '../store';
-import { LazyAccordion, PaletteStrip, type SectionDefinition, SwitchField } from './ControlFields';
+import { Button } from '@radix-ui/themes';
+import { CUBE_PARAMS, type CubeSettings } from '../../../stages/hgrp/props';
+import {
+  addCubes,
+  cubes,
+  leafFall,
+  leafLook,
+  removeCubes,
+  setCube,
+  setLeafFall,
+  stageWeather,
+} from '../store';
+import {
+  LazyAccordion,
+  PaletteStrip,
+  type SectionDefinition,
+  SliderField,
+  SwitchField,
+} from './ControlFields';
 import { ParamFields } from './ParamFields';
 
 // The leaf shape's parameters shown as its look: the palette is the leaf fall's choice
@@ -19,25 +36,80 @@ export function PhysicsTab() {
   const weather = stageWeather();
   const fall = leafFall();
   const look = leafLook();
+  const cube = cubes();
+  // How many cubes one press adds or removes
+  const [count, setCount] = useState(20);
 
   const sections: SectionDefinition[] = [
-    {
-      id: 'props',
-      title: t.props,
-      defaultOpen: true,
-      render: () => (
-        <div className="hgrp-field-list">
-          <SwitchField
-            label={t.looseProps}
-            checked={looseProps()}
-            onCheckedChange={(v) => {
-              setLooseProps(v);
-              bump();
-            }}
-          />
-        </div>
-      ),
-    },
+    ...(cube
+      ? [
+          {
+            id: 'cubes',
+            title: t.cubes,
+            defaultOpen: true,
+            render: () => (
+              <div className="hgrp-field-list">
+                <ParamFields
+                  schema={CUBE_PARAMS}
+                  values={cube}
+                  labels={t}
+                  onChange={(name, value) => {
+                    setCube(name as keyof CubeSettings, value as never);
+                    bump();
+                  }}
+                />
+                <SliderField
+                  label={t.cubeCount}
+                  value={count}
+                  min={1}
+                  max={200}
+                  step={1}
+                  onChange={setCount}
+                />
+                <div className="hgrp-field-row">
+                  <span className="hgrp-field-label">{t.cubesOut(cube.count, cube.capacity)}</span>
+                </div>
+                <div className="hgrp-field-row">
+                  <Button
+                    size="1"
+                    variant="soft"
+                    disabled={cube.count >= cube.capacity}
+                    onClick={() => {
+                      addCubes(count);
+                      bump();
+                    }}
+                  >
+                    {t.addCubes}
+                  </Button>
+                  <Button
+                    size="1"
+                    variant="soft"
+                    disabled={cube.count === 0}
+                    onClick={() => {
+                      removeCubes(count);
+                      bump();
+                    }}
+                  >
+                    {t.removeCubes}
+                  </Button>
+                  <Button
+                    size="1"
+                    variant="soft"
+                    color="red"
+                    disabled={cube.count === 0}
+                    onClick={() => {
+                      removeCubes();
+                      bump();
+                    }}
+                  >
+                    {t.removeAllCubes}
+                  </Button>
+                </div>
+              </div>
+            ),
+          },
+        ]
+      : []),
     ...(weather && fall && look
       ? [
           {

@@ -174,10 +174,8 @@ export class CollisionWorldSystem extends System {
       const component = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
       this.seenProps.add(component);
       // A pooled component handed out again holds another field: its props are another list
-      const known = this.props.get(component);
-      if (known?.source !== component.props) {
-        if (known) for (const body of known.bodies) physics.removeRigidBody(body);
-        this.props.set(component, this.createProps(component));
+      if (this.props.get(component)?.source !== component.props) {
+        this.fieldBodies(component);
         changed = true;
       }
     }
@@ -242,8 +240,8 @@ export class CollisionWorldSystem extends System {
 
   /**
    * Puts a prop of a field at `position` / `rotation` (world units), at rest, `scale` times its
-   * kind's size, and into the world if it was dormant; false while the field's bodies do not
-   * exist yet.
+   * kind's size (and its mass the kind's times scale³, as the kind's material fills the bigger
+   * box), and into the world if it was dormant; false while the field's bodies do not exist yet.
    */
   placeProp(
     component: RigidPropsComponent,
@@ -252,12 +250,14 @@ export class CollisionWorldSystem extends System {
     rotation: [number, number, number, number],
     scale = 1,
   ): boolean {
-    const body = this.props.get(component)?.bodies[index];
+    const body = this.fieldBodies(component)?.bodies[index];
     if (!body) return false;
     const prop = component.props[index];
     const [hx, hy, hz] = component.kinds[prop.kind].halfExtents;
     const size = component.unit * scale;
-    body.collider(0).setHalfExtents({ x: hx * size, y: hy * size, z: hz * size });
+    const collider = body.collider(0);
+    collider.setHalfExtents({ x: hx * size, y: hy * size, z: hz * size });
+    collider.setMass(component.kinds[prop.kind].mass * scale ** 3);
     prop.scale = scale;
     const [x, y, z, w] = rotation;
     body.setEnabled(true);
@@ -267,6 +267,25 @@ export class CollisionWorldSystem extends System {
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     prop.dormant = false;
     return true;
+  }
+
+  // A field's bodies, made now when the field is newer than the last update: a prop placed the
+  // frame its field is added falls from where it was put
+  private fieldBodies(component: RigidPropsComponent): PropBodies | undefined {
+    if (!this.physics) return undefined;
+    let known = this.props.get(component);
+    if (known?.source !== component.props) {
+      if (known) for (const body of known.bodies) this.physics.removeRigidBody(body);
+      known = this.createProps(component);
+      this.props.set(component, known);
+    }
+    return known;
+  }
+
+  /** Takes a prop of a field out of the world: its body off, the prop dormant. */
+  retireProp(component: RigidPropsComponent, index: number): void {
+    this.props.get(component)?.bodies[index]?.setEnabled(false);
+    component.props[index].dormant = true;
   }
 
   /** The dynamic bodies of a prop field, in its props' order; undefined until they exist. */

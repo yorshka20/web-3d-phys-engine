@@ -42,7 +42,13 @@ import {
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
-import { hgrpLooseProps, setHGRPLooseProps } from '../../stages/hgrp/props';
+import {
+  addHGRPCubes,
+  type CubeSettings,
+  hgrpCubes,
+  removeHGRPCubes,
+  setHGRPCube,
+} from '../../stages/hgrp/props';
 import {
   hgrpLeafFall,
   hgrpLeafLookParams,
@@ -975,9 +981,23 @@ export function selectScenery(world: World, id: HGRPSceneryId | 'none'): Promise
   return selectHGRPScenery(world, id);
 }
 
-/** Whether the loose props are out. */
-export function looseProps(): boolean {
-  return connectedWorld ? hgrpLooseProps(connectedWorld) : false;
+/** The cubes' settings (CUBE_PARAMS) and how many are out. */
+export function cubes(): (CubeSettings & { count: number; capacity: number }) | undefined {
+  return connectedWorld ? hgrpCubes(connectedWorld) : undefined;
+}
+
+export function setCube<K extends keyof CubeSettings>(name: K, value: CubeSettings[K]): void {
+  if (connectedWorld) setHGRPCube(connectedWorld, name, value);
+}
+
+/** Drops cubes over the controlled character (the camera's target without one). */
+export function addCubes(count: number): void {
+  if (connectedWorld) addHGRPCubes(connectedWorld, count);
+}
+
+/** Takes cubes away at random: `count` of them, or every one. */
+export function removeCubes(count?: number): void {
+  if (connectedWorld) removeHGRPCubes(connectedWorld, count);
 }
 
 /** The scene's weather: what falls through the air with it (leaves) is the physics tab's. */
@@ -1000,11 +1020,6 @@ export function setLeafFall<K extends keyof LeafFallSettings>(
 /** The falling leaves' look, edited in place (the renderer reads it every frame). */
 export function leafLook(): Partial<ProceduralParams<'leaf'>> | undefined {
   return connectedWorld ? hgrpLeafLookParams(connectedWorld) : undefined;
-}
-
-/** Drops loose props around the controlled character, or takes them away. */
-export function setLooseProps(on: boolean): void {
-  if (connectedWorld) setHGRPLooseProps(connectedWorld, on);
 }
 
 export function saveCurrentLook(label: string): void {

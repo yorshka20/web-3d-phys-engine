@@ -2,6 +2,7 @@ import { quat } from 'gl-matrix';
 import { uniformFloat64 } from 'pure-rand/distribution/uniformFloat64';
 import { uniformInt } from 'pure-rand/distribution/uniformInt';
 import { mersenne } from 'pure-rand/generator/mersenne';
+import type { RandomGenerator } from 'pure-rand/types/RandomGenerator';
 import { createGltfBox } from '@renderer/geometry/gltfBox';
 import { createGltfGrid } from '@renderer/geometry/gltfGrid';
 import { MESH_INSTANCE, MESH_INSTANCE_FLOATS, type InstanceBatch } from '@renderer/frame/types';
@@ -14,6 +15,7 @@ import { InstanceRenderComponent } from '../components/rendering/InstanceRenderC
 import type { Component } from '../core/ecs/Component';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
+import type { CollisionWorldSystem } from '../systems/physics/CollisionWorldSystem';
 import type { Vec3 } from '../types/types';
 
 export interface RigidPropsFieldProps {
@@ -115,4 +117,128 @@ export function scatterProps(props: ScatterProps): RigidProp[] {
     }
   });
   return out;
+}
+
+/** Where a field's dormant props are let go from: a disc about `focus`, `height` above it. */
+export interface PropDrop {
+  kind: number;
+  // World units
+  focus: Vec3;
+  radius: number;
+  height: number;
+  // What each prop's size is drawn from, times its kind's
+  size: [number, number];
+}
+
+/**
+ * Lets up to `count` of a field's dormant props of `drop.kind` fall: each at a random place over
+ * the disc, a quarter of the height either way, a random turn and size, at rest. Returns how
+ * many fell: fewer when the kind runs out of dormant props or the bodies do not exist yet.
+ */
+export function dropProps(
+  collision: CollisionWorldSystem,
+  entity: Entity,
+  count: number,
+  drop: PropDrop,
+  generator: RandomGenerator,
+): number {
+  const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+  const next = () => uniformFloat64(generator);
+  const owners = slotOwners(field, drop.kind);
+  const rotation = quat.create();
+  let live = field.liveCounts()[drop.kind];
+  let dropped = 0;
+  // A kind's live props hold its first slots, so the one dropped next is the next slot's
+  while (dropped < count && live < owners.length) {
+    const r = drop.radius * Math.sqrt(next());
+    const a = 2 * Math.PI * next();
+    quat.fromEuler(rotation, 360 * next(), 360 * next(), 360 * next());
+    const placed = collision.placeProp(
+      field,
+      owners[live],
+      [
+        drop.focus[0] + r * Math.cos(a),
+        drop.focus[1] + drop.height * (0.75 + 0.5 * next()),
+        drop.focus[2] + r * Math.sin(a),
+      ],
+      [rotation[0], rotation[1], rotation[2], rotation[3]],
+      drop.size[0] + (drop.size[1] - drop.size[0]) * next(),
+    );
+    if (!placed) break;
+    live++;
+    dropped++;
+  }
+  showLive(entity);
+  return dropped;
+}
+
+/**
+ * Takes up to `count` of a field's live props, picked at random, out of the world. Each kind's
+ * live props keep its first slots: the retired prop trades slots with the kind's last live one.
+ * Returns how many were taken.
+ */
+export function retireProps(
+  collision: CollisionWorldSystem,
+  entity: Entity,
+  count: number,
+  generator: RandomGenerator,
+): number {
+  const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+  const batches = entity.getComponent<InstanceRenderComponent>(
+    InstanceRenderComponent.componentName,
+  ).batches;
+  const live: number[] = [];
+  field.props.forEach((prop, i) => {
+    if (!prop.dormant) live.push(i);
+  });
+  const owners = field.kinds.map((_, kind) => slotOwners(field, kind));
+  const counts = field.liveCounts();
+  let retired = 0;
+  for (; retired < count && live.length > 0; retired++) {
+    // A random live prop, swapped out of the list
+    const pick = uniformInt(generator, 0, live.length - 1);
+    const index = live[pick];
+    live[pick] = live[live.length - 1];
+    live.pop();
+    const kind = field.props[index].kind;
+    const last = owners[kind][--counts[kind]];
+    const from = field.slots[index];
+    const to = field.slots[last];
+    field.slots[index] = to;
+    field.slots[last] = from;
+    owners[kind][from] = last;
+    owners[kind][to] = index;
+    // The slots' params (a procedural prop's seed) go with their props
+    const { records } = batches[kind];
+    if (records.kind === 'upload') {
+      const a = from * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params;
+      const b = to * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params;
+      const param = records.data[a];
+      records.data[a] = records.data[b];
+      records.data[b] = param;
+    }
+    collision.retireProp(field, index);
+  }
+  showLive(entity);
+  return retired;
+}
+
+// Which prop holds each slot of a kind's batch
+function slotOwners(field: RigidPropsComponent, kind: number): number[] {
+  const owners: number[] = [];
+  field.props.forEach((prop, i) => {
+    if (prop.kind === kind) owners[field.slots[i]] = i;
+  });
+  return owners;
+}
+
+// Draws each kind's live props: they hold its first slots
+function showLive(entity: Entity): void {
+  const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+  const live = field.liveCounts();
+  entity
+    .getComponent<InstanceRenderComponent>(InstanceRenderComponent.componentName)
+    .batches.forEach((batch, kind) => {
+      if (batch.records.kind === 'upload') batch.records.count = live[kind];
+    });
 }

@@ -5,17 +5,20 @@ import { Transform3DComponent } from '@ecs/components/physics/Transform3DCompone
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { createRigidProps, scatterProps } from '@ecs/entities/rigidProps';
+import { PropEmitterComponent } from '@ecs/components/physics/PropEmitterComponent';
+import { InstanceRenderComponent } from '@ecs/components/rendering/InstanceRenderComponent';
+import type { Entity } from '@ecs/core/ecs/Entity';
+import { createRigidProps, dropProps, retireProps } from '@ecs/entities/rigidProps';
 import { CollisionWorldSystem } from '@ecs/systems/physics/CollisionWorldSystem';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import type { Vec3 } from '@ecs/types/types';
 import { GLTF_DEFAULT_MATERIAL, type GLTFMaterial } from '@renderer/assets/GltfModel';
+import type { ParamSchema, ParamValues } from '@renderer/params/schema';
 import { hgrpStage } from './characters';
 import { hgrpLeafLook } from './proceduralLooks';
 
-// Loose props to try the physics on: leaves that air lifts, and boxes it barely moves
-
-const LABEL = 'hgrp-loose-props';
+// Loose props to try the physics on: cubes added and removed by hand, and the leaf the leaf fall
+// lets down
 
 function look(key: string, color: [number, number, number], roughness: number): GLTFMaterial {
   return {
@@ -38,50 +41,174 @@ export function hgrpLeafProp(materialKey: string): RigidPropKind {
   };
 }
 
-// Colours linear
-const KINDS: RigidPropKind[] = [
-  hgrpLeafProp('hgrp-loose-props:leaf'),
-  {
-    id: 'box',
-    halfExtents: [0.06, 0.06, 0.06],
-    mass: 0.3,
-    air: 'body',
-    material: look('box', [0.45, 0.3, 0.15], 0.6),
-  },
-];
-const COUNTS = [320, 24];
-// Metres: the disc they fall on, and how high above its ground they drop from
-const RADIUS = 3;
-const DROP = 1;
+const CUBES = 'hgrp-cubes';
+// How many cubes can be out at once
+const CUBE_CAPACITY = 1000;
+// Metres: a cube's edge at size 1, and the disc over the character added cubes drop from
+const CUBE_EDGE = 0.1;
+const DROP_RADIUS = 3;
+const DROP_HEIGHT = 3;
 
-/** Whether the loose props are out. */
-export function hgrpLooseProps(world: World): boolean {
-  return world.getEntitiesWithComponents([RigidPropsComponent]).some((e) => e.getLabel() === LABEL);
+/**
+ * The cubes' settings. They live on the cube field's entity (the emitter's sizes, the kind's
+ * mass and colour) and apply to cubes added after a change; the colour shows on every cube.
+ */
+export const CUBE_PARAMS = {
+  // Times the cube's edge, drawn per cube
+  size: { type: 'range', default: [0.8, 1.6], min: 0.2, max: 5, step: 0.05 },
+  // Kilograms a cubic metre
+  density: { type: 'f32', default: 250, min: 20, max: 8000, step: 10 },
+  color: { type: 'color', default: [0.45, 0.3, 0.15] },
+} as const satisfies ParamSchema;
+
+export type CubeSettings = ParamValues<typeof CUBE_PARAMS>;
+
+function cubesOf(world: World): Entity | undefined {
+  return world
+    .getEntitiesWithComponents([RigidPropsComponent, PropEmitterComponent])
+    .find((entity) => entity.getLabel() === CUBES);
+}
+
+function massOf(density: number): number {
+  return density * CUBE_EDGE ** 3;
+}
+
+// The cube field: every cube dormant until added. Its emitter lets none fall by itself (rate 0):
+// it holds where and how big added cubes drop, and their random stream
+function buildCubes(world: World): Entity {
+  const unit = hgrpStage.globalScale;
+  const { size, density, color } = CUBE_PARAMS;
+  const half = CUBE_EDGE / 2;
+  return createRigidProps(
+    world,
+    {
+      label: CUBES,
+      unit,
+      kinds: [
+        {
+          id: 'cube',
+          halfExtents: [half, half, half],
+          mass: massOf(density.default),
+          air: 'body',
+          material: look('cube', [...color.default], 0.6),
+        },
+      ],
+      props: Array.from({ length: CUBE_CAPACITY }, () => ({
+        kind: 0,
+        position: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        dormant: true,
+      })),
+    },
+    [
+      world.createComponent(PropEmitterComponent, {
+        source: 'leaves',
+        rate: 0,
+        size: [...size.default],
+        radius: DROP_RADIUS * unit,
+        height: DROP_HEIGHT * unit,
+        seed: 5,
+      }),
+    ],
+  );
+}
+
+/** The cubes' settings and how many are out. */
+export function hgrpCubes(world: World): CubeSettings & { count: number; capacity: number } {
+  const entity = cubesOf(world);
+  if (!entity) {
+    const { size, density, color } = CUBE_PARAMS;
+    return {
+      size: [...size.default],
+      density: density.default,
+      color: [...color.default],
+      count: 0,
+      capacity: CUBE_CAPACITY,
+    };
+  }
+  const emitter = entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName);
+  const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+  const kind = field.kinds[0];
+  const [r, g, b] = (kind.material as GLTFMaterial).baseColorFactor;
+  return {
+    size: [emitter.size[0], emitter.size[1]],
+    density: kind.mass / CUBE_EDGE ** 3,
+    color: [r, g, b],
+    count: field.liveCounts()[0],
+    capacity: field.props.length,
+  };
+}
+
+export function setHGRPCube<K extends keyof CubeSettings>(
+  world: World,
+  name: K,
+  value: CubeSettings[K],
+): void {
+  const entity = cubesOf(world) ?? buildCubes(world);
+  const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+  const kind = field.kinds[0];
+  switch (name) {
+    case 'size':
+      entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName).size = [
+        ...(value as [number, number]),
+      ];
+      break;
+    case 'density':
+      kind.mass = massOf(value as number);
+      break;
+    case 'color': {
+      // A material's uniforms are written when its key is first seen: a new colour, a new key
+      const [r, g, b] = value as CubeSettings['color'];
+      kind.material = look(`cube:${r},${g},${b}`, [r, g, b], 0.6);
+      const batch = entity.getComponent<InstanceRenderComponent>(
+        InstanceRenderComponent.componentName,
+      ).batches[0];
+      batch.material = kind.material;
+      batch.materialKey = kind.material.materialKey;
+      break;
+    }
+  }
 }
 
 /**
- * Drops the loose props around the controlled character (the camera's target when none is
- * controlled), or takes them away.
+ * Drops `count` cubes from the air over the controlled character (the camera's target when none
+ * is controlled); returns how many dropped: fewer once every cube is out.
  */
-export function setHGRPLooseProps(world: World, on: boolean): void {
-  for (const entity of world.getEntitiesWithComponents([RigidPropsComponent])) {
-    if (entity.getLabel() === LABEL) world.removeEntity(entity);
-  }
-  if (!on) return;
+export function addHGRPCubes(world: World, count: number): number {
+  const collision = collisionOf(world);
+  if (!collision) return 0;
+  const entity = cubesOf(world) ?? buildCubes(world);
+  const emitter = entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName);
   const unit = hgrpStage.globalScale;
-  const center = groundUnder(world, focusOf(world), unit);
-  createRigidProps(world, {
-    label: LABEL,
-    unit,
-    kinds: KINDS,
-    props: scatterProps({
-      center,
-      radius: RADIUS * unit,
-      height: DROP * unit,
-      counts: COUNTS,
-      seed: 1,
-    }),
-  });
+  return dropProps(
+    collision,
+    entity,
+    count,
+    {
+      kind: 0,
+      focus: groundUnder(world, focusOf(world), unit),
+      radius: emitter.radius,
+      height: emitter.height,
+      size: emitter.size,
+    },
+    emitter.generator,
+  );
+}
+
+/** Takes `count` cubes, picked at random, away (every cube without a count). */
+export function removeHGRPCubes(world: World, count = Infinity): number {
+  const collision = collisionOf(world);
+  const entity = cubesOf(world);
+  if (!collision || !entity) return 0;
+  const emitter = entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName);
+  return retireProps(collision, entity, count, emitter.generator);
+}
+
+function collisionOf(world: World): CollisionWorldSystem | null {
+  return world.getSystem<CollisionWorldSystem>(
+    CollisionWorldSystem.systemName,
+    SystemPriorities.RENDER,
+  );
 }
 
 function focusOf(world: World): Vec3 {
@@ -95,11 +222,7 @@ function focusOf(world: World): Vec3 {
 
 // The ground below `point` (the floor's height where the collision world has none)
 function groundUnder(world: World, point: Vec3, unit: number): Vec3 {
-  const collision = world.getSystem<CollisionWorldSystem>(
-    CollisionWorldSystem.systemName,
-    SystemPriorities.RENDER,
-  );
-  const hit = collision?.castGround(
+  const hit = collisionOf(world)?.castGround(
     [point[0], point[1] + 2 * unit, point[2]],
     [0, -1, 0],
     10 * unit,
