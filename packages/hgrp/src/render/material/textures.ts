@@ -303,6 +303,8 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXCharacterGrowing: [],
     // The shape mask (.r) and the noise
     FogSimple: ['_MainTex', '_NoiseTex'],
+    // _USE_NOISE3D's 3D noise is not implemented: no shipped material enables it
+    VFXFakeVolumeFog: [],
     VFXDecal: [
       '_MainTex',
       '_MaskTex',

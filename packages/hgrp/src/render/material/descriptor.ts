@@ -61,6 +61,8 @@ export type HGRPShaderVariant =
   // HGRP/FogSimple: unlit fog cards, a radial mask under a noise, faded by distance, height and
   // the scene depth behind them
   | 'FogSimple'
+  // HGRP/Effect/VFXFakeVolumeFog: a box of fog, thick by the length of the view ray inside it
+  | 'VFXFakeVolumeFog'
   // HGRP/Foliage/Leaf: alpha-tested two-sided leaves (the scene foliage, and the flowers some
   // effects hold), drawn through the deferred "Two sided foliage" model
   | 'Leaf';
@@ -111,13 +113,17 @@ export function hgrpDepthWriteProperty(variant: HGRPShaderVariant): string {
 // Pass state a variant's shader fixes rather than reading from a property. VFXDecal draws its
 // box's back faces where they lie behind the opaque scene (`Cull Front`, `ZTest Greater`), so a
 // decal shades every scene pixel inside its box, the camera inside it included.
+// VFXFakeVolumeFog draws its box's back faces too, blending premultiplied (`Blend One
+// OneMinusSrcAlpha`) whatever _SrcBlend / _DstBlend hold.
 interface HGRPFixedPassState {
   cullMode: FaceCulling;
-  depthCompare: GPUCompareFunction;
+  depthCompare?: GPUCompareFunction;
+  blendMode?: HGRPBlendMode;
 }
 
 const HGRP_FIXED_PASS_STATE: Partial<Record<HGRPShaderVariant, HGRPFixedPassState>> = {
   VFXDecal: { cullMode: 'front', depthCompare: 'greater' },
+  VFXFakeVolumeFog: { cullMode: 'front', blendMode: 'premultiplied' },
 };
 
 // The depth test a variant's shader fixes, undefined where the material's state decides.
@@ -508,10 +514,14 @@ export function createHGRPMaterialFromPreset(
   // material carries neither _SurfaceType nor blend factors. So is VFXDecal: its one pass
   // blends with _SrcBlend / _DstBlend whatever _SurfaceType says (which only feeds its
   // responsive-transparency output), and every exported decal sits in the transparent queue.
-  // FogSimple has no _SurfaceType: its one forward pass always blends (ZWrite Off).
+  // FogSimple and VFXFakeVolumeFog have no _SurfaceType: their one forward pass always blends
+  // (ZWrite Off).
   const overlayShadow = variant === 'CharacterNPR_OverlayShadow';
   const alphaMode: AlphaMode =
-    overlayShadow || variant === 'VFXDecal' || variant === 'FogSimple'
+    overlayShadow ||
+    variant === 'VFXDecal' ||
+    variant === 'FogSimple' ||
+    variant === 'VFXFakeVolumeFog'
       ? 'blend'
       : floats._SurfaceType === 1
         ? 'blend'
@@ -533,7 +543,9 @@ export function createHGRPMaterialFromPreset(
     alphaMode,
     alphaCutoff: floats._AlphaClipThreshold ?? 0.5,
     cullMode: hgrpFaceCulling(variant, floats),
-    blendMode: overlayShadow ? 'multiply' : hgrpBlendMode(floats),
+    blendMode: overlayShadow
+      ? 'multiply'
+      : (HGRP_FIXED_PASS_STATE[variant]?.blendMode ?? hgrpBlendMode(floats)),
     eyeLayer: hgrpEyeLayer(variant, floats),
     permutation: { variant, enabled: [] },
     keywords: preset.keywords,

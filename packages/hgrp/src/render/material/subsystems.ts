@@ -63,6 +63,7 @@ export type HGRPSubsystemId =
   | 'vertexOffsetMask'
   | 'vfxIce'
   | 'fogSimple'
+  | 'fakeVolumeFog'
   | 'iceParallax'
   | 'iceFresnel'
   | 'iceDissolveTex'
@@ -657,6 +658,9 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // HGRP/FogSimple (materials/HGRPFogSimple.wgsl): unlit fog, the shape mask thinned by the
   // noise. _USE_SOFTBLEND is softBlend; _USE_LIGHTING and _USE_FOG are not implemented.
   { id: 'fogSimple', shaders: ['FogSimple'], textures: ['_MainTex', '_NoiseTex'] },
+  // HGRP/Effect/VFXFakeVolumeFog (materials/HGRPVfxFakeVolumeFog.wgsl): unlit box fog.
+  // _USE_NOISE3D and _USE_FOG are not implemented.
+  { id: 'fakeVolumeFog', shaders: ['VFXFakeVolumeFog'] },
   // HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl): unlit, the main map under a tint plus the
   // NRE map's normal (for the rim) and emissive mask. Its keywords are static subsystems.
   { id: 'vfxIce', shaders: ['VFXIce'], textures: ['_MainTex', '_NREMap'] },

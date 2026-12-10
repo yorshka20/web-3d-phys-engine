@@ -2560,6 +2560,45 @@ export const HGRP_FOGSIMPLE_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPVfxFakeVolumeFogParams — HGRP/Effect/VFXFakeVolumeFog
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXFAKEVOLUMEFOG_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxFakeVolumeFogParams',
+  uniformVar: 'hgrp_vfxfakevolumefog',
+  variants: ['VFXFakeVolumeFog'],
+  header:
+    'Uniform block for HGRP/Effect/VFXFakeVolumeFog (materials/HGRPVfxFakeVolumeFog.wgsl, its\n' +
+    'ForwardOnly pass): the fog color, its density along the view ray inside the unit box, the\n' +
+    'edge, height and distance fades.',
+  fields: [
+    vec4('fog_color', 'fakeVolumeFog', color('_FogColor', WHITE), 'a scales the density'),
+    f32('tint_alpha', 'fakeVolumeFog', float('_TintColorAlpha', 1)),
+    f32('fog_exponent', 'fakeVolumeFog', float('_FogExponent', 0.005)),
+    f32('fog_density', 'fakeVolumeFog', float('_FogDensity', 1)),
+    f32('height_offset', 'fakeVolumeFog', float('_HeightOffset', 0.5)),
+    f32('height_falloff', 'fakeVolumeFog', float('_HeightFalloff', 1)),
+    f32('vertical_falloff_min', 'fakeVolumeFog', float('_VerticalFalloffMin', 1)),
+    f32('vertical_falloff_max', 'fakeVolumeFog', float('_VerticalFalloffMax', 1)),
+    f32('cube_edge_fade', 'fakeVolumeFog', float('_CubEdgeFade', 0.5)),
+    f32('near_fade_distance', 'fakeVolumeFog', float('_NearFadeDistance', 0.001)),
+    f32(
+      'intensity_fade_use_center',
+      'fakeVolumeFog',
+      float('_FogIntensityFadeUseCenter', 0),
+      'fade by the origin distance, else the fragment distance',
+    ),
+    f32('intensity_fade_distance', 'fakeVolumeFog', float('_FogIntensityFadeDistance', 1000)),
+    f32('can_walk_in', 'fakeVolumeFog', float('_canWalkIn', 0)),
+    f32('near_display', 'fakeVolumeFog', float('_nearDisplay', 0)),
+    f32('near_display_distance', 'fakeVolumeFog', float('_NearDisplayDistance', 10)),
+    f32('depth_start', 'fakeVolumeFog', float('_FogDepthStart', 0)),
+    f32('depth_end', 'fakeVolumeFog', float('_FogDepthEnd', 0)),
+    f32('ignore_post_exposure', 'fakeVolumeFog', float('_IgnorePostExposure', 1)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2577,6 +2616,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_VFXDECAL_PARAMS,
   HGRP_LEAF_PARAMS,
   HGRP_FOGSIMPLE_PARAMS,
+  HGRP_VFXFAKEVOLUMEFOG_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {
