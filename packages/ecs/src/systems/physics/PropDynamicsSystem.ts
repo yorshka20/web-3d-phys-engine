@@ -130,7 +130,7 @@ export class PropDynamicsSystem extends System {
           records.data,
           field.slots[i] * MESH_INSTANCE_FLOATS,
           body,
-          field.drawScale(field.props[i].kind),
+          field.drawScale(i),
           this.rotation,
         );
       }

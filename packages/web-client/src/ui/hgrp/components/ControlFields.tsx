@@ -60,6 +60,56 @@ export function SliderField({
   );
 }
 
+interface RangeFieldProps {
+  label: string;
+  value: readonly [number, number];
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: [number, number]) => void;
+}
+
+/** An interval [low, high]: a slider with two thumbs. */
+export function RangeField({ label, value, min, max, step = 0.01, onChange }: RangeFieldProps) {
+  const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
+  return (
+    <div className="hgrp-field-block">
+      <div className="hgrp-field-header">
+        <span className="hgrp-field-label" title={label}>
+          {label}
+        </span>
+        <span className="hgrp-mono">
+          {value[0].toFixed(decimals)} – {value[1].toFixed(decimals)}
+        </span>
+      </div>
+      <Slider
+        size="1"
+        min={min}
+        max={max}
+        step={step}
+        minStepsBetweenThumbs={0}
+        value={[value[0], value[1]]}
+        onValueChange={([low, high]) => onChange([low, high])}
+      />
+    </div>
+  );
+}
+
+/** A row of colour swatches (linear RGB shown as is), to show what a choice holds. */
+export function PaletteStrip({ colors }: { colors: readonly (readonly number[])[] }) {
+  return (
+    <div className="hgrp-palette-strip">
+      {colors.map((color, i) => (
+        <span
+          key={i}
+          className="hgrp-color-swatch"
+          style={{ backgroundColor: floatToHex(color) }}
+        />
+      ))}
+    </div>
+  );
+}
+
 interface SwitchFieldProps {
   label: string;
   checked: boolean;

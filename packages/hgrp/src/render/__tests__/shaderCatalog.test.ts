@@ -425,9 +425,10 @@ describe('HGRP derived shader modules', () => {
         ...createShaderModules().filter((module) => /^(procedural_instanced|scene_shadow_procedural)\+/.test(module.id)),
       ];
       for (const module of modules) {
+        // As the compiler composes it: generated param blocks included
         fs.writeFileSync(
           path.join(dir, `${module.id.replace(/[^\w+.-]/g, '_')}.wgsl`),
-          compose(module),
+          composeShaderSource(module, hgrpShaderFragment),
         );
       }
       // The standalone depth-only passes, spliced as DepthPrepass.ts / CharacterShadowPass.ts

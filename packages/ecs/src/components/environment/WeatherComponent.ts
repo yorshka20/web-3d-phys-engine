@@ -1,4 +1,5 @@
 import { Component } from '../../core/ecs/Component';
+import type { ParamSchema } from '@renderer/params/schema';
 import type { WetnessSettings } from './wetness';
 
 /** Intensities the draws of every exposed character take instead of their own (preview). */
@@ -10,6 +11,26 @@ export interface WeatherPreview {
   // World height of the waterline the `wet` channel soaks up to
   waterlineY: number;
 }
+
+const intensity = { type: 'f32', default: 0, min: 0, max: 100, step: 1 } as const;
+const share = { type: 'f32', default: 0, min: 0, max: 1, step: 0.01 } as const;
+
+/** The weather's fields a user sets, as controls: rain and snow and how hard. */
+export const WEATHER_PARAMS = {
+  raining: { type: 'bool', default: false },
+  rainIntensity: intensity,
+  snowing: { type: 'bool', default: false },
+  snowIntensity: intensity,
+} as const satisfies ParamSchema;
+
+/** The preview's fields (WeatherPreview), as controls. */
+export const WEATHER_PREVIEW_PARAMS = {
+  rain: { ...share, default: 1 },
+  wetGlobal: { ...share, default: 1, label: 'wetness' },
+  wet: { ...share, label: 'soak' },
+  waterlineY: { type: 'f32', default: 0, min: -2, max: 10, step: 0.05, label: 'waterline' },
+  snow: share,
+} as const satisfies ParamSchema;
 
 export interface WeatherComponentProps {
   settings?: WetnessSettings;
@@ -35,9 +56,8 @@ export class WeatherComponent extends Component {
   snowSettings: WetnessSettings | undefined;
   snowing = false;
   snowIntensity = 0;
-  // Leaves falling through the air (drift fields), on the same 0..100 scale; nothing gets wet
+  // Leaves falling (the prop emitters, PropEmitterSystem, at their own rates); nothing gets wet
   leavesFalling = false;
-  leafIntensity = 0;
   preview: WeatherPreview | undefined = undefined;
 
   constructor(props: WeatherComponentProps = {}) {
@@ -61,7 +81,6 @@ export class WeatherComponent extends Component {
     this.snowing = false;
     this.snowIntensity = 0;
     this.leavesFalling = false;
-    this.leafIntensity = 0;
     this.preview = undefined;
   }
 }

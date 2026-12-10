@@ -161,14 +161,14 @@ fn fs_main(input: ProceduralVertexOutput) -> @location(0) vec4<f32> {
     var surface: DefaultLitSurface;
     surface.albedo = shape.albedo * input.tint;
     surface.metallic = 0.0;
-    surface.roughness = clamp(material.surface.x, 0.02, 1.0);
+    surface.roughness = clamp(material.roughness, 0.02, 1.0);
     surface.occlusion = 1.0;
     surface.normal = normal;
     var color = default_lit(surface, view, input.world_position);
 
     // The key light behind the surface, filtered through it by its own colour
     let light = key_light_dir();
-    let through = clamp(-dot(normal, light), 0.0, 1.0) * material.surface.y * (1.0 - shape.thickness);
+    let through = clamp(-dot(normal, light), 0.0, 1.0) * material.transmission * (1.0 - shape.thickness);
     color += surface.albedo * through * scene_lighting.light_color.rgb *
         sample_scene_shadow(input.world_position, -normal);
     return vec4<f32>(color, 1.0);

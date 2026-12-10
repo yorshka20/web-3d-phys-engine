@@ -1,7 +1,13 @@
-import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
+import {
+  WEATHER_PARAMS,
+  WEATHER_PREVIEW_PARAMS,
+  type WeatherComponent,
+} from '@ecs/components/environment/WeatherComponent';
 import type { WindComponent } from '@ecs/components/environment/WindComponent';
+import { paramDefaults } from '@renderer/params/schema';
 import { SliderField, SwitchField } from './ControlFields';
 import { useMessages } from './messages';
+import { ParamFields } from './ParamFields';
 import { WindCompass } from './WindCompass';
 
 interface WeatherFieldsProps {
@@ -24,43 +30,19 @@ export function WeatherFields({ weather, wind, onChange }: WeatherFieldsProps) {
 
   return (
     <div className="hgrp-field-list">
-      <SwitchField
-        label={t.raining}
-        checked={weather.raining}
-        onCheckedChange={(v) => {
-          weather.raining = v;
-          if (v && weather.rainIntensity <= 0) weather.rainIntensity = 60;
-          onChange();
-        }}
-      />
-      <SliderField
-        label={t.rainIntensity}
-        value={weather.rainIntensity}
-        min={0}
-        max={100}
-        step={1}
-        onChange={(v) => {
-          weather.rainIntensity = v;
-          onChange();
-        }}
-      />
-      <SwitchField
-        label={t.snowing}
-        checked={weather.snowing}
-        onCheckedChange={(v) => {
-          weather.snowing = v;
-          if (v && weather.snowIntensity <= 0) weather.snowIntensity = 60;
-          onChange();
-        }}
-      />
-      <SliderField
-        label={t.snowIntensity}
-        value={weather.snowIntensity}
-        min={0}
-        max={100}
-        step={1}
-        onChange={(v) => {
-          weather.snowIntensity = v;
+      <ParamFields
+        schema={WEATHER_PARAMS}
+        values={weather}
+        labels={t}
+        onChange={(name, value) => {
+          (weather as unknown as Record<string, unknown>)[name] = value;
+          // Turned on at no intensity, it would show nothing
+          if (value === true && name === 'raining' && weather.rainIntensity <= 0) {
+            weather.rainIntensity = 60;
+          }
+          if (value === true && name === 'snowing' && weather.snowIntensity <= 0) {
+            weather.snowIntensity = 60;
+          }
           onChange();
         }}
       />
@@ -84,51 +66,17 @@ export function WeatherFields({ weather, wind, onChange }: WeatherFieldsProps) {
         label={t.preview}
         checked={preview !== undefined}
         onCheckedChange={(v) => {
-          weather.preview = v
-            ? { rain: 1, wetGlobal: 1, wet: 0, snow: 0, waterlineY: 0 }
-            : undefined;
+          weather.preview = v ? paramDefaults(WEATHER_PREVIEW_PARAMS) : undefined;
           onChange();
         }}
       />
       {preview && (
-        <>
-          <SliderField
-            label={t.rain}
-            value={preview.rain}
-            min={0}
-            max={1}
-            onChange={(v) => setPreview({ rain: v })}
-          />
-          <SliderField
-            label={t.wetness}
-            value={preview.wetGlobal}
-            min={0}
-            max={1}
-            onChange={(v) => setPreview({ wetGlobal: v })}
-          />
-          <SliderField
-            label={t.soak}
-            value={preview.wet}
-            min={0}
-            max={1}
-            onChange={(v) => setPreview({ wet: v })}
-          />
-          <SliderField
-            label={t.waterline}
-            value={preview.waterlineY}
-            min={-2}
-            max={10}
-            step={0.05}
-            onChange={(v) => setPreview({ waterlineY: v })}
-          />
-          <SliderField
-            label={t.snow}
-            value={preview.snow}
-            min={0}
-            max={1}
-            onChange={(v) => setPreview({ snow: v })}
-          />
-        </>
+        <ParamFields
+          schema={WEATHER_PREVIEW_PARAMS}
+          values={preview}
+          labels={t}
+          onChange={(name, value) => setPreview({ [name]: value })}
+        />
       )}
     </div>
   );

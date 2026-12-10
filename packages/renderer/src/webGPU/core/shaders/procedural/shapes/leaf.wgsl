@@ -1,7 +1,7 @@
 // A broad leaf on texcoord 0: u runs from the stalk (0) to the tip (1), v across, the midrib at
 // v = 0.5. Its seed picks the outline (an ovate-to-lanceolate profile, its width, the teeth along
-// the edge and the lobes), the veins and the colours. Controls (ProceduralMaterial.detail):
-// x teeth, y lobes, z curl, w dryness (brown blotches and edges).
+// the edge and the lobes), the veins and its colour from the palette. Controls (material):
+// teeth, lobes, curl (curl, cup and twist), dryness (blotches and edges of dryColor).
 
 const LEAF_STALK: f32 = 0.14;
 
@@ -15,17 +15,17 @@ fn leaf_half_width(t: f32, seed: u32) -> f32 {
     var w = width * pow(t, a) * pow(1.0 - t, b) / norm;
     // Lobes: narrow notches at the lobes' joints
     let lobes = floor(seed_range(seed, 4u, 2.0, 4.0)) + 0.5;
-    w *= 1.0 - 0.55 * material.detail.y * pow(1.0 - abs(sin(3.14159265 * lobes * t)), 8.0);
+    w *= 1.0 - 0.55 * material.lobes * pow(1.0 - abs(sin(3.14159265 * lobes * t)), 8.0);
     // Teeth pointing to the tip
     let teeth = seed_range(seed, 5u, 12.0, 28.0);
-    w *= 1.0 - 0.1 * material.detail.x * fract(t * teeth);
+    w *= 1.0 - 0.1 * material.teeth * fract(t * teeth);
     return w;
 }
 
 fn shape_bend(p: vec3<f32>, uv: vec2<f32>, seed: u32) -> vec3<f32> {
-    let curl = material.detail.z * seed_range(seed, 10u, -0.25, 0.5);
-    let cup = material.detail.z * seed_range(seed, 11u, 0.05, 0.6);
-    let twist = material.detail.z * seed_range(seed, 12u, -0.25, 0.25);
+    let curl = material.curl * seed_range(seed, 10u, -0.25, 0.5);
+    let cup = material.curl * seed_range(seed, 11u, 0.05, 0.6);
+    let twist = material.curl * seed_range(seed, 12u, -0.25, 0.25);
     let across = uv.y - 0.5;
     return p + vec3<f32>(0.0, curl * uv.x * uv.x + cup * across * across + twist * uv.x * across, 0.0);
 }
@@ -48,11 +48,16 @@ fn shape_sample(uv: vec2<f32>, seed: u32) -> ShapeSample {
 
     let offset = vec2<f32>(seed_random(seed, 30u), seed_random(seed, 31u)) * 97.0;
     let mottle = noise_2d(uv * vec2<f32>(7.0, 4.0) + offset);
-    var albedo = mix(material.color0.rgb, material.color1.rgb, clamp(seed_random(seed, 32u) * 0.8 + 0.4 * mottle - 0.1, 0.0, 1.0));
-    let dryness = material.detail.w * seed_random(seed, 33u);
+    // One palette colour by the seed, mottled toward the next
+    let count = u32(max(material.palette_count, 1));
+    let pick = min(u32(seed_random(seed, 32u) * f32(count)), count - 1u);
+    let base = material.palette[pick].rgb;
+    let next = material.palette[(pick + 1u) % count].rgb;
+    var albedo = mix(base, next, clamp(0.5 * mottle - 0.1, 0.0, 1.0));
+    let dryness = material.dryness * seed_random(seed, 33u);
     let blotch = smoothstep(0.6, 0.8, noise_2d(uv * 9.0 + offset.yx)) * dryness;
     let edge = (1.0 - smoothstep(0.0, 0.06, -out.distance)) * dryness;
-    albedo = mix(albedo, material.color2.rgb, clamp(max(blotch, edge) + 0.5 * dryness * dryness, 0.0, 1.0));
+    albedo = mix(albedo, material.dryColor, clamp(max(blotch, edge) + 0.5 * dryness * dryness, 0.0, 1.0));
     out.albedo = albedo * (1.0 + 0.35 * vein);
 
     // The blade sags away from the midrib and between the side veins

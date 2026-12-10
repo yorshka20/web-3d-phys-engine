@@ -1,16 +1,8 @@
 import { VertexFormat } from '@renderer/geometry';
+import type { ParamDefinition, ParamSchema } from '../../../../params/schema';
 
-/**
- * Shader parameter definition for runtime configuration
- */
-export interface ShaderParamDefinition {
-  type: 'f32' | 'i32' | 'bool' | 'vec2' | 'vec3' | 'vec4' | 'mat3' | 'mat4';
-  defaultValue: number | boolean | number[];
-  description?: string;
-  min?: number;
-  max?: number;
-  step?: number;
-}
+/** One runtime parameter of a shader module (a field of its ParamSchema). */
+export type ShaderParamDefinition = ParamDefinition;
 
 export type ShaderDefine = Record<string, number | boolean | number[]>;
 
@@ -58,7 +50,10 @@ export interface ShaderModule {
   compilationOptions: ShaderCompilationOptions;
 
   // Runtime parameters that can be overridden
-  runtimeParams?: Record<string, ShaderParamDefinition>;
+  runtimeParams?: ParamSchema;
+  // Further parameter blocks the module's WGSL reads, by struct name: each struct is generated
+  // from its schema (params/layout.ts), the binding that holds it is the module's own
+  paramStructs?: Readonly<Record<string, ParamSchema>>;
 
   // Render state requirements (render modules)
   renderState?: RenderStateConfig;

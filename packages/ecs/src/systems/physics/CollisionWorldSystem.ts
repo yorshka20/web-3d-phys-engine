@@ -5,7 +5,7 @@ import {
   ColliderComponent,
   type Collider3DShape,
 } from '../../components/physics/ColliderComponent';
-import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { type RigidProp, RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
@@ -71,6 +71,8 @@ interface Body {
 }
 
 interface PropBodies {
+  // The field's props the bodies were made for
+  source: readonly RigidProp[];
   bodies: RAPIER.RigidBody[];
 }
 
@@ -171,7 +173,10 @@ export class CollisionWorldSystem extends System {
     for (const entity of this.world.getEntitiesWithComponents([RigidPropsComponent])) {
       const component = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
       this.seenProps.add(component);
-      if (!this.props.has(component)) {
+      // A pooled component handed out again holds another field: its props are another list
+      const known = this.props.get(component);
+      if (known?.source !== component.props) {
+        if (known) for (const body of known.bodies) physics.removeRigidBody(body);
         this.props.set(component, this.createProps(component));
         changed = true;
       }
@@ -236,24 +241,31 @@ export class CollisionWorldSystem extends System {
   }
 
   /**
-   * Puts a prop of a field at `position` / `rotation` (world units), at rest, and into the world
-   * if it was dormant; false while the field's bodies do not exist yet.
+   * Puts a prop of a field at `position` / `rotation` (world units), at rest, `scale` times its
+   * kind's size, and into the world if it was dormant; false while the field's bodies do not
+   * exist yet.
    */
   placeProp(
     component: RigidPropsComponent,
     index: number,
     position: Vec3,
     rotation: [number, number, number, number],
+    scale = 1,
   ): boolean {
     const body = this.props.get(component)?.bodies[index];
     if (!body) return false;
+    const prop = component.props[index];
+    const [hx, hy, hz] = component.kinds[prop.kind].halfExtents;
+    const size = component.unit * scale;
+    body.collider(0).setHalfExtents({ x: hx * size, y: hy * size, z: hz * size });
+    prop.scale = scale;
     const [x, y, z, w] = rotation;
     body.setEnabled(true);
     body.setTranslation({ x: position[0], y: position[1], z: position[2] }, true);
     body.setRotation({ x, y, z, w }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    component.props[index].dormant = false;
+    prop.dormant = false;
     return true;
   }
 
@@ -428,8 +440,9 @@ export class CollisionWorldSystem extends System {
           .setEnabled(!prop.dormant),
       );
       const [hx, hy, hz] = kind.halfExtents;
+      const size = unit * (prop.scale ?? 1);
       physics.createCollider(
-        rapier.ColliderDesc.cuboid(hx * unit, hy * unit, hz * unit)
+        rapier.ColliderDesc.cuboid(hx * size, hy * size, hz * size)
           .setMass(kind.mass)
           .setFriction(0.8)
           .setCollisionGroups(PROP_GROUPS),
@@ -437,7 +450,7 @@ export class CollisionWorldSystem extends System {
       );
       return body;
     });
-    return { bodies };
+    return { source: component.props, bodies };
   }
 
   private create(entity: Entity, shape: Collider3DShape): Body {

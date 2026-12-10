@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { packShaderParams, shaderParamsLayout, shaderParamsWGSL } from '../params';
 import { ShaderParamDefinition } from '../types/shader';
 
-const f32 = (defaultValue: number): ShaderParamDefinition => ({ type: 'f32', defaultValue });
+const f32 = (value: number): ShaderParamDefinition => ({ type: 'f32', default: value });
 
 describe('shaderParamsLayout', () => {
   it('gives an empty declaration a minimum-size buffer and no WGSL', () => {
@@ -15,9 +15,9 @@ describe('shaderParamsLayout', () => {
   it('aligns each field by its WGSL alignment and rounds the struct to 16', () => {
     const layout = shaderParamsLayout({
       scale: f32(1),
-      tint: { type: 'vec3', defaultValue: [1, 0, 0] },
-      enabled: { type: 'bool', defaultValue: true },
-      offset: { type: 'vec2', defaultValue: [0, 0] },
+      tint: { type: 'vec3', default: [1, 0, 0] },
+      enabled: { type: 'bool', default: true },
+      offset: { type: 'vec2', default: [0, 0] },
     });
 
     expect(layout.fields.map((field) => [field.name, field.byteOffset])).toEqual([
@@ -31,23 +31,22 @@ describe('shaderParamsLayout', () => {
   });
 
   it('rejects a type it cannot pack rather than emitting a struct the CPU disagrees with', () => {
-    expect(() => shaderParamsLayout({ transform: { type: 'mat4', defaultValue: [] } })).toThrow(
-      /unsupported type 'mat4'/,
-    );
+    const transform = { type: 'mat4', default: [] } as unknown as ShaderParamDefinition;
+    expect(() => shaderParamsLayout({ transform })).toThrow(/type 'mat4'/);
   });
 });
 
 describe('packShaderParams', () => {
   const declared: Record<string, ShaderParamDefinition> = {
     cellSize: f32(1),
-    tint: { type: 'vec3', defaultValue: [1, 0.5, 0.25] },
-    enabled: { type: 'bool', defaultValue: false },
-    count: { type: 'i32', defaultValue: 3 },
+    tint: { type: 'vec3', default: [1, 0.5, 0.25] },
+    enabled: { type: 'bool', default: false },
+    count: { type: 'i32', default: 3 },
   };
   const layout = shaderParamsLayout(declared);
 
   it('falls back to the declared defaults', () => {
-    const floats = new Float32Array(packShaderParams(layout, declared));
+    const floats = new Float32Array(packShaderParams(layout));
     const ints = new Int32Array(floats.buffer);
     expect(floats[0]).toBe(1);
     expect([...floats.slice(4, 7)]).toEqual([1, 0.5, 0.25]);
@@ -56,7 +55,7 @@ describe('packShaderParams', () => {
   });
 
   it('takes the material overrides on top, including a zero', () => {
-    const buffer = packShaderParams(layout, declared, {
+    const buffer = packShaderParams(layout, {
       cellSize: 0,
       tint: [0, 1, 0],
       enabled: true,
@@ -80,9 +79,7 @@ describe('shaderParamsWGSL', () => {
   });
 
   it('declares a bool as i32, which is what the packer writes', () => {
-    const wgsl = shaderParamsWGSL(
-      shaderParamsLayout({ enabled: { type: 'bool', defaultValue: true } }),
-    );
+    const wgsl = shaderParamsWGSL(shaderParamsLayout({ enabled: { type: 'bool', default: true } }));
     expect(wgsl).toContain('enabled: i32,');
   });
 });

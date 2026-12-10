@@ -21,6 +21,8 @@ import {
   SwitchField,
   Vec3Field,
 } from './ControlFields';
+import { FLOOR_PARAMS, floorFields } from '../../../stages/backdrop';
+import { ParamFields } from './ParamFields';
 import { WeatherFields } from './WeatherFields';
 import { useMessages } from './messages';
 import { useText, useWorkbench } from './hooks';
@@ -243,91 +245,21 @@ export function StageTab() {
               bump();
             }}
           />
-          <SelectField
-            label={t.floor}
-            value={floorSettings.mode}
-            options={[
-              { value: 'checker', label: t.floorModes.checker },
-              { value: 'solid', label: t.floorModes.solid },
-              { value: 'hidden', label: t.floorModes.hidden },
-            ]}
-            onValueChange={(value) => {
-              floorSettings.mode = value as typeof floorSettings.mode;
+          <ParamFields
+            schema={FLOOR_PARAMS}
+            values={floorSettings}
+            labels={{
+              ...t,
+              floorColorA: floorSettings.mode === 'checker' ? t.floorColorA : t.floorColor,
+            }}
+            optionLabels={t.floorModes}
+            fields={floorFields(floorSettings.mode)}
+            onChange={(name, value) => {
+              (floorSettings as Record<string, unknown>)[name] = value;
               applyFloorSettings();
               bump();
             }}
           />
-          <SwitchField
-            label={t.originAxes}
-            checked={floorSettings.axes}
-            onCheckedChange={(v) => {
-              floorSettings.axes = v;
-              applyFloorSettings();
-              bump();
-            }}
-          />
-          {floorSettings.mode !== 'hidden' && (
-            <>
-              <ColorField
-                label={floorSettings.mode === 'checker' ? t.floorColorA : t.floorColor}
-                value={floorSettings.colorA}
-                onChange={(next) => {
-                  floorSettings.colorA = [next[0], next[1], next[2]];
-                  applyFloorSettings();
-                  bump();
-                }}
-              />
-              {floorSettings.mode === 'checker' && (
-                <>
-                  <ColorField
-                    label={t.floorColorB}
-                    value={floorSettings.colorB}
-                    onChange={(next) => {
-                      floorSettings.colorB = [next[0], next[1], next[2]];
-                      applyFloorSettings();
-                      bump();
-                    }}
-                  />
-                  <SliderField
-                    label={t.cellSize}
-                    value={floorSettings.cellSize}
-                    min={0.5}
-                    max={20}
-                    step={0.5}
-                    onChange={(v) => {
-                      floorSettings.cellSize = v;
-                      applyFloorSettings();
-                      bump();
-                    }}
-                  />
-                </>
-              )}
-              <SliderField
-                label={t.fadeStart}
-                value={floorSettings.fadeStart}
-                min={0}
-                max={100}
-                step={1}
-                onChange={(v) => {
-                  floorSettings.fadeStart = v;
-                  applyFloorSettings();
-                  bump();
-                }}
-              />
-              <SliderField
-                label={t.fadeEnd}
-                value={floorSettings.fadeEnd}
-                min={0}
-                max={200}
-                step={1}
-                onChange={(v) => {
-                  floorSettings.fadeEnd = v;
-                  applyFloorSettings();
-                  bump();
-                }}
-              />
-            </>
-          )}
         </div>
       ),
     },

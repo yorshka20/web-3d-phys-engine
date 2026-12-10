@@ -14,9 +14,10 @@ import type { Vec3 } from '../../types/types';
 import { CollisionWorldSystem } from './CollisionWorldSystem';
 
 /**
- * Lets the props of every emitter's field fall as fast as the weather asks (PropEmitterComponent),
- * about the controlled character, or the camera's target without one: each at a random place
- * over the disc and a random turn, at rest, handed to the collision world to fall from there.
+ * Lets the props of every emitter's field fall at its rate while the weather asks for them
+ * (PropEmitterComponent), about the controlled character, or the camera's target without one:
+ * each at a random place over the disc, a random turn and a size from the emitter's range, at
+ * rest, handed to the collision world to fall from there.
  */
 export class PropEmitterSystem extends System {
   private readonly rotation = quat.create();
@@ -34,8 +35,7 @@ export class PropEmitterSystem extends System {
     const weather = this.world
       .getEntitiesWithComponents([WeatherComponent])[0]
       ?.tryGetComponent(WeatherComponent);
-    const intensity = weather?.leavesFalling ? weather.leafIntensity : 0;
-    const share = Math.min(Math.max(intensity / 100, 0), 1);
+    const falling = weather?.leavesFalling ?? false;
     const focus = this.focus();
     for (const entity of this.world.getEntitiesWithComponents([
       PropEmitterComponent,
@@ -44,11 +44,11 @@ export class PropEmitterSystem extends System {
     ])) {
       const emitter = entity.getComponent<PropEmitterComponent>(PropEmitterComponent.componentName);
       const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
-      if (share === 0 || !focus || field.props.length === 0) {
+      if (!falling || !focus || field.props.length === 0) {
         emitter.owed = 0;
         continue;
       }
-      emitter.owed += emitter.rate * share * deltaTime;
+      emitter.owed += emitter.rate * deltaTime;
       const next = () => uniformFloat64(emitter.generator);
       const batches = entity.getComponent<InstanceRenderComponent>(
         InstanceRenderComponent.componentName,
@@ -67,6 +67,7 @@ export class PropEmitterSystem extends System {
             focus[2] + r * Math.sin(a),
           ],
           [this.rotation[0], this.rotation[1], this.rotation[2], this.rotation[3]],
+          emitter.size[0] + (emitter.size[1] - emitter.size[0]) * next(),
         );
         if (!placed) break;
         emitter.owed -= 1;

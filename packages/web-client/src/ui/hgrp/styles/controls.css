@@ -128,6 +128,12 @@
   border-color: var(--hgrp-border-strong);
 }
 
+.hgrp-palette-strip {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
 .hgrp-color-swatch {
   width: 18px;
   height: 18px;

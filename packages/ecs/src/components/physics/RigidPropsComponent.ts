@@ -31,6 +31,8 @@ export interface RigidProp {
   rotation: [number, number, number, number];
   // What a procedural material draws this prop as (an integer; 0 when absent)
   seed?: number;
+  // Times the kind's size, collider and look (1 when absent)
+  scale?: number;
   // Not in the world yet: its body is off and it is not drawn until placed
   // (CollisionWorldSystem.placeProp). A kind's dormant props come after its live ones
   dormant?: boolean;
@@ -64,12 +66,14 @@ export class RigidPropsComponent extends Component {
   }
 
   /**
-   * What a kind's pose is scaled by when drawn: a procedural shape's unit square up to the box's
-   * length, a box 1.
+   * What a prop's pose is scaled by when drawn: its own scale, times a procedural shape's unit
+   * square up to its kind's box length (a box mesh is built at its kind's size).
    */
-  drawScale(kind: number): number {
-    const { material, halfExtents } = this.kinds[kind];
-    return material.materialType === 'procedural' ? 2 * halfExtents[0] * this.unit : 1;
+  drawScale(index: number): number {
+    const prop = this.props[index];
+    const { material, halfExtents } = this.kinds[prop.kind];
+    const scale = prop.scale ?? 1;
+    return material.materialType === 'procedural' ? 2 * halfExtents[0] * this.unit * scale : scale;
   }
 
   /** How many props there are of each kind. */

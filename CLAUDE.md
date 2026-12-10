@@ -310,8 +310,8 @@ material family keeps its own under the same key space (the HGRP family's:
 `packages/hgrp/src/render/shaders/`), reached through `MaterialFamily.shaderFragment`.
 
 **A shader's parameters are declared, not plumbed** (2026-09-03): a module's `runtimeParams`
-table (`create.ts`, typed per shader in `shaders/types/material.ts`) is the single source for
-three derived things — the WGSL `struct ShaderParams` and its `@group(3) @binding(1)`
+table (a `ParamSchema`, `renderer/src/params/`; `create.ts`, typed per shader in
+`shaders/types/material.ts`) is the single source for three derived things — the WGSL `struct ShaderParams` and its `@group(3) @binding(1)`
 declaration that `ShaderCompiler` splices in, the CPU packer, and the buffer `MaterialBinder`
 writes. A material overrides a subset through `material.shaderParams`; unset fields take the
 declared default. Nothing per-shader is written by hand: declare the param, read
@@ -320,7 +320,12 @@ regular material (a shader that declares nothing points at a shared empty buffer
 group's entries live in exactly one place, `core/standardMaterialLayout.ts`. The buffer is
 rewritten once per materialKey per frame, so editing a material's params shows up on the next
 frame — unlike `MaterialUniforms` (binding 0), which `MaterialManager` writes only when it
-first creates the bind group.
+first creates the bind group. The same `ParamSchema` (2026-12-10) declares any parameter block a
+user edits — field types incl. colour, range, enum and palette, defaults, ranges, label keys:
+`params/layout.ts` derives a WGSL struct + packer from it (a module's further blocks are
+`ShaderModule.paramStructs`, e.g. the procedural material's), and web-client's `ParamFields`
+derives the controls. Blocks that never reach the GPU (weather, floor, leaf fall) use it too.
+A new tunable = one schema row, no hand-written control.
 
 **Adding a shader = one `.wgsl` file + one factory entry** (2026-09-02): `registry.ts` globs
 `shaders/**/*.wgsl` (`import.meta.glob`, inlined as strings by the Vite `wgsl-loader` plugin;

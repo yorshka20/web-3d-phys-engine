@@ -13,14 +13,7 @@ const MATERIAL: ProceduralMaterial = {
   materialType: 'procedural',
   materialKey: 'test:snow',
   shape: 'snowflake',
-  colors: [
-    [1, 1, 1],
-    [1, 1, 1],
-    [1, 1, 1],
-  ],
-  roughness: 0.5,
-  transmission: 0.5,
-  detail: [0.5, 0.5, 0.5, 0],
+  params: {},
   doubleSided: true,
 };
 

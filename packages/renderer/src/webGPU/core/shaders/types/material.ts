@@ -1,4 +1,5 @@
 import { VertexFormat } from '../../../../geometry';
+import type { ParamSchema } from '../../../../params/schema';
 import { ShaderModule, ShaderParamDefinition } from './shader';
 
 /**
@@ -45,7 +46,7 @@ export interface PMXMaterialShaderModule extends ShaderModule {
 export const PMX_MATERIAL_DEFAULT_PARAMS = {
   toonShading: {
     type: 'f32' as const,
-    defaultValue: 1.0,
+    default: 1.0,
     description: 'Enable toon shading effect',
     min: 0.0,
     max: 1.0,
@@ -53,7 +54,7 @@ export const PMX_MATERIAL_DEFAULT_PARAMS = {
   },
   normalMapping: {
     type: 'f32' as const,
-    defaultValue: 1.0,
+    default: 1.0,
     description: 'Enable normal mapping',
     min: 0.0,
     max: 1.0,
@@ -61,7 +62,7 @@ export const PMX_MATERIAL_DEFAULT_PARAMS = {
   },
   environmentMapping: {
     type: 'f32' as const,
-    defaultValue: 0.0,
+    default: 0.0,
     description: 'Enable environment mapping',
     min: 0.0,
     max: 1.0,
@@ -152,7 +153,7 @@ export interface FireMaterialShaderModule extends ShaderModule {
 export const WATER_MATERIAL_DEFAULT_PARAMS = {
   waveFrequency: {
     type: 'f32' as const,
-    defaultValue: 0.1,
+    default: 0.1,
     description: 'Frequency of wave animation',
     min: 0.0,
     max: 1.0,
@@ -160,7 +161,7 @@ export const WATER_MATERIAL_DEFAULT_PARAMS = {
   },
   waveSpeed: {
     type: 'f32' as const,
-    defaultValue: 1.0,
+    default: 1.0,
     description: 'Speed of wave animation',
     min: 0.0,
     max: 5.0,
@@ -168,7 +169,7 @@ export const WATER_MATERIAL_DEFAULT_PARAMS = {
   },
   waveAmplitude: {
     type: 'f32' as const,
-    defaultValue: 0.1,
+    default: 0.1,
     description: 'Amplitude of wave animation',
     min: 0.0,
     max: 1.0,
@@ -176,7 +177,7 @@ export const WATER_MATERIAL_DEFAULT_PARAMS = {
   },
   fresnelPower: {
     type: 'f32' as const,
-    defaultValue: 2.0,
+    default: 2.0,
     description: 'Power of fresnel effect',
     min: 0.1,
     max: 10.0,
@@ -184,7 +185,7 @@ export const WATER_MATERIAL_DEFAULT_PARAMS = {
   },
   waterOpacity: {
     type: 'f32' as const,
-    defaultValue: 0.8,
+    default: 0.8,
     description: 'Opacity of water surface',
     min: 0.0,
     max: 1.0,
@@ -198,7 +199,7 @@ export const WATER_MATERIAL_DEFAULT_PARAMS = {
 export const FIRE_MATERIAL_DEFAULT_PARAMS = {
   flickerSpeed: {
     type: 'f32' as const,
-    defaultValue: 5.0,
+    default: 5.0,
     description: 'Speed of flickering animation',
     min: 0.0,
     max: 20.0,
@@ -206,7 +207,7 @@ export const FIRE_MATERIAL_DEFAULT_PARAMS = {
   },
   flickerIntensity: {
     type: 'f32' as const,
-    defaultValue: 0.1,
+    default: 0.1,
     description: 'Intensity of flickering distortion',
     min: 0.0,
     max: 1.0,
@@ -214,7 +215,7 @@ export const FIRE_MATERIAL_DEFAULT_PARAMS = {
   },
   distortionStrength: {
     type: 'f32' as const,
-    defaultValue: 0.1,
+    default: 0.1,
     description: 'Strength of UV distortion',
     min: 0.0,
     max: 1.0,
@@ -222,13 +223,64 @@ export const FIRE_MATERIAL_DEFAULT_PARAMS = {
   },
   fireOpacity: {
     type: 'f32' as const,
-    defaultValue: 0.9,
+    default: 0.9,
     description: 'Opacity of fire effect',
     min: 0.0,
     max: 1.0,
     step: 0.01,
   },
 };
+
+/**
+ * The checkerboard's parameters: a floor of two-colour cells that fades into the backdrop.
+ * Ranges are what a user interface offers.
+ */
+export const CHECKERBOARD_PARAMS = {
+  cellSize: {
+    type: 'f32',
+    default: 1.0,
+    description: 'Checker cell size, in world units',
+    min: 0.5,
+    max: 20.0,
+    step: 0.5,
+  },
+  offset: {
+    type: 'vec2',
+    default: [0.0, 0.0],
+    description: 'World xz where a cell corner lies, in world units',
+  },
+  colorA: {
+    type: 'color',
+    default: [1.0, 1.0, 1.0],
+    description: 'Color of one cell parity, linear',
+  },
+  colorB: {
+    type: 'color',
+    default: [0.5, 0.5, 0.5],
+    description: 'Color of the other cell parity, linear; equal to colorA for a plain floor',
+  },
+  fadeColor: {
+    type: 'color',
+    default: [0.0, 0.0, 0.0],
+    description: 'What the floor fades into toward its rim (the backdrop color), linear',
+  },
+  fadeStart: {
+    type: 'f32',
+    default: 1.0e6,
+    description: 'Distance from the camera target where the fade begins, in world units',
+    min: 0.0,
+    max: 100.0,
+    step: 1.0,
+  },
+  fadeEnd: {
+    type: 'f32',
+    default: 2.0e6,
+    description: 'Distance from that point where the floor is fully the fade color',
+    min: 0.0,
+    max: 200.0,
+    step: 1.0,
+  },
+} as const satisfies ParamSchema;
 
 /**
  * Checkerboard Shader Module Definition
@@ -247,15 +299,7 @@ export interface CheckerboardShaderModule extends ShaderModule {
       ALPHA_MODE_OPAQUE?: boolean;
     };
   };
-  runtimeParams: {
-    cellSize: ShaderParamDefinition;
-    offset: ShaderParamDefinition;
-    colorA: ShaderParamDefinition;
-    colorB: ShaderParamDefinition;
-    fadeColor: ShaderParamDefinition;
-    fadeStart: ShaderParamDefinition;
-    fadeEnd: ShaderParamDefinition;
-  };
+  runtimeParams: typeof CHECKERBOARD_PARAMS;
   renderState: {
     blendMode: 'replace';
     depthTest: true;
@@ -401,7 +445,7 @@ export interface IconInstancedShaderModule extends ShaderModule {
 export const PARTICLE_UNLIT_DEFAULT_PARAMS = {
   intensity: {
     type: 'f32' as const,
-    defaultValue: 1.0,
+    default: 1.0,
     description: 'Color multiplier (HDR: above 1 feeds the bloom)',
     min: 0.0,
     max: 20.0,
@@ -409,7 +453,7 @@ export const PARTICLE_UNLIT_DEFAULT_PARAMS = {
   },
   additive: {
     type: 'f32' as const,
-    defaultValue: 0.0,
+    default: 0.0,
     description:
       '0 = alpha-blended, 1 = additive (the written alpha under the premultiplied blend)',
     min: 0.0,
@@ -418,7 +462,7 @@ export const PARTICLE_UNLIT_DEFAULT_PARAMS = {
   },
   frameBlending: {
     type: 'f32' as const,
-    defaultValue: 0.0,
+    default: 0.0,
     description: '1 cross-fades texture-sheet frames (Unity animBlend), 0 snaps to the frame',
     min: 0.0,
     max: 1.0,

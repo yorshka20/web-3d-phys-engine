@@ -1,10 +1,12 @@
+import { paramLayout, paramStructWGSL } from '../../../params/layout';
 import { shaderParamsLayout, shaderParamsWGSL } from './params';
 import { resolveShaderFragment, type ShaderFragmentSource } from './registry';
 import type { ShaderModule } from './types/shader';
 
 /**
- * A module's WGSL as it is compiled: its include fragments in order, the runtimeParams block
- * generated from its declaration, then its main file. Defines are resolved by the compiler.
+ * A module's WGSL as it is compiled: its include fragments in order, the runtimeParams block and
+ * the param structs generated from their declarations, then its main file (WGSL declarations at
+ * module scope may come after their use). Defines are resolved by the compiler.
  */
 export function composeShaderSource(module: ShaderModule, families?: ShaderFragmentSource): string {
   const parts: string[] = [];
@@ -18,6 +20,9 @@ export function composeShaderSource(module: ShaderModule, families?: ShaderFragm
   const params = shaderParamsWGSL(shaderParamsLayout(module.runtimeParams));
   if (params) {
     parts.push(`// === generated: ${module.id} runtimeParams ===\n${params}`);
+  }
+  for (const [struct, schema] of Object.entries(module.paramStructs ?? {})) {
+    parts.push(`// === generated: ${struct} ===\n${paramStructWGSL(struct, paramLayout(schema))}`);
   }
   parts.push(`// === ${module.fileName} (main) ===\n${module.sourceCode.trim()}`);
   return parts.join('\n\n');

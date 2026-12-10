@@ -7,6 +7,8 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
 import type { Vertex3D } from '@renderer/geometry/types';
+import type { ParamSchema } from '@renderer/params/schema';
+import { CHECKERBOARD_PARAMS } from '@renderer/webGPU/core/shaders/types/material';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 // The floor every stage stands on: an endless plane (y = -1 unless a stage moves it) with the
@@ -17,6 +19,32 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 // the origin belong to the backdrop too, shown on request: they mark where the origin is.
 
 export type FloorMode = 'checker' | 'solid' | 'hidden';
+
+/**
+ * The floor's settings a user edits, as controls: what the floor is, and the checkerboard
+ * shader's own params (their ranges are the shader's declaration).
+ */
+export const FLOOR_PARAMS = {
+  mode: {
+    type: 'enum',
+    options: ['checker', 'solid', 'hidden'] as FloorMode[],
+    default: 'checker' as FloorMode,
+    label: 'floor',
+  },
+  axes: { type: 'bool', default: false, label: 'originAxes' },
+  colorA: { ...CHECKERBOARD_PARAMS.colorA, label: 'floorColorA' },
+  colorB: { ...CHECKERBOARD_PARAMS.colorB, label: 'floorColorB' },
+  cellSize: CHECKERBOARD_PARAMS.cellSize,
+  fadeStart: CHECKERBOARD_PARAMS.fadeStart,
+  fadeEnd: CHECKERBOARD_PARAMS.fadeEnd,
+} as const satisfies ParamSchema;
+
+/** The floor's fields worth showing in `mode`. */
+export function floorFields(mode: FloorMode): (keyof typeof FLOOR_PARAMS)[] {
+  if (mode === 'hidden') return ['mode', 'axes'];
+  if (mode === 'solid') return ['mode', 'axes', 'colorA', 'fadeStart', 'fadeEnd'];
+  return ['mode', 'axes', 'colorA', 'colorB', 'cellSize', 'fadeStart', 'fadeEnd'];
+}
 
 export const floorSettings = {
   mode: 'checker' as FloorMode,

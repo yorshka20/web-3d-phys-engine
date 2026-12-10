@@ -16,9 +16,12 @@ import {
   PulsewaveShaderModule,
   WATER_MATERIAL_DEFAULT_PARAMS,
   WaterMaterialShaderModule,
+  CHECKERBOARD_PARAMS,
 } from './types/material';
 import { ShaderModule } from './types/shader';
 import {
+  PROCEDURAL_MATERIAL_STRUCT,
+  PROCEDURAL_SHAPE_PARAMS,
   PROCEDURAL_SHAPES,
   type ProceduralShape,
   proceduralShaderId,
@@ -177,52 +180,7 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
         ALPHA_MODE_OPAQUE: true,
       },
     },
-    runtimeParams: {
-      cellSize: {
-        type: 'f32' as const,
-        defaultValue: 1.0,
-        description: 'Checker cell size, in world units',
-        min: 0.05,
-        max: 50.0,
-        step: 0.05,
-      },
-      offset: {
-        type: 'vec2' as const,
-        defaultValue: [0.0, 0.0],
-        description: 'World xz where a cell corner lies, in world units',
-      },
-      colorA: {
-        type: 'vec3' as const,
-        defaultValue: [1.0, 1.0, 1.0],
-        description: 'Color of one cell parity, linear',
-      },
-      colorB: {
-        type: 'vec3' as const,
-        defaultValue: [0.5, 0.5, 0.5],
-        description: 'Color of the other cell parity, linear; equal to colorA for a plain floor',
-      },
-      fadeColor: {
-        type: 'vec3' as const,
-        defaultValue: [0.0, 0.0, 0.0],
-        description: 'What the floor fades into toward its rim (the backdrop color), linear',
-      },
-      fadeStart: {
-        type: 'f32' as const,
-        defaultValue: 1.0e6,
-        description: 'Distance from the camera target where the fade begins, in world units',
-        min: 0.0,
-        max: 400.0,
-        step: 1.0,
-      },
-      fadeEnd: {
-        type: 'f32' as const,
-        defaultValue: 2.0e6,
-        description: 'Distance from that point where the floor is fully the fade color',
-        min: 0.0,
-        max: 400.0,
-        step: 1.0,
-      },
-    },
+    runtimeParams: CHECKERBOARD_PARAMS,
     renderState: {
       blendMode: 'replace',
       depthTest: true,
@@ -577,6 +535,7 @@ export function createProceduralInstancedShaderModule(shape: ProceduralShape): S
     ],
     compilationOptions: { vertexFormat: ['gltf'] },
     runtimeParams: {},
+    paramStructs: { [PROCEDURAL_MATERIAL_STRUCT]: PROCEDURAL_SHAPE_PARAMS[shape] },
     // The instance stage owns the pipeline; this block is descriptive only.
     renderState: {
       blendMode: 'replace',
@@ -609,6 +568,7 @@ export function createProceduralShadowShaderModule(shape: ProceduralShape): Shad
       `procedural/shapes/${shape}.wgsl`,
     ],
     compilationOptions: { vertexFormat: ['gltf'] },
+    paramStructs: { [PROCEDURAL_MATERIAL_STRUCT]: PROCEDURAL_SHAPE_PARAMS[shape] },
   };
 }
 

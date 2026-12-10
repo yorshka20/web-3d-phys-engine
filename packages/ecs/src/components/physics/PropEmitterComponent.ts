@@ -6,8 +6,10 @@ export type PropEmitterSource = 'leaves';
 
 export interface PropEmitterProps {
   source: PropEmitterSource;
-  // Props a second at the weather's full intensity
+  // Props a second while the weather asks for them
   rate: number;
+  // What each prop's size is drawn from, times its kind's
+  size: [number, number];
   // World units: the disc about the focus they are let go over, and how high above it
   radius: number;
   height: number;
@@ -24,6 +26,7 @@ export class PropEmitterComponent extends Component {
 
   source: PropEmitterSource = 'leaves';
   rate = 0;
+  size: [number, number] = [1, 1];
   radius = 0;
   height = 0;
   // The prop let go next (the oldest once none is dormant), and the fraction of a prop owed
@@ -45,6 +48,7 @@ export class PropEmitterComponent extends Component {
     super.reset();
     this.source = 'leaves';
     this.rate = 0;
+    this.size = [1, 1];
     this.radius = 0;
     this.height = 0;
     this.next = 0;
@@ -55,6 +59,7 @@ export class PropEmitterComponent extends Component {
   private assign(props: PropEmitterProps): void {
     this.source = props.source;
     this.rate = props.rate;
+    this.size = [props.size[0], props.size[1]];
     this.radius = props.radius;
     this.height = props.height;
     this.generator = mersenne(props.seed);

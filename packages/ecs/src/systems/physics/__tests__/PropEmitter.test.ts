@@ -21,6 +21,7 @@ describe('PropEmitterSystem', () => {
   let collision: CollisionWorldSystem;
   let weather: WeatherComponent;
   let field: Entity;
+  let emitter: PropEmitterComponent;
 
   beforeEach(async () => {
     (World as unknown as { instance: World | null }).instance = null;
@@ -67,13 +68,14 @@ describe('PropEmitterSystem', () => {
         })),
       },
       [
-        world.createComponent(PropEmitterComponent, {
+        (emitter = world.createComponent(PropEmitterComponent, {
           source: 'leaves',
           rate: 10,
+          size: [1, 1],
           radius: 2,
           height: 3,
           seed: 1,
-        }),
+        }) as PropEmitterComponent),
       ],
     );
   });
@@ -96,9 +98,9 @@ describe('PropEmitterSystem', () => {
     expect(bodies().every((body) => !body.isEnabled())).toBe(true);
   });
 
-  it('lets props fall at the weather’s rate, keeps them where they land, then reuses the oldest', async () => {
+  it('lets props fall at their rate, keeps them where they land, then reuses the oldest', async () => {
     weather.leavesFalling = true;
-    weather.leafIntensity = 50;
+    emitter.rate = 5;
     // Five a second for half a second
     for (let i = 0; i < 15; i++) await world.updateRender(1 / 30);
     expect(records().count).toBe(2);
@@ -112,7 +114,7 @@ describe('PropEmitterSystem', () => {
     expect(records().count).toBe(2);
 
     weather.leavesFalling = true;
-    weather.leafIntensity = 100;
+    emitter.rate = 10;
     // Ten a second for a second: the field fills, and the oldest are let fall again
     for (let i = 0; i < 30; i++) await world.updateRender(1 / 30);
     expect(records().count).toBe(CAPACITY);

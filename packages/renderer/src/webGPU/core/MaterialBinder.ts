@@ -3,7 +3,8 @@ import { RenderData } from '../../frame/types';
 import { FLOW_MATERIAL_FLOATS, type FlowMaterial, packFlowMaterial } from '../../material/flow';
 import { ICON_MATERIAL_FLOATS, type IconMaterial, packIconMaterial } from '../../material/icon';
 import {
-  PROCEDURAL_MATERIAL_FLOATS,
+  PROCEDURAL_MATERIAL_MAX_BYTES,
+  proceduralMaterialLayout,
   type ProceduralMaterial,
   packProceduralMaterial,
 } from '../../material/procedural';
@@ -82,7 +83,7 @@ export class MaterialBinder {
 
   private readonly flowScratch = new Float32Array(FLOW_MATERIAL_FLOATS);
   private readonly iconScratch = new Float32Array(ICON_MATERIAL_FLOATS);
-  private readonly proceduralScratch = new Float32Array(PROCEDURAL_MATERIAL_FLOATS);
+  private readonly proceduralScratch = new ArrayBuffer(PROCEDURAL_MATERIAL_MAX_BYTES);
 
   /**
    * Resolve the material bind groups for a non-PMX renderable (once per materialKey per frame).
@@ -193,13 +194,15 @@ export class MaterialBinder {
     const materialId = dataKey(source, source.materialKey);
     const buffer = this.bufferManager.createCustomBuffer(scoped(materialId, 'params'), {
       type: BufferType.UNIFORM,
-      size: PROCEDURAL_MATERIAL_FLOATS * 4,
+      size: proceduralMaterialLayout(source.material.shape).byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.device.queue.writeBuffer(
       buffer,
       0,
       packProceduralMaterial(source.material, this.proceduralScratch),
+      0,
+      proceduralMaterialLayout(source.material.shape).byteSize,
     );
     return this.bindGroupManager.ensureBindGroup(scoped(materialId, 'bind'), () => ({
       layout: this.proceduralMaterialLayout(),
@@ -506,11 +509,7 @@ export class MaterialBinder {
       size: layout.byteSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    this.device.queue.writeBuffer(
-      buffer,
-      0,
-      packShaderParams(layout, declared, material.shaderParams),
-    );
+    this.device.queue.writeBuffer(buffer, 0, packShaderParams(layout, material.shaderParams));
 
     return buffer;
   }

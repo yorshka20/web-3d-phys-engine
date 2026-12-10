@@ -1,14 +1,5 @@
-// A procedural material (material/procedural.ts packProceduralMaterial)
-struct ProceduralMaterial {
-    // Linear RGB palette the shape picks each instance's colours from
-    color0: vec4<f32>,
-    color1: vec4<f32>,
-    color2: vec4<f32>,
-    // x: roughness, y: transmission
-    surface: vec4<f32>,
-    // The shape's own controls, each 0..1
-    detail: vec4<f32>,
-}
+// A procedural material's struct, ProceduralMaterial, is generated per shape from its parameters
+// (material/procedural.ts PROCEDURAL_SHAPE_PARAMS): material.<parameter name>
 
 // renderer/instancing/InstanceStage batch uniforms, as far as the procedural family reads them
 struct ProceduralBatchUniforms {

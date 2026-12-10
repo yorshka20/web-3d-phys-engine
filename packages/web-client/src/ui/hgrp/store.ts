@@ -43,6 +43,13 @@ import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
 import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
 import { hgrpLooseProps, setHGRPLooseProps } from '../../stages/hgrp/props';
+import {
+  hgrpLeafFall,
+  hgrpLeafLookParams,
+  type LeafFallSettings,
+  setHGRPLeafFall,
+} from '../../stages/hgrp/leafFall';
+import type { ProceduralParams } from '@renderer/material/procedural';
 import { SCENE_LIGHT_CAPACITY } from '@renderer/webGPU/renderer/sceneLights';
 import { countHGRPLights } from '@hgrp/render/lights';
 import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
@@ -976,6 +983,23 @@ export function looseProps(): boolean {
 /** The scene's weather: what falls through the air with it (leaves) is the physics tab's. */
 export function stageWeather(): WeatherComponent | undefined {
   return connectedWorld ? hgrpWeather(connectedWorld) : undefined;
+}
+
+/** The leaf fall's settings (LEAF_FALL_PARAMS), as its entity holds them. */
+export function leafFall(): LeafFallSettings | undefined {
+  return connectedWorld ? hgrpLeafFall(connectedWorld) : undefined;
+}
+
+export function setLeafFall<K extends keyof LeafFallSettings>(
+  name: K,
+  value: LeafFallSettings[K],
+): void {
+  if (connectedWorld) setHGRPLeafFall(connectedWorld, name, value);
+}
+
+/** The falling leaves' look, edited in place (the renderer reads it every frame). */
+export function leafLook(): Partial<ProceduralParams<'leaf'>> | undefined {
+  return connectedWorld ? hgrpLeafLookParams(connectedWorld) : undefined;
 }
 
 /** Drops loose props around the controlled character, or takes them away. */
