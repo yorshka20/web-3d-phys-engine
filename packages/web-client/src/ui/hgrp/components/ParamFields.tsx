@@ -1,4 +1,5 @@
 import type { ParamDefinition, ParamSchema } from '@renderer/params/schema';
+import { useState } from 'react';
 import {
   ColorField,
   RangeField,
@@ -65,6 +66,18 @@ function ParamField({ name, definition, value, label, optionLabels, onChange }: 
   switch (definition.type) {
     case 'f32':
     case 'i32':
+      if (definition.commit === 'release') {
+        return (
+          <ReleasedSlider
+            label={label}
+            value={value as number}
+            min={definition.min ?? 0}
+            max={definition.max ?? 1}
+            step={definition.step ?? (definition.type === 'i32' ? 1 : 0.01)}
+            onCommit={(next) => onChange(definition.type === 'i32' ? Math.round(next) : next)}
+          />
+        );
+      }
       return (
         <SliderField
           label={label}
@@ -139,4 +152,29 @@ function ParamField({ name, definition, value, label, optionLabels, onChange }: 
     default:
       return null;
   }
+}
+
+interface ReleasedSliderProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (value: number) => void;
+}
+
+// A slider that shows the value being dragged to and applies it when let go
+function ReleasedSlider({ value, onCommit, ...props }: ReleasedSliderProps) {
+  const [dragged, setDragged] = useState<number>();
+  return (
+    <SliderField
+      {...props}
+      value={dragged ?? value}
+      onChange={setDragged}
+      onCommit={(next) => {
+        setDragged(undefined);
+        onCommit(next);
+      }}
+    />
+  );
 }

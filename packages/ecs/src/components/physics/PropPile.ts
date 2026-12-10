@@ -1,0 +1,763 @@
+import { quat, vec3 } from 'gl-matrix';
+import { uniformFloat64 } from 'pure-rand/distribution/uniformFloat64';
+import { mersenne } from 'pure-rand/generator/mersenne';
+import type { Vec3 } from '../../types/types';
+import { PropCluster, radiusOf } from './PropCluster';
+
+const NONE = 0;
+const PILED = 1;
+const QUEUED = 2;
+const FLYING = 3;
+const CLUSTERED = 4;
+
+// Seconds: how fast a flying prop's own motion gives way to the air's drag, across and up
+// (a leaf soon drifts, and rising it stalls sooner still), and its spin
+const DRAG_ACROSS = 0.8;
+const DRAG_UP = 0.3;
+// Radians a second of tumble a flying prop takes per world unit a second it leaves with,
+// over the field's unit (a fast leaf tumbles)
+const TUMBLE = 4;
+// Radians: the most a prop landing from flight leans
+const LANDING_TILT = 0.3;
+// How steep a heap stands: the most a cell's top may rise over a neighbour's, in cell widths
+// (about 35°, a loose heap's angle of repose); a prop that would stand higher slides down
+const REPOSE = 0.7;
+// Neighbouring cells, a step each way
+const AROUND = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+] as const;
+const UP: Vec3 = [0, 1, 0];
+const DOWN: Vec3 = [0, -1, 0];
+
+/**
+ * How a lift's props leave: the first `individual` back into the world, each a body of its own
+ * (`release`), for the detail of a few; the rest fly together on what the lift gave them, drawn
+ * but not simulated, and land in the heaps where they come down (`advance`). `ballistic` props
+ * keep their velocity against no drag (a pull's throw, aimed for where it lands); the others
+ * drift and settle into a leaf's fall in still air.
+ */
+export interface LiftFlight {
+  individual: number;
+  ballistic?: boolean;
+  // Every lifted prop flies ballistic, arriving after `arrive` seconds (or as many as it gives
+  // for where the prop leaves from), and joins `into` there
+  into?: PropCluster;
+  arrive?: number | ((position: Vec3) => number);
+}
+
+// Seconds a prop lifted from `position` takes to reach the cluster it is bound for
+function arrival(flight: LiftFlight, position: Vec3): number {
+  const arrive = flight.arrive ?? 0;
+  return typeof arrive === 'number' ? arrive : arrive(position);
+}
+
+// Cell coordinates are offset into 16 bits each, so a key is one exact number
+const CELL_OFFSET = 32768;
+
+interface Cell {
+  // Center, world units
+  x: number;
+  z: number;
+  // The cell's props by their crown (center height plus half a layer), lowest first
+  stack: number[];
+}
+
+/**
+ * The props of a field lying in heaps: out of the collision world (their bodies off), their poses
+ * frozen where they came to rest, kept in a height grid over the ground. A heap is one thing to
+ * the world: a prop falling onto it stops on its top (`topAt`), and a strike on it decides here
+ * which of its props leave it and how fast (`lift`), handed back to the world a few at a time
+ * (`release`) to fall and come to rest again.
+ */
+export class PropPile {
+  readonly cellSize: number;
+  // The height a prop adds to its heap, in its thickness: a heap of leaves is loose, not a stack
+  // of sheets
+  bulk = 3;
+  // Draw each prop tinted by where it is: in a heap, moving, or asleep out of one
+  highlight = false;
+  // The field's props in the world at the last frame: moving, and asleep
+  moving = 0;
+  sleeping = 0;
+  // Per prop: its pose while out of the world, piled or flying (x, y, z, then the quaternion
+  // x, y, z, w)
+  readonly pose: Float32Array;
+  // Flying props: where and when each left, its spin, how high the ground it left lies, whether
+  // it flies without drag
+  private readonly start: Float32Array;
+  private readonly spin: Float32Array;
+  private readonly born: Float32Array;
+  private readonly floor: Float32Array;
+  private readonly ballistic: Uint8Array;
+  private flying: number[] = [];
+  // Flying props bound for a cluster, and the pile time each arrives
+  private readonly bound: (PropCluster | undefined)[];
+  private readonly arrive: Float32Array;
+  // Clustered props: the cluster, and the pose in its frame
+  private readonly owner: (PropCluster | undefined)[];
+  private readonly local: Float32Array;
+  /** The clusters there are. */
+  readonly clusters: PropCluster[] = [];
+  private time = 0;
+  private readonly generator = mersenne(0x1eaf);
+  // Per prop: how much it adds to its heap's height
+  private readonly layer: Float32Array;
+  private readonly crown: Float32Array;
+  private readonly state: Uint8Array;
+  private readonly cellOf: Float64Array;
+  private readonly cells = new Map<number, Cell>();
+  // Props leaving the heaps, oldest first, with the velocity each leaves with
+  private queue: number[] = [];
+  private head = 0;
+  private readonly velocity: Float32Array;
+
+  constructor(count: number, cellSize: number) {
+    this.cellSize = cellSize;
+    this.pose = new Float32Array(count * 7);
+    this.layer = new Float32Array(count);
+    this.crown = new Float32Array(count);
+    this.state = new Uint8Array(count);
+    this.cellOf = new Float64Array(count);
+    this.velocity = new Float32Array(count * 3);
+    this.start = new Float32Array(count * 7);
+    this.spin = new Float32Array(count * 4);
+    this.born = new Float32Array(count);
+    this.floor = new Float32Array(count);
+    this.ballistic = new Uint8Array(count);
+    this.bound = new Array(count).fill(undefined);
+    this.arrive = new Float32Array(count);
+    this.owner = new Array(count).fill(undefined);
+    this.local = new Float32Array(count * 7);
+  }
+
+  /** The pile's clock, seconds. */
+  get now(): number {
+    return this.time;
+  }
+
+  /** Props in clusters. */
+  get clustered(): number {
+    let n = 0;
+    for (const cluster of this.clusters) n += cluster.members.length;
+    return n;
+  }
+
+  /** Whether a prop is in a cluster. */
+  inCluster(index: number): boolean {
+    return this.state[index] === CLUSTERED;
+  }
+
+  /** The loose volume a prop of `layer` takes up: a cell's area that high. */
+  volumeOf(layer: number): number {
+    return this.cellSize * this.cellSize * layer;
+  }
+
+  /** Props lying in the heaps, or flying, within `radius` (horizontal) of `center`. */
+  countIn(center: Vec3, radius: number): number {
+    let n = 0;
+    this.cellsIn(center, radius, (cell) => {
+      n += cell.stack.length;
+    });
+    this.flyingIn(center, radius, () => n++);
+    return n;
+  }
+
+  // The flying props within `radius` (horizontal) of `center`
+  private flyingIn(center: Vec3, radius: number, visit: (index: number) => void): void {
+    for (const index of this.flying) {
+      if (this.state[index] !== FLYING) continue;
+      const s = index * 7;
+      if (Math.hypot(this.pose[s] - center[0], this.pose[s + 2] - center[2]) <= radius)
+        visit(index);
+    }
+  }
+
+  /** Props lying in the heaps. */
+  get size(): number {
+    let n = 0;
+    for (const cell of this.cells.values()) n += cell.stack.length;
+    return n;
+  }
+
+  /** Props flying out of the heaps without bodies. */
+  get airborne(): number {
+    return this.flying.length;
+  }
+
+  /** Whether a prop flies out of a heap without a body. */
+  flies(index: number): boolean {
+    return this.state[index] === FLYING;
+  }
+
+  /** Whether a prop is out of the world because of the pile (lying in it, or leaving it). */
+  holds(index: number): boolean {
+    return this.state[index] !== NONE;
+  }
+
+  /** The height of the heap under (x, z), if there is one. */
+  topAt(x: number, z: number): number | undefined {
+    const cell = this.cells.get(this.keyOf(x, z));
+    return cell ? this.crown[cell.stack[cell.stack.length - 1]] : undefined;
+  }
+
+  /**
+   * Lays a prop in the heap under its position, posed `position` / `rotation`. One that would
+   * stand steeper over a neighbouring cell than a heap holds (REPOSE) slides down into it.
+   */
+  add(index: number, position: Vec3, rotation: ArrayLike<number>, layer: number): void {
+    if (this.state[index] !== NONE) this.remove(index);
+    position = this.slide(position, layer);
+    this.pose.set(position, index * 7);
+    this.pose.set(rotation, index * 7 + 3);
+    this.layer[index] = layer;
+    this.crown[index] = position[1] + layer / 2;
+    const key = this.keyOf(position[0], position[2]);
+    let cell = this.cells.get(key);
+    if (!cell) {
+      const ix = Math.floor(position[0] / this.cellSize);
+      const iz = Math.floor(position[2] / this.cellSize);
+      cell = { x: (ix + 0.5) * this.cellSize, z: (iz + 0.5) * this.cellSize, stack: [] };
+      this.cells.set(key, cell);
+    }
+    const stack = cell.stack;
+    let at = stack.length;
+    while (at > 0 && this.crown[stack[at - 1]] > this.crown[index]) at--;
+    stack.splice(at, 0, index);
+    this.state[index] = PILED;
+    this.cellOf[index] = key;
+  }
+
+  // Where a prop laid at `position` comes to rest. Props take up room: in a column holding a
+  // heap it lies on the heap's top (or where it is, if that is higher), never inside it. Then,
+  // while it would lie more than REPOSE over a neighbouring column's top (an empty one's is the
+  // ground this column stands on), it slides down the steepest way into that column
+  private slide(position: Vec3, layer: number): Vec3 {
+    let [x, , z] = position;
+    let ground = position[1] - layer / 2;
+    let bottom = ground;
+    const rise = REPOSE * this.cellSize;
+    for (let step = 0; step < 256; step++) {
+      const ix = Math.floor(x / this.cellSize);
+      const iz = Math.floor(z / this.cellSize);
+      const cell = this.cells.get(this.key(ix, iz));
+      if (cell) {
+        ground = this.baseOf(cell);
+        bottom = Math.max(bottom, this.crown[cell.stack[cell.stack.length - 1]]);
+      }
+      let steepest = 1;
+      let to = -1;
+      let surface = 0;
+      for (let k = 0; k < AROUND.length; k++) {
+        const [dx, dz] = AROUND[k];
+        const next = this.cells.get(this.key(ix + dx, iz + dz));
+        const top = next ? this.crown[next.stack[next.stack.length - 1]] : ground;
+        const slope = (bottom - top) / (rise * (dx !== 0 && dz !== 0 ? Math.SQRT2 : 1));
+        if (slope > steepest) {
+          steepest = slope;
+          to = k;
+          surface = top;
+        }
+      }
+      if (to < 0) break;
+      x += AROUND[to][0] * this.cellSize;
+      z += AROUND[to][1] * this.cellSize;
+      bottom = surface;
+    }
+    return [x, bottom + layer / 2, z];
+  }
+
+  // The ground a cell's heap stands on: under its lowest prop
+  private baseOf(cell: Cell): number {
+    const bottom = cell.stack[0];
+    return this.pose[bottom * 7 + 1] - this.layer[bottom] / 2;
+  }
+
+  /** Forgets a prop the field puts elsewhere: out of its heap, or no longer leaving it or flying. */
+  remove(index: number): void {
+    if (this.state[index] === CLUSTERED) {
+      const cluster = this.owner[index]!;
+      cluster.members.splice(cluster.members.indexOf(index), 1);
+      cluster.volume = Math.max(0, cluster.volume - this.volumeOf(this.layer[index]));
+      cluster.dirty = true;
+      this.owner[index] = undefined;
+    }
+    this.bound[index] = undefined;
+    if (this.state[index] === PILED) {
+      const key = this.cellOf[index];
+      const cell = this.cells.get(key)!;
+      cell.stack.splice(cell.stack.indexOf(index), 1);
+      if (cell.stack.length === 0) this.cells.delete(key);
+    }
+    // A queued or flying prop's entry stays and is skipped
+    this.state[index] = NONE;
+  }
+
+  /**
+   * A strike on the heaps within `radius` (horizontal) of `center`: each cell's `layers(top, below)`
+   * top props leave it (Infinity: all of them), each with the velocity `velocityOf` gives at its
+   * position. `top` is the cell's center at its height, `below(k)` the position of its k-th prop
+   * from the top (undefined past the bottom); `layers` returns 0 for a cell the strike leaves be.
+   * How the lifted props leave: `flight`.
+   */
+  lift(
+    center: Vec3,
+    radius: number,
+    layers: (top: Vec3, below: (k: number) => Vec3 | undefined) => number,
+    velocityOf: (out: Float32Array, offset: number, position: Vec3) => void,
+    flight: LiftFlight,
+    unit: number,
+  ): void {
+    let individual = flight.individual;
+    const top: Vec3 = [0, 0, 0];
+    const at: Vec3 = [0, 0, 0];
+    const reach = radius + this.cellSize;
+    let stack: number[] = [];
+    const below = (k: number): Vec3 | undefined => {
+      if (k >= stack.length) return undefined;
+      const index = stack[stack.length - 1 - k];
+      at[0] = this.pose[index * 7];
+      at[1] = this.pose[index * 7 + 1];
+      at[2] = this.pose[index * 7 + 2];
+      return at;
+    };
+    const visit = (cell: Cell, key: number) => {
+      stack = cell.stack;
+      top[0] = cell.x;
+      top[1] = this.crown[stack[stack.length - 1]];
+      top[2] = cell.z;
+      let count = Math.min(stack.length, layers(top, below));
+      if (count <= 0) return;
+      // Where the column stands: the ground its props come down to unless a heap is in the way
+      const ground = this.pose[stack[0] * 7 + 1] - this.layer[stack[0]] / 2;
+      while (count-- > 0) {
+        const index = cell.stack.pop()!;
+        at[0] = this.pose[index * 7];
+        at[1] = this.pose[index * 7 + 1];
+        at[2] = this.pose[index * 7 + 2];
+        velocityOf(this.velocity, index * 3, at);
+        if (flight.into) {
+          this.fly(index, ground, true, unit);
+          this.bound[index] = flight.into;
+          this.arrive[index] = this.time + arrival(flight, at);
+        } else if (individual-- > 0) {
+          this.state[index] = QUEUED;
+          this.queue.push(index);
+        } else {
+          this.fly(index, ground, flight.ballistic ?? false, unit);
+        }
+      }
+      if (cell.stack.length === 0) this.cells.delete(key);
+    };
+    this.cellsIn(center, reach, visit);
+    // A gather catches what is still in the air too (a cluster an earlier pull let fall), thrown
+    // on from where it is
+    const into = flight.into;
+    if (!into) return;
+    this.flyingIn(center, radius, (index) => {
+      if (this.bound[index] === into) return;
+      const s = index * 7;
+      at[0] = this.pose[s];
+      at[1] = this.pose[s + 1];
+      at[2] = this.pose[s + 2];
+      velocityOf(this.velocity, index * 3, at);
+      this.start.set(this.pose.subarray(s, s + 7), s);
+      this.born[index] = this.time;
+      this.ballistic[index] = 1;
+      this.bound[index] = into;
+      this.arrive[index] = this.time + arrival(flight, at);
+    });
+  }
+
+  // The cells whose centers lie within `reach` (horizontal) of `center`: a small reach looks at
+  // the cells it covers, a wide one at every cell there is. `visit` may empty and delete its cell
+  private cellsIn(center: Vec3, reach: number, visit: (cell: Cell, key: number) => void): void {
+    const span = Math.ceil(reach / this.cellSize);
+    if ((2 * span + 1) ** 2 < this.cells.size) {
+      const cx = Math.floor(center[0] / this.cellSize);
+      const cz = Math.floor(center[2] / this.cellSize);
+      for (let ix = cx - span; ix <= cx + span; ix++) {
+        for (let iz = cz - span; iz <= cz + span; iz++) {
+          const key = this.key(ix, iz);
+          const cell = this.cells.get(key);
+          if (cell && Math.hypot(cell.x - center[0], cell.z - center[2]) <= reach) visit(cell, key);
+        }
+      }
+      return;
+    }
+    for (const [key, cell] of this.cells) {
+      if (Math.hypot(cell.x - center[0], cell.z - center[2]) <= reach) visit(cell, key);
+    }
+  }
+
+  /**
+   * Starts a cluster at `center` over ground at `floor`, which props flying in for `until` seconds
+   * more will join (empty till then).
+   */
+  gather(center: Vec3, floor: number, until: number): PropCluster {
+    const cluster = new PropCluster(center, floor);
+    cluster.gathering = this.time + until;
+    this.clusters.push(cluster);
+    return cluster;
+  }
+
+  /**
+   * Puts a prop into a cluster where it is, `position` / `rotation` (world), held there in the
+   * ball's frame: what fills the ball is where its props arrive, so those thrown at it are aimed
+   * through its volume. `layer` is the height it would add to a heap.
+   */
+  join(
+    cluster: PropCluster,
+    index: number,
+    position: ArrayLike<number>,
+    rotation: ArrayLike<number>,
+    layer: number,
+  ): void {
+    if (this.state[index] !== NONE) this.remove(index);
+    this.layer[index] = layer;
+    cluster.volume += this.volumeOf(layer);
+    const inverse = quat.invert(quat.create(), cluster.rotation);
+    const way = vec3.set(
+      vec3.create(),
+      position[0] - cluster.position[0],
+      position[1] - cluster.position[1],
+      position[2] - cluster.position[2],
+    );
+    vec3.transformQuat(way, way, inverse);
+    const s = index * 7;
+    this.local.set(way, s);
+    const turn = quat.multiply(quat.create(), inverse, rotation as quat);
+    this.local.set(turn, s + 3);
+    this.state[index] = CLUSTERED;
+    this.owner[index] = cluster;
+    cluster.members.push(index);
+    cluster.dirty = true;
+  }
+
+  /**
+   * Poses a cluster's members where its ball now is (`cluster.position` / `rotation`): each in
+   * `pose`, told to `moved(index)`.
+   */
+  carry(cluster: PropCluster, moved: (index: number) => void): void {
+    const turn = quat.create();
+    const at = vec3.create();
+    for (const index of cluster.members) {
+      this.place(cluster, index, at, turn);
+      moved(index);
+    }
+    cluster.dirty = false;
+  }
+
+  // A member's world pose from its pose in the cluster's frame, into `pose`
+  private place(cluster: PropCluster, index: number, at: vec3, turn: quat): void {
+    const s = index * 7;
+    vec3.transformQuat(at, this.local.subarray(s, s + 3) as vec3, cluster.rotation);
+    vec3.add(at, at, cluster.position);
+    quat.multiply(turn, cluster.rotation, this.local.subarray(s + 3, s + 7) as quat);
+    this.pose.set(at, s);
+    this.pose.set(turn, s + 3);
+  }
+
+  /**
+   * Strips a cluster of the members `leaves(position, depth)` picks (`depth` how far in from the
+   * ball's surface it sits), each leaving with the velocity `velocityOf` gives at its position
+   * plus the ball's own (unless aimed into a cluster), as a lift's props do (`flight`); the rest are packed back into a ball.
+   * How many left.
+   */
+  strip(
+    cluster: PropCluster,
+    leaves: (position: Vec3, depth: number) => boolean,
+    velocityOf: (out: Float32Array, offset: number, position: Vec3) => void,
+    flight: LiftFlight,
+    unit: number,
+  ): number {
+    const radius = cluster.radius;
+    let individual = flight.individual;
+    const turn = quat.create();
+    const at = vec3.create();
+    const position: Vec3 = [0, 0, 0];
+    let kept = 0;
+    const members = cluster.members;
+    for (let k = 0; k < members.length; k++) {
+      const index = members[k];
+      const s = index * 7;
+      const depth = radius - Math.hypot(this.local[s], this.local[s + 1], this.local[s + 2]);
+      this.place(cluster, index, at, turn);
+      position[0] = at[0];
+      position[1] = at[1];
+      position[2] = at[2];
+      if (!leaves(position, depth)) {
+        members[kept++] = index;
+        continue;
+      }
+      const v = index * 3;
+      velocityOf(this.velocity, v, position);
+      this.state[index] = NONE;
+      this.owner[index] = undefined;
+      cluster.volume -= this.volumeOf(this.layer[index]);
+      if (flight.into) {
+        // Aimed: the velocity given is the whole of it
+        this.fly(index, cluster.floor, true, unit);
+        this.bound[index] = flight.into;
+        this.arrive[index] = this.time + arrival(flight, position);
+        continue;
+      }
+      for (let axis = 0; axis < 3; axis++) this.velocity[v + axis] += cluster.velocity[axis];
+      if (individual-- > 0) {
+        this.state[index] = QUEUED;
+        this.queue.push(index);
+      } else {
+        this.fly(index, cluster.floor, flight.ballistic ?? false, unit);
+      }
+    }
+    const left = members.length - kept;
+    members.length = kept;
+    if (left > 0) this.pack(cluster);
+    return left;
+  }
+
+  // Lays a cluster's members back into shells by how deep each sat, each on the shell its share
+  // of the volume puts it on, so a ball that lost members anywhere is whole again
+  private pack(cluster: PropCluster): void {
+    const members = cluster.members;
+    const depth = new Map<number, number>();
+    for (const index of members) {
+      const s = index * 7;
+      depth.set(index, Math.hypot(this.local[s], this.local[s + 1], this.local[s + 2]));
+    }
+    members.sort((a, b) => depth.get(a)! - depth.get(b)!);
+    let volume = 0;
+    for (const index of members) {
+      volume += this.volumeOf(this.layer[index]);
+      const r = depth.get(index)!;
+      const s = index * 7;
+      const to = radiusOf(volume) / (r > 1e-9 ? r : 1);
+      for (let axis = 0; axis < 3; axis++) this.local[s + axis] *= to;
+    }
+    cluster.volume = Math.max(0, volume);
+    cluster.dirty = true;
+  }
+
+  /**
+   * Takes into a cluster the heaps' props its ball has rolled over: in each column under it, from
+   * the top down while they lie inside the ball. How many it took.
+   */
+  take(cluster: PropCluster): number {
+    const radius = cluster.radius;
+    const c = cluster.position;
+    let taken = 0;
+    const at: Vec3 = [0, 0, 0];
+    this.cellsIn(c as unknown as Vec3, radius + this.cellSize, (cell, key) => {
+      const stack = cell.stack;
+      while (stack.length > 0) {
+        const index = stack[stack.length - 1];
+        const s = index * 7;
+        at[0] = this.pose[s];
+        at[1] = this.pose[s + 1];
+        at[2] = this.pose[s + 2];
+        if (vec3.distance(at, c) > cluster.radius + this.layer[index] / 2) break;
+        stack.pop();
+        this.state[index] = NONE;
+        this.join(cluster, index, at, this.pose.subarray(s + 3, s + 7), this.layer[index]);
+        taken++;
+      }
+      if (stack.length === 0) this.cells.delete(key);
+    });
+    return taken;
+  }
+
+  /** Moves every member of `from` into `into`, where each is now; `from` is done. */
+  merge(into: PropCluster, from: PropCluster): void {
+    const turn = quat.create();
+    const at = vec3.create();
+    for (const index of [...from.members]) {
+      this.place(from, index, at, turn);
+      this.state[index] = NONE;
+      this.owner[index] = undefined;
+      this.join(into, index, at, turn, this.layer[index]);
+    }
+    from.members.length = 0;
+    from.volume = 0;
+    this.dissolve(from);
+  }
+
+  /**
+   * Lets a cluster fall apart where it lies: each member drops from its place in the ball under
+   * gravity, spreading outward at up to `slump` world units a second the farther out it sits,
+   * and lands in the heaps (as a lift's props do), which then hold the same volume.
+   */
+  collapse(cluster: PropCluster, slump: number, unit: number): void {
+    const radius = cluster.radius;
+    const turn = quat.create();
+    const at = vec3.create();
+    // The lowest members first, so each lands on what fell before it
+    const members = [...cluster.members];
+    for (const index of members) this.place(cluster, index, at, turn);
+    members.sort((a, b) => this.pose[a * 7 + 1] - this.pose[b * 7 + 1]);
+    for (const index of members) {
+      const s = index * 7;
+      const dx = this.pose[s] - cluster.position[0];
+      const dz = this.pose[s + 2] - cluster.position[2];
+      const across = Math.hypot(dx, dz);
+      const out = across > 1e-9 ? (slump * Math.min(1, across / radius)) / across : 0;
+      const v = index * 3;
+      this.velocity[v] = dx * out + cluster.velocity[0];
+      this.velocity[v + 1] = 0;
+      this.velocity[v + 2] = dz * out + cluster.velocity[2];
+      this.state[index] = NONE;
+      this.owner[index] = undefined;
+      this.fly(index, cluster.floor, true, unit);
+    }
+    cluster.members.length = 0;
+    cluster.volume = 0;
+    this.dissolve(cluster);
+  }
+
+  /** Ends a cluster: its members (if any are left) drop where they are. */
+  dissolve(cluster: PropCluster): void {
+    if (!cluster.alive) return;
+    if (cluster.members.length > 0) {
+      this.collapse(cluster, 0, 1);
+      return;
+    }
+    cluster.alive = false;
+    this.clusters.splice(this.clusters.indexOf(cluster), 1);
+  }
+
+  /**
+   * Hands out up to `budget` props leaving the heaps, oldest first: `leave(index, velocity, offset)`
+   * puts each back in the world.
+   */
+  release(
+    budget: number,
+    leave: (index: number, velocity: Float32Array, offset: number) => void,
+  ): void {
+    while (budget > 0 && this.head < this.queue.length) {
+      const index = this.queue[this.head++];
+      if (this.state[index] !== QUEUED) continue;
+      this.state[index] = NONE;
+      leave(index, this.velocity, index * 3);
+      budget--;
+    }
+    if (this.head === this.queue.length) {
+      this.queue = [];
+      this.head = 0;
+    }
+  }
+
+  /**
+   * Moves the flying props on to the pile's time plus `deltaTime`: each along its own path, as
+   * it left (DRAG_ACROSS / DRAG_UP drag toward a fall of `fall`, or ballistic under `gravity`,
+   * world units a second (²)). One that comes down onto the ground it left or onto a heap lands
+   * there, laid down flat but for a lean, and is piled. `moved(index)` is told of each, its pose
+   * in `pose`.
+   */
+  advance(deltaTime: number, gravity: number, fall: number, moved: (index: number) => void): void {
+    this.time += deltaTime;
+    const q = quat.create();
+    const lean = quat.create();
+    const normal = vec3.create();
+    const axis = vec3.create();
+    const position: Vec3 = [0, 0, 0];
+    let kept = 0;
+    for (const index of this.flying) {
+      if (this.state[index] !== FLYING) continue;
+      const t = this.time - this.born[index];
+      const s = index * 7;
+      const v = index * 3;
+      let vy: number;
+      if (this.ballistic[index]) {
+        for (let k = 0; k < 3; k++) {
+          position[k] = this.start[s + k] + this.velocity[v + k] * t;
+        }
+        position[1] -= 0.5 * gravity * t * t;
+        vy = this.velocity[v + 1] - gravity * t;
+      } else {
+        const across = DRAG_ACROSS * (1 - Math.exp(-t / DRAG_ACROSS));
+        const decay = Math.exp(-t / DRAG_UP);
+        position[0] = this.start[s] + this.velocity[v] * across;
+        position[2] = this.start[s + 2] + this.velocity[v + 2] * across;
+        position[1] =
+          this.start[s + 1] - fall * t + (this.velocity[v + 1] + fall) * DRAG_UP * (1 - decay);
+        vy = -fall + (this.velocity[v + 1] + fall) * decay;
+      }
+      const r = index * 4;
+      const turned = this.spin[r + 3] * DRAG_ACROSS * (1 - Math.exp(-t / DRAG_ACROSS));
+      quat.setAxisAngle(
+        q,
+        vec3.set(axis, this.spin[r], this.spin[r + 1], this.spin[r + 2]),
+        turned,
+      );
+      quat.multiply(q, q, this.start.subarray(s + 3, s + 7) as unknown as quat);
+      const into = this.bound[index];
+      if (into && this.time >= this.arrive[index]) {
+        this.bound[index] = undefined;
+        if (into.alive) {
+          this.state[index] = NONE;
+          this.join(into, index, position, q, this.layer[index]);
+          this.place(into, index, normal, lean);
+          moved(index);
+          continue;
+        }
+      }
+      const heap = this.topAt(position[0], position[2]);
+      const ground = Math.max(this.floor[index], heap ?? -Infinity) + this.layer[index] / 2;
+      if (vy < 0 && position[1] <= ground) {
+        position[1] = ground;
+        vec3.transformQuat(normal, UP, q);
+        quat.rotationTo(lean, normal, normal[1] >= 0 ? UP : DOWN);
+        quat.multiply(q, lean, q);
+        vec3.set(axis, this.random() - 0.5, 0, this.random() - 0.5);
+        quat.setAxisAngle(lean, vec3.normalize(axis, axis), LANDING_TILT * this.random());
+        quat.multiply(q, lean, q);
+        this.state[index] = NONE;
+        this.add(index, position, q, this.layer[index]);
+        moved(index);
+        continue;
+      }
+      this.pose.set(position, s);
+      this.pose.set(q, s + 3);
+      moved(index);
+      this.flying[kept++] = index;
+    }
+    this.flying.length = kept;
+  }
+
+  private fly(index: number, ground: number, ballistic: boolean, unit: number): void {
+    this.bound[index] = undefined;
+    const s = index * 7;
+    this.start.set(this.pose.subarray(s, s + 7), s);
+    this.born[index] = this.time;
+    this.floor[index] = ground;
+    this.ballistic[index] = ballistic ? 1 : 0;
+    const v = index * 3;
+    const speed = Math.hypot(this.velocity[v], this.velocity[v + 1], this.velocity[v + 2]);
+    const axis = vec3.normalize(vec3.create(), [
+      this.random() - 0.5,
+      this.random() - 0.5,
+      this.random() - 0.5,
+    ]);
+    this.spin.set(axis, index * 4);
+    this.spin[index * 4 + 3] = (TUMBLE * speed) / unit;
+    this.state[index] = FLYING;
+    this.flying.push(index);
+  }
+
+  private random(): number {
+    return uniformFloat64(this.generator);
+  }
+
+  private keyOf(x: number, z: number): number {
+    return this.key(Math.floor(x / this.cellSize), Math.floor(z / this.cellSize));
+  }
+
+  private key(ix: number, iz: number): number {
+    return (ix + CELL_OFFSET) * 65536 + (iz + CELL_OFFSET);
+  }
+}

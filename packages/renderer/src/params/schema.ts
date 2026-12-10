@@ -9,6 +9,9 @@ interface ParamBase {
   // The key a user interface looks the field's label up by; the field's own name when absent
   label?: string;
   description?: string;
+  // 'release': a change costs enough (a rebuild) that a control applies it only once the user
+  // lets go, not at every value passed while dragging
+  commit?: 'release';
 }
 
 export interface ScalarParam extends ParamBase {

@@ -48,7 +48,7 @@ export class PropEmitterSystem extends System {
         emitter.owed = 0;
         continue;
       }
-      emitter.owed += emitter.rate * deltaTime;
+      emitter.owed += emitter.rate * collision.stepped;
       const next = () => uniformFloat64(emitter.generator);
       const batches = entity.getComponent<InstanceRenderComponent>(
         InstanceRenderComponent.componentName,

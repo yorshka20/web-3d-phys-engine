@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { gpuTimingSettings, latestGPUTimings } from '@renderer/frame/gpuTimings';
 import { PROCEDURAL_SHAPE_PARAMS } from '@renderer/material/procedural';
 import { LEAF_FALL_PARAMS, type LeafFallSettings } from '../../../stages/hgrp/leafFall';
 import { LEAF_PALETTES } from '../../../stages/hgrp/proceduralLooks';
@@ -8,6 +9,7 @@ import {
   addCubes,
   cubes,
   leafFall,
+  leafFallStats,
   leafLook,
   removeCubes,
   setCube,
@@ -136,6 +138,7 @@ export function PhysicsTab() {
                   }}
                 />
                 <PaletteStrip colors={LEAF_PALETTES[fall.palette]} />
+                <LeafFallReadout />
               </div>
             ),
           },
@@ -165,5 +168,39 @@ export function PhysicsTab() {
     <div className="hgrp-section-stack">
       <LazyAccordion sections={sections} />
     </div>
+  );
+}
+
+// Where the leaves are, what the physics costs and what the GPU's frame costs (its most
+// expensive pass named), refreshed twice a second while shown; GPU timing runs meanwhile
+function LeafFallReadout() {
+  const t = useMessages().physics;
+  const [stats, setStats] = useState(leafFallStats);
+  const [gpu, setGPU] = useState(latestGPUTimings);
+  useEffect(() => {
+    const timing = gpuTimingSettings.enabled;
+    gpuTimingSettings.enabled = true;
+    const timer = setInterval(() => {
+      setStats(leafFallStats());
+      setGPU(latestGPUTimings());
+    }, 500);
+    return () => {
+      clearInterval(timer);
+      gpuTimingSettings.enabled = timing;
+    };
+  }, []);
+  if (!stats) return null;
+  const heaviest = gpu
+    ? Object.entries(gpu.passes).reduce((a, b) => (b[1] > a[1] ? b : a), ['', 0])
+    : undefined;
+  return (
+    <>
+      <span className="hgrp-field-label-muted">{t.leafFallStats(stats)}</span>
+      {gpu && heaviest && (
+        <span className="hgrp-field-label-muted">
+          {t.gpuStats(gpu.span, heaviest[0], heaviest[1])}
+        </span>
+      )}
+    </>
   );
 }

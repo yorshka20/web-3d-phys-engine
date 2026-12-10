@@ -2,6 +2,7 @@ import type { GLTFMaterial } from '@renderer/assets/GltfModel';
 import type { ProceduralMaterial } from '@renderer/material/procedural';
 import { Component } from '../../core/ecs/Component';
 import type { Vec3 } from '../../types/types';
+import type { PropPile } from './PropPile';
 
 /**
  * How moving air acts on a prop: on a flat `plate` (a leaf) the air presses on its face, so a
@@ -59,6 +60,8 @@ export class RigidPropsComponent extends Component {
   props: RigidProp[] = [];
   // Each prop's place in its kind's batch
   slots = new Int32Array(0);
+  // Where the field's plates come to rest in heaps, out of the world (PropDynamicsSystem)
+  pile?: PropPile;
 
   constructor(props: RigidPropsProps) {
     super(RigidPropsComponent.componentName);
@@ -101,6 +104,7 @@ export class RigidPropsComponent extends Component {
     this.kinds = [];
     this.props = [];
     this.slots = new Int32Array(0);
+    this.pile = undefined;
   }
 
   private assign({ unit, kinds, props }: RigidPropsProps): void {

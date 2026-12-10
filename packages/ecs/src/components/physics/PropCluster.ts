@@ -1,0 +1,41 @@
+import { quat, vec3 } from 'gl-matrix';
+import type { Vec3 } from '../../types/types';
+
+/**
+ * Props of a pile gathered into one clump: a ball as big as their loose volume, the volume they
+ * would take up lying in a heap, so a clump and the heap it falls into hold the same leaves in the
+ * same room. Its members sit in shells by when they came, the last outermost, each posed in the
+ * ball's frame; the ball moves as one body in the world. PropPile keeps the members, the world
+ * system the body.
+ */
+export class PropCluster {
+  readonly members: number[] = [];
+  // World units³: the loose volume of the members
+  volume = 0;
+  // The ball's pose and velocity, as the world last moved it
+  readonly position = vec3.create();
+  readonly rotation = quat.create();
+  readonly velocity = vec3.create();
+  // The height of the ground under it
+  floor: number;
+  // Pile seconds until which a gather is still bringing props in
+  gathering = 0;
+  // Whether its members moved in its frame (joined, left, packed) since they were last posed
+  dirty = false;
+  alive = true;
+
+  constructor(position: Vec3, floor: number) {
+    vec3.set(this.position, position[0], position[1], position[2]);
+    this.floor = floor;
+  }
+
+  /** The radius of a ball of its volume. */
+  get radius(): number {
+    return radiusOf(this.volume);
+  }
+}
+
+/** The radius of a ball of `volume`. */
+export function radiusOf(volume: number): number {
+  return Math.cbrt((3 * volume) / (4 * Math.PI));
+}

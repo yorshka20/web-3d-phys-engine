@@ -51,8 +51,10 @@ import {
 } from '../../stages/hgrp/props';
 import {
   hgrpLeafFall,
+  hgrpLeafFallStats,
   hgrpLeafLookParams,
   type LeafFallSettings,
+  type LeafFallStats,
   setHGRPLeafFall,
 } from '../../stages/hgrp/leafFall';
 import type { ProceduralParams } from '@renderer/material/procedural';
@@ -1015,6 +1017,10 @@ export function setLeafFall<K extends keyof LeafFallSettings>(
   value: LeafFallSettings[K],
 ): void {
   if (connectedWorld) setHGRPLeafFall(connectedWorld, name, value);
+}
+
+export function leafFallStats(): LeafFallStats | undefined {
+  return connectedWorld ? hgrpLeafFallStats(connectedWorld) : undefined;
 }
 
 /** The falling leaves' look, edited in place (the renderer reads it every frame). */

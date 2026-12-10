@@ -3,6 +3,7 @@
 // state names, shader parameters, body types) are the data's own and are not translated here.
 
 import type { Locale } from '../../i18n/text';
+import type { LeafFallStats } from '../../../stages/hgrp/leafFall';
 import { useLocale } from './hooks';
 
 const en = {
@@ -390,6 +391,14 @@ const en = {
     leavesFalling: 'Leaves falling',
     rate: 'Leaves a second',
     capacity: 'Most on the ground',
+    radius: 'Fall radius (m)',
+    bulk: 'Heap looseness (height per leaf, in its thickness)',
+    pile: 'Heap up (resting leaves leave the physics)',
+    showPile: 'Tint by state (blue heap, purple flying, red moving, yellow asleep)',
+    leafFallStats: (s: LeafFallStats) =>
+      `In heaps ${s.piled} · in ${s.clusters} clusters ${s.clustered} · flying ${s.flying} · bodies moving ${s.moving} · asleep ${s.sleeping} · physics ${s.physicsMs.toFixed(1)} ms`,
+    gpuStats: (ms: number, pass: string, passMs: number) =>
+      `GPU ${ms.toFixed(1)} ms a frame · heaviest ${pass} ${passMs.toFixed(1)} ms`,
     size: 'Size',
     palette: 'Colours',
     palettes: {
@@ -838,6 +847,14 @@ const zh: Messages = {
     leavesFalling: '落叶',
     rate: '每秒落叶',
     capacity: '地上最多',
+    radius: '落叶范围半径（米）',
+    bulk: '叶堆蓬松度（每片叶子占的高度，按叶厚计）',
+    pile: '堆积（静止的叶子退出物理模拟）',
+    showPile: '按状态着色（蓝：堆中，紫：随团飞行，红：刚体运动，黄：刚体休眠）',
+    leafFallStats: (s: LeafFallStats) =>
+      `堆中 ${s.piled} · ${s.clusters} 个叶团共 ${s.clustered} · 无刚体飞行 ${s.flying} · 刚体运动 ${s.moving} · 休眠 ${s.sleeping} · 物理 ${s.physicsMs.toFixed(1)} ms`,
+    gpuStats: (ms: number, pass: string, passMs: number) =>
+      `GPU 每帧 ${ms.toFixed(1)} ms · 最重 ${pass} ${passMs.toFixed(1)} ms`,
     size: '大小',
     palette: '色盘',
     palettes: {

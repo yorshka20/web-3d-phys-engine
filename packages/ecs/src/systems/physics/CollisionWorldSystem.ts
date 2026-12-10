@@ -55,6 +55,8 @@ export const GRAVITY = 9.81;
 // The air's resistance to a plate (a leaf) spinning, a second⁻¹; its drag along the flow is
 // PropDynamicsSystem's
 const PLATE_SPIN_DAMPING = 2;
+// A clump of props is mostly air: it loses its motion to it, and rolls reluctantly
+const BALL_DAMPING = 1.5;
 
 interface Body {
   entity: Entity;
@@ -116,6 +118,14 @@ export class CollisionWorldSystem extends System {
   private readonly seenProps = new Set<RigidPropsComponent>();
   // Simulated time not yet stepped, seconds
   private accumulator = 0;
+  /**
+   * Seconds the world was stepped through at its last update: what moved in it. Under a slow
+   * frame it falls behind the frame's time (at most MAX_STEPS steps a frame), so whatever feeds
+   * bodies in at a rate goes by it, or more would come in than the world moves on.
+   */
+  stepped = 0;
+  // Milliseconds its last update's steps took
+  stepTime = 0;
   private readonly matrix = mat4.create();
   private simplifier: typeof MeshoptSimplifier | undefined;
   private readonly rotation = quat.create();
@@ -199,9 +209,12 @@ export class CollisionWorldSystem extends System {
   private simulate(deltaTime: number, changed: boolean): void {
     const physics = this.physics!;
     physics.timestep = STEP;
+    this.stepped = 0;
+    const start = performance.now();
     if (this.props.size === 0) {
       this.accumulator = 0;
       if (changed) physics.step();
+      this.stepTime = performance.now() - start;
       return;
     }
     this.accumulator = Math.min(this.accumulator + deltaTime, MAX_STEPS * STEP);
@@ -230,6 +243,8 @@ export class CollisionWorldSystem extends System {
       }
       physics.step();
     }
+    this.stepped = steps * STEP;
+    this.stepTime = performance.now() - start;
     if (steps === 0) return;
     for (const body of this.bodies.values()) {
       if (!body.pushTo) continue;
@@ -252,6 +267,7 @@ export class CollisionWorldSystem extends System {
   ): boolean {
     const body = this.fieldBodies(component)?.bodies[index];
     if (!body) return false;
+    component.pile?.remove(index);
     const prop = component.props[index];
     const [hx, hy, hz] = component.kinds[prop.kind].halfExtents;
     const size = component.unit * scale;
@@ -284,8 +300,68 @@ export class CollisionWorldSystem extends System {
 
   /** Takes a prop of a field out of the world: its body off, the prop dormant. */
   retireProp(component: RigidPropsComponent, index: number): void {
+    component.pile?.remove(index);
     this.props.get(component)?.bodies[index]?.setEnabled(false);
     component.props[index].dormant = true;
+  }
+
+  /**
+   * A dynamic ball among the props (a clump of them) at `position`, `radius` world units and
+   * `mass` kilograms, under gravity in a world of `unit` units a metre; undefined until the world
+   * exists. The caller frees it (`freeBall`).
+   */
+  createBall(
+    position: Vec3,
+    radius: number,
+    mass: number,
+    unit: number,
+  ): RAPIER.RigidBody | undefined {
+    const rapier = this.rapier;
+    const physics = this.physics;
+    if (!rapier || !physics) return undefined;
+    const body = physics.createRigidBody(
+      rapier.RigidBodyDesc.dynamic()
+        .setTranslation(position[0], position[1], position[2])
+        .setGravityScale(unit)
+        .setLinearDamping(BALL_DAMPING)
+        .setAngularDamping(BALL_DAMPING),
+    );
+    physics.createCollider(
+      rapier.ColliderDesc.ball(radius)
+        .setMass(mass)
+        .setFriction(0.9)
+        .setCollisionGroups(PROP_GROUPS),
+      body,
+    );
+    return body;
+  }
+
+  /** Grows or shrinks a ball made by `createBall`. */
+  resizeBall(body: RAPIER.RigidBody, radius: number, mass: number): void {
+    const collider = body.collider(0);
+    collider.setRadius(radius);
+    collider.setMass(mass);
+    body.wakeUp();
+  }
+
+  /** Frees a ball made by `createBall`. */
+  freeBall(body: RAPIER.RigidBody): void {
+    this.physics?.removeRigidBody(body);
+  }
+
+  /** Whether a body's collider touches another (a contact with points, not a near miss). */
+  touching(body: RAPIER.RigidBody): boolean {
+    const physics = this.physics;
+    if (!physics) return false;
+    const collider = body.collider(0);
+    let touched = false;
+    physics.contactPairsWith(collider, (other) => {
+      if (touched) return;
+      physics.contactPair(collider, other, (manifold) => {
+        if (manifold.numContacts() > 0) touched = true;
+      });
+    });
+    return touched;
   }
 
   /** The dynamic bodies of a prop field, in its props' order; undefined until they exist. */
