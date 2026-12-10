@@ -54,6 +54,11 @@ export function mountCameraPanel(camera: Entity): () => void {
   // changes when the user moves the widget itself, so nothing else is worth repainting.
   const liveBindings: BindingApi[] = [];
   let distanceBinding: BindingApi | undefined;
+  // Tweakpane's refresh() reports the value it reads back as a finished change. Written back,
+  // the damped view would become the goal every frame and swallow the drag in progress, so
+  // changes are the user's only outside the readback.
+  let readingBack = false;
+  const edited = (ev: { last: boolean }) => ev.last && !readingBack;
 
   const readPosition = () => {
     const p = transform.getPosition();
@@ -94,7 +99,7 @@ export function mountCameraPanel(camera: Entity): () => void {
     for (const axis of ['x', 'y', 'z'] as const) {
       liveBindings.push(
         folder.addBinding(target, axis, { step: 0.05 }).on('change', (ev) => {
-          if (ev.last) pushTarget();
+          if (edited(ev)) pushTarget();
         }),
       );
     }
@@ -111,7 +116,7 @@ export function mountCameraPanel(camera: Entity): () => void {
       const { minDistance, maxDistance } = control.getOrbitConfig()!;
       distanceBinding = pane
         .addBinding(view, 'distance', { min: minDistance, max: maxDistance, step: 0.05, index })
-        .on('change', (ev) => ev.last && control.updateOrbitState({ distance: view.distance }));
+        .on('change', (ev) => edited(ev) && control.updateOrbitState({ distance: view.distance }));
     };
     addDistance(pane.children.length);
     liveBindings.push(
@@ -119,7 +124,8 @@ export function mountCameraPanel(camera: Entity): () => void {
         .addBinding(view, 'azimuth', { min: -180, max: 180, step: 0.5 })
         .on(
           'change',
-          (ev) => ev.last && control.updateOrbitState({ azimuth: (view.azimuth * Math.PI) / 180 }),
+          (ev) =>
+            edited(ev) && control.updateOrbitState({ azimuth: (view.azimuth * Math.PI) / 180 }),
         ),
     );
     liveBindings.push(
@@ -128,7 +134,7 @@ export function mountCameraPanel(camera: Entity): () => void {
         .on(
           'change',
           (ev) =>
-            ev.last && control.updateOrbitState({ elevation: (view.elevation * Math.PI) / 180 }),
+            edited(ev) && control.updateOrbitState({ elevation: (view.elevation * Math.PI) / 180 }),
         ),
     );
 
@@ -200,10 +206,12 @@ export function mountCameraPanel(camera: Entity): () => void {
         target.z = liveTarget[2];
       }
       position.value = readPosition();
+      readingBack = true;
       distanceBinding?.refresh();
       for (const binding of liveBindings) {
         binding.refresh();
       }
+      readingBack = false;
       frame = requestAnimationFrame(sync);
     });
   };
