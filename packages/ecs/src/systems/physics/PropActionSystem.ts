@@ -12,7 +12,7 @@ import {
 } from '../../components/combat/PropStrikesComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { WeaponBladeComponent } from '../../components/combat/WeaponBladeComponent';
-import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
+import { SkillSpawnsComponent } from '../../components/combat/SkillSpawnsComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
@@ -28,6 +28,9 @@ import { type AirSource, airAt, type BlastWave, type Turbulence } from './propAi
 const EDDY_SIZE = 0.3;
 const EDDY_RATE = 2;
 const UP: Vec3 = [0, 1, 0];
+const DOWN: Vec3 = [0, -1, 0];
+// Metres: how near the ground a blast's center lies for its wave to run along it
+const GROUND_PROBE = 0.5;
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 // The blade's swept quad below this area, as a share of its length squared, is a line: the
 // blade stood still or moved along itself
@@ -124,7 +127,7 @@ export class PropActionSystem extends System {
     this.actions.time += deltaTime;
     this.gatherWakes(deltaTime);
     this.spread(deltaTime);
-    this.strike(collision?.module);
+    this.strike(collision);
     this.sweep(collision?.module, deltaTime);
   }
 
@@ -186,9 +189,9 @@ export class PropActionSystem extends System {
   }
 
   // Deals the one-off strikes the casts opened: a pull for this frame, a blast's wave set off
-  private strike(rapier: typeof RAPIER | undefined): void {
+  private strike(collision: CollisionWorldSystem | null): void {
     this.actions.pulls.length = 0;
-    if (!rapier) return;
+    if (!collision?.module) return;
     for (const caster of this.world.getEntitiesWithComponents([
       PropStrikesComponent,
       Transform3DComponent,
@@ -202,10 +205,14 @@ export class PropActionSystem extends System {
           .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
           .getWorldMatrix(this.placement);
         const scale = Math.hypot(placement[0], placement[1], placement[2]);
-        const center = mat4.getTranslation(vec3.create(), this.centerOf(caster, effect.center));
+        // A center the cast has not found: the strike lands nowhere
+        const center = this.centerOf(caster, effect.center);
+        if (!center) continue;
         if (effect.kind === 'blast') {
           // A blast runs along the ground: an impact in the air sets none off
-          if (caster.tryGetComponent(CharacterMovementComponent)?.airborne) continue;
+          const probe = GROUND_PROBE * scale;
+          const above: Vec3 = [center[0], center[1] + probe, center[2]];
+          if (!collision.castGround(above, DOWN, 2 * probe)) continue;
           this.actions.waves.push({
             center,
             front: 0,
@@ -258,23 +265,29 @@ export class PropActionSystem extends System {
     }
   }
 
-  // A strike's center: the caster's world matrix, or that of the entity it spawned last
-  private centerOf(caster: Entity, center: StrikeCenter): mat4 {
-    let from = caster;
+  // Where a strike centers: the caster, the entity its cast spawned last, or the first target its
+  // cast keeps under a context name; undefined when the context names nothing there is
+  private centerOf(caster: Entity, center: StrikeCenter): vec3 | undefined {
+    let from: Entity | undefined = caster;
     if (center === 'spawned') {
       for (const spawned of this.world.getEntitiesWithComponents([
         SpawnedHostComponent,
         Transform3DComponent,
       ])) {
         const host = spawned.getComponent<SpawnedHostComponent>(SpawnedHostComponent.componentName);
-        if (host.owner === caster.id && (from === caster || spawned.numericId > from.numericId)) {
+        if (host.owner === caster.id && (from === caster || spawned.numericId > from!.numericId)) {
           from = spawned;
         }
       }
+    } else if (typeof center === 'object') {
+      const [first] =
+        caster.tryGetComponent(SkillSpawnsComponent)?.context.get(center.context) ?? [];
+      if (!first) return undefined;
+      if ('point' in first) return vec3.clone(first.point);
+      from = this.world.getEntityById(first.entity);
     }
-    return from
-      .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
-      .getWorldMatrix(this.placement);
+    const placement = from?.tryGetComponent(Transform3DComponent)?.getWorldMatrix(this.placement);
+    return placement && mat4.getTranslation(vec3.create(), placement);
   }
 
   // The skeleton nodes of a wake's bone points (-1 for none), from its model's humanoid binding

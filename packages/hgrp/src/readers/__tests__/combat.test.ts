@@ -776,7 +776,7 @@ describe('prop strikes', () => {
     ]);
   });
 
-  it('blasts at each impact as hard as it shakes the camera, out to the skill’s reach', () => {
+  it('blasts at each impact as hard as it shakes the camera, out to the skill’s reach, where it lands', () => {
     const impulse = (start: number, amplitude: number): HGRPSkillAction => ({
       kind: 'cameraImpulse',
       start,
@@ -789,14 +789,32 @@ describe('prop strikes', () => {
       mountPoint: 0,
       offset: { x: 0, y: 0, z: 0 },
     });
+    // The slam's hit searches around the point the cast keeps as `triggerpos`
+    const selector = {
+      kind: 'findTarget',
+      start: 60,
+      end: 61,
+      data: { center: 4, centerContextKey: 'triggerpos' },
+    };
     const shaking = {
       ...battle,
       templateId: 'chr_test',
+      enums: { ...battle.enums, ActionTargetType: { ActionSource: 0, ContextTarget: 4 } },
       skills: {
         ...battle.skills,
         // An attack's hit that shakes lightly, a skill's slam that shakes hard
         a1: skill(30, 10, [animation(0, 30, 'Attack01'), impulse(6, -0.04)]),
-        sk: { ...battle.skills.sk, actions: [...battle.skills.sk.actions, impulse(60, 0.4)] },
+        sk: {
+          ...battle.skills.sk,
+          // Its aftershock two frames on lands where the hit does
+          actions: [
+            ...battle.skills.sk.actions,
+            { kind: 'damage', start: 60, end: 61 },
+            selector,
+            impulse(60, 0.4),
+            impulse(61, 0.1),
+          ],
+        },
       },
     } as unknown as HGRPBattle;
     const blasts = hgrpCombatPlan(shaking, {}).hooks.filter(
@@ -815,8 +833,16 @@ describe('prop strikes', () => {
         on: { kind: 'marker', skill: 'sk', at: 2 },
         action: {
           kind: 'strike',
-          effect: hgrpImpactBlast(0.4, 5),
+          effect: hgrpImpactBlast(0.4, 5, { context: 'triggerpos' }),
           lifetime: { kind: 'window', until: 2 },
+        },
+      },
+      {
+        on: { kind: 'marker', skill: 'sk', at: 61 / 30 },
+        action: {
+          kind: 'strike',
+          effect: hgrpImpactBlast(0.1, 5, { context: 'triggerpos' }),
+          lifetime: { kind: 'window', until: 61 / 30 },
         },
       },
     ]);

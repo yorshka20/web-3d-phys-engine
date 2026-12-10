@@ -4,7 +4,7 @@ import type {
   CombatHook,
   CombatModeDef,
 } from '@ecs/components/combat/CombatStatesComponent';
-import type { StrikeEffect } from '@ecs/components/combat/PropStrikesComponent';
+import type { StrikeCenter, StrikeEffect } from '@ecs/components/combat/PropStrikesComponent';
 import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
@@ -638,11 +638,58 @@ function strikeHooks(
     const reach =
       ((skill.blackboard ?? []) as HGRPBlackboardEntry[]).find((entry) => entry.key === REACH_KEY)
         ?.valueDouble ?? HGRP_LANDING_BLAST.reach;
-    return actionsOf(skill, 'cameraImpulse').map((impact) =>
-      strike(id, hgrpImpactBlast(impact.amplitude, reach), impact.start, impact.end),
-    );
+    return actionsOf(skill, 'cameraImpulse').flatMap((impact) => {
+      const center = impactCenter(battle, skill, impact.start);
+      if (typeof center === 'string' && center !== 'caster') {
+        notes.push(`${id} hits at frame ${impact.start} around its ${center}: it blasts no props`);
+        return [];
+      }
+      return [
+        strike(id, hgrpImpactBlast(impact.amplitude, reach, center), impact.start, impact.end),
+      ];
+    });
   });
   return [...hits, ...impacts];
+}
+
+// Where an impact at `frame` of a skill lands: the center of the selector of the hit it shakes
+// for (the DamageAction whose frames hold it, and the FindTargetAction starting with it) — the
+// caster, or a point the cast keeps under a context name (where the skill lands). An impact that
+// shakes for no hit is the caster's own. The name of a center the props cannot stand on is
+// returned as it is.
+function impactCenter(battle: HGRPBattle, skill: HGRPSkill, frame: number): StrikeCenter | string {
+  const actions = flatActions(skill.actions);
+  const hit = actions.find(
+    (action) => action.kind === 'damage' && action.start <= frame && frame <= action.end,
+  );
+  const selector =
+    hit &&
+    actions.find(
+      (action): action is TimelineAction<'findTarget'> =>
+        action.kind === 'findTarget' && action.start === hit.start,
+    );
+  if (!selector) return 'caster';
+  const data = selector.data as { center: number; centerContextKey: string };
+  const name = new HGRPEnums(battle).nameOf('ActionTargetType', data.center);
+  switch (name) {
+    case 'ActionSource':
+    case 'ActionOwner':
+    case 'MainCharacter':
+      return 'caster';
+    case 'ContextTarget':
+      return { context: data.centerContextKey };
+    default:
+      return name;
+  }
+}
+
+// A timeline's actions with those of its branches, in order
+function flatActions(actions: readonly HGRPSkillAction[]): HGRPSkillAction[] {
+  return actions.flatMap((action) =>
+    action.kind === 'branch'
+      ? [action, ...flatActions(action.then), ...flatActions(action.else ?? [])]
+      : [action],
+  );
 }
 
 // Where the timelines of the skills the character holds create `buff` and finish it, seconds of

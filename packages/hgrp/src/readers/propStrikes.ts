@@ -42,15 +42,22 @@ export const HGRP_ATTACK_SWEEP: StrikeEffect = { kind: 'sweep', transfer: 0.7, l
 // A heavy skill's slam shakes at about 0.4, which makes the plunging landing's blast
 export const HGRP_IMPACT_PEAK = 35;
 
-/** The blast of an impact whose camera shake has `amplitude`, reaching `reach` metres. */
-export function hgrpImpactBlast(amplitude: number, reach: number): StrikeEffect {
+/**
+ * The blast of an impact whose camera shake has `amplitude`, reaching `reach` metres from where
+ * the hit lands (`center`).
+ */
+export function hgrpImpactBlast(
+  amplitude: number,
+  reach: number,
+  center: StrikeCenter = 'caster',
+): StrikeEffect {
   return {
     kind: 'blast',
     speed: HGRP_LANDING_BLAST.speed,
     peak: HGRP_IMPACT_PEAK * Math.abs(amplitude),
     width: HGRP_LANDING_BLAST.width,
     reach,
-    center: 'caster',
+    center,
   };
 }
 

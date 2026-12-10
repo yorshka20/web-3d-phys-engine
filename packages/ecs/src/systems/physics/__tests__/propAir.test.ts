@@ -1,7 +1,11 @@
 import { GLTF_DEFAULT_MATERIAL } from '@renderer/assets/GltfModel';
 import { quat, vec3 } from 'gl-matrix';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PropStrikesComponent } from '../../../components/combat/PropStrikesComponent';
+import {
+  PropStrikesComponent,
+  type StrikeCenter,
+} from '../../../components/combat/PropStrikesComponent';
+import { SkillSpawnsComponent } from '../../../components/combat/SkillSpawnsComponent';
 import { ColliderComponent } from '../../../components/physics/ColliderComponent';
 import {
   type RigidPropKind,
@@ -240,6 +244,66 @@ describe('PropDynamicsSystem air', () => {
     expect(leaf.x - start[0].x).toBeGreaterThan(0.2 * UNIT);
     expect(highest).toBeGreaterThan(0.05 * UNIT);
     expect(Math.hypot(box.x - start[1].x, box.z - start[1].z)).toBeLessThan(0.05 * UNIT);
+  });
+
+  // A blast struck by a caster standing at `at`, centered on `center`; its cast keeps a point
+  // `landing` under the name `triggerpos`
+  const blastFrom = (
+    at: [number, number, number],
+    center: StrikeCenter,
+    landing?: [number, number, number],
+  ) => {
+    const caster = world.createEntity('object');
+    caster.addComponent(
+      world.createComponent(Transform3DComponent, { position: at, scale: [UNIT, UNIT, UNIT] }),
+    );
+    const strikes = world.createComponent(PropStrikesComponent, undefined) as PropStrikesComponent;
+    caster.addComponent(strikes);
+    const spawns = new SkillSpawnsComponent({
+      bySkill: new Map(),
+      library: {
+        spawns: new Map(),
+        effects: new Map(),
+        loaded: new Map(),
+        models: new Map(),
+        durations: new Map(),
+      },
+    });
+    if (landing) spawns.context.set('triggerpos', [{ point: vec3.fromValues(...landing) }]);
+    caster.addComponent(spawns);
+    world.addEntity(caster);
+    strikes.active.push({
+      effect: { kind: 'blast', speed: 12, peak: 14, width: 1, reach: 6, center },
+      dealt: false,
+      hits: new Set(),
+    });
+  };
+
+  it('blasts where the skill lands, not under its caster', async () => {
+    const bodies = bodiesOf(
+      [LEAF, LEAF],
+      [
+        [2 * UNIT, 0.004, 0],
+        [-20 * UNIT, 0.004, 2 * UNIT],
+      ],
+    );
+    for (let i = 0; i < 60; i++) await world.updateRender(1 / 60);
+    const start = bodies().map((b) => ({ ...b.translation() }));
+    blastFrom([-20 * UNIT, 0, 0], { context: 'triggerpos' }, [0, 0, 0]);
+    for (let i = 0; i < 120; i++) await world.updateRender(1 / 60);
+    const [near, under] = bodies().map((b) => b.translation());
+    expect(near.x - start[0].x).toBeGreaterThan(0.2 * UNIT);
+    expect(Math.hypot(under.x - start[1].x, under.z - start[1].z)).toBeLessThan(0.01 * UNIT);
+  });
+
+  it('sets no wave off from a center in the air', async () => {
+    const bodies = bodiesOf([LEAF], [[2 * UNIT, 0.004, 0]]);
+    for (let i = 0; i < 60; i++) await world.updateRender(1 / 60);
+    const start = { ...bodies()[0].translation() };
+    blastFrom([0, 3 * UNIT, 0], 'caster');
+    for (let i = 0; i < 120; i++) await world.updateRender(1 / 60);
+    const leaf = bodies()[0].translation();
+    expect(Math.hypot(leaf.x - start.x, leaf.z - start.z)).toBeLessThan(0.01 * UNIT);
   });
 });
 
