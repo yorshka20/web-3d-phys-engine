@@ -12,6 +12,7 @@ import { WakeEmitterComponent } from '../../components/physics/WakeEmitterCompon
 import {
   type PropStrike,
   PropStrikesComponent,
+  type StrikeCenter,
 } from '../../components/combat/PropStrikesComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { WeaponBladeComponent } from '../../components/combat/WeaponBladeComponent';
@@ -29,6 +30,7 @@ import {
   aeroForce,
   type AirSource,
   airAt,
+  type BlastWave,
   quatOf,
   throwVelocity,
   type Turbulence,
@@ -58,6 +60,9 @@ const FLAT_SWEEP = 1e-4;
 export class PropDynamicsSystem extends System {
   private readonly sources: AirSource[] = [];
   private readonly reached: RAPIER.RigidBody[] = [];
+  // The blast waves running: each with its air speed at the start, how fast its front runs and
+  // how far
+  private waves: (BlastWave & { start: number; speed: number; reach: number })[] = [];
   private readonly bladeFrom = vec3.create();
   private readonly bladeTo = vec3.create();
   // The blade's ends last frame and now: the corners of the quad it swept
@@ -92,6 +97,7 @@ export class PropDynamicsSystem extends System {
     if (!collision) return;
     this.time += deltaTime;
     this.gatherWakes(deltaTime);
+    this.spread(deltaTime);
     this.strike(collision);
     this.sweep(collision, deltaTime);
     for (const entity of this.world.getEntitiesWithComponents([
@@ -177,8 +183,18 @@ export class PropDynamicsSystem extends System {
     this.sources.length = used;
   }
 
+  // Runs each blast wave's front on, its air weakening as one over the distance once the front is
+  // past its width, until it has gone its reach
+  private spread(deltaTime: number): void {
+    for (const wave of this.waves) {
+      wave.front += wave.speed * deltaTime;
+      wave.peak = wave.start * Math.min(1, wave.width / wave.front);
+    }
+    this.waves = this.waves.filter((wave) => wave.front - wave.width < wave.reach);
+  }
+
   // Deals the strikes the casts have going on: a pull throws the props within its reach toward
-  // its center, once
+  // its center, once; a blast sets its wave off
   private strike(collision: CollisionWorldSystem): void {
     const rapier = collision.module;
     if (!rapier) return;
@@ -189,13 +205,25 @@ export class PropDynamicsSystem extends System {
       const strikes = caster.getComponent<PropStrikesComponent>(PropStrikesComponent.componentName);
       for (const strike of strikes.active) {
         const effect = strike.effect;
-        if (effect.kind !== 'pull' || strike.dealt) continue;
+        if (effect.kind === 'sweep' || strike.dealt) continue;
         strike.dealt = true;
         const placement = caster
           .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
           .getWorldMatrix(this.placement);
         const scale = Math.hypot(placement[0], placement[1], placement[2]);
         const center = mat4.getTranslation(this.center, this.centerOf(caster, effect.center));
+        if (effect.kind === 'blast') {
+          this.waves.push({
+            center: vec3.clone(center),
+            front: 0,
+            width: effect.width * scale,
+            peak: effect.peak * scale,
+            start: effect.peak * scale,
+            speed: effect.speed * scale,
+            reach: effect.reach * scale,
+          });
+          continue;
+        }
         const reach = new rapier.Ball(effect.radius * scale);
         for (const body of collision.propsIn(center, IDENTITY, reach, this.reached)) {
           const t = body.translation();
@@ -327,7 +355,7 @@ export class PropDynamicsSystem extends System {
   }
 
   // A pull's center: the caster's world matrix, or that of the entity it spawned last
-  private centerOf(caster: Entity, center: 'caster' | 'spawned'): mat4 {
+  private centerOf(caster: Entity, center: StrikeCenter): mat4 {
     let from = caster;
     if (center === 'spawned') {
       for (const spawned of this.world.getEntitiesWithComponents([
@@ -354,10 +382,12 @@ export class PropDynamicsSystem extends System {
     eddies: Turbulence,
     deltaTime: number,
   ): void {
+    // A force applied off the center leaves a torque too, which resetForces keeps
     body.resetForces(false);
+    body.resetTorques(false);
     const t = body.translation();
     vec3.set(this.point, t.x, t.y, t.z);
-    airAt(this.air, this.point, this.sources, TURBULENCE, eddies, this.swirl);
+    airAt(this.air, this.point, this.sources, this.waves, TURBULENCE, eddies, this.swirl);
     if (body.isSleeping() && vec3.length(this.air) < STILL_AIR) return;
     const v = body.linvel();
     vec3.set(this.velocity, v.x, v.y, v.z);
@@ -384,7 +414,8 @@ export class PropDynamicsSystem extends System {
     body.addForceAtPoint(
       { x: f[0], y: f[1], z: f[2] },
       { x: t.x + o[0], y: t.y + o[1], z: t.z + o[2] },
-      true,
+      // Still air is only drag on what already moves: it lets a prop come to rest and sleep
+      vec3.length(this.air) >= STILL_AIR,
     );
   }
 

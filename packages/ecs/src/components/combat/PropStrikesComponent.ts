@@ -7,11 +7,27 @@ import { Component } from '../../core/ecs/Component';
  *   entity the cast spawned last (where the skill was released);
  * - `sweep`: while the strike lasts, the caster's weapon blade hits what it passes through
  *   (WeaponBladeComponent), each prop at most once, carrying it along at `transfer` times the
- *   blade's speed there and lifting it `lift` metres a second.
+ *   blade's speed there and lifting it `lift` metres a second;
+ * - `blast`: once, a wave of air runs out from the center at `speed` metres a second, the air
+ *   behind its front rushing outward at `peak` metres a second while the front is within
+ *   `width` metres of the center and falling off as one over the distance beyond (a blast's
+ *   pressure spreading over a growing hemisphere), dying away `width` metres behind the front;
+ *   the wave ends `reach` metres out. It outlives the strike.
  */
 export type StrikeEffect =
-  | { kind: 'pull'; radius: number; share: number; flight: number; center: 'caster' | 'spawned' }
-  | { kind: 'sweep'; transfer: number; lift: number };
+  | { kind: 'pull'; radius: number; share: number; flight: number; center: StrikeCenter }
+  | { kind: 'sweep'; transfer: number; lift: number }
+  | {
+      kind: 'blast';
+      speed: number;
+      peak: number;
+      width: number;
+      reach: number;
+      center: StrikeCenter;
+    };
+
+/** Where a strike centers: on the caster, or on the entity its cast spawned last. */
+export type StrikeCenter = 'caster' | 'spawned';
 
 /** A strike going on: its effect, whether a one-off effect has been dealt, and what it hit. */
 export interface PropStrike {

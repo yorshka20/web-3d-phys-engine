@@ -33,7 +33,7 @@ import {
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import { HGRPEnums } from './effectActions';
-import { HGRP_ATTACK_SWEEP, HGRP_PROP_STRIKES } from './propStrikes';
+import { HGRP_ATTACK_SWEEP, HGRP_LANDING_BLAST, HGRP_PROP_STRIKES } from './propStrikes';
 import { HGRP_ULTIMATE_STATES, type HGRPUltimateState } from './ultimateStates';
 
 // A character's attacks and skills as its skill data gives them (battle.json): every skill its
@@ -551,7 +551,7 @@ export function hgrpCombatPlan(
     }));
     if (allowed.length > 0) allows.set(id, allowed);
   }
-  hooks.push(...strikeHooks(battle, base, attackLists, notes));
+  hooks.push(...strikeHooks(battle, base, attackLists, plunge?.end, notes));
 
   return {
     combo,
@@ -575,23 +575,29 @@ function marker(skill: string, at: number): CombatEvent {
   return { kind: 'marker', skill, at };
 }
 
-// The strikes the skills deal to the loose props: the attacks' sweeps (HGRP_ATTACK_SWEEP) and
-// what the skills on the keys do (HGRP_PROP_STRIKES), each at every hit of the skill's timeline,
-// for as long as the hit lasts
+// The strikes the skills deal to the loose props: the attacks' sweeps (HGRP_ATTACK_SWEEP), the
+// blast of the plunging attack's landing (HGRP_LANDING_BLAST) and what the skills on the keys do
+// (HGRP_PROP_STRIKES), each at every hit of the skill's timeline, for as long as the hit lasts
 function strikeHooks(
   battle: HGRPBattle,
   base: Partial<Record<SkillKey, string>>,
   attacks: readonly string[][],
+  landing: string | undefined,
   notes: string[],
 ): CombatHook[] {
   const rules = HGRP_PROP_STRIKES[battle.templateId] ?? {};
   const effects = new Map<string, StrikeEffect>(
     attacks.flat().map((id) => [id, HGRP_ATTACK_SWEEP]),
   );
+  if (landing) effects.set(landing, HGRP_LANDING_BLAST);
   for (const key of SKILL_KEYS) {
     const rule = rules[key];
     const id = base[key];
     if (!rule || !id) continue;
+    if (rule.kind === 'blast') {
+      effects.set(id, rule);
+      continue;
+    }
     // The entry's authored value: a reach the run time widens (a potential's bonus) starts there
     const radius = ((skillOf(battle, id).blackboard ?? []) as HGRPBlackboardEntry[]).find(
       (entry) => entry.key === rule.radius.blackboard,

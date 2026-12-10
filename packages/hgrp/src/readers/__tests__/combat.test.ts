@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SkillSlotChange } from '@ecs/components/combat/SkillSlotsComponent';
 import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../../formats/battle';
 import { hgrpClipCasts, hgrpCombat, hgrpCombatCasts, hgrpCombatPlan } from '../combat';
-import { HGRP_ATTACK_SWEEP } from '../propStrikes';
+import { HGRP_ATTACK_SWEEP, HGRP_LANDING_BLAST } from '../propStrikes';
 
 const montage = (clip: string, length: number, loop = false): HGRPMontage => ({
   kind: 'clip',
@@ -701,6 +701,28 @@ describe('the plunge', () => {
     expect(casts.pl_end).toEqual({ skill: 'pl_end', cast: 'pl_end', offset: 0 });
     const plain = { ...battle, plungingAttack: null } as unknown as HGRPBattle;
     expect(hgrpCombatPlan(plain, {}).plunge?.dive).toEqual({});
+  });
+  it('lands in a blast at each hit of the end skill', () => {
+    const landing = {
+      ...battle,
+      skills: {
+        ...battle.skills,
+        pl_end: skill(90, 20, [animation(0, 90, 'Attack02'), { kind: 'damage', start: 0, end: 5 }]),
+      },
+    } as unknown as HGRPBattle;
+    const blasts = hgrpCombatPlan(landing, {}).hooks.filter(
+      ({ action }) => action.kind === 'strike' && action.effect.kind === 'blast',
+    );
+    expect(blasts).toEqual([
+      {
+        on: { kind: 'marker', skill: 'pl_end', at: 0 },
+        action: {
+          kind: 'strike',
+          effect: HGRP_LANDING_BLAST,
+          lifetime: { kind: 'window', until: 5 / 30 },
+        },
+      },
+    ]);
   });
 });
 

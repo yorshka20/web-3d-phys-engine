@@ -24,6 +24,18 @@ export interface AirSource {
   velocity: vec3;
 }
 
+/**
+ * A blast's air: a shell running out from `center`, its front `front` from it. Behind the front
+ * the air flows away from the center, at `peak` right at the front and dying away to still air
+ * `width` behind it (the pressure pulse of a blast wave: a sharp rise, then a fall).
+ */
+export interface BlastWave {
+  center: vec3;
+  front: number;
+  width: number;
+  peak: number;
+}
+
 /** A vector field of zero mean, about unit size, that varies smoothly over space and time. */
 export type Turbulence = (out: vec3, point: ReadonlyVec3) => vec3;
 
@@ -31,12 +43,14 @@ export type Turbulence = (out: vec3, point: ReadonlyVec3) => vec3;
  * The air's velocity at `point`, world units a second: each source's velocity weighted by how
  * near its center the point is (smoothstep from the center out to its radius), plus a
  * turbulent part `turbulence` times as large as each source's speed — the wake of a moving body
- * swirls, which is what tips a leaf lying flat in a flow along the ground.
+ * swirls, which is what tips a leaf lying flat in a flow along the ground. Each blast wave
+ * adds its outward flow where its shell is.
  */
 export function airAt(
   out: vec3,
   point: ReadonlyVec3,
   sources: readonly AirSource[],
+  waves: readonly BlastWave[],
   turbulence: number,
   field: Turbulence,
   swirl: vec3,
@@ -49,6 +63,14 @@ export function airAt(
     const weight = 1 - d * d * (3 - 2 * d);
     vec3.scaleAndAdd(out, out, source.velocity, weight);
     gust += weight * vec3.length(source.velocity);
+  }
+  for (const wave of waves) {
+    const d = vec3.distance(point, wave.center);
+    const behind = (wave.front - d) / wave.width;
+    if (behind < 0 || behind >= 1 || d === 0) continue;
+    const speed = wave.peak * (1 - behind);
+    vec3.scaleAndAdd(out, out, vec3.subtract(swirl, point, wave.center), speed / d);
+    gust += speed;
   }
   if (gust > 0 && turbulence > 0) {
     vec3.scaleAndAdd(out, out, field(swirl, point), gust * turbulence);
