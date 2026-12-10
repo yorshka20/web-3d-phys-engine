@@ -140,6 +140,10 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   _OffsetMaskTex: { srgb: false, unset: 'white' },
   // FogSimple's noise (.r), which thins the fog and, with _UseWind, scrolls over it
   _NoiseTex: { srgb: false, unset: 'white' },
+  // VFXSmoke_SixWay's baked lighting: rgb the light reaching the texel from +x, +y, +z (positive)
+  // or −x, −y, −z (negative) of the tangent frame, positive a the opacity
+  _PositiveAxesLightmap: { srgb: false, unset: 'white' },
+  _NegativeAxesLightmap: { srgb: false, unset: 'white' },
   // The Houdini VAT of VFXBaseV2 and LitEffect: one row of point positions per frame, in the
   // animation's bounds
   _PositionTexture: { srgb: false, unset: 'white' },
@@ -303,6 +307,9 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
     VFXCharacterGrowing: [],
     // The shape mask (.r) and the noise
     FogSimple: ['_MainTex', '_NoiseTex'],
+    // _USE_MAINTEX, _USE_DISTURB, _USE_BLEND, _USE_WEIGHT and _USE_EMISSIVE are not
+    // implemented: no shipped material enables them
+    VFXSmoke_SixWay: ['_PositiveAxesLightmap', '_NegativeAxesLightmap', '_MaskTex', '_DissolveTex'],
     // _USE_NOISE3D's 3D noise is not implemented: no shipped material enables it
     VFXFakeVolumeFog: [],
     VFXDecal: [
@@ -332,6 +339,7 @@ const HGRP_VARIANT_SLOT_OVERRIDES: Partial<
   VFXAdvance: { _BlendTex: { unset: 'black' }, _MaskTex: { unset: 'white' } },
   // VFXCaptureMesh's Properties default: _MaskTex = "white"
   VFXCaptureMesh: { _MaskTex: { unset: 'white' } },
+  VFXSmoke_SixWay: { _MaskTex: { unset: 'white' } },
   // VFXDecal's Properties defaults: every map "white" but _BlendTex "black"
   VFXDecal: {
     _MainTex: { unset: 'white' },
@@ -416,6 +424,7 @@ export const HGRP_TEXTURE_SAMPLED_VARIANTS: ReadonlySet<HGRPShaderVariant> = new
   'VFXWater',
   'VFXDecal',
   'FogSimple',
+  'VFXSmoke_SixWay',
   'Leaf',
 ]);
 

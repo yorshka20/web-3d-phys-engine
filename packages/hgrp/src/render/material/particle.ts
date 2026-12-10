@@ -85,6 +85,7 @@ const PARTICLE_PATHS: Partial<Record<HGRPShaderVariant, { id: string; texcoords:
   LitEffect: { id: 'hgrp_liteffect_particle_shader', texcoords: 2 },
   VFXWater: { id: 'hgrp_vfxwater_particle_shader', texcoords: 2 },
   VFXDecal: { id: 'hgrp_vfxdecal_particle_shader', texcoords: 3 },
+  VFXSmoke_SixWay: { id: 'hgrp_vfxsmokesixway_particle_shader', texcoords: 2 },
 };
 
 const STREAMS_SEPARATOR = '@';

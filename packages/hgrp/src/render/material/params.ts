@@ -2599,6 +2599,66 @@ export const HGRP_VFXFAKEVOLUMEFOG_PARAMS: HGRPParamsStruct = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------
+// HGRPVfxSmokeSixWayParams — HGRP/Effect/VFXSmoke_SixWay
+// ---------------------------------------------------------------------------------------
+
+export const HGRP_VFXSMOKESIXWAY_PARAMS: HGRPParamsStruct = {
+  structName: 'HGRPVfxSmokeSixWayParams',
+  uniformVar: 'hgrp_vfxsmokesixway',
+  variants: ['VFXSmoke_SixWay'],
+  header:
+    'Uniform block for HGRP/Effect/VFXSmoke_SixWay (materials/HGRPVfxSmokeSixWay.wgsl, its\n' +
+    'ForwardOnly pass): the tint that shapes the absorption, the six-way lightmap layer, the\n' +
+    'mask and dissolve layers and the fades.',
+  fields: [
+    vec4('tint_color', 'sixWay', color('_TintColor', WHITE), 'a = opacity'),
+    vec4(
+      'lightmap_uv_speed',
+      'sixWay',
+      vector('_LightMapUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.x',
+    ),
+    rotationField('lightmap_uv_rotate', 'sixWay', '_LightMapUVRotate'),
+    vec4('lightmap_st', 'sixWay', vector('_LightMapControls', IDENTITY_ST)),
+    nearFadeField('sixWay'),
+    f32('tint_intensity', 'sixWay', float('_TintColorIntensity', 1)),
+    f32('tint_alpha', 'sixWay', float('_TintColorAlpha', 1)),
+    f32('exp_threshold', 'sixWay', float('_ExpThreshold', 1)),
+    f32('exp_intensity', 'sixWay', float('_ExpIntensity', 0)),
+    f32('absorption', 'sixWay', float('_AbsorptionRange', 1)),
+    f32('env_light_saturation', 'sixWay', float('_EnvLightSaturation', 1)),
+    f32('disable_vert_color', 'sixWay', float('_DisableVertColor', 0)),
+    f32('in_particle', 'sixWay', float('_InParticle', 1)),
+    f32('use_near_fade', 'sixWay', float('_UseNearCameraFade', 0)),
+    vec4(
+      'mask_uv_speed',
+      'sixWayMask',
+      vector('_MaskTexUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    rotationField('mask_uv_rotate', 'sixWayMask', '_MaskTexUVRotate'),
+    vec4('mask_st', 'sixWayMask', vector('_MaskTex_ST', IDENTITY_ST)),
+    f32('mask_as_alpha', 'sixWayMask', float('_UseMaskTexAsAlpha', 1)),
+    f32('mask_uv_set', 'sixWayMask', float('_MaskUVSet', 0), '0 uv0, 1 uv1'),
+    vec4(
+      'dissolve_uv_speed',
+      'sixWayDissolve',
+      vector('_DissolveUVSpeed', ZERO4),
+      'xy scroll per second, zw per unit of custom1.y',
+    ),
+    rotationField('dissolve_uv_rotate', 'sixWayDissolve', '_DissolveUVRotate'),
+    vec4('dissolve_st', 'sixWayDissolve', vector('_DissolveTex_ST', IDENTITY_ST)),
+    vec4('dissolve_emissive_color', 'sixWayDissolve', color('_DissolveEmissiveColor', ZERO4)),
+    f32('dissolve_uv_set', 'sixWayDissolve', float('_DissolveUVSet', 0), '0 uv0, 1 uv1'),
+    f32('dissolve_schedule_offset', 'sixWayDissolve', float('_DissolveScheduleOffset', 0)),
+    f32('dissolve_edge_sharp', 'sixWayDissolve', float('_DissolveEdgeSharp', 1)),
+    f32('dissolve_emissive_edge', 'sixWayDissolve', float('_DissolveEmissiveEdge', 0)),
+    f32('soft_distance', 'softBlend', float('_SoftDistance', 0.001)),
+    f32('soft_bias', 'softBlend', float('_SoftBias', 0)),
+  ],
+};
+
 export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_MATERIAL_PARAMS,
   HGRP_VFX_PARAMS,
@@ -2617,6 +2677,7 @@ export const HGRP_PARAMS_STRUCTS: readonly HGRPParamsStruct[] = [
   HGRP_LEAF_PARAMS,
   HGRP_FOGSIMPLE_PARAMS,
   HGRP_VFXFAKEVOLUMEFOG_PARAMS,
+  HGRP_VFXSMOKESIXWAY_PARAMS,
 ];
 
 export function hgrpParamsStructForVariant(variant: HGRPShaderVariant): HGRPParamsStruct {

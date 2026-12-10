@@ -1235,7 +1235,7 @@ describe('packHGRPParams', () => {
         for (const param of field.params) {
           if (param.kind !== 'color') continue;
           const isVector =
-            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed|CrackNoiseSpeed|DissolveCustomData)$|Direction$/.test(
+            /_ST$|UVSpeed|UVWeights|UVRotateMat|Vector|_VFXSpecialParam|^_Offset(Mask)?(Dir|Speed)$|^_(TilingOffset|DissolveDir|RefractDir|RBOffset|CanterOffset|EmissiveSpeed|CrackNoiseSpeed|DissolveCustomData|LightMapControls)$|Direction$/.test(
               param.key,
             );
           // The character dissolve's edge color is [HDR] only (CharacterNPR and

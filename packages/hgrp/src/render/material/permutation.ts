@@ -42,6 +42,7 @@ export const HGRP_SHADER_ID_BY_VARIANT = {
   VFXDecal: 'hgrp_vfxdecal_shader',
   FogSimple: 'hgrp_fogsimple_shader',
   VFXFakeVolumeFog: 'hgrp_vfxfakevolumefog_shader',
+  VFXSmoke_SixWay: 'hgrp_vfxsmokesixway_shader',
   Leaf: 'hgrp_leaf_shader',
 } as const satisfies Record<HGRPShaderVariant, string>;
 

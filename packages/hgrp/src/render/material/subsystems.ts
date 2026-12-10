@@ -64,6 +64,9 @@ export type HGRPSubsystemId =
   | 'vfxIce'
   | 'fogSimple'
   | 'fakeVolumeFog'
+  | 'sixWay'
+  | 'sixWayMask'
+  | 'sixWayDissolve'
   | 'iceParallax'
   | 'iceFresnel'
   | 'iceDissolveTex'
@@ -550,8 +553,11 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'softBlend',
     gate: '_UseSoftBlend',
     tier: 'static',
-    shaders: ['VFXBaseV2', 'FogSimple'],
-    variants: { FogSimple: { include: 'lighting/hgrp/fogsimple_soft_blend.wgsl' } },
+    shaders: ['VFXBaseV2', 'FogSimple', 'VFXSmoke_SixWay'],
+    variants: {
+      FogSimple: { include: 'lighting/hgrp/fogsimple_soft_blend.wgsl' },
+      VFXSmoke_SixWay: { include: 'lighting/hgrp/vfxsmokesixway_soft_blend.wgsl' },
+    },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_soft_blend.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_soft_blend', off: '1.0' }],
@@ -661,6 +667,39 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // HGRP/Effect/VFXFakeVolumeFog (materials/HGRPVfxFakeVolumeFog.wgsl): unlit box fog.
   // _USE_NOISE3D and _USE_FOG are not implemented.
   { id: 'fakeVolumeFog', shaders: ['VFXFakeVolumeFog'] },
+  // HGRP/Effect/VFXSmoke_SixWay (materials/HGRPVfxSmokeSixWay.wgsl): the six-way lightmaps lit by
+  // the key light and the environment. _USE_SIXWAY_LIGHTMAP is taken as on (every shipped
+  // material sets it); fog, the punctual lights and the main / disturb / blend / weight /
+  // emissive-ramp layers are not implemented.
+  {
+    id: 'sixWay',
+    shaders: ['VFXSmoke_SixWay'],
+    textures: ['_PositiveAxesLightmap', '_NegativeAxesLightmap'],
+  },
+  // _USE_MASK: the mask multiplies the tint. Off: white.
+  {
+    id: 'sixWayMask',
+    gate: '_UseMask',
+    tier: 'static',
+    shaders: ['VFXSmoke_SixWay'],
+    textures: ['_MaskTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxsmokesixway_mask.wgsl',
+      hooks: [{ fn: 'hgrp_vfxsmokesixway_mask', off: 'vec4<f32>(1.0)' }],
+    },
+  },
+  // _USE_DISSOLVE: x the coverage, y how far the edge color replaces the tint. Off: (1, 0).
+  {
+    id: 'sixWayDissolve',
+    gate: '_UseDissolve',
+    tier: 'static',
+    shaders: ['VFXSmoke_SixWay'],
+    textures: ['_DissolveTex'],
+    wgsl: {
+      include: 'lighting/hgrp/vfxsmokesixway_dissolve.wgsl',
+      hooks: [{ fn: 'hgrp_vfxsmokesixway_dissolve', off: 'vec2<f32>(1.0, 0.0)' }],
+    },
+  },
   // HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl): unlit, the main map under a tint plus the
   // NRE map's normal (for the rim) and emissive mask. Its keywords are static subsystems.
   { id: 'vfxIce', shaders: ['VFXIce'], textures: ['_MainTex', '_NREMap'] },

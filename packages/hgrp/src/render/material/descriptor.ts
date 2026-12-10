@@ -63,6 +63,8 @@ export type HGRPShaderVariant =
   | 'FogSimple'
   // HGRP/Effect/VFXFakeVolumeFog: a box of fog, thick by the length of the view ray inside it
   | 'VFXFakeVolumeFog'
+  // HGRP/Effect/VFXSmoke_SixWay: smoke lit through six baked light directions
+  | 'VFXSmoke_SixWay'
   // HGRP/Foliage/Leaf: alpha-tested two-sided leaves (the scene foliage, and the flowers some
   // effects hold), drawn through the deferred "Two sided foliage" model
   | 'Leaf';
@@ -232,6 +234,7 @@ const HGRP_CULL_MODE_VARIANTS: ReadonlySet<HGRPShaderVariant> = new Set<HGRPShad
   'VFXCharacterOutline',
   'VFXCharacterGrowing',
   'FogSimple',
+  'VFXSmoke_SixWay',
   'Leaf',
 ]);
 

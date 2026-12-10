@@ -119,6 +119,10 @@ const HGRP_VARIANT_MAIN: Record<HGRPShaderVariant, { fileName: string; descripti
     fileName: 'materials/HGRPFogSimple.wgsl',
     description: 'HGRP/FogSimple (unlit fog cards, distance / height / soft fades)',
   },
+  VFXSmoke_SixWay: {
+    fileName: 'materials/HGRPVfxSmokeSixWay.wgsl',
+    description: 'HGRP/Effect/VFXSmoke_SixWay (smoke lit through six-way lightmaps)',
+  },
   VFXFakeVolumeFog: {
     fileName: 'materials/HGRPVfxFakeVolumeFog.wgsl',
     description: 'HGRP/Effect/VFXFakeVolumeFog (box fog by the view ray length inside it)',
@@ -248,11 +252,17 @@ function hgrpNprFamilyIncludes(
 // and Leaf (the two-sided foliage model) through their own over the same lobe; all share one
 // varyings struct
 // (core/hgrp_lit_effect.wgsl). `'varyings'` takes that struct without the lighting: an unlit
-// shader on the lit-effect vertex entries (VFXDitherAlphaNoLighting).
+// shader on the lit-effect vertex entries (VFXDitherAlphaNoLighting). `'environment'` takes only
+// the key light and the baked environment (VFXSmoke_SixWay lights its own way).
 const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   Record<
     HGRPShaderVariant,
-    { mesh: string; particle?: string; shared?: string; lit?: true | 'varyings' }
+    {
+      mesh: string;
+      particle?: string;
+      shared?: string;
+      lit?: true | 'varyings' | 'environment';
+    }
   >
 > = {
   CharacterNPR_VFX: {
@@ -266,6 +276,11 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
   VFXIce: { mesh: 'core/hgrp_vfxice_mesh_vertex.wgsl' },
   FogSimple: { mesh: 'core/hgrp_fogsimple_mesh_vertex.wgsl' },
   VFXFakeVolumeFog: { mesh: 'core/hgrp_vfxfakevolumefog_mesh_vertex.wgsl' },
+  VFXSmoke_SixWay: {
+    mesh: 'core/hgrp_vfxsmokesixway_mesh_vertex.wgsl',
+    particle: 'core/hgrp_vfxsmokesixway_particle_vertex.wgsl',
+    lit: 'environment',
+  },
   VFXRefract: {
     mesh: 'core/hgrp_effect_mesh_vertex.wgsl',
     particle: 'core/hgrp_effect_particle_vertex.wgsl',
@@ -322,7 +337,9 @@ function hgrpVfxBaseIncludes(
         ]
       : entries.lit === 'varyings'
         ? ['core/hgrp_lit_effect.wgsl']
-        : [];
+        : entries.lit === 'environment'
+          ? ['lighting/scene_light.wgsl']
+          : [];
   const vertex = particleStreams
     ? [...PARTICLE_VERTEX_INCLUDES, hgrpParticleStreamsFragment(particleStreams), entries.particle!]
     : [
@@ -415,6 +432,7 @@ function hgrpMaterialIncludes(permutation: HGRPPermutation): string[] {
     case 'VFXDecal':
     case 'FogSimple':
     case 'VFXFakeVolumeFog':
+    case 'VFXSmoke_SixWay':
     case 'Leaf':
       return hgrpVfxBaseIncludes(permutation);
     case 'VFXAdvance':
