@@ -7,6 +7,7 @@ import {
   hgrpParamsLayoutForVariant,
   hgrpPermutationEnables,
   hgrpShadowCutout,
+  hgrpSlotSrgb,
   hgrpTextureBindings,
   HGRPUnsetTexture,
   packHGRPParams,
@@ -85,11 +86,11 @@ export class HGRPMaterialBinder {
 
     const bindGroup = this.bindGroupManager.ensureBindGroup(bindGroupId, () => {
       const textureEntries: GPUBindGroupEntry[] = hgrpTextureBindings(material.permutation).flatMap(
-        ({ binding, slot, srgb, unset, sampler }): GPUBindGroupEntry[] => {
+        ({ binding, slot, unset, sampler }): GPUBindGroupEntry[] => {
           const texture = this.materialBinder.resolveTexture(
             material.textures[slot],
             HGRP_UNSET_TEXTURE_IDS[unset ?? 'white'],
-            srgb,
+            hgrpSlotSrgb(material, slot),
           );
           const view = { binding, resource: this.textureManager.viewOf(texture) };
           if (!sampler) return [view];
@@ -158,7 +159,7 @@ export class HGRPMaterialBinder {
       const baseMap = this.materialBinder.resolveTexture(
         material.textures._BaseMap,
         'gltf_default_white',
-        true,
+        hgrpSlotSrgb(material, '_BaseMap'),
       );
       // Width mask (ST): white = full stroke, so the default-white fallback is a no-op
       const outlineMask = this.materialBinder.resolveTexture(
@@ -224,7 +225,7 @@ export class HGRPMaterialBinder {
     return this.materialBinder.resolveTexture(
       material.textures[slot.slot],
       HGRP_UNSET_TEXTURE_IDS[slot.unset ?? 'white'],
-      slot.srgb,
+      hgrpSlotSrgb(material, slot.slot),
     );
   }
 

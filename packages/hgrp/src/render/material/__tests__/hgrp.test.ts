@@ -15,6 +15,7 @@ import {
   HGRP_VFXADVANCE_PARAMS_LAYOUT,
   HGRP_VFXBASE_PARAMS_LAYOUT,
   hgrpAllTextureBindings,
+  hgrpSlotSrgb,
   hgrpApplyMaterialOverride,
   hgrpApplicableSubsystems,
   hgrpColorParamValue,
@@ -283,6 +284,7 @@ function material(
     variant,
     textures: {},
     samplers: {},
+    textureSrgb: {},
     floats: {},
     colors: {},
     alphaMode: 'opaque',
@@ -412,8 +414,16 @@ describe('HGRP material contract', () => {
       '_MaskTex',
       '_DissolveTex',
     ]);
-    expect(skin.find((b) => b.slot === '_BaseMap')?.srgb).toBe(true);
-    expect(skin.find((b) => b.slot === '_BumpMap')?.srgb).toBe(false);
+  });
+
+  it("samples a texture in the export's color space, the slot's role where it is silent", () => {
+    const skin = material('CharacterNPR_Skin');
+    expect(hgrpSlotSrgb(skin, '_BaseMap')).toBe(true);
+    expect(hgrpSlotSrgb(skin, '_BumpMap')).toBe(false);
+    expect(hgrpSlotSrgb(material('CharacterNPR_OverlayShadow'), '_BaseMap')).toBe(false);
+    const effect = material('VFXBaseV2', { textureSrgb: { _MaskTex: true, _MainTex: false } });
+    expect(hgrpSlotSrgb(effect, '_MaskTex')).toBe(true);
+    expect(hgrpSlotSrgb(effect, '_MainTex')).toBe(false);
   });
 
   it('binds only the enabled subsystems of a permutation, keeping the slot numbers', () => {

@@ -1,11 +1,17 @@
 import type { UnitySamplerState } from '@renderer/webGPU/core/TextureManager';
 
+// A slot's texture as the export describes it: the Texture2D's sampler settings and its import
+// color space (`sRGB`: the texels are display-encoded and decode to linear when sampled).
+export interface HGRPPresetSampler extends UnitySamplerState {
+  colorSpace?: 'sRGB' | 'linear';
+}
+
 // Shape of preset.json produced by hgrp-cook material-preset (schemaVersion 1).
 export interface HGRPPresetMaterial {
   shader: string; // e.g. 'HGRP/CharacterNPR_Skin'
   textures: Record<string, string>; // HGRP slot name -> texture filename
   // HGRP slot name -> the slot's texture's own sampler state (Texture2D m_TextureSettings)
-  samplers?: Record<string, UnitySamplerState>;
+  samplers?: Record<string, HGRPPresetSampler>;
   floats: Record<string, number>;
   ints: Record<string, number>;
   colors: Record<string, number[]>; // rgba tuples

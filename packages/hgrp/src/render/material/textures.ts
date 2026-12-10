@@ -24,6 +24,10 @@ import { hgrpSlotOwners } from './subsystems';
 // implemented here yet stays listed and appears in HGRP_UNIMPLEMENTED_SLOTS, so the gap is
 // visible instead of being deleted. The shader catalog test enforces both directions.
 
+// A texture's color space is the export's fact about the texture (its import setting, carried in
+// the preset's samplers, hgrpSlotSrgb); the roles below are what a slot holds when the data is
+// silent, and they agree with the export wherever both exist.
+//
 // Color slots are created as rgba8unorm-srgb so sampling decodes to linear; everything else
 // (normals, masks) is data and stays raw. _ShadowLutTex is a color texture: the shading
 // indexes it by the sRGB-ENCODED albedo (hgrp-shading-model §1.6), i.e. the LUT is
@@ -330,6 +334,14 @@ export function hgrpVariantSlot(variant: HGRPShaderVariant, slot: string): HGRPT
   return { ...HGRP_TEXTURE_SLOTS[slot], ...HGRP_VARIANT_SLOT_OVERRIDES[variant]?.[slot] };
 }
 
+// Whether a material's texture in `slot` is sampled through an sRGB view
+export function hgrpSlotSrgb(
+  material: Pick<HGRPMaterialDescriptor, 'variant' | 'textureSrgb'>,
+  slot: string,
+): boolean {
+  return material.textureSrgb[slot] ?? hgrpVariantSlot(material.variant, slot).srgb;
+}
+
 // Listed slots whose shading this renderer does not implement yet, with what is missing. The
 // presets declare them and the authored shader reads them, so dropping the slot would hide a gap
 // in the reproduction rather than remove waste. Delete an entry in the same commit that adds
@@ -413,7 +425,6 @@ export interface HGRPTextureBinding {
   binding: number;
   slot: string;
   wgslName: string;
-  srgb: boolean;
   unset?: HGRPUnsetTexture;
   // The slot's own sampler, in a variant of HGRP_TEXTURE_SAMPLED_VARIANTS
   sampler?: { binding: number; wgslName: string };
@@ -422,14 +433,13 @@ export interface HGRPTextureBinding {
 // Every slot of a variant's table with its binding number (the all-on permutation).
 export function hgrpAllTextureBindings(variant: HGRPShaderVariant): HGRPTextureBinding[] {
   return HGRP_TEXTURE_SLOTS_BY_VARIANT[variant].map((slot, i) => {
-    const { srgb, unset } = hgrpVariantSlot(variant, slot);
+    const { unset } = hgrpVariantSlot(variant, slot);
     const binding = HGRP_TEXTURE_BINDING_START + i;
     const wgslName = hgrpTextureWgslName(slot);
     return {
       binding,
       slot,
       wgslName,
-      srgb,
       unset,
       sampler: HGRP_TEXTURE_SAMPLED_VARIANTS.has(variant)
         ? { binding: binding + HGRP_SLOT_SAMPLER_BINDING_OFFSET, wgslName: `${wgslName}_sampler` }
@@ -470,7 +480,7 @@ export function hgrpShadowCutout(material: HGRPMaterialDescriptor): HGRPShadowCu
   const st = material.colors._BaseMap_ST ?? [1, 1, 0, 0];
   return {
     slot,
-    srgb: hgrpVariantSlot(material.variant, slot).srgb,
+    srgb: hgrpSlotSrgb(material, slot),
     uvSet: uv2Color ? 1 : 0,
     st: uv2Color ? [1, 1, 0, 0] : [st[0], st[1], st[2], st[3]],
     mipBias: uv2Color ? -1 : 0,

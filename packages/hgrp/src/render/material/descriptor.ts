@@ -330,6 +330,9 @@ export interface HGRPMaterialDescriptor extends FamilyMaterialBase {
   variant: HGRPShaderVariant;
   textures: Record<string, string>; // HGRP slot name -> registered texture assetId
   samplers: Record<string, UnitySamplerState>; // HGRP slot name -> its texture's sampler state
+  // HGRP slot name -> whether its texture is sRGB-imported, where the export says; a slot it is
+  // silent on takes the slot table's role (hgrpSlotSrgb)
+  textureSrgb: Record<string, boolean>;
   floats: Record<string, number>; // HGRP float params, names verbatim
   colors: Record<string, [number, number, number, number]>;
   alphaMode: AlphaMode;
@@ -443,14 +446,16 @@ export function createHGRPMaterialFromPreset(
   // A file that is not published leaves its slot empty, which switches its subsystem off
   const textures: Record<string, string> = {};
   const samplers: Record<string, UnitySamplerState> = {};
+  const textureSrgb: Record<string, boolean> = {};
   for (const [slot, filename] of Object.entries(preset.textures)) {
     const id = textureId(filename);
     if (id === undefined) continue;
     textures[slot] = id;
     const sampler = preset.samplers?.[slot];
     if (sampler) {
-      const { wrapU, wrapV, filterMode, aniso } = sampler;
+      const { wrapU, wrapV, filterMode, aniso, colorSpace } = sampler;
       samplers[slot] = { wrapU, wrapV, filterMode, aniso };
+      if (colorSpace) textureSrgb[slot] = colorSpace === 'sRGB';
     }
   }
 
@@ -503,6 +508,7 @@ export function createHGRPMaterialFromPreset(
     variant,
     textures,
     samplers,
+    textureSrgb,
     floats: { ...floats, ...preset.ints },
     colors,
     alphaMode,
@@ -532,6 +538,7 @@ export function createDefaultHGRPMaterial(
     variant: 'CharacterNPR',
     textures: {},
     samplers: {},
+    textureSrgb: {},
     // Explicit shadow params so the fill still shades instead of rendering unlit
     floats: { _ShadowColorBrightness: 0.5, _ShadowColorSaturation: 1 },
     colors: { _BaseColor: [0.12, 0.15, 0.25, 0.15] },
