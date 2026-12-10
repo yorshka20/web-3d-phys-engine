@@ -1,15 +1,17 @@
 import type { ParticleEffectResources } from '@renderer/assets/vfx/resources';
 import type { VfxEffect } from '@renderer/assets/vfx/types';
 import {
+  type LightData,
+  LightType,
   PARTICLE_INSTANCE,
   PARTICLE_INSTANCE_FLOATS,
   type ParticleBatch,
   type RenderMaterialOverride,
   TRAIL_SEGMENT,
 } from '@renderer/frame/types';
-import { mat4, vec3 } from 'gl-matrix';
+import { mat3, mat4, vec3 } from 'gl-matrix';
 import { effectNodeToRoot } from './effectNodes';
-import { EffectPose, type SceneDarkState } from './effectPose';
+import { EffectPose, type LightState, restLight, type SceneDarkState } from './effectPose';
 import {
   createParentParticle,
   type EmitterState,
@@ -186,6 +188,16 @@ export class ParticleEffectSimulation {
   private readonly systemMatrix = mat4.create();
   private readonly frameNode = mat4.create();
   private readonly sceneDark: SceneDarkState = { dark: 1, color: vec3.create(), saturation: null };
+  private readonly light: LightState = {
+    color: vec3.create(),
+    intensity: 0,
+    range: 0,
+    spotAngle: 0,
+    innerSpotAngle: 0,
+    params: [0, 0, 0, 0],
+    falloffExponent: 0,
+  };
+  private readonly lightRotation = mat3.create();
 
   /**
    * `batchKeyPrefix` names this effect instance in its batches' keys; `entityId` is the effect
@@ -624,13 +636,73 @@ export class ParticleEffectSimulation {
   }
 
   /**
+   * Appends the effect's lights that are on at the time the last advance reached to `out`, in
+   * world space, scaled by the effect's fade: a light is on while it is enabled, every node on
+   * its chain active and its intensity above 0.
+   */
+  lights(out: LightData[]): void {
+    if (!this.onStage) return;
+    const state = this.light;
+    const weight = this.alpha;
+    if (weight <= 0) return;
+    for (const light of this.effect.lights ?? []) {
+      if (!light.enabled) continue;
+      let active: boolean;
+      if (this.pose) {
+        this.pose.at(this.effectTime, this.stop);
+        active = this.pose.lightAt(light, state);
+        this.pose.nodeToRoot(light.node, this.frameNode);
+      } else {
+        restLight(light, state);
+        active = effectNodeToRoot(this.effect, light.node, this.frameNode).active;
+      }
+      if (!active || state.intensity <= 0) continue;
+      mat4.multiply(this.systemMatrix, this.frameRoot, this.frameNode);
+      const base = {
+        color: [state.color[0], state.color[1], state.color[2]] as [number, number, number],
+        intensity: state.intensity,
+        weight,
+        castShadow: false,
+        hgrp: {
+          nprType: light.npr.type,
+          nprParams: [...state.params] as [number, number, number, number],
+          falloffExponent: state.falloffExponent,
+          specularIntensity: light.specularIntensity,
+        },
+      };
+      const position = mat4.getTranslation(vec3.create(), this.systemMatrix);
+      if (light.type === 'point') {
+        out.push({ ...base, type: LightType.POINT, position, range: state.range });
+        continue;
+      }
+      // A spot shines along its node's +z
+      const direction = vec3.fromValues(0, 0, 1);
+      vec3.transformMat3(
+        direction,
+        direction,
+        mat3.fromMat4(this.lightRotation, this.systemMatrix),
+      );
+      vec3.normalize(direction, direction);
+      out.push({
+        ...base,
+        type: LightType.SPOT,
+        position,
+        direction,
+        innerCone: state.innerSpotAngle,
+        outerCone: state.spotAngle,
+        range: state.range,
+      });
+    }
+  }
+
+  /**
    * The effect is over, or its systems are done: nothing alive, nothing more to emit. An effect
-   * that darkens the scene holds the scene dark until its end, whatever its systems do.
+   * that darkens the scene or lights it holds that until its end, whatever its systems do.
    */
   finished(stopEmittingAt: number | undefined): boolean {
     if (this.ended) return true;
     if (!this.started) return false;
-    if (this.effect.sceneDarks?.length) return false;
+    if (this.effect.sceneDarks?.length || this.effect.lights?.length) return false;
     const emitting = this.time < this.stopsEmittingAt(stopEmittingAt);
     // A switched-off system is done once no clip can switch it on again
     const stop = this.stopsAt(stopEmittingAt);

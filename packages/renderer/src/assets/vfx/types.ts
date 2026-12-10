@@ -325,6 +325,7 @@ export interface VfxEffect {
   meshRenderers: VfxMeshRenderer[];
   trailRenderers?: VfxTrailRenderer[];
   sceneDarks?: VfxSceneDark[];
+  lights?: VfxLight[];
   // Names of entity render VFX the effect applies to its host (`_vfx/entity/<name>`)
   entityVfx: string[];
   // Effect controller (effectLogicCfg), when present. `fadeOut` is how long the effect outlives
@@ -360,6 +361,27 @@ export interface VfxSceneDark {
   color: [number, number, number];
   saturation: number | null;
   stopAutoExposure: boolean;
+}
+
+/**
+ * A point or spot light of the effect, lighting the characters while its node is active and it
+ * is enabled. It sits at its node's origin; a spot shines along the node's +z with full apex
+ * angles `innerSpotAngle` (full strength) and `spotAngle` (none), degrees. `range` is in the
+ * effect's authored metres, unscaled by its nodes. Colour linear, before `intensity`. `npr` is
+ * what the HGRP character shading reads of it: the light formula (`type`), that formula's
+ * parameter row and the distance falloff exponent (HGRPLightComponent).
+ */
+export interface VfxLight {
+  node: number; // index into VfxEffect.nodes
+  enabled: boolean;
+  type: 'point' | 'spot';
+  color: [number, number, number];
+  intensity: number;
+  range: number;
+  spotAngle: number;
+  innerSpotAngle: number;
+  specularIntensity: number;
+  npr: { type: number; params: [number, number, number, number]; falloffExponent: number };
 }
 
 /**
@@ -421,6 +443,17 @@ export interface VfxNodeTrack {
   trail?: {
     widthScale?: number[];
     maxDistance?: number[];
+  };
+  // The node's light fields the clip keys (VfxLight): colour 3 per frame, the NPR row 4, the
+  // rest 1
+  light?: {
+    intensity?: number[];
+    color?: number[];
+    range?: number[];
+    spotAngle?: number[];
+    innerSpotAngle?: number[];
+    params?: number[];
+    falloffExponent?: number[];
   };
   // The node's VFXSceneDark fields the clip keys
   sceneDark?: {

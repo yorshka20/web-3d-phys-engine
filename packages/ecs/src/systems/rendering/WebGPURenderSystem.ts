@@ -333,7 +333,7 @@ export class WebGPURenderSystem extends System {
     const frameData = this.frameDataOf(
       this.generateRenderData(),
       this.gatherParticles(),
-      extractLights(this.world),
+      this.gatherLights(),
       this.sceneColorScale(),
       this.gatherCloth(),
       this.gatherInstances(),
@@ -465,6 +465,20 @@ export class WebGPURenderSystem extends System {
       if (job) jobs.push(job);
     }
     return jobs;
+  }
+
+  // The light entities' lights and the effects' own. An effect's light lights what it reaches
+  // whether or not the effect itself is in view
+  private gatherLights(): LightData[] {
+    const lights = extractLights(this.world);
+    for (const entity of this.world.getEntitiesWithComponents([ParticleEffectComponent])) {
+      const effect = entity.getComponent<ParticleEffectComponent>(
+        ParticleEffectComponent.componentName,
+      );
+      if (!effect.effect.lights || !effect.simulation || !isDrawn(this.world, entity)) continue;
+      effect.simulation.lights(lights);
+    }
+    return lights;
   }
 
   // The scene colour scale of the effects on screen (HGVFXManager: the minimum over them)

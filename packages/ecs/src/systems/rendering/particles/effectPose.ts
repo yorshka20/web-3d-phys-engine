@@ -1,6 +1,7 @@
 import type {
   VfxAnimation,
   VfxEffect,
+  VfxLight,
   VfxNodeTrack,
   VfxSceneDark,
 } from '@renderer/assets/vfx/types';
@@ -58,6 +59,36 @@ export interface SceneDarkState {
   dark: number;
   color: vec3;
   saturation: number | null;
+}
+
+/** A light's fields at one time (VfxLight). */
+export interface LightState {
+  color: vec3;
+  intensity: number;
+  range: number;
+  spotAngle: number;
+  innerSpotAngle: number;
+  params: [number, number, number, number];
+  falloffExponent: number;
+}
+
+const LIGHT_SCALARS = [
+  'intensity',
+  'range',
+  'spotAngle',
+  'innerSpotAngle',
+  'falloffExponent',
+] as const;
+
+/** `light`'s authored fields, into `out`. */
+export function restLight(light: VfxLight, out: LightState): void {
+  vec3.copy(out.color, light.color);
+  out.intensity = light.intensity;
+  out.range = light.range;
+  out.spotAngle = light.spotAngle;
+  out.innerSpotAngle = light.innerSpotAngle;
+  out.falloffExponent = light.npr.falloffExponent;
+  for (let c = 0; c < 4; c++) out.params[c] = light.npr.params[c];
 }
 
 /**
@@ -237,6 +268,32 @@ export class EffectPose {
       if (keyed.enabled) enabled = keyed.enabled[i] !== 0;
     }
     return this.compose(sceneDark.node, 0) && enabled;
+  }
+
+  /**
+   * `light`'s fields at the posed time, as its node's clips key them over its authored values,
+   * into `out`; whether every node on its chain is active.
+   */
+  lightAt(light: VfxLight, out: LightState): boolean {
+    restLight(light, out);
+    for (const { animation, slot, track } of this.tracks[light.node] ?? []) {
+      const keyed = track.light;
+      const clipTime = this.clipTimes[slot];
+      if (!keyed || animation.frames < 1 || Number.isNaN(clipTime)) continue;
+      this.frame(animation, clipTime);
+      const { i, j, u } = this;
+      for (const field of LIGHT_SCALARS) {
+        const values = keyed[field];
+        if (values) out[field] = values[i] * (1 - u) + values[j] * u;
+      }
+      if (keyed.color) lerp3(out.color, keyed.color, i, j, u);
+      if (keyed.params) {
+        for (let c = 0; c < 4; c++) {
+          out.params[c] = keyed.params[i * 4 + c] * (1 - u) + keyed.params[j * 4 + c] * u;
+        }
+      }
+    }
+    return this.compose(light.node, 0);
   }
 
   /**
