@@ -26,8 +26,9 @@ window.addEventListener('load', () => {
     stage: createStage,
     camera: stageCameraConfig[stage],
     debugChrome,
-    // The factory's grid starts at the origin, where the axes would stand among the buildings
-    coordinate: stage !== 'factory',
+    // The factory's grid starts at the origin, where the axes would stand among the buildings;
+    // the HGRP workbench shows them on request
+    coordinate: stage !== 'factory' && stage !== 'hgrp',
     // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it.
     // The factory's tools take the marker's key
     targetIndicator: stage !== 'hgrp' && stage !== 'factory',

@@ -42,11 +42,9 @@ import { ParticleSimulationSystem } from '@ecs/systems/rendering/ParticleSimulat
 import { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WeatherExposureSystem } from '@ecs/systems/environment/WeatherExposureSystem';
-import { rgba } from '@ecs/utils/color';
-import { Vertex3D } from '@renderer/geometry/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { Game } from '../game/Game';
-import { createFloor } from '../stages/backdrop';
+import { createBackdrop, floorSettings } from '../stages/backdrop';
 import { installCameraViews } from '../ui/camera/views';
 import { registerShortcut } from '../ui/shortcuts';
 
@@ -74,7 +72,8 @@ export interface AppOptions {
   stage: (world: World) => Promise<StageSetup | undefined>;
   camera?: CameraConfig;
   debugChrome?: DebugChrome;
-  // Scene-space debug aids: the world axes at the origin and the orbit target marker
+  // Scene-space debug aids: whether the world axes at the origin show at start (the stage may
+  // switch them, floorSettings.axes) and the orbit target marker
   coordinate: boolean;
   targetIndicator: boolean;
   // The camera views' keys (framing, presets on the digits); the views themselves always exist
@@ -143,10 +142,8 @@ export async function bootApp({
   // Presets, focus and reset through the orbit system's view API, plus their keys; installed
   // before the stage so a stage can hand it what to focus on
   installCameraViews(world, camera, cameraShortcuts);
-  createFloor(world);
-  if (coordinate) {
-    createCoordinate(world);
-  }
+  floorSettings.axes = coordinate;
+  createBackdrop(world);
 
   const setup = await stage(world);
 
@@ -168,15 +165,6 @@ export async function bootApp({
 
   return game;
 }
-
-const defaultMaterial = {
-  albedo: rgba('#000000'),
-  metallic: 0,
-  roughness: 0.5,
-  emissive: rgba('#000000'),
-  emissiveIntensity: 0,
-  materialType: 'normal' as const,
-};
 
 // Camera configuration interface for easy parameter adjustment
 export interface CameraConfig {
@@ -322,43 +310,6 @@ function create3DCamera(world: World, config: CameraConfig = {}) {
   world.addEntity(camera);
 
   return camera;
-}
-
-function createCoordinate(world: World) {
-  const coordinate = world.createEntity('object');
-  coordinate.setLabel('coordinate');
-  // prettier-ignore
-  const coordinateVertex3D: Vertex3D[] = [
-    // x axis - red
-    { position: [0.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
-    { position: [1.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
-    // y axis - green
-    { position: [0.0, 0.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
-    { position: [0.0, 1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
-    // z axis - blue
-    { position: [0.0, 0.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
-    { position: [0.0, 0.0, 1.0], color: [0.0, 0.0, 1.0, 1.0] },
-  ];
-  const indices = [0, 1, 2, 3, 4, 5];
-  coordinate.addComponent(
-    world.createComponent(Mesh3DComponent, {
-      descriptor: {
-        type: 'mesh',
-        vertices: coordinateVertex3D,
-        indices,
-        primitiveType: 'line-list',
-      },
-    }),
-  );
-  coordinate.addComponent(world.createComponent(Transform3DComponent, { position: [0, 0, 0] }));
-  coordinate.addComponent(world.createComponent(MeshRenderComponent, {}));
-  coordinate.addComponent(
-    world.createComponent(MaterialComponent, {
-      material: { ...defaultMaterial, customShaderId: 'coordinate_shader' },
-    }),
-  );
-  world.addEntity(coordinate);
-  return coordinate;
 }
 
 // Create camera debug panel

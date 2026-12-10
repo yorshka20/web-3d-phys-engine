@@ -257,6 +257,15 @@ export function StageTab() {
               bump();
             }}
           />
+          <SwitchField
+            label={t.originAxes}
+            checked={floorSettings.axes}
+            onCheckedChange={(v) => {
+              floorSettings.axes = v;
+              applyFloorSettings();
+              bump();
+            }}
+          />
           {floorSettings.mode !== 'hidden' && (
             <>
               <ColorField

@@ -6,13 +6,15 @@ import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRender
 import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
+import type { Vertex3D } from '@renderer/geometry/types';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 // The floor every stage stands on: an endless plane (y = -1 unless a stage moves it) with the
 // checkerboard shader, whose colors, cell size and fade are its declared params, so an edit
 // shows on the next frame. What is drawn is a patch of it under the camera (the shader carries
 // it along), which fades into the clear color, so it has no visible edge against the backdrop;
-// re-apply after changing either. Its collider is the endless plane itself.
+// re-apply after changing either. Its collider is the endless plane itself. The world axes at
+// the origin belong to the backdrop too, shown on request: they mark where the origin is.
 
 export type FloorMode = 'checker' | 'solid' | 'hidden';
 
@@ -31,6 +33,8 @@ export const floorSettings = {
   // Radial fade into the clear color, world units from the camera's target
   fadeStart: 12,
   fadeEnd: 40,
+  // The world axes at the origin
+  axes: false,
 };
 
 // The plane's mesh is built at its base size; `size` scales it
@@ -40,8 +44,16 @@ let floorTransform: Transform3DComponent | undefined;
 let floorRender: MeshRenderComponent | undefined;
 let floorMaterial: MaterialComponent | undefined;
 let floorCollider: ColliderComponent | undefined;
+let axesRender: MeshRenderComponent | undefined;
 
-export function createFloor(world: World): Entity {
+/** The floor and the world axes; floorSettings as they stand decide what shows. */
+export function createBackdrop(world: World): void {
+  createFloor(world);
+  axesRender = createAxes(world).tryGetComponent(MeshRenderComponent);
+  applyFloorSettings();
+}
+
+function createFloor(world: World): void {
   const plane = world.createEntity('object');
   plane.setLabel('plane');
   plane.addComponent(
@@ -75,15 +87,58 @@ export function createFloor(world: World): Entity {
   floorRender = plane.tryGetComponent(MeshRenderComponent);
   floorMaterial = plane.tryGetComponent(MaterialComponent);
   world.addEntity(plane);
-  applyFloorSettings();
-  return plane;
+}
+
+function createAxes(world: World): Entity {
+  const axes = world.createEntity('object');
+  axes.setLabel('coordinate');
+  // prettier-ignore
+  const vertices: Vertex3D[] = [
+    // x axis - red
+    { position: [0.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
+    { position: [1.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
+    // y axis - green
+    { position: [0.0, 0.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
+    { position: [0.0, 1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
+    // z axis - blue
+    { position: [0.0, 0.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
+    { position: [0.0, 0.0, 1.0], color: [0.0, 0.0, 1.0, 1.0] },
+  ];
+  axes.addComponent(
+    world.createComponent(Mesh3DComponent, {
+      descriptor: {
+        type: 'mesh',
+        vertices,
+        indices: [0, 1, 2, 3, 4, 5],
+        primitiveType: 'line-list',
+      },
+    }),
+  );
+  axes.addComponent(world.createComponent(Transform3DComponent, { position: [0, 0, 0] }));
+  axes.addComponent(world.createComponent(MeshRenderComponent, {}));
+  axes.addComponent(
+    world.createComponent(MaterialComponent, {
+      material: {
+        albedo: rgba('#000000'),
+        metallic: 0,
+        roughness: 0.5,
+        emissive: rgba('#000000'),
+        emissiveIntensity: 0,
+        customShaderId: 'coordinate_shader',
+        materialType: 'normal' as const,
+      },
+    }),
+  );
+  world.addEntity(axes);
+  return axes;
 }
 
 /** Push floorSettings onto the floor; call after editing them. */
 export function applyFloorSettings(): void {
   if (!floorTransform || !floorRender || !floorMaterial || !floorCollider) return;
-  const { mode, colorA, colorB, cellSize, offset, height, size, fadeStart, fadeEnd } =
+  const { mode, colorA, colorB, cellSize, offset, height, size, fadeStart, fadeEnd, axes } =
     floorSettings;
+  if (axesRender) axesRender.visible = axes;
   floorTransform.setPosition([0, height, 0]);
   floorTransform.setScale([size / FLOOR_MESH_SIZE, 1, size / FLOOR_MESH_SIZE]);
   floorRender.visible = mode !== 'hidden';
