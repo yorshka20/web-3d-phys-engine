@@ -46,7 +46,7 @@ interface Registered {
  * its props' poses as the simulation last wrote them, a frame behind. The simulation writes the
  * output only during a call, and the result is taken before the next call is sent.
  *
- * The backend is made in init (the worker unless one is given) and disposed in destroy.
+ * The backend is made in init and disposed in destroy.
  */
 export class PropWorldSystem extends System {
   static readonly systemName = 'PropWorldSystem';
@@ -66,12 +66,12 @@ export class PropWorldSystem extends System {
   // Milliseconds the simulation's last steps took
   stepMs = 0;
 
-  constructor(private readonly make?: () => PropBackend) {
+  constructor(private readonly make: () => PropBackend) {
     super(PropWorldSystem.systemName, SystemPriorities.PROP_WORLD, 'render');
   }
 
   async init(): Promise<void> {
-    const backend = this.make?.() ?? new (await import('./workerBackend')).WorkerPropBackend();
+    const backend = this.make();
     await backend.init();
     this.backend = backend;
   }
