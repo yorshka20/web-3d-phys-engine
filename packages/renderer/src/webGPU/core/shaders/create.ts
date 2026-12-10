@@ -203,7 +203,7 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
       fadeStart: {
         type: 'f32' as const,
         defaultValue: 1.0e6,
-        description: 'Distance from the origin where the fade begins, in world units',
+        description: 'Distance from the camera target where the fade begins, in world units',
         min: 0.0,
         max: 400.0,
         step: 1.0,
@@ -211,7 +211,7 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
       fadeEnd: {
         type: 'f32' as const,
         defaultValue: 2.0e6,
-        description: 'Distance from the origin where the floor is fully the fade color',
+        description: 'Distance from that point where the floor is fully the fade color',
         min: 0.0,
         max: 400.0,
         step: 1.0,

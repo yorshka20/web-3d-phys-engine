@@ -37,6 +37,8 @@ const MIN_SLIDE = (55 * Math.PI) / 180;
 // The least up component of a surface's normal a body stands on rather than slides off
 const MIN_SUPPORT_UP = Math.cos(MIN_SLIDE);
 const DOWN = { x: 0, y: -1, z: 0 };
+// The shortest move rapier's character controller sweeps; a shorter one only depenetrates
+const CONTROLLER_MIN_MOVE = 1e-5;
 
 interface Body {
   entity: Entity;
@@ -168,16 +170,28 @@ export class CollisionWorldSystem extends System {
     if (!body?.controller || body.shape.kind !== 'capsule' || !component!.enabled) return undefined;
     const half = body.shape.height / 2 + body.controller.offset();
     body.collider.setTranslation({ x: feet[0], y: feet[1] + half, z: feet[2] });
-    body.controller.computeColliderMovement(
-      body.collider,
-      { x: desired[0], y: desired[1], z: desired[2] },
-      undefined,
-      CHARACTER_GROUPS,
-    );
-    const moved = body.controller.computedMovement();
-    const at: Vec3 = [feet[0] + moved.x, feet[1] + moved.y, feet[2] + moved.z];
-    body.collider.setTranslation({ x: at[0], y: at[1] + half, z: at[2] });
-    let grounded = body.controller.computedGrounded();
+    const at: Vec3 = [feet[0], feet[1], feet[2]];
+    let grounded = false;
+    // Edge-case workaround of a rapier bug (rapier3d-compat 0.21): asked to stay put, the
+    // controller depenetrates the body with a contact query that measures a capsule against a
+    // half-space from the capsule's far side, and lifts a body standing on the endless ground
+    // by a quarter of its height every such move. Nothing in this world pushes into a body
+    // (static colliders only), so a move of nothing is left out of the controller; standing
+    // comes from the support cast below. Drop the guard once the contact query is fixed.
+    if (Math.hypot(desired[0], desired[1], desired[2]) >= CONTROLLER_MIN_MOVE) {
+      body.controller.computeColliderMovement(
+        body.collider,
+        { x: desired[0], y: desired[1], z: desired[2] },
+        undefined,
+        CHARACTER_GROUPS,
+      );
+      const moved = body.controller.computedMovement();
+      at[0] += moved.x;
+      at[1] += moved.y;
+      at[2] += moved.z;
+      body.collider.setTranslation({ x: at[0], y: at[1] + half, z: at[2] });
+      grounded = body.controller.computedGrounded();
+    }
     if (!grounded && stands) {
       const support = this.physics!.castShape(
         body.collider.translation(),
@@ -256,6 +270,9 @@ export class CollisionWorldSystem extends System {
           shape.halfExtents[1],
           shape.halfExtents[2],
         );
+        break;
+      case 'plane':
+        desc = new rapier.ColliderDesc(new rapier.HalfSpace({ x: 0, y: 1, z: 0 }));
         break;
       case 'capsule': {
         const radius = Math.min(shape.radius, shape.height / 2);

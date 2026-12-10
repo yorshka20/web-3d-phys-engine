@@ -8,10 +8,11 @@ import { World } from '@ecs/core/ecs/World';
 import { rgba } from '@ecs/utils/color';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
-// The floor every stage stands on: one large plane (y = -1 unless a stage moves it) with the
-// checkerboard shader, whose colors, cell size and rim fade are its declared params, so an edit
-// shows on the next frame. The floor fades into the clear color, so it has no visible edge against the
-// backdrop; re-apply after changing either.
+// The floor every stage stands on: an endless plane (y = -1 unless a stage moves it) with the
+// checkerboard shader, whose colors, cell size and fade are its declared params, so an edit
+// shows on the next frame. What is drawn is a patch of it under the camera (the shader carries
+// it along), which fades into the clear color, so it has no visible edge against the backdrop;
+// re-apply after changing either. Its collider is the endless plane itself.
 
 export type FloorMode = 'checker' | 'solid' | 'hidden';
 
@@ -24,18 +25,16 @@ export const floorSettings = {
   cellSize: 4,
   // World xz of a cell corner
   offset: [0, 0] as [number, number],
-  // The plane's height and its side, world units
+  // The plane's height and the side of the patch drawn under the camera, world units
   height: -1,
   size: 400,
-  // Radial fade into the clear color, world units from the origin
+  // Radial fade into the clear color, world units from the camera's target
   fadeStart: 12,
   fadeEnd: 40,
 };
 
 // The plane's mesh is built at its base size; `size` scales it
 const FLOOR_MESH_SIZE = 400;
-// World units below the floor plane its collision slab reaches
-const FLOOR_THICKNESS = 4;
 
 let floorTransform: Transform3DComponent | undefined;
 let floorRender: MeshRenderComponent | undefined;
@@ -69,12 +68,8 @@ export function createFloor(world: World): Entity {
       },
     }),
   );
-  // A slab under the plane: what figures stand on wherever no scenery covers the floor
-  plane.addComponent(
-    world.createComponent(ColliderComponent, {
-      shape3D: { kind: 'box', center: [0, -FLOOR_THICKNESS / 2, 0], halfExtents: [0, 0, 0] },
-    }),
-  );
+  // What figures stand on wherever no scenery covers the floor
+  plane.addComponent(world.createComponent(ColliderComponent, { shape3D: { kind: 'plane' } }));
   floorTransform = plane.tryGetComponent(Transform3DComponent);
   floorCollider = plane.tryGetComponent(ColliderComponent);
   floorRender = plane.tryGetComponent(MeshRenderComponent);
@@ -93,13 +88,6 @@ export function applyFloorSettings(): void {
   floorTransform.setScale([size / FLOOR_MESH_SIZE, 1, size / FLOOR_MESH_SIZE]);
   floorRender.visible = mode !== 'hidden';
   floorCollider.enabled = mode !== 'hidden';
-  if (floorCollider.shape3D?.kind === 'box' && floorCollider.shape3D.halfExtents[0] !== size / 2) {
-    floorCollider.shape3D = {
-      kind: 'box',
-      center: [0, -FLOOR_THICKNESS / 2, 0],
-      halfExtents: [size / 2, FLOOR_THICKNESS / 2, size / 2],
-    };
-  }
   floorMaterial.material.shaderParams = {
     cellSize,
     offset: [...offset],

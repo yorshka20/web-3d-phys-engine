@@ -421,11 +421,15 @@ export class MVPUniformManager {
     uniformData[offset++] = camera.position[2];
     uniformData[offset++] = 0.0; // padding
 
-    // Camera forward (4 floats: xyz + padding)
+    // Camera forward (4 floats: xyz + the distance to the camera's target along it)
     uniformData[offset++] = camera.forward[0];
     uniformData[offset++] = camera.forward[1];
     uniformData[offset++] = camera.forward[2];
-    uniformData[offset++] = 0.0; // padding
+    uniformData[offset++] = Math.hypot(
+      camera.target[0] - camera.position[0],
+      camera.target[1] - camera.position[1],
+      camera.target[2] - camera.position[2],
+    );
 
     // Camera up (4 floats: xyz + padding)
     uniformData[offset++] = camera.up[0];

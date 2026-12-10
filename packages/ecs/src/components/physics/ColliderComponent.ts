@@ -27,6 +27,8 @@ export type Collider3DShape =
   | { kind: 'mesh'; positions: Float32Array; indices: Uint32Array; tolerance?: number }
   // A static box around `center`
   | { kind: 'box'; center: Vec3; halfExtents: Vec3 }
+  // Static endless ground: solid below the plane through the entity's origin facing its +y
+  | { kind: 'plane' }
   // A character's body: `height` from the bottom of the capsule to its top
   | { kind: 'capsule'; radius: number; height: number };
 

@@ -18,6 +18,8 @@ struct MVPUniforms {
     normal_matrix: mat4x4<f32>,        // adjoint of model_matrix
     camera_pos: vec3<f32>,             // Camera position
     camera_forward: vec3<f32>,         // Camera forward direction
+    // Distance from the camera to its target (FrameData's camera.target) along camera_forward
+    camera_target_distance: f32,
     camera_up: vec3<f32>,              // Camera up direction
     camera_right: vec3<f32>,           // Camera right direction
     // The draw's weather (RenderData.environmentEffect): rain, wet below the waterline, wet all
