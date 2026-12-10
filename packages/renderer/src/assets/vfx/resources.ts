@@ -15,9 +15,9 @@ export interface ParticleShapeMesh {
 export interface ParticleEffectResources {
   // By VfxRenderer.material name
   materials: Record<string, { material: ParticleMaterial; materialKey: string }>;
-  // By mesh file (VfxRenderer.mesh): the geometry a mesh-mode batch draws, under its geometry
-  // identity (ParticleBatch.meshGeometryId / meshGeometry)
-  meshes?: Record<string, { geometryId: string; geometry: GeometryData }>;
+  // By mesh file (VfxRenderer.mesh): each submesh's geometry a mesh-mode batch draws, under its
+  // geometry identity (ParticleBatch.meshGeometryId / meshGeometry)
+  meshes?: Record<string, { geometryId: string; geometry: GeometryData }[]>;
   // By mesh file (VfxShape.mesh): vertex data for mesh-shape emission
   shapeMeshes?: Record<string, ParticleShapeMesh>;
   // The effect's drawable mesh renderers (VfxEffect.meshRenderers[renderer]), each a registered

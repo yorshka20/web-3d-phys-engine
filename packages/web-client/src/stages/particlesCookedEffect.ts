@@ -256,7 +256,7 @@ export function mountCookedEffectFolder(
     const simulation = fx?.simulation;
     const report = cooked.report;
     if (simulation && report) {
-      report.drawn = simulation.systems.filter((s) => s.batch || s.trailBatch).length;
+      report.drawn = simulation.systems.filter((s) => s.batches.length > 0 || s.trailBatch).length;
       report.inactive = simulation.skipped.inactiveSystems;
       report.unresolved = simulation.skipped.unresolvedRenderers;
       stats.live = simulation.systems.reduce((n, s) => n + s.simulation.count, 0);

@@ -11,6 +11,7 @@ import { World } from '@ecs/core/ecs/World';
 import { clipEffectsCaughtUp } from '@ecs/systems/rendering/particles/settled';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
+import { ENTITY_VFX_RENDERER_NORMAL } from '@renderer/assets/vfx/entityTypes';
 import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
@@ -59,7 +60,8 @@ function clipEffectsOf(character: HGRPCharacter): ClipEffectsComponent | undefin
  * render VFX on, on the clip clock: the character's own, on its root, and one on each mount's
  * root (CharUIModelMono loads every deco item and static weapon as a prefab of its own, each
  * with its helper beside its Animator), each owning its prefab's renderers. A trigger hung on
- * its Animator's own object (no mount point) follows that helper.
+ * its Animator's own object (no mount point) follows that helper. The character's renderers carry
+ * their renderer types, the parts an effect's renderer mask selects.
  */
 export async function attachHGRPClipEffects(
   world: World,
@@ -124,6 +126,18 @@ export async function attachHGRPClipEffects(
     clock: { kind: 'clip', host: entity.id },
   }) as EntityRenderVfxComponent;
   vfx.instanceHelpers = Array.from(instanceHelpers, (helper) => helper ?? ENTITY_ROOT_HELPER);
+  const typeOfNode = new Map<number, number>();
+  for (const [path, type] of Object.entries(triggers.rendererTypes ?? {})) {
+    const node = paths.get(path);
+    if (node === undefined) {
+      console.warn(`[hgrp] ${character.label}: renderer type of missing node ${path}`);
+      continue;
+    }
+    typeOfNode.set(node, type);
+  }
+  vfx.rendererTypes = model.instances.map(
+    (instance) => typeOfNode.get(instance.node) ?? ENTITY_VFX_RENDERER_NORMAL,
+  );
   entity.addComponent(vfx);
 }
 

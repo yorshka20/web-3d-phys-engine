@@ -133,6 +133,9 @@ export interface VfxRenderer {
   // Every mesh when there are several: Unity picks one per particle, by weight; `mesh` is the
   // first
   meshes?: { mesh: string; weight: number }[];
+  // mode 'mesh': the materials of the mesh's submeshes after the first (`material` draws
+  // submesh 0); null where the material is not in the preset
+  submeshMaterials?: (string | null)[];
   alignment: 'view' | 'world' | 'local' | 'facing' | 'velocity';
   // Unity's OldestInFront / YoungestInFront; its Depth mode arrives as 'distance'
   sortMode: 'none' | 'distance' | 'oldestFirst' | 'youngestFirst';
@@ -466,6 +469,9 @@ export interface HGRPVfxTriggers {
   byClip: Record<string, { state: string; effects: VfxTrigger[] }[]>;
   // Absent from a vfx.json cooked before the display config was
   displayConfig?: HGRPVfxDisplayConfig;
+  // EntityVFXRendererType of the character's own renderers by node path below the model root;
+  // an unlisted renderer is Normal
+  rendererTypes?: Record<string, number>;
 }
 
 // An effect the display config places outside the Animator, on a glb node as a trigger is

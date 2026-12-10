@@ -225,6 +225,7 @@ async function resolveResources(
   const shapeMeshes = new Set<string>();
   for (const system of effect.systems) {
     if (system.renderer.material) used.add(system.renderer.material);
+    for (const name of system.renderer.submeshMaterials ?? []) if (name) used.add(name);
     if (system.trails && system.renderer.trailMaterial) used.add(system.renderer.trailMaterial);
     if (system.renderer.mode === 'mesh' && system.renderer.mesh) meshes.add(system.renderer.mesh);
     if (system.shape?.type === 'mesh' && system.shape.mesh) shapeMeshes.add(system.shape.mesh);
@@ -269,8 +270,11 @@ async function resolveResources(
   );
   await Promise.all(
     [...meshes].map(async (file) => {
-      const geometry = (await loadVfxMesh(library, file)).meshes[0]?.primitives[0]?.geometry;
-      if (geometry) resources.meshes![file] = { geometryId: vfxMeshAssetId(file), geometry };
+      const primitives = (await loadVfxMesh(library, file)).meshes[0]?.primitives ?? [];
+      resources.meshes![file] = primitives.map(({ geometry }, submesh) => ({
+        geometryId: submesh === 0 ? vfxMeshAssetId(file) : `${vfxMeshAssetId(file)}#${submesh}`,
+        geometry,
+      }));
     }),
   );
   await Promise.all(

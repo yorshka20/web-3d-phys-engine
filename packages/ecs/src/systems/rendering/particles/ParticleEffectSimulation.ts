@@ -52,7 +52,8 @@ interface SimulatedSystem {
   active: boolean;
   // A clip keys its emission rates (VfxNodeTrack.emission)
   keysEmission: boolean;
-  batch: ParticleBatch | null;
+  // One per drawn submesh of a mesh-mode renderer (each with its own material), else one
+  batches: ParticleBatch[];
   // The system's trails (VfxParticleSystem.trails), drawn with the renderer's trail material
   trailBatch: ParticleBatch | null;
 }
@@ -233,8 +234,8 @@ export class ParticleEffectSimulation {
         shapeMesh,
       );
       simulation.subEmitter = subEmitterTargets.has(index);
-      const batch = this.createBatch(def, index, resources, batchKeyPrefix);
-      if (batch) this.batches.push(batch);
+      const batches = this.createBatches(def, index, resources, batchKeyPrefix);
+      this.batches.push(...batches);
       const trailBatch = this.createTrailBatch(def, index, resources, batchKeyPrefix);
       if (trailBatch) this.batches.push(trailBatch);
       this.systems.push({
@@ -245,7 +246,7 @@ export class ParticleEffectSimulation {
         nodeEnd: nodeMatrix,
         active: true,
         keysEmission: this.pose?.drivesEmission(def.node) ?? false,
-        batch,
+        batches,
         trailBatch,
       });
     });
@@ -340,44 +341,53 @@ export class ParticleEffectSimulation {
     }
   }
 
-  private createBatch(
+  // One batch per drawn submesh of a mesh-mode renderer, each with its submesh's material and
+  // all sharing the system's instances; one batch otherwise
+  private createBatches(
     def: VfxEffect['systems'][number],
     index: number,
     resources: ParticleEffectResources,
     batchKeyPrefix: string,
-  ): ParticleBatch | null {
+  ): ParticleBatch[] {
     const renderer = def.renderer;
-    if (renderer.mode === 'none') return null;
-    const material = renderer.material ? resources.materials[renderer.material] : undefined;
-    const mesh =
-      renderer.mode === 'mesh' && renderer.mesh ? resources.meshes?.[renderer.mesh] : undefined;
-    if (!material || (renderer.mode === 'mesh' && !mesh)) {
-      this.skipped.unresolvedRenderers++;
-      return null;
-    }
+    const mode = renderer.mode;
+    if (mode === 'none') return [];
+    const submeshes =
+      mode === 'mesh' && renderer.mesh ? resources.meshes?.[renderer.mesh] : undefined;
+    const materials = [renderer.material, ...(renderer.submeshMaterials ?? [])];
+    const parts = mode === 'mesh' ? (submeshes ?? []) : [undefined];
     const sheet = def.textureSheet;
-    return {
-      batchKey: `${batchKeyPrefix}:${index}`,
-      entityId: this.entityId,
-      materialKey: material.materialKey,
-      material: material.material,
-      mode: renderer.mode,
-      meshGeometryId: mesh?.geometryId,
-      meshGeometry: mesh?.geometry,
-      alignment: renderer.alignment,
-      pivot: [...renderer.pivot],
-      flip: [...renderer.flip],
-      lengthScale: renderer.lengthScale,
-      velocityScale: renderer.velocityScale,
-      sheetTiles: sheet ? [Math.max(1, sheet.tilesX), Math.max(1, sheet.tilesY)] : [1, 1],
-      vertexStreams: [...renderer.vertexStreams],
-      count: 0,
-      instances: new Float32Array(0),
-      sortingOrder: renderer.sortingOrder,
-      sortingFudge: renderer.sortingFudge,
-      center: [0, 0, 0],
-      worldMatrix: mat4.create(),
-    };
+    const batches = parts.flatMap((mesh, submesh): ParticleBatch[] => {
+      const name = materials[submesh];
+      const material = name ? resources.materials[name] : undefined;
+      if (!material) return [];
+      return [
+        {
+          batchKey: `${batchKeyPrefix}:${index}${submesh ? `:${submesh}` : ''}`,
+          entityId: this.entityId,
+          materialKey: material.materialKey,
+          material: material.material,
+          mode,
+          meshGeometryId: mesh?.geometryId,
+          meshGeometry: mesh?.geometry,
+          alignment: renderer.alignment,
+          pivot: [...renderer.pivot],
+          flip: [...renderer.flip],
+          lengthScale: renderer.lengthScale,
+          velocityScale: renderer.velocityScale,
+          sheetTiles: sheet ? [Math.max(1, sheet.tilesX), Math.max(1, sheet.tilesY)] : [1, 1],
+          vertexStreams: [...renderer.vertexStreams],
+          count: 0,
+          instances: new Float32Array(0),
+          sortingOrder: renderer.sortingOrder,
+          sortingFudge: renderer.sortingFudge,
+          center: [0, 0, 0],
+          worldMatrix: mat4.create(),
+        },
+      ];
+    });
+    if (batches.length === 0) this.skipped.unresolvedRenderers++;
+    return batches;
   }
 
   // Trails draw with the renderer's second material, whatever the particles' render mode
@@ -639,8 +649,8 @@ export class ParticleEffectSimulation {
     const drawn = this.onStage;
     const alpha = this.alpha;
     for (const system of this.systems) {
-      const { batch, trailBatch } = system;
-      if (!batch && !trailBatch) continue;
+      const { batches, trailBatch } = system;
+      if (batches.length === 0 && !trailBatch) continue;
       const shown = !this.pose || this.nodeToRoot(system.node, this.frameNode);
       // A disabled renderer hides the particles; its system simulates on
       const enabled = this.enabledAt(
@@ -648,7 +658,7 @@ export class ParticleEffectSimulation {
         this.effect.systems[system.index].renderer.enabled !== false,
       );
       if (!drawn || !shown || !enabled) {
-        if (batch) batch.count = 0;
+        for (const batch of batches) batch.count = 0;
         if (trailBatch) trailBatch.count = 0;
         continue;
       }
@@ -661,11 +671,11 @@ export class ParticleEffectSimulation {
       });
       // The clips' material curves on the system's renderer reach both its materials
       const override = this.materialAt(system.node);
-      if (batch) {
+      if (batches.length > 0) fade(instances, simulation.count, alpha, [PARTICLE_INSTANCE.color]);
+      for (const batch of batches) {
         batch.override = override;
         batch.instances = instances;
         batch.count = simulation.count;
-        fade(instances, batch.count, alpha, [PARTICLE_INSTANCE.color]);
         this.place(batch, simulation);
       }
       if (trailBatch) {
