@@ -109,6 +109,6 @@ describe('PropPileSystem', () => {
     await run(0.2);
     expect(field.pile!.clusters).toHaveLength(1);
     await run(0.3);
-    expect(field.pile!.clustered + field.pile!.airborne).toBeGreaterThan(0);
+    expect(field.pile!.clustered + field.pile!.airborne + field.pile!.settling).toBeGreaterThan(0);
   });
 });

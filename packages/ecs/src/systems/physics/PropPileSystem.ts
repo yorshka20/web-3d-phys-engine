@@ -48,7 +48,8 @@ const LANDING_TILT = 0.3;
 // (a crowd of plates lying on each other keeps waking each other, and would never sleep)
 const SETTLED = 0.05;
 // A cluster is held together only by what gathers it: it falls apart into the heaps the moment
-// the last throw into it lands, its outermost members spreading out at this many metres a second
+// the last throw into it lands, its members sliding down the heap's slope at this many metres a
+// second
 const SLUMP = 0.6;
 // A cluster caught by another's pull streams into it from its near side: the share of the pull's
 // flight its nearest members take; its farthest take all of it
@@ -290,7 +291,7 @@ export class PropPileSystem extends System {
       }
       pile.take(cluster);
       if (pile.now >= cluster.gathering) {
-        pile.collapse(cluster, SLUMP * unit, unit);
+        pile.collapse(cluster, SLUMP * unit, GRAVITY * unit);
         continue;
       }
     }
