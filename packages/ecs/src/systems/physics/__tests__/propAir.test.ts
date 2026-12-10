@@ -12,7 +12,9 @@ import { WakeEmitterComponent } from '../../../components/physics/WakeEmitterCom
 import { World } from '../../../core/ecs/World';
 import { createRigidProps, scatterProps } from '../../../entities/rigidProps';
 import { CollisionWorldSystem } from '../CollisionWorldSystem';
+import { PropActionSystem } from '../PropActionSystem';
 import { PropDynamicsSystem } from '../PropDynamicsSystem';
+import { PropPileSystem } from '../PropPileSystem';
 import { aeroForce, airAt, throwVelocity } from '../propAir';
 
 const UNIT = 4;
@@ -104,6 +106,8 @@ describe('PropDynamicsSystem air', () => {
     world = new World();
     collision = new CollisionWorldSystem();
     world.addSystem(collision);
+    world.addSystem(new PropActionSystem());
+    world.addSystem(new PropPileSystem());
     world.addSystem(new PropDynamicsSystem());
     await world.initSystems();
     const floor = world.createEntity('object');

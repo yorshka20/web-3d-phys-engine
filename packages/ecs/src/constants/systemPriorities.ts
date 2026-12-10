@@ -90,6 +90,8 @@ export const SystemPriorities = {
   ANIMATION_DRIVEN: base(SystemGroup.SKILLS) + 40, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
   SOCKETS: base(SystemGroup.SKILLS) + 50, // Place carried entities on their host's composed pose
   PROP_EMITTERS: base(SystemGroup.SKILLS) + 55, // Let the weather's props fall (leaves) into the collision world, before they are simulated
+  PROP_ACTIONS: base(SystemGroup.SKILLS) + 56, // Gather what acts on the loose props from the frame's final poses: the wakes' air, strikes, blades
+  PROP_PILES: base(SystemGroup.SKILLS) + 58, // Heap and cluster the props that come to rest, lifting what the frame's actions reach
   PROP_DYNAMICS: base(SystemGroup.SKILLS) + 60, // Simulate the loose props against the frame's final poses (sockets placed)
 
   PARTICLES: base(SystemGroup.EFFECTS) + 0, // Simulate particle effects on the frame's final transforms (sockets placed)

@@ -9,7 +9,9 @@ import type { Entity } from '../../../core/ecs/Entity';
 import { World } from '../../../core/ecs/World';
 import { createRigidProps, dropProps, retireProps } from '../../../entities/rigidProps';
 import { CollisionWorldSystem } from '../CollisionWorldSystem';
+import { PropActionSystem } from '../PropActionSystem';
 import { PropDynamicsSystem } from '../PropDynamicsSystem';
+import { PropPileSystem } from '../PropPileSystem';
 
 const CAPACITY = 10;
 const DROP = { kind: 0, focus: [0, 0, 0] as [number, number, number], radius: 2, height: 2 };
@@ -34,6 +36,8 @@ describe('dropping and retiring props', () => {
     world = new World();
     collision = new CollisionWorldSystem();
     world.addSystem(collision);
+    world.addSystem(new PropActionSystem());
+    world.addSystem(new PropPileSystem());
     world.addSystem(new PropDynamicsSystem());
     await world.initSystems();
     const floor = world.createEntity('object');

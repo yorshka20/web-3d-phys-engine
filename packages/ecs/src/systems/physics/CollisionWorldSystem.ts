@@ -72,6 +72,12 @@ interface Body {
   placed: Float32Array;
 }
 
+/** The prop a body is: its field and its index there. */
+export interface PropOwner {
+  field: RigidPropsComponent;
+  index: number;
+}
+
 interface PropBodies {
   // The field's props the bodies were made for
   source: readonly RigidProp[];
@@ -115,6 +121,8 @@ export class CollisionWorldSystem extends System {
   private readonly bodies = new Map<ColliderComponent, Body>();
   private readonly seen = new Set<ColliderComponent>();
   private readonly props = new Map<RigidPropsComponent, PropBodies>();
+  // Each prop body's field and index, by the body's handle
+  private readonly owners = new Map<number, PropOwner>();
   private readonly seenProps = new Set<RigidPropsComponent>();
   // Simulated time not yet stepped, seconds
   private accumulator = 0;
@@ -191,7 +199,7 @@ export class CollisionWorldSystem extends System {
     }
     for (const [component, props] of this.props) {
       if (!this.seenProps.has(component)) {
-        for (const body of props.bodies) physics.removeRigidBody(body);
+        this.removeProps(props);
         this.props.delete(component);
         changed = true;
       }
@@ -291,7 +299,7 @@ export class CollisionWorldSystem extends System {
     if (!this.physics) return undefined;
     let known = this.props.get(component);
     if (known?.source !== component.props) {
-      if (known) for (const body of known.bodies) this.physics.removeRigidBody(body);
+      if (known) this.removeProps(known);
       known = this.createProps(component);
       this.props.set(component, known);
     }
@@ -367,6 +375,11 @@ export class CollisionWorldSystem extends System {
   /** The dynamic bodies of a prop field, in its props' order; undefined until they exist. */
   propBodies(component: RigidPropsComponent): readonly RAPIER.RigidBody[] | undefined {
     return this.props.get(component)?.bodies;
+  }
+
+  /** The prop a body is; undefined for any other body (a clump's ball). */
+  propOf(body: RAPIER.RigidBody): PropOwner | undefined {
+    return this.owners.get(body.handle);
   }
 
   /**
@@ -515,6 +528,15 @@ export class CollisionWorldSystem extends System {
     this.physics = undefined;
     this.bodies.clear();
     this.props.clear();
+    this.owners.clear();
+  }
+
+  // A handle is reused once its body is gone, so the owner goes with the body
+  private removeProps(props: PropBodies): void {
+    for (const body of props.bodies) {
+      this.owners.delete(body.handle);
+      this.physics!.removeRigidBody(body);
+    }
   }
 
   private createProps(component: RigidPropsComponent): PropBodies {
@@ -522,7 +544,7 @@ export class CollisionWorldSystem extends System {
     const physics = this.physics!;
     const unit = component.unit;
     physics.lengthUnit = unit;
-    const bodies = component.props.map((prop) => {
+    const bodies = component.props.map((prop, index) => {
       const kind = component.kinds[prop.kind];
       const [x, y, z, w] = prop.rotation;
       const body = physics.createRigidBody(
@@ -543,6 +565,7 @@ export class CollisionWorldSystem extends System {
           .setCollisionGroups(PROP_GROUPS),
         body,
       );
+      this.owners.set(body.handle, { field: component, index });
       return body;
     });
     return { source: component.props, bodies };

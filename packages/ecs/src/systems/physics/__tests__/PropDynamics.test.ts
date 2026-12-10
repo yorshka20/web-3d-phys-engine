@@ -12,7 +12,9 @@ import { World } from '../../../core/ecs/World';
 import { createRigidProps } from '../../../entities/rigidProps';
 import { attachWeaponBlade, weaponBladeOf } from '../../../entities/weaponBlade';
 import { CollisionWorldSystem } from '../CollisionWorldSystem';
+import { PropActionSystem } from '../PropActionSystem';
 import { PropDynamicsSystem } from '../PropDynamicsSystem';
+import { PropPileSystem } from '../PropPileSystem';
 
 const UNIT = 4;
 const CUBE: RigidPropKind = {
@@ -36,6 +38,8 @@ describe('PropDynamicsSystem', () => {
     world = new World();
     collision = new CollisionWorldSystem();
     world.addSystem(collision);
+    world.addSystem(new PropActionSystem());
+    world.addSystem(new PropPileSystem());
     world.addSystem(new PropDynamicsSystem());
     await world.initSystems();
     const floor = world.createEntity('object');
