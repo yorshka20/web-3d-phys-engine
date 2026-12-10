@@ -1,7 +1,7 @@
 import { Component } from '../../core/ecs/Component';
 
 /**
- * What a strike of a cast does to the loose props (PropDynamicsSystem):
+ * What a strike of a cast does to the loose props (the prop simulation, PropWorldSystem):
  * - `pull`: once, every prop within `radius` metres of the center is thrown toward it, landing
  *   `share` of the way in after `flight` seconds; the center is the caster's, or that of the
  *   entity the cast spawned last (where the skill was released);
@@ -32,16 +32,18 @@ export type StrikeEffect =
  */
 export type StrikeCenter = 'caster' | 'spawned' | { context: string };
 
-/** A strike going on: its effect, whether a one-off effect has been dealt, and what it hit. */
+/**
+ * A strike going on: its effect, and whether a one-off effect has been dealt. What a sweep has
+ * hit is the prop simulation's to remember.
+ */
 export interface PropStrike {
   effect: StrikeEffect;
   dealt: boolean;
-  hits: Set<number>;
 }
 
 /**
  * The strikes of a character's casts going on now. A combat hook opens each as a state of the
- * cast (CombatAction `strike`) and its end takes it away; PropDynamicsSystem deals them.
+ * cast (CombatAction `strike`) and its end takes it away; PropActionSystem deals them.
  */
 export class PropStrikesComponent extends Component {
   static componentName = 'PropStrikes';

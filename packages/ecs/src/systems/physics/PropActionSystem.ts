@@ -1,14 +1,11 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
 import { HUMAN_BONES } from '@animation/humanoid/humanoid';
-import { mat4, quat, vec3 } from 'gl-matrix';
-import { createNoise4D } from 'simplex-noise';
+import { mat4, vec3 } from 'gl-matrix';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import {
   type PropStrike,
   PropStrikesComponent,
   type StrikeCenter,
-  type StrikeEffect,
 } from '../../components/combat/PropStrikesComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { WeaponBladeComponent } from '../../components/combat/WeaponBladeComponent';
@@ -20,97 +17,45 @@ import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import type { Vec3 } from '../../types/types';
 import { resolveGLTFModel } from '../animation/skeletonModel';
-import { ParticleRandom } from '../rendering/particles/random';
 import { CollisionWorldSystem } from './CollisionWorldSystem';
-import { type AirSource, airAt, type BlastWave, type Turbulence } from './propAir';
+import type { AirSource } from './propAir';
+import type { BlastInput, PullInput, SweepInput } from './props/protocol';
 
-// The size of the air's eddies (metres) and how fast they turn over (a second)
-const EDDY_SIZE = 0.3;
-const EDDY_RATE = 2;
-const UP: Vec3 = [0, 1, 0];
 const DOWN: Vec3 = [0, -1, 0];
 // Metres: how near the ground a blast's center lies for its wave to run along it
 const GROUND_PROBE = 0.5;
-const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
-// The blade's swept quad below this area, as a share of its length squared, is a line: the
-// blade stood still or moved along itself
-const FLAT_SWEEP = 1e-4;
-
-/** A blast wave running: its air speed at the start, how fast its front runs and how far. */
-export type RunningWave = BlastWave & { start: number; speed: number; reach: number };
-
-/** A pull dealt this frame: the props within `radius` of `center` are thrown toward it. */
-export interface PropPull {
-  center: vec3;
-  radius: number;
-  share: number;
-  flight: number;
-}
 
 /**
- * A blade's sweep this frame under one of its wielder's sweep strikes: the shape it swept
- * between its ends last frame (`before`: from, then to) and now, placed at `at` / `rotation`.
+ * What acts on the loose props this frame, for the prop simulation (PropWorldSystem): the moving
+ * air — every wake point at its velocity since the last frame — the blasts set off, the pulls
+ * dealt, the blades sweeping, and the sweep strikes going on.
  */
-export interface PropSweep {
-  strike: PropStrike;
-  effect: Extract<StrikeEffect, { kind: 'sweep' }>;
-  shape: RAPIER.Shape;
-  at: Vec3;
-  rotation: { x: number; y: number; z: number; w: number };
-  // The blade's thickness, world units
-  radius: number;
-  // A sphere about the swept quad's corners (the blade's thickness not in it)
-  center: Vec3;
-  bound: number;
-  inside(point: Vec3): boolean;
-  /** Where along the blade `point` was met: its point there into `target`, velocity there into `velocity`. */
-  bladeAt(point: vec3, target: vec3, velocity: vec3): void;
+export interface PropFrameActions {
+  sources: AirSource[];
+  blasts: BlastInput[];
+  pulls: PullInput[];
+  sweeps: SweepInput[];
+  strikes: number[];
 }
 
 /**
- * What acts on the loose props this frame, for the systems that move them (PropPileSystem,
- * PropDynamicsSystem): the moving air — every wake point at its velocity since the last frame,
- * and the blast waves running — the pulls dealt and the blades sweeping.
- */
-export class PropActions {
-  readonly sources: AirSource[] = [];
-  waves: RunningWave[] = [];
-  readonly pulls: PropPull[] = [];
-  readonly sweeps: PropSweep[] = [];
-  time = 0;
-
-  constructor(private readonly noise: (x: number, y: number, z: number, w: number) => number) {}
-
-  /** The air's velocity at `point` (airAt over this frame's sources and waves). */
-  air(out: vec3, point: Vec3 | vec3, turbulence: number, eddies: Turbulence, swirl: vec3): vec3 {
-    return airAt(out, point as Vec3, this.sources, this.waves, turbulence, eddies, swirl);
-  }
-
-  /** The turbulent field of eddies EDDY_SIZE metres across, turning over at EDDY_RATE. */
-  eddies(unit: number): Turbulence {
-    const size = EDDY_SIZE * unit;
-    const s = this.time * EDDY_RATE;
-    const noise = this.noise;
-    return (out, p) =>
-      vec3.set(
-        out,
-        noise(p[0] / size, p[1] / size, p[2] / size, s),
-        noise(p[0] / size + 31.4, p[1] / size, p[2] / size, s),
-        noise(p[0] / size, p[1] / size + 47.2, p[2] / size, s),
-      );
-  }
-}
-
-/**
- * Gathers what acts on the loose props this frame (PropActions) from the frame's final poses:
- * the wakes' air, the strikes the casts open (a pull or a blast is dealt once) and the blades of
- * the sweeps going on.
+ * Gathers what acts on the loose props this frame (PropFrameActions) from the frame's final
+ * poses: the wakes' air, the strikes the casts open (a pull or a blast is dealt once) and the
+ * blades of the sweeps going on.
  */
 export class PropActionSystem extends System {
   static readonly systemName = 'PropActionSystem';
 
-  private readonly random = new ParticleRandom(0xa1e);
-  readonly actions = new PropActions(createNoise4D(() => this.random.next()));
+  readonly actions: PropFrameActions = {
+    sources: [],
+    blasts: [],
+    pulls: [],
+    sweeps: [],
+    strikes: [],
+  };
+  // Each strike's id, for the simulation to tell them apart
+  private readonly strikeIds = new WeakMap<PropStrike, number>();
+  private nextStrike = 0;
   private readonly bones = new WeakMap<WakeEmitterComponent, Int32Array>();
   private readonly placement = mat4.create();
   private readonly point = vec3.create();
@@ -124,11 +69,9 @@ export class PropActionSystem extends System {
       CollisionWorldSystem.systemName,
       this.priority,
     );
-    this.actions.time += deltaTime;
     this.gatherWakes(deltaTime);
-    this.spread(deltaTime);
     this.strike(collision);
-    this.sweep(collision?.module, deltaTime);
+    this.sweep(deltaTime);
   }
 
   // The air sources of this frame: every wake point, moving at its velocity since the last one
@@ -178,20 +121,11 @@ export class PropActionSystem extends System {
     sources.length = used;
   }
 
-  // Runs each blast wave's front on, its air weakening as one over the distance once the front is
-  // past its width, until it has gone its reach
-  private spread(deltaTime: number): void {
-    for (const wave of this.actions.waves) {
-      wave.front += wave.speed * deltaTime;
-      wave.peak = wave.start * Math.min(1, wave.width / wave.front);
-    }
-    this.actions.waves = this.actions.waves.filter((wave) => wave.front - wave.width < wave.reach);
-  }
-
-  // Deals the one-off strikes the casts opened: a pull for this frame, a blast's wave set off
+  // Deals the one-off strikes the casts opened: a pull, a blast's wave set off
   private strike(collision: CollisionWorldSystem | null): void {
     this.actions.pulls.length = 0;
-    if (!collision?.module) return;
+    this.actions.blasts.length = 0;
+    if (!collision) return;
     for (const caster of this.world.getEntitiesWithComponents([
       PropStrikesComponent,
       Transform3DComponent,
@@ -213,19 +147,17 @@ export class PropActionSystem extends System {
           const probe = GROUND_PROBE * scale;
           const above: Vec3 = [center[0], center[1] + probe, center[2]];
           if (!collision.castGround(above, DOWN, 2 * probe)) continue;
-          this.actions.waves.push({
-            center,
-            front: 0,
+          this.actions.blasts.push({
+            center: [center[0], center[1], center[2]],
             width: effect.width * scale,
             peak: effect.peak * scale,
-            start: effect.peak * scale,
             speed: effect.speed * scale,
             reach: effect.reach * scale,
           });
           continue;
         }
         this.actions.pulls.push({
-          center,
+          center: [center[0], center[1], center[2]],
           radius: effect.radius * scale,
           share: effect.share,
           flight: effect.flight,
@@ -236,8 +168,9 @@ export class PropActionSystem extends System {
 
   // The sweeps of the blades whose wielders have one on, between the blade's ends last frame and
   // now
-  private sweep(rapier: typeof RAPIER | undefined, deltaTime: number): void {
+  private sweep(deltaTime: number): void {
     this.actions.sweeps.length = 0;
+    this.actions.strikes.length = 0;
     for (const entity of this.world.getEntitiesWithComponents([
       WeaponBladeComponent,
       Transform3DComponent,
@@ -251,18 +184,34 @@ export class PropActionSystem extends System {
       const shown = drawn(entity);
       const strikes = this.world.getEntityById(blade.host)?.tryGetComponent(PropStrikesComponent);
       const sweeping = strikes?.active.filter((strike) => strike.effect.kind === 'sweep') ?? [];
-      if (rapier && shown && blade.primed && deltaTime > 0 && sweeping.length > 0) {
+      for (const strike of sweeping) this.actions.strikes.push(this.idOf(strike));
+      if (shown && blade.primed && deltaTime > 0 && sweeping.length > 0) {
         const scale = Math.hypot(placement[0], placement[1], placement[2]);
-        const swept = sweptBy(rapier, blade.previous, from, to, blade.radius * scale, deltaTime);
+        const p = blade.previous;
         for (const strike of sweeping) {
-          const effect = strike.effect as PropSweep['effect'];
-          this.actions.sweeps.push({ ...swept, strike, effect });
+          if (strike.effect.kind !== 'sweep') continue;
+          this.actions.sweeps.push({
+            strike: this.idOf(strike),
+            transfer: strike.effect.transfer,
+            lift: strike.effect.lift,
+            before: [p[0], p[1], p[2], p[3], p[4], p[5]],
+            from: [from[0], from[1], from[2]],
+            to: [to[0], to[1], to[2]],
+            radius: blade.radius * scale,
+            dt: deltaTime,
+          });
         }
       }
       blade.previous.set(from, 0);
       blade.previous.set(to, 3);
       blade.primed = shown;
     }
+  }
+
+  private idOf(strike: PropStrike): number {
+    let id = this.strikeIds.get(strike);
+    if (id === undefined) this.strikeIds.set(strike, (id = this.nextStrike++));
+    return id;
   }
 
   // Where a strike centers: the caster, the entity its cast spawned last, or the first target its
@@ -307,72 +256,6 @@ export class PropActionSystem extends System {
     }
     return nodes;
   }
-}
-
-// The shape a blade `radius` thick swept from its ends `previous` (from, then to) to `from` /
-// `to`: a capsule when the quad between them is flat, else the quad rounded by the thickness
-function sweptBy(
-  rapier: typeof RAPIER,
-  previous: Float32Array,
-  from: vec3,
-  to: vec3,
-  radius: number,
-  deltaTime: number,
-): Omit<PropSweep, 'strike' | 'effect'> {
-  const before = Float32Array.from(previous);
-  const length = vec3.distance(from, to);
-  // The quad's diagonals cross at a right angle to it; no cross, no quad
-  const one = vec3.fromValues(to[0] - before[0], to[1] - before[1], to[2] - before[2]);
-  const other = vec3.fromValues(from[0] - before[3], from[1] - before[4], from[2] - before[5]);
-  const flat = vec3.length(vec3.cross(vec3.create(), one, other)) < FLAT_SWEEP * length * length;
-  let shape: RAPIER.Shape;
-  let at: Vec3 = [0, 0, 0];
-  let rotation = IDENTITY;
-  if (flat) {
-    const middle = vec3.lerp(vec3.create(), from, to, 0.5);
-    at = [middle[0], middle[1], middle[2]];
-    const along = vec3.normalize(vec3.create(), vec3.subtract(vec3.create(), to, from));
-    const [x, y, z, w] = quat.rotationTo(quat.create(), UP, along);
-    rotation = { x, y, z, w };
-    shape = new rapier.Capsule(length / 2, radius);
-  } else {
-    const hull = new Float32Array(12);
-    hull.set(before);
-    hull.set(from, 6);
-    hull.set(to, 9);
-    shape = new rapier.RoundConvexPolyhedron(hull, null, radius);
-  }
-  const middle = vec3.create();
-  const corners = [before.subarray(0, 3), before.subarray(3, 6), from, to];
-  for (const corner of corners) vec3.scaleAndAdd(middle, middle, corner, 0.25);
-  let bound = 0;
-  for (const corner of corners) bound = Math.max(bound, vec3.distance(middle, corner));
-  const axis = vec3.subtract(vec3.create(), to, from);
-  const offset = vec3.create();
-  return {
-    shape,
-    at,
-    rotation,
-    radius,
-    center: [middle[0], middle[1], middle[2]],
-    bound,
-    inside: (p) =>
-      shape.containsPoint({ x: at[0], y: at[1], z: at[2] }, rotation, {
-        x: p[0],
-        y: p[1],
-        z: p[2],
-      }),
-    bladeAt: (point, target, velocity) => {
-      vec3.subtract(offset, point, from);
-      const along = Math.min(1, Math.max(0, vec3.dot(offset, axis) / (length * length)));
-      for (let k = 0; k < 3; k++) {
-        const end = before[k] + (before[k + 3] - before[k]) * along;
-        const now = from[k] + (to[k] - from[k]) * along;
-        velocity[k] = (now - end) / deltaTime;
-        target[k] = now;
-      }
-    },
-  };
 }
 
 // Whether the entity is drawn: one with nothing to draw counts as drawn

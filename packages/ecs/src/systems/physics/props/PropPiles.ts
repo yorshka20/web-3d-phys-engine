@@ -1,26 +1,14 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER from '@dimforge/rapier3d-simd-compat';
 import { mat3, quat, vec3 } from 'gl-matrix';
-import { encodeInstanceEmission, MESH_INSTANCE, MESH_INSTANCE_FLOATS } from '@renderer/frame/types';
-import { type PropCluster, radiusOf } from '../../components/physics/PropCluster';
-import type { PropPile } from '../../components/physics/PropPile';
-import {
-  type RigidPropKind,
-  RigidPropsComponent,
-} from '../../components/physics/RigidPropsComponent';
-import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
-import { SystemPriorities } from '../../constants/systemPriorities';
-import { System } from '../../core/ecs/System';
-import type { Vec3 } from '../../types/types';
-import { ParticleRandom } from '../rendering/particles/random';
-import { CollisionWorldSystem, GRAVITY } from './CollisionWorldSystem';
-import {
-  type PropActions,
-  PropActionSystem,
-  type PropPull,
-  type PropSweep,
-} from './PropActionSystem';
-import { quatOf, throwVelocity } from './propAir';
-import { writePosed } from './propPose';
+import { type PropCluster, radiusOf } from '../../../components/physics/PropCluster';
+import type { PropPile } from '../../../components/physics/PropPile';
+import type { Vec3 } from '../../../types/types';
+import { ParticleRandom } from '../../rendering/particles/random';
+import { quatOf, throwVelocity } from '../propAir';
+import type { PropActions, PropPull, PropSweep } from './actions';
+import { type FieldKind, PropState, ROW_FLOATS } from './protocol';
+import { GRAVITY, type PropField, type PropWorld } from './PropWorld';
+import { writeRows } from './rows';
 
 const DOWN: Vec3 = [0, -1, 0];
 const UP: Vec3 = [0, 1, 0];
@@ -54,22 +42,15 @@ const SLUMP = 0.6;
 // A cluster caught by another's pull streams into it from its near side: the share of the pull's
 // flight its nearest members take; its farthest take all of it
 const STREAM_LEAD = 0.5;
-// A pile's highlight (PropPile.highlight): the tints of a prop in a heap, moving, and asleep
-const IN_HEAP = encodeInstanceEmission(0.2, 0.6, 2.5);
-const CLUSTERED = encodeInstanceEmission(0.3, 2.4, 0.5);
-const MOVING = encodeInstanceEmission(2.5, 0.25, 0.25);
-const ASLEEP = encodeInstanceEmission(2.5, 2.2, 0.2);
-const FLYING = encodeInstanceEmission(1.6, 0.3, 2.5);
-const UNTINTED = encodeInstanceEmission(0, 0, 0);
 
 /**
- * The aggregates of the prop fields that heap their plates (RigidPropsComponent.pile): a plate
- * that comes to rest goes into its pile's heaps, and what acts on the props this frame
- * (PropActions) lifts the heaps and strips the clusters, the pile flying what it lifts without
- * bodies or putting it back into the world as bodies. Each cluster rolls as one ball in the
- * collision world. The props' bodies themselves are PropDynamicsSystem's.
+ * The aggregates of the prop fields that heap their plates (PropField.pile): a plate that comes
+ * to rest goes into its pile's heaps, and what acts on the props (PropActions) lifts the heaps
+ * and strips the clusters, the pile flying what it lifts without bodies or putting it back into
+ * the world as bodies. Each cluster rolls as one ball in the world. The props' bodies themselves
+ * are PropBodies'.
  */
-export class PropPileSystem extends System {
+export class PropPiles {
   // The clusters' balls
   private readonly balls = new Map<PropCluster, RAPIER.RigidBody>();
   private readonly clustersSeen = new Set<PropCluster>();
@@ -86,68 +67,74 @@ export class PropPileSystem extends System {
   private readonly offset = vec3.create();
   private readonly lean = quat.create();
 
-  constructor() {
-    super('PropPileSystem', SystemPriorities.PROP_PILES, 'render');
-  }
+  constructor(private readonly world: PropWorld) {}
 
-  update(deltaTime: number): void {
-    const collision = this.world.getSystem<CollisionWorldSystem>(
-      CollisionWorldSystem.systemName,
-      this.priority,
-    );
-    const actions = this.world.getSystem<PropActionSystem>(
-      PropActionSystem.systemName,
-      this.priority,
-    )?.actions;
-    if (!collision || !actions) return;
+  /** Moves every heaping field's piles on by `deltaTime` under what acts on them. */
+  update(actions: PropActions, deltaTime: number): void {
     this.clustersSeen.clear();
-    for (const entity of this.world.getEntitiesWithComponents([
-      RigidPropsComponent,
-      InstanceRenderComponent,
-    ])) {
-      const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
+    for (const field of this.world.fields.values()) {
       const pile = field.pile;
-      const bodies = collision.propBodies(field);
-      if (!pile || !bodies) continue;
-      const batches = entity.getComponent<InstanceRenderComponent>(
-        InstanceRenderComponent.componentName,
-      ).batches;
-      const posed = (index: number) => {
-        const records = batches[field.props[index].kind].records;
-        if (records.kind !== 'upload') return;
-        writePosed(
-          records.data,
-          field.slots[index] * MESH_INSTANCE_FLOATS,
+      if (!pile) continue;
+      const bodies = field.bodies;
+      const posed = (index: number) =>
+        writeRows(
+          field.rows,
+          index * ROW_FLOATS,
           pile.pose,
           index * 7,
           field.drawScale(index),
           this.rotation,
         );
-      };
-      this.settleAll(collision, field, pile, bodies, posed);
-      for (const pull of actions.pulls) this.pull(collision, field, pile, pull);
+      this.settleAll(field, pile, bodies, posed);
+      for (const pull of actions.pulls) this.pull(field, pile, pull);
       for (const sweep of actions.sweeps) this.cut(field, pile, sweep);
       if (deltaTime > 0) {
         this.stir(actions, pile, field);
         this.shove(actions, pile, field.unit);
         this.release(pile, field, bodies);
         pile.advance(deltaTime, GRAVITY * field.unit, LEAF_FALL * field.unit, posed);
-        this.clump(collision, field, posed);
+        this.clump(field, posed);
       }
-      this.count(pile, field, bodies, batches);
     }
     // A cluster that fell apart, or whose field went, takes its ball with it
     for (const [cluster, ball] of this.balls) {
       if (cluster.alive && this.clustersSeen.has(cluster)) continue;
-      collision.freeBall(ball);
+      this.world.freeBall(ball);
       this.balls.delete(cluster);
     }
   }
 
+  /** Writes each prop's state byte (PropField.states); how many of its bodies move and sleep. */
+  count(field: PropField): { moving: number; sleeping: number } {
+    const pile = field.pile;
+    let moving = 0;
+    let sleeping = 0;
+    for (let i = 0; i < field.bodies.length; i++) {
+      const body = field.bodies[i];
+      const enabled = body.isEnabled();
+      const asleep = enabled && body.isSleeping();
+      if (enabled) {
+        if (asleep) sleeping++;
+        else moving++;
+      }
+      field.states[i] = pile?.inCluster(i)
+        ? PropState.CLUSTERED
+        : pile?.flies(i)
+          ? PropState.FLYING
+          : pile?.holds(i)
+            ? PropState.PILED
+            : !enabled
+              ? PropState.DORMANT
+              : asleep
+                ? PropState.ASLEEP
+                : PropState.MOVING;
+    }
+    return { moving, sleeping };
+  }
+
   // The field's plates that have come to rest go into its pile
   private settleAll(
-    collision: CollisionWorldSystem,
-    field: RigidPropsComponent,
+    field: PropField,
     pile: PropPile,
     bodies: readonly RAPIER.RigidBody[],
     posed: (index: number) => void,
@@ -156,7 +143,7 @@ export class PropPileSystem extends System {
       const body = bodies[i];
       const kind = field.kinds[field.props[i].kind];
       if (!body.isEnabled() || kind.air !== 'plate') continue;
-      if (!this.settle(pile, body, kind, field, i, collision)) continue;
+      if (!this.settle(pile, body, kind, field, i)) continue;
       const t = body.translation();
       const r = body.rotation();
       pile.add(i, [t.x, t.y, t.z], [r.x, r.y, r.z, r.w], this.layerOf(kind, field, i));
@@ -166,11 +153,7 @@ export class PropPileSystem extends System {
   }
 
   // The props the pile lifted to come back as bodies, at their poses and velocities
-  private release(
-    pile: PropPile,
-    field: RigidPropsComponent,
-    bodies: readonly RAPIER.RigidBody[],
-  ): void {
+  private release(pile: PropPile, field: PropField, bodies: readonly RAPIER.RigidBody[]): void {
     pile.release(RELEASE_BUDGET, (index, velocity, offset) => {
       const body = bodies[index];
       const p = pile.pose.subarray(index * 7, index * 7 + 7);
@@ -193,50 +176,13 @@ export class PropPileSystem extends System {
     });
   }
 
-  // The pile's readouts (moving and sleeping bodies) and, with its highlight on, each prop's tint
-  private count(
-    pile: PropPile,
-    field: RigidPropsComponent,
-    bodies: readonly RAPIER.RigidBody[],
-    batches: InstanceRenderComponent['batches'],
-  ): void {
-    pile.moving = 0;
-    pile.sleeping = 0;
-    for (let i = 0; i < bodies.length; i++) {
-      const body = bodies[i];
-      const records = batches[field.props[i].kind].records;
-      if (records.kind === 'upload') {
-        const tint = !pile.highlight
-          ? UNTINTED
-          : pile.inCluster(i)
-            ? CLUSTERED
-            : pile.flies(i)
-              ? FLYING
-              : pile.holds(i)
-                ? IN_HEAP
-                : body.isSleeping()
-                  ? ASLEEP
-                  : MOVING;
-        records.data.set(tint, field.slots[i] * MESH_INSTANCE_FLOATS + MESH_INSTANCE.params + 2);
-      }
-      if (!body.isEnabled()) continue;
-      if (body.isSleeping()) pile.sleeping++;
-      else pile.moving++;
-    }
-  }
-
   // A pile's clusters this frame: each ball made or resized to its volume and read back, taking
   // in the field's bodies and the heaps' props it meets; two that touch become one; one that has
   // lain still long enough, with nothing gathering into it, falls into the heaps. Members are
   // posed (`posed`) when the ball moved or they did.
-  private clump(
-    collision: CollisionWorldSystem,
-    field: RigidPropsComponent,
-    posed: (index: number) => void,
-  ): void {
+  private clump(field: PropField, posed: (index: number) => void): void {
     const pile = field.pile!;
-    const rapier = collision.module;
-    if (!rapier) return;
+    const rapier = this.world.rapier;
     const unit = field.unit;
     for (const cluster of [...pile.clusters]) {
       if (!cluster.alive) continue;
@@ -251,11 +197,10 @@ export class PropPileSystem extends System {
       if (!ball) {
         const p = cluster.position;
         const y = Math.max(p[1], cluster.floor + radius);
-        ball = collision.createBall([p[0], y, p[2]], radius, mass, unit);
-        if (!ball) continue;
+        ball = this.world.createBall([p[0], y, p[2]], radius, mass, unit);
         this.balls.set(cluster, ball);
       } else if (ball.collider(0).radius() !== radius) {
-        collision.resizeBall(ball, radius, mass);
+        this.world.resizeBall(ball, radius, mass);
       }
       // A ball grown into the ground stands on it
       const t = ball.translation();
@@ -268,12 +213,12 @@ export class PropPileSystem extends System {
       vec3.set(cluster.position, at.x, at.y, at.z);
       quat.set(cluster.rotation, r.x, r.y, r.z, r.w);
       vec3.set(cluster.velocity, v.x, v.y, v.z);
-      const ground = collision.castGround([at.x, at.y, at.z], DOWN, radius + 4 * unit);
+      const ground = this.world.castGround([at.x, at.y, at.z], DOWN, radius + 4 * unit);
       if (ground) cluster.floor = ground.point[1];
       // The field's plates it meets join it
       const reach = new rapier.Ball(cluster.radius + this.reachOf(field));
-      for (const body of collision.propsIn([at.x, at.y, at.z], IDENTITY, reach, this.reached)) {
-        const owner = collision.propOf(body);
+      for (const body of this.world.propsIn([at.x, at.y, at.z], IDENTITY, reach, this.reached)) {
+        const owner = this.world.propOf(body);
         if (owner?.field !== field || !body.isEnabled()) continue;
         const index = owner.index;
         const kind = field.kinds[field.props[index].kind];
@@ -315,17 +260,17 @@ export class PropPileSystem extends System {
   }
 
   // A cluster's mass: its members'
-  private massOf(field: RigidPropsComponent, cluster: PropCluster): number {
+  private massOf(field: PropField, cluster: PropCluster): number {
     let mass = 0;
     for (const index of cluster.members) {
       const prop = field.props[index];
-      mass += field.kinds[prop.kind].mass * (prop.scale ?? 1) ** 3;
+      mass += field.kinds[prop.kind].mass * prop.scale ** 3;
     }
     return Math.max(mass, 1e-6);
   }
 
   // How far from a cluster's surface a plate's center can be and still touch it: half its length
-  private reachOf(field: RigidPropsComponent): number {
+  private reachOf(field: PropField): number {
     let reach = 0;
     for (const kind of field.kinds)
       reach = Math.max(reach, kind.halfExtents[0], kind.halfExtents[2]);
@@ -333,33 +278,27 @@ export class PropPileSystem extends System {
   }
 
   // The height a typical plate of a field adds to its heap
-  private typicalLayer(field: RigidPropsComponent): number {
+  private typicalLayer(field: PropField): number {
     const kind = field.kinds[field.props[0]?.kind ?? 0];
     return 2 * kind.halfExtents[1] * field.unit * (field.pile?.bulk ?? 1);
   }
 
   // The height a plate adds to its heap
-  private layerOf(kind: RigidPropKind, field: RigidPropsComponent, index: number): number {
+  private layerOf(kind: FieldKind, field: PropField, index: number): number {
     const bulk = field.pile?.bulk ?? 1;
-    return 2 * kind.halfExtents[1] * field.unit * (field.props[index].scale ?? 1) * bulk;
+    return 2 * kind.halfExtents[1] * field.unit * field.props[index].scale * bulk;
   }
 
   // A pull in a field that heaps its plates gathers them into a cluster at its center: the
   // field's bodies within reach are thrown at it, another cluster within reach streams into it
   // and the heaps within reach lift into it
-  private pull(
-    collision: CollisionWorldSystem,
-    field: RigidPropsComponent,
-    pile: PropPile,
-    pull: PropPull,
-  ): void {
-    const rapier = collision.module;
-    if (!rapier) return;
+  private pull(field: PropField, pile: PropPile, pull: PropPull): void {
+    const rapier = this.world.rapier;
     const { center, radius, flight } = pull;
-    const bodies = collision
+    const bodies = this.world
       .propsIn(center, IDENTITY, new rapier.Ball(radius), this.reached)
-      .filter((body) => collision.propOf(body)?.field === field);
-    const gathering = this.gather(collision, field, center, radius, bodies.length, flight);
+      .filter((body) => this.world.propOf(body)?.field === field);
+    const gathering = this.gather(field, center, radius, bodies.length, flight);
     for (const body of bodies) {
       const t = body.translation();
       vec3.set(this.point, t.x, t.y, t.z);
@@ -422,8 +361,7 @@ export class PropPileSystem extends System {
    * field's bodies among it), on the side the prop comes from.
    */
   private gather(
-    collision: CollisionWorldSystem,
-    field: RigidPropsComponent,
+    field: PropField,
     center: vec3,
     radius: number,
     thrown: number,
@@ -441,7 +379,7 @@ export class PropPileSystem extends System {
     }
     if (!cluster) {
       const up: Vec3 = [center[0], center[1] + radius, center[2]];
-      const floor = collision.castGround(up, DOWN, 4 * radius)?.point[1] ?? center[1];
+      const floor = this.world.castGround(up, DOWN, 4 * radius)?.point[1] ?? center[1];
       cluster = pile.gather([center[0], floor, center[2]], floor, 0);
     }
     cluster.gathering = pile.now + flight;
@@ -484,14 +422,14 @@ export class PropPileSystem extends System {
   // A sweep through the pile: the clusters it reaches lose what it passes through, the heaps
   // under it each column's props above the deepest it reaches, at the blade's velocity where each
   // was
-  private cut(field: RigidPropsComponent, pile: PropPile, sweep: PropSweep): void {
-    const { effect, inside, center, bound, radius } = sweep;
+  private cut(field: PropField, pile: PropPile, sweep: PropSweep): void {
+    const { transfer, lift, inside, center, bound, radius } = sweep;
     const struck = (out: Float32Array, offset: number, position: Vec3) => {
       vec3.copy(this.point, position);
       sweep.bladeAt(this.point, this.target, this.velocity);
-      out[offset] = this.velocity[0] * effect.transfer;
-      out[offset + 1] = this.velocity[1] * effect.transfer + effect.lift * field.unit;
-      out[offset + 2] = this.velocity[2] * effect.transfer;
+      out[offset] = this.velocity[0] * transfer;
+      out[offset + 1] = this.velocity[1] * transfer + lift * field.unit;
+      out[offset + 2] = this.velocity[2] * transfer;
     };
     for (const cluster of [...pile.clusters]) {
       if (vec3.distance(cluster.position, center) >= cluster.radius + bound + radius) continue;
@@ -515,7 +453,7 @@ export class PropPileSystem extends System {
 
   // The air over a pile's heaps lifts their top props, and strips its clusters' outer shells
   // and pushes their balls: the faster, the more layers
-  private stir(actions: PropActions, pile: PropPile, field: RigidPropsComponent): void {
+  private stir(actions: PropActions, pile: PropPile, field: PropField): void {
     const unit = field.unit;
     const lift = LIFT_SPEED * unit;
     if (
@@ -615,15 +553,14 @@ export class PropPileSystem extends System {
   // Whether a plate at `t` lies on the static ground or on the heap there (`top`): within its own
   // half length of either, as far as one leaning on it stands
   private onGround(
-    collision: CollisionWorldSystem,
-    kind: RigidPropKind,
-    field: RigidPropsComponent,
+    kind: FieldKind,
+    field: PropField,
     t: { x: number; y: number; z: number },
     top: number | undefined,
   ): boolean {
     const reach = Math.max(kind.halfExtents[0], kind.halfExtents[2]) * field.unit;
     if (top !== undefined && t.y - top <= reach) return true;
-    return collision.castGround([t.x, t.y, t.z], DOWN, reach) !== undefined;
+    return this.world.castGround([t.x, t.y, t.z], DOWN, reach) !== undefined;
   }
 
   // Whether a plate comes to rest in its pile now: asleep where it lies, or falling onto a heap's
@@ -631,10 +568,9 @@ export class PropPileSystem extends System {
   private settle(
     pile: PropPile,
     body: RAPIER.RigidBody,
-    kind: RigidPropKind,
-    field: RigidPropsComponent,
+    kind: FieldKind,
+    field: PropField,
     index: number,
-    collision: CollisionWorldSystem,
   ): boolean {
     const t = body.translation();
     const half = this.layerOf(kind, field, index) / 2;
@@ -642,10 +578,10 @@ export class PropPileSystem extends System {
     const v = body.linvel();
     const resting =
       body.isSleeping() ||
-      (Math.hypot(v.x, v.y, v.z) < SETTLED * field.unit && collision.touching(body));
+      (Math.hypot(v.x, v.y, v.z) < SETTLED * field.unit && this.world.touching(body));
     // A heap stands on the ground and nothing else: what lies on a box or a character would be
     // left in the air when that moves away, so it rests in a heap only on the ground or a heap
-    if (resting) return this.onGround(collision, kind, field, t, top);
+    if (resting) return this.onGround(kind, field, t, top);
     if (top === undefined || t.y - half > top || v.y > 0) return false;
     quatOf(this.orientation, body.rotation());
     vec3.transformQuat(this.point, UP, this.orientation);

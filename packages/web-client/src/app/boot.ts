@@ -22,8 +22,6 @@ import { CharacterMovementSystem } from '@ecs/systems/movement/CharacterMovement
 import { CollisionWorldSystem } from '@ecs/systems/physics/CollisionWorldSystem';
 import { FootIKSystem } from '@ecs/systems/animation/FootIKSystem';
 import { PropActionSystem } from '@ecs/systems/physics/PropActionSystem';
-import { PropDynamicsSystem } from '@ecs/systems/physics/PropDynamicsSystem';
-import { PropPileSystem } from '@ecs/systems/physics/PropPileSystem';
 import { RootFrameSystem } from '@ecs/systems/movement/RootFrameSystem';
 import { LocomotionAnimSystem } from '@ecs/systems/movement/LocomotionAnimSystem';
 import { AttackComboSystem } from '@ecs/systems/combat/AttackComboSystem';
@@ -47,6 +45,7 @@ import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WeatherExposureSystem } from '@ecs/systems/environment/WeatherExposureSystem';
 import { DriftFieldSystem } from '@ecs/systems/environment/DriftFieldSystem';
 import { PropEmitterSystem } from '@ecs/systems/physics/PropEmitterSystem';
+import { PropWorldSystem } from '@ecs/systems/physics/props/PropWorldSystem';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { Game } from '../game/Game';
 import { createBackdrop, floorSettings } from '../stages/backdrop';
@@ -137,8 +136,7 @@ export async function bootApp({
   world.addSystem(new SocketSystem());
   world.addSystem(new PropEmitterSystem());
   world.addSystem(new PropActionSystem());
-  world.addSystem(new PropPileSystem());
-  world.addSystem(new PropDynamicsSystem());
+  world.addSystem(new PropWorldSystem());
   world.addSystem(new ParticleSimulationSystem());
   world.addSystem(new EffectMeshSystem());
   world.addSystem(new EntityRenderVfxSystem());

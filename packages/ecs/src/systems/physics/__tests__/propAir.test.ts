@@ -6,19 +6,15 @@ import {
   type StrikeCenter,
 } from '../../../components/combat/PropStrikesComponent';
 import { SkillSpawnsComponent } from '../../../components/combat/SkillSpawnsComponent';
-import { ColliderComponent } from '../../../components/physics/ColliderComponent';
 import {
   type RigidPropKind,
   RigidPropsComponent,
 } from '../../../components/physics/RigidPropsComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
 import { WakeEmitterComponent } from '../../../components/physics/WakeEmitterComponent';
-import { World } from '../../../core/ecs/World';
+import type { World } from '../../../core/ecs/World';
 import { createRigidProps, scatterProps } from '../../../entities/rigidProps';
-import { CollisionWorldSystem } from '../CollisionWorldSystem';
-import { PropActionSystem } from '../PropActionSystem';
-import { PropDynamicsSystem } from '../PropDynamicsSystem';
-import { PropPileSystem } from '../PropPileSystem';
+import { type PropTestWorld, propTestWorld } from './propTestWorld';
 import { aeroForce, airAt, throwVelocity } from '../propAir';
 
 const UNIT = 4;
@@ -101,26 +97,13 @@ describe('throwVelocity', () => {
   });
 });
 
-describe('PropDynamicsSystem air', () => {
+describe('prop air', () => {
+  let t: PropTestWorld;
   let world: World;
-  let collision: CollisionWorldSystem;
 
   beforeEach(async () => {
-    (World as unknown as { instance: World | null }).instance = null;
-    world = new World();
-    collision = new CollisionWorldSystem();
-    world.addSystem(collision);
-    world.addSystem(new PropActionSystem());
-    world.addSystem(new PropPileSystem());
-    world.addSystem(new PropDynamicsSystem());
-    await world.initSystems();
-    const floor = world.createEntity('object');
-    floor.addComponent(
-      world.createComponent(ColliderComponent, {
-        shape3D: { kind: 'box', center: [0, -0.5, 0], halfExtents: [50, 0.5, 50] },
-      }),
-    );
-    world.addEntity(floor);
+    t = await propTestWorld();
+    world = t.world;
   });
 
   const bodiesOf = (kinds: RigidPropKind[], positions: [number, number, number][]) => {
@@ -131,9 +114,7 @@ describe('PropDynamicsSystem air', () => {
       props: positions.map((position, kind) => ({ kind, position, rotation: [0, 0, 0, 1] })),
     });
     return () =>
-      collision.propBodies(
-        entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
-      )!;
+      t.bodies(entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName));
   };
 
   it('lets fluttering leaves come to rest on the ground, still and asleep', async () => {
@@ -146,9 +127,9 @@ describe('PropDynamicsSystem air', () => {
     });
     const entity = createRigidProps(world, { label: 'leaves', unit: UNIT, kinds: [LEAF], props });
     for (let i = 0; i < 4 * 60; i++) await world.updateRender(1 / 60);
-    const bodies = collision.propBodies(
+    const bodies = t.bodies(
       entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
-    )!;
+    );
     // A torque the air left on a leaf the frame before would keep it spinning on the ground
     expect(bodies.filter((body) => !body.isSleeping())).toEqual([]);
   });
@@ -232,7 +213,6 @@ describe('PropDynamicsSystem air', () => {
     strikes.active.push({
       effect: { kind: 'blast', speed: 12, peak: 14, width: 1, reach: 6, center: 'caster' },
       dealt: false,
-      hits: new Set(),
     });
     let highest = 0;
     for (let i = 0; i < 120; i++) {
@@ -275,7 +255,6 @@ describe('PropDynamicsSystem air', () => {
     strikes.active.push({
       effect: { kind: 'blast', speed: 12, peak: 14, width: 1, reach: 6, center },
       dealt: false,
-      hits: new Set(),
     });
   };
 

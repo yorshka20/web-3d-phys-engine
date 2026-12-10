@@ -1,20 +1,15 @@
 import { GLTF_DEFAULT_MATERIAL } from '@renderer/assets/GltfModel';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PropStrikesComponent } from '../../../components/combat/PropStrikesComponent';
-import { ColliderComponent } from '../../../components/physics/ColliderComponent';
-import { PropPile } from '../../../components/physics/PropPile';
 import {
   type RigidPropKind,
   RigidPropsComponent,
 } from '../../../components/physics/RigidPropsComponent';
 import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
 import { InstanceRenderComponent } from '../../../components/rendering/InstanceRenderComponent';
-import { World } from '../../../core/ecs/World';
+import type { World } from '../../../core/ecs/World';
 import { createRigidProps } from '../../../entities/rigidProps';
-import { CollisionWorldSystem } from '../CollisionWorldSystem';
-import { PropActionSystem } from '../PropActionSystem';
-import { PropDynamicsSystem } from '../PropDynamicsSystem';
-import { PropPileSystem } from '../PropPileSystem';
+import { type PropTestWorld, propTestWorld } from './propTestWorld';
 
 const UNIT = 4;
 const LEAF: RigidPropKind = {
@@ -25,30 +20,16 @@ const LEAF: RigidPropKind = {
   material: GLTF_DEFAULT_MATERIAL,
 };
 
-describe('PropPileSystem', () => {
+describe('prop piles', () => {
+  let t: PropTestWorld;
   let world: World;
-  let collision: CollisionWorldSystem;
 
-  const run = async (seconds: number) => {
-    for (let t = 0; t < seconds; t += 1 / 60) await world.updateRender(1 / 60);
-  };
+  const run = (seconds: number) => t.run(seconds);
+  const pileOf = (field: RigidPropsComponent) => t.field(field).pile!;
 
   beforeEach(async () => {
-    (World as unknown as { instance: World | null }).instance = null;
-    world = new World();
-    collision = new CollisionWorldSystem();
-    world.addSystem(collision);
-    world.addSystem(new PropActionSystem());
-    world.addSystem(new PropPileSystem());
-    world.addSystem(new PropDynamicsSystem());
-    await world.initSystems();
-    const floor = world.createEntity('object');
-    floor.addComponent(
-      world.createComponent(ColliderComponent, {
-        shape3D: { kind: 'box', center: [0, -0.5, 0], halfExtents: [50, 0.5, 50] },
-      }),
-    );
-    world.addEntity(floor);
+    t = await propTestWorld();
+    world = t.world;
   });
 
   // Leaves on a grid 0.5 world units apart, `height` up, in a field that heaps them
@@ -64,16 +45,16 @@ describe('PropPileSystem', () => {
       })),
     });
     const field = entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName);
-    field.pile = new PropPile(count, 2 * LEAF.halfExtents[0] * UNIT);
+    field.pile = { cellSize: 2 * LEAF.halfExtents[0] * UNIT, bulk: 3, highlight: false };
     return { entity, field };
   };
 
   it('lays the leaves that come to rest in the heaps, their bodies out of the world', async () => {
     const { entity, field } = leaves(8, 0.5);
     await run(4);
-    const bodies = collision.propBodies(field)!;
+    const bodies = t.bodies(field);
     for (let i = 0; i < 8; i++) {
-      expect(field.pile!.holds(i)).toBe(true);
+      expect(pileOf(field).holds(i)).toBe(true);
       expect(bodies[i].isEnabled()).toBe(false);
     }
     // The record shows the heap's pose, not the body's
@@ -82,7 +63,7 @@ describe('PropPileSystem', () => {
     ).batches[0];
     const slot = field.slots[3];
     expect(records.kind === 'upload' && records.data[slot * 16 + 7]).toBeCloseTo(
-      field.pile!.pose[3 * 7 + 1],
+      pileOf(field).pose[3 * 7 + 1],
       5,
     );
   });
@@ -106,13 +87,13 @@ describe('PropPileSystem', () => {
     field.props[6].position = [6, 2, 0];
     field.props[7].position = [6.5, 2, 0];
     await run(5);
-    const bodies = collision.propBodies(field)!;
+    const bodies = t.bodies(field);
     for (let i = 0; i < 6; i++) {
       expect(bodies[i].translation().y).toBeGreaterThan(0.2 * UNIT);
-      expect(field.pile!.holds(i)).toBe(false);
+      expect(pileOf(field).holds(i)).toBe(false);
     }
-    expect(field.pile!.holds(6)).toBe(true);
-    expect(field.pile!.holds(7)).toBe(true);
+    expect(pileOf(field).holds(6)).toBe(true);
+    expect(pileOf(field).holds(7)).toBe(true);
   });
 
   it('gathers a pull’s leaves into a cluster at its center', async () => {
@@ -131,12 +112,13 @@ describe('PropPileSystem', () => {
     strikes.active.push({
       effect: { kind: 'pull', radius: 1, share: 0.85, flight: 0.4, center: 'caster' },
       dealt: false,
-      hits: new Set(),
     });
     // Mid-flight the leaves are on their way into the one cluster
     await run(0.2);
-    expect(field.pile!.clusters).toHaveLength(1);
+    expect(pileOf(field).clusters).toHaveLength(1);
     await run(0.3);
-    expect(field.pile!.clustered + field.pile!.airborne + field.pile!.settling).toBeGreaterThan(0);
+    expect(
+      pileOf(field).clustered + pileOf(field).airborne + pileOf(field).settling,
+    ).toBeGreaterThan(0);
   });
 });

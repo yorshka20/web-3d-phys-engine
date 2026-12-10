@@ -81,11 +81,6 @@ export class PropPile {
   // The height a prop adds to its heap, in its thickness: a heap of leaves is loose, not a stack
   // of sheets
   bulk = 3;
-  // Draw each prop tinted by where it is: in a heap, moving, or asleep out of one
-  highlight = false;
-  // The field's props in the world at the last frame: moving, and asleep
-  moving = 0;
-  sleeping = 0;
   // Per prop: its pose while out of the world, piled or flying (x, y, z, then the quaternion
   // x, y, z, w)
   readonly pose: Float32Array;
