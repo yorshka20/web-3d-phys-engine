@@ -115,7 +115,8 @@ export class CharacterMovementComponent extends Component {
   moveTime = 0;
   // World point of the pivot; taken from the transform on the first update
   ground: Vec3 | undefined = undefined;
-  // From the asked jump until it lands; off the ground from its takeoff
+  // From the asked jump until it lands; off the ground from its takeoff, or from a fall off an
+  // edge, which is no jump
   jumping = false;
   airborne = false;
   // Seconds left before a jump leaves the ground; of the apex's own gravity; of a buffered jump

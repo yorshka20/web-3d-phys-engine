@@ -54,7 +54,7 @@ describe('CollisionWorldSystem', () => {
     let at = feet;
     let grounded = false;
     for (let i = 0; i < steps; i++) {
-      const move = collision.moveCharacter(body, at, [dx, 0, 0])!;
+      const move = collision.moveCharacter(body, at, [dx, 0, 0], true)!;
       at = move.feet;
       grounded = move.grounded;
     }
@@ -79,6 +79,17 @@ describe('CollisionWorldSystem', () => {
     const down = walk([5, 0.3, 0], 0.05, 40);
     expect(down.grounded).toBe(true);
     expect(down.feet[1]).toBeCloseTo(0, 3);
+  });
+
+  it('keeps a standing body on ground a little below it, set down on it', () => {
+    // Ended a move a hair above the floor (over a bump): still standing, put back on the floor
+    const stands = collision.moveCharacter(body, [0, 0.08, 0], [0, 0, 0], true)!;
+    expect(stands.grounded).toBe(true);
+    expect(stands.feet[1]).toBeCloseTo(0, 2);
+    // The same spot in the air is the air's
+    const flies = collision.moveCharacter(body, [0, 0.08, 0], [0, 0, 0], false)!;
+    expect(flies.grounded).toBe(false);
+    expect(flies.feet[1]).toBeCloseTo(0.08, 3);
   });
 
   it('leaves the ground over a drop deeper than the snap', async () => {
@@ -108,7 +119,7 @@ describe('CollisionWorldSystem', () => {
   it('leaves a body that is disabled to move freely', async () => {
     body.getComponent<ColliderComponent>(ColliderComponent.componentName).enabled = false;
     await world.updateRender(1 / 60);
-    expect(collision.moveCharacter(body, [8, 0, 0], [5, 0, 0])).toBeUndefined();
+    expect(collision.moveCharacter(body, [8, 0, 0], [5, 0, 0], true)).toBeUndefined();
   });
 
   it('removes the colliders of removed entities', async () => {

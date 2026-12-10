@@ -138,6 +138,22 @@ describe('locomotionGraph', () => {
   };
   const released = { curve: 'BlockTransition', op: '<', value: 0.5 };
 
+  it('falls without a jump from the locomotion only, and lands once down', () => {
+    const { from, into } = actionGraph();
+    const falling = { param: 'falling', op: '==', value: true };
+    const falls = from('idle').filter((t) => t.to === 'fall_l');
+    expect(falls.map((t) => t.when)).toEqual([[falling]]);
+    expect(into('fall_l')).toEqual(expect.arrayContaining(['idle', 'move', 'land_idle_l']));
+    // An action plays on through a fall; a jump still cuts it
+    for (const action of ['skill', 'skill_2', 'attack_1', 'dash_l']) {
+      expect(into('fall_l')).not.toContain(action);
+      expect(from(action).some((t) => t.to.startsWith('jump_'))).toBe(true);
+    }
+    for (const t of from('fall_l').filter((t) => t.to.startsWith('land_'))) {
+      expect(t.when).toContainEqual({ param: 'falling', op: '==', value: false });
+    }
+  });
+
   it('enters the attack segment the combo names, and the skill, from the ground', () => {
     const { graph, actions, combo, from, into } = actionGraph();
     expect(actions).toBe(true);
@@ -290,7 +306,10 @@ describe('locomotionGraph', () => {
     expect(into('plunge')).not.toContain('idle');
     expect(into('plunge_end')).toEqual(expect.arrayContaining(['plunge', 'plunge_2']));
     const landing = transitions.find((t) => t.from === 'plunge_2' && t.to === 'plunge_end');
-    expect(landing?.when).toEqual([{ param: 'jumping', op: '==', value: false }]);
+    expect(landing?.when).toEqual([
+      { param: 'jumping', op: '==', value: false },
+      { param: 'falling', op: '==', value: false },
+    ]);
     // The loop plays on: it leaves only on landing
     expect(transitions.filter((t) => t.from === 'plunge_2').map((t) => t.to)).toEqual([
       'plunge_end',

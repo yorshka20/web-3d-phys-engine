@@ -13,6 +13,9 @@ export interface LocomotionAnimParams {
   gait?: string;
   // Bool: from the asked jump until the character lands
   jumping?: string;
+  // Bool: in the air without a jump (off an edge), dropped further than a bump, until the
+  // character lands
+  falling?: string;
   // Bool: in the air higher above the ground than LocomotionAnimSystem's HIGH_JUMPS times
   // the character's jump height
   high?: string;

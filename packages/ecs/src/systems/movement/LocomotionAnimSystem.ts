@@ -30,6 +30,9 @@ const MAX_WARP = 3;
 // How many of its own jump heights above the ground a character is high (the `high` parameter):
 // out of reach of a jump from the ground, so only a fall gets there
 export const HIGH_JUMPS = 2;
+// How many of its own jump heights a character drops in a fall before its animation falls: a
+// lesser drop (off a rock's lip, a bump the ground has no support under) is over before it shows
+const FALL_JUMPS = 0.25;
 
 /**
  * Feeds each character's movement and intent to the parameters of its animation graph, before
@@ -72,6 +75,10 @@ export class LocomotionAnimSystem extends System {
       }
       if (params.gait) graph.set(params.gait, GAIT_MARK[intent.gait]);
       if (params.jumping) graph.set(params.jumping, movement.jumping);
+      if (params.falling) {
+        const dropped = -movement.height > FALL_JUMPS * movement.tuning.jumpHeight;
+        graph.set(params.falling, movement.airborne && !movement.jumping && dropped);
+      }
       if (params.high) {
         graph.set(params.high, movement.height > HIGH_JUMPS * movement.tuning.jumpHeight);
       }

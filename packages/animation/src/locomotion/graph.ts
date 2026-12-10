@@ -130,6 +130,7 @@ export const LOCOMOTION_PARAMS = {
   turn: 'turn',
   gait: 'gait',
   jumping: 'jumping',
+  falling: 'falling',
   high: 'high',
 } as const;
 export const TURN_IN_PLACE_PARAMS = {
@@ -219,6 +220,11 @@ const START_EXIT = 0.9;
 const STOP_EXIT = 0.9;
 // A jump's start goes into the fall this far through, if the character is still in the air
 const JUMP_EXIT = 0.9;
+// Back on the ground: neither in a jump nor in a fall
+const DOWN: readonly AnimCondition[] = [
+  { param: LOCOMOTION_PARAMS.jumping, op: '==', value: false },
+  { param: LOCOMOTION_PARAMS.falling, op: '==', value: false },
+];
 
 /**
  * The locomotion state machine of a clip set: stand, start, move, stop, jump, attack. `jumps`,
@@ -248,6 +254,9 @@ const JUMP_EXIT = 0.9;
  *   ground speed, off the foot the source stands on (its foot mark, where it has one); held in
  *   the air it goes into **fall_<foot>**, and back on the ground into **land_<kind>_<foot>**,
  *   which hands over to the cycle in step once it stops blocking, or settles into the stand.
+ *   A fall the character did not jump into (LOCOMOTION_PARAMS.falling) goes straight into
+ *   **fall_<foot>** from the locomotion; an action it happens in plays on, and the fall is
+ *   taken up once the action hands back to the locomotion.
  * - **<skill>** (each skill of the set's actions, by its id) is entered from the locomotion
  *   when asked and plays its parts in turn (**<skill>_<k>** after the first) to the last one's
  *   end, then goes into the cycle when moving or into the stand. An attack plays segment
@@ -397,7 +406,9 @@ export function locomotionGraph(
   // An action is on the ground: a jump takes off from it at once
   const actions = actionStates(set, states, transitions);
   const grounded = Object.keys(states);
-  const airborne = new Set(jumpStates(set, gaitSpeeds, grounded, stopOf, states, transitions));
+  const airborne = new Set(
+    jumpStates(set, gaitSpeeds, grounded, locomotion, stopOf, states, transitions),
+  );
   const jumps = airborne.size > 0;
   const plunge = jumps ? plungeStates(set, actions, airborne, states, transitions) : [];
   for (const state of plunge) airborne.add(state);
@@ -420,6 +431,7 @@ export function locomotionGraph(
         [LOCOMOTION_PARAMS.turn]: { type: 'float' },
         [LOCOMOTION_PARAMS.gait]: { type: 'float' },
         [LOCOMOTION_PARAMS.jumping]: { type: 'bool' },
+        [LOCOMOTION_PARAMS.falling]: { type: 'bool' },
         [LOCOMOTION_PARAMS.high]: { type: 'bool' },
         [TURN_IN_PLACE_PARAMS.face]: { type: 'float' },
         [TURN_IN_PLACE_PARAMS.angleA]: { type: 'float' },
@@ -827,7 +839,7 @@ function plungeStates(
     first.push({
       from: state,
       to: landing,
-      when: [{ param: LOCOMOTION_PARAMS.jumping, op: '==', value: false }],
+      when: DOWN,
       duration: START_BLEND,
     });
     const next = parts[k + 1];
@@ -904,13 +916,16 @@ function turnInPlaceStates(
 
 /**
  * Adds the jump's states and transitions to the locomotion (see locomotionGraph): into a
- * start from each of the `grounded` states, then fall and landing. Returns the states in the
- * air (the starts and falls); none, adding nothing, where the set lacks a start or a landing.
+ * start from each of the `grounded` states, then fall and landing; into the fall from each of
+ * the `locomotion` states (and the landings) once a fall begins without a jump. Returns the
+ * states in the air (the starts and falls); none, adding nothing, where the set lacks a start
+ * or a landing.
  */
 function jumpStates(
   set: LocomotionSet,
   gaitSpeeds: Readonly<Record<LocomotionGait, number>>,
   grounded: readonly string[],
+  locomotion: readonly string[],
   stopOf: Readonly<Record<LocomotionGait, string>>,
   states: Record<string, AnimNodeDef>,
   transitions: AnimTransitionDef[],
@@ -932,7 +947,6 @@ function jumpStates(
   if (starts.length === 0 || lands.length === 0) return [];
 
   const jumping = { param: LOCOMOTION_PARAMS.jumping, op: '==', value: true } as const;
-  const down = { param: LOCOMOTION_PARAMS.jumping, op: '==', value: false } as const;
   // The speed band each kind takes: nearer its speed than its neighbours'
   const band = (list: readonly { kind: JumpKind }[], i: number): AnimCondition[] => {
     const when: AnimCondition[] = [];
@@ -994,10 +1008,12 @@ function jumpStates(
   });
   transitions.unshift(...takeoffs);
 
+  const falls: string[] = [];
   for (const foot of FEET) {
     const fall = set.jumps.falls[foot];
     if (!fall) continue;
     const state = `fall_${foot}`;
+    falls.push(state);
     states[state] = { kind: 'clip', clip: fall };
     for (const start of airborne.filter((entry) => entry.foot === foot)) {
       transitions.push({
@@ -1009,9 +1025,22 @@ function jumpStates(
     }
     airborne.push({ state, foot });
   }
+  // A fall without a jump drops straight into a fall, off no foot in particular
+  const [fall] = falls;
+  if (fall) {
+    const falling = { param: LOCOMOTION_PARAMS.falling, op: '==', value: true } as const;
+    transitions.unshift(
+      ...[...locomotion, ...landings.map((landing) => landing.state)].map((from) => ({
+        from,
+        to: fall,
+        when: [falling],
+        duration: CYCLE_BLEND,
+      })),
+    );
+  }
 
   lands.forEach(({ kind, clips }, i) => {
-    const when = [down, ...band(lands, i)];
+    const when = [...DOWN, ...band(lands, i)];
     // Onto the landing by the foot held up, or the kind's other where it lacks that one
     for (const { state, foot } of airborne) {
       const land = clips.find((entry) => entry.foot === foot) ?? clips[0];

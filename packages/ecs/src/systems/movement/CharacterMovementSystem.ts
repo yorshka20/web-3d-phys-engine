@@ -140,15 +140,18 @@ export class CharacterMovementSystem extends System {
       );
       intent.jump = false;
       const flying = flight !== undefined;
-      const skillMove = flying ? undefined : skillMoveOf(entity);
-      const weight = flying && !dive ? 0 : rootWeight;
+      // A fall the character did not jump into is gravity's alone: whatever it does (a cast, a
+      // run) goes on moving it over the ground as before the ground went away
+      const jumped = flying && movement.jumping;
+      const skillMove = jumped ? undefined : skillMoveOf(entity);
+      const weight = jumped && !dive ? 0 : rootWeight;
 
       movement.moveTime = share > 0 ? Math.max(movement.moveTime, 0) + deltaTime : 0;
       const v = movement.velocity;
       if (flying && dive) {
         v[0] = 0;
         v[1] = 0;
-      } else if (flying) {
+      } else if (jumped) {
         airVelocity(v, [asked[0] * share, asked[1] * share], intent.gait, tuning, flight);
         movement.yaw = airTurn(yaw, asked, movement, tuning, flight);
       } else if (skillMove) {
@@ -196,8 +199,7 @@ export class CharacterMovementSystem extends System {
       // The clips' pace along the facing (+Z of the character's own frame)
       const rootSpeed = motion && deltaTime > 0 ? motion.translation[2] / deltaTime : 0;
       // What the character actually covers: held against a wall it stands, whatever is asked
-      movement.speed =
-        ((1 - weight) * Math.hypot(v[0], v[1]) + weight * rootSpeed) * (made ?? 1);
+      movement.speed = ((1 - weight) * Math.hypot(v[0], v[1]) + weight * rootSpeed) * (made ?? 1);
 
       // The transform that keeps the pivot on the ground point at this facing
       quat.fromEuler(this.rotation, 0, (movement.yaw * 180) / Math.PI, 0);
@@ -230,7 +232,7 @@ export class CharacterMovementSystem extends System {
     const ground = movement.ground!;
     const from: Vec3 = [ground[0], ground[1] + heightBefore * scale, ground[2]];
     const desired = this.desired;
-    const move = collision.moveCharacter(entity, from, desired);
+    const move = collision.moveCharacter(entity, from, desired, !movement.airborne);
     if (!move) return undefined;
     const [x, y, z] = move.feet;
     const asked = Math.hypot(desired[0], desired[2]);
@@ -242,13 +244,10 @@ export class CharacterMovementSystem extends System {
         ground[1] = y;
         return made;
       }
-      // Walked off an edge: a flight from here with no takeoff speed
-      movement.jumping = true;
+      // Walked off an edge: a fall from here, not a jump — nothing the character does changes
       movement.airborne = true;
-      movement.takeoffIn = 0;
       movement.apexIn = 0;
       movement.verticalSpeed = 0;
-      movement.airTurnSpeed = movement.tuning.airTurn.initial;
       movement.height = (y - ground[1]) / scale;
       return made;
     }
@@ -301,8 +300,9 @@ export class CharacterMovementSystem extends System {
    * Plays the jump for `deltaTime` (takeoff, then flight): an asked jump, or one buffered before
    * landing, starts on the ground with the takeoff velocity, leaves it once its delay is over at
    * the speed that climbs the jump height, then flies until it is back down — or, under a skill
-   * that dives (skillDiveOf), is carried by its clips or dropped straight. Returns the seconds of
-   * this frame it flew (0 through the delay); undefined on the ground, the landing frame included.
+   * that dives (skillDiveOf), is carried by its clips or dropped straight. A fall off an edge
+   * flies the same way without a jump. Returns the seconds of this frame it flew (0 through the
+   * delay); undefined on the ground, the landing frame included.
    */
   private jump(
     movement: CharacterMovementComponent,
@@ -316,14 +316,14 @@ export class CharacterMovementSystem extends System {
     if (intent.jump) movement.jumpBuffered = tuning.jumpBufferTime;
     const wanted = intent.jump || movement.jumpBuffered > 0;
     movement.jumpBuffered = Math.max(movement.jumpBuffered - deltaTime, 0);
-    if (wanted && !movement.jumping && tuning.jumpHeight > 0) {
+    if (wanted && !movement.jumping && !movement.airborne && tuning.jumpHeight > 0) {
       movement.jumping = true;
       movement.jumpBuffered = 0;
       movement.takeoffIn = tuning.jumpDelay;
       movement.airTurnSpeed = tuning.airTurn.initial;
       takeoffVelocity(movement.velocity, asked, intent.gait, tuning);
     }
-    if (!movement.jumping) return undefined;
+    if (!movement.jumping && !movement.airborne) return undefined;
     let flight = deltaTime;
     if (!movement.airborne) {
       movement.takeoffIn -= deltaTime;

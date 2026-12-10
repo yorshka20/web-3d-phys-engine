@@ -68,6 +68,8 @@ describe('CharacterMovementSystem in the collision world', () => {
     movement.ground = [-3, 2, 0];
     intent.direction[0] = 1;
     expect(await run(0.6)).toBe(true);
+    // A fall is no jump: nothing the character does is cut for it
+    expect(movement.jumping).toBe(false);
     intent.direction[0] = 0;
     await run(2);
     expect(movement.airborne).toBe(false);

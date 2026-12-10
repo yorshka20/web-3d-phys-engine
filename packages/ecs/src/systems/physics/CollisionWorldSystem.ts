@@ -34,6 +34,9 @@ const SNAP_DISTANCE = 0.25;
 // Steepest slope walked up, and the slope a character slides down from
 const MAX_CLIMB = (50 * Math.PI) / 180;
 const MIN_SLIDE = (55 * Math.PI) / 180;
+// The least up component of a surface's normal a body stands on rather than slides off
+const MIN_SUPPORT_UP = Math.cos(MIN_SLIDE);
+const DOWN = { x: 0, y: -1, z: 0 };
 
 interface Body {
   entity: Entity;
@@ -147,8 +150,19 @@ export class CollisionWorldSystem extends System {
    * stands on: the capsule floats its skin above it, which the controller keeps off surfaces.
    * Undefined when the entity's body takes no part in collision — no capsule, or disabled —
    * and nothing stops it.
+   *
+   * A body that `stands` before the move stays standing wherever a walkable surface lies within
+   * the snap distance below it, and is set down on it: the controller's own grounded flag only
+   * says whether the body ended the move touching the ground, which a bump or a step crossed
+   * mid-move leaves false with the ground a hair below. Only a drop deeper than the snap
+   * distance, or a surface too steep to stand on, takes the ground away.
    */
-  moveCharacter(entity: Entity, feet: Vec3, desired: Vec3): CharacterMove | undefined {
+  moveCharacter(
+    entity: Entity,
+    feet: Vec3,
+    desired: Vec3,
+    stands: boolean,
+  ): CharacterMove | undefined {
     const component = entity.tryGetComponent(ColliderComponent);
     const body = component && this.bodies.get(component);
     if (!body?.controller || body.shape.kind !== 'capsule' || !component!.enabled) return undefined;
@@ -163,7 +177,27 @@ export class CollisionWorldSystem extends System {
     const moved = body.controller.computedMovement();
     const at: Vec3 = [feet[0] + moved.x, feet[1] + moved.y, feet[2] + moved.z];
     body.collider.setTranslation({ x: at[0], y: at[1] + half, z: at[2] });
-    return { feet: at, grounded: body.controller.computedGrounded() };
+    let grounded = body.controller.computedGrounded();
+    if (!grounded && stands) {
+      const support = this.physics!.castShape(
+        body.collider.translation(),
+        body.collider.rotation(),
+        DOWN,
+        body.collider.shape,
+        body.controller.offset(),
+        SNAP_DISTANCE * body.shape.height,
+        true,
+        undefined,
+        CHARACTER_GROUPS,
+        body.collider,
+      );
+      if (support && support.normal1.y >= MIN_SUPPORT_UP) {
+        at[1] -= support.time_of_impact;
+        body.collider.setTranslation({ x: at[0], y: at[1] + half, z: at[2] });
+        grounded = true;
+      }
+    }
+    return { feet: at, grounded };
   }
 
   /**
