@@ -16,8 +16,10 @@ export interface HGRPPresetMaterial {
   ints: Record<string, number>;
   colors: Record<string, number[]>; // rgba tuples
   // The material object's own render state as the export carries it: the shader keywords the
-  // material compiles in, its custom render queue, the passes it disables and its tag map. Carried
-  // for the record — the engine derives the same facts from the gates and _SurfaceType.
+  // material compiles in, its custom render queue, the passes it disables and its tag map. The
+  // keywords select the static subsystems that have no gate float (render/material/subsystems.ts);
+  // the rest is carried for the record — the engine derives the same facts from the gates and
+  // _SurfaceType.
   keywords?: string[];
   renderQueue?: number;
   disabledPasses?: string[];

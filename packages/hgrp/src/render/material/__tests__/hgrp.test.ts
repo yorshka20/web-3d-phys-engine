@@ -748,6 +748,7 @@ describe('permutations', () => {
       'screenUv',
       'vertexOffset',
       'vertexOffsetMask',
+      'houdiniVat',
     ]);
     // outline's mask lives in the outline pass's private layout: never in a permutation
     for (const variant of Object.keys(HGRP_TEXTURE_SLOTS_BY_VARIANT) as HGRPShaderVariant[]) {
@@ -1313,6 +1314,7 @@ describe('VFXBaseV2', () => {
       _SampleTex5: 'white',
       _OffsetTex: 'white',
       _OffsetMaskTex: 'white',
+      _PositionTexture: 'white',
     };
     expect([...HGRP_TEXTURE_SLOTS_BY_VARIANT.VFXBaseV2].sort()).toEqual(
       Object.keys(PROPERTIES_DEFAULT).sort(),

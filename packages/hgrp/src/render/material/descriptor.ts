@@ -347,8 +347,10 @@ export interface HGRPMaterialDescriptor extends FamilyMaterialBase {
   // under an entity VFX, hgrpApplyMaterialOverride) and nowhere else, so
   // the draw lists, the binder and the pipeline key never disagree about what is on.
   permutation: HGRPPermutation;
-  // Shader keywords switched on beside the preset's gates — the ones no material property
-  // toggles, which an entity effect's material override enables (VFX_CHARACTER_DISSOLVE).
+  // Shader keywords switched on beside the preset's gates: the ones the material compiles in
+  // (preset `keywords`; some have no material property behind them, as the material editor sets
+  // them from an enum such as _HoudiniVATType), and the ones an entity effect's material
+  // override enables (VFX_CHARACTER_DISSOLVE).
   keywords?: readonly string[];
   // False keeps the material out of the draw lists entirely (see HGRPCharacterFlags). The
   // draw list reads this boolean and nothing else — it must never test a character or
@@ -517,6 +519,7 @@ export function createHGRPMaterialFromPreset(
     blendMode: overlayShadow ? 'multiply' : hgrpBlendMode(floats),
     eyeLayer: hgrpEyeLayer(variant, floats),
     permutation: { variant, enabled: [] },
+    keywords: preset.keywords,
     enabled: undrawnReason === undefined && (gateFlag === undefined || flags[gateFlag] === true),
     gate: gateFlag,
   };

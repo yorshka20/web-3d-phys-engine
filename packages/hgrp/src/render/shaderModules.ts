@@ -275,7 +275,7 @@ const HGRP_EFFECT_VERTEX_ENTRIES: Partial<
     lit: 'varyings',
   },
   LitEffect: {
-    mesh: 'core/hgrp_lit_effect_mesh_vertex.wgsl',
+    mesh: 'core/hgrp_liteffect_mesh_vertex.wgsl',
     particle: 'core/hgrp_lit_effect_particle_vertex.wgsl',
     lit: true,
   },

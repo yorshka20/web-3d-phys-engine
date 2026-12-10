@@ -59,6 +59,7 @@ export type HGRPSubsystemId =
   | 'polarUv'
   | 'screenUv'
   | 'vertexOffset'
+  | 'houdiniVat'
   | 'vertexOffsetMask'
   | 'vfxIce'
   | 'iceParallax'
@@ -635,6 +636,19 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     wgsl: {
       include: 'lighting/hgrp/vfxbase_vertex_offset_mask.wgsl',
       hooks: [{ fn: 'hgrp_vfxbase_vertex_offset_mask', off: '1.0' }],
+    },
+  },
+  // _VAT_SOFTBODY: a Houdini vertex animation texture (soft-body deformation) places every
+  // vertex of a mesh renderer at the material's display frame. Off: the mesh as it is.
+  {
+    id: 'houdiniVat',
+    keyword: '_VAT_SOFTBODY',
+    tier: 'static',
+    shaders: ['VFXBaseV2', 'LitEffect'],
+    textures: ['_PositionTexture'],
+    wgsl: {
+      include: 'lighting/hgrp/houdini_vat.wgsl',
+      hooks: [{ fn: 'hgrp_houdini_vat', off: 'vec3<f32>(0.0)' }],
     },
   },
   // HGRP/Effect/VFXIce (materials/HGRPVfxIce.wgsl): unlit, the main map under a tint plus the

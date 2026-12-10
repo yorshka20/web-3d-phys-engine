@@ -1157,6 +1157,29 @@ function vfxBaseSampleTexFields(slot: VfxBaseSlot): HGRPUniformField[] {
 const DISTURB_U_INTENSITY2 = float('_DisturbUIntensity2', 0);
 const DISTURB_V_INTENSITY2 = float('_DisturbVIntensity2', 0);
 
+// The Houdini VAT's data (houdiniVat), on each shader that plays one
+const HOUDINI_VAT_FIELDS = [
+  f32('vat_bound_min_x', 'houdiniVat', float('_boundMinX', 0)),
+  f32('vat_bound_min_y', 'houdiniVat', float('_boundMinY', 0)),
+  f32('vat_bound_min_z', 'houdiniVat', float('_boundMinZ', 0)),
+  f32('vat_bound_max_x', 'houdiniVat', float('_boundMaxX', 1)),
+  f32('vat_bound_max_y', 'houdiniVat', float('_boundMaxY', 1)),
+  f32('vat_bound_max_z', 'houdiniVat', float('_boundMaxZ', 1)),
+  f32('vat_frame_count', 'houdiniVat', float('_frameCount', 1)),
+  f32(
+    'vat_display_frame',
+    'houdiniVat',
+    float('_displayFrame', 1),
+    '1-based, played in whole frames',
+  ),
+  f32(
+    'vat_texture_format',
+    'houdiniVat',
+    float('_TextureFormat', 0),
+    '1: texels are the offsets, 0: fractions of the bounds',
+  ),
+];
+
 export const HGRP_VFXBASE_PARAMS: HGRPParamsStruct = {
   structName: 'HGRPVfxBaseParams',
   uniformVar: 'hgrp_vfxbase',
@@ -1414,6 +1437,7 @@ export const HGRP_VFXBASE_PARAMS: HGRPParamsStruct = {
     vec4('offset_mask_speed', 'vertexOffsetMask', vector('_OffsetMaskSpeed', ZERO4)),
     vec4('offset_mask_st', 'vertexOffsetMask', vector('_OffsetMaskTex_ST', IDENTITY_ST)),
     f32('offset_mask_power', 'vertexOffsetMask', float('_OffsetMaskPower', 0)),
+    ...HOUDINI_VAT_FIELDS,
     ...VFXBASE_SLOTS.flatMap(vfxBaseSampleTexFields),
   ],
 };
@@ -1897,6 +1921,7 @@ export const HGRP_LITEFFECT_PARAMS: HGRPParamsStruct = {
     f32('parallax_mask_by_layer_blend', 'litParallax', float('_ParallaxMaskByLayerBlend', 0)),
     f32('parallax_noise_tiling', 'litParallax', float('_ParallaxNoiseMapTilling', 1)),
     f32('parallax_intensity', 'litParallax', float('_ParallaxIntensity', 1)),
+    ...HOUDINI_VAT_FIELDS,
     vec4('dissolve_st', 'litDissolve', vector('_DissolveTex_ST', IDENTITY_ST)),
     vec4('dissolve_uv_speed', 'litDissolve', vector('_DissolveUVSpeed', ZERO4)),
     vec4('dissolve_dir', 'litDissolve', vector('_DissolveDir', ZERO4), 'object-space scan axis'),

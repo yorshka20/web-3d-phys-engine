@@ -138,6 +138,9 @@ export const HGRP_TEXTURE_SLOTS: Readonly<Record<string, HGRPTextureSlot>> = {
   // default
   _OffsetTex: { srgb: false, unset: 'white' },
   _OffsetMaskTex: { srgb: false, unset: 'white' },
+  // The Houdini VAT of VFXBaseV2 and LitEffect: one row of point positions per frame, in the
+  // animation's bounds
+  _PositionTexture: { srgb: false, unset: 'white' },
   // VFXIce: normal xy, roughness z (unread), emissive mask w; Properties default "bump"
   _NREMap: { srgb: false, unset: 'bump' },
   // The dissolve noise (.r) of VFXIce, VFXRefract, VFXAdvance and the character dissolve;
@@ -254,6 +257,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_SampleTex5',
       '_OffsetTex',
       '_OffsetMaskTex',
+      '_PositionTexture',
     ],
     VFXIce: ['_MainTex', '_NREMap', '_ParallaxTex', '_DissolveTex'],
     VFXRefract: ['_RefractTex', '_MaskTex', '_BlendTex', '_DissolveTex', '_ColorRamp'],
@@ -286,6 +290,7 @@ export const HGRP_TEXTURE_SLOTS_BY_VARIANT: Readonly<Record<HGRPShaderVariant, r
       '_ParallaxNoiseMap',
       '_DissolveTex',
       '_DetailMap',
+      '_PositionTexture',
     ],
     // The main map under the tint, and the layers of the features the entity effects use: the
     // mask (alpha), the blend (additive color flow) and the dissolve noise
