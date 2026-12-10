@@ -89,6 +89,7 @@ export const SystemPriorities = {
   SKILL_EFFECTS: base(SystemGroup.SKILLS) + 30, // Spawn and place what the cast skill's timeline brings
   ANIMATION_DRIVEN: base(SystemGroup.SKILLS) + 40, // Decide state from what the clips wrote this frame (parameters): visibility, toggles
   SOCKETS: base(SystemGroup.SKILLS) + 50, // Place carried entities on their host's composed pose
+  PROP_DYNAMICS: base(SystemGroup.SKILLS) + 60, // Simulate the loose props against the frame's final poses (sockets placed)
 
   PARTICLES: base(SystemGroup.EFFECTS) + 0, // Simulate particle effects on the frame's final transforms (sockets placed)
   EFFECT_MESH: base(SystemGroup.EFFECTS) + 10, // Place and show effect mesh renderers from the frame's simulated effects

@@ -3,6 +3,7 @@ import { ParameterToggleComponent } from '@ecs/components/rendering/ParameterTog
 import type { World } from '@ecs/core/ecs/World';
 import type { ClipSocket } from '@ecs/components/rendering/SocketComponent';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
+import { attachWeaponBlade, weaponBladeOf } from '@ecs/entities/weaponBlade';
 import { mat4 } from 'gl-matrix';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPCharacterFlags } from '../render/material/descriptor';
@@ -124,6 +125,8 @@ export async function equipHGRPWeapon(
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
   const previous = slot.id;
   const carried = await worldSockets(content, character);
+  // What of it strikes the loose props, and stirs the air as it swings
+  const blade = model && weaponBladeOf(model);
   removeHGRPWeaponEffects(world, slot);
   for (const entity of slot.entities) world.removeEntity(entity);
   slot.entities = slot.sockets.map((socket, i) => {
@@ -166,6 +169,7 @@ export async function equipHGRPWeapon(
         enabled: character.weaponVisible,
       }),
     );
+    if (blade) attachWeaponBlade(world, entity, host.id, blade);
     // Shown by ParameterToggleSystem once the host has a pose to place it on
     return entity;
   });

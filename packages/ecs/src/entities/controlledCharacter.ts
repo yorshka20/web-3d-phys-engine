@@ -19,6 +19,7 @@ import {
   type CombatModeDef,
   CombatStatesComponent,
 } from '../components/combat/CombatStatesComponent';
+import { PropStrikesComponent } from '../components/combat/PropStrikesComponent';
 import {
   type SkillDive,
   SkillMovesComponent,
@@ -46,10 +47,21 @@ import { Transform3DComponent } from '../components/physics/Transform3DComponent
 import { SquadMemberComponent, type SquadRoles } from '../components/movement/SquadMemberComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { FootIKComponent } from '../components/rendering/FootIKComponent';
+import { WakeEmitterComponent, type WakePoint } from '../components/physics/WakeEmitterComponent';
 import { RootMotionComponent } from '../components/rendering/RootMotionComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
 import { unloadCombatStates } from '../systems/combat/combatStates';
+
+// The parts of a humanoid whose motion stirs the air: feet and hands, and the body around the
+// hips; radii in metres
+const HUMANOID_WAKE: WakePoint[] = [
+  { bone: 'LeftFoot', local: [0, 0, 0], radius: 0.3 },
+  { bone: 'RightFoot', local: [0, 0, 0], radius: 0.3 },
+  { bone: 'LeftHand', local: [0, 0, 0], radius: 0.2 },
+  { bone: 'RightHand', local: [0, 0, 0], radius: 0.2 },
+  { bone: 'Hips', local: [0, 0, 0], radius: 0.6 },
+];
 
 export interface ControlledCharacterOptions {
   // The graph's name, for its errors
@@ -94,6 +106,7 @@ export type ControlledPlayback = Pick<AnimGraphComponent, 'graph' | 'pick' | 'pl
 // The components control adds, and takes away again
 const CONTROL_COMPONENTS = [
   FootIKComponent,
+  WakeEmitterComponent,
   MoveIntentComponent,
   ColliderComponent,
   PlayerControlComponent,
@@ -103,6 +116,7 @@ const CONTROL_COMPONENTS = [
   AttackComboComponent,
   SkillSlotsComponent,
   CombatStatesComponent,
+  PropStrikesComponent,
   SkillMovesComponent,
   SquadFollowerComponent,
   SquadComponent,
@@ -186,6 +200,8 @@ export function takeCharacterControl(
     );
     // A body that stands on the collision world's ground plants its feet on it
     entity.addComponent(world.createComponent(FootIKComponent, {}));
+    // and stirs the air around it as it moves
+    entity.addComponent(world.createComponent(WakeEmitterComponent, { points: HUMANOID_WAKE }));
   }
   if (roles) entity.addComponent(world.createComponent(SquadMemberComponent, roles));
   entity.addComponent(
@@ -220,6 +236,7 @@ export function takeCharacterControl(
     entity.addComponent(
       world.createComponent(CombatStatesComponent, { modes: combat.modes, hooks: combat.hooks }),
     );
+    entity.addComponent(world.createComponent(PropStrikesComponent, undefined));
     if (combat.moves || combat.dives) {
       entity.addComponent(
         world.createComponent(SkillMovesComponent, {

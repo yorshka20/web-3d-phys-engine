@@ -8,6 +8,7 @@ import {
   type CombatStateKind,
   CombatStatesComponent,
 } from '../../components/combat/CombatStatesComponent';
+import { PropStrikesComponent } from '../../components/combat/PropStrikesComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
@@ -155,6 +156,18 @@ function run(at: Combatant, action: CombatAction, source: CombatState): void {
       }
       open(at, 'key', key, lifetime, source, (state) => {
         state.undo.push(slots.change(key, skill, revertTo));
+      });
+      return;
+    }
+    case 'strike': {
+      const strikes = at.entity.tryGetComponent(PropStrikesComponent);
+      if (!strikes) return;
+      open(at, 'strike', action.effect.kind, action.lifetime, source, (state) => {
+        const strike = { effect: action.effect, dealt: false, hits: new Set<number>() };
+        strikes.active.push(strike);
+        state.undo.push(() => {
+          strikes.active = strikes.active.filter((other) => other !== strike);
+        });
       });
     }
   }

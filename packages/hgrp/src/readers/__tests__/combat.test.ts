@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SkillSlotChange } from '@ecs/components/combat/SkillSlotsComponent';
 import type { HGRPBattle, HGRPMontage, HGRPSkill, HGRPSkillAction } from '../../formats/battle';
 import { hgrpClipCasts, hgrpCombat, hgrpCombatCasts, hgrpCombatPlan } from '../combat';
+import { HGRP_ATTACK_SWEEP } from '../propStrikes';
 
 const montage = (clip: string, length: number, loop = false): HGRPMontage => ({
   kind: 'clip',
@@ -700,5 +701,78 @@ describe('the plunge', () => {
     expect(casts.pl_end).toEqual({ skill: 'pl_end', cast: 'pl_end', offset: 0 });
     const plain = { ...battle, plungingAttack: null } as unknown as HGRPBattle;
     expect(hgrpCombatPlan(plain, {}).plunge?.dive).toEqual({});
+  });
+});
+
+describe('prop strikes', () => {
+  // The aglina entry of HGRP_PROP_STRIKES: a pull at each hit of the skill key's skill, as far as
+  // its blackboard `radius` reaches
+  const battle = {
+    ...ULT_BATTLE,
+    templateId: 'chr_0013_aglina',
+    skills: {
+      ...ULT_BATTLE.skills,
+      sk: {
+        ...skill(120, 30, [
+          animation(0, 120, 'Skill01'),
+          { kind: 'damage', start: 30, end: 33 },
+          { kind: 'damage', start: 60, end: 60 },
+        ]),
+        // A reach the run time widens: its authored value
+        blackboard: [{ ...blackboard('radius', 5), isDynamic: true }],
+      },
+    },
+  } as unknown as HGRPBattle;
+
+  it('opens a pull at each hit of the skill, for as long as the hit lasts', () => {
+    const strikes = hgrpCombatPlan(battle, {}).hooks.filter(
+      ({ action }) => action.kind === 'strike',
+    );
+    expect(strikes).toEqual([
+      {
+        on: { kind: 'marker', skill: 'sk', at: 1 },
+        action: {
+          kind: 'strike',
+          effect: { kind: 'pull', radius: 5, share: 0.85, flight: 0.45, center: 'spawned' },
+          lifetime: { kind: 'window', until: 1.1 },
+        },
+      },
+      {
+        on: { kind: 'marker', skill: 'sk', at: 2 },
+        action: {
+          kind: 'strike',
+          effect: { kind: 'pull', radius: 5, share: 0.85, flight: 0.45, center: 'spawned' },
+          lifetime: { kind: 'window', until: 2 },
+        },
+      },
+    ]);
+  });
+
+  it('pulls nothing for a character the table does not list', () => {
+    const hooks = hgrpCombatPlan({ ...battle, templateId: 'chr_test' }, {}).hooks;
+    expect(hooks.some(({ action }) => action.kind === 'strike')).toBe(false);
+  });
+
+  it('sweeps with the blade at each hit of an attack', () => {
+    const swinging = {
+      ...battle,
+      skills: {
+        ...battle.skills,
+        a1: skill(30, 10, [animation(0, 30, 'Attack01'), { kind: 'damage', start: 6, end: 9 }]),
+      },
+    } as unknown as HGRPBattle;
+    const sweeps = hgrpCombatPlan(swinging, {}).hooks.filter(
+      ({ action }) => action.kind === 'strike' && action.effect.kind === 'sweep',
+    );
+    expect(sweeps).toEqual([
+      {
+        on: { kind: 'marker', skill: 'a1', at: 0.2 },
+        action: {
+          kind: 'strike',
+          effect: HGRP_ATTACK_SWEEP,
+          lifetime: { kind: 'window', until: 0.3 },
+        },
+      },
+    ]);
   });
 });

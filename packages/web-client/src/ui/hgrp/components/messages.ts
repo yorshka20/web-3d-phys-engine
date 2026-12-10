@@ -81,7 +81,14 @@ const en = {
     title: 'Inspector',
     ariaLabel: 'HGRP Inspector',
     close: 'Close inspector',
-    tabs: { stage: 'Stage', character: 'Character', camera: 'Camera', scene: 'Scene', mmd: 'MMD' },
+    tabs: {
+      stage: 'Stage',
+      character: 'Character',
+      camera: 'Camera',
+      scene: 'Scene',
+      physics: 'Physics',
+      mmd: 'MMD',
+    },
   },
   corner: {
     ariaLabel: 'Help and language',
@@ -370,6 +377,10 @@ const en = {
     waterline: 'Waterline height',
     snow: 'Snow',
   },
+  physics: {
+    props: 'Props',
+    looseProps: 'Leaves and cubes',
+  },
   scene: {
     entities: 'ECS Entities',
     scenery: 'Scenery',
@@ -494,7 +505,14 @@ const zh: Messages = {
     title: '检查器',
     ariaLabel: 'HGRP 检查器',
     close: '关闭检查器',
-    tabs: { stage: '舞台', character: '角色', camera: '相机', scene: '场景', mmd: 'MMD' },
+    tabs: {
+      stage: '舞台',
+      character: '角色',
+      camera: '相机',
+      scene: '场景',
+      physics: '物理',
+      mmd: 'MMD',
+    },
   },
   corner: {
     ariaLabel: '帮助与语言',
@@ -779,6 +797,10 @@ const zh: Messages = {
     soak: '浸湿',
     waterline: '水线高度',
     snow: '积雪',
+  },
+  physics: {
+    props: '道具',
+    looseProps: '树叶和方块',
   },
   scene: {
     entities: 'ECS 实体',

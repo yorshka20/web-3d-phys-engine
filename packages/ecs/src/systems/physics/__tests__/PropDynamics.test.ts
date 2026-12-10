@@ -1,0 +1,230 @@
+import { GLTF_DEFAULT_MATERIAL, type GLTFModel } from '@renderer/assets/GltfModel';
+import { mat4 } from 'gl-matrix';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { PropStrikesComponent } from '../../../components/combat/PropStrikesComponent';
+import { ColliderComponent } from '../../../components/physics/ColliderComponent';
+import type { RigidPropKind } from '../../../components/physics/RigidPropsComponent';
+import { RigidPropsComponent } from '../../../components/physics/RigidPropsComponent';
+import { Transform3DComponent } from '../../../components/physics/Transform3DComponent';
+import { InstanceRenderComponent } from '../../../components/rendering/InstanceRenderComponent';
+import type { Entity } from '../../../core/ecs/Entity';
+import { World } from '../../../core/ecs/World';
+import { createRigidProps } from '../../../entities/rigidProps';
+import { attachWeaponBlade, weaponBladeOf } from '../../../entities/weaponBlade';
+import { CollisionWorldSystem } from '../CollisionWorldSystem';
+import { PropDynamicsSystem } from '../PropDynamicsSystem';
+
+const UNIT = 4;
+const CUBE: RigidPropKind = {
+  id: 'cube',
+  halfExtents: [0.1, 0.1, 0.1],
+  mass: 1,
+  air: 'body',
+  material: GLTF_DEFAULT_MATERIAL,
+};
+
+describe('PropDynamicsSystem', () => {
+  let world: World;
+  let collision: CollisionWorldSystem;
+
+  const run = async (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) await world.updateRender(1 / 60);
+  };
+
+  beforeEach(async () => {
+    (World as unknown as { instance: World | null }).instance = null;
+    world = new World();
+    collision = new CollisionWorldSystem();
+    world.addSystem(collision);
+    world.addSystem(new PropDynamicsSystem());
+    await world.initSystems();
+    const floor = world.createEntity('object');
+    floor.addComponent(
+      world.createComponent(ColliderComponent, {
+        shape3D: { kind: 'box', center: [0, -0.5, 0], halfExtents: [50, 0.5, 50] },
+      }),
+    );
+    world.addEntity(floor);
+  });
+
+  const field = (positions: [number, number, number][]): Entity =>
+    createRigidProps(world, {
+      label: 'props',
+      unit: UNIT,
+      kinds: [CUBE],
+      props: positions.map((position) => ({ kind: 0, position, rotation: [0, 0, 0, 1] })),
+    });
+
+  it('drops props onto the floor, at the gravity of the world’s scale, and writes their poses', async () => {
+    const entity = field([[0, 10, 0]]);
+    await world.updateRender(1 / 60);
+    const body = collision.propBodies(
+      entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
+    )![0];
+    // Half a second of free fall: g t² / 2 metres, in world units
+    await run(0.5 - 1 / 60);
+    expect(10 - body.translation().y).toBeCloseTo((9.81 * UNIT * 0.25) / 2, 0);
+    await run(2);
+    expect(body.translation().y).toBeCloseTo(0.1 * UNIT, 1);
+    expect(body.isSleeping() || Math.hypot(body.linvel().x, body.linvel().y) < 0.05).toBe(true);
+    const { records } = entity.getComponent<InstanceRenderComponent>(
+      InstanceRenderComponent.componentName,
+    ).batches[0];
+    // Row 1's translation is the body's height
+    expect(records.kind === 'upload' && records.data[7]).toBeCloseTo(body.translation().y, 4);
+  });
+
+  it('lets a moving character’s body shove props aside, and never blocks it', async () => {
+    const entity = field([[0, 0.1 * UNIT, 0]]);
+    const character = world.createEntity('object');
+    character.addComponent(
+      world.createComponent(ColliderComponent, {
+        shape3D: { kind: 'capsule', radius: 0.35 * UNIT, height: 1.7 * UNIT },
+      }),
+    );
+    world.addEntity(character);
+    await run(0.5);
+    const body = collision.propBodies(
+      entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
+    )![0];
+    // Walk the body through where the cube rests
+    let feet: [number, number, number] = [-6, 0, 0];
+    for (let i = 0; i < 60; i++) {
+      const move = collision.moveCharacter(character, feet, [0.2, 0, 0], true)!;
+      feet = move.feet as [number, number, number];
+      await world.updateRender(1 / 60);
+    }
+    expect(feet[0]).toBeGreaterThan(5.9);
+    const at = body.translation();
+    expect(Math.hypot(at.x, at.z)).toBeGreaterThan(0.35 * UNIT);
+  });
+
+  it('frees a field’s bodies with its entity', async () => {
+    const entity = field([
+      [0, 1, 0],
+      [1, 1, 0],
+    ]);
+    await world.updateRender(1 / 60);
+    expect(collision.colliderCount).toBe(3);
+    world.removeEntity(entity);
+    await world.updateRender(1 / 60);
+    expect(collision.colliderCount).toBe(1);
+  });
+
+  it('throws the props within a pull’s reach toward its center, once', async () => {
+    const entity = field([
+      [6, 0.1 * UNIT, 0],
+      [-4, 0.1 * UNIT, 4],
+      [0, 0.1 * UNIT, -7],
+      [40, 0.1 * UNIT, 0],
+    ]);
+    const caster = world.createEntity('object');
+    caster.addComponent(
+      world.createComponent(Transform3DComponent, {
+        position: [0, 0, 0],
+        scale: [UNIT, UNIT, UNIT],
+      }),
+    );
+    const strikes = world.createComponent(PropStrikesComponent, undefined) as PropStrikesComponent;
+    caster.addComponent(strikes);
+    world.addEntity(caster);
+    await run(0.3);
+    const bodies = collision.propBodies(
+      entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
+    )!;
+    const distance = (i: number) =>
+      Math.hypot(bodies[i].translation().x, bodies[i].translation().z);
+    const before = bodies.map((_, i) => distance(i));
+    // 3 m reach at the caster's scale: the fourth cube, 10 m out, stays
+    strikes.active.push({
+      effect: { kind: 'pull', radius: 3, share: 0.8, flight: 0.4, center: 'caster' },
+      dealt: false,
+      hits: new Set(),
+    });
+    await run(1.5);
+    expect(strikes.active[0].dealt).toBe(true);
+    for (let i = 0; i < 3; i++) expect(distance(i)).toBeLessThan(before[i] * 0.5);
+    expect(distance(3)).toBeCloseTo(before[3], 3);
+  });
+
+  it('lets a swinging blade hit each prop it passes through once, carrying it along', async () => {
+    const entity = field([[0, 0.1 * UNIT, 0]]);
+    const wielder = world.createEntity('object');
+    const strikes = world.createComponent(PropStrikesComponent, undefined) as PropStrikesComponent;
+    wielder.addComponent(strikes);
+    world.addEntity(wielder);
+    // A 1 m blade lying along z, a hand's breadth above the floor, swung along x across the cube
+    const weapon = world.createEntity('object');
+    const transform = world.createComponent(Transform3DComponent, {
+      position: [-2, 0, 0],
+      scale: [UNIT, UNIT, UNIT],
+    }) as Transform3DComponent;
+    weapon.addComponent(transform);
+    attachWeaponBlade(world, weapon, wielder.id, {
+      from: [0, 0.1, -0.5],
+      to: [0, 0.1, 0.5],
+      radius: 0.02,
+    });
+    world.addEntity(weapon);
+    await run(0.3);
+    const body = collision.propBodies(
+      entity.getComponent<RigidPropsComponent>(RigidPropsComponent.componentName),
+    )![0];
+    const strike = {
+      effect: { kind: 'sweep', transfer: 0.7, lift: 2 } as const,
+      dealt: false,
+      hits: new Set<number>(),
+    };
+    strikes.active.push(strike);
+    // 0.5 units a frame: 30 units a second
+    for (let i = 0; i < 8; i++) {
+      transform.position[0] += 0.5;
+      await world.updateRender(1 / 60);
+    }
+    expect(strike.hits.size).toBe(1);
+    const at = body.translation();
+    expect(at.x).toBeGreaterThan(0.5);
+    expect(at.y).toBeGreaterThan(0.1 * UNIT + 0.1);
+    // Back through it: the strike hit it already
+    for (let i = 0; i < 4; i++) {
+      transform.position[0] -= 2;
+      await world.updateRender(1 / 60);
+    }
+    expect(strike.hits.size).toBe(1);
+  });
+});
+
+describe('weaponBladeOf', () => {
+  it('takes the long axis of a rigid model’s placed bounds, as thick as it is across', () => {
+    const model = {
+      instances: [
+        {
+          meshIndex: 0,
+          node: 0,
+          // Moved up 1 along y
+          worldMatrix: mat4.fromTranslation(mat4.create(), [0, 1, 0]),
+        },
+      ],
+      meshes: [
+        {
+          primitives: [
+            { geometry: { bounds: { min: [-0.05, 0, -0.02], max: [0.05, 1.2, 0.02] } } },
+          ],
+        },
+      ],
+    } as unknown as GLTFModel;
+    const blade = weaponBladeOf(model)!;
+    expect(blade.from[0]).toBeCloseTo(0);
+    expect(blade.from[1]).toBeCloseTo(1);
+    expect(blade.to[1]).toBeCloseTo(2.2);
+    expect(blade.radius).toBeCloseTo(0.05);
+  });
+
+  it('has none for a model posed by its own skeleton', () => {
+    const model = {
+      instances: [{ meshIndex: 0, node: 0, skinIndex: 0, worldMatrix: mat4.create() }],
+      meshes: [{ primitives: [{ geometry: { bounds: { min: [0, 0, 0], max: [1, 1, 1] } } }] }],
+    } as unknown as GLTFModel;
+    expect(weaponBladeOf(model)).toBeUndefined();
+  });
+});

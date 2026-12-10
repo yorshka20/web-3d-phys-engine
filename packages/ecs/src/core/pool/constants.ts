@@ -9,6 +9,7 @@ import { CharacterMovementComponent } from '../../components/movement/CharacterM
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
 import { CombatStatesComponent } from '../../components/combat/CombatStatesComponent';
+import { PropStrikesComponent } from '../../components/combat/PropStrikesComponent';
 import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillMovesComponent } from '../../components/combat/SkillMovesComponent';
@@ -17,6 +18,7 @@ import { SkillSpawnsComponent } from '../../components/combat/SkillSpawnsCompone
 import { SkillWeaponComponent } from '../../components/combat/SkillWeaponComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { StateSkillsComponent } from '../../components/combat/StateSkillsComponent';
+import { WeaponBladeComponent } from '../../components/combat/WeaponBladeComponent';
 import { MoveIntentComponent } from '../../components/movement/MoveIntentComponent';
 import { SquadComponent } from '../../components/movement/SquadComponent';
 import { SquadFollowerComponent } from '../../components/movement/SquadFollowerComponent';
@@ -25,6 +27,8 @@ import { PlayerControlComponent } from '../../components/movement/PlayerControlC
 import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
+import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { TransformComponent } from '../../components/physics/TransformComponent';
@@ -104,6 +108,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   HealthComponent,
   AIComponent,
   ColliderComponent,
+  RigidPropsComponent,
+  WakeEmitterComponent,
   PhysicsComponent,
   TransformComponent,
   DamageComponent,
@@ -169,6 +175,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   LocomotionAnimComponent,
   AttackComboComponent,
   CombatStatesComponent,
+  PropStrikesComponent,
   EntityBlackboardComponent,
   SkillCastComponent,
   SkillMovesComponent,
@@ -177,6 +184,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SkillWeaponComponent,
   SpawnedHostComponent,
   StateSkillsComponent,
+  WeaponBladeComponent,
   SquadComponent,
   SquadFollowerComponent,
   SquadMemberComponent,

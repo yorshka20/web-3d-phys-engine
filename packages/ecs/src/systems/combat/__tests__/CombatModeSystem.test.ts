@@ -7,6 +7,7 @@ import {
   type CombatModeDef,
   CombatStatesComponent,
 } from '../../../components/combat/CombatStatesComponent';
+import { PropStrikesComponent } from '../../../components/combat/PropStrikesComponent';
 import { SkillCastComponent } from '../../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../../components/combat/SkillSlotsComponent';
 import { MoveIntentComponent } from '../../../components/movement/MoveIntentComponent';
@@ -312,5 +313,29 @@ describe('CombatModeSystem', () => {
     await frame(0.1);
     expect(mode.remaining).toBeLessThan(left);
     expect(mode.cause).toBe('ult');
+  });
+
+  it('opens a prop strike at its marker, for its window', async () => {
+    const [character] = world.getEntitiesWithComponents([CombatStatesComponent]);
+    const strikes = new PropStrikesComponent();
+    character.addComponent(strikes);
+    const effect = { kind: 'pull', radius: 5, share: 0.8, flight: 0.4, center: 'caster' } as const;
+    replace(
+      [],
+      [
+        {
+          on: { kind: 'marker', skill: 'sk', at: 0.5 },
+          action: { kind: 'strike', effect, lifetime: { kind: 'window', until: 0.5 } },
+        },
+      ],
+    );
+    cast.begin('sk');
+    await frame(0.3);
+    expect(strikes.active).toEqual([]);
+    // A hit of no length is on for the frame that reaches it
+    await frame(0.3);
+    expect(strikes.active).toEqual([{ effect, dealt: false, hits: new Set() }]);
+    await frame(0.1);
+    expect(strikes.active).toEqual([]);
   });
 });

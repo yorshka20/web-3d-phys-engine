@@ -4,6 +4,7 @@ import type {
   CombatHook,
   CombatModeDef,
 } from '@ecs/components/combat/CombatStatesComponent';
+import type { StrikeEffect } from '@ecs/components/combat/PropStrikesComponent';
 import type { SkillDive, SkillMoveWindow } from '@ecs/components/combat/SkillMovesComponent';
 import type {
   SkillSignalJump,
@@ -32,6 +33,7 @@ import {
 } from '../formats/battle';
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import { HGRPEnums } from './effectActions';
+import { HGRP_ATTACK_SWEEP, HGRP_PROP_STRIKES } from './propStrikes';
 import { HGRP_ULTIMATE_STATES, type HGRPUltimateState } from './ultimateStates';
 
 // A character's attacks and skills as its skill data gives them (battle.json): every skill its
@@ -549,6 +551,7 @@ export function hgrpCombatPlan(
     }));
     if (allowed.length > 0) allows.set(id, allowed);
   }
+  hooks.push(...strikeHooks(battle, base, attackLists, notes));
 
   return {
     combo,
@@ -570,6 +573,47 @@ export function hgrpCombatPlan(
 
 function marker(skill: string, at: number): CombatEvent {
   return { kind: 'marker', skill, at };
+}
+
+// The strikes the skills deal to the loose props: the attacks' sweeps (HGRP_ATTACK_SWEEP) and
+// what the skills on the keys do (HGRP_PROP_STRIKES), each at every hit of the skill's timeline,
+// for as long as the hit lasts
+function strikeHooks(
+  battle: HGRPBattle,
+  base: Partial<Record<SkillKey, string>>,
+  attacks: readonly string[][],
+  notes: string[],
+): CombatHook[] {
+  const rules = HGRP_PROP_STRIKES[battle.templateId] ?? {};
+  const effects = new Map<string, StrikeEffect>(
+    attacks.flat().map((id) => [id, HGRP_ATTACK_SWEEP]),
+  );
+  for (const key of SKILL_KEYS) {
+    const rule = rules[key];
+    const id = base[key];
+    if (!rule || !id) continue;
+    // The entry's authored value: a reach the run time widens (a potential's bonus) starts there
+    const radius = ((skillOf(battle, id).blackboard ?? []) as HGRPBlackboardEntry[]).find(
+      (entry) => entry.key === rule.radius.blackboard,
+    )?.valueDouble;
+    if (radius === undefined) {
+      notes.push(`${id} has no blackboard ${rule.radius.blackboard}: it strikes no props`);
+      continue;
+    }
+    effects.set(id, { ...rule, radius });
+  }
+  return [...effects].flatMap(([id, effect]) => {
+    const skill = battle.skills[id];
+    if (!skill) return [];
+    return actionsOf(skill, 'damage').map((hit): CombatHook => ({
+      on: marker(id, hit.start / skill.frameRate),
+      action: {
+        kind: 'strike',
+        effect,
+        lifetime: { kind: 'window', until: hit.end / skill.frameRate },
+      },
+    }));
+  });
 }
 
 // Where the timelines of the skills the character holds create `buff` and finish it, seconds of

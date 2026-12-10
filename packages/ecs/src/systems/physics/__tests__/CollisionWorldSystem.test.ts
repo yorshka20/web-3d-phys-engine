@@ -123,7 +123,8 @@ describe('CollisionWorldSystem', () => {
   });
 
   it('removes the colliders of removed entities', async () => {
-    expect(collision.colliderCount).toBe(4);
+    // Three static shapes, the body's capsule and its pusher
+    expect(collision.colliderCount).toBe(5);
     world.removeEntity(floor);
     world.removeEntity(body);
     await world.updateRender(1 / 60);

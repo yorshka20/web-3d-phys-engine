@@ -41,6 +41,7 @@ import {
 } from '../../stages/hgrp/environment';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
+import { hgrpLooseProps, setHGRPLooseProps } from '../../stages/hgrp/props';
 import { SCENE_LIGHT_CAPACITY } from '@renderer/webGPU/renderer/sceneLights';
 import { countHGRPLights } from '@hgrp/render/lights';
 import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
@@ -132,7 +133,7 @@ import { motionFileId } from './motionFile';
 import { keepEqual } from './keepEqual';
 import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
 
-const INSPECTOR_TABS = ['stage', 'character', 'camera', 'scene', 'mmd'] as const;
+const INSPECTOR_TABS = ['stage', 'character', 'camera', 'scene', 'physics', 'mmd'] as const;
 export type InspectorTabId = (typeof INSPECTOR_TABS)[number];
 
 function isInspectorTab(value: unknown): value is InspectorTabId {
@@ -964,6 +965,16 @@ export function selectScenery(world: World, id: HGRPSceneryId | 'none'): Promise
   const scenery = HGRP_SCENERY.find((entry) => entry.id === id);
   if (scenery && 'look' in scenery) selectLookPreset(scenery.look);
   return selectHGRPScenery(world, id);
+}
+
+/** Whether the loose props are out. */
+export function looseProps(): boolean {
+  return connectedWorld ? hgrpLooseProps(connectedWorld) : false;
+}
+
+/** Drops loose props around the controlled character, or takes them away. */
+export function setLooseProps(on: boolean): void {
+  if (connectedWorld) setHGRPLooseProps(connectedWorld, on);
 }
 
 export function saveCurrentLook(label: string): void {
