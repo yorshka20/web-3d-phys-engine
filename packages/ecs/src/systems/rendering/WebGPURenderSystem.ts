@@ -95,6 +95,7 @@ export class WebGPURenderSystem extends System {
   private cameraTargetId?: string;
   private casters?: ReadonlySet<string>;
   private cameraFollow: boolean = false;
+  private readonly unshaken = mat4.create();
 
   private dpr: number = 1;
   private coarseMode: boolean = false;
@@ -995,8 +996,9 @@ export class WebGPURenderSystem extends System {
     // Calculate view matrix
     const viewMatrix = mat4.create();
     mat4.lookAt(viewMatrix, position, target, up);
-    const unshaken = mat4.invert(mat4.create(), cameraComponent.shake);
-    if (unshaken) mat4.multiply(viewMatrix, unshaken, viewMatrix);
+    if (mat4.invert(this.unshaken, cameraComponent.shake)) {
+      mat4.multiply(viewMatrix, this.unshaken, viewMatrix);
+    }
 
     // Calculate projection matrix
     const projectionMatrix = mat4.create();

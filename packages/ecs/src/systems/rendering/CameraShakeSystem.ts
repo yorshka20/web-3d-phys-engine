@@ -45,19 +45,23 @@ export class CameraShakeSystem extends System {
       vec3.copy(this.cameraPoint, transform.getPosition());
       vec3.zero(this.sumPosition);
       quat.identity(this.sumRotation);
-      shakes.running = shakes.running.filter((running) => {
-        running.age += deltaTime;
-        if (running.age > impulseLength(running.impulse)) return false;
+      // Compacted in place: a finished shake is dropped, the rest keep their order
+      const { running } = shakes;
+      let kept = 0;
+      for (const shake of running) {
+        shake.age += deltaTime;
+        if (shake.age > impulseLength(shake.impulse)) continue;
+        running[kept++] = shake;
         const strength =
-          envelopeAt(running.impulse.envelope, running.age) *
-          (running.origin
-            ? distanceDecay(running.impulse, vec3.distance(running.origin, this.cameraPoint))
+          envelopeAt(shake.impulse.envelope, shake.age) *
+          (shake.origin
+            ? distanceDecay(shake.impulse, vec3.distance(shake.origin, this.cameraPoint))
             : 1);
         if (
           sampleImpulse(
-            running.impulse,
-            running.age,
-            running.start,
+            shake.impulse,
+            shake.age,
+            shake.start,
             strength,
             this.position,
             this.rotation,
@@ -66,13 +70,15 @@ export class CameraShakeSystem extends System {
           vec3.add(this.sumPosition, this.sumPosition, this.position);
           quat.multiply(this.sumRotation, this.sumRotation, this.rotation);
         }
-        return true;
-      });
+      }
+      running.length = kept;
       // The signal's frame is Unity's camera space (left-handed, +z forward); the engine's
       // camera looks along -z with the same right and up, a reflection through z
       const [x, y, z] = this.sumPosition;
       const [qx, qy, qz, qw] = this.sumRotation;
-      mat4.fromRotationTranslation(camera.shake, [-qx, -qy, qz, qw], [x, y, -z]);
+      quat.set(this.rotation, -qx, -qy, qz, qw);
+      vec3.set(this.position, x, y, -z);
+      mat4.fromRotationTranslation(camera.shake, this.rotation, this.position);
     }
   }
 }
