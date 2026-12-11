@@ -159,10 +159,39 @@ class SpawnReader {
     for (const key of unread) written.delete(key);
     this.written = written;
     if (written.size > 0) this.values.set(id, written);
-    return skill.actions.flatMap((action) => {
+    const actions = skill.actions.flatMap((action) => {
       const read = this.read(action, skill.frameRate, host);
       return read ? [read] : [];
     });
+    return this.withoutUnfilledContexts(actions);
+  }
+
+  // A cast's context starts empty and only its own finds and keeps fill it, so an action standing
+  // on a key none of them writes (its search left out, or one a caster hands down) can never run;
+  // likewise a find centered there. Dropped until what is left writes every key it stands on.
+  private withoutUnfilledContexts(actions: SkillSpawnAction[]): SkillSpawnAction[] {
+    for (;;) {
+      const written = new Set<string>();
+      const collect = (action: SkillSpawnAction) => {
+        if (action.kind === 'find' || action.kind === 'keep') written.add(action.key);
+        if (action.kind === 'branch') [...action.then, ...action.else].forEach(collect);
+      };
+      actions.forEach(collect);
+      let dropped = false;
+      const keep = (list: readonly SkillSpawnAction[]): SkillSpawnAction[] =>
+        list.flatMap((action): SkillSpawnAction[] => {
+          if (action.kind === 'branch') {
+            return [{ ...action, then: keep(action.then), else: keep(action.else) }];
+          }
+          const unfilled = standsOn(action).find((key) => !written.has(key));
+          if (unfilled === undefined) return [action];
+          dropped = true;
+          this.skips.add('stands on a context no read action of its cast fills');
+          return [];
+        });
+      actions = keep(actions);
+      if (!dropped) return actions;
+    }
   }
 
   // The library: what every queued skill does on a spawned host, read until no more are queued
@@ -987,4 +1016,21 @@ function bezierMid(point: HGRPBezierPoint, num: (value: HGRPValue) => number): B
     radius: [num(point.radius[0]), num(point.radius[1])],
     scaledRadius: point.scaledRadius,
   };
+}
+
+// The context keys an action needs a target in to run at all
+function standsOn(action: SkillSpawnAction): string[] {
+  const keyOf = (anchor: SkillSpawnAnchor) => (typeof anchor === 'object' ? [anchor.context] : []);
+  switch (action.kind) {
+    case 'entity':
+      return keyOf(action.at.anchor);
+    case 'projectile':
+      return [...keyOf(action.from.anchor), ...keyOf(action.to.anchor)];
+    case 'shake':
+      return action.at === 'view' ? [] : keyOf(action.at.anchor);
+    case 'find':
+      return keyOf(action.center);
+    default:
+      return [];
+  }
 }

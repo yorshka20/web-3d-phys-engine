@@ -573,8 +573,11 @@ export class SkillSpawnSystem extends System {
     let rotation: quat | undefined;
     const anchored = this.resolve(frame, point.anchor);
     if (!anchored) {
+      const { anchor } = point;
       return this.skip(
-        point.anchor === 'target' ? 'no target: the skill has no aim' : 'no context target',
+        anchor === 'target'
+          ? 'no target: the skill has no aim'
+          : `nothing found for '${typeof anchor === 'object' ? anchor.context : anchor}'`,
       );
     }
     if ('point' in anchored) {
