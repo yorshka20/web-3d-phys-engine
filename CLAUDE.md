@@ -171,7 +171,8 @@ Six source packages plus an asset submodule:
   manifest (`assets/`: the file-kind table, `HGRPAssetSet` — the one way a cooked file is
   located and read — the character sources, the weapon library and the roster), what a set's
   characters share (`content.ts`: `HGRPContent` — the set, the weapon library, `HGRPEffects`,
-  the battle and gameplay setting reads), the cooked files' types (`formats/`), the pure readers
+  the battle and gameplay setting reads), the cooked files' types (`formats/`; the battle contract a
+  set delivers is described in `packages/hgrp/docs/battle-contract.md`), the pure readers
   that translate them into engine vocabulary (`readers/`: combat, movement, squad, skill
   timelines, effect actions, skill spawns and cameras, locomotion sets, Animator controllers),
   the prefabs that assemble entities from that data (`prefabs/`: character, weapon, Animator
