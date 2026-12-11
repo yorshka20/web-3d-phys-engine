@@ -27,6 +27,7 @@ import type {
 import { type UnityAnimationCurve, unityCurve } from '../formats/curve';
 import type { HGRPEntityLibraryFile } from '../formats/entities';
 import { animatorParamWrite } from './animator';
+import { CameraImpulseReader } from './cameraImpulse';
 import {
   type EffectActionCfg,
   EffectActionReader,
@@ -374,6 +375,7 @@ class SpawnReader {
   private readonly pointDurations = new Map<string, number>();
   // By skill, the values its casts start with: the blackboard keys its own actions write
   private readonly values = new Map<string, Map<string, number>>();
+  private readonly impulses: CameraImpulseReader;
 
   constructor(
     private readonly battle: HGRPBattle,
@@ -382,6 +384,7 @@ class SpawnReader {
   ) {
     this.enums = new HGRPEnums(battle);
     this.effects = new EffectActionReader(battle, ROOT_MOUNTS, SELF_SOURCES.spawned, this.skips);
+    this.impulses = new CameraImpulseReader(battle);
   }
 
   readSkill(id: string, host: Host): SkillSpawnAction[] {
@@ -499,6 +502,8 @@ class SpawnReader {
         return this.branch(action, frameRate, host, start);
       case 'setValue':
         return this.setValue(action, start);
+      case 'cameraImpulse':
+        return this.shake(action, start, host);
       case 'effect':
         return this.pointEffect(action, frameRate, start);
       case 'animatorParam': {
@@ -511,6 +516,35 @@ class SpawnReader {
       default:
         return undefined;
     }
+  }
+
+  // CameraImpulseAction: a 2D shake shakes the view wherever the camera is; another starts at
+  // the host's mount point
+  private shake(
+    action: Extract<HGRPSkillAction, { kind: 'cameraImpulse' }>,
+    start: number,
+    host: Host,
+  ): SkillSpawnAction | undefined {
+    const impulse = this.impulses.read(action);
+    if (typeof impulse === 'string') return this.skips.add(impulse);
+    if (action.shake2D) return { kind: 'shake', start, impulse, at: 'view' };
+    const found = this.mountsOf('owner', host).mount(
+      this.enums.nameOf('MountPoint', action.mountPoint),
+    );
+    if (typeof found === 'string') return this.skips.add(`a camera impulse from ${found}`);
+    const offset = unityVector(action.offset);
+    return {
+      kind: 'shake',
+      start,
+      impulse,
+      at: {
+        anchor: 'owner',
+        mount: found,
+        offset,
+        offsetIn: { kind: 'mount' },
+        grounded: false,
+      },
+    };
   }
 
   // An EffectAction played on a target point rather than on the host (TargetSource Target or

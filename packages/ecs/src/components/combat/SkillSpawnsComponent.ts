@@ -1,4 +1,5 @@
 import type { ReadonlyQuat, ReadonlyVec3, vec3 } from 'gl-matrix';
+import type { CameraImpulse } from '@animation/camera/impulse';
 import type { Curve } from '@animation/curve';
 import type { AnimParamWrite, AnimProgram } from '@animation/graph/program';
 import { Component } from '../../core/ecs/Component';
@@ -228,6 +229,14 @@ export type SkillSpawnAction =
       kind: 'animator';
       start: number;
       set: AnimParamWrite;
+    }
+  | {
+      // Shakes the active camera (CameraImpulseAction): set off at `at`, or the view itself
+      // wherever the camera is
+      kind: 'shake';
+      start: number;
+      impulse: CameraImpulse;
+      at: SkillSpawnPoint | 'view';
     }
   | {
       // Changes a value of the cast (ModifyDynamicBlackboard), which later branches read

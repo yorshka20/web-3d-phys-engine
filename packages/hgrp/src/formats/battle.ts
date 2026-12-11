@@ -2,6 +2,8 @@
 // the export's `battle/` folder. Raw data stays in the export's own field names (`data`, `bundle`,
 // `movement.data`); the viewer interprets it where it is consumed.
 
+import type { UnityCurveKeys } from './curve';
+
 // An Animator parameter write: the parameter by Animator.StringToHash (unsigned), its value
 export interface HGRPAnimatorParameterWrite {
   hash: number;
@@ -96,17 +98,37 @@ export type HGRPSkillAction =
       end: number;
     }
   | {
-      // CameraImpulseAction: a camera shake an impact sets off. `amplitude` is its gain (its sign
-      // the first swing's way), `frequency` its rate's, `signal` the shake curve's asset name,
-      // `radius` metres within which it reaches the camera; it starts at a mount point offset
+      // CameraImpulseAction: a camera shake an impact sets off (a Cinemachine impulse
+      // definition). `amplitude` is its gain (its sign the first swing's way), `frequency` its
+      // rate's, `signal` the shake's key in `HGRPBattle.cameraSignals` (null: none); `legacy`
+      // for the legacy impulse kind, the one these fields describe. `shake2D` shakes the view
+      // wherever the camera is; otherwise it starts at a mount point offset and reaches the
+      // camera in full within `radius` metres, fading over `dissipation.distance` further.
+      // `repeat` loops a fixed signal over the envelope or stretches it to fit (null: a mode
+      // the cook does not name); `randomize` starts a noise anywhere along it.
       kind: 'cameraImpulse';
       start: number;
       end: number;
       amplitude: number;
       frequency: number;
       duration: number;
-      signal: string;
+      signal: string | null;
+      legacy: boolean;
+      shake2D: boolean;
+      randomize: boolean;
+      repeat: 'stretch' | 'loop' | null;
+      // Seconds; a shape (0..1 of its stretch) of null eases exponentially
+      envelope: {
+        attack: number;
+        sustain: number;
+        decay: number;
+        attackShape: UnityCurveKeys | null;
+        decayShape: UnityCurveKeys | null;
+        holdForever: boolean;
+        scaleWithImpact: boolean;
+      };
       radius: number;
+      dissipation: { mode: 'linear' | 'soft' | 'exponential' | null; distance: number };
       mountPoint: number;
       offset: { x: number; y: number; z: number };
     }
@@ -358,8 +380,27 @@ export interface HGRPPlungingAttack {
   overridePlungingAttackDownSpeed: number;
 }
 
+/**
+ * A camera shake's raw signal: a fixed signal's curves over `duration` seconds (null: that axis
+ * stays), or a noise's octaves.
+ */
+export type HGRPCameraSignal =
+  | {
+      kind: 'fixed';
+      duration: number;
+      x: UnityCurveKeys | null;
+      y: UnityCurveKeys | null;
+      z: UnityCurveKeys | null;
+    }
+  | { kind: 'noise'; position: HGRPNoiseOctave[]; orientation: HGRPNoiseOctave[] };
+
+export type HGRPNoiseOctave = Record<
+  'x' | 'y' | 'z',
+  { frequency: number; amplitude: number; constant: boolean }
+>;
+
 // The battle.json schema this reader reads; the cook writes the same number
-export const HGRP_BATTLE_SCHEMA = 5;
+export const HGRP_BATTLE_SCHEMA = 6;
 
 export const HGRP_BUFF_LIMITED = 0;
 export const HGRP_BUFF_INFINITY = 1;
@@ -440,6 +481,8 @@ export interface HGRPBattle {
   // Skill camera key (skillCameraConfig) -> its clip and the cooked track, a path in the
   // character folder; a key the export names no clip for is not here
   cameras: Record<string, { clip: string; track: string }>;
+  // The shake signals the skills' camera impulses name, by key
+  cameraSignals: Record<string, HGRPCameraSignal>;
   // Effect name -> the export's resolution (`{prefab}` / `{entityVfx}`, null: no asset)
   effects: Record<string, unknown>;
 }

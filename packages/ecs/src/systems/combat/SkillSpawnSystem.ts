@@ -1,4 +1,5 @@
 import { mat4, quat, vec3, type ReadonlyMat4 } from 'gl-matrix';
+import { randomizedStart } from '@animation/camera/impulse';
 import { AnimGraphInstance } from '@animation/graph/program';
 import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
@@ -22,6 +23,7 @@ import { Transform3DComponent } from '../../components/physics/Transform3DCompon
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
+import { CameraShakeComponent } from '../../components/rendering/camera/CameraShakeComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import {
@@ -250,6 +252,8 @@ export class SkillSpawnSystem extends System {
         graph.apply(action.set);
         return;
       }
+      case 'shake':
+        return this.shake(frame, action, ran);
       case 'value': {
         const value = frame.values.get(action.key) ?? 0;
         frame.values.set(action.key, applyValueOperation(value, action.operation, action.operand));
@@ -262,6 +266,35 @@ export class SkillSpawnSystem extends System {
         }
         return;
       }
+    }
+  }
+
+  // CameraImpulseAction: the active camera takes the shake on, `ran` seconds into it
+  private shake(
+    frame: SpawnFrame,
+    action: Extract<SkillSpawnAction, { kind: 'shake' }>,
+    ran: number,
+  ): void {
+    const origin = action.at === 'view' ? null : this.pointOf(frame, action.at);
+    if (origin === undefined) return;
+    for (const camera of this.world.getEntitiesWithComponents([
+      Camera3DComponent,
+      ActiveCameraTag,
+    ])) {
+      let shakes = camera.tryGetComponent(CameraShakeComponent);
+      if (!shakes) {
+        shakes = this.world.createComponent<CameraShakeComponent, typeof CameraShakeComponent>(
+          CameraShakeComponent,
+          {},
+        );
+        camera.addComponent(shakes);
+      }
+      shakes.running.push({
+        impulse: action.impulse,
+        age: ran,
+        start: randomizedStart(action.impulse, this.random.next()),
+        origin,
+      });
     }
   }
 

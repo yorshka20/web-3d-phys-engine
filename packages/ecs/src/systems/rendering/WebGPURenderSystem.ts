@@ -995,6 +995,8 @@ export class WebGPURenderSystem extends System {
     // Calculate view matrix
     const viewMatrix = mat4.create();
     mat4.lookAt(viewMatrix, position, target, up);
+    const unshaken = mat4.invert(mat4.create(), cameraComponent.shake);
+    if (unshaken) mat4.multiply(viewMatrix, unshaken, viewMatrix);
 
     // Calculate projection matrix
     const projectionMatrix = mat4.create();
