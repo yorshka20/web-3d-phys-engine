@@ -25,7 +25,8 @@ import type { HGRPContent } from '../content';
 import { type HGRPCharacter, hgrpCharacterModel, hgrpPoolClipName } from './character';
 import { hgrpClipCasts, hgrpCombatCasts } from '../readers/combat';
 import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCamera';
-import { characterMounts, EffectActionReader, SELF_SOURCES } from '../readers/effectActions';
+import { characterMounts } from '../readers/context';
+import { EffectActionReader, SELF_TARGETS } from '../readers/effectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSpawns';
 import type { HGRPEntityLibrary } from './entityModels';
 import { attachHGRPWorldWeapons, type HGRPWorldWeapon, loadHGRPWorldWeapons } from './worldWeapons';
@@ -70,8 +71,8 @@ export interface HGRPSkillVfx {
  */
 function skillsByState(battle: HGRPBattle): Record<string, StateSkill> {
   const byState = hgrpCombatCasts(battle);
-  const dodge = battle.bundle.dodgeSkillId;
-  if (typeof dodge === 'string' && dodge) {
+  const dodge = battle.bundle.dodge;
+  if (dodge) {
     const dodges = [
       ACTION_STATES.dodgeBack,
       ACTION_STATES.dodgeForward,
@@ -141,7 +142,7 @@ export async function loadHGRPSkillVfx(
     console.warn(`[hgrp] ${character.label}: battle.json has no mount points; no skill effects`);
     return undefined;
   }
-  const reader = new EffectActionReader(battle, mounts, SELF_SOURCES.character);
+  const reader = new EffectActionReader(mounts, SELF_TARGETS.character);
   const byState = skillsByState(battle);
   const byClip = hgrpClipCasts(battle, (clip) => hgrpPoolClipName(character, clip));
   const skillIds = new Set([
@@ -232,7 +233,7 @@ export async function loadHGRPSkillVfx(
     cameras: await cameras,
     worldWeapons: await worldWeapons,
     ultimateShows,
-    blackboard: Object.fromEntries(battle.entityBlackboard.map((e) => [e.key, e.valueDouble])),
+    blackboard: battle.entityBlackboard,
   };
 }
 

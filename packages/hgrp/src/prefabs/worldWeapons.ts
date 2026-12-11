@@ -25,7 +25,8 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAnimatorParameterWrite, HGRPBattle } from '../formats/battle';
 import type { HGRPCharacter } from './character';
-import { HGRPEnums, type HGRPMounts } from '../readers/effectActions';
+import type { HGRPMounts } from '../readers/context';
+import { weaponTimelines } from '../readers/weaponTimelines';
 import { animatorGraph, animatorParamWrite, modelController } from '../readers/animator';
 import {
   HGRP_WORLD_WEAPONS_SCHEMA_VERSION,
@@ -57,66 +58,6 @@ export interface HGRPWorldWeapon {
 
 // The character's battle clips are its fight state's
 const FIGHT_CLIPS: readonly HGRPClipTag[] = ['battle'];
-
-/** What the skills' timelines do to weapon `weaponIndex`, by skill, in seconds. */
-function weaponTimelines(
-  battle: HGRPBattle,
-  skillIds: Iterable<string>,
-  weaponIndex: number,
-  parameterOf: (write: HGRPAnimatorParameterWrite) => AnimParamWrite | undefined,
-  // The MountPoint a ModifyWeaponMountPoint moves the weapon to in a weapon state (an enum
-  // value); undefined when it leaves that state's alone
-  mountOf: (value: number | null) => SkillWeaponMount | undefined,
-): Map<string, SkillWeaponTimeline> {
-  const bySkill = new Map<string, SkillWeaponTimeline>();
-  for (const skillId of skillIds) {
-    const skill = battle.skills[skillId];
-    if (!skill) continue;
-    const seconds = (frame: number) => frame / skill.frameRate;
-    const visibility: SkillWeaponTimeline['visibility'][number][] = [];
-    const animations: SkillWeaponTimeline['animations'][number][] = [];
-    const moves: SkillWeaponTimeline['mounts'][number][] = [];
-    for (const action of skill.actions) {
-      if (action.kind === 'weaponVisible') {
-        const {
-          weaponIndex: index,
-          includeAllWeapons,
-          visible,
-        } = action.data as {
-          weaponIndex: number;
-          includeAllWeapons: boolean;
-          visible: boolean;
-        };
-        if (includeAllWeapons || index === weaponIndex) {
-          visibility.push({ start: seconds(action.start), visible });
-        }
-      } else if (action.kind === 'weaponAnimation' && action.weapon === weaponIndex) {
-        const set = parameterOf(action.set);
-        if (!set) continue;
-        animations.push({
-          start: seconds(action.start),
-          end: seconds(action.end),
-          set,
-          onEnd: action.onEnd ? parameterOf(action.onEnd) : undefined,
-          onInterrupt: action.onInterrupt ? parameterOf(action.onInterrupt) : undefined,
-        });
-      } else if (action.kind === 'weaponMount' && action.weapon === weaponIndex) {
-        const idle = mountOf(action.idle);
-        const fight = mountOf(action.fight);
-        if (idle || fight) {
-          moves.push({ start: seconds(action.start), end: seconds(action.end), idle, fight });
-        }
-      }
-    }
-    if (visibility.length > 0 || animations.length > 0 || moves.length > 0) {
-      // Stable: actions of one frame keep their timeline order, the last one holding
-      visibility.sort((a, b) => a.start - b.start);
-      moves.sort((a, b) => a.start - b.start);
-      bySkill.set(skillId, { visibility, animations, mounts: moves });
-    }
-  }
-  return bySkill;
-}
 
 /**
  * Where a world weapon mount stands on the character: its MountPoint, or a node of the world
@@ -186,7 +127,6 @@ export async function loadHGRPWorldWeapons(
     );
     return [];
   }
-  const enums = new HGRPEnums(battle);
   const loaded = await Promise.all(
     file.weapons.map(async (row): Promise<HGRPWorldWeapon | undefined> => {
       const label = `${character.label}/${row.name}`;
@@ -197,9 +137,7 @@ export async function loadHGRPWorldWeapons(
               console.warn(`[hgrp] ${label}: ${message}`),
             )
           : undefined;
-      const mountOf = (value: number | null): SkillWeaponMount | undefined => {
-        const name = value === null ? 'None' : enums.nameOf('MountPoint', value);
-        if (name === 'None') return undefined;
+      const mountOf = (name: string): SkillWeaponMount | undefined => {
         const moved = mounts.mount(name);
         if (typeof moved === 'string') {
           console.warn(`[hgrp] ${label}: a skill moves it to ${moved}`);
