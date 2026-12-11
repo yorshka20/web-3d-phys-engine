@@ -18,6 +18,7 @@ import {
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
+import { carriedWeaponFrame } from '../combat/carriedWeapon';
 import { addEffectEntity } from './effectEntity';
 
 const FORWARD: ReadonlyVec3 = [0, 0, 1];
@@ -287,6 +288,12 @@ export class SkillEffectSystem extends System {
   // World matrix of a mount: host world × posed node × local, or the camera's view frame
   private mountFrame(at: HostFrame, mount: SkillEffectFrame, out: mat4): mat4 {
     if (mount === 'camera') return mat4.copy(out, this.view);
+    if ('weapon' in mount) {
+      return (
+        carriedWeaponFrame(this.world, at.host, mount.weapon, mount.point, out) ??
+        mat4.copy(out, at.world)
+      );
+    }
     const node = at.pose.subarray(mount.node * 16, mount.node * 16 + 16);
     mat4.multiply(out, at.world, node);
     return mat4.multiply(out, out, mount.local);

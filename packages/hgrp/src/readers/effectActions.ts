@@ -29,9 +29,13 @@ export interface EffectActionCfg {
   moveType: number;
   mountPoint: number;
   useWeaponMountPoint: boolean;
+  weaponIndex: number;
+  weaponMountPoint: number;
   rotType: number;
   rotMountPoint: number;
   rotUseWeaponMountPoint: boolean;
+  rotWeaponIndex: number;
+  rotWeaponMountPoint: number;
   directionRef: number;
   revertDir: boolean;
   useTargetRotation: boolean;
@@ -224,9 +228,10 @@ export class EffectActionReader {
     const follow = weapon || moveType !== 'Stationary';
     // An effect that follows the camera stands in its view; its follow target is the camera
     const onCamera = !weapon && moveType === 'FollowCamera';
-    if (cfg.useWeaponMountPoint) return 'mounted on a world weapon';
     let mount: SkillEffectFrame;
     if (onCamera) mount = 'camera';
+    else if (cfg.useWeaponMountPoint)
+      mount = this.weaponPoint(cfg.weaponIndex, cfg.weaponMountPoint);
     else {
       const resolved = this.mount(cfg.mountPoint);
       if (typeof resolved === 'string') return resolved;
@@ -265,10 +270,13 @@ export class EffectActionReader {
     const rotatesOnHost = !onCamera || directionRef === 'Source';
     let rotationMount = mount;
     if (rotatesOnHost && (rotation === 'rotationMount' || direction === 'rotationMount')) {
-      if (cfg.rotUseWeaponMountPoint) return 'rotation from a world weapon';
-      const resolved = this.mount(cfg.rotMountPoint);
-      if (typeof resolved === 'string') return `rotation ${resolved}`;
-      rotationMount = resolved;
+      if (cfg.rotUseWeaponMountPoint) {
+        rotationMount = this.weaponPoint(cfg.rotWeaponIndex, cfg.rotWeaponMountPoint);
+      } else {
+        const resolved = this.mount(cfg.rotMountPoint);
+        if (typeof resolved === 'string') return `rotation ${resolved}`;
+        rotationMount = resolved;
+      }
     }
 
     return {
@@ -291,6 +299,11 @@ export class EffectActionReader {
 
   private rootMount(): SkillEffectMount {
     return this.mounts.root;
+  }
+
+  // A mount point of the weapon `index` the host carries (WeaponMountPoint `value`)
+  private weaponPoint(index: number, value: number): SkillEffectFrame {
+    return { weapon: index, point: this.nameOf('WeaponMountPoint', value) };
   }
 
   // A MountPoint of the host, by value

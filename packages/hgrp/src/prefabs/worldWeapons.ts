@@ -31,7 +31,9 @@ import {
   HGRP_WORLD_WEAPONS_SCHEMA_VERSION,
   type HGRPWorldWeaponFile,
   type HGRPWorldWeaponMount,
+  type HGRPWorldWeaponRow,
 } from '../formats/world';
+import { nodePaths } from '@animation/rig';
 
 // The world model's own weapons (`<actor>/world/`, hgrp-cook convert convertWorldWeapons):
 // models a character carries apart from the equipped weapon —
@@ -43,7 +45,10 @@ import {
 /** A world weapon resolved on its character and loaded: everything its entity needs. */
 export interface HGRPWorldWeapon {
   name: string;
+  index: number;
   assetId: string;
+  // Its WeaponMountPoints on its model, by name
+  points: Map<string, SkillWeaponMount>;
   mounts: SkillWeaponMounts;
   program: AnimProgram | undefined;
   bySkill: Map<string, SkillWeaponTimeline>;
@@ -129,6 +134,30 @@ export function hgrpWorldMount(
     : mounts.mount(target.mountPoint);
 }
 
+// A weapon's WeaponMountPoints on its model: on their nodes when it is posed, else on its root
+// at their rest frames
+function weaponPoints(
+  row: HGRPWorldWeaponRow,
+  model: GLTFModel,
+  label: string,
+): Map<string, SkillWeaponMount> {
+  const points = new Map<string, SkillWeaponMount>();
+  const nodes = model.nodes && model.roots ? nodePaths(model.nodes, model.roots) : undefined;
+  for (const [name, point] of Object.entries(row.mountPoints)) {
+    if (!nodes) {
+      points.set(name, { node: 0, local: Float32Array.from(point.fromScene) });
+      continue;
+    }
+    const node = point.node === '' ? model.roots![0] : nodes.get(point.node);
+    if (node === undefined) {
+      console.warn(`[hgrp] ${label}: mount point ${name} on ${point.node}, not in the model`);
+      continue;
+    }
+    points.set(name, { node, local: Float32Array.from(point.socket) });
+  }
+  return points;
+}
+
 /**
  * Loads the world weapons of `character` that its skills `skillIds` or its idle / fight rule
  * show, resolved on its MountPoints. Never rejects: a weapon that fails is logged and left out.
@@ -151,7 +180,8 @@ export async function loadHGRPWorldWeapons(
   }
   if (file.schemaVersion !== HGRP_WORLD_WEAPONS_SCHEMA_VERSION) {
     console.warn(
-      `[hgrp] ${character.label}: world/index.json schema ${file.schemaVersion}, expected 1 ` +
+      `[hgrp] ${character.label}: world/index.json schema ${file.schemaVersion}, expected ` +
+        `${HGRP_WORLD_WEAPONS_SCHEMA_VERSION} ` +
         `(re-run hgrp-cook convert); no world weapons`,
     );
     return [];
@@ -227,8 +257,13 @@ export async function loadHGRPWorldWeapons(
         console.error(`[hgrp] ${label} failed to load`, error);
         return undefined;
       }
+      const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
+        | GLTFModel
+        | undefined;
       return {
         name: row.name,
+        index: row.weaponIndex,
+        points: model ? weaponPoints(row, model, label) : new Map(),
         assetId,
         mounts: carried,
         program,
@@ -277,6 +312,8 @@ export function attachHGRPWorldWeapons(
     entity.addComponent(
       world.createComponent(SkillWeaponComponent, {
         host: host.id,
+        index: weapon.index,
+        points: weapon.points,
         mounts: weapon.mounts,
         bySkill: weapon.bySkill,
         shown: weapon.shown,

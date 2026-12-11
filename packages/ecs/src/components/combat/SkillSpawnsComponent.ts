@@ -85,14 +85,18 @@ export type SkillValueOperation =
   | 'round';
 
 /**
- * A point of a spawn: the anchor's point — a mount on its pose, or the target point — moved by
- * `offset` metres, in the mount's rotation, in world axes, or in the look along a direction.
+ * A point of a spawn: the anchor's point — a mount on its pose, a mount point of a weapon it
+ * carries, or the target point — moved by `offset` metres, in the mount's rotation, in world
+ * axes, or in the look along a direction.
  */
 export interface SkillSpawnPoint {
   anchor: SkillSpawnAnchor;
   // On the anchor's pose (an entity with no skeleton has one node, its root, at 0); absent, the
   // anchor's root (the target is a point)
   mount: SkillEffectMount | undefined;
+  // In place of `mount`: on the anchor's weapon `index` (SkillWeaponComponent), at its mount
+  // point `point`; the anchor's root when it carries no such weapon
+  weapon?: { index: number; point: string };
   offset: ReadonlyVec3;
   offsetIn: { kind: 'mount' } | { kind: 'world' } | { kind: 'look'; along: SkillSpawnDirection };
   // Put on the source's ground

@@ -35,6 +35,7 @@ import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { lookRotation } from '../animation/SkillEffectSystem';
 import { ParticleRandom } from '../rendering/particles/random';
+import { carriedWeaponFrame } from './carriedWeapon';
 import {
   launchProjectile,
   projectileFinished,
@@ -546,7 +547,16 @@ export class SkillSpawnSystem extends System {
     if ('point' in anchored) {
       vec3.copy(out, anchored.point);
     } else {
-      const mounted = this.mountFrame(anchored.entity, point.mount, this.frame);
+      // A weapon the anchor does not carry stands on its root
+      const mounted = point.weapon
+        ? (carriedWeaponFrame(
+            this.world,
+            anchored.entity,
+            point.weapon.index,
+            point.weapon.point,
+            this.frame,
+          ) ?? this.mountFrame(anchored.entity, undefined, this.frame))
+        : this.mountFrame(anchored.entity, point.mount, this.frame);
       if (!mounted) return this.skip('the anchor has no pose yet');
       mat4.getTranslation(out, mounted);
       rotation = mat4.getRotation(quat.create(), mounted);

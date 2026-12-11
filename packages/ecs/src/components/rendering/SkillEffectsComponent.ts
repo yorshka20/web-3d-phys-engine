@@ -11,8 +11,12 @@ export interface SkillEffectMount {
   local: ReadonlyMat4;
 }
 
-/** A frame an effect is placed on: a mount of the host's pose, or the active camera's view (+Z forward, +Y up). */
-export type SkillEffectFrame = SkillEffectMount | 'camera';
+/**
+ * A frame an effect is placed on: a mount of the host's pose, a mount point of a weapon the host
+ * carries (SkillWeaponComponent `index`; the host's root when it carries none), or the active
+ * camera's view (+Z forward, +Y up).
+ */
+export type SkillEffectFrame = SkillEffectMount | { weapon: number; point: string } | 'camera';
 
 /**
  * Where an effect stands while it is placed, the effect's root: a point and a rotation in world

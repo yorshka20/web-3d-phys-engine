@@ -16,6 +16,7 @@ import type {
 import type {
   LoadedSkillEffect,
   SkillEffectAction,
+  SkillEffectMount,
 } from '@ecs/components/rendering/SkillEffectsComponent';
 import type {
   HGRPBattle,
@@ -245,6 +246,10 @@ interface LaunchData {
   overrideHitBone: boolean;
   hitMountPoint: number;
   useWeaponHitMp: boolean;
+  hitWeaponIndex: number;
+  hitWeaponMp: number;
+  weaponIndex: number;
+  weaponMp: number;
   hitBoneOffsetForward: number;
   hitBoneFixedOffset: HGRPVector3;
   hitBoneRandomOffset: HGRPVector3;
@@ -263,6 +268,11 @@ interface AssignPair {
   useDirectValue: boolean;
   directValueType: number;
   numericValue: number;
+}
+
+// A launch point on a weapon the anchor carries
+interface WeaponPoint {
+  weapon: { index: number; point: string };
 }
 
 // AssignPair.directValueType of a number
@@ -1074,12 +1084,14 @@ class SpawnReader {
 
     // A projectile's launch point: from the emit target's mount, the fixed offset in the look along
     // its direction type
-    if (data.useWeaponMp) return this.skips.add('emits from a world weapon');
-    let emitMount = data.emitMountPoint;
-    if (!data.overrideEmitBone) {
-      if (template.useWeaponEmitMountPoint) return this.skips.add('emits from a world weapon');
-      emitMount = template.emitMountPoint;
-    }
+    // or from a mount point of a weapon it carries: the launch's own or the template's
+    const emitMount: number | WeaponPoint = data.overrideEmitBone
+      ? data.useWeaponMp
+        ? this.weaponPoint(data.weaponIndex, data.weaponMp)
+        : data.emitMountPoint
+      : template.useWeaponEmitMountPoint
+        ? this.weaponPoint(template.weaponIndex, template.weaponMountPoint)
+        : template.emitMountPoint;
     // A point searched for at the launch is kept under a name of its own, then launched at
     const searches: SkillSpawnAction[] = [];
     // Null: the search is left out, and says why
@@ -1108,8 +1120,11 @@ class SpawnReader {
       host,
     );
     if (typeof from === 'string') return this.skips.add(`emits ${from}`);
-    if (data.useWeaponHitMp) return this.skips.add('aims at a world weapon');
-    const hitMount = data.overrideHitBone ? data.hitMountPoint : template.hitMountPoint;
+    const hitMount: number | WeaponPoint = data.useWeaponHitMp
+      ? this.weaponPoint(data.hitWeaponIndex, data.hitWeaponMp)
+      : data.overrideHitBone
+        ? data.hitMountPoint
+        : template.hitMountPoint;
     const hitAnchor = anchorOf(data.targetSettings, '#launch-to');
     if (hitAnchor === null) return undefined;
     if (typeof hitAnchor === 'string') return this.skips.add(`aims ${hitAnchor}`);
@@ -1141,9 +1156,14 @@ class SpawnReader {
     return handed;
   }
 
+  // A mount point of the weapon `index` the anchor carries (WeaponMountPoint `value`)
+  private weaponPoint(index: number, value: number): WeaponPoint {
+    return { weapon: { index, point: this.enums.nameOf('WeaponMountPoint', value) } };
+  }
+
   private launchPoint(
     anchor: SkillSpawnAnchor,
-    mountPoint: number,
+    mountPoint: number | WeaponPoint,
     offset: HGRPVector3,
     direction: number,
     host: Host,
@@ -1151,6 +1171,7 @@ class SpawnReader {
     if (typeof anchor === 'object' && isNonZero(offset)) return 'offset from a context target';
     // The offset goes with a target entity's mount; a target point stands alone
     if (anchor === 'target' || typeof anchor === 'object') {
+      if (typeof mountPoint === 'object') return 'a weapon of a target';
       return {
         anchor,
         mount: undefined,
@@ -1159,20 +1180,22 @@ class SpawnReader {
         grounded: false,
       };
     }
-    const mount = this.mountsOf(anchor, host).mount(this.enums.nameOf('MountPoint', mountPoint));
-    if (typeof mount === 'string') return `from ${mount}`;
+    let mount: SkillEffectMount | undefined;
+    let weapon: WeaponPoint['weapon'] | undefined;
+    if (typeof mountPoint === 'object') {
+      weapon = mountPoint.weapon;
+    } else {
+      const found = this.mountsOf(anchor, host).mount(this.enums.nameOf('MountPoint', mountPoint));
+      if (typeof found === 'string') return `from ${found}`;
+      mount = found;
+    }
+    const at = { anchor, mount, ...(weapon && { weapon }), grounded: false };
     if (!isNonZero(offset)) {
-      return { anchor, mount, offset: [0, 0, 0], offsetIn: { kind: 'world' }, grounded: false };
+      return { ...at, offset: [0, 0, 0], offsetIn: { kind: 'world' } };
     }
     const along = directionOf(this.enums.nameOf('DirectionType', direction));
     if (!along) return `offset along ${this.enums.nameOf('DirectionType', direction)}`;
-    return {
-      anchor,
-      mount,
-      offset: unityVector(offset),
-      offsetIn: { kind: 'look', along },
-      grounded: false,
-    };
+    return { ...at, offset: unityVector(offset), offsetIn: { kind: 'look', along } };
   }
 
   // A projectile template in SkillSpawnSystem's terms, its main and launch effects read as the
