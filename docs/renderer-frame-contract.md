@@ -133,7 +133,11 @@ draw list, or per primitive) would create them and then skip the draw.
    draws sharing one uniform buffer but writing different values is last-write-wins for *both*
    draws. Therefore: a uniform slot must be unique per distinct matrix set per frame — and
    conversely, equal `uniformKey` guarantees equal matrices, so redundant writes/binds are
-   skipped safely.
+   skipped safely. `MVPUniformManager` uploads a `uniformKey`'s MVP data, a `skinKey`'s palette
+   and a mesh instance's morph weights once per frame (`globalUniforms.frameCount`), whichever
+   pass or stage binds them first; every pass shades with the frame's one camera, so a pass
+   that needs another camera binds its own camera group (the character shadow's light camera)
+   rather than rewriting a draw's MVP.
 
 ## Draw ordering: sorted flat lists, no grouping
 
