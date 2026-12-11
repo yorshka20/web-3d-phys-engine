@@ -2,6 +2,7 @@ import { mat4 } from 'gl-matrix';
 import { unityRotation } from '../frames';
 import type {
   SkillEffectAction,
+  SkillEffectFrame,
   SkillEffectMount,
   SkillEffectPlacement,
 } from '@ecs/components/rendering/SkillEffectsComponent';
@@ -14,9 +15,9 @@ import type { HGRPBattle, HGRPMountSocket, HGRPSkillAction } from '../formats/ba
 // glb, or an entity its skills spawned, whose model is not in the export, standing on its root.
 //
 // An action is read for the cases the viewer can stand for (where its effect mounts, how it is
-// placed and when it lets go); an action it cannot (a target other than the host, a mount on a
-// world weapon or the camera, a value from a blackboard, ...) is left out and counted, never
-// guessed.
+// placed and when it lets go; one that follows the camera stands in its view); an action it
+// cannot (a target other than the host, a mount on a world weapon, a value from a blackboard,
+// ...) is left out and counted, never guessed.
 
 // An effect's unpack delays count frames of 1/30 s
 const EFFECT_FRAME_RATE = 30;
@@ -214,13 +215,23 @@ export class EffectActionReader {
     // looking along world +z
     const weapon = fxType === 'WeaponVfx';
     if (!weapon && fxType !== 'Normal') return `effect type ${fxType}`;
-    if (!weapon && !['Stationary', 'FollowTarget', 'FollowSource'].includes(moveType)) {
+    if (
+      !weapon &&
+      !['Stationary', 'FollowTarget', 'FollowSource', 'FollowCamera'].includes(moveType)
+    ) {
       return `move type ${moveType}`;
     }
     const follow = weapon || moveType !== 'Stationary';
+    // An effect that follows the camera stands in its view; its follow target is the camera
+    const onCamera = !weapon && moveType === 'FollowCamera';
     if (cfg.useWeaponMountPoint) return 'mounted on a world weapon';
-    const mount = this.mount(cfg.mountPoint);
-    if (typeof mount === 'string') return mount;
+    let mount: SkillEffectFrame;
+    if (onCamera) mount = 'camera';
+    else {
+      const resolved = this.mount(cfg.mountPoint);
+      if (typeof resolved === 'string') return resolved;
+      mount = resolved;
+    }
 
     const rotFollows = cfg.rotType === this.value('EffectRotType', 'FollowTarget');
     const rotation: SkillEffectPlacement['rotation'] =
@@ -249,8 +260,11 @@ export class EffectActionReader {
     const needsDirection =
       rotation === 'spawn' || (!follow && hasOffset && offsetAlong.kind === 'direction');
     if (needsDirection && !direction) return `direction ${directionRef}`;
+    // On the camera, the target its rotation and direction refer to is the camera; the source
+    // is still the host
+    const rotatesOnHost = !onCamera || directionRef === 'Source';
     let rotationMount = mount;
-    if (rotation === 'rotationMount' || direction === 'rotationMount') {
+    if (rotatesOnHost && (rotation === 'rotationMount' || direction === 'rotationMount')) {
       if (cfg.rotUseWeaponMountPoint) return 'rotation from a world weapon';
       const resolved = this.mount(cfg.rotMountPoint);
       if (typeof resolved === 'string') return `rotation ${resolved}`;

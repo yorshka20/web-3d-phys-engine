@@ -40,7 +40,7 @@ import { attachHGRPWorldWeapons, type HGRPWorldWeapon, loadHGRPWorldWeapons } fr
 //
 // An action is resolved here for the cases the viewer can stand for (where its effect spawns,
 // how it follows its mount, how long it lives); an action it cannot (a target other than the caster, a mount on a world
-// weapon or the camera, a value from a blackboard, ...) is left out and counted, never guessed.
+// weapon, a value from a blackboard, ...) is left out and counted, never guessed.
 // Actions nested in branch actions are in the cooked timeline only where the branch is decided
 // by which character casts (CheckMainCharacterCondition). What the skills spawn — ability
 // entities, projectiles — is read by @hgrp/readers/skillSpawns.ts and shares the loaded effects.
