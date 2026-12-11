@@ -55,10 +55,17 @@ pnpm --filter @web-3d-phys-engine/hgrp exec vitest run src/render   # HGRP mater
 pnpm --filter @web-3d-phys-engine/renderer test       # everything (green)
 pnpm --filter @web-3d-phys-engine/animation test      # pose graph, humanoid solver, face rig
 pnpm --filter @web-3d-phys-engine/web-client test     # hgrp gameplay data resolution
+pnpm --filter @web-3d-phys-engine/web-client test:assets   # every local HGRP character loaded and taken under control (HGRP_CHARACTERS=a,b narrows)
 pnpm --filter @web-3d-phys-engine/hgrp test           # the asset set, formats and readers
 pnpm --filter @web-3d-phys-engine/factory test        # factory simulation: layout, graph, tick
 pnpm --filter @web-3d-phys-engine/ecs test:gpu        # the GPU factory tick against the CPU reference
 ```
+
+`test:assets` boots the HGRP stage in Chromium on the machine's own GPU (`vitest.assets.config.ts`;
+SwiftShader loses its device compiling the character shaders) against the gitignored converted set,
+and for every character does what entering control mode does — the model, every clip its
+locomotion and skills play, every skill effect, their pipelines compiled — failing on anything the
+stage throws or logs as an error. It is skipped without a set. Run it after a re-cook.
 
 Tests that load a converted glb (clip sampling, root motion, gait speeds, the humanoid binding)
 live in renderer's `assets/__tests__/`: they need the glTF import, which is the renderer's, and
