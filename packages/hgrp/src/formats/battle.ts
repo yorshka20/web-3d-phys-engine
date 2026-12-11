@@ -230,6 +230,19 @@ export type HGRPSkillAction =
       buffs: string[];
     }
   | {
+      // ModifyDynamicBlackboard: the skill's blackboard value `key` changed by `operation`
+      // (null: one the cook does not name) with `value`; computed from `target` (a
+      // TargetSource) when not `directValue`
+      kind: 'setValue';
+      start: number;
+      end: number;
+      key: string;
+      operation: 'assign' | 'add' | 'multiply' | 'divide' | 'floor' | 'ceil' | 'round' | null;
+      directValue: boolean;
+      value: { useBlackboardKey: boolean; value: number; blackboardKey: string };
+      target: number | null;
+    }
+  | {
       // IfElseAction the cook cannot decide: `then` runs when every condition holds, `else`
       // otherwise, at once at `start`
       kind: 'branch';

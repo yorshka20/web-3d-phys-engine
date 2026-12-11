@@ -13,6 +13,7 @@ import {
   type SkillSpawnPoint,
   SkillSpawnsComponent,
   type SkillTargetFinder,
+  type SkillValueOperation,
 } from '../../components/combat/SkillSpawnsComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
@@ -47,6 +48,7 @@ interface SpawnFrame {
   source: Entity;
   target: vec3 | undefined;
   context: Map<string, SkillContextTarget[]>;
+  values: Map<string, number>;
   // World units per metre
   unit: number;
 }
@@ -178,6 +180,9 @@ export class SkillSpawnSystem extends System {
       spawns.skill = cast.skill;
       spawns.started = new Set();
       spawns.context = new Map();
+      spawns.values = new Map(
+        cast.skill === undefined ? [] : spawns.library.values.get(cast.skill),
+      );
       // A spawned host keeps the target it was born with
       if (!spawned) spawns.target = this.aim(host, spawns, cast.skill);
     }
@@ -188,6 +193,7 @@ export class SkillSpawnSystem extends System {
       source: (spawned && this.world.getEntityById(spawned.source)) || host,
       target: spawns.target,
       context: spawns.context,
+      values: spawns.values,
       unit: spawned?.unit ?? scaleOf(worldOf(host)),
     };
     actions.forEach((action, index) => {
@@ -241,6 +247,11 @@ export class SkillSpawnSystem extends System {
         const graph = frame.host.tryGetComponent(AnimGraphComponent)?.graph;
         if (!graph) return this.skip('an Animator write on a host showing no model');
         graph.apply(action.set);
+        return;
+      }
+      case 'value': {
+        const value = frame.values.get(action.key) ?? 0;
+        frame.values.set(action.key, applyValueOperation(value, action.operation, action.operand));
         return;
       }
       case 'branch': {
@@ -326,6 +337,16 @@ export class SkillSpawnSystem extends System {
         frame.source.tryGetComponent(EntityBlackboardComponent)?.values.get(condition.blackboard) ??
         0;
       return compare(value, condition.compare, condition.than);
+    }
+    if ('value' in condition) {
+      return compare(frame.values.get(condition.value) ?? 0, condition.compare, condition.than);
+    }
+    if ('distance' in condition) {
+      const from = this.resolve(frame, condition.distance.from);
+      const to = this.resolve(frame, condition.distance.to);
+      if (!from || !to) return false;
+      const metres = vec3.distance(anchoredPoint(from), anchoredPoint(to)) / frame.unit;
+      return compare(metres, condition.compare, condition.than);
     }
     const { of } = condition;
     let targets: SkillContextTarget[];
@@ -636,6 +657,36 @@ function contextTarget(anchored: Anchored): SkillContextTarget {
   return 'point' in anchored
     ? { point: vec3.clone(anchored.point) }
     : { entity: anchored.entity.id };
+}
+
+// Where an anchor stands: its point, or its entity's root
+function anchoredPoint(anchored: Anchored): vec3 {
+  return 'point' in anchored
+    ? anchored.point
+    : mat4.getTranslation(vec3.create(), worldOf(anchored.entity));
+}
+
+function applyValueOperation(
+  value: number,
+  operation: SkillValueOperation,
+  operand: number,
+): number {
+  switch (operation) {
+    case 'assign':
+      return operand;
+    case 'add':
+      return value + operand;
+    case 'multiply':
+      return value * operand;
+    case 'divide':
+      return value / operand;
+    case 'floor':
+      return Math.floor(value);
+    case 'ceil':
+      return Math.ceil(value);
+    case 'round':
+      return Math.round(value);
+  }
 }
 
 function compare(value: number, op: SkillCondition['compare'], than: number): boolean {

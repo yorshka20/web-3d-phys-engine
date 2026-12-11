@@ -253,7 +253,20 @@ interface LaunchData {
   castSkillOnBlock: boolean;
   castSkillOnReach: boolean;
   castSkillOnFinish: boolean;
+  assignPairs?: AssignPair[];
 }
+
+// A value a launch hands its projectile's blackboard: a direct one, or the skill's `inputValueKey`
+interface AssignPair {
+  targetKey: string;
+  inputValueKey: string;
+  useDirectValue: boolean;
+  directValueType: number;
+  numericValue: number;
+}
+
+// AssignPair.directValueType of a number
+const DIRECT_VALUE_NUMERIC = 0;
 
 interface BezierPointData {
   usePresetPoint: boolean | number;
@@ -349,6 +362,8 @@ class SpawnReader {
   // The skills of the entities that stand for effects played on a target point, and how long
   private readonly pointEffects = new Map<string, SkillEffectAction[]>();
   private readonly pointDurations = new Map<string, number>();
+  // By skill, the values its casts start with: the blackboard keys its own actions write
+  private readonly values = new Map<string, Map<string, number>>();
 
   constructor(
     private readonly battle: HGRPBattle,
@@ -366,6 +381,26 @@ class SpawnReader {
     this.blackboard = Array.isArray(skill.blackboard)
       ? (skill.blackboard as BlackboardEntry[])
       : [];
+    // A key every write of which is read: one written at run time otherwise keeps its value
+    // a run-time one
+    const written = new Map<string, number>();
+    const unread = new Set<string>();
+    const visit = (action: HGRPTimelineAction) => {
+      if (action.kind === 'setValue') {
+        if (typeof this.setValueOperand(action) === 'string') unread.add(action.key);
+        written.set(
+          action.key,
+          this.blackboard.find((e) => e.key === action.key)?.valueDouble ?? 0,
+        );
+      } else if (action.kind === 'branch') {
+        action.then.forEach(visit);
+        action.else.forEach(visit);
+      }
+    };
+    skill.actions.forEach(visit);
+    for (const key of unread) written.delete(key);
+    this.written = written;
+    if (written.size > 0) this.values.set(id, written);
     return skill.actions.flatMap((action) => {
       const read = this.read(action, skill.frameRate, host);
       return read ? [read] : [];
@@ -400,7 +435,7 @@ class SpawnReader {
     for (const [skill, actions] of this.projectileEffects) effects.set(skill, actions);
     for (const [skill, actions] of this.pointEffects) effects.set(skill, actions);
     for (const [skill, duration] of this.pointDurations) durations.set(skill, duration);
-    return { spawns, effects, loaded, durations, models: new Map() };
+    return { spawns, effects, loaded, durations, models: new Map(), values: this.values };
   }
 
   private queue(skill: string): void {
@@ -452,6 +487,8 @@ class SpawnReader {
         return this.convert(action.data as unknown as ConvertTargetData, start);
       case 'branch':
         return this.branch(action, frameRate, host, start);
+      case 'setValue':
+        return this.setValue(action, start);
       case 'effect':
         return this.pointEffect(action, frameRate, start);
       case 'animatorParam': {
@@ -532,10 +569,29 @@ class SpawnReader {
     };
   }
 
+  // ModifyDynamicBlackboard on a key of the skill's own blackboard, by a value the skill data sets
+  private setValue(
+    action: Extract<HGRPSkillAction, { kind: 'setValue' }>,
+    start: number,
+  ): SkillSpawnAction | undefined {
+    const operand = this.setValueOperand(action);
+    if (typeof operand === 'string') return this.skips.add(operand);
+    if (!this.written.has(action.key)) return undefined;
+    return { kind: 'value', start, key: action.key, operation: action.operation!, operand };
+  }
+
+  // A blackboard write's operand, or why it cannot be had
+  private setValueOperand(action: Extract<HGRPSkillAction, { kind: 'setValue' }>): number | string {
+    if (!action.operation) return 'a blackboard operation the cook does not name';
+    if (!action.directValue) return 'a blackboard value computed from a target';
+    return this.valueOf(action.value) ?? 'a blackboard value set from a run-time one';
+  }
+
   // How deep the action being read sits in runtime branches
   private inBranch = 0;
-  // The blackboard of the skill whose actions are being read
+  // The blackboard of the skill whose actions are being read, and the keys its actions write
   private blackboard: BlackboardEntry[] = [];
+  private written = new Map<string, number>();
 
   // A value of an action, or of the skill's blackboard when it names a key whose value the
   // skill data sets; undefined when it is set at run time
@@ -611,8 +667,35 @@ class SpawnReader {
         if (key && this.battle.entityBlackboard.some((e) => e.key === key) && b !== undefined) {
           return { blackboard: key, compare, than: b };
         }
+        // A value the skill's own actions write: the runtime reads it on the cast
+        if (key && this.written.has(key) && b !== undefined) {
+          return { value: key, compare, than: b };
+        }
         if (a === undefined || b === undefined) return 'a value set at run time';
         return compareValues(a, compare, b);
+      }
+      case 'CheckDistanceCondition+Data': {
+        const data = condition as unknown as {
+          source: TargetSettings;
+          target: TargetSettings;
+          distance: number;
+          lessThan: boolean;
+          includeTargetRadius: boolean;
+          containsHittableObj: boolean;
+        };
+        if (data.includeTargetRadius) return 'a distance to a target radius';
+        if (data.containsHittableObj) return 'a distance to hittable objects';
+        const nameOf = (named: TargetSettings) =>
+          this.enums.nameOf('TargetSource', named.targetSource);
+        const from = targetSourceAnchor(nameOf(data.source), data.source.targetGroupKey);
+        const to = targetSourceAnchor(nameOf(data.target), data.target.targetGroupKey);
+        if (!from) return `a distance from ${nameOf(data.source)}`;
+        if (!to) return `a distance to ${nameOf(data.target)}`;
+        return {
+          distance: { from, to },
+          compare: data.lessThan ? 'lt' : 'ge',
+          than: data.distance,
+        };
       }
       case 'CheckMainCharacterCondition+Data': {
         // As the cook decides it (MAIN_CHARACTER_SOURCES in hgrp-cook battle)
@@ -708,28 +791,35 @@ class SpawnReader {
     if (data.operationType !== CONVERT_NONE) return this.skips.add('converted targets');
     const from = data.convertFrom;
     const source = this.enums.nameOf('TargetSource', from.targetSource);
-    if (source === 'InstantSearch') {
-      return this.find(
-        {
-          key: data.targetGroupKey,
-          center: from.centerType,
-          centerKey: from.centerContextKey,
-          centerToGround: from.centerToGround,
-          owner: from.selectorOwner,
-          ownerKey: from.ownerContextKey,
-          data: from.selectorData,
-          direction: from.selectorDirection,
-          target: from.target,
-          targetKey: from.targetContextKey,
-          advancedDirection: from.enableAdvancedDirection ? from.advancedDirection : undefined,
-          centerMount: false,
-        },
-        start,
-      );
-    }
+    if (source === 'InstantSearch') return this.instantSearch(from, data.targetGroupKey, start);
     const anchor = targetSourceAnchor(source, from.targetGroupKey);
     if (!anchor) return this.skips.add(`keeps ${source}`);
     return { kind: 'keep', start, key: data.targetGroupKey, from: anchor };
+  }
+
+  // An InstantSearch's targets, kept under `key`
+  private instantSearch(
+    from: TargetSettings,
+    key: string,
+    start: number,
+  ): SkillSpawnAction | undefined {
+    return this.find(
+      {
+        key,
+        center: from.centerType,
+        centerKey: from.centerContextKey,
+        centerToGround: from.centerToGround,
+        owner: from.selectorOwner,
+        ownerKey: from.ownerContextKey,
+        data: from.selectorData,
+        direction: from.selectorDirection,
+        target: from.target,
+        targetKey: from.targetContextKey,
+        advancedDirection: from.enableAdvancedDirection ? from.advancedDirection : undefined,
+        centerMount: false,
+      },
+      start,
+    );
   }
 
   // A selector's finder in SkillSpawnSystem's terms; validators and post-processors are kept
@@ -968,10 +1058,10 @@ class SpawnReader {
     start: number,
     host: Host,
   ): SkillSpawnAction | undefined {
-    const projectile = this.projectile(action.projectile);
+    const data = action.data as unknown as LaunchData;
+    const projectile = this.projectile(action.projectile, this.handed(data.assignPairs ?? []));
     if (typeof projectile === 'string') return this.skips.add(projectile);
     const template = this.battle.projectiles[action.projectile];
-    const data = action.data as unknown as LaunchData;
     if (data.castSkillOnLaunch || data.castSkillOnHit || data.castSkillOnBlock) {
       this.skips.add('projectile skills on launch / hit / block not cast');
     }
@@ -990,8 +1080,28 @@ class SpawnReader {
       if (template.useWeaponEmitMountPoint) return this.skips.add('emits from a world weapon');
       emitMount = template.emitMountPoint;
     }
+    // A point searched for at the launch is kept under a name of its own, then launched at
+    const searches: SkillSpawnAction[] = [];
+    // Null: the search is left out, and says why
+    const anchorOf = (
+      target: TargetSettings,
+      key: string,
+    ): { anchor: SkillSpawnAnchor } | string | null => {
+      const source = this.enums.nameOf('TargetSource', target.targetSource);
+      if (source !== 'InstantSearch') {
+        const anchor = targetSourceAnchor(source, target.targetGroupKey);
+        return anchor ? { anchor } : `at ${source}`;
+      }
+      const find = this.instantSearch(target, key, start);
+      if (!find) return null;
+      searches.push(find);
+      return { anchor: { context: key } };
+    };
+    const emitAnchor = anchorOf(data.emitPos, '#launch-from');
+    if (emitAnchor === null) return undefined;
+    if (typeof emitAnchor === 'string') return this.skips.add(`emits ${emitAnchor}`);
     const from = this.launchPoint(
-      data.emitPos,
+      emitAnchor.anchor,
       emitMount,
       data.emitPosFixedOffset,
       data.emitPosOffsetForward,
@@ -1000,27 +1110,44 @@ class SpawnReader {
     if (typeof from === 'string') return this.skips.add(`emits ${from}`);
     if (data.useWeaponHitMp) return this.skips.add('aims at a world weapon');
     const hitMount = data.overrideHitBone ? data.hitMountPoint : template.hitMountPoint;
+    const hitAnchor = anchorOf(data.targetSettings, '#launch-to');
+    if (hitAnchor === null) return undefined;
+    if (typeof hitAnchor === 'string') return this.skips.add(`aims ${hitAnchor}`);
     const to = this.launchPoint(
-      data.targetSettings,
+      hitAnchor.anchor,
       hitMount,
       data.hitBoneFixedOffset,
       data.hitBoneOffsetForward,
       host,
     );
     if (typeof to === 'string') return this.skips.add(`aims ${to}`);
-    return { kind: 'projectile', start, projectile, from, to };
+    const launched: SkillSpawnAction = { kind: 'projectile', start, projectile, from, to };
+    if (searches.length === 0) return launched;
+    return { kind: 'branch', start, when: [], then: [...searches, launched], else: [] };
+  }
+
+  // The values a launch hands its projectile's blackboard (LaunchProjectile.assignPairs), those
+  // the skill data sets
+  private handed(pairs: readonly AssignPair[]): Map<string, number> {
+    const handed = new Map<string, number>();
+    for (const pair of pairs) {
+      const value = pair.useDirectValue
+        ? pair.directValueType === DIRECT_VALUE_NUMERIC
+          ? pair.numericValue
+          : undefined
+        : this.valueOf({ useBlackboardKey: true, value: 0, blackboardKey: pair.inputValueKey });
+      if (value !== undefined) handed.set(pair.targetKey, value);
+    }
+    return handed;
   }
 
   private launchPoint(
-    target: TargetSettings,
+    anchor: SkillSpawnAnchor,
     mountPoint: number,
     offset: HGRPVector3,
     direction: number,
     host: Host,
   ): SkillSpawnPoint | string {
-    const source = this.enums.nameOf('TargetSource', target.targetSource);
-    const anchor = targetSourceAnchor(source, target.targetGroupKey);
-    if (!anchor) return `at ${source}`;
     if (typeof anchor === 'object' && isNonZero(offset)) return 'offset from a context target';
     // The offset goes with a target entity's mount; a target point stands alone
     if (anchor === 'target' || typeof anchor === 'object') {
@@ -1050,15 +1177,20 @@ class SpawnReader {
 
   // A projectile template in SkillSpawnSystem's terms, its main and launch effects read as the
   // timeline of the skill it casts; or why it is left out
-  private projectile(id: string): ProjectileTemplate | string {
-    const known = this.projectiles.get(id);
+  private projectile(id: string, handed: ReadonlyMap<string, number>): ProjectileTemplate | string {
+    const key = `${id}|${JSON.stringify([...handed].sort())}`;
+    const known = this.projectiles.get(key);
     if (known) return known;
-    const resolved = this.readProjectile(id);
-    this.projectiles.set(id, resolved);
+    const resolved = this.readProjectile(id, handed);
+    this.projectiles.set(key, resolved);
     return resolved;
   }
 
-  private readProjectile(id: string): ProjectileTemplate | string {
+  // `handed`: the projectile's blackboard values its launch sets, by key
+  private readProjectile(
+    id: string,
+    handed: ReadonlyMap<string, number>,
+  ): ProjectileTemplate | string {
     const template = this.battle.projectiles[id];
     if (!template) return 'projectile template not in the export';
     const data = template.data as unknown as ProjectileData;
@@ -1068,6 +1200,9 @@ class SpawnReader {
     const mode = modes._valueData[modes._keyData.indexOf(modeId)] ?? modes._valueData[0];
     if (!mode) return 'projectile has no move mode';
     const values = [mode.speed, data.finishDuration, data.finishDistance];
+    // A value is the template's, or one its launch hands it
+    const num = (value: BlackboardValue) =>
+      value.useBlackboardKey ? handed.get(value.blackboardKey ?? '')! : value.value;
     const kind = PROJECTILE_MOVE_TYPE[mode.moveType];
     let motion: ProjectileMotion;
     switch (kind) {
@@ -1077,14 +1212,14 @@ class SpawnReader {
       case 'Parabola':
         if (PARABOLA_DEF[mode.parabolaDef] === 'BySpeedAndGravity') {
           values.push(mode.gravity);
-          motion = { kind: 'parabola', by: 'speedAndGravity', gravity: mode.gravity.value };
+          motion = { kind: 'parabola', by: 'speedAndGravity', gravity: num(mode.gravity) };
         } else {
           values.push(mode.travelDuration, mode.vertexYOffset);
           motion = {
             kind: 'parabola',
             by: 'vertexAndDuration',
-            travelDuration: mode.travelDuration.value,
-            vertexYOffset: mode.vertexYOffset.value,
+            travelDuration: num(mode.travelDuration),
+            vertexYOffset: num(mode.vertexYOffset),
           };
         }
         break;
@@ -1106,13 +1241,15 @@ class SpawnReader {
             point.yzRadiusRange.y,
           );
         }
-        motion = { kind: 'bezier', mids: points.map(bezierMid) };
+        motion = { kind: 'bezier', mids: points.map((point) => bezierMid(point, num)) };
         break;
       }
       default:
         return `projectile moves ${kind ?? mode.moveType}`;
     }
-    if (values.some((value) => value.useBlackboardKey)) return 'projectile value from a blackboard';
+    if (values.some((value) => value.useBlackboardKey && !handed.has(value.blackboardKey ?? ''))) {
+      return 'projectile value from a blackboard its launch does not set';
+    }
     let speedCurve;
     let speedScaleWithDistance;
     try {
@@ -1147,13 +1284,13 @@ class SpawnReader {
     return {
       id,
       motion,
-      speed: mode.speed.value,
+      speed: num(mode.speed),
       speedCurve,
       speedScaleWithDistance,
       finishOnReach: Boolean(data.finishOnReach),
       keepMoveOnReach: Boolean(data.keepMoveOnReach),
-      finishDuration: data.finishDuration.value,
-      finishDistance: data.finishDistance.value,
+      finishDuration: num(data.finishDuration),
+      finishDistance: num(data.finishDistance),
       skill,
     };
   }
@@ -1276,11 +1413,14 @@ function directionOf(name: string): SkillSpawnDirection | undefined {
   }
 }
 
-function bezierMid(point: BezierPointData): BezierMidPoint {
+function bezierMid(
+  point: BezierPointData,
+  num: (value: BlackboardValue) => number,
+): BezierMidPoint {
   return {
-    ratio: [point.xRatioRange.x.value, point.xRatioRange.y.value],
-    angle: [point.yzAngleRange.x.value, point.yzAngleRange.y.value],
-    radius: [point.yzRadiusRange.x.value, point.yzRadiusRange.y.value],
+    ratio: [num(point.xRatioRange.x), num(point.xRatioRange.y)],
+    angle: [num(point.yzAngleRange.x), num(point.yzAngleRange.y)],
+    radius: [num(point.yzRadiusRange.x), num(point.yzRadiusRange.y)],
     scaledRadius: Boolean(point.scaledYzRadius),
   };
 }
