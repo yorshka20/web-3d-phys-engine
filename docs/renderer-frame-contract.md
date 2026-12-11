@@ -166,11 +166,12 @@ preload: the same resolution ahead of the frame that first draws (WebGPURenderer
          while its pipelines compile. Touches no per-frame state.
 encode:  fully synchronous state-cached walk over opaque then transparent, one pass encoder;
          a bind is re-issued only when its identity key changes; drawIndexed per item
-distort: family materials whose route (MaterialFamily.route) walks 'distortion' or
-         'afterDistortion' — meshes and particle batches alike — leave the transparent list for
-         lists of their own, sorted the same way. When the distortion list is non-empty, the
-         scene color is copied once (sceneColor → sceneColorCopy, group 3 binding 9/10) and a
-         second pass (load/store) draws the distortion list, then the afterDistortion list
+distort: family materials whose route (MaterialFamily.route) walks 'distortion',
+         'afterDistortion' or 'late' — meshes and particle batches alike — leave the transparent
+         list for lists of their own, sorted the same way. When the distortion list is
+         non-empty, the scene color is copied once (sceneColor → sceneColorCopy, group 3
+         binding 9/10) and a second pass (load/store) draws the distortion list, then the
+         afterDistortion list; the late list is always the last one encoded
 ```
 
 Bind-slot semantics by material family (group 0 = time, group 1 = MVP, always):
