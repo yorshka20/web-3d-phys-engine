@@ -151,7 +151,7 @@ went into carving one working tree into six per-problem commits.
 
 ### Monorepo layout and module resolution (read this first)
 
-Nine source packages plus an asset submodule:
+Ten source packages plus an asset submodule:
 
 - `packages/ecs` — ECS core plus all game components/systems (including the render *systems*).
 - `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
@@ -177,6 +177,18 @@ source's radial one with a soft core; `Physics.Field.accelerationAt`), fluid dra
   units are converted at the caller. Callers import only the namespace, `import { Physics } from
   '@physics'`, so every call names the subset it comes from (`Physics.Fluid.Plate.force`,
   `Physics.Grid.Staggered.velocityAt`). Design: the kb's `design/physics/physics-package.md`.
+- `packages/kernels` — batch kernels on the CPU, no GPU and no ECS, not yet called by any
+  package: tables of rows in a WebAssembly module's memory (`table.ts`: a column is one or
+  more planes of one `f32` a row, so a kernel reads four neighbouring rows as one vector) and
+  the kernels that work on them (`kernel.ts`: a kernel is an exported name and a params
+  layout, `KernelCall` its params block; `library.ts` declares the ones the module holds —
+  staggered-grid and cell-field sampling, 4D simplex noise matching `simplex-noise`, flight
+  through air). The module is Rust (`crate/`, `wide` over simd128, no wasm-bindgen) and is
+  checked in prebuilt (`wasm/kernels.wasm`; `pnpm --filter @web-3d-phys-engine/kernels
+  build:wasm` rebuilds it, the only step that needs cargo). No row's result depends on
+  another's, so a run of rows is a unit of work (`cutRows`). A kernel repeats a formula of
+  `packages/physics` in `f32` and its test holds it to that formula. Design: the kb's
+  `design/compute/compute-jobs.md`.
 - `packages/workers` — the engine's worker pool, no GPU and no ECS: `WorkerPool` (`pool.ts`:
   services shared by the least busy worker or leased to one caller) and what a worker runs to
   offer them (`serve.ts`), over comlink. It imports no package; callers import `@workers/pool` /
