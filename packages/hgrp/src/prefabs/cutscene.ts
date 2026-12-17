@@ -60,7 +60,7 @@ interface Performer {
 const modelOf = ({ assetId }: Performer) =>
   assetRegistry.getAssetDescriptor<'gltf'>(assetId)!.rawData as GLTFModel;
 
-/** The cutscenes the set holds; none for a set without any. */
+/** The cutscenes the set holds, of those it lists: a deployment keeps some back. */
 export async function readHGRPCutscenes(assets: HGRPAssetSet): Promise<HGRPCutsceneRow[]> {
   if (!assets.file(HGRP_CUTSCENE_INDEX)) return [];
   const index = await assets.json<HGRPCutsceneIndex>(
@@ -68,7 +68,7 @@ export async function readHGRPCutscenes(assets: HGRPAssetSet): Promise<HGRPCutsc
     HGRP_CUTSCENE_INDEX_SCHEMA,
     COOK,
   );
-  return index.cutscenes;
+  return index.cutscenes.filter(({ file }) => assets.file(`${HGRP_CUTSCENE_ROOT}/${file}`));
 }
 
 export interface HGRPCutsceneLoadOptions {
