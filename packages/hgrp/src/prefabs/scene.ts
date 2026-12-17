@@ -321,7 +321,11 @@ function emissionOf({ emission }: HGRPSceneMaterial): SceneryPiece['emission'] {
   };
 }
 
-async function sceneMaterial(
+/**
+ * A scene's material as the renderer draws it; `texture` loads a file of it and gives the id it is
+ * registered under.
+ */
+export async function sceneMaterial(
   material: HGRPSceneMaterial,
   materialKey: string,
   texture: (path: string | undefined) => Promise<string | undefined>,

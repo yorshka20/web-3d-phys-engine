@@ -34,6 +34,11 @@ import {
   type HGRPCutsceneIndex,
   type HGRPCutsceneRow,
 } from '../formats/cutscene';
+import {
+  HGRP_CUTSCENE_PIECES,
+  HGRP_CUTSCENE_PIECES_SCHEMA,
+  type HGRPCutscenePieces,
+} from '../formats/cutscenePieces';
 import type { HGRPPreset } from '../formats/preset';
 import type { HGRPSceneLight } from '../formats/scene';
 import { readHGRPCameraTrack } from '../readers/cameraTrack';
@@ -43,7 +48,7 @@ import { applyHGRPClipCloth } from './animator';
 import { ensureHGRPClip, type HGRPCharacter } from './character';
 import { type HGRPLibraryModel, loadHGRPLibraryModel } from './libraryModel';
 import { loadHGRPModel } from './model';
-import { addHGRPSceneLights } from './scene';
+import { addHGRPSceneLights, sceneMaterial } from './scene';
 
 const COOK = 'hgrp-cook convert --cutscenes-only';
 const EMOTION = 'emotion:';
@@ -286,7 +291,30 @@ async function loadPiece(
   const path = hgrpCutsceneFile(cutscene, asset);
   const file = assets.file(path);
   if (!file) return undefined;
-  await AssetLoader.loadGLB(file, path);
+  const { materials, pieces } = await assets.json<HGRPCutscenePieces>(
+    hgrpCutsceneFile(cutscene, HGRP_CUTSCENE_PIECES),
+    HGRP_CUTSCENE_PIECES_SCHEMA,
+    COOK,
+  );
+  const textureOf = (name: string) => {
+    const texture = assets.file(`${HGRP_CUTSCENE_ROOT}/textures/${name}`);
+    if (!texture) throw new Error(`[hgrp] ${path} wears ${name}, which the set lacks`);
+    return texture;
+  };
+  const worn = pieces[asset].flatMap((row) => Object.values(materials[row].textures));
+  await AssetLoader.loadFamilyModel({
+    model: file,
+    assetId: path,
+    textures: [...new Set(worn)].map(textureOf),
+    resolveMaterial: async ({ name }) => ({
+      ...(await sceneMaterial(
+        materials[Number(name)],
+        `${path}:${name}`,
+        async (texture) => texture && textureOf(texture).id,
+      )),
+      customShaderId: 'gltf_material_shader',
+    }),
+  });
   const entity = world.createEntity('object');
   entity.setLabel(id);
   entity.addComponent(
