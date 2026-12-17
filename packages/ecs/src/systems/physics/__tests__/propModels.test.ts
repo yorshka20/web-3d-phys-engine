@@ -1,7 +1,7 @@
 import { loadKernels } from '@kernels/load';
 import type { KernelModule } from '@kernels/module';
 import { GLTF_DEFAULT_MATERIAL } from '@renderer/assets/GltfModel';
-import RAPIER from '@dimforge/rapier3d-simd-compat';
+import RAPIER from '@dimforge/rapier3d-simd/rapier.js';
 import { vec3 } from 'gl-matrix';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AirFlowComponent } from '../../../components/physics/AirFlowComponent';
@@ -50,7 +50,6 @@ describe('the levels of physics, one prop at a time', () => {
   let kernels: KernelModule;
 
   beforeAll(async () => {
-    await RAPIER.init();
     facts = new PropFacts(RAPIER);
     kernels = await loadKernels();
   });

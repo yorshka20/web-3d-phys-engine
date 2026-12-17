@@ -25,27 +25,59 @@ const dropDiagnosticLogs = {
 const REACT_VENDOR =
   /[\\/]node_modules[\\/](react|react-dom|scheduler|@radix-ui|@floating-ui|cmdk|lucide-react|use-sync-external-store|react-remove-scroll[^\\/]*|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|detect-node-es|tslib|classnames|radix-ui)[\\/]/;
 
-// The published page's own code in chunks by how often they change: `core` (the engine
-// packages, the stage and the workbench's store, which change with almost every deployment),
-// `ui` (the workbench's React components and styles) and the entity tab, each lazy-loaded where
-// it is used. Imports run one way only — ui → core, entity tab → core, never core → either —
-// so no chunk names another that names it back: a pair that does takes its file-name hashes
-// from each other and comes out of two builds of the same code under different names.
-// `core` imports no React either (the stores' React hooks live in `ui`'s components/): one
-// import of it there makes `core` import `react-vendor`, and the whole React stack, its CSS
+// The third-party code the page starts with. It changes with a dependency bump only, and a
+// package left out of the list stays with whoever imports it: those loaded on demand (rapier,
+// meshoptimizer, zstddec, the MMD parser, tweakpane) are chunks of their own by their dynamic
+// import. Of zustand the framework-free store alone: its React half belongs to the lazy UI.
+const VENDOR =
+  /[\\/]node_modules[\\/](gl-matrix|chroma-js|primitive-geometry|pure-rand|simplex-noise|comlink|fast-png|iobuffer|@swc[\\/]helpers)[\\/]|[\\/]zustand[\\/]esm[\\/]vanilla\.mjs$|vite[\\/]preload-helper/;
+
+interface ChunkGroup {
+  name: string;
+  test: RegExp | ((id: string) => boolean);
+}
+
+const VENDOR_CHUNKS: ChunkGroup[] = [
+  { name: 'react-vendor', test: REACT_VENDOR },
+  { name: 'vendor', test: VENDOR },
+  // Loaded on demand: the MMD parser by the engine, tweakpane by the entity tab
+  { name: 'mmd-parser', test: /[\\/]node_modules[\\/]@noname0310[\\/]mmd-parser[\\/]/ },
+  { name: 'tweakpane', test: /[\\/]node_modules[\\/](tweakpane|@tweakpane)[\\/]/ },
+];
+
+// A group takes the modules it matches and everything they import that no group before it took,
+// so the groups are listed from the bottom layer up
+const layered = (groups: ChunkGroup[]) =>
+  groups.map((group, i) => ({ ...group, priority: groups.length - i }));
+
+// The published page's own code in chunks by what they are built on, so a deployment renames
+// only the chunks at and above what it touched:
+//
+//   shaders (every .wgsl, plain text)  ←  engine  ←  content  ←  app  ←  ui, entity-tab (lazy)
+//
+// Imports run one way only, as the packages' layering has it. A chunk names the ones it imports
+// by their hashed file names, so a pair that named each other would take its hashes from each
+// other and come out of two builds of the same code under different names. ecs and renderer do
+// import each other, which is why the engine is one chunk.
+// `app` imports no React either (the stores' React hooks live in `ui`'s components/): one
+// import of it there makes `app` import `react-vendor`, and the whole React stack, its CSS
 // included, loads with the engine instead of with the lazy UI.
 const HGRP_UI =
   /[\\/]web-client[\\/]src[\\/]ui[\\/]hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)/;
 const HGRP_ENTITY_TAB = /[\\/]web-client[\\/]src[\\/]ui[\\/](entityTab\.ts|inspector[\\/])/;
-const HGRP_CORE =
-  /[\\/]packages[\\/](ecs|renderer|animation|factory|kernels|physics|reaction|hgrp|web-client)[\\/]src[\\/]/;
-const HGRP_ENTRY = /[\\/]web-client[\\/]src[\\/]hgrp\.ts$/;
-function hgrpChunk(id: string): string | undefined {
-  if (HGRP_UI.test(id)) return 'ui';
-  if (HGRP_ENTITY_TAB.test(id)) return 'entity-tab';
-  if (HGRP_CORE.test(id) && !HGRP_ENTRY.test(id)) return 'core';
-  return undefined;
-}
+// The KTX2 transcoder's script as text, loaded with the first KTX2 file
+const BASIS = /[\\/]assets[\\/]ktx2[\\/]basis(Assets\.ts|[\\/])/;
+const ENGINE =
+  /[\\/]packages[\\/](ecs|renderer|animation|factory|kernels|physics|workers)[\\/]src[\\/]/;
+const APP = /[\\/]packages[\\/]web-client[\\/]src[\\/]/;
+const HGRP_CHUNKS: ChunkGroup[] = [
+  { name: 'shaders', test: /\.wgsl$/ },
+  { name: 'engine', test: (id) => ENGINE.test(id) && !BASIS.test(id) },
+  { name: 'content', test: /[\\/]packages[\\/](hgrp|reaction)[\\/]src[\\/]/ },
+  { name: 'app', test: (id) => APP.test(id) && !HGRP_UI.test(id) && !HGRP_ENTITY_TAB.test(id) },
+  { name: 'entity-tab', test: HGRP_ENTITY_TAB },
+  { name: 'ui', test: HGRP_UI },
+];
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
@@ -95,20 +127,12 @@ export default defineConfig(({ mode, command }) => {
         input: resolve(import.meta.dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
         output: {
           keepNames: true,
-          // The React UI stack changes only with a dependency bump, so it gets a chunk of its
-          // own and a deployment that touches the app leaves its cached copy valid. Only
-          // third-party code goes here: it never imports the app, so the split cannot form a
-          // chunk cycle (the reason ecs and renderer stay unsplit).
+          // Third-party code changes only with a dependency bump, so it gets chunks of its own
+          // and a deployment that touches the app leaves their cached copies valid. It never
+          // imports the app, so the split cannot form a chunk cycle (the reason ecs and renderer
+          // stay unsplit).
           codeSplitting: {
-            groups: [
-              {
-                debugName: 'app-chunks',
-                name(id) {
-                  if (REACT_VENDOR.test(id)) return 'react-vendor';
-                  return (mode === 'hgrp' && hgrpChunk(id)) || null;
-                },
-              },
-            ],
+            groups: layered([...VENDOR_CHUNKS, ...(mode === 'hgrp' ? HGRP_CHUNKS : [])]),
           },
         },
       },

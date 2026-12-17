@@ -1101,7 +1101,7 @@ export async function playSubjectMmdMotion(
   const subject = subjectHGRPCharacter();
   if (!subject) throw new Error('no character selected');
   const buffer = await file.arrayBuffer();
-  const motion = attachHGRPMmdMotion(subject, buffer, await motionFileId(buffer), settings);
+  const motion = await attachHGRPMmdMotion(subject, buffer, await motionFileId(buffer), settings);
   releaseControlOf(subject);
   playHGRPClip(subject, motion.clip, { loop: true });
   setHGRPPlaying(subject, true);

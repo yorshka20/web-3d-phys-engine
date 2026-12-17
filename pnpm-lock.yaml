@@ -86,7 +86,7 @@ importers:
 
   packages/ecs:
     dependencies:
-      '@dimforge/rapier3d-simd-compat':
+      '@dimforge/rapier3d-simd':
         specifier: 0.21.0
         version: 0.21.0
       chroma-js:
@@ -285,8 +285,8 @@ packages:
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
 
-  '@dimforge/rapier3d-simd-compat@0.21.0':
-    resolution: {integrity: sha512-o30irwGVP/Q8CYxZBBtftMqhq/kUY2nGv4ml5xNkblpDD5IViybzxo3XtuNnq1C5RJgeGagLgBFRJBMrt2ydLw==}
+  '@dimforge/rapier3d-simd@0.21.0':
+    resolution: {integrity: sha512-3Z42VCMavxfsJYxSX95E9ytubSbC8QmBVVd5wKHLPVIkUy94A7xIpdfe14VuUEnjE5e8YYYKPDgAtDU59agYmA==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -2835,7 +2835,7 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@dimforge/rapier3d-simd-compat@0.21.0': {}
+  '@dimforge/rapier3d-simd@0.21.0': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:

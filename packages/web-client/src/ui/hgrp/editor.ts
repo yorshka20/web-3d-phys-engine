@@ -100,7 +100,7 @@ function withItems(sequence: Sequence, kind: SequenceTrackKind, items: SequenceI
 // The parts a file brings: a motion file its body motion and its camera, whichever it keys
 async function partsOf(file: File, data: ArrayBuffer): Promise<SequenceTrackKind[]> {
   if (!file.name.toLowerCase().endsWith('.vmd')) return ['audio'];
-  const motion = readVmd(data);
+  const motion = await readVmd(data);
   const parts: SequenceTrackKind[] = [];
   if (motion.bones.size > 0) parts.push('body');
   parts.push(...hgrpMmdFaceParts(motion.morphs.keys()));
@@ -149,8 +149,13 @@ async function bake(
   file: File,
 ): Promise<number> {
   const fit = source.fit ?? FIT_DEFAULTS;
-  return attachHGRPMmdMotion(character, await file.arrayBuffer(), motionOf(source.id), fit)
-    .duration;
+  const motion = await attachHGRPMmdMotion(
+    character,
+    await file.arrayBuffer(),
+    motionOf(source.id),
+    fit,
+  );
+  return motion.duration;
 }
 
 // The camera of a motion file, scaled to the character; its length
@@ -160,7 +165,7 @@ async function scaleCamera(
   id: string,
   file: File,
 ): Promise<number> {
-  const camera = hgrpMmdCamera(character, await file.arrayBuffer());
+  const camera = await hgrpMmdCamera(character, await file.arrayBuffer());
   if (!camera) throw new Error(`${file.name}: no camera keys`);
   cameras.set(id, camera.sample);
   return camera.duration;
