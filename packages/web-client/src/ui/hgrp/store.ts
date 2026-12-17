@@ -301,6 +301,8 @@ export interface WorkbenchLayoutState {
   rosterOpen: boolean;
   // What the left panel lists
   rosterTab: RosterTabId;
+  // The groups of cutscenes folded away
+  foldedCutscenes: readonly string[];
   transportOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
@@ -332,6 +334,7 @@ function layoutDefaults(): WorkbenchLayoutState {
     topBarOpen: true,
     rosterOpen: true,
     rosterTab: 'characters',
+    foldedCutscenes: [],
     transportOpen: true,
     inspectorOpen: false,
     inspectorTab: 'stage',
@@ -358,6 +361,9 @@ function readLayoutMemory(): WorkbenchLayoutState {
       topBarOpen: typeof parsed.topBarOpen === 'boolean' ? parsed.topBarOpen : defaults.topBarOpen,
       rosterOpen: typeof parsed.rosterOpen === 'boolean' ? parsed.rosterOpen : defaults.rosterOpen,
       rosterTab: parsed.rosterTab === 'cutscenes' ? 'cutscenes' : defaults.rosterTab,
+      foldedCutscenes: Array.isArray(parsed.foldedCutscenes)
+        ? parsed.foldedCutscenes
+        : defaults.foldedCutscenes,
       transportOpen:
         typeof parsed.transportOpen === 'boolean' ? parsed.transportOpen : defaults.transportOpen,
       inspectorOpen:
@@ -821,6 +827,13 @@ export function openRoster(tab: RosterTabId): void {
 
 export function setRosterTab(tab: RosterTabId): void {
   setLayout({ rosterTab: tab });
+}
+
+export function toggleCutsceneGroup(id: string): void {
+  const { foldedCutscenes: folded } = workbench.getState().layout;
+  setLayout({
+    foldedCutscenes: folded.includes(id) ? folded.filter((each) => each !== id) : [...folded, id],
+  });
 }
 
 export function setTransportOpen(open: boolean): void {
