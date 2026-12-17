@@ -22,6 +22,7 @@ import { LightSource3DComponent } from '../components/rendering/LightSource3DCom
 import { ParticleEffectComponent } from '../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../components/rendering/ParticleRenderComponent';
 import { RootFrameComponent } from '../components/rendering/RootFrameComponent';
+import type { SequenceItem } from '@animation/sequence/types';
 import { SequenceComponent } from '../components/rendering/SequenceComponent';
 import {
   SocketComponent,
@@ -53,6 +54,10 @@ export interface PlayCutsceneProps {
   speed?: number;
   // Stays on its last frame at the end, paused, rather than ending
   hold?: boolean;
+  // Called when it comes to stay there
+  onHold?: () => void;
+  // Called as the picture cuts, with the shot cut to, sought or played to
+  onShot?: (shot: SequenceItem) => void;
   // Called when it is over, skipped or at its end, with everything handed back
   onEnd?: () => void;
 }
@@ -193,6 +198,8 @@ export function playCutscene(world: World, props: PlayCutsceneProps): Entity {
       playing: props.playing,
       speed: props.speed,
       hold: props.hold,
+      onHold: props.onHold,
+      onShot: props.onShot,
       handBack,
     },
   );

@@ -21,6 +21,9 @@ export interface HGRPAssetManifest {
   files: Record<string, HGRPFileLocation>;
   // The packs members are read from, as URLs resolved against the manifest's
   packs?: readonly string[];
+  // What fetching each takes: each of `packs`, or for a set of loose files each of `files`, in their
+  // order
+  bytes?: readonly number[];
   // Clip folder (`pelica`, `_common/boy`) -> its index, inlined because the roster needs every
   // clip's duration before any clip is fetched
   clipIndexes: Record<string, HGRPClipIndex>;

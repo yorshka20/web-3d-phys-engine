@@ -75,6 +75,8 @@ export interface HGRPCutsceneLoadOptions {
   // The character an actor's `asset` names, loaded as its stage loads one (loadHGRPCharacter);
   // undefined for one the stage does not have
   character(asset: string): Promise<HGRPCharacter | undefined>;
+  // Hears how many of its actors and shots are ready, of how many
+  onProgress?: (done: number, total: number) => void;
 }
 
 /** A cutscene with all it plays loaded: what `playCutscene` takes. */
@@ -152,39 +154,49 @@ export async function loadHGRPCutscene(
     if (!character.entity) throw new Error(`[hgrp] cutscene ${id}: ${asset} is not loaded`);
     return { entity: character.entity, assetId: character.assetId, character };
   };
-  const loads = await Promise.allSettled([
-    ...cutscene.actors.map(async (actor) => {
-      if (actor.kind === 'effect') {
-        if (!published.has(actor.asset)) return void missing.push(`effect ${actor.asset}`);
-        effects.set(actor.id, await content.effects.load(actor.asset));
-        return;
-      }
-      const performer = await performerOf(actor);
-      if (!performer) return void missing.push(`${actor.kind} ${actor.asset}`);
-      cast.set(actor.id, performer.entity);
-      if (performer.character) characters.push(performer.character);
-      else own.push(performer.entity);
-      const body = await attachBody(content, performer, id, sourcesOf(actor.body));
-      for (const [source, clip] of body) {
-        if (clip) clips.set(keyOf(actor.id, source), clip);
-        else missing.push(`${actor.id}: clip ${source}`);
-      }
-      const vfx = await dress(content, performer, actor, missing);
-      if (vfx.length > 0) worn.push({ assetId: performer.assetId, vfx });
-      for (const source of sourcesOf([...actor.face, ...actor.lip])) {
-        const face = await faceOf(content, performer, source);
-        if (face) faces.set(keyOf(actor.id, source), face);
-        else missing.push(`${actor.id}: face ${source}`);
-      }
-    }),
-    ...sourcesOf(cutscene.shots).map(async (source) => {
-      const path = hgrpCutsceneFile(id, source);
-      if (!assets.file(path)) return void missing.push(`camera ${source}`);
-      const track = await readHGRPCameraTrack(assets, path);
-      if (!track.fov) throw new Error(`[hgrp] ${path}: a shot without a lens`);
-      cameras.set(source, track);
-    }),
-  ]);
+  const shots = sourcesOf(cutscene.shots);
+  const total = cutscene.actors.length + shots.length;
+  let done = 0;
+  const counted = async (load: Promise<void>) => {
+    await load;
+    options.onProgress?.(++done, total);
+  };
+  options.onProgress?.(0, total);
+  const loads = await Promise.allSettled(
+    [
+      ...cutscene.actors.map(async (actor) => {
+        if (actor.kind === 'effect') {
+          if (!published.has(actor.asset)) return void missing.push(`effect ${actor.asset}`);
+          effects.set(actor.id, await content.effects.load(actor.asset));
+          return;
+        }
+        const performer = await performerOf(actor);
+        if (!performer) return void missing.push(`${actor.kind} ${actor.asset}`);
+        cast.set(actor.id, performer.entity);
+        if (performer.character) characters.push(performer.character);
+        else own.push(performer.entity);
+        const body = await attachBody(content, performer, id, sourcesOf(actor.body));
+        for (const [source, clip] of body) {
+          if (clip) clips.set(keyOf(actor.id, source), clip);
+          else missing.push(`${actor.id}: clip ${source}`);
+        }
+        const vfx = await dress(content, performer, actor, missing);
+        if (vfx.length > 0) worn.push({ assetId: performer.assetId, vfx });
+        for (const source of sourcesOf([...actor.face, ...actor.lip])) {
+          const face = await faceOf(content, performer, source);
+          if (face) faces.set(keyOf(actor.id, source), face);
+          else missing.push(`${actor.id}: face ${source}`);
+        }
+      }),
+      ...shots.map(async (source) => {
+        const path = hgrpCutsceneFile(id, source);
+        if (!assets.file(path)) return void missing.push(`camera ${source}`);
+        const track = await readHGRPCameraTrack(assets, path);
+        if (!track.fov) throw new Error(`[hgrp] ${path}: a shot without a lens`);
+        cameras.set(source, track);
+      }),
+    ].map(counted),
+  );
   const failed = loads.find((load) => load.status === 'rejected');
   if (failed) {
     for (const entity of own) world.removeEntity(entity);

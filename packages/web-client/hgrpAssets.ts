@@ -118,6 +118,7 @@ export function hgrpAssetManifestDevPlugin(): Plugin {
           files: Object.fromEntries(
             files.map((file) => [file, `${base}/${canonical.get(file) ?? file}`]),
           ),
+          bytes: files.map((file) => fs.statSync(path.join(HGRP_ASSET_ROOT, file)).size),
           clipIndexes,
         };
         res.setHeader('Content-Type', 'application/json');

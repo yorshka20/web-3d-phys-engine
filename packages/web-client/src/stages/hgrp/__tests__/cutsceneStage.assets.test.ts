@@ -139,13 +139,15 @@ describe.skipIf(!present)('a cutscene on the stage', () => {
     expect(stage()).toEqual(before);
   });
 
-  it('gives the stage back at its end', async () => {
+  it('stays on its last frame at its end, and gives the stage back once closed', async () => {
     const before = stage();
     await openHGRPCutscene(world, 'test_presentation');
     setHGRPCutsceneSpeed(4);
-    await vi.waitFor(() => expect(hgrpCutscenes.getState().shown).toBeUndefined(), {
+    await vi.waitFor(() => expect(hgrpCutscenes.getState().shown?.playing).toBe(false), {
       timeout: 30_000,
     });
+    expect(hgrpCutsceneTime()).toBe(hgrpCutscenes.getState().shown!.cutscene.duration);
+    endHGRPCutscene(world);
     await frames(5);
     expect(stage()).toEqual(before);
   });

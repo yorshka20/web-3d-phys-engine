@@ -5,6 +5,7 @@ import { LightSource3DComponent } from '@ecs/components/rendering/LightSource3DC
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import type { SceneryPiece } from '@ecs/entities/scenery';
+import { type DownloadProgress, DownloadTally } from '@renderer/assets/download';
 import { gltfGeometryId, type GLTFMaterial, type GLTFModel } from '@renderer/assets/GltfModel';
 import { type InstanceSurroundings, LightType } from '@renderer/frame/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -25,7 +26,10 @@ const ROW_FLOATS = 12;
 // RGBA half floats
 const REFLECTION_TEXEL_BYTES = 8;
 
-/** The scenes an asset set publishes; none when it has no scene index. */
+/**
+ * The scenes an asset set publishes: those its scene index lists and it holds, a deployment keeping
+ * some back.
+ */
 export async function readHGRPSceneList(set: HGRPAssetSet): Promise<HGRPSceneIndex['scenes']> {
   if (!set.file(`${ROOT}index.json`)) return [];
   const index = await set.json<HGRPSceneIndex>(
@@ -33,7 +37,7 @@ export async function readHGRPSceneList(set: HGRPAssetSet): Promise<HGRPSceneInd
     HGRP_SCENE_SCHEMA_VERSION,
     RERUN,
   );
-  return index.scenes;
+  return index.scenes.filter(({ file }) => set.file(`${ROOT}${file}`));
 }
 
 export interface HGRPLoadedScene {
@@ -53,6 +57,16 @@ export interface HGRPScenePlacement {
   placement: (scene: HGRPScene) => ReadonlyMat4;
   /** The state of a scene that has several (`HGRPScene.variants`); absent, its first. */
   variant?: string;
+  onProgress?: (progress: HGRPSceneProgress) => void;
+}
+
+export interface HGRPSceneProgress {
+  /** How many of its meshes and textures are ready to draw, of how many. */
+  done: number;
+  total: number;
+  /** Bytes fetched for them, of how many: where the set does not say, of the sizes known so far. */
+  loadedBytes: number;
+  totalBytes: number;
 }
 
 /**
@@ -64,7 +78,7 @@ export interface HGRPScenePlacement {
 export async function loadHGRPScene(
   set: HGRPAssetSet,
   file: string,
-  { placement, variant: asked }: HGRPScenePlacement,
+  { placement, variant: asked, onProgress }: HGRPScenePlacement,
 ): Promise<HGRPLoadedScene> {
   const scene = await set.json<HGRPScene>(`${ROOT}${file}`, HGRP_SCENE_SCHEMA_VERSION, RERUN);
   const variant = asked ?? scene.variants?.[0];
@@ -79,6 +93,28 @@ export async function loadHGRPScene(
     return found;
   };
   const assets = new Set<string>();
+  const textures = scene.materials.flatMap((material) => Object.values(material.textures));
+  // By the asset id each is registered under
+  const parts = new Map([
+    ...scene.meshes.map((mesh) => [`scene:${mesh.file}`, mesh.file] as const),
+    ...textures.map((name) => [`scene:${name}`, `textures/${name}`] as const),
+  ]);
+  const toFetch = [...parts].filter(([assetId]) => !assetRegistry.getAssetDescriptor(assetId));
+  const published = set.downloadBytes(toFetch.map(([, path]) => ROOT + path));
+  let done = 0;
+  const report = ({ loaded, total }: DownloadProgress) =>
+    onProgress?.({
+      done,
+      total: parts.size,
+      loadedBytes: loaded,
+      totalBytes: published ?? total,
+    });
+  const tally = new DownloadTally(report);
+  const ready = () => {
+    done++;
+    report(tally.progress());
+  };
+  report(tally.progress());
 
   const textureIds = new Map<string, Promise<string>>();
   const texture = (path: string | undefined): Promise<string | undefined> => {
@@ -86,7 +122,12 @@ export async function loadHGRPScene(
     let id = textureIds.get(path);
     if (!id) {
       const assetId = `scene:${path}`;
-      id = AssetLoader.loadTexture(source(`textures/${path}`), assetId).then(() => assetId);
+      id = AssetLoader.loadTexture(source(`textures/${path}`), assetId, 'normal', () =>
+        tally.track(),
+      ).then(() => {
+        ready();
+        return assetId;
+      });
       textureIds.set(path, id);
     }
     return id.then((assetId) => (assets.add(assetId), assetId));
@@ -101,9 +142,10 @@ export async function loadHGRPScene(
       scene.meshes.map(async ({ file: meshFile }) => {
         const assetId = `scene:${meshFile}`;
         if (!assetRegistry.getAssetDescriptor(assetId)) {
-          await AssetLoader.loadGLB(source(meshFile), assetId);
+          await AssetLoader.loadGLB(source(meshFile), assetId, tally.track());
         }
         assets.add(assetId);
+        ready();
         return { assetId, model: assetRegistry.getAssetData(assetId) as GLTFModel };
       }),
     ),

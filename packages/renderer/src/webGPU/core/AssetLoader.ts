@@ -272,8 +272,8 @@ export class AssetLoader {
   }
 
   /** A binary glTF from any byte source, registered like loadGLTFModelFromURL's. */
-  static async loadGLB(source: ByteSource, assetId: string): Promise<void> {
-    const bytes = ownedBuffer(await source.read());
+  static async loadGLB(source: ByteSource, assetId: string, report?: ByteReport): Promise<void> {
+    const bytes = ownedBuffer(await source.read(report));
     await this.registerGLTFModel(
       await this.assetWorkers().run('gltf', { source: { bytes } }),
       assetId,

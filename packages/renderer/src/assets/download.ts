@@ -13,6 +13,9 @@ export type ByteReport = (loaded: number, total: number | undefined) => void;
 // A browser refuses requests past a few thousand outstanding, which a level's files are; a server
 // answers far fewer at once, so those beyond wait here
 const MAX_REQUESTS = 256;
+// A smaller file is told of once, whole: reading thousands of them chunk by chunk costs more than
+// the download
+const CHUNKED_MIN_BYTES = 8 * 1024 * 1024;
 let requests = 0;
 const waiting: (() => void)[] = [];
 
@@ -43,14 +46,14 @@ async function requestBytes(
   if (!response.ok) {
     throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
   }
-  if (!report || !response.body) {
+  const header = response.headers.get('Content-Length');
+  const total = header && !response.headers.get('Content-Encoding') ? Number(header) : undefined;
+  if (!report || !response.body || (total !== undefined && total < CHUNKED_MIN_BYTES)) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     report?.(bytes.byteLength, bytes.byteLength);
     return bytes;
   }
 
-  const header = response.headers.get('Content-Length');
-  const total = header && !response.headers.get('Content-Encoding') ? Number(header) : undefined;
   report(0, total);
 
   const reader = response.body.getReader();
@@ -96,29 +99,26 @@ export async function readJson<T>(source: ByteSource): Promise<T> {
 
 /** Sums the downloads of one load into a single progress figure. */
 export class DownloadTally {
-  private readonly entries: { loaded: number; total: number | undefined }[] = [];
+  // Kept as they change: a level reports thousands of files chunk by chunk
+  private readonly sum: DownloadProgress = { loaded: 0, total: 0, files: 0, filesDone: 0 };
 
   constructor(private readonly onChange: (progress: DownloadProgress) => void) {}
 
   track(): ByteReport {
-    const entry = { loaded: 0, total: undefined as number | undefined };
-    this.entries.push(entry);
+    const entry = { loaded: 0, total: 0, done: false };
+    this.sum.files += 1;
     return (loaded, total) => {
-      entry.loaded = loaded;
-      entry.total = total;
+      const size = total ?? loaded;
+      const done = total !== undefined && loaded >= total;
+      this.sum.loaded += loaded - entry.loaded;
+      this.sum.total += size - entry.total;
+      this.sum.filesDone += Number(done) - Number(entry.done);
+      Object.assign(entry, { loaded, total: size, done });
       this.onChange(this.progress());
     };
   }
 
   progress(): DownloadProgress {
-    let loaded = 0;
-    let total = 0;
-    let filesDone = 0;
-    for (const entry of this.entries) {
-      loaded += entry.loaded;
-      total += entry.total ?? entry.loaded;
-      if (entry.total !== undefined && entry.loaded >= entry.total) filesDone += 1;
-    }
-    return { loaded, total, files: this.entries.length, filesDone };
+    return { ...this.sum };
   }
 }

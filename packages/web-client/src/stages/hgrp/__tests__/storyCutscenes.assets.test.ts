@@ -141,7 +141,7 @@ describe.skipIf(ids.length === 0)('the story cutscenes on the stage', () => {
         played.push({ time: hgrpCutsceneTime(), at: poses() });
         setHGRPCutscenePlaying(true);
       }
-      await vi.waitFor(() => expect(hgrpCutscenes.getState().shown).toBeUndefined(), {
+      await vi.waitFor(() => expect(hgrpCutscenes.getState().shown?.playing).toBe(false), {
         timeout: 60_000,
       });
       await openHGRPCutscene(world, id, { holdAt: duration });

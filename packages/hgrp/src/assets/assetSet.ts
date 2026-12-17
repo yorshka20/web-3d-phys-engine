@@ -21,6 +21,11 @@ export interface HGRPAssetSet {
   readonly manifest: HGRPAssetManifest;
   /** A file of the set by its path under the hgrp root; undefined when the set does not publish it. */
   file(path: string): ByteSource | undefined;
+  /**
+   * What fetching the files takes, each pack that holds some of them counted once; undefined when the
+   * manifest does not say.
+   */
+  downloadBytes(paths: Iterable<string>): number | undefined;
   /** Every URL the set is served from (manifest, packs, loose files), the manifest's first. */
   urls(): string[];
   /** The files of a kind, path -> source, in manifest order; `folder` narrows to one folder. */
@@ -164,10 +169,25 @@ export function hgrpAssetSet(
     typeof location === 'string' ? [new URL(location, manifestUrl).href] : [],
   );
   const reads = new Map<string, Promise<unknown>>();
+  const order = new Map(Object.keys(manifest.files).map((path, k) => [path, k]));
 
   return {
     manifest,
     file: (path) => files.get(path),
+    downloadBytes(paths) {
+      const { bytes } = manifest;
+      if (!bytes) return undefined;
+      let total = 0;
+      const fetched = new Set<number>();
+      for (const path of paths) {
+        const location = manifest.files[path];
+        if (location === undefined) continue;
+        const at = typeof location === 'string' ? order.get(path)! : location[0];
+        if (!fetched.has(at)) total += bytes[at];
+        fetched.add(at);
+      }
+      return total;
+    },
     urls: () => [manifestUrl, ...packUrls, ...looseUrls],
     filesOf(kind, folder) {
       const ofKind = byKind.get(kind) ?? new Map<string, ByteSource>();

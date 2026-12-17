@@ -12,6 +12,7 @@ import { HGRP_CUTSCENE_SCENE, type HGRPScene } from '@hgrp/formats/scene';
 import {
   addHGRPSceneLights,
   type HGRPLoadedScene,
+  type HGRPSceneProgress,
   loadHGRPScene,
   readHGRPSceneList,
 } from '@hgrp/prefabs/scene';
@@ -192,6 +193,13 @@ export interface HGRPSceneryState {
 // The levels cut for one cutscene each, full of gaps from anywhere but its cameras: never offered
 // as a set to stand in
 let cutsceneScenes: readonly HGRPSceneEntry[] = [];
+
+/**
+ * Whether the story's cutscenes can play in their levels: a level is around a gigabyte, far too much
+ * to send anyone, so only a local page has them, of a set that holds some.
+ */
+export const hasHGRPCutsceneLevels = (): boolean =>
+  import.meta.env.DEV && cutsceneScenes.length > 0;
 
 export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
   selected: 'none',
@@ -407,6 +415,7 @@ export async function loadHGRPCutsceneSet(
   world: World,
   id: string,
   variant: string | undefined,
+  onProgress?: (progress: HGRPSceneProgress) => void,
 ): Promise<HGRPCutsceneSet | undefined> {
   const entry = [...hgrpScenery.getState().scenes, ...cutsceneScenes].find(
     (scene) => scene.id === `scene:${id}`,
@@ -416,6 +425,7 @@ export async function loadHGRPCutsceneSet(
   const loaded = await inTurn(() =>
     loadHGRPScene(hgrpContent().assets, entry.file, {
       variant,
+      onProgress,
       placement: ({ spawn: { position: at } }) => stageFrame([-at[0], -at[1], -at[2]]),
     }),
   );

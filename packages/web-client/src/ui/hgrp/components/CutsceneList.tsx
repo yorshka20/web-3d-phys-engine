@@ -1,11 +1,10 @@
-import { Switch, Tooltip } from '@radix-ui/themes';
 import { ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { HGRPCutsceneRow } from '@hgrp/formats/cutscene';
 import { lastCutscene, openCutscene } from '../cutscene';
 import { cutsceneGroups, GACHA_GROUP } from '../cutsceneGroups';
 import { gameText } from '../../i18n/text';
-import { setCutsceneLevels, toggleCutsceneGroup } from '../store';
+import { toggleCutsceneGroup } from '../store';
 import { useCutscenes, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 import { Portrait } from './Portrait';
@@ -35,7 +34,6 @@ export function CutsceneList({ query }: { query: string }) {
   const opening = useCutscenes((state) => state.opening);
   const characters = useWorkbench((state) => state.characters);
   const folded = useWorkbench((state) => state.layout.foldedCutscenes);
-  const levels = useWorkbench((state) => state.layout.cutsceneLevels);
   const nameOf = useCutsceneName();
   const tx = useText();
   const t = useMessages().cutscene;
@@ -60,14 +58,6 @@ export function CutsceneList({ query }: { query: string }) {
   );
   return (
     <div className="hgrp-roster-list">
-      {list.some(({ kind }) => kind === 'story') && (
-        <Tooltip content={t.levelsHint}>
-          <label className="hgrp-cutscene-levels">
-            {t.levels}
-            <Switch size="1" checked={levels} onCheckedChange={setCutsceneLevels} />
-          </label>
-        </Tooltip>
-      )}
       {matched.length === 0 && <div className="hgrp-cmdk-empty">{t.noMatch}</div>}
       {groups.map(({ id, name, rows }) => {
         const open = terms.length > 0 || !folded.includes(id);

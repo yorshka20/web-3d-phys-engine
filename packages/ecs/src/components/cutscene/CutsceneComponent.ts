@@ -42,6 +42,8 @@ export interface CutsceneComponentProps {
   playing?: boolean;
   speed?: number;
   hold?: boolean;
+  onHold?: () => void;
+  onShot?: (shot: SequenceItem) => void;
   handBack?: (() => void)[];
 }
 
@@ -68,6 +70,10 @@ export class CutsceneComponent extends Component {
   speed = 1;
   // Stays on its last frame at the end, paused, rather than ending
   hold = false;
+  onHold: (() => void) | undefined = undefined;
+  onShot: ((shot: SequenceItem) => void) | undefined = undefined;
+  // The shot last told of
+  shot: SequenceItem | undefined = undefined;
   // The time was set rather than run to: nothing that happens in between happens
   jumped = true;
   // The speed the soundtrack was last told to play at; 0, stopped
@@ -111,6 +117,9 @@ export class CutsceneComponent extends Component {
     this.playing = props.playing ?? true;
     this.speed = props.speed ?? 1;
     this.hold = props.hold ?? false;
+    this.onHold = props.onHold;
+    this.onShot = props.onShot;
+    this.shot = undefined;
     this.handBack = props.handBack ?? [];
     this.shots = [...props.cutscene.shots].sort((a, b) => a.start - b.start);
   }

@@ -5,7 +5,7 @@ import {
   runsAt,
   seenAt,
 } from '@animation/cutscene/evaluate';
-import { trackItems } from '@animation/sequence/types';
+import { runningItem, trackItems } from '@animation/sequence/types';
 import {
   CutsceneComponent,
   type CutscenePlayer,
@@ -44,12 +44,18 @@ export class CutsceneSystem extends System {
           this.advance(scene, step);
         } else if (scene.hold) {
           scene.playing = false;
+          scene.onHold?.();
         } else {
           endCutscene(this.world, entity);
           continue;
         }
       }
       this.sound(scene);
+      const shot = runningItem(scene.shots, scene.time);
+      if (shot && shot !== scene.shot) {
+        scene.shot = shot;
+        scene.onShot?.(shot);
+      }
       for (const player of scene.players) {
         const actor = this.world.getEntityById(player.entity);
         if (actor) this.follow(scene, player, actor);

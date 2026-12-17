@@ -7,7 +7,7 @@ import { useMessages } from './messages';
 export function ShortcutsButton() {
   const t = useMessages().corner;
   return (
-    <div className="hgrp-shortcuts-button hgrp-corner-pill hgrp-glass-panel">
+    <div className="hgrp-bottom-corner hgrp-corner-pill hgrp-glass-panel">
       <Tooltip content={t.shortcuts}>
         <IconButton
           size="1"

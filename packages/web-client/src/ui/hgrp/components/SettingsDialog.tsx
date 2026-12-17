@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import type { CAMERA_HANDLING_PARAMS } from '../../camera/handling';
 import { PREFERENCES, type PreferenceGroup, resetPreferences, setPreference } from '../preferences';
+import { hasHGRPCutsceneLevels } from '../../../stages/hgrp/scenery';
 import {
   FRAME_CAPS,
   type FrameCap,
@@ -192,12 +193,16 @@ function DisplaySettings() {
           onValueChange={(value) => setPhysicsRate(Number(value) as PropRate)}
         />
         <p className="hgrp-settings-hint">{t.physicsRateHint}</p>
-        <SwitchField
-          label={m.cutscene.levels}
-          checked={layout.cutsceneLevels}
-          onCheckedChange={setCutsceneLevels}
-        />
-        <p className="hgrp-settings-hint">{m.cutscene.levelsHint}</p>
+        {hasHGRPCutsceneLevels() && (
+          <>
+            <SwitchField
+              label={m.cutscene.levels}
+              checked={layout.cutsceneLevels}
+              onCheckedChange={setCutsceneLevels}
+            />
+            <p className="hgrp-settings-hint">{m.cutscene.levelsHint}</p>
+          </>
+        )}
         <PreferenceFields group="passes" labels={t.passFields} />
         <p className="hgrp-settings-hint">{t.depthPrepassHint}</p>
       </SettingsSection>

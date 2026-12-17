@@ -1536,11 +1536,13 @@ export type ScreenshotOutcome = 'saved' | 'shared' | 'cancelled' | 'failed';
 
 /**
  * Saves the scene canvas as a PNG. `share` hands it to the system share sheet where there is
- * one for files (a phone, where a download lands nowhere the user looks), else downloads it.
+ * one for files (a phone, where a download lands nowhere the user looks), else downloads it. `of`
+ * names the picture; absent, the subject and its clip do.
  */
 export function captureScreenshot({
   share = false,
-}: { share?: boolean } = {}): Promise<ScreenshotOutcome> {
+  of,
+}: { share?: boolean; of?: string } = {}): Promise<ScreenshotOutcome> {
   const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-scene-surface]');
   if (!canvas) {
     console.warn('[hgrp-ui] no scene canvas to capture');
@@ -1550,7 +1552,7 @@ export function captureScreenshot({
   const subject = snap.subjectLabel || 'stage';
   const clip = snap.playback.clip.replace(/[\\/]/g, '_') || 'bind-pose';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const name = `hgrp-${subject}-${clip}-${stamp}.png`;
+  const name = `hgrp-${of ?? `${subject}-${clip}`}-${stamp}.png`;
   return new Promise((resolve) => {
     canvas.toBlob((blob) => {
       if (!blob) {

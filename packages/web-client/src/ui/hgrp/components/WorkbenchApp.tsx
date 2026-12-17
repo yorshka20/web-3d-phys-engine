@@ -6,6 +6,7 @@ import { EmptyStageHint } from './EmptyStageHint';
 import { InspectorDrawer } from './InspectorDrawer';
 import { LoadToast } from './LoadProgress';
 import { RosterPanel } from './RosterPanel';
+import { ScreenshotButton } from './ScreenshotButton';
 import { SequenceEditor } from './SequenceEditor';
 import { SettingsDialog } from './SettingsDialog';
 import { SiteCorner } from './SiteCorner';
@@ -18,6 +19,7 @@ import { TransportBar } from './TransportBar';
 import { ViewportCorner } from './ViewportCorner';
 import { hasStage } from '../cutscene';
 import { CutsceneBar } from './CutsceneBar';
+import { CutsceneClose } from './CutsceneClose';
 import { useCutscenes, useEditor, useWorkbench } from './hooks';
 
 export function WorkbenchApp() {
@@ -55,8 +57,9 @@ export function WorkbenchApp() {
             <SquadBar />
           </>
         )}
+        {staged && <CutsceneClose />}
         {(staged || cutsceneError) && <CutsceneBar />}
-        <ShortcutsButton />
+        {staged ? <ScreenshotButton /> : <ShortcutsButton />}
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
         <SettingsDialog />

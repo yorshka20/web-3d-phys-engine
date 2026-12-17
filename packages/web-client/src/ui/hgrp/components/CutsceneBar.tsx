@@ -2,6 +2,7 @@ import { IconButton, SegmentedControl, Slider, Tooltip } from '@radix-ui/themes'
 import { Clapperboard, Loader2, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import { useRef } from 'react';
 import {
+  hgrpCutsceneTime,
   seekHGRPCutscene,
   setHGRPCutscenePlaying,
   setHGRPCutsceneSpeed,
@@ -9,6 +10,7 @@ import {
 import { closeCutscene } from '../cutscene';
 import { useCutsceneName } from './CutsceneList';
 import { useCutscenes, useCutsceneTime } from './hooks';
+import { megabytes, ProgressBar } from './LoadProgress';
 import { useMessages } from './messages';
 
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
@@ -41,6 +43,7 @@ function TimeReadout({ duration }: { duration: number }) {
 export function CutsceneBar() {
   const opening = useCutscenes((state) => state.opening);
   const shown = useCutscenes((state) => state.shown);
+  const load = useCutscenes((state) => state.load);
   const error = useCutscenes((state) => state.error);
   const resumes = useRef(false);
   const nameOf = useCutsceneName();
@@ -49,6 +52,14 @@ export function CutsceneBar() {
 
   const row = shown?.row ?? opening;
   const playing = shown?.playing ?? false;
+  const replay = () => {
+    seekHGRPCutscene(0);
+    setHGRPCutscenePlaying(true);
+  };
+  const togglePlaying = () => {
+    if (!playing && shown && hgrpCutsceneTime() >= shown.cutscene.duration) replay();
+    else setHGRPCutscenePlaying(!playing);
+  };
   const release = () => {
     if (resumes.current) setHGRPCutscenePlaying(true);
     resumes.current = false;
@@ -65,8 +76,16 @@ export function CutsceneBar() {
             )}
             <span className="hgrp-clip-trigger-name">
               {row ? nameOf(row) : t.failed(error)}
-              {opening && ` · ${t.loading}`}
+              {opening && ` · ${load ? t.load[load.stage] : t.loading}`}
             </span>
+            {opening && load && load.stage !== 'setup' && (
+              <span className="hgrp-mono">
+                {Math.floor((load.done * 100) / load.total)}%
+                {load.stage === 'level'
+                  ? ` · ${megabytes(load.loadedBytes)} / ${megabytes(load.totalBytes)} MB`
+                  : ` · ${load.done}/${load.total}`}
+              </span>
+            )}
             {shown && shown.missing.length > 0 && (
               <Tooltip content={t.missing(shown.missing.join(', '))}>
                 <TriangleAlert size={13} color="var(--amber-11)" aria-label={t.missingLabel} />
@@ -81,7 +100,7 @@ export function CutsceneBar() {
                     size="1"
                     variant="ghost"
                     color="gray"
-                    onClick={() => seekHGRPCutscene(0)}
+                    onClick={replay}
                     aria-label={t.restart}
                   >
                     <RotateCcw size={13} />
@@ -92,7 +111,7 @@ export function CutsceneBar() {
                     size="1"
                     variant="solid"
                     color="amber"
-                    onClick={() => setHGRPCutscenePlaying(!playing)}
+                    onClick={togglePlaying}
                     aria-label={playing ? m.common.pause : m.common.play}
                   >
                     {playing ? <Pause size={13} /> : <Play size={13} />}
@@ -111,19 +130,27 @@ export function CutsceneBar() {
                 </SegmentedControl.Root>
               </>
             )}
-            <Tooltip content={row ? t.skip : t.dismiss}>
-              <IconButton
-                size="1"
-                variant="ghost"
-                color="gray"
-                onClick={closeCutscene}
-                aria-label={row ? t.skip : t.dismiss}
-              >
-                <X size={14} />
-              </IconButton>
-            </Tooltip>
+            {/* One on the stage is closed from the top-right corner (CutsceneClose) */}
+            {!row && (
+              <Tooltip content={t.dismiss}>
+                <IconButton
+                  size="1"
+                  variant="ghost"
+                  color="gray"
+                  onClick={closeCutscene}
+                  aria-label={t.dismiss}
+                >
+                  <X size={14} />
+                </IconButton>
+              </Tooltip>
+            )}
           </div>
         </div>
+        {opening && (
+          <ProgressBar
+            value={load && load.stage !== 'setup' ? load.done / load.total : undefined}
+          />
+        )}
         {shown && (
           <div className="hgrp-timeline-row">
             <div

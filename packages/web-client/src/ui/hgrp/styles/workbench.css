@@ -322,16 +322,6 @@
   gap: 4px;
 }
 
-.hgrp-cutscene-levels {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  padding: 4px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
 .hgrp-cutscene-group-head {
   display: flex;
   align-items: center;
@@ -1523,7 +1513,7 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
   margin: 0;
 }
 
-.hgrp-shortcuts-button {
+.hgrp-bottom-corner {
   position: fixed;
   right: var(--hgrp-edge);
   bottom: var(--hgrp-edge);
@@ -1532,13 +1522,13 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
 
 /* Where the bar along the bottom reaches into the corner, the bar has it; `?` still opens the list */
 @media (max-width: 740px) {
-  .hgrp-shortcuts-button {
+  .hgrp-bottom-corner {
     display: none;
   }
 }
 
 @media (max-width: 1220px) {
-  .hgrp-workbench:has(.hgrp-seq) .hgrp-shortcuts-button {
+  .hgrp-workbench:has(.hgrp-seq) .hgrp-bottom-corner {
     display: none;
   }
 }

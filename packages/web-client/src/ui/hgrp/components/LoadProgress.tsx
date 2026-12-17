@@ -9,7 +9,7 @@ export function useLoads(): readonly WorkbenchLoad[] {
   return useWorkbench((state) => state.loads);
 }
 
-function megabytes(bytes: number): string {
+export function megabytes(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);
 }
 
@@ -37,7 +37,11 @@ function phaseText(progress: HGRPLoadProgress, t: Messages['load']): string {
 // Determinate while bytes are counted; once everything is in, the remaining steps have no
 // measurable size and the bar sweeps instead
 export function LoadBar({ progress }: { progress: HGRPLoadProgress }) {
-  const value = fraction(progress);
+  return <ProgressBar value={fraction(progress)} />;
+}
+
+/** How much of 1 is done; undefined, what is left cannot be told, and the bar sweeps. */
+export function ProgressBar({ value }: { value: number | undefined }) {
   return (
     <div className={`hgrp-load-bar${value === undefined ? ' indeterminate' : ''}`}>
       <div
@@ -75,12 +79,7 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
           <span className="hgrp-mono hgrp-load-toast-pct">{Math.round(value * 100)}%</span>
         )}
       </div>
-      <div className={`hgrp-load-bar${value === undefined ? ' indeterminate' : ''}`}>
-        <div
-          className="hgrp-load-bar-fill"
-          style={value === undefined ? undefined : { width: `${value * 100}%` }}
-        />
-      </div>
+      <ProgressBar value={value} />
       {/* One record per squad slot, in slot order */}
       {members.map((member, slot) => (
         <span key={slot} className="hgrp-mono hgrp-load-toast-detail">
