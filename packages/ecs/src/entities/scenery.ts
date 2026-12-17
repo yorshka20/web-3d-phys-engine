@@ -2,7 +2,7 @@ import { mat4, vec3, type ReadonlyMat4 } from 'gl-matrix';
 import { type BoxBounds, growByTransformedBox } from '@renderer/geometry/bounds';
 import { gltfGeometryId, type GLTFMaterial, type GLTFModel } from '@renderer/assets/GltfModel';
 import { buildInstanceCullSet } from '@renderer/frame/instanceCull';
-import type { InstanceBatch, InstanceEmission } from '@renderer/frame/types';
+import type { InstanceBatch, InstanceEmission, InstanceSurroundings } from '@renderer/frame/types';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import type { Vec3 } from '@renderer/types/base';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -77,6 +77,8 @@ export interface SceneryPiece {
   ground?: boolean;
   // Glow from the material's emissive map (InstanceBatch.emission), its red channel in `red`
   emission?: { batch: InstanceEmission; red?: [number, number, number] };
+  // The room the piece stands in, lighting it in place of the scene (InstanceBatch.surroundings)
+  surroundings?: InstanceSurroundings;
 }
 
 export interface SceneryPiecesProps {
@@ -117,6 +119,7 @@ export function createSceneryPieces(world: World, props: SceneryPiecesProps): En
     material: piece.material,
     cameraClearance: piece.ground ? undefined : props.cameraClearance,
     emission: piece.emission?.batch,
+    surroundings: piece.surroundings,
     records: { kind: 'culled', set, draw },
   }));
   entity.addComponent(

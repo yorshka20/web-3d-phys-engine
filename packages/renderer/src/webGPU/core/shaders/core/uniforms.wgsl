@@ -42,8 +42,8 @@ struct SceneLighting {
     light_color: vec4<f32>,
     // xy: cos / sin of the environment's rotation about the up axis (sceneEnvironment.yaw);
     // z the scene exposure the post pass multiplies in (sceneSettings.exposure), for a material
-    // that must come out as authored regardless; w the number of lights the punctual light
-    // buffer holds (renderer/sceneLights.ts)
+    // that must come out as authored regardless; w the number of lights of the material families,
+    // the first of the punctual light buffer (renderer/sceneLights.ts)
     env_params: vec4<f32>,
     // The character shadow map's light camera (passes/CharacterShadowPass.ts), zero-to-one depth
     light_view_proj: mat4x4<f32>,
@@ -56,7 +56,8 @@ struct SceneLighting {
     // x: the frame offset of dithered coverage — the TAA frame index while TAA accumulates
     // (_TaaFrameInfo.z), 0 otherwise so the pattern holds still; y: the character
     // rain textures' triplanar tiling (_CharacterParams10.z, renderer/sceneWeather.ts); z: world
-    // units per metre (sceneSettings.worldUnitsPerMetre); w unused
+    // units per metre (sceneSettings.worldUnitsPerMetre); w the number of lights on the scenery,
+    // which follow the env_params.w ones in the punctual light buffer
     frame_params: vec4<f32>,
     // The scene shadow map's light camera (passes/SceneShadowPass.ts), zero-to-one depth
     scene_light_view_proj: mat4x4<f32>,

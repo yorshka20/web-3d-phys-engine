@@ -253,21 +253,29 @@ function instanceDraw(batch: InstanceBatch): InstanceDrawItem {
 
 /**
  * What separates two instance pipelines: the material family (a procedural material's shape),
- * ghost or solid, and the face culling.
+ * ghost, blended or solid, and the face culling.
  */
 export function instancePipelineKey(batch: InstanceBatch): string {
-  const ghost = batch.ghost ? '|ghost' : '';
+  const ghost = batch.ghost ? '|ghost' : isBlended(batch) ? '|blend' : '';
   const { material } = batch;
   const family =
     material.materialType === 'procedural' ? `procedural+${material.shape}` : material.materialType;
   return `instanced|${family}${ghost}|${materialFaceCulling(material)}`;
 }
 
-// The solid batches, then the blended ones over them: belts, the icons riding over them, then
-// ghosts
-const INSTANCE_LAYER = { gltf: 0, procedural: 0, flow: 1, icon: 2 } as const;
+/** Whether a batch is blended over what is drawn, writing no depth, rather than solid. */
+export function isBlended({ material, ghost }: InstanceBatch): boolean {
+  if (ghost) return true;
+  if (material.materialType === 'gltf') return material.alphaMode === 'blend';
+  return material.materialType !== 'procedural';
+}
+
+// The solid batches, then the blended ones over them: glass, belts, the icons riding over them,
+// then ghosts
+const INSTANCE_LAYER = { gltf: 1, procedural: 0, flow: 2, icon: 3 } as const;
 function instanceLayer(batch: InstanceBatch): number {
-  return batch.ghost ? 3 : INSTANCE_LAYER[batch.material.materialType];
+  if (batch.ghost) return 4;
+  return isBlended(batch) ? INSTANCE_LAYER[batch.material.materialType] : 0;
 }
 
 /** The route of a material: its family's, or the renderer's own (blend or not). */

@@ -1,4 +1,5 @@
 import { sceneEnvironment } from './sceneEnvironment';
+import type { SceneLightCounts } from './sceneLights';
 import { sceneWeather } from './sceneWeather';
 
 // Global scene presentation controls, mutated by stages and the calibration GUI
@@ -172,7 +173,7 @@ export interface ShadowLookup {
 
 export function packSceneLighting(
   out: Float32Array = new Float32Array(SCENE_LIGHTING_BYTE_SIZE / 4),
-  lightCount = 0,
+  lightCounts: SceneLightCounts = { family: 0, scenery: 0 },
   shadow?: ShadowLookup,
   ditherFrame = 0,
   sceneShadow?: ShadowLookup,
@@ -187,7 +188,7 @@ export function packSceneLighting(
   }
   out[7] = sceneSettings.ambientIntensity;
   const yaw = (sceneEnvironment.yaw * Math.PI) / 180;
-  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCount], 8);
+  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCounts.family], 8);
   if (shadow) {
     out.set(shadow.lightViewProj as ArrayLike<number>, 12);
     out.set(shadow.params, 28);
@@ -195,7 +196,15 @@ export function packSceneLighting(
   } else {
     out.fill(0, 12, 36);
   }
-  out.set([ditherFrame, sceneWeather.textureTiling, sceneSettings.worldUnitsPerMetre, 0], 36);
+  out.set(
+    [
+      ditherFrame,
+      sceneWeather.textureTiling,
+      sceneSettings.worldUnitsPerMetre,
+      lightCounts.scenery,
+    ],
+    36,
+  );
   if (sceneShadow) {
     out.set(sceneShadow.lightViewProj, 40);
     out.set(sceneShadow.params, 56);

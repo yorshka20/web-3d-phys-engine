@@ -45,7 +45,7 @@ import {
   MATERIAL_BIND_GROUP_LAYOUT_ID,
 } from '../core/standardMaterialLayout';
 import { ShadingParamsManager } from '../core/ShadingParamsManager';
-import { TextureManager } from '../core/TextureManager';
+import { DEFAULT_CUBE_TEXTURE_ID, TextureManager } from '../core/TextureManager';
 import { BindGroupLayoutVisibility, BufferType, RenderBatch } from '../core/types';
 import type { GlobalUniforms } from '../types';
 import { BlitPass } from './passes/BlitPass';
@@ -58,7 +58,9 @@ import { CullView, InstanceCullStage } from './compute/cull/InstanceCullStage';
 import { FactoryStage } from './compute/factory/FactoryStage';
 import { FieldStage } from './compute/fields/FieldStage';
 import { ComputePass } from './compute/ComputePass';
+import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
+import { ScreenCoverPass } from './passes/ScreenCoverPass';
 import { SharpenPass, sharpenSettings } from './passes/SharpenPass';
 import { UpscalePass } from './passes/UpscalePass';
 import {
@@ -107,12 +109,14 @@ interface FramePasses {
   sceneShadowPass: SceneShadowPass;
   depthPrepass: DepthPrepass;
   forwardPass: ForwardPass;
+  depthOfFieldPass: DepthOfFieldPass;
   bloomPass: BloomPass;
   tonemapPass: TonemapPass;
   taaPass: TAAPass;
   fxaaPass: FXAAPass;
   debugViewPass: DebugViewPass;
   blitPass: BlitPass;
+  screenCoverPass: ScreenCoverPass;
 }
 
 // The key light's shadow maps, one layer each (lighting/character_shadow.wgsl and
@@ -203,12 +207,14 @@ export class WebGPURenderer implements IWebGPURenderer {
   private framePending = false;
   private readonly stopAssetEvictions: () => void;
   private readonly forwardPass: ForwardPass;
+  private readonly depthOfFieldPass: DepthOfFieldPass;
   private readonly bloomPass: BloomPass;
   private readonly tonemapPass: TonemapPass;
   private readonly taaPass: TAAPass;
   private readonly fxaaPass: FXAAPass;
   private readonly debugViewPass: DebugViewPass;
   private readonly blitPass: BlitPass;
+  private readonly screenCoverPass: ScreenCoverPass;
   // Per-frame shading globals (group 3): rebuilt when the scene depth texture is recreated
   private shadingFrameBindGroup?: GPUBindGroup;
   private shadingFrameBindGroupTargets?: SizedTextures;
@@ -350,12 +356,14 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.sceneShadowPass = passes.sceneShadowPass;
     this.depthPrepass = passes.depthPrepass;
     this.forwardPass = passes.forwardPass;
+    this.depthOfFieldPass = passes.depthOfFieldPass;
     this.bloomPass = passes.bloomPass;
     this.tonemapPass = passes.tonemapPass;
     this.debugViewPass = passes.debugViewPass;
     this.taaPass = passes.taaPass;
     this.fxaaPass = passes.fxaaPass;
     this.blitPass = passes.blitPass;
+    this.screenCoverPass = passes.screenCoverPass;
   }
 
   destroy(): void {
@@ -493,6 +501,10 @@ export class WebGPURenderer implements IWebGPURenderer {
       },
       instanceStage,
     );
+    const depthOfFieldPass = new DepthOfFieldPass({
+      getSceneColorTexture: () => this.sizedTextures.sceneColor,
+      getDepthTexture: () => this.sizedTextures.depth,
+    });
     const bloomPass = new BloomPass({
       getInputTexture: () => this.sizedTextures.sceneColor,
       getDepthStencilTexture: () => this.sizedTextures.depth,
@@ -518,6 +530,10 @@ export class WebGPURenderer implements IWebGPURenderer {
       getOutputView: () => this.context.getContext().getCurrentTexture().createView(),
     });
 
+    const screenCoverPass = new ScreenCoverPass({
+      getOutputTexture: () => this.context.getContext().getCurrentTexture(),
+    });
+
     return {
       // In dependency order: a stage reading another's output comes after it
       computePass: new ComputePass([
@@ -536,12 +552,14 @@ export class WebGPURenderer implements IWebGPURenderer {
       sceneShadowPass,
       depthPrepass,
       forwardPass,
+      depthOfFieldPass,
       bloomPass,
       tonemapPass,
       debugViewPass,
       taaPass,
       fxaaPass,
       blitPass,
+      screenCoverPass,
     };
   }
 
@@ -909,6 +927,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Upload default texture data
     this.uploadDefaultGLTFTextureData();
 
+    this.textureManager.createRawTexture(persistent(DEFAULT_CUBE_TEXTURE_ID), {
+      kind: 'raw',
+      format: 'rgba8unorm',
+      width: 1,
+      height: 1,
+      bytesPerTexel: 4,
+      cube: true,
+      data: new Uint8Array(6 * 4),
+    });
+
     console.log('[WebGPURenderer] Created default GLTF textures and samplers');
   }
 
@@ -1060,6 +1088,8 @@ export class WebGPURenderer implements IWebGPURenderer {
         this.sceneShadowPass.preload(frameData),
         this.depthPrepass.preload(frameData),
         this.forwardPass.preload(frameData),
+        this.depthOfFieldPass.preload(frameData.scene.camera),
+        this.screenCoverPass.preload(frameData.scene.cover),
       ]);
     } finally {
       this.encodingDone();
@@ -1091,9 +1121,11 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.gpuPassTimer.beginFrame(commandEncoder);
 
     // pass sequence: depth prepass (sampleable scene depth for screen-space effects),
-    // forward shading into the HDR scene-color target, bloom chain over it, tonemap
+    // forward shading into the HDR scene-color target, the lens' blur when the camera has a
+    // focus, bloom chain over it, tonemap
     // composite+resolve to encoded LDR, then the anti-aliasing stages the scene settings
-    // select (TAA accumulating into its history, FXAA), the sharpen, and the blit that presents.
+    // select (TAA accumulating into its history, FXAA), the sharpen, the blit that presents, and
+    // the fade and bars over it when there are any.
     // While a debug view is selected the debug view pass presents instead of the
     // anti-aliasing stages, and only the passes whose output it shows run.
     const debugView = activeDebugView();
@@ -1118,13 +1150,14 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.computePass.prepare({ ...frameData, cullViews: this.cullViews(frameData) });
     // The light rig first: the SceneLighting uniform carries the rig's count and the shadow
     // map's light camera to the shading.
-    const lightCount = packSceneLights(
+    const lightCounts = packSceneLights(
       this.punctualLightData,
       frameData.scene.lights,
       this.materialFamilies,
     );
     const casters = await this.characterShadowPass.prepare(frameData, this.sceneShadowPass.active);
     const prepassDraws = await this.depthPrepass.prepare(frameData);
+    const lightCount = lightCounts.family + lightCounts.scenery;
     if (lightCount > 0) {
       this.device.queue.writeBuffer(
         this.getPunctualLightBuffer(),
@@ -1139,7 +1172,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       0,
       packSceneLighting(
         this.sceneLightingData,
-        lightCount,
+        lightCounts,
         {
           lightViewProj: this.characterShadowPass.lightViewProj,
           params: this.characterShadowPass.shadowParams(),
@@ -1178,6 +1211,9 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.sceneShadowPass.execute(commandEncoder, frameData);
     this.depthPrepass.execute(commandEncoder, frameData, prepassDraws);
     await this.forwardPass.execute(commandEncoder, frameData);
+    if (debugView === 'off') {
+      this.depthOfFieldPass.execute(commandEncoder, frameData.scene.camera);
+    }
     if (debugView === 'off' || debugView === 'diff') {
       this.bloomPass.execute(commandEncoder);
       this.tonemapPass.execute(
@@ -1219,6 +1255,7 @@ export class WebGPURenderer implements IWebGPURenderer {
       presented = this.sharpenPass.execute(commandEncoder, presented);
     }
     this.blitPass.execute(commandEncoder, presented);
+    this.screenCoverPass.execute(commandEncoder, frameData.scene.cover);
 
     this.submitFrame(commandEncoder);
   }

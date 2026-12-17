@@ -1,6 +1,7 @@
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { SquadMemberComponent } from '../../components/movement/SquadMemberComponent';
+import { InstanceRenderComponent } from '../../components/rendering/InstanceRenderComponent';
 import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import {
@@ -13,13 +14,14 @@ import { MeshRenderComponent } from '../../components/rendering/render/MeshRende
 import type { Entity } from '../../core/ecs/Entity';
 import type { World } from '../../core/ecs/World';
 
-// An entity's own switch: its mesh render component's, else its particle batches', else on
+// An entity's own switch: its mesh render component's, else its particle batches', else its
+// instance batches', else on
 function ownVisible(entity: Entity): boolean {
   const mesh = entity.tryGetComponent(MeshRenderComponent);
   if (mesh) return mesh.visible;
   const particles = entity.tryGetComponent(ParticleRenderComponent);
   if (particles) return particles.visible;
-  return true;
+  return entity.tryGetComponent(InstanceRenderComponent)?.visible ?? true;
 }
 
 // What the skill an entity is casting hides of it now (SkillVisibilityComponent)

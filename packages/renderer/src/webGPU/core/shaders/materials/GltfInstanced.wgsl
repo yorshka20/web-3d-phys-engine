@@ -4,7 +4,8 @@
 // color through the second UV set. With a vertex animation texture, the vertices follow its
 // bones at the instance's frame. With an emission, the emissive map's red channel glows in the
 // instance's colour, its green and blue channels in the batch's. Shaded by the scene's Default Lit model (key light and the
-// baked environment, lighting/default_lit.wgsl); a ghost batch is that colour tinted and
+// baked environment, lighting/default_lit.wgsl), or by its own surroundings
+// (lighting/surroundings.wgsl); a ghost batch is that colour tinted and
 // see-through.
 
 struct InstanceInput {
@@ -24,6 +25,7 @@ struct InstanceBatchUniforms {
     // x: 1 when the batch emits; y: the emissive map's UV set; z: 1 when the emission is
     // multiplied by the base colour; w: 1 when it is kept through the post pass's exposure
     emission: vec4<f32>,
+    // rgb: the green channel's colour; w: the power of n·v the green and blue glow fades by
     emission_green: vec4<f32>,
     emission_blue: vec4<f32>,
     // x: the radius kept clear of the batch about the camera's target, in view half heights
@@ -218,12 +220,19 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
         material.emissive_factor;
     let mask = textureSample(emissive_texture, emissive_sampler, input.emission_uv).rgb;
     if batch.emission.x > 0.0 {
-        let glow = mask.r * input.emission + mask.g * batch.emission_green.rgb +
-            mask.b * batch.emission_blue.rgb;
+        let facing = pow(clamp(dot(surface.normal, view), 1e-4, 1.0), batch.emission_green.w);
+        let glow = mask.r * input.emission +
+            facing * (mask.g * batch.emission_green.rgb + mask.b * batch.emission_blue.rgb);
         emissive += glow * mix(vec3<f32>(1.0), base_color.rgb, batch.emission.z) *
             post_exposure_scale(batch.emission.w);
     }
-    let color = default_lit(surface, view, input.world_position) + emissive;
+    var lit: vec3<f32>;
+    if surroundings.center.w > 0.0 {
+        lit = default_lit_in_surroundings(surface, view, input.world_position);
+    } else {
+        lit = default_lit(surface, view, input.world_position);
+    }
+    let color = lit + emissive;
 
     if batch.ghost.a > 0.0 {
         return vec4<f32>(mix(color, batch.ghost.rgb, 0.6), batch.ghost.a);

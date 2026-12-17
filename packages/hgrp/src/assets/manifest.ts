@@ -121,12 +121,21 @@ export const HGRP_ASSET_KINDS = {
   factoryIcon: /^_factory\/icons\/(?:items\.png|buildings\/[^/]+\.png)$/,
   factoryVat: /^_factory\/vat\/[^/]+\.bin$/,
   // Static scenes (hgrp-cook scenes, formats/scene.ts): the scene list, each scene's tables and
-  // instances, and the geometry and textures every scene shares
+  // instances, a room's reflection cubemap, and the geometry and textures every scene shares
   sceneIndex: /^_scenes\/index\.json$/,
   scene: /^_scenes\/[^/]+\/scene\.json$/,
   sceneInstances: /^_scenes\/[^/]+\/instances\.bin$/,
+  sceneReflection: /^_scenes\/[^/]+\/reflection\.bin$/,
   sceneMesh: /^_scenes\/meshes\/[^/]+\.glb$/,
   sceneTexture: /^_scenes\/textures\/[^/]+\.(?:png|ktx2)$/,
+  // Cutscenes (hgrp-cook cutscene, formats/cutscene.ts): the list, each cutscene's timeline, and
+  // what only it plays: the clips, camera tracks, sounds and lights its timeline names
+  cutsceneIndex: /^_cutscenes\/index\.json$/,
+  cutscene: /^_cutscenes\/[^/]+\/cutscene\.json$/,
+  cutsceneClip: /^_cutscenes\/[^/]+\/clips\/[^/]+\.glb$/,
+  cutsceneCamera: /^_cutscenes\/[^/]+\/cameras\/[^/]+\.json$/,
+  cutsceneLights: /^_cutscenes\/[^/]+\/lights\.json$/,
+  cutsceneSound: /^_cutscenes\/[^/]+\/audio\/[^/]+\.ogg$/,
 } as const;
 
 export const HGRP_CLIP_INDEX = /^(?:_common\/)?[^/]+\/clips\/index\.json$/;

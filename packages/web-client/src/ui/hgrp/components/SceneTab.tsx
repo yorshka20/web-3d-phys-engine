@@ -31,6 +31,8 @@ function SceneryFields() {
   const selected = useScenery((state) => state.selected);
   const loading = useScenery((state) => state.loading);
   const scenes = useScenery((state) => state.scenes);
+  const variant = useScenery((state) => state.variant);
+  const variants = useScenery((state) => state.variants);
   const options: { id: HGRPSceneryId | 'none'; label: string }[] = [
     { id: 'none', label: t.sets.none },
     ...HGRP_SCENERY.map((entry) => ({ id: entry.id, label: t.sets[entry.id] })),
@@ -51,6 +53,17 @@ function SceneryFields() {
           if (world) void selectScenery(world, value as HGRPSceneryId | 'none');
         }}
       />
+      {variants.length > 0 && (
+        <SelectField
+          label={t.setVariant}
+          value={variant ?? variants[0]}
+          options={variants.map((value) => ({ value, label: t.setVariantName(value) }))}
+          onValueChange={(value) => {
+            const world = getWorkbenchWorld();
+            if (world) void selectScenery(world, selected, value);
+          }}
+        />
+      )}
     </>
   );
 }

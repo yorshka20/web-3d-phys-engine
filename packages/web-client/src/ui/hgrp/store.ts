@@ -1290,10 +1290,14 @@ export function selectLookPreset(id: string): void {
 }
 
 /** Shows a set (or none), under the look it opens with when it names one. */
-export function selectScenery(world: World, id: HGRPSceneryId | 'none'): Promise<void> {
+export function selectScenery(
+  world: World,
+  id: HGRPSceneryId | 'none',
+  variant?: string,
+): Promise<void> {
   const scenery = HGRP_SCENERY.find((entry) => entry.id === id);
   if (scenery && 'look' in scenery) selectLookPreset(scenery.look);
-  return selectHGRPScenery(world, id);
+  return selectHGRPScenery(world, id, variant);
 }
 
 /** The stage's air as cells that carry momentum (AIR_PARAMS). */

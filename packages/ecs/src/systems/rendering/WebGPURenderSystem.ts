@@ -454,9 +454,10 @@ export class WebGPURenderSystem extends System {
       width: this.viewport[2],
       height: this.viewport[3],
     };
+    const camera = this.prepareCameraData(); // Pass the camera entity
     return {
       scene: {
-        camera: this.prepareCameraData(), // Pass the camera entity
+        camera,
         lights,
         environment: {
           ambientColor: [0, 0, 0],
@@ -464,6 +465,7 @@ export class WebGPURenderSystem extends System {
         },
         colorAdjustment,
         screenEffects,
+        cover: this.activeCameraEntity?.tryGetComponent(Camera3DComponent)?.cover,
       },
       renderables, // all renderable entities
       particles,
@@ -652,9 +654,7 @@ export class WebGPURenderSystem extends System {
    * Extract render data from a single entity
    */
   private extractEntityRenderData(entity: Entity, preload = false): RenderData[] {
-    const transformComponent = entity.getComponent<Transform3DComponent>(
-      Transform3DComponent.componentName,
-    );
+    const transformComponent = entity.tryGetComponent(Transform3DComponent);
     const renderComponent = entity.tryGetComponent(MeshRenderComponent);
 
     // MeshRenderComponent.visible gates the whole entity here rather than at any
@@ -1155,6 +1155,7 @@ export class WebGPURenderSystem extends System {
       aspect: aspectRatio,
       near: cameraComponent.near,
       far: cameraComponent.far,
+      focus: cameraComponent.projectionMode === 'perspective' ? cameraComponent.focus : undefined,
     };
   }
 }

@@ -657,6 +657,8 @@ const en = {
     set: 'Set',
     sets: { none: 'None', sponza: 'Sponza', meadow: 'Meadow' },
     setLoading: (label: string) => `${label} (loading…)`,
+    setVariant: 'Set lighting',
+    setVariantName: (stars: string) => `${stars}★`,
   },
   about: {
     title: 'About HGRP Viewer',
@@ -1338,6 +1340,8 @@ const zh: Messages = {
     set: '布景',
     sets: { none: '无', sponza: 'Sponza 中庭', meadow: '林间草地' },
     setLoading: (label) => `${label}（加载中…）`,
+    setVariant: '场景灯光',
+    setVariantName: (stars) => `${stars}★`,
   },
   about: {
     title: '关于 HGRP Viewer',

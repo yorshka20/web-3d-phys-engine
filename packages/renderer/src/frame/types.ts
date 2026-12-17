@@ -40,6 +40,44 @@ export interface CameraData {
   aspect: number; // Aspect ratio (width/height)
   near: number; // Near clipping plane distance
   far: number; // Far clipping plane distance
+
+  // The lens' focus (perspective only); absent, everything is sharp
+  focus?: CameraFocus;
+}
+
+/** How what the camera sees is blurred by its distance: as a lens does, or over a range. */
+export type CameraFocus = LensFocus | RangeFocus;
+
+/**
+ * Where a lens is focused and how much it blurs what lies off it. A point at a depth d is drawn
+ * as a disc |1 − distance / d| times `blur` across.
+ */
+export interface LensFocus {
+  // World units along the view
+  distance: number;
+  // The diameter of the disc a point infinitely far away is drawn as, as a share of the
+  // picture's height
+  blur: number;
+}
+
+/**
+ * `near` is blurred most up to its start and sharp from its end on; `far` is sharp up to its start
+ * and blurred most from its end on. An end left out blurs nothing.
+ */
+export interface RangeFocus {
+  near?: BlurRange;
+  far?: BlurRange;
+  distance?: undefined;
+  blur?: undefined;
+}
+
+export interface BlurRange {
+  // World units along the view, the start the nearer of the two
+  start: number;
+  end: number;
+  // The radius of the disc a point is drawn as where it is blurred most, as a share of the
+  // picture's height
+  radius: number;
 }
 
 export enum LightType {
@@ -64,6 +102,8 @@ export interface BaseLightData extends Partial<FamilyLightData> {
   // light contributes
   weight: number;
   castShadow: boolean;
+  // Lights the Default Lit surfaces (the scenery) too, not only the material family that takes it
+  lightsScenery?: boolean;
 }
 
 export interface DirectionalLightData extends BaseLightData {
@@ -192,6 +232,8 @@ export interface RenderMaterialOverride {
   vectors: Readonly<Record<string, readonly [number, number, number, number]>>;
   // Property name -> texture URL
   textures: Readonly<Record<string, string>>;
+  // Whether an override's texture is sampled as sRGB, by property; absent, as the property's slot is
+  textureSrgb?: Readonly<Record<string, boolean>>;
 }
 
 /** An extra material drawn over a draw's geometry (an additive-material entity VFX). */
@@ -333,10 +375,34 @@ export interface InstanceEmission {
   // Linear HDR colours of the green and blue channels; black when absent
   green?: [number, number, number];
   blue?: [number, number, number];
+  // How the green and blue glow fades where the surface is seen at an angle, as light from beneath
+  // it does: by this power of n·v. 0 when absent
+  falloff?: number;
   // Multiplied by the surface's base colour
   albedo: boolean;
   // Kept as authored through the post pass's exposure
   ignoreExposure: boolean;
+}
+
+/**
+ * What surrounds a batch that stands in a room of its own, in place of the scene's key light and
+ * environment: the light of the room as a reflection probe saw it. The local lights (LightData
+ * `lightsScenery`) are not in it.
+ */
+export interface InstanceSurroundings {
+  // A registered cubemap, its levels prefiltered as the baked environment's are
+  reflection: string;
+  // World space: where the probe stands, and the box its reflections are projected onto (absent:
+  // they are infinitely far)
+  center: Vec3;
+  box?: { min: Vec3; max: Vec3 };
+  intensity: number;
+  /**
+   * The irradiance a white surface reflects, as second order spherical harmonics: the rows
+   * (r g b of) `dot(row, (n, 1))`, then (r g b of) `dot(row, (xy, yz, zz, zx))`, then the r g b
+   * factors of xx - yy.
+   */
+  irradiance: Float32Array; // 7 × vec4
 }
 
 // A texture of equal cells over a batch's base color, laid onto the mesh's second UV set: one
@@ -430,6 +496,8 @@ export interface InstanceBatch {
   tinted?: boolean;
   // Emission from the material's emissive map: a glTF material's batch only
   emission?: InstanceEmission;
+  // Lit by these in place of the scene's key light and environment: a glTF material's batch only
+  surroundings?: InstanceSurroundings;
   // World-space box around every instance: a batch with one is skipped while it lies outside
   // the camera's view; one without is always drawn
   bounds?: { min: Vec3; max: Vec3 };
@@ -471,6 +539,18 @@ export interface SceneData {
   // The screen-space effects the tone mapping applies to the whole picture (the effects'
   // VFXPP components)
   screenEffects: SceneScreenEffects;
+  // What is laid over the finished picture; absent, nothing
+  cover?: ScreenCover;
+}
+
+/** A fade over the finished picture, and the bars that cut it to an aspect, over the fade. */
+export interface ScreenCover {
+  // The share of `color` in the picture, 0..1
+  fade: number;
+  // Display-referred: what the screen shows at a fade of 1
+  color: Vec3;
+  // Width / height of the picture between black bars; absent, the whole screen
+  aspect?: number;
 }
 
 export interface SceneColorAdjustment {
