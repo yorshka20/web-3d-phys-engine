@@ -26,16 +26,17 @@ import { hgrpWorldMount } from './worldWeapons';
 const FIGHT_CLIPS: readonly HGRPClipTag[] = ['battle'];
 const WORLD_CLIPS: readonly HGRPClipTag[] = ['world'];
 
-// The weapon types that float beside their holder rather than hang on the back: the arts units,
-// whose fight mounts are points around the body (Custom1–5) rather than a hand
-const FLOATING_TYPES: readonly string[] = ['funnel'];
+// The weapon types carried on the back when they are put away: the blades. A pistol's idle mount
+// is a spine bone, inside the body, its display config keeping it out of sight there, and an arts
+// unit has no place to rest either
+const BACK_TYPES: readonly string[] = ['sword', 'claym', 'lance'];
 
 // Per copy of the weapon, where the world carries it: on its fight MountPoint in the battle
 // clips and its idle one in the open world's. The Character Info and team clips keep the
 // slot's socket, the display config's: endminf holds her sword in the left hand there, in the
-// right in battle and on her back in between. Where a clip puts it away it rests at `stow`: an
-// arts unit at its fight mount, floating beside its holder, any other weapon at its idle one,
-// on the back. Empty where the battle data or a mount is missing.
+// right in battle and on her back in between. Where a clip puts a blade away it rests at `stow`,
+// its idle mount on the back; any other weapon has no idle place and is hidden then. Empty where
+// the battle data or a mount is missing.
 async function worldSockets(
   content: HGRPContent,
   character: HGRPCharacter,
@@ -54,7 +55,7 @@ async function worldSockets(
     console.error(`[hgrp] ${character.label}: battle.json failed to load`, error);
   }
   if (!mounts) return none;
-  const floating = FLOATING_TYPES.includes(slot.type);
+  const onBack = BACK_TYPES.includes(slot.type) && (slot.show?.idle ?? false);
   return slot.sockets.map((socket) => {
     const at = (state: 'idle' | 'fight'): SocketPlace | undefined => {
       const target = socket.mount?.[state];
@@ -72,11 +73,11 @@ async function worldSockets(
       return { node: mount.node, local };
     };
     const fight = at('fight');
-    const idle = at('idle');
+    const idle = onBack ? at('idle') : undefined;
     return {
       fight: fight && { ...fight, tags: FIGHT_CLIPS },
       idle: idle && { ...idle, tags: WORLD_CLIPS },
-      stow: floating ? (fight ?? idle) : idle,
+      stow: idle,
     };
   });
 }
