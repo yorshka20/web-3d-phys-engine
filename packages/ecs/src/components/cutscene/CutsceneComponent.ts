@@ -44,6 +44,7 @@ export interface CutsceneComponentProps {
   hold?: boolean;
   onHold?: () => void;
   onShot?: (shot: SequenceItem) => void;
+  onTime?: (time: number) => void;
   handBack?: (() => void)[];
 }
 
@@ -72,6 +73,7 @@ export class CutsceneComponent extends Component {
   hold = false;
   onHold: (() => void) | undefined = undefined;
   onShot: ((shot: SequenceItem) => void) | undefined = undefined;
+  onTime: ((time: number) => void) | undefined = undefined;
   // The shot last told of
   shot: SequenceItem | undefined = undefined;
   // The time was set rather than run to: nothing that happens in between happens
@@ -119,6 +121,7 @@ export class CutsceneComponent extends Component {
     this.hold = props.hold ?? false;
     this.onHold = props.onHold;
     this.onShot = props.onShot;
+    this.onTime = props.onTime;
     this.shot = undefined;
     this.handBack = props.handBack ?? [];
     this.shots = [...props.cutscene.shots].sort((a, b) => a.start - b.start);

@@ -4,19 +4,25 @@ import type { HGRPAssetSet } from '../assets/assetSet';
 import { hgrpCutsceneFile, type HGRPCutsceneSky } from '../formats/cutscene';
 import { equirectOf } from './skyImage';
 
-export interface HGRPLoadedSky extends HGRPCutsceneSky {
+/** A sun and sky of a cutscene (HGRPCutsceneSky), its cubemap read. */
+export type HGRPLoadedSky = Omit<HGRPCutsceneSky['skies'][number], 'cubemap'> & {
   readonly image: EquirectImage;
-}
+};
 
-/** The sun and sky the cutscene `id` brings; undefined for one the set has none for. */
+/** The suns and skies the cutscene `id` brings, by start; undefined for one the set has none for. */
 export async function loadHGRPCutsceneSky(
   assets: HGRPAssetSet,
   id: string,
-): Promise<HGRPLoadedSky | undefined> {
+): Promise<readonly HGRPLoadedSky[] | undefined> {
   const file = assets.file(hgrpCutsceneFile(id, 'sky.json'));
   if (!file) return undefined;
-  const sky = await readJson<HGRPCutsceneSky>(file);
-  const map = assets.file(hgrpCutsceneFile(id, sky.cubemap.file));
-  if (!map) throw new Error(`[hgrp] cutscene ${id}: no ${sky.cubemap.file} in the asset set`);
-  return { ...sky, image: equirectOf(await map.read(), sky.cubemap.size) };
+  const { skies, cubemaps } = await readJson<HGRPCutsceneSky>(file);
+  const images = await Promise.all(
+    cubemaps.map(async ({ file: name, size }) => {
+      const map = assets.file(hgrpCutsceneFile(id, name));
+      if (!map) throw new Error(`[hgrp] cutscene ${id}: no ${name} in the asset set`);
+      return equirectOf(await map.read(), size);
+    }),
+  );
+  return skies.map(({ cubemap, ...sky }) => ({ ...sky, image: images[cubemap] }));
 }

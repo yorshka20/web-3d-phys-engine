@@ -5,47 +5,50 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { hgrpContent } from './characters';
 import { hgrpEnvironment, setHGRPSky } from './environment';
 
-/** A cutscene's own sun and sky standing by, whatever set it plays in. */
+/** A cutscene's own suns and skies standing by, whatever set it plays in. */
 export interface HGRPCutsceneLight {
-  /** Lights the stage by them; they are seen where the set is open to the sky. */
-  show(): void;
+  /**
+   * Lights the stage by the one of `time`; they are seen where the set is open to the sky. The
+   * cutscene's lamps are exposed with them.
+   */
+  show(time: number): void;
   /** Puts the stage's own light back, but for what was changed since. */
   remove(): void;
 }
 
-// The light the stage's picture is calibrated for, sun and ambient together (sceneSettings' own)
-const CALIBRATED_LIGHT = sceneSettings.lightIntensity + sceneSettings.ambientIntensity;
-const LUMINANCE = [0.2126, 0.7152, 0.0722];
-
-/** Loads the sun and sky the cutscene `id` brings; undefined for one without. */
+/** Loads the suns and skies the cutscene `id` brings; undefined for one without. */
 export async function loadHGRPCutsceneLight(id: string): Promise<HGRPCutsceneLight | undefined> {
-  const sky = await loadHGRPCutsceneSky(hgrpContent().assets, id);
-  if (!sky) return undefined;
+  const skies = await loadHGRPCutsceneSky(hgrpContent().assets, id);
+  if (!skies) return undefined;
+  let shown: HGRPLoadedSky | undefined;
   let giveBack = () => {};
   return {
-    show() {
+    show(time) {
+      const sky = skies.filter(({ start }) => start <= time).at(-1) ?? skies[0];
+      if (sky === shown) return;
       giveBack();
       giveBack = lightBy(sky);
+      shown = sky;
     },
     remove() {
       giveBack();
       giveBack = () => {};
+      shown = undefined;
     },
   };
 }
 
-// The cutscene's light is in the exposed light of the game's picture, whose eye adapts to the whole
-// of it: the balance of sun and sky is kept, and their sum brought to what the stage's exposure is
-// for
-function lightBy({ sun, ambient, image }: HGRPLoadedSky): () => void {
-  const direct = sun.intensity * sun.color.reduce((sum, c, k) => sum + c * LUMINANCE[k], 0);
-  const level = CALIBRATED_LIGHT / (direct + ambient);
+function lightBy({ exposure, sun, ambient, image }: HGRPLoadedSky): () => void {
+  const level = sceneSettings.exposure / exposure;
   const undo = [
     override(sceneSettings, {
+      exposure,
       lightDirection: [...sun.direction],
       lightColor: [...sun.color],
-      lightIntensity: sun.intensity * level,
-      ambientIntensity: ambient * level,
+      lightIntensity: sun.intensity,
+      ambientIntensity: ambient,
+      // The backdrop is no part of the cutscene: it stays as bright as it was
+      clearColor: sceneSettings.clearColor.map((c) => c * level) as [number, number, number],
     }),
     override(sceneEnvironment, { source: 'hdri', hdri: image, yaw: 0 }),
   ];

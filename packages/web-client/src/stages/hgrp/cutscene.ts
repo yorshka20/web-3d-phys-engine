@@ -250,6 +250,7 @@ async function open(
         const ground = grounds?.get(shot);
         if (ground !== undefined) floorAt(groundY + (position[1] + ground) * globalScale);
       },
+      onTime: (time) => light?.show(time),
       onEnd: () => {
         if (grounds) floorAt(height);
         playing = undefined;
@@ -259,7 +260,6 @@ async function open(
       },
     });
     set?.show();
-    light?.show();
     if (holdAt !== undefined) clock()?.seek(holdAt);
     hgrpCutscenes.setState({
       opening: undefined,

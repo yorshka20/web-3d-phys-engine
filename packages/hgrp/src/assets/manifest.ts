@@ -137,14 +137,14 @@ export const HGRP_ASSET_KINDS = {
   sceneMesh: /^_scenes\/meshes\/[^/]+\.glb$/,
   sceneTexture: /^_scenes\/textures\/[^/]+\.(?:png|ktx2)$/,
   // Cutscenes (hgrp-cook cutscene, formats/cutscene.ts): the list, each cutscene's timeline, and
-  // what only it plays: the clips, camera tracks, sounds and lights its timeline names, its sun and sky
+  // what only it plays: the clips, camera tracks, sounds and lights its timeline names, its suns and skies
   cutsceneIndex: /^_cutscenes\/index\.json$/,
   cutscene: /^_cutscenes\/[^/]+\/cutscene\.json$/,
   cutsceneClip: /^_cutscenes\/[^/]+\/clips\/[^/]+\.glb$/,
   cutsceneCamera: /^_cutscenes\/[^/]+\/cameras\/[^/]+\.json$/,
   cutsceneLights: /^_cutscenes\/[^/]+\/lights\.json$/,
   cutsceneSky: /^_cutscenes\/[^/]+\/sky\.json$/,
-  cutsceneSkyMap: /^_cutscenes\/[^/]+\/sky\.bin$/,
+  cutsceneSkyMap: /^_cutscenes\/[^/]+\/sky_\d+\.bin$/,
   // The pieces of scenery that play in it
   cutsceneProp: /^_cutscenes\/[^/]+\/props\/[^/]+\.glb$/,
   cutsceneSound: /^_cutscenes\/[^/]+\/audio\/[^/]+\.ogg$/,

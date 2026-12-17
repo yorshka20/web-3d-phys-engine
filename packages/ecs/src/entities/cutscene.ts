@@ -58,6 +58,8 @@ export interface PlayCutsceneProps {
   onHold?: () => void;
   // Called as the picture cuts, with the shot cut to, sought or played to
   onShot?: (shot: SequenceItem) => void;
+  // Called at every frame with the time it shows, before the frame is drawn
+  onTime?: (time: number) => void;
   // Called when it is over, skipped or at its end, with everything handed back
   onEnd?: () => void;
 }
@@ -200,6 +202,7 @@ export function playCutscene(world: World, props: PlayCutsceneProps): Entity {
       hold: props.hold,
       onHold: props.onHold,
       onShot: props.onShot,
+      onTime: props.onTime,
       handBack,
     },
   );

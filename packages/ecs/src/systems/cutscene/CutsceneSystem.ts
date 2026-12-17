@@ -56,6 +56,7 @@ export class CutsceneSystem extends System {
         scene.shot = shot;
         scene.onShot?.(shot);
       }
+      scene.onTime?.(scene.time);
       for (const player of scene.players) {
         const actor = this.world.getEntityById(player.entity);
         if (actor) this.follow(scene, player, actor);

@@ -49,18 +49,26 @@ export function hgrpCutsceneFile(id: string, source: string): string {
 }
 
 /**
- * _cutscenes/<id>/sky.json, of a cutscene with its own sun and sky: in the exposed light of the
- * game's picture, the engine's frame.
+ * _cutscenes/<id>/sky.json, of a cutscene with suns and skies of its own: one lights it from its
+ * start until the next one's, the first from 0, in the engine's frame. The levels are pre-exposed as
+ * the cutscene's lamps are, and all of them are shown `exposure` times over.
  */
 export interface HGRPCutsceneSky {
-  // `direction` is toward it; `color` linear RGB, before intensity
-  sun: {
-    direction: [number, number, number];
-    color: [number, number, number];
-    intensity: number;
-  };
-  // The ambient light a white surface reflects at most, over the ways it can face
-  ambient: number;
-  // What it looks like: a cubemap beside this file, laid out as HGRPSceneReflection.file
-  cubemap: { file: string; size: number; mips: number };
+  skies: {
+    // Seconds
+    start: number;
+    exposure: number;
+    // `direction` is toward it; `color` linear RGB, before intensity
+    sun: {
+      direction: [number, number, number];
+      color: [number, number, number];
+      intensity: number;
+    };
+    // The ambient light a white surface reflects at most, over the ways it can face
+    ambient: number;
+    // What it looks like, in `cubemaps`
+    cubemap: number;
+  }[];
+  // Beside this file, laid out as HGRPSceneReflection.file
+  cubemaps: { file: string; size: number; mips: number }[];
 }
