@@ -207,6 +207,7 @@ import {
   hgrpPreviewEyes,
   leaveHGRPPreviewEyes,
 } from '../../stages/hgrp/previewEyes';
+import { hgrpCutscenes } from '../../stages/hgrp/cutscene';
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
 import { frameSampleStore } from './frameSample';
@@ -292,9 +293,14 @@ export interface WorkbenchControl {
   timeScale: number;
 }
 
+/** What there is to put on the stage: its characters, or a cutscene that takes it whole. */
+export type RosterTabId = 'characters' | 'cutscenes';
+
 export interface WorkbenchLayoutState {
   topBarOpen: boolean;
   rosterOpen: boolean;
+  // What the left panel lists
+  rosterTab: RosterTabId;
   transportOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
@@ -325,6 +331,7 @@ function layoutDefaults(): WorkbenchLayoutState {
   return {
     topBarOpen: true,
     rosterOpen: true,
+    rosterTab: 'characters',
     transportOpen: true,
     inspectorOpen: false,
     inspectorTab: 'stage',
@@ -350,6 +357,7 @@ function readLayoutMemory(): WorkbenchLayoutState {
     return {
       topBarOpen: typeof parsed.topBarOpen === 'boolean' ? parsed.topBarOpen : defaults.topBarOpen,
       rosterOpen: typeof parsed.rosterOpen === 'boolean' ? parsed.rosterOpen : defaults.rosterOpen,
+      rosterTab: parsed.rosterTab === 'cutscenes' ? 'cutscenes' : defaults.rosterTab,
       transportOpen:
         typeof parsed.transportOpen === 'boolean' ? parsed.transportOpen : defaults.transportOpen,
       inspectorOpen:
@@ -806,6 +814,15 @@ export function setRosterOpen(open: boolean): void {
   setLayout({ rosterOpen: open });
 }
 
+/** Opens the left panel on `tab`. */
+export function openRoster(tab: RosterTabId): void {
+  setLayout({ rosterOpen: true, rosterTab: tab });
+}
+
+export function setRosterTab(tab: RosterTabId): void {
+  setLayout({ rosterTab: tab });
+}
+
 export function setTransportOpen(open: boolean): void {
   setLayout({ transportOpen: open });
 }
@@ -1192,6 +1209,7 @@ export function isFirstPerson(): boolean {
 
 /** Whether the camera can go to a character's eyes, or is there. */
 export function canToggleFirstPerson(): boolean {
+  if (hgrpCutscenes.getState().shown) return false;
   return isControlling() ? !hgrpFreeCamera() : subjectHGRPCharacter()?.entity !== undefined;
 }
 

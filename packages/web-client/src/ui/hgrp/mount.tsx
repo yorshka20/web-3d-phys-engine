@@ -7,6 +7,7 @@ import { MobileWorkbenchApp } from './components/MobileWorkbenchApp';
 import { WorkbenchApp } from './components/WorkbenchApp';
 import { isMobileDevice } from '@ecs/utils/platform';
 import { HGRP_SQUAD_SIZE } from '../../stages/hgrp/control';
+import { connectCutscene } from './cutscene';
 import { connectEditor } from './editor';
 import {
   connectHGRPWorkbench,
@@ -46,6 +47,7 @@ export function mountHGRPWorkbench(world: World): () => void {
 
   const disconnect = connectHGRPWorkbench(world);
   const disconnectEditor = connectEditor();
+  const disconnectCutscene = connectCutscene();
   const root = createRoot(host);
   root.render(usesMobileUI() ? <MobileWorkbenchApp /> : <WorkbenchApp />);
 
@@ -189,6 +191,7 @@ export function mountHGRPWorkbench(world: World): () => void {
     for (const off of offSquad) off();
     for (const off of offSkills) off();
     root.unmount();
+    disconnectCutscene();
     disconnectEditor();
     disconnect();
     host.remove();

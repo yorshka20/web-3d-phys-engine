@@ -8,6 +8,8 @@ import { type HGRPSceneryState, hgrpScenery } from '../../../stages/hgrp/scenery
 import type { Locale, Text } from '../../i18n/text';
 import { type CombatStatusView, combatStatus } from '../combatStatus';
 import { type ControlStateView, controlState } from '../controlState';
+import { type HGRPCutscenesState, hgrpCutscenes } from '../../../stages/hgrp/cutscene';
+import { cutsceneTime } from '../cutscene';
 import { editor, editorTime, type EditorState } from '../editor';
 import { type PerformanceView, performanceView } from '../performance';
 import { preferences, type PreferenceState } from '../preferences';
@@ -88,4 +90,14 @@ export function useEditor<T>(selector: (state: EditorState) => T): T {
 /** The editor timeline's time, re-rendering the component every frame it moves. */
 export function useEditorTime(): number {
   return useStore(editorTime);
+}
+
+/** One part of the cutscenes' state, re-rendering the component when it changes. */
+export function useCutscenes<T>(selector: (state: HGRPCutscenesState) => T): T {
+  return useStore(hgrpCutscenes, selector);
+}
+
+/** The playing cutscene's time, re-rendering the component every frame it moves. */
+export function useCutsceneTime(): number {
+  return useStore(cutsceneTime);
 }

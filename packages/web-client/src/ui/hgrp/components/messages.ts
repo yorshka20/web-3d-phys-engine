@@ -64,6 +64,7 @@ const en = {
     rosterOpen: 'Switch characters on in the roster to bring them on stage.',
     rosterClosed: 'Open the roster and switch characters on to bring them on stage.',
     openRoster: 'Open roster',
+    openCutscenes: 'Watch a cutscene',
   },
   load: {
     loading: (name: string) => `Loading ${name}`,
@@ -192,6 +193,22 @@ const en = {
   shortcuts: {
     title: 'Keyboard shortcuts',
     description: 'Shortcuts are ignored while typing inside inputs or search fields.',
+  },
+  cutscene: {
+    title: 'Cutscenes',
+    expand: 'Expand the cutscenes',
+    play: (name: string) => `Play ${name}`,
+    search: 'Search cutscenes…',
+    noMatch: 'No cutscene matches',
+    kinds: { story: 'Story', gacha: 'Recruit performances' },
+    loading: 'loading',
+    timeline: 'Cutscene timeline',
+    restart: 'From the beginning',
+    skip: 'Skip (Esc)',
+    dismiss: 'Close',
+    failed: (error: string) => `The cutscene did not open: ${error}`,
+    missing: (names: string) => `Not in the asset set: ${names}`,
+    missingLabel: 'Parts are missing',
   },
   transport: {
     emotionLabel: 'Expression',
@@ -739,6 +756,7 @@ const zh: Messages = {
     rosterOpen: '在角色列表里打开开关，角色就会上场。',
     rosterClosed: '打开角色列表并打开开关，角色就会上场。',
     openRoster: '打开角色列表',
+    openCutscenes: '看过场',
   },
   load: {
     loading: (name) => `正在加载${name}`,
@@ -860,6 +878,22 @@ const zh: Messages = {
   shortcuts: {
     title: '键盘快捷键',
     description: '在输入框或搜索框里打字时，快捷键不生效。',
+  },
+  cutscene: {
+    title: '过场',
+    expand: '展开过场列表',
+    play: (name) => `播放${name}`,
+    search: '搜索过场…',
+    noMatch: '没有匹配的过场',
+    kinds: { story: '剧情', gacha: '抽卡演出' },
+    loading: '载入中',
+    timeline: '过场时间轴',
+    restart: '从头播放',
+    skip: '跳过（Esc）',
+    dismiss: '关闭',
+    failed: (error) => `过场没能打开：${error}`,
+    missing: (names) => `资产集里没有：${names}`,
+    missingLabel: '有内容缺失',
   },
   transport: {
     emotionLabel: '表情',

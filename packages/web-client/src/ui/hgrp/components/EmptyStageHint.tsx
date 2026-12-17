@@ -1,8 +1,8 @@
 import { Button } from '@radix-ui/themes';
-import { ArrowLeft, Users } from 'lucide-react';
-import { setRosterOpen } from '../store';
+import { ArrowLeft, Clapperboard, Users } from 'lucide-react';
+import { openRoster } from '../store';
 import { useMessages } from './messages';
-import { useWorkbench } from './hooks';
+import { useCutscenes, useWorkbench } from './hooks';
 
 // The stage opens empty; until a character is on stage (or on its way), the middle of the
 // screen says where they come from. It blocks nothing: the roster it points at stays usable.
@@ -11,8 +11,12 @@ export function EmptyStageHint() {
     state.characters.some((character) => character.onStage || character.loading),
   );
   const rosterOpen = useWorkbench((state) => state.layout.rosterOpen);
+  const choosingCutscene = useWorkbench(
+    ({ layout }) => layout.rosterOpen && layout.rosterTab === 'cutscenes',
+  );
+  const hasCutscenes = useCutscenes((state) => state.list.length > 0);
   const t = useMessages().emptyStage;
-  if (staged) {
+  if (staged || choosingCutscene) {
     return null;
   }
   return (
@@ -30,8 +34,13 @@ export function EmptyStageHint() {
           )}
         </div>
         {!rosterOpen && (
-          <Button size="2" variant="soft" onClick={() => setRosterOpen(true)}>
+          <Button size="2" variant="soft" onClick={() => openRoster('characters')}>
             <Users size={14} /> {t.openRoster}
+          </Button>
+        )}
+        {hasCutscenes && (
+          <Button size="2" variant="soft" color="gray" onClick={() => openRoster('cutscenes')}>
+            <Clapperboard size={14} /> {t.openCutscenes}
           </Button>
         )}
       </div>

@@ -316,6 +316,49 @@
   margin-left: auto;
 }
 
+.hgrp-cutscene-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hgrp-cutscene-kind {
+  margin: 4px 4px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hgrp-text-muted);
+}
+
+.hgrp-cutscene-item {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hgrp-cutscene-item .hgrp-cmdk-meta {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.hgrp-cutscene-play {
+  flex-shrink: 0;
+  color: var(--hgrp-accent);
+}
+
+.hgrp-cutscene-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The lines stand clear of the cutscene's transport while it shows */
+body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
+  --cutscene-subtitles-bottom: 110px;
+}
+
 .hgrp-timeline-row {
   display: flex;
   align-items: center;
