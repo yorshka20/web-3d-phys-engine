@@ -9,6 +9,13 @@ export interface HGRPSceneIndex {
   scenes: { id: string; name: string; kind: string; file: string }[];
 }
 
+/** A map's UVs: those of a set, uv · scale + offset. */
+export interface HGRPSceneUv {
+  uvSet: 0 | 1;
+  scale: [number, number];
+  offset: [number, number];
+}
+
 export interface HGRPSceneMaterial {
   name: string;
   /**
@@ -27,6 +34,10 @@ export interface HGRPSceneMaterial {
     /** Multiplied by the surface's base colour. */
     albedo: boolean;
   };
+  /** How the base color map is laid out where it is not the first UV set as it is. */
+  baseColorUv?: HGRPSceneUv;
+  /** The same of the normal and ORM maps. */
+  surfaceUv?: HGRPSceneUv;
   /** Linear RGBA. */
   baseColor: [number, number, number, number];
   metallic: number;
@@ -92,13 +103,19 @@ export interface HGRPSceneReflection {
   irradiance: number[];
 }
 
+/** The `kind` of a level cut to what one cutscene's cameras see: a set for that cutscene alone. */
+export const HGRP_CUTSCENE_SCENE = 'cutscene';
+
 /** _scenes/<id>/scene.json */
 export interface HGRPScene {
   schemaVersion: number;
   id: string;
   name: string;
   kind: string;
-  /** Where a figure enters the scene, and the degrees about +y it faces. */
+  /**
+   * Where a figure enters the scene, and the degrees about +y it faces; a cutscene's own scene has
+   * the cutscene stand there.
+   */
   spawn: { position: [number, number, number]; yaw: number };
   bounds: { min: [number, number, number]; max: [number, number, number] };
   /** Geometry glbs under _scenes/: one primitive per submesh, no materials. */

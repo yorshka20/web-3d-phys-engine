@@ -55,4 +55,16 @@ struct GLTFPBRMaterial {
     
     // alpha related
     alpha_cutoff: f32,                     // MASK mode threshold, default 0.5
+
+    // xy: scale, zw: offset of the base color map's UVs, then of the normal, metallic-roughness
+    // and occlusion maps'
+    base_color_tiling: vec4<f32>,
+    surface_tiling: vec4<f32>,
+    // x: the base color map's UV set; y: the other maps'
+    uv_sets: vec4<f32>,
+}
+
+// A map's UVs in its set (0 or 1) and tiling
+fn gltf_map_uv(uv0: vec2<f32>, uv1: vec2<f32>, uv_set: f32, tiling: vec4<f32>) -> vec2<f32> {
+    return select(uv0, uv1, uv_set > 0.0) * tiling.xy + tiling.zw;
 }

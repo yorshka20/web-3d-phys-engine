@@ -786,7 +786,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         // Material uniforms
         {
           binding: 0,
-          visibility: GPUShaderStage.FRAGMENT,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
           buffer: { type: 'uniform' },
         },
         // Base color texture and sampler

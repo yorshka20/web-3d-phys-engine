@@ -81,6 +81,11 @@ export const HGRP_ASSET_KINDS = {
   enemyModel:
     /^_enemies\/(?!textures\/)[^/]+\/(?:[^/]+\.glb|preset\.json|avatar(?:\.binding)?\.json|clips\/[^/]+\.glb)$/,
   enemyTexture: /^_enemies\/textures\/[^/]+\.(?:png|ktx2)$/,
+  // The people nobody plays (hgrp-cook convert convertNpcLibrary, formats/npcs.ts): the index, per
+  // person the model and preset, the textures shared
+  npcIndex: /^_npcs\/index\.json$/,
+  npcModel: /^_npcs\/(?!textures\/)[^/]+\/(?:[^/]+\.glb|preset\.json)$/,
+  npcTexture: /^_npcs\/textures\/[^/]+\.(?:png|ktx2)$/,
   // The effect library (hgrp-cook vfx): the effects with their materials, published in
   // packs by the folders naming them (hgrp-cook vfx-packs), and the meshes and textures
   // they share; a character's triggers name its effects
@@ -129,12 +134,16 @@ export const HGRP_ASSET_KINDS = {
   sceneMesh: /^_scenes\/meshes\/[^/]+\.glb$/,
   sceneTexture: /^_scenes\/textures\/[^/]+\.(?:png|ktx2)$/,
   // Cutscenes (hgrp-cook cutscene, formats/cutscene.ts): the list, each cutscene's timeline, and
-  // what only it plays: the clips, camera tracks, sounds and lights its timeline names
+  // what only it plays: the clips, camera tracks, sounds and lights its timeline names, its sun and sky
   cutsceneIndex: /^_cutscenes\/index\.json$/,
   cutscene: /^_cutscenes\/[^/]+\/cutscene\.json$/,
   cutsceneClip: /^_cutscenes\/[^/]+\/clips\/[^/]+\.glb$/,
   cutsceneCamera: /^_cutscenes\/[^/]+\/cameras\/[^/]+\.json$/,
   cutsceneLights: /^_cutscenes\/[^/]+\/lights\.json$/,
+  cutsceneSky: /^_cutscenes\/[^/]+\/sky\.json$/,
+  cutsceneSkyMap: /^_cutscenes\/[^/]+\/sky\.bin$/,
+  // The pieces of scenery that play in it
+  cutsceneProp: /^_cutscenes\/[^/]+\/props\/[^/]+\.glb$/,
   cutsceneSound: /^_cutscenes\/[^/]+\/audio\/[^/]+\.ogg$/,
 } as const;
 

@@ -47,6 +47,9 @@ struct InstancedVertexOutput {
     // The emissive map's UV, and the colour of its red channel
     @location(7) emission_uv: vec2<f32>,
     @location(8) @interpolate(flat) emission: vec3<f32>,
+    // The base color map's UV, and the normal, roughness and occlusion maps'
+    @location(9) base_uv: vec2<f32>,
+    @location(10) surface_uv: vec2<f32>,
 }
 
 @group(1) @binding(1) var<uniform> batch: InstanceBatchUniforms;
@@ -169,6 +172,10 @@ fn vs_main(input: GLTFVertexInput, instance: InstanceInput) -> InstancedVertexOu
 
     output.uv0 = input.texcoord_0;
     output.uv1 = input.texcoord_1;
+    output.base_uv = gltf_map_uv(
+        input.texcoord_0, input.texcoord_1, material.uv_sets.x, material.base_color_tiling);
+    output.surface_uv = gltf_map_uv(
+        input.texcoord_0, input.texcoord_1, material.uv_sets.y, material.surface_tiling);
     output.emission_uv = select(input.texcoord_0, input.texcoord_1, batch.emission.y > 0.0);
     output.emission = decode_instance_emission(instance.params.zw);
     if batch.atlas.z > 0.0 {
@@ -189,7 +196,7 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
     if camera_clearance_cut(input.world_position, input.position.xy) {
         discard;
     }
-    var base_color = textureSample(base_color_texture, base_color_sampler, input.uv0);
+    var base_color = textureSample(base_color_texture, base_color_sampler, input.base_uv);
     let cell = textureSample(atlas_texture, atlas_sampler, input.uv1);
     if batch.atlas.z > 0.0 {
         base_color = vec4<f32>(mix(base_color.rgb, cell.rgb, cell.a), base_color.a);
@@ -200,9 +207,9 @@ fn fs_main(input: InstancedVertexOutput) -> @location(0) vec4<f32> {
     }
 
     // The ORM map: occlusion, roughness, metallic in R, G, B
-    let orm = textureSample(metallic_roughness_texture, metallic_roughness_sampler, input.uv0);
-    let occlusion = textureSample(occlusion_texture, occlusion_sampler, input.uv0).r;
-    let tangent_normal = (textureSample(normal_texture, normal_sampler, input.uv0).xyz * 2.0 - 1.0) *
+    let orm = textureSample(metallic_roughness_texture, metallic_roughness_sampler, input.surface_uv);
+    let occlusion = textureSample(occlusion_texture, occlusion_sampler, input.surface_uv).r;
+    let tangent_normal = (textureSample(normal_texture, normal_sampler, input.surface_uv).xyz * 2.0 - 1.0) *
         vec3<f32>(material.normal_scale, material.normal_scale, 1.0);
     let tbn = mat3x3<f32>(
         normalize(input.world_tangent),

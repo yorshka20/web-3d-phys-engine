@@ -10,10 +10,34 @@ export interface DownloadProgress {
 
 export type ByteReport = (loaded: number, total: number | undefined) => void;
 
+// A browser refuses requests past a few thousand outstanding, which a level's files are; a server
+// answers far fewer at once, so those beyond wait here
+const MAX_REQUESTS = 256;
+let requests = 0;
+const waiting: (() => void)[] = [];
+
+/** A file's bytes, with its turn taken among all that are asked for. */
 export async function fetchBytes(
   url: string,
   report?: ByteReport,
   fetchFn: typeof fetch = fetch,
+): Promise<Uint8Array> {
+  if (requests < MAX_REQUESTS) requests++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await requestBytes(url, report, fetchFn);
+  } finally {
+    // The slot goes straight to the next in line
+    const next = waiting.shift();
+    if (next) next();
+    else requests--;
+  }
+}
+
+async function requestBytes(
+  url: string,
+  report: ByteReport | undefined,
+  fetchFn: typeof fetch,
 ): Promise<Uint8Array> {
   const response = await fetchFn(url);
   if (!response.ok) {

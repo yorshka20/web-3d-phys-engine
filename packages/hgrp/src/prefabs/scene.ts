@@ -295,6 +295,8 @@ async function sceneMaterial(
     materialKey,
     baseColorFactor: material.baseColor,
     baseColorTexture: baseColor,
+    baseColorUv: material.baseColorUv,
+    surfaceUv: material.surfaceUv,
     metallicFactor: material.metallic,
     roughnessFactor: material.roughness,
     metallicRoughnessTexture: orm,

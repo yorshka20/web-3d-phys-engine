@@ -8,7 +8,7 @@ import { createScenery, createSceneryPieces, type SceneryGround } from '@ecs/ent
 import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { createTerrain, type TerrainParams } from '@ecs/entities/terrain';
 import { srgbToLinear } from '@hgrp/frames';
-import type { HGRPScene } from '@hgrp/formats/scene';
+import { HGRP_CUTSCENE_SCENE, type HGRPScene } from '@hgrp/formats/scene';
 import {
   addHGRPSceneLights,
   type HGRPLoadedScene,
@@ -189,6 +189,10 @@ export interface HGRPSceneryState {
   scenes: readonly HGRPSceneEntry[];
 }
 
+// The levels cut for one cutscene each, full of gaps from anywhere but its cameras: never offered
+// as a set to stand in
+let cutsceneScenes: readonly HGRPSceneEntry[] = [];
+
 export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
   selected: 'none',
   variant: undefined,
@@ -200,9 +204,12 @@ export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
 /** Lists the open asset set's static scenes beside the catalog sets. */
 export async function listHGRPScenes(): Promise<void> {
   const scenes = await readHGRPSceneList(hgrpContent().assets);
-  hgrpScenery.setState({
-    scenes: scenes.map(({ id, name, file }) => ({ id: `scene:${id}`, name, file })),
-  });
+  const entries = (cut: boolean) =>
+    scenes
+      .filter(({ kind }) => (kind === HGRP_CUTSCENE_SCENE) === cut)
+      .map(({ id, name, file }): HGRPSceneEntry => ({ id: `scene:${id}`, name, file }));
+  cutsceneScenes = entries(true);
+  hgrpScenery.setState({ scenes: entries(false) });
 }
 
 // Selections run one after another, so a set is only ever removed once it is built: a set built
@@ -393,21 +400,23 @@ export interface HGRPCutsceneSet {
 }
 
 /**
- * Loads a published scene for a cutscene to play in, in the cutscene's own frame. Undefined when
- * the asset set does not have it.
+ * Loads a published scene for a cutscene to play in, its spawn point where the cutscene has its
+ * origin. Undefined when the asset set does not have it.
  */
 export async function loadHGRPCutsceneSet(
   world: World,
   id: string,
   variant: string | undefined,
 ): Promise<HGRPCutsceneSet | undefined> {
-  const entry = hgrpScenery.getState().scenes.find((scene) => scene.id === `scene:${id}`);
+  const entry = [...hgrpScenery.getState().scenes, ...cutsceneScenes].find(
+    (scene) => scene.id === `scene:${id}`,
+  );
   if (!entry) return undefined;
   // In turn with the selections, whose set it hides
   const loaded = await inTurn(() =>
     loadHGRPScene(hgrpContent().assets, entry.file, {
       variant,
-      placement: () => stageFrame([0, 0, 0]),
+      placement: ({ spawn: { position: at } }) => stageFrame([-at[0], -at[1], -at[2]]),
     }),
   );
   const pieces = standBy(world, loaded);
@@ -431,8 +440,9 @@ function standBy(world: World, loaded: HGRPLoadedScene): Entity {
     pieces: loaded.pieces,
     assets: loaded.assets,
     ...stageSceneryProps(hgrpStage.globalScale),
-    // The camera's path through it is the cutscene's own
+    // The camera's path through it is the cutscene's own, as is everyone's who acts in it
     cameraClearance: undefined,
+    solid: false,
   });
 }
 

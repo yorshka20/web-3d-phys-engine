@@ -73,16 +73,20 @@ fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
 // scene's other PBR surfaces are.
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
-    var base_color = textureSample(base_color_texture, base_color_sampler, input.uv0);
+    let base_uv = gltf_map_uv(
+        input.uv0, input.uv1, material.uv_sets.x, material.base_color_tiling);
+    let surface_uv = gltf_map_uv(
+        input.uv0, input.uv1, material.uv_sets.y, material.surface_tiling);
+    var base_color = textureSample(base_color_texture, base_color_sampler, base_uv);
     base_color = base_color * material.base_color_factor * input.color;
     if material.alpha_cutoff > 0.0 && base_color.a < material.alpha_cutoff {
         discard;
     }
 
     // The ORM map: occlusion, roughness, metallic in R, G, B
-    let orm = textureSample(metallic_roughness_texture, metallic_roughness_sampler, input.uv0);
-    let occlusion = textureSample(occlusion_texture, occlusion_sampler, input.uv0).r;
-    let tangent_normal = (textureSample(normal_texture, normal_sampler, input.uv0).xyz * 2.0 - 1.0) *
+    let orm = textureSample(metallic_roughness_texture, metallic_roughness_sampler, surface_uv);
+    let occlusion = textureSample(occlusion_texture, occlusion_sampler, surface_uv).r;
+    let tangent_normal = (textureSample(normal_texture, normal_sampler, surface_uv).xyz * 2.0 - 1.0) *
         vec3<f32>(material.normal_scale, material.normal_scale, 1.0);
     let tbn = mat3x3<f32>(
         normalize(input.world_tangent),

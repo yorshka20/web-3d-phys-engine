@@ -91,6 +91,8 @@ export interface SceneryPiecesProps {
   // How far, in world units, the collision surface may stray from the drawn pieces; without it
   // the drawn triangles collide as they are
   collisionTolerance?: number;
+  // Whether bodies meet the pieces; on unless turned off, as for a set only looked at
+  solid?: boolean;
 }
 
 /** Adds static pieces as one entity's instance batches (see createScenery). */
@@ -125,7 +127,8 @@ export function createSceneryPieces(world: World, props: SceneryPiecesProps): En
   entity.addComponent(
     world.createComponent(InstanceRenderComponent, { batches, assets: props.assets }),
   );
-  const collider = sceneryMeshCollider(props.pieces, props.collisionTolerance);
+  const collider =
+    props.solid === false ? undefined : sceneryMeshCollider(props.pieces, props.collisionTolerance);
   if (collider)
     entity.addComponent(world.createComponent(ColliderComponent, { shape3D: collider }));
   world.addEntity(entity);
