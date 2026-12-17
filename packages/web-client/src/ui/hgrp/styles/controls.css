@@ -488,7 +488,7 @@
   }
 }
 
-/* ---- Readout & Tweakpane host ---- */
+/* ---- Readout & entity inspector ---- */
 
 .hgrp-readout-pill {
   padding: 6px 8px;
@@ -500,9 +500,21 @@
   color: var(--hgrp-text-muted);
 }
 
-.hgrp-tweakpane-host {
+.hgrp-entity-inspector,
+.hgrp-entity-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hgrp-entity-list {
+  border: 1px solid var(--hgrp-border);
   border-radius: 8px;
   overflow: hidden;
+}
+
+.hgrp-entity-list .hgrp-cmdk-list {
+  max-height: 240px;
 }
 
 .hgrp-spin {

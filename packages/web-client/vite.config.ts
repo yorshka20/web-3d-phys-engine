@@ -27,10 +27,14 @@ const REACT_VENDOR =
 
 // The third-party code the page starts with. It changes with a dependency bump only, and a
 // package left out of the list stays with whoever imports it: those loaded on demand (rapier,
-// meshoptimizer, zstddec, the MMD parser, tweakpane) are chunks of their own by their dynamic
+// meshoptimizer, zstddec, the MMD parser) are chunks of their own by their dynamic
 // import. Of zustand the framework-free store alone: its React half belongs to the lazy UI.
 const VENDOR =
   /[\\/]node_modules[\\/](gl-matrix|chroma-js|primitive-geometry|pure-rand|simplex-noise|comlink|fast-png|iobuffer|@swc[\\/]helpers)[\\/]|[\\/]zustand[\\/]esm[\\/]vanilla\.mjs$|vite[\\/]preload-helper/;
+
+// What an `import()` loads is a chunk as it is, its file named after the module. One whose name
+// says nothing is renamed here: a group of it instead would add a file that only re-exports it.
+const LAZY_CHUNK_NAMES: Record<string, string> = { mount: 'ui', dist: 'mmd-parser' };
 
 interface ChunkGroup {
   name: string;
@@ -40,9 +44,6 @@ interface ChunkGroup {
 const VENDOR_CHUNKS: ChunkGroup[] = [
   { name: 'react-vendor', test: REACT_VENDOR },
   { name: 'vendor', test: VENDOR },
-  // Loaded on demand: the MMD parser by the engine, tweakpane by the entity tab
-  { name: 'mmd-parser', test: /[\\/]node_modules[\\/]@noname0310[\\/]mmd-parser[\\/]/ },
-  { name: 'tweakpane', test: /[\\/]node_modules[\\/](tweakpane|@tweakpane)[\\/]/ },
 ];
 
 // A group takes the modules it matches and everything they import that no group before it took,
@@ -53,8 +54,9 @@ const layered = (groups: ChunkGroup[]) =>
 // The published page's own code in chunks by what they are built on, so a deployment renames
 // only the chunks at and above what it touched:
 //
-//   shaders (every .wgsl, plain text)  ←  engine  ←  content  ←  app  ←  ui, entity-tab (lazy)
+//   engine  ←  content  ←  app  ←  ui (lazy)
 //
+// The shaders stay with the code that uses them: a chunk of nothing but WGSL would hand them out.
 // Imports run one way only, as the packages' layering has it. A chunk names the ones it imports
 // by their hashed file names, so a pair that named each other would take its hashes from each
 // other and come out of two builds of the same code under different names. ecs and renderer do
@@ -63,20 +65,16 @@ const layered = (groups: ChunkGroup[]) =>
 // import of it there makes `app` import `react-vendor`, and the whole React stack, its CSS
 // included, loads with the engine instead of with the lazy UI.
 const HGRP_UI =
-  /[\\/]web-client[\\/]src[\\/]ui[\\/]hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)/;
-const HGRP_ENTITY_TAB = /[\\/]web-client[\\/]src[\\/]ui[\\/](entityTab\.ts|inspector[\\/])/;
+  /[\\/]web-client[\\/]src[\\/]ui[\\/](hgrp[\\/](components[\\/]|styles[\\/]|mount\.tsx)|inspector[\\/])/;
 // The KTX2 transcoder's script as text, loaded with the first KTX2 file
 const BASIS = /[\\/]assets[\\/]ktx2[\\/]basis(Assets\.ts|[\\/])/;
 const ENGINE =
   /[\\/]packages[\\/](ecs|renderer|animation|factory|kernels|physics|workers)[\\/]src[\\/]/;
 const APP = /[\\/]packages[\\/]web-client[\\/]src[\\/]/;
 const HGRP_CHUNKS: ChunkGroup[] = [
-  { name: 'shaders', test: /\.wgsl$/ },
   { name: 'engine', test: (id) => ENGINE.test(id) && !BASIS.test(id) },
   { name: 'content', test: /[\\/]packages[\\/](hgrp|reaction)[\\/]src[\\/]/ },
-  { name: 'app', test: (id) => APP.test(id) && !HGRP_UI.test(id) && !HGRP_ENTITY_TAB.test(id) },
-  { name: 'entity-tab', test: HGRP_ENTITY_TAB },
-  { name: 'ui', test: HGRP_UI },
+  { name: 'app', test: (id) => APP.test(id) && !HGRP_UI.test(id) },
 ];
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
@@ -113,7 +111,16 @@ export default defineConfig(({ mode, command }) => {
       // instantiation is a top-level await that a classic (iife) worker cannot hold
       format: 'es',
       plugins: () => sourcePlugins(),
-      rolldownOptions: { treeshake: dropDiagnosticLogs },
+      rolldownOptions: {
+        treeshake: dropDiagnosticLogs,
+        // What several of the services use, in one chunk: left to itself the bundler makes a
+        // small one for each combination and names it after a module in it
+        output: {
+          codeSplitting: {
+            groups: [{ name: 'shared', minShareCount: 2 }],
+          },
+        },
+      },
     },
     publicDir: 'public',
     build: {
@@ -127,6 +134,7 @@ export default defineConfig(({ mode, command }) => {
         input: resolve(import.meta.dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
         output: {
           keepNames: true,
+          chunkFileNames: ({ name }) => `assets/${LAZY_CHUNK_NAMES[name] ?? name}-[hash].js`,
           // Third-party code changes only with a dependency bump, so it gets chunks of its own
           // and a deployment that touches the app leaves their cached copies valid. It never
           // imports the app, so the split cannot form a chunk cycle (the reason ecs and renderer

@@ -60,6 +60,38 @@ export function SliderField({
   );
 }
 
+interface NumberFieldProps {
+  label: string;
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange: (value: number) => void;
+}
+
+/** A number with no range to slide over. */
+export function NumberField({ label, value, min, max, step = 0.01, onChange }: NumberFieldProps) {
+  return (
+    <label className="hgrp-field-row">
+      <span className="hgrp-field-label" title={label}>
+        {label}
+      </span>
+      <input
+        type="number"
+        className="hgrp-number-input"
+        value={Number(value.toFixed(step >= 1 ? 0 : 3))}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(event) => {
+          const parsed = Number.parseFloat(event.target.value);
+          if (Number.isFinite(parsed)) onChange(parsed);
+        }}
+      />
+    </label>
+  );
+}
+
 interface RangeFieldProps {
   label: string;
   value: readonly [number, number];

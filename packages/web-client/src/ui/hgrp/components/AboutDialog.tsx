@@ -18,7 +18,6 @@ const OPEN_SOURCE: readonly { name: string; url: string; license: string }[] = [
   { name: 'Radix Themes', url: 'https://www.radix-ui.com/themes', license: 'MIT' },
   { name: 'cmdk', url: 'https://github.com/pacocoursey/cmdk', license: 'MIT' },
   { name: 'Lucide', url: 'https://lucide.dev/', license: 'ISC' },
-  { name: 'Tweakpane', url: 'https://tweakpane.github.io/docs/', license: 'MIT' },
   { name: 'glTF Transform', url: 'https://gltf-transform.dev/', license: 'MIT' },
   { name: 'gl-matrix', url: 'https://glmatrix.net/', license: 'MIT' },
   {

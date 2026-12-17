@@ -1,10 +1,9 @@
-import { SelectionMarkerComponent } from '@ecs/components/rendering/SelectionMarkerComponent';
-import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { boundsShown, showBounds } from '@ecs/entities/selection';
 import { FolderApi, Pane } from 'tweakpane';
 import type { DebugTab } from './debugPanel';
-import { buildEntityInspector, hasInspectableComponent } from './inspector/registry';
+import { buildEntityInspector } from './inspector/pane';
+import { entityTitle, inspectableEntities } from './inspector/registry';
 import { lazyFolder } from './lazyFolder';
 
 // Every entity the world holds that declares an inspectable component, one folder each. The
@@ -30,7 +29,7 @@ function mountPane(container: HTMLElement, world: World): () => void {
     for (const folder of folders) {
       pane.remove(folder);
     }
-    folders = world.getEntitiesByCondition(listed).map((entity) => {
+    folders = inspectableEntities(world).map((entity) => {
       return lazyFolder(
         pane,
         { title: entityTitle(entity), key: `entity:${entity.id}` },
@@ -48,16 +47,4 @@ function mountPane(container: HTMLElement, world: World): () => void {
   rebuild();
 
   return () => pane.dispose();
-}
-
-function entityTitle(entity: Entity): string {
-  const label = entity.getLabel();
-  return label ? `${label} (${entity.type})` : `${entity.type} #${entity.numericId}`;
-}
-
-// An outline is not something to inspect or outline
-function listed(entity: Entity): boolean {
-  return (
-    hasInspectableComponent(entity) && !entity.hasComponent(SelectionMarkerComponent.componentName)
-  );
 }

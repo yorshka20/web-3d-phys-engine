@@ -662,6 +662,11 @@ const en = {
   },
   scene: {
     entities: 'ECS Entities',
+    entitySearch: 'Search entities…',
+    entityRefresh: 'Refresh list',
+    entityNoMatch: 'No matching entity',
+    entityMore: (hidden: number) => `${hidden} more, narrow the search`,
+    entityBounds: 'Outline bounds',
     scenery: 'Scenery',
     set: 'Set',
     sets: { none: 'None', sponza: 'Sponza', meadow: 'Meadow' },
@@ -1349,6 +1354,11 @@ const zh: Messages = {
   },
   scene: {
     entities: 'ECS 实体',
+    entitySearch: '搜索实体…',
+    entityRefresh: '刷新列表',
+    entityNoMatch: '没有匹配的实体',
+    entityMore: (hidden) => `还有 ${hidden} 个，请缩小搜索范围`,
+    entityBounds: '显示包围盒',
     scenery: '场景布景',
     set: '布景',
     sets: { none: '无', sponza: 'Sponza 中庭', meadow: '林间草地' },
