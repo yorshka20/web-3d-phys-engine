@@ -14,8 +14,8 @@ export const GACHA_GROUP = 'gacha';
 export const UNFILED_GROUP = 'unfiled';
 
 /**
- * The cutscenes in the groups they are listed in: the chapters in the story's order, what belongs
- * to none, then the performances, in the order of `characters`.
+ * The cutscenes in the groups they are listed in: the chapters in the story's order, a chapter's as
+ * they come in it and those of no known place after them, what belongs to no chapter, then the performances, in the order of `characters`.
  */
 export function cutsceneGroups(
   rows: readonly HGRPCutsceneRow[],
@@ -33,6 +33,10 @@ export function cutsceneGroups(
       if (chapter) chapter.rows.push(row);
       else chapters.set(id, { id: `chapter:${id}`, order, name: gameText(name), rows: [row] });
     }
+  }
+  const placeOf = ({ orderInChapter = Infinity }: HGRPCutsceneRow) => orderInChapter;
+  for (const { rows: listed } of chapters.values()) {
+    listed.sort((a, b) => (placeOf(a) === placeOf(b) ? 0 : placeOf(a) - placeOf(b)));
   }
   const rank = new Map(characters.map((label, index) => [label, index]));
   const rankOf = ({ actors }: HGRPCutsceneRow) => rank.get(actors[0]) ?? characters.length;

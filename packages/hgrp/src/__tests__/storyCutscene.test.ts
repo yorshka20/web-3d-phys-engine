@@ -27,6 +27,16 @@ const stories = existsSync(resolve(HGRP, HGRP_CUTSCENE_INDEX))
   : [];
 
 const FRAME = 1 / 30;
+// Where each kind's models are; a character's are folders of their own
+const LIBRARIES: Partial<Record<CutsceneActor['kind'], string>> = {
+  enemy: '_enemies/',
+  npc: '_npcs/',
+};
+
+// A human body's joints besides the head, for a shot of part of it
+const BODY = ['Pelvis', 'Spine2', 'L_Hand', 'R_Hand', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'].map(
+  (joint) => `Bip001_${joint}`,
+);
 
 // The cut running at `t`, or the last one before it
 function cutAt(cuts: readonly SequenceItem[], t: number): SequenceItem | undefined {
@@ -74,15 +84,15 @@ describe.skipIf(stories.length === 0)('the story cutscenes', () => {
     readCutscene(json(hgrpCutsceneFile(id, 'cutscene.json')));
 
   // The frustum's own arithmetic on the posed skeletons: that cameras and actors share a frame.
-  // A shot may look at a hand, or at the place before anyone is in it
+  // A shot may look at part of a body, or at the place before anyone is in it
   it.each(stories.map(({ id }) => id))('%s films whoever plays in the shot', async (id) => {
     const { actors, shots, duration } = cutsceneOf(id);
     const seen = new Map(shots.map(({ source }) => [source, new Set<string>()]));
     for (const actor of actors) {
       if (actor.body.length === 0) continue;
-      const folder = actor.kind === 'enemy' ? '_enemies/' : '';
+      const folder = LIBRARIES[actor.kind] ?? '';
       const { headJoint } = json<{ headJoint?: string }>(`${folder}${actor.asset}/preset.json`);
-      const names = headJoint ? [headJoint, 'IK_Weapon_R_001'] : ['Bone01', 'LockPoint'];
+      const names = headJoint ? [headJoint, ...BODY] : ['Bone01', 'LockPoint'];
       const where = await stagedActor(id, actor, folder, names);
       for (const shot of shots) {
         const track = hgrpCameraTrack(json<HGRPCameraTrack>(hgrpCutsceneFile(id, shot.source)));
@@ -117,6 +127,7 @@ describe.skipIf(stories.length === 0)('the story cutscenes', () => {
       for (const { start } of visible) expect(start).toBeLessThan(duration);
       if (dimmer) expect(Math.max(...dimmer.values)).toBe(1);
     }
-    for (const { intensity } of held) expect(intensity).toBeGreaterThan(0);
+    // One may be laid at nothing, as the game has it, but not all
+    expect(Math.max(...held.map(({ intensity }) => intensity))).toBeGreaterThan(0);
   });
 });

@@ -6,10 +6,14 @@ import { Component } from '../../core/ecs/Component';
 
 /** What plays a cutscene's sounds, and tells its time by them while they play. */
 export interface CutsceneSoundtrack {
-  /** Plays from timeline time `from`; called again after a seek, a resume or a change of speed. */
-  play(cutscene: Cutscene, from: number, speed: number): void;
+  /**
+   * Plays from `from`; called again after a seek, a resume or a change of speed. Where the
+   * timeline goes round its loop the soundtrack does so by itself, its time running on
+   * (`itemsGoingRound`).
+   */
+  play(cutscene: Cutscene, from: number, speed: number, goesRound: boolean): void;
   stop(): void;
-  /** The timeline time being heard; undefined, the cutscene runs on the frame's time. */
+  /** The time being heard, as `from` counts it; undefined, the cutscene runs on the frame's time. */
   now(): number | undefined;
 }
 
@@ -18,6 +22,8 @@ export interface CutscenePlayer {
   actor: CutsceneActor;
   entity: string;
   run: SequenceRun;
+  // The round its voices were last laid out for (CutsceneComponent.rounds)
+  rounds?: number;
 }
 
 /** A light of its own as it plays: the entity that shines. */
@@ -56,6 +62,8 @@ export class CutsceneComponent extends Component {
   soundtrack: CutsceneSoundtrack | undefined = undefined;
   // Seconds; set by `seek`
   time = 0;
+  // How often the time has gone back to the loop's start since it last got there by itself
+  rounds = 0;
   playing = true;
   speed = 1;
   // Stays on its last frame at the end, paused, rather than ending
@@ -76,6 +84,7 @@ export class CutsceneComponent extends Component {
 
   seek(time: number): void {
     this.time = Math.min(Math.max(time, 0), this.cutscene.duration);
+    this.rounds = 0;
     this.jumped = true;
   }
 
@@ -87,6 +96,7 @@ export class CutsceneComponent extends Component {
   reset(): void {
     super.reset();
     this.time = 0;
+    this.rounds = 0;
     this.jumped = true;
     this.heardAt = 0;
   }

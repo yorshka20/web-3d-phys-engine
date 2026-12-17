@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import '../../../boot.css';
 import { bootApp } from '../../../app/boot';
 import { createHGRPStage, HGRP_CAMERA, hgrpRendererExtensions } from '..';
-import { hgrpStage, setHGRPCharacterVisible } from '../characters';
+import { hgrpContent, hgrpStage, setHGRPCharacterVisible } from '../characters';
 import {
   endHGRPCutscene,
   hgrpCutscenes,
@@ -75,6 +75,31 @@ describe.skipIf(!present)('a cutscene on the stage', () => {
   });
 
   afterAll(() => vi.restoreAllMocks());
+
+  it('plays without the scene it is set in where that cannot be had', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { assets } = hgrpContent();
+    const real = assets.json.bind(assets);
+    const broken = vi
+      .spyOn(assets, 'json')
+      .mockImplementation((file: string, version, rerun) =>
+        file.startsWith('_scenes/gacharoom/')
+          ? Promise.reject(new Error('gone'))
+          : real(file, version, rerun),
+      );
+    await openHGRPCutscene(world, 'gacha_chen');
+    broken.mockRestore();
+    warn.mockRestore();
+    const { shown, error } = hgrpCutscenes.getState();
+    expect(error).toBe('');
+    expect(shown?.missing).toContain('gacharoom');
+    const from = hgrpCutsceneTime();
+    await frames(10);
+    expect(hgrpCutsceneTime()).toBeGreaterThan(from);
+    endHGRPCutscene(world);
+    await frames(2);
+    expect(errors).toEqual([]);
+  });
 
   it('has it to itself, and leaves it as it was when skipped', async () => {
     const before = stage();

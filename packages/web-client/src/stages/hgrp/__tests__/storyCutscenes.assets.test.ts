@@ -5,13 +5,13 @@ import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRender
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import type { World } from '@ecs/core/ecs/World';
-import { lightShareAt, seenAt } from '@animation/cutscene/evaluate';
+import { lightPositionAt, lightShareAt, seenAt } from '@animation/cutscene/evaluate';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 // The page shell: the canvas sizes itself to the body, which an unstyled page lets grow with it
 import '../../../boot.css';
 import { bootApp } from '../../../app/boot';
 import { createHGRPStage, HGRP_CAMERA, hgrpRendererExtensions } from '..';
-import { hgrpStage, setHGRPCharacterVisible } from '../characters';
+import { hgrpContent, hgrpStage, setHGRPCharacterVisible } from '../characters';
 import {
   endHGRPCutscene,
   hgrpCutscenes,
@@ -27,7 +27,7 @@ const manifest = await fetch(import.meta.env.VITE_HGRP_MANIFEST).then(
   (response) => (response.ok ? response.json() : undefined),
   () => undefined,
 );
-const ids = ['cutscene_e1m1_2_f', 'cutscene_e1m1_2_m'].filter(
+const ids = ['cutscene_e1m1_2_f', 'cutscene_e1m1_5_f'].filter(
   (id) => `_cutscenes/${id}/cutscene.json` in (manifest?.files ?? {}),
 );
 
@@ -93,13 +93,34 @@ describe.skipIf(ids.length === 0)('the story cutscenes on the stage', () => {
         expect([actor.id, t, shown]).toEqual([actor.id, t, seenAt(actor.visible, t)]);
       }
       for (const { light, entity } of lamps) {
-        const { weight } = world.getEntityById(entity)!.tryGetComponent(LightSource3DComponent)!;
+        const lamp = world.getEntityById(entity)!;
+        const { weight } = lamp.tryGetComponent(LightSource3DComponent)!;
         expect([light.source, weight]).toEqual([light.source, lightShareAt(light, t)]);
+        if (light.path) {
+          const { position } = lamp.tryGetComponent(Transform3DComponent)!;
+          expect([...position]).toEqual(lightPositionAt(light.path, t));
+        }
       }
     }
     endHGRPCutscene(world);
     await frames(5);
     expect(world.getEntitiesWithComponents([Transform3DComponent]).length).toBe(before);
+    expect(errors).toEqual([]);
+  });
+
+  it.each(ids)('%s plays without its level, nothing of it loaded, when told to', async (id) => {
+    const { assets } = hgrpContent();
+    const asked = vi.spyOn(assets, 'json');
+    await openHGRPCutscene(world, id, { holdAt: 0, level: false });
+    const files = asked.mock.calls.map(([file]) => file);
+    asked.mockRestore();
+    const { shown, error } = hgrpCutscenes.getState();
+    expect(error).toBe('');
+    expect(shown?.missing).toEqual([]);
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((file) => file.startsWith(`_scenes/${shown!.cutscene.set}/`))).toEqual([]);
+    endHGRPCutscene(world);
+    await frames(5);
     expect(errors).toEqual([]);
   });
 
@@ -110,6 +131,7 @@ describe.skipIf(ids.length === 0)('the story cutscenes on the stage', () => {
       const played: { time: number; at: Map<string, readonly number[]> }[] = [];
       const { duration } = hgrpCutscenes.getState().shown!.cutscene;
       for (const stop of [1, 8, 15, 20, 23, 26, 29]) {
+        if (stop > duration - 1) continue;
         await vi.waitFor(() => expect(hgrpCutsceneTime()).toBeGreaterThan(stop), {
           timeout: 60_000,
           interval: 5,

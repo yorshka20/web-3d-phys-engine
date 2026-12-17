@@ -14,9 +14,12 @@ import type { Cutscene, CutsceneActor } from '@animation/cutscene/types';
 import { type FacialEmotion, type FacialRig, type FacialSampler } from '@animation/facial/facial';
 import { readJson } from '@renderer/assets/download';
 import { ownedBuffer } from '@renderer/assets/worker/transfer';
+import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
+import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ClothComponent } from '@ecs/components/rendering/ClothComponent';
 import { EntityRenderVfxComponent } from '@ecs/components/rendering/EntityRenderVfxComponent';
 import { LightSource3DComponent } from '@ecs/components/rendering/LightSource3DComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -38,7 +41,7 @@ import { hgrpFacialEmotion } from '../readers/emotion';
 import { hgrpPerformedClip } from '../readers/performedClip';
 import { applyHGRPClipCloth } from './animator';
 import { ensureHGRPClip, type HGRPCharacter } from './character';
-import { loadHGRPEnemy } from './enemies';
+import { type HGRPLibraryModel, loadHGRPLibraryModel } from './libraryModel';
 import { loadHGRPModel } from './model';
 import { addHGRPSceneLights } from './scene';
 
@@ -47,7 +50,7 @@ const EMOTION = 'emotion:';
 const LIGHTS = 'lights.json';
 
 // Who plays an actor, as what is attached to it needs it: the character it is, or the entity an
-// enemy or a prop was loaded as for this cutscene alone
+// enemy, an npc or a prop was loaded as for this cutscene alone
 interface Performer {
   entity: Entity;
   assetId: string;
@@ -91,7 +94,7 @@ export interface HGRPCutscene {
 
 /**
  * Loads the cutscene `id` of the set: the clips, camera tracks, faces and looks its timeline names,
- * attached to the actors, and its enemies, props, effects and lights, as entities out of sight
+ * attached to the actors, and its enemies, npcs, props, effects and lights, as entities out of sight
  * until it plays. A source the set lacks is listed in `missing`; a file that fails to load throws.
  */
 export async function loadHGRPCutscene(
@@ -133,9 +136,14 @@ export async function loadHGRPCutscene(
   };
   const loadPerformer = async (actor: CutsceneActor): Promise<Performer | undefined> => {
     const { kind, asset, carriedBy } = actor;
-    if (kind === 'enemy') return loadEnemy(world, content, asset);
+    if (kind === 'enemy') {
+      const library = await content.enemies();
+      return library?.enemies[asset] && loadOwn(world, library.source(asset));
+    }
+    if (kind === 'npc') return loadOwn(world, (await content.npcs())?.source(asset));
     if (kind === 'prop') {
-      const carrier = cutscene.actors.find((candidate) => candidate.id === carriedBy?.actor);
+      if (!carriedBy) return loadPiece(world, content, id, actor);
+      const carrier = cutscene.actors.find((candidate) => candidate.id === carriedBy.actor);
       const host = carrier && (await performerOf(carrier));
       return host && loadProp(world, content, actor, host);
     }
@@ -240,7 +248,7 @@ const sourcesOf = (items: readonly { source: string }[]) => [
   ...new Set(items.map(({ source }) => source)),
 ];
 
-// An enemy or a prop wears looks on a surface of its own; a character has one
+// An enemy, an npc or a carried prop wears looks on a surface of its own; a character has one
 function ownPerformer(world: World, entity: Entity, assetId: string): Performer {
   entity.addComponent(
     world.createComponent(EntityRenderVfxComponent, { clock: { kind: 'free', paused: true } }),
@@ -248,15 +256,42 @@ function ownPerformer(world: World, entity: Entity, assetId: string): Performer 
   return { entity, assetId };
 }
 
-async function loadEnemy(
+async function loadOwn(
   world: World,
-  content: HGRPContent,
-  asset: string,
+  source: HGRPLibraryModel | undefined,
 ): Promise<Performer | undefined> {
-  const library = await content.enemies();
-  if (!library?.enemies[asset]) return undefined;
-  const source = library.source(asset);
-  return ownPerformer(world, await loadHGRPEnemy(world, source), source.assetId);
+  if (!source) return undefined;
+  return ownPerformer(world, await loadHGRPLibraryModel(world, source), source.assetId);
+}
+
+// A piece of scenery that plays: a model of the cutscene's own folder, in plain PBR materials
+async function loadPiece(
+  world: World,
+  { assets }: HGRPContent,
+  cutscene: string,
+  { id, asset }: CutsceneActor,
+): Promise<Performer | undefined> {
+  const path = hgrpCutsceneFile(cutscene, asset);
+  const file = assets.file(path);
+  if (!file) return undefined;
+  await AssetLoader.loadGLB(file, path);
+  const entity = world.createEntity('object');
+  entity.setLabel(id);
+  entity.addComponent(
+    world.createComponent(Mesh3DComponent, {
+      descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId: path },
+    }),
+  );
+  entity.addComponent(
+    world.createComponent(Transform3DComponent, {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+    }),
+  );
+  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
+  world.addEntity(entity);
+  return { entity, assetId: path };
 }
 
 // A model of a character's own folder (`<character>/…/<name>/<name>.glb`), textured from it

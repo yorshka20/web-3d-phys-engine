@@ -20,6 +20,7 @@ import {
   loadHGRPStageCharacter,
 } from './characters';
 import { exitHGRPControl } from './control';
+import { type HGRPCutsceneLight, loadHGRPCutsceneLight } from './cutsceneSky';
 import { hgrpEnemyEntities } from './enemies';
 import { leaveHGRPPreviewEyes } from './previewEyes';
 import { type HGRPCutsceneSet, loadHGRPCutsceneSet } from './scenery';
@@ -54,6 +55,11 @@ export const hgrpCutscenes = createStore<HGRPCutscenesState>()(() => ({
   error: '',
 }));
 
+export interface HGRPCutsceneOpenOptions {
+  holdAt?: number;
+  level?: boolean;
+}
+
 let playing: Entity | undefined;
 
 const clock = () => playing?.tryGetComponent(CutsceneComponent);
@@ -70,12 +76,13 @@ let openings: Promise<void> = Promise.resolve();
 /**
  * Plays the set's cutscene `id` in place of the one on the stage, or holds it at `holdAt`
  * seconds. Resolves once it is on the stage, or is not going to be: ended or replaced while it
- * loaded, or failed (`error`).
+ * loaded, or failed (`error`). With `level` off a story scene plays on the stage as it is: the level
+ * it is set in is not fetched.
  */
 export function openHGRPCutscene(
   world: World,
   id: string,
-  { holdAt }: { holdAt?: number } = {},
+  { holdAt, level = true }: HGRPCutsceneOpenOptions = {},
 ): Promise<void> {
   const row = hgrpCutscenes.getState().list.find((candidate) => candidate.id === id);
   if (!row) throw new Error(`[hgrp] no cutscene ${id} in the asset set`);
@@ -86,7 +93,7 @@ export function openHGRPCutscene(
   openings = openings.then(async () => {
     if (hgrpCutscenes.getState().opening !== opening) return;
     try {
-      await open(world, opening, holdAt);
+      await open(world, opening, { holdAt, level });
     } catch (error) {
       console.error(`[hgrp] cutscene ${id}:`, error);
       if (hgrpCutscenes.getState().opening !== opening) return;
@@ -99,14 +106,20 @@ export function openHGRPCutscene(
   return openings;
 }
 
-async function open(world: World, row: HGRPCutsceneRow, holdAt: number | undefined): Promise<void> {
+async function open(
+  world: World,
+  row: HGRPCutsceneRow,
+  { holdAt, level }: HGRPCutsceneOpenOptions,
+): Promise<void> {
   const content = hgrpContent();
   const loaded: HGRPStageCharacter[] = [];
   const cast = new Map<string, HGRPStageCharacter>();
   const audio = new CutsceneAudio();
   let set: HGRPCutsceneSet | undefined;
+  let light: HGRPCutsceneLight | undefined;
   let release = () => {};
   const clear = () => {
+    light?.remove();
     set?.remove();
     release();
     audio.dispose();
@@ -130,9 +143,23 @@ async function open(world: World, row: HGRPCutsceneRow, holdAt: number | undefin
     release = scene.release;
     const { cutscene } = scene;
     await audio.load(cutscene, scene.sources);
-    if (cutscene.set !== undefined) {
-      set = await loadHGRPCutsceneSet(world, cutscene.set, cutscene.setVariant);
+    const missing = [...scene.missing];
+    // What it plays in and under is an extra: without it, it plays on the stage as it is
+    const extra = async <T>(name: string, load: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await load();
+      } catch (error) {
+        console.warn(`[cutscene] ${cutscene.id}: plays without ${name}`, error);
+        missing.push(name);
+        return undefined;
+      }
+    };
+    const { id, set: setting, setVariant } = cutscene;
+    // A performance's room is small and part of it; only a story's level can be left out
+    if (setting !== undefined && (level || row.kind !== 'story')) {
+      set = await extra(setting, () => loadHGRPCutsceneSet(world, setting, setVariant));
     }
+    light = await extra('sky', () => loadHGRPCutsceneLight(id));
     const library = await content.emotions();
     if (hgrpCutscenes.getState().opening !== row) return clear();
 
@@ -179,6 +206,7 @@ async function open(world: World, row: HGRPCutsceneRow, holdAt: number | undefin
       },
     });
     set?.show();
+    light?.show();
     if (holdAt !== undefined) clock()?.seek(holdAt);
     hgrpCutscenes.setState({
       opening: undefined,
@@ -187,7 +215,7 @@ async function open(world: World, row: HGRPCutsceneRow, holdAt: number | undefin
         cutscene,
         playing: holdAt === undefined,
         speed: 1,
-        missing: cutscene.set && !set ? [...scene.missing, cutscene.set] : scene.missing,
+        missing,
       },
     });
   } catch (error) {

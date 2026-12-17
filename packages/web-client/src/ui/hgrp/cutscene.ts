@@ -10,7 +10,7 @@ import { mountSubtitles, type Subtitles } from '../cutscene/subtitles';
 import { registerShortcut } from '../shortcuts';
 import { closeEditor, editor } from './editor';
 import { frameSampleStore } from './frameSample';
-import { getWorkbenchWorld } from './store';
+import { getWorkbenchWorld, workbench } from './store';
 
 /** The cutscene's time, sampled each frame while shown. */
 export const cutsceneTime = frameSampleStore(hgrpCutsceneTime);
@@ -30,7 +30,7 @@ export function openCutscene(id: string): void {
   // The editor poses its character, which may be an actor
   if (editor.getState().open) closeEditor();
   last = id;
-  void openHGRPCutscene(world, id);
+  void openHGRPCutscene(world, id, { level: workbench.getState().layout.cutsceneLevels });
 }
 
 export function closeCutscene(): void {

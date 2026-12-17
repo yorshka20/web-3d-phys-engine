@@ -13,6 +13,7 @@ import type { CameraPose, CameraSampler } from '../camera/pose';
 import type { AnimationClip } from '../clip/types';
 import type { FacialRig, FacialSampler } from '../facial/facial';
 import {
+  runningItem,
   runningItemAt,
   sequenceDuration,
   trackItems,
@@ -184,6 +185,8 @@ export class SequenceRun implements AnimPoseSource {
   cameraOf: ((source: string) => CameraSampler | undefined) | undefined;
   // The ctrl weights a face or lip source plays, on the character's rig
   facialOf: ((source: string) => FacialSampler | undefined) | undefined;
+  // The lip items in place of the track's, where the timeline went back but the voices did not
+  lipItems: readonly SequenceItem[] | undefined;
   private readonly faceCut = {} as FacialCut;
   private readonly lipCut = {} as FacialCut;
   private readonly lips: SequenceLips = { weights: new Float32Array(0), share: 0 };
@@ -341,7 +344,8 @@ export class SequenceRun implements AnimPoseSource {
   }
 
   private facialCut(kind: 'face' | 'lip', cut: FacialCut): FacialCut | undefined {
-    const item = runningItemAt(this.sequence, kind, this.time);
+    const items = (kind === 'lip' && this.lipItems) || trackItems(this.sequence, kind);
+    const item = runningItem(items, this.time);
     const sampler = item && this.facialOf?.(item.source);
     if (!item || !sampler) return undefined;
     cut.sampler = sampler;

@@ -8,6 +8,7 @@ import { HGRP_GAMEPLAY_SETTING_NAMES, type HGRPGameplaySettings } from './format
 import { playedHGRPSkill } from './readers/skillTimeline';
 import { type HGRPEnemyLibrary, openHGRPEnemyLibrary } from './prefabs/enemies';
 import { type HGRPEntityLibrary, openHGRPEntityLibrary } from './prefabs/entityModels';
+import { type HGRPNpcLibrary, openHGRPNpcLibrary } from './prefabs/npcs';
 
 const HGRP_EMOTION_LIBRARY_PATH = '_global/emotions.json';
 
@@ -27,6 +28,8 @@ export interface HGRPContent {
   entities(): Promise<HGRPEntityLibrary | undefined>;
   /** The enemies (`_enemies/`); undefined when the set has none. */
   enemies(): Promise<HGRPEnemyLibrary | undefined>;
+  /** The people nobody plays (`_npcs/`); undefined when the set has none. */
+  npcs(): Promise<HGRPNpcLibrary | undefined>;
   /** The emotion library the face rigs share; undefined when the set has none. */
   emotions(): Promise<HGRPEmotionLibrary | undefined>;
 }
@@ -37,6 +40,7 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
   let settings: Promise<HGRPGameplaySettings> | undefined;
   let entities: Promise<HGRPEntityLibrary | undefined> | undefined;
   let enemies: Promise<HGRPEnemyLibrary | undefined> | undefined;
+  let npcs: Promise<HGRPNpcLibrary | undefined> | undefined;
   let emotions: Promise<HGRPEmotionLibrary | undefined> | undefined;
   return {
     assets,
@@ -79,6 +83,11 @@ export async function openHGRPContent(assets: HGRPAssetSet): Promise<HGRPContent
       enemies ??= openHGRPEnemyLibrary(assets);
       enemies.catch(() => (enemies = undefined));
       return enemies;
+    },
+    npcs() {
+      npcs ??= openHGRPNpcLibrary(assets);
+      npcs.catch(() => (npcs = undefined));
+      return npcs;
     },
     emotions() {
       emotions ??= assets.file(HGRP_EMOTION_LIBRARY_PATH)

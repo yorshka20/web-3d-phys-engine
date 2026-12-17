@@ -20,14 +20,15 @@ describe('cutsceneGroups', () => {
         row('new', { kind: 'gacha', actors: ['new'] }),
         row('e2', { chapter: chapter('two', 2) }),
         row('loose', {}),
-        row('e1b', { chapter: chapter('one', 1) }),
+        row('e1c', { chapter: chapter('one', 1) }),
+        row('e1b', { chapter: chapter('one', 1), orderInChapter: 10 }),
         row('old', { kind: 'gacha', actors: ['old'] }),
-        row('e1a', { chapter: chapter('one', 1) }),
+        row('e1a', { chapter: chapter('one', 1), orderInChapter: 2 }),
       ],
       ['old', 'new'],
     );
     expect(groups.map(({ id, rows }) => [id, rows.map((each) => each.id)])).toEqual([
-      ['chapter:one', ['e1b', 'e1a']],
+      ['chapter:one', ['e1a', 'e1b', 'e1c']],
       ['chapter:two', ['e2']],
       ['unfiled', ['loose']],
       ['gacha', ['old', 'new']],

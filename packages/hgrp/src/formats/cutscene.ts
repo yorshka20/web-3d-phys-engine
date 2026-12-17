@@ -21,10 +21,16 @@ export interface HGRPCutsceneIndex {
 export interface HGRPCutsceneRow {
   id: string;
   name: string;
+  // What the game numbers it by, which tells a mission's scenes apart
+  code?: string;
   // `gacha`, a character's recruit performance; `story`, anything else
   kind: 'gacha' | 'story';
-  // The story's chapter it belongs to; `order` is the chapter's place in the story
+  // The story's chapter it belongs to; `order` is the chapter's place among them all
   chapter?: { id: string; order: number; name: { cn: string; en: string } };
+  // Its place in the chapter, where it is known
+  orderInChapter?: number;
+  // The mission it plays in
+  mission?: { id: string; name: { cn: string; en: string } };
   // Whose version of a scene made twice it is, for a female or a male protagonist
   protagonist?: 'f' | 'm';
   // Where its own frame stands in the level it belongs to, unturned; metres, the engine's frame
@@ -40,4 +46,21 @@ export interface HGRPCutsceneRow {
 /** The path in the set of a file a cutscene's timeline names. */
 export function hgrpCutsceneFile(id: string, source: string): string {
   return `${HGRP_CUTSCENE_ROOT}/${id}/${source}`;
+}
+
+/**
+ * _cutscenes/<id>/sky.json, of a cutscene with its own sun and sky: in the exposed light of the
+ * game's picture, the engine's frame.
+ */
+export interface HGRPCutsceneSky {
+  // `direction` is toward it; `color` linear RGB, before intensity
+  sun: {
+    direction: [number, number, number];
+    color: [number, number, number];
+    intensity: number;
+  };
+  // The ambient light a white surface reflects at most, over the ways it can face
+  ambient: number;
+  // What it looks like: a cubemap beside this file, laid out as HGRPSceneReflection.file
+  cubemap: { file: string; size: number; mips: number };
 }

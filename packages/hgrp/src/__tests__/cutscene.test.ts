@@ -8,6 +8,7 @@ import { sampleCameraTrack } from '@animation/camera/track';
 import { ClipPoseSampler } from '@animation/clip/pose';
 import type { AnimationClip } from '@animation/clip/types';
 import { readCutscene } from '@animation/cutscene/read';
+import type { CutsceneActor } from '@animation/cutscene/types';
 import { ANIM_EMOTION_WEIGHT_HASH } from '@animation/facial/facial';
 import { sampleClipStance } from '@animation/locomotion/rootMotion';
 import { itemTimeAt } from '@animation/sequence/evaluate';
@@ -31,6 +32,12 @@ const present = existsSync(resolve(HGRP, HGRP_CUTSCENE_INDEX));
 const index = present ? json<HGRPCutsceneIndex>(HGRP_CUTSCENE_INDEX) : undefined;
 const cutsceneOf = (id: string) => readCutscene(json(hgrpCutsceneFile(id, 'cutscene.json')));
 
+// Where each kind's models are; a character's are folders of their own
+const LIBRARIES: Partial<Record<CutsceneActor['kind'], string>> = {
+  enemy: '_enemies/',
+  npc: '_npcs/',
+};
+
 const published = (path: string) => existsSync(resolve(HGRP, path)) && !!hgrpAssetKind(path);
 
 // The file a body source plays from: the cutscene's own, else the pool's
@@ -49,7 +56,13 @@ describe.skipIf(!present)('the cooked cutscenes', () => {
       expect(row.file).toBe(`${row.id}/cutscene.json`);
       expect([cutscene.id, cutscene.duration]).toEqual([row.id, row.duration]);
       const performers = cutscene.actors.filter(({ kind }) => kind !== 'effect');
-      expect(performers.map(({ asset }) => asset)).toEqual(row.actors);
+      // A piece of the scene, a model of the cutscene's own, is nobody who plays in it
+      const pieces = new Set(performers.filter(({ asset }) => asset.startsWith('props/')));
+      const cast = performers.filter((actor) => !pieces.has(actor));
+      expect(cast.map(({ asset }) => asset)).toEqual(row.actors);
+      for (const { asset } of pieces) {
+        if (!published(hgrpCutsceneFile(row.id, asset))) lost.push(`${row.id}: ${asset}`);
+      }
       for (const { kind, asset, carriedBy, looks = [] } of cutscene.actors) {
         if (kind === 'effect' && !effects[asset]) lost.push(`${row.id}: ${asset}`);
         if (carriedBy && !performers.some(({ id }) => id === carriedBy.actor)) {
@@ -59,8 +72,8 @@ describe.skipIf(!present)('the cooked cutscenes', () => {
           if (!published(`_vfx/entity/${effect}.entity.json`)) lost.push(`${row.id}: ${effect}`);
         }
       }
-      for (const { kind, asset, body } of performers) {
-        const folder = kind === 'enemy' ? `_enemies/${asset}` : asset;
+      for (const { kind, asset, body } of cast) {
+        const folder = `${LIBRARIES[kind] ?? ''}${asset}`;
         if (!published(`${folder}/${asset.split('/').pop()}.glb`)) lost.push(`${row.id}: ${asset}`);
         for (const { source } of body) {
           if (!bodyFile(row.id, asset, source)) lost.push(`${row.id}: ${source}`);

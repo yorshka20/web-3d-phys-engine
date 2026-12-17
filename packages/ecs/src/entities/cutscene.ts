@@ -167,7 +167,11 @@ export function playCutscene(world: World, props: PlayCutsceneProps): Entity {
     transform.parentMatrix = new Float32Array(
       cutsceneFrame(mat4.create(), cutscene.origin, unitsPerMetre),
     );
-    restore(entity, () => (lamp.weight = 0));
+    const [x, y, z] = transform.position;
+    restore(entity, () => {
+      lamp.weight = 0;
+      transform.setPosition([x, y, z]);
+    });
     lamps.push({ light, entity: entity.id });
   }
   for (const entity of props.hidden ?? []) {

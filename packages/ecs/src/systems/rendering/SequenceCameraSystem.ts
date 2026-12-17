@@ -33,7 +33,7 @@ const UP: ReadonlyVec3 = [0, 1, 0];
  */
 export class SequenceCameraSystem extends System {
   // What the track changed on a camera entity, by its id
-  private readonly takeOvers = new Map<string, { fov: number }>();
+  private readonly takeOvers = new Map<string, { fov: number; far: number }>();
   // The cameras that show a cutscene's fades and bars, by their entity's id
   private readonly covered = new Set<string>();
   private readonly pose = createCameraPose();
@@ -72,10 +72,12 @@ export class SequenceCameraSystem extends System {
       const fov = held?.fov ?? camera.fov;
       const taken = scene ? this.shotPose(scene, transform, camera, fov) : tracked;
       if (!taken) {
-        if (held) this.giveBack(entity.id, camera, held.fov);
+        if (held) this.giveBack(entity.id, camera, held);
         continue;
       }
-      if (!held) this.takeOvers.set(entity.id, { fov });
+      if (!held) this.takeOvers.set(entity.id, { fov, far: camera.far });
+      const farPlane = scene?.cutscene.farPlane;
+      camera.far = farPlane ? farPlane * scene!.unitsPerMetre : (held?.far ?? camera.far);
       this.apply(transform, camera);
     }
   }
@@ -166,8 +168,13 @@ export class SequenceCameraSystem extends System {
     camera.fov = fov;
   }
 
-  private giveBack(id: string, camera: Camera3DComponent, fov: number): void {
-    camera.fov = fov;
+  private giveBack(
+    id: string,
+    camera: Camera3DComponent,
+    held: { fov: number; far: number },
+  ): void {
+    camera.fov = held.fov;
+    camera.far = held.far;
     camera.focus = undefined;
     camera.setUp([UP[0], UP[1], UP[2]]);
     this.takeOvers.delete(id);

@@ -11,6 +11,7 @@ import {
   type PixelRatio,
   resetClipCloth,
   resetDisplayLayout,
+  setCutsceneLevels,
   setFpsVisible,
   setFrameCap,
   setPhysicsRate,
@@ -191,6 +192,12 @@ function DisplaySettings() {
           onValueChange={(value) => setPhysicsRate(Number(value) as PropRate)}
         />
         <p className="hgrp-settings-hint">{t.physicsRateHint}</p>
+        <SwitchField
+          label={m.cutscene.levels}
+          checked={layout.cutsceneLevels}
+          onCheckedChange={setCutsceneLevels}
+        />
+        <p className="hgrp-settings-hint">{m.cutscene.levelsHint}</p>
         <PreferenceFields group="passes" labels={t.passFields} />
         <p className="hgrp-settings-hint">{t.depthPrepassHint}</p>
       </SettingsSection>

@@ -381,6 +381,26 @@ describe('a cutscene', () => {
     expect(await weightAt(2.5)).toBe(0);
   });
 
+  it('moves a light along its path, and puts it back', async () => {
+    const lamp = world.createEntity('object');
+    lamp.addComponent(world.createComponent(Transform3DComponent, { position: [1, 0, 0] }));
+    lamp.addComponent(world.createComponent(LightSource3DComponent, {}));
+    world.addEntity(lamp);
+    const path = { start: 1, sampleRate: 2, positions: [0, 1, 2, 4, 1, 0] };
+    const lights = new Map([['key', lamp]]);
+    const playing = play({ cutscene: scene({ lights: [{ source: 'key', path }] }), lights });
+    const placeAt = async (time: number) => {
+      clock(playing).seek(time);
+      await frames(1);
+      return [...lamp.tryGetComponent(Transform3DComponent)!.position];
+    };
+    expect(await placeAt(0)).toEqual([0, 1, 2]);
+    expect(await placeAt(1.25)).toEqual([2, 1, 1]);
+    expect(await placeAt(3)).toEqual([4, 1, 0]);
+    endCutscene(world, playing);
+    expect([...lamp.tryGetComponent(Transform3DComponent)!.position]).toEqual([1, 0, 0]);
+  });
+
   it('drops the effects left from before it, and its own at its end', () => {
     const actorA = cast.get('a')!;
     actorA.addComponent(world.createComponent(ClipEffectsComponent, { byClip: new Map() }));
@@ -390,6 +410,46 @@ describe('a cutscene', () => {
     effects.restart = false;
     endCutscene(world, playing);
     expect(effects.restart).toBe(true);
+  });
+
+  it('speaks a voice from before the loop once, one in it every round', async () => {
+    const voice = (source: string, start: number) => ({
+      source,
+      start,
+      in: 0,
+      out: 1,
+      bus: 'voice' as const,
+      actor: 'a',
+    });
+    const playing = play({
+      cutscene: scene({
+        loop: { start: 1, duration: 2 },
+        sounds: [voice('said', 0.5), voice('again', 2)],
+      }),
+    });
+    const { run } = clock(playing).players.find(({ actor }) => actor.id === 'a')!;
+    const spoken = () => run.lipItems?.map(({ source, start }) => [source, start]);
+    await frames(20);
+    expect(spoken()).toBeUndefined();
+    await frames(10);
+    expect(clock(playing).rounds).toBe(1);
+    expect(spoken()).toEqual([['again', 2]]);
+    clock(playing).seek(1.2);
+    await frames(1);
+    expect(spoken()).toBeUndefined();
+  });
+
+  it('sees as far as its shots do, and gives the camera its own reach back', async () => {
+    const playing = play({ cutscene: scene({ farPlane: 1000 }) });
+    const camera = world
+      .getEntitiesWithComponents([Camera3DComponent])[0]
+      .tryGetComponent(Camera3DComponent)!;
+    const own = camera.far;
+    await frames(2);
+    expect(camera.far).toBe(1000 * clock(playing).unitsPerMetre);
+    endCutscene(world, playing);
+    await frames(1);
+    expect(camera.far).toBe(own);
   });
 
   it('goes round in its loop, as a seek there would show it, until it is skipped', async () => {
@@ -411,7 +471,15 @@ describe('a cutscene', () => {
       expect(clock(playing).time).toBe(1 + (k % 16) * STEP);
       expect(picture()).toEqual(seen[8 + (k % 16)]);
     }
-    expect(soundtrack.play.mock.calls.map(([, from]) => from)).toEqual([0, 1, 1, 1]);
+    // The soundtrack goes round by itself, what rings on not cut off
+    expect(soundtrack.play).toHaveBeenCalledTimes(1);
+    expect(soundtrack.play.mock.lastCall!.slice(1)).toEqual([0, 1, true]);
+    // Paused in a later round, it is told to go on from there, the rounds counted
+    clock(playing).playing = false;
+    await frames(1);
+    clock(playing).playing = true;
+    await frames(1);
+    expect(soundtrack.play.mock.lastCall![1]).toBe(clock(playing).time + clock(playing).rounds * 2);
     // Sought to its very end, it goes round from there too
     clock(playing).seek(3);
     await frames(2);
@@ -436,7 +504,7 @@ describe('a cutscene', () => {
       carriedBy: { actor: 'a', node: 'hand', rotation: false },
       visible: [
         { start: 0.5, duration: 1, in: 0.25 },
-        { start: 2, duration: 1 },
+        { start: 2, duration: 1, speed: 0.5 },
       ],
     });
     const playing = play({
@@ -452,7 +520,7 @@ describe('a cutscene', () => {
     };
     expect(await at(1)).toBe(0.75);
     expect(await at(1.75)).toBe(0.75);
-    expect(await at(2.5)).toBe(0.5);
+    expect(await at(2.5)).toBe(0.25);
     expect(effect.tryGetComponent(SocketComponent)!.follow).toEqual({
       rotation: false,
       scale: false,
@@ -544,7 +612,7 @@ describe('a cutscene', () => {
       now: () => heard,
     };
     const playing = play({ soundtrack });
-    const told = () => soundtrack.play.mock.lastCall!.slice(1);
+    const told = () => soundtrack.play.mock.lastCall!.slice(1, 3);
     await frames(1);
     expect(told()).toEqual([0, 1]);
     heard = 0.3;

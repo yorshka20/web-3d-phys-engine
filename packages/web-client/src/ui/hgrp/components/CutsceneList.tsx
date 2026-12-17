@@ -1,20 +1,28 @@
+import { Switch, Tooltip } from '@radix-ui/themes';
 import { ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { HGRPCutsceneRow } from '@hgrp/formats/cutscene';
 import { lastCutscene, openCutscene } from '../cutscene';
 import { cutsceneGroups, GACHA_GROUP } from '../cutsceneGroups';
-import { toggleCutsceneGroup } from '../store';
+import { gameText } from '../../i18n/text';
+import { setCutsceneLevels, toggleCutsceneGroup } from '../store';
 import { useCutscenes, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 import { Portrait } from './Portrait';
 
-/** What a cutscene is called: a performance, after the character who gives it. */
+/**
+ * What a cutscene is called: a performance, after the character who gives it; a scene of the story,
+ * after the mission it plays in; one made twice, with the protagonist it is made for.
+ */
 export function useCutsceneName(): (row: HGRPCutsceneRow) => string {
   const characters = useWorkbench((state) => state.characters);
   const tx = useText();
-  return ({ name, kind, actors }) => {
+  const { protagonist: versions } = useMessages().cutscene;
+  return ({ name, code, kind, actors, protagonist, mission }) => {
     const actor = characters.find(({ label }) => label === actors[0]);
-    return kind === 'gacha' && actor ? tx(actor.name) : name;
+    if (kind === 'gacha' && actor) return tx(actor.name);
+    const title = mission && code ? `${tx(gameText(mission.name))} ${code}` : name;
+    return protagonist ? `${title} · ${versions[protagonist]}` : title;
   };
 }
 
@@ -27,6 +35,7 @@ export function CutsceneList({ query }: { query: string }) {
   const opening = useCutscenes((state) => state.opening);
   const characters = useWorkbench((state) => state.characters);
   const folded = useWorkbench((state) => state.layout.foldedCutscenes);
+  const levels = useWorkbench((state) => state.layout.cutsceneLevels);
   const nameOf = useCutsceneName();
   const tx = useText();
   const t = useMessages().cutscene;
@@ -41,7 +50,8 @@ export function CutsceneList({ query }: { query: string }) {
 
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matched = list.filter((row) => {
-    const text = `${nameOf(row)} ${row.name} ${row.id}`.toLowerCase();
+    const text =
+      `${nameOf(row)} ${row.name} ${row.id} ${row.chapter?.name.cn ?? ''} ${row.chapter?.name.en ?? ''}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   const groups = cutsceneGroups(
@@ -50,6 +60,14 @@ export function CutsceneList({ query }: { query: string }) {
   );
   return (
     <div className="hgrp-roster-list">
+      {list.some(({ kind }) => kind === 'story') && (
+        <Tooltip content={t.levelsHint}>
+          <label className="hgrp-cutscene-levels">
+            {t.levels}
+            <Switch size="1" checked={levels} onCheckedChange={setCutsceneLevels} />
+          </label>
+        </Tooltip>
+      )}
       {matched.length === 0 && <div className="hgrp-cmdk-empty">{t.noMatch}</div>}
       {groups.map(({ id, name, rows }) => {
         const open = terms.length > 0 || !folded.includes(id);

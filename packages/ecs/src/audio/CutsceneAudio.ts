@@ -1,5 +1,6 @@
+import { itemsGoingRound } from '@animation/cutscene/evaluate';
 import type { CutsceneSources } from '@animation/cutscene/sources';
-import type { Cutscene, CutsceneSound } from '@animation/cutscene/types';
+import type { Cutscene, CutsceneSound, CutsceneSpan } from '@animation/cutscene/types';
 import type { FacialRig, FacialSampler } from '@animation/facial/facial';
 import {
   analyzeSpeech,
@@ -49,6 +50,11 @@ export function lipItems(cutscene: Cutscene, actor: string): SequenceItem[] {
   return cutscene.sounds.filter((sound) => sound.bus === 'voice' && sound.actor === actor);
 }
 
+// How often the loop has been gone round by `time`, which runs on
+function roundAt(loop: CutsceneSpan, time: number): number {
+  return Math.max(0, Math.floor((time - loop.start) / loop.duration));
+}
+
 /**
  * Plays a cutscene's sounds, voice, music and effects each at a volume of its own, and is the
  * cutscene's clock while it plays. A cutscene with no sound at hand has no clock here, and runs
@@ -57,6 +63,11 @@ export function lipItems(cutscene: Cutscene, actor: string): SequenceItem[] {
 export class CutsceneAudio {
   private readonly timeline = new SoundTimeline<CutsceneBus>();
   private readonly spoken = new Map<string, SpeechTrack>();
+  // While going round a loop: how many rounds are scheduled, always one ahead of the one heard, so
+  // that it starts on time
+  private round:
+    | { cutscene: Cutscene; loop: CutsceneSpan; speed: number; laid: number }
+    | undefined;
 
   /** Decodes every sound the cutscene names; gives the ones that could not be had. */
   async load(cutscene: Cutscene, sources: CutsceneSources): Promise<string[]> {
@@ -102,22 +113,54 @@ export class CutsceneAudio {
     return this.timeline.playing;
   }
 
-  /** Plays from timeline time `from`; called again after a seek, a resume or a change of speed. */
-  play(cutscene: Cutscene, from: number, speed = 1): void {
+  /** Plays from `from`, round the loop if it has one to go round in (`CutsceneSoundtrack.play`). */
+  play(cutscene: Cutscene, from: number, speed = 1, goesRound = false): void {
+    this.round = undefined;
     if (!cutscene.sounds.some(({ source }) => this.timeline.buffer(source))) {
       this.timeline.stop();
       return;
     }
-    this.timeline.play(cutsceneSounds(cutscene.sounds, from), from, speed);
+    const { loop, sounds } = cutscene;
+    if (loop && goesRound) {
+      const laid = roundAt(loop, from) + 1;
+      const all = itemsGoingRound(sounds, loop, laid, from);
+      this.timeline.play(cutsceneSounds(all, from), from, speed);
+      if (this.timeline.playing) this.round = { cutscene, loop, speed, laid };
+    } else {
+      this.timeline.play(cutsceneSounds(sounds, from), from, speed);
+    }
   }
 
   stop(): void {
+    this.round = undefined;
     this.timeline.stop();
   }
 
-  /** The timeline time being heard, running on past the last sound; undefined while not playing. */
+  /** The time being heard, running on past the last sound; undefined while not playing. */
   now(): number | undefined {
-    return this.timeline.now();
+    const time = this.timeline.now();
+    if (time !== undefined) this.layNextRound(time);
+    return time;
+  }
+
+  private layNextRound(time: number): void {
+    const { round } = this;
+    if (!round) return;
+    const { cutscene, loop, speed, laid } = round;
+    const at = roundAt(loop, time);
+    if (at < laid) return;
+    if (at > laid) {
+      // Nobody asked for as long as a round, the page being hidden: it was silent meanwhile
+      this.play(cutscene, time, speed, true);
+      return;
+    }
+    round.laid++;
+    const again = cutscene.sounds.flatMap((sound) =>
+      sound.start >= loop.start && sound.start < loop.start + loop.duration
+        ? { ...sound, start: sound.start + round.laid * loop.duration }
+        : [],
+    );
+    this.timeline.add(cutsceneSounds(again, time), time);
   }
 
   dispose(): void {

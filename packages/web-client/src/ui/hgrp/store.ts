@@ -303,6 +303,8 @@ export interface WorkbenchLayoutState {
   rosterTab: RosterTabId;
   // The groups of cutscenes folded away
   foldedCutscenes: readonly string[];
+  // Story cutscenes load the level they are set in
+  cutsceneLevels: boolean;
   transportOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
@@ -335,6 +337,7 @@ function layoutDefaults(): WorkbenchLayoutState {
     rosterOpen: true,
     rosterTab: 'characters',
     foldedCutscenes: [],
+    cutsceneLevels: true,
     transportOpen: true,
     inspectorOpen: false,
     inspectorTab: 'stage',
@@ -364,6 +367,10 @@ function readLayoutMemory(): WorkbenchLayoutState {
       foldedCutscenes: Array.isArray(parsed.foldedCutscenes)
         ? parsed.foldedCutscenes
         : defaults.foldedCutscenes,
+      cutsceneLevels:
+        typeof parsed.cutsceneLevels === 'boolean'
+          ? parsed.cutsceneLevels
+          : defaults.cutsceneLevels,
       transportOpen:
         typeof parsed.transportOpen === 'boolean' ? parsed.transportOpen : defaults.transportOpen,
       inspectorOpen:
@@ -836,6 +843,10 @@ export function toggleCutsceneGroup(id: string): void {
   });
 }
 
+export function setCutsceneLevels(load: boolean): void {
+  setLayout({ cutsceneLevels: load });
+}
+
 export function setTransportOpen(open: boolean): void {
   setLayout({ transportOpen: open });
 }
@@ -904,6 +915,7 @@ export function resetDisplayLayout(): void {
   setFrameCap(defaults.frameCap);
   setPhysicsRate(defaults.physicsRate);
   setFpsVisible(defaults.fpsVisible);
+  setCutsceneLevels(defaults.cutsceneLevels);
 }
 
 export function resetClipCloth(): void {

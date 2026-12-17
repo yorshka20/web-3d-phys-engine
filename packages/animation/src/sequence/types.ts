@@ -138,8 +138,13 @@ export function runningItemAt(
   kind: SequenceTrackKind,
   t: number,
 ): SequenceItem | undefined {
+  return runningItem(trackItems(sequence, kind), t);
+}
+
+/** The one of `items` whose cut is running at `t`, as `runningItemAt` has it. */
+export function runningItem(items: readonly SequenceItem[], t: number): SequenceItem | undefined {
   let found: SequenceItem | undefined;
-  for (const item of trackItems(sequence, kind)) {
+  for (const item of items) {
     const running = item.start <= t && t < item.start + itemLength(item);
     if (running && (!found || item.start >= found.start)) found = item;
   }

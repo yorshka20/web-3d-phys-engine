@@ -17,7 +17,8 @@ export interface Cutscene {
   duration: number;
   // The stretch it goes round in once there, until it is skipped; absent, it ends at `duration`
   loop?: CutsceneSpan;
-  // The scene it plays in, by the asset set's id; absent, it plays on whatever stage there is
+  // The scene it plays in, by the asset set's id; absent, or not in the asset set, it plays on
+  // whatever stage there is
   set?: string;
   // Which state of the set, where it has several (a room's light sets)
   setVariant?: string;
@@ -26,6 +27,8 @@ export interface Cutscene {
   // The camera: the cut running has the view, cutting from one to the next or blending over
   // `blendIn`. A gap gives the view back to the viewer's camera
   shots: SequenceItem[];
+  // How far its shots see, metres; absent, as far as the viewer's camera does
+  farPlane?: number;
   // The lights it brings with it, over what the set and the stage light it with
   lights?: CutsceneLight[];
   sounds: CutsceneSound[];
@@ -45,7 +48,8 @@ export interface CutscenePlace {
 export interface CutsceneActor {
   // Its name within the cutscene
   id: string;
-  kind: 'character' | 'enemy' | 'prop' | 'effect';
+  // `npc`, a person nobody plays: a humanoid with a face, and no weapons or moves
+  kind: 'character' | 'npc' | 'enemy' | 'prop' | 'effect';
   // What plays it, by the asset set's name
   asset: string;
   // Where it stands, unless it is carried; the frame its clips play in
@@ -64,8 +68,9 @@ export interface CutsceneActor {
    * (clips authored for the set).
    */
   placement: 'chained' | 'staged';
-  // When it is seen; absent, throughout. An effect plays from each start, from its own second `in`
-  visible?: (CutsceneSpan & { in?: number })[];
+  // When it is seen; absent, throughout. An effect plays from each start, from its own second `in`,
+  // at `speed` (1 when absent)
+  visible?: (CutsceneSpan & { in?: number; speed?: number })[];
   looks?: CutsceneLook[];
   body: SequenceItem[];
   face: SequenceItem[];
@@ -89,6 +94,9 @@ export interface CutsceneLight {
   visible?: CutsceneSpan[];
   // Its intensity over time, as a share of its own: evenly sampled from `start`, held outside
   dimmer?: { start: number; sampleRate: number; values: number[] };
+  // Where it stands over time instead, of one that moves: metres in the cutscene's own frame, xyz
+  // a sample, sampled and held as `dimmer` is
+  path?: { start: number; sampleRate: number; positions: number[] };
 }
 
 /** A stretch of the timeline, seconds. */

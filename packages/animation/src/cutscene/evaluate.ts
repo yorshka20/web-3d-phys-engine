@@ -18,10 +18,56 @@ export function seenAt(visible: readonly CutsceneSpan[] | undefined, t: number):
 export function lightShareAt({ visible, dimmer }: CutsceneLight, t: number): number {
   if (!seenAt(visible, t)) return 0;
   if (!dimmer) return 1;
-  const { start, sampleRate, values } = dimmer;
-  const at = Math.min(Math.max((t - start) * sampleRate, 0), values.length - 1);
+  return sampledAt(dimmer, dimmer.values, 1, 0, t);
+}
+
+/** Where a light that moves stands at `t`, metres in the cutscene's own frame. */
+export function lightPositionAt(
+  path: NonNullable<CutsceneLight['path']>,
+  t: number,
+): [number, number, number] {
+  const at = (axis: number) => sampledAt(path, path.positions, 3, axis, t);
+  return [at(0), at(1), at(2)];
+}
+
+// One component of evenly sampled values, `size` a sample, held outside them
+function sampledAt(
+  { start, sampleRate }: { start: number; sampleRate: number },
+  values: readonly number[],
+  size: number,
+  component: number,
+  t: number,
+): number {
+  const last = values.length / size - 1;
+  const at = Math.min(Math.max((t - start) * sampleRate, 0), last);
   const k = Math.floor(at);
-  return values[k] + ((values[k + 1] ?? values[k]) - values[k]) * (at - k);
+  const from = values[k * size + component];
+  const to = values[Math.min(k + 1, last) * size + component];
+  return from + (to - from) * (at - k);
+}
+
+/**
+ * A track's items as a timeline plays them that has gone round its loop `rounds` times, by the time
+ * run since its start, which the loop does not set back: what starts in the loop starts again each
+ * round, what started before it plays out once, and what comes after is not reached. Those over by
+ * `since` are left out.
+ */
+export function itemsGoingRound<T extends SequenceItem>(
+  items: readonly T[],
+  loop: CutsceneSpan,
+  rounds: number,
+  since: number,
+): T[] {
+  const out: T[] = [];
+  for (const item of items) {
+    if (item.start >= loop.start + loop.duration) continue;
+    const last = item.start < loop.start ? 0 : rounds;
+    for (let round = 0; round <= last; round++) {
+      const start = item.start + round * loop.duration;
+      if (start + itemLength(item) > since) out.push(round === 0 ? item : { ...item, start });
+    }
+  }
+  return out;
 }
 
 /** The line spoken at `t`: the latest to have started. */

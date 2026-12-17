@@ -322,6 +322,16 @@
   gap: 4px;
 }
 
+.hgrp-cutscene-levels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .hgrp-cutscene-group-head {
   display: flex;
   align-items: center;

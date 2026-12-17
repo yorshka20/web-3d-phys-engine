@@ -180,6 +180,39 @@ describe('a cutscene played', () => {
     expect(audio.now()).toBeUndefined();
   });
 
+  it('goes round a loop without cutting off or repeating what rings on into it', async () => {
+    const looped = {
+      ...cutscene([sound('before', 1), sound('in', 3, { out: 1.5 }), sound('after', 5)]),
+      loop: { start: 2, duration: 2 },
+    };
+    const audio = new CutsceneAudio();
+    await audio.load(looped, sources);
+    audio.play(looped, 0, 1, true);
+    const started = () => context.sources.map(({ started }) => started);
+    // The next round is laid ahead; what comes after the loop is not reached
+    expect(started()).toEqual([
+      [101, 0, 4],
+      [103, 0, 1.5],
+      [105, 0, 1.5],
+    ]);
+    context.currentTime = 104.1;
+    expect(audio.now()).toBeCloseTo(4.1);
+    expect(started()).toHaveLength(4);
+    expect(context.sources[3].started![0]).toBeCloseTo(107);
+    expect(context.sources.some(({ stopped }) => stopped)).toBe(false);
+
+    // Gone on from in a later round, as after a pause: what still rings plays its rest
+    audio.play(looped, 4.5, 1, true);
+    expect(context.sources.slice(4).map(({ started }) => started!.slice(1))).toEqual([
+      [3.5, 0.5],
+      [0, 1.5],
+      [0, 1.5],
+    ]);
+    // Sought past the loop, the rest plays out
+    audio.play(looped, 4.5, 1, false);
+    expect(context.sources.at(-1)!.started![0]).toBeCloseTo(104.6);
+  });
+
   it('tells the time being heard, which never runs back', async () => {
     const audio = await loaded();
     audio.play(scene, 0);
@@ -190,6 +223,34 @@ describe('a cutscene played', () => {
     expect(audio.now()).toBeCloseTo(0.8);
     context.outputLatency = 0.4;
     expect(audio.now()).toBeCloseTo(0.8);
+  });
+
+  it('moves evenly with the frames, though the sound moves in blocks, and keeps to the sound', async () => {
+    const audio = await loaded();
+    let now = 0;
+    vi.stubGlobal('document', {
+      timeline: {
+        get currentTime() {
+          return now;
+        },
+      },
+    });
+    audio.play(scene, 0);
+    const block = 256 / 44100;
+    const told: number[] = [];
+    for (let frame = 0; frame < 1200; frame++) {
+      // The sound card runs a thousandth fast
+      now = (frame * 1000) / 60;
+      context.currentTime = 100 + Math.floor((now * 1.001) / 1000 / block) * block;
+      told.push(audio.now()!);
+    }
+    const steps = told.slice(1).map((time, k) => time - told[k]);
+    // Once the sound is under way
+    for (const step of steps.slice(10)) expect(Math.abs(step - 1 / 60)).toBeLessThan(2e-4);
+    expect(Math.abs(told.at(-1)! - (context.currentTime - 100))).toBeLessThan(block);
+    // Held up for longer than it wavers, the time goes on from where the sound does
+    now += 500;
+    expect(audio.now()).toBeCloseTo(context.currentTime - 100, 1);
   });
 
   it('gives each bus its volume, kept from before anything played', async () => {

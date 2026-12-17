@@ -1,8 +1,16 @@
-import { lightShareAt, runsAt, seenAt } from '@animation/cutscene/evaluate';
+import {
+  itemsGoingRound,
+  lightPositionAt,
+  lightShareAt,
+  runsAt,
+  seenAt,
+} from '@animation/cutscene/evaluate';
+import { trackItems } from '@animation/sequence/types';
 import {
   CutsceneComponent,
   type CutscenePlayer,
 } from '../../components/cutscene/CutsceneComponent';
+import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
 import { ClothComponent } from '../../components/rendering/ClothComponent';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
@@ -47,8 +55,14 @@ export class CutsceneSystem extends System {
         if (actor) this.follow(scene, player, actor);
       }
       for (const { light, entity: lamp } of scene.lamps) {
-        const source = this.world.getEntityById(lamp)?.tryGetComponent(LightSource3DComponent);
+        const shining = this.world.getEntityById(lamp);
+        const source = shining?.tryGetComponent(LightSource3DComponent);
         if (source) source.weight = lightShareAt(light, scene.time);
+        if (light.path) {
+          shining
+            ?.tryGetComponent(Transform3DComponent)
+            ?.setPosition(lightPositionAt(light.path, scene.time));
+        }
       }
       scene.jumped = false;
     }
@@ -56,12 +70,11 @@ export class CutsceneSystem extends System {
 
   private advance(scene: CutsceneComponent, step: number): void {
     const heard = scene.heardAt > 0 ? scene.soundtrack?.now() : undefined;
-    const time = heard ?? scene.time + step * scene.speed;
+    const time = heard ?? runOn(scene) + step * scene.speed;
     const { loop, duration } = scene.cutscene;
-    if (loop && goesRound(scene) && time >= loop.start + loop.duration) {
-      scene.time = loop.start + ((time - loop.start) % loop.duration);
-      // What is heard ran on past the loop: it plays again from where the time went back to
-      scene.heardAt = 0;
+    if (loop && goesRound(scene)) {
+      scene.rounds = Math.max(scene.rounds, Math.floor((time - loop.start) / loop.duration));
+      scene.time = time - scene.rounds * loop.duration;
     } else {
       scene.time = Math.min(time, duration);
     }
@@ -73,13 +86,29 @@ export class CutsceneSystem extends System {
     const speed = runs ? scene.speed * this.world.getTimeScale() : 0;
     if (speed === scene.heardAt && !(scene.jumped && speed > 0)) return;
     scene.heardAt = speed;
-    if (speed > 0) scene.soundtrack?.play(scene.cutscene, scene.time, speed);
+    if (speed > 0) scene.soundtrack?.play(scene.cutscene, runOn(scene), speed, goesRound(scene));
     else scene.soundtrack?.stop();
   }
 
-  private follow(scene: CutsceneComponent, { actor, run }: CutscenePlayer, entity: Entity): void {
+  // A voice from before the loop is spoken once, however often the time goes back over it
+  private layOutVoices({ cutscene: { loop }, rounds }: CutsceneComponent, player: CutscenePlayer) {
+    if (!loop || (player.rounds ?? 0) === rounds) return;
+    player.rounds = rounds;
+    const { run } = player;
+    const back = rounds * loop.duration;
+    run.lipItems =
+      rounds === 0
+        ? undefined
+        : itemsGoingRound(trackItems(run.sequence, 'lip'), loop, rounds, back + loop.start).map(
+            (item) => ({ ...item, start: item.start - back }),
+          );
+  }
+
+  private follow(scene: CutsceneComponent, player: CutscenePlayer, entity: Entity): void {
+    const { actor, run } = player;
     const { time, jumped } = scene;
     setShown(entity, seenAt(actor.visible, time));
+    this.layOutVoices(scene, player);
     const sequence = entity.tryGetComponent(SequenceComponent);
     if (sequence) sequence.playing = scene.playing && !jumped;
     if (jumped) {
@@ -95,12 +124,17 @@ export class CutsceneSystem extends System {
       if (jumped && effect.time === 0) effect.simulation = undefined;
       // An effect plays from where it comes into view; out of it, it waits
       const span = actor.visible?.find((candidate) => runsAt(candidate, time));
-      if (span) effect.elapsed = time - span.start + (span.in ?? 0);
+      if (span) effect.elapsed = (time - span.start) * (span.speed ?? 1) + (span.in ?? 0);
       else if (!actor.visible) effect.elapsed = time;
     }
     const looks = actor.looks && entity.tryGetComponent(EntityRenderVfxComponent);
     if (looks) looks.elapsed = time;
   }
+}
+
+// The time run since the start, which a loop does not set back
+function runOn({ cutscene: { loop }, time, rounds }: CutsceneComponent): number {
+  return loop ? time + rounds * loop.duration : time;
 }
 
 // Whether the time is one the loop is entered from: past its end, sought there, the rest plays out

@@ -44,9 +44,15 @@ export function readCutscene(data: unknown): Cutscene {
   if (new Set(lights.map(({ source }) => source)).size !== lights.length) {
     fail('one light listed twice');
   }
-  for (const { source, dimmer } of lights) {
+  for (const { source, dimmer, path } of lights) {
     if (dimmer && !(dimmer.sampleRate > 0 && dimmer.values.length > 0)) {
       fail(`a dimmer of ${source} that says nothing`);
+    }
+    if (
+      path &&
+      !(path.sampleRate > 0 && path.positions.length > 0 && path.positions.length % 3 === 0)
+    ) {
+      fail(`a path of ${source} that says nothing`);
     }
   }
   const items = [
