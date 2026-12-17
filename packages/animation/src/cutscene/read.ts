@@ -40,6 +40,15 @@ export function readCutscene(data: unknown): Cutscene {
   for (const { actor } of cutscene.sounds) {
     if (actor !== undefined && !actors.has(actor)) fail(`a voice of no actor: ${actor}`);
   }
+  const lights = cutscene.lights ?? [];
+  if (new Set(lights.map(({ source }) => source)).size !== lights.length) {
+    fail('one light listed twice');
+  }
+  for (const { source, dimmer } of lights) {
+    if (dimmer && !(dimmer.sampleRate > 0 && dimmer.values.length > 0)) {
+      fail(`a dimmer of ${source} that says nothing`);
+    }
+  }
   const items = [
     ...cutscene.shots,
     ...cutscene.sounds,

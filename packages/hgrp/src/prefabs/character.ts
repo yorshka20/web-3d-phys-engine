@@ -36,6 +36,8 @@ import type { HGRPClipTag } from '../formats/clips';
 import type { HGRPAttachmentLayout } from '../formats/attachments';
 import type { HGRPMontageClip } from '../formats/battle';
 import { attachHGRPAnimator, loadHGRPPropClips } from './animator';
+import { hgrpPerformedClip } from '../readers/performedClip';
+import { readHGRPRecruitClip } from './recruitClips';
 import { attachHGRPClipEffects, prepareHGRPClipEffects } from './clipEffects';
 import {
   attachHGRPDisplayEffects,
@@ -49,6 +51,7 @@ import type { HGRPSkillVfx } from './skills';
 
 /** The formation / team screen's clips. */
 export const HGRP_TEAM_CLIPS: readonly HGRPClipTag[] = ['team'];
+const CUTSCENE_CLIPS: readonly HGRPClipTag[] = ['cutscene'];
 
 // One prop the character always carries (its display data's decoItemData / staticWeaponData),
 // grafted into the character's glb by the converter
@@ -252,7 +255,7 @@ function createCharacterEntity(
   // A mounted item shows while its Animator parameter is below 0.1, where a clip that does not
   // drive it leaves it at the controller's default, 0. The decos and the static weapon belong to
   // the Character Info presentation, so they show only while the clip plays as a state of the
-  // character's own Animator. A hidden mount hides what it carries.
+  // character's own Animator, or in a cutscene. A hidden mount hides what it carries.
   entity.addComponent(
     world.createComponent(ParameterVisibilityComponent, {
       bindings: character.mounts.map((mount) => ({
@@ -266,6 +269,7 @@ function createCharacterEntity(
       })),
       hiddenFrom: 0.1,
       animatorStatesOnly: true,
+      alsoIn: CUTSCENE_CLIPS,
     }),
   );
   // The face layer (FacialSystem) runs only where the model carries a face rig
@@ -489,8 +493,15 @@ export async function ensureHGRPClip(
   if (!model) throw new Error(`[hgrp] ${character.assetId} is not loaded`);
   const source = character.source.clips.find((clip) => clip.name === clipName);
   if (!source) throw new Error(`[hgrp] ${clipName} is not in the clip pool`);
+  const recruit = await readHGRPRecruitClip(content, character, model, source);
   await Promise.all([
-    AssetLoader.loadGLTFClips(character.assetId, [source]),
+    AssetLoader.loadGLTFClips(character.assetId, [{ ...source, ...recruit }]).then(() => {
+      // As it is attached, and in place: what plays it holds the clip itself
+      const clip = recruit && model.animations?.find(({ name }) => name === clipName);
+      if (clip && !clip.tags?.has('cutscene')) {
+        Object.assign(clip, hgrpPerformedClip(clip, clipName, model.facial));
+      }
+    }),
     prepareHGRPClipEffects(content, character, clipName),
     loadHGRPPropClips(character, clipName),
   ]);

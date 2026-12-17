@@ -43,13 +43,13 @@ export interface AnimContribution {
   // included); outside any state, the graph's own clock
   state: string | undefined;
   elapsed: number;
-  // Where the clip's carried frame (AnimationClip.frame) starts from: the frame it carries is
-  // this transform composed with the clip's own; none is the identity
-  origin?: ClipOrigin;
+  // Where the clip stands the character now; absent, where its carried frame
+  // (AnimationClip.frame) does
+  stance?: ClipStance;
 }
 
-/** A transform of a carried frame in the model's space: rotate, then translate. */
-export interface ClipOrigin {
+/** Where a character's own frame stands in the model's space: rotate, then translate. */
+export interface ClipStance {
   translation: vec3;
   rotation: quat;
 }

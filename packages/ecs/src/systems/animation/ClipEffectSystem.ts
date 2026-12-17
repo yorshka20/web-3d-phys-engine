@@ -24,6 +24,9 @@ import { resolveGLTFModel } from './skeletonModel';
 import { addEffectEntity } from './effectEntity';
 import { placeOnSocket } from './socketPlacement';
 
+// Seconds the two clocks of a clip drift apart by rounding
+const CLOCK_SLACK = 1e-3;
+
 // A stationary effect is created at its mount's world point and rotation
 const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] } as const;
 
@@ -52,6 +55,9 @@ const STATIONARY_PLACEMENT = { rotation: true, scale: false, offset: [0, 0, 0] }
  * — evaluated from the clip, not taken from the live pose: an effect can spawn late (its file
  * arriving after the clip started, a seek into the middle of the clip) and must stand where it
  * would have been placed.
+ *
+ * An effect with a span of the clip (ClipEffectTrigger.span) is there while the playhead is in it,
+ * and on the playhead's time.
  *
  * An effect hung on one of the host's EntityRenderHelpers (ClipEffectTrigger.rendererHelper)
  * plays its entity render VFX on that helper from its start and stops them at its end, or when
@@ -182,11 +188,20 @@ export class ClipEffectSystem extends System {
     vfx: EntityRenderVfxComponent | undefined,
   ) {
     const triggers =
-      clips.clip === undefined || !playing ? [] : clips.triggersOf(clips.clip, playing.state);
+      clips.clip === undefined || !playing
+        ? []
+        : clips
+            .triggersOf(clips.clip, playing.state)
+            .filter(({ span }) => !span || within(span, playing.time));
     // The spawned effects are the played state's: another state's go with no play-out, the
     // clip now stands for an entry that never fired them
     clips.spawned = clips.spawned.filter(({ entity, trigger }) => {
-      if (triggers.includes(trigger)) return true;
+      if (triggers.includes(trigger)) {
+        const fx = this.effectOf(entity);
+        const start = startOf(trigger, playing!);
+        if (fx && Math.abs(fx.startTime - start) > CLOCK_SLACK) fx.startTime = start;
+        return true;
+      }
       this.remove(entity);
       if (vfx) vfx.timeline = vfx.timeline.filter(({ owner }) => owner !== entity);
       return false;
@@ -211,6 +226,7 @@ export class ClipEffectSystem extends System {
     loaded: LoadedClipEffect,
   ): string {
     const stationaryOn = trigger.stationary ? playing.clip : undefined;
+    const startTime = startOf(trigger, playing);
     let parentMatrix: Float32Array | undefined;
     if (stationaryOn) {
       // The mount at the clip's start, kept: its point and rotation at the Animator's scale
@@ -238,16 +254,16 @@ export class ClipEffectSystem extends System {
         effect: loaded.effect,
         resources: loaded.resources,
         clock: { kind: 'clip', host: host.id },
-        startTime: 0,
+        startTime,
         // A carried effect's past poses come from the clip it started on (and any it is
-        // handed over to): its effect time 0 is that clip's start
+        // handed over to): its effect time 0 is that clip's start, or its span's
         emitter: !stationaryOn
           ? {
               host: host.id,
               node: trigger.node,
               local: Float32Array.from(trigger.local),
               follow: trigger.follow,
-              segments: [{ ...segmentOf(model, playing, 0), played: 0 }],
+              segments: [{ ...segmentOf(model, playing, 0), played: startTime }],
             }
           : undefined,
       },
@@ -263,6 +279,15 @@ export class ClipEffectSystem extends System {
     const entity = this.world.getEntityById(id);
     if (entity) this.world.removeEntity(entity);
   }
+}
+
+function within(span: { start: number; duration: number }, time: number): boolean {
+  return time >= span.start && time < span.start + span.duration;
+}
+
+// When on the clip's clock the effect's own time is 0
+function startOf({ span }: ClipEffectTrigger, { elapsed, time, speed }: AnimPlayback): number {
+  return span ? elapsed - ((time - span.start) / speed + span.in) : 0;
 }
 
 // Where an effect carried from effect time `from` on stands: on the playing clip, from its played time

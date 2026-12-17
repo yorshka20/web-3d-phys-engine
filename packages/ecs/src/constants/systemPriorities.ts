@@ -82,6 +82,7 @@ export const SystemPriorities = {
   SQUAD_FOLLOW: base(SystemGroup.CONTROL) + 10, // Turn the squad leader's movement into its followers' move intents
   COMBAT_MODE: base(SystemGroup.CONTROL) + 20, // Tell the graphs what the skill keys cast
   LOCOMOTION_ANIM: base(SystemGroup.CONTROL) + 30, // Feed the characters' movement to the animation graphs' parameters
+  CUTSCENE: base(SystemGroup.CONTROL) + 40, // Move the cutscene's time on, which its actors' timelines follow, and show and hide them
 
   ANIMATION: base(SystemGroup.POSE) + 0, // Process animation: sample clips into the local pose
   COLLISION_WORLD: base(SystemGroup.POSE) + 5, // Bring the collision world up to the colliders' components (added, removed, enabled, moved)

@@ -12,7 +12,7 @@ import { clipEffectsCaughtUp } from '@ecs/systems/rendering/particles/settled';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import { ENTITY_VFX_RENDERER_NORMAL } from '@renderer/assets/vfx/entityTypes';
-import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '@renderer/assets/vfx/types';
+import type { HGRPVfxDisplayConfig, HGRPVfxTriggers, VfxEffect } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
 import { hgrpPlayingNow } from './animator';
@@ -166,6 +166,11 @@ export function prepareHGRPClipEffects(
       ),
     ),
   );
+  const ofPerformance = new Set(
+    states.flatMap((state) =>
+      state.triggers.flatMap((trigger) => (trigger.span ? [trigger.effect] : [])),
+    ),
+  );
   const host = character.entity?.tryGetComponent(EntityRenderVfxComponent);
   const load = Promise.all(
     names.map((name) =>
@@ -174,6 +179,7 @@ export function prepareHGRPClipEffects(
         .then(async ({ effect, resources, materials }) => {
           if (host && onHelper.has(name))
             await loadRendererVfx(content, character, host, effect.entityVfx);
+          if (ofPerformance.has(name) && heldByCamera(effect)) return;
           clips.effects.set(name, { effect, resources });
           for (const line of materials.undrawnMeshRenderers) {
             console.log(`[hgrp] effect ${name}: mesh renderer ${line}; not drawn`);
@@ -186,6 +192,11 @@ export function prepareHGRPClipEffects(
   ).then(() => undefined);
   return effects.track(load);
 }
+
+// Whether a performance's effect is carried by its camera, whose track then moves the effect's first
+// node: without the camera it has no place by the character
+const heldByCamera = ({ animations = [] }: VfxEffect) =>
+  animations.some(({ tracks }) => tracks.some(({ node }) => node === 0));
 
 // Registered before the effect that plays them is added, so they show from its first frame
 async function loadRendererVfx(

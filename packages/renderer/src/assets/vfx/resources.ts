@@ -32,7 +32,7 @@ export interface EntityRenderVfxAsset {
   // An additive effect's material; without one the effect draws nothing
   overlay?: { materialKey: string; material: FamilyMaterialDescriptor };
   // A dissolve effect's _DissolveTex
-  dissolveTexture?: string;
+  dissolveTexture?: { id: string; srgb: boolean };
   // An afterimage effect's ghost material; without one the effect draws nothing
   capture?: { materialKey: string; material: FamilyMaterialDescriptor };
 }

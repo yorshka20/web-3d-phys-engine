@@ -200,7 +200,8 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
       } else if (effect.kind === 'dissolve' && effect.dissolveTexture) {
         const texture = library.source.file(`textures/${effect.dissolveTexture}`);
         if (texture) {
-          asset.dissolveTexture = texture.id;
+          await AssetLoader.loadTexture(texture);
+          asset.dissolveTexture = { id: texture.id, srgb: effect.dissolveTextureSrgb ?? false };
         } else {
           materials.missingTextures.push(effect.dissolveTexture);
         }

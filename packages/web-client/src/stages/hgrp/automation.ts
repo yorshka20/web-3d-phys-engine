@@ -26,6 +26,7 @@ import {
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { HGRP_HDRIS, HGRPHdriId, hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { previewHGRPSkills } from './control';
+import { endHGRPCutscene, hgrpCutscenes, openHGRPCutscene } from './cutscene';
 import { focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
@@ -86,12 +87,15 @@ function onStage(): HGRPStageCharacter[] {
 }
 
 async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
+  // A request is of the stage, which a cutscene has taken over
+  endHGRPCutscene(world);
   if (request.scale !== undefined) setStageGlobalScale(request.scale);
   // A set opens with its own look, which a look the request names then replaces
   if (request.scenery !== undefined) {
     await selectScenery(
       world,
       oneOf<HGRPSceneryId | 'none'>('scenery', request.scenery, ['none', ...sceneryIds()]),
+      request.sceneryVariant,
     );
   }
   if (request.look !== undefined) {
@@ -168,7 +172,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       await selectClipForCharacter(character, clip.name);
     }
   }
-  if (request.time !== undefined) {
+  if (request.time !== undefined && request.cutscene === undefined) {
     for (const character of posed) {
       // A held frame is the clip on screen at that time, not an entrance handing over to idle
       pickHGRPPlayingClip(character);
@@ -181,7 +185,11 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
       chooseHGRPClipState(character, hgrpPlayingClip(character), request.state);
     }
   }
-  if (request.clip !== undefined || request.time !== undefined || request.state !== undefined) {
+  if (
+    request.clip !== undefined ||
+    request.state !== undefined ||
+    (request.time !== undefined && request.cutscene === undefined)
+  ) {
     // The picture holds the requested clip's effects alone, whatever played before it
     for (const character of posed) restartHGRPClipEffects(character);
   }
@@ -208,6 +216,15 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   } else if (request.characters !== undefined) {
     // A new cast is framed from the home angles, landed rather than flown to
     views.focus({ resetAngles: true, animate: false });
+  }
+
+  if (request.cutscene !== undefined) {
+    const ids = hgrpCutscenes.getState().list.map(({ id }) => id);
+    await openHGRPCutscene(world, oneOf('cutscene', request.cutscene, ids), {
+      holdAt: request.time,
+    });
+    const { error } = hgrpCutscenes.getState();
+    if (error) throw new Error(error);
   }
 
   await hgrpEffectsSettled(world, hgrpContent());
@@ -255,6 +272,7 @@ function catalog() {
     hdris: HGRP_HDRIS.map((hdri) => hdri.id),
     scenery: sceneryIds(),
     pages: [...HGRP_LIGHT_PAGES],
+    cutscenes: hgrpCutscenes.getState().list.map(({ id }) => id),
   };
 }
 

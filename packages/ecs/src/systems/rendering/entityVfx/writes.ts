@@ -6,6 +6,7 @@ import type {
   EntityVfxDissolve,
   EntityVfxDissolveCurves,
 } from '@renderer/assets/vfx/entityTypes';
+import type { EntityRenderVfxAsset } from '@renderer/assets/vfx/resources';
 import type { VfxCurve } from '@renderer/assets/vfx/types';
 import type { RenderMaterialOverride } from '@renderer/frame/types';
 import { mat3, mat4, vec3 } from 'gl-matrix';
@@ -28,6 +29,7 @@ export interface MaterialWrites {
   floats: Record<string, number>;
   vectors: Record<string, Vec4>;
   textures: Record<string, string>;
+  textureSrgb?: Record<string, boolean>;
 }
 
 export function emptyWrites(): MaterialWrites {
@@ -101,7 +103,7 @@ export function dissolveWrites(
   playback: EntityVfxPlayback & { effect: EntityVfxDissolve },
   now: number,
   cutoff: CutoffFrame | undefined,
-  dissolveTexture: string | undefined,
+  dissolveTexture: EntityRenderVfxAsset['dissolveTexture'],
 ): MaterialWrites {
   const e = playback.effect;
   const { passTime, loopTime, endTime } = playbackTimes(playback, now);
@@ -115,7 +117,10 @@ export function dissolveWrites(
   w.floats._DissolveUseViewUV = e.useLocalScreenUV ? 1 : 0;
   w.vectors._DissolveTex_ST = [...e.dissolveTextureST];
   w.vectors._DissolveEmissiveColor = [...e.emissiveColor];
-  if (dissolveTexture) w.textures._DissolveTex = dissolveTexture;
+  if (dissolveTexture) {
+    w.textures._DissolveTex = dissolveTexture.id;
+    w.textureSrgb = { _DissolveTex: dissolveTexture.srgb };
+  }
 
   const value = (curves: EntityVfxDissolveCurves, s: number) => {
     if (e.cutoff && cutoff) {
@@ -242,4 +247,5 @@ export function mergeWrites(target: MaterialWrites, source: RenderMaterialOverri
   Object.assign(target.floats, source.floats);
   Object.assign(target.vectors, source.vectors);
   Object.assign(target.textures, source.textures);
+  if (source.textureSrgb) target.textureSrgb = { ...target.textureSrgb, ...source.textureSrgb };
 }

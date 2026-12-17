@@ -62,6 +62,8 @@ export interface EntityVfxDissolve extends EntityVfxBase {
   cutoffUseDissolve: number;
   // File under _vfx/textures/; null when the export left the texture reference unresolved
   dissolveTexture: string | null;
+  // Sampled as sRGB; absent: linear
+  dissolveTextureSrgb?: boolean;
   dissolveTextureST: Vec4;
   edgeSharp: number;
   emissiveColor: Vec4;

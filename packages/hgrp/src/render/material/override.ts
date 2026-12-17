@@ -87,6 +87,11 @@ export function hgrpApplyMaterialOverride(
       textures[slot] = assetId;
     }
   }
+  const textureSrgb = { ...base.textureSrgb };
+  for (const slot of Object.keys(override.textures)) {
+    const srgb = override.textureSrgb?.[slot];
+    if (srgb !== undefined) textureSrgb[slot] = srgb;
+  }
   const floats = { ...base.floats, ...override.floats };
   const materialKeywords = [...new Set([...(base.keywords ?? []), ...override.keywords])];
   const { permutation, dropped } = hgrpResolvePermutation(
@@ -103,6 +108,7 @@ export function hgrpApplyMaterialOverride(
       floats,
       colors,
       textures,
+      textureSrgb,
       keywords: materialKeywords,
       permutation,
       customShaderId: hgrpPermutationShaderId(permutation),

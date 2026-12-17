@@ -190,6 +190,11 @@ async function listed(model: EnemyModel, load: (report?: LoadReport) => Promise<
   }
 }
 
+/** The entities of the enemies about. */
+export function hgrpEnemyEntities(): Entity[] {
+  return enemies.flatMap(({ entity }) => (entity ? [entity] : []));
+}
+
 /** The enemies on the stage, counted. */
 export function hgrpEnemies(): EnemyCounts {
   const there = enemies.filter(({ entity }) => entity);

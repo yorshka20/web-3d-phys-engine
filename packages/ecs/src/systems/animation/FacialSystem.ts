@@ -12,6 +12,7 @@ import {
   applyBlinkWeights,
   applySpeyeWeights,
   applyFacialBlendShapes,
+  applyFacialMouth,
   applyFacialPose,
   clampFacialWeights,
   facialApplyWeight,
@@ -28,11 +29,12 @@ import { resolveGLTFModel } from './skeletonModel';
  * over it unless the face clip pauses it. The same weights drive the rig's blendshapes (the brow morph targets).
  * How far the rig's pose replaces the body clip's own face channels is the clip's
  * `AnimEmotionWeight` curve (facialApplyWeight): a clip that animates the face itself switches
- * the rig off. A timeline (SequenceComponent) playing a face or lip track stands in for the face
- * clip. A clip a rigless host's state plays (Character Info's display model,
+ * the rig off. A timeline (SequenceComponent) playing a face track stands in for the face clip and
+ * takes the face over any clip; one playing lips alone takes the mouth and leaves the rest of the
+ * face as the clip has it, on the rig or on the bones. A clip a rigless host's state plays (Character Info's display model,
  * AnimatorStateComponent.faceRig) leaves the face to the clip entirely, unless an emotion was
- * chosen for the entity (FacialComponent.emotion) or a timeline drives the face: those take the
- * face over any clip.
+ * chosen for the entity (FacialComponent.emotion), which takes the face over any clip, or a
+ * timeline drives the face.
  */
 export class FacialSystem extends System {
   constructor() {
@@ -62,15 +64,15 @@ export class FacialSystem extends System {
       const playing = entity.tryGetComponent(AnimGraphComponent)?.current;
       const animator = entity.tryGetComponent(AnimatorStateComponent);
       const { pose, blink, speye } = face.emotion ?? rig.resting;
-      // A timeline's face and lip tracks, where one plays, in place of the clip's face
+      const clip = playing?.clip.facial;
+      facialClipWeights(rig, pose, clip, playing?.time ?? 0, face.weights);
       const timeline = entity
         .tryGetComponent(SequenceComponent)
         ?.run?.facial(rig, pose, face.weights);
-      // An emotion chosen for the entity, or a timeline's face, takes the face whatever the
-      // clip does with it
-      const chosen = face.emotion !== undefined || timeline !== undefined;
+      const lips = timeline?.lips;
       if (
-        !chosen &&
+        face.emotion === undefined &&
+        !timeline &&
         animator &&
         !animator.faceRig &&
         playing?.state &&
@@ -79,11 +81,9 @@ export class FacialSystem extends System {
         face.blinkTime = -1;
         continue;
       }
-      const clip = playing?.clip.facial;
-      if (timeline === undefined) {
-        facialClipWeights(rig, pose, clip, playing?.time ?? 0, face.weights);
-      }
-      const pausesBlink = timeline ?? clip?.pauseAutoBlink;
+      // The eyes are the clip's still where only lips play
+      const pausesBlink =
+        timeline?.pausesBlink || ((!timeline || lips !== undefined) && clip?.pauseAutoBlink);
 
       // The eye darting plays under the blink, unless the face's motion moves the eyes itself
       if (speye && !pausesBlink) {
@@ -98,6 +98,9 @@ export class FacialSystem extends System {
       }
       clampFacialWeights(rig, face.weights);
 
+      // An emotion chosen for the entity, or a timeline's face track, takes the face whatever the
+      // clip does with it
+      const chosen = face.emotion !== undefined || (timeline !== undefined && !lips);
       const applyWeight = chosen
         ? 1
         : facialApplyWeight(
@@ -111,6 +114,18 @@ export class FacialSystem extends System {
         skeleton.rotations!,
         skeleton.scales!,
       );
+      if (lips) {
+        // The rig's pose already carries the lips as far as it applies
+        clampFacialWeights(rig, lips.weights);
+        applyFacialMouth(
+          rig,
+          lips.weights,
+          lips.share * (1 - applyWeight),
+          skeleton.translations!,
+          skeleton.rotations!,
+          skeleton.scales!,
+        );
+      }
       applyFacialBlendShapes(rig, face.weights, applyWeight, skeleton.morphWeights);
     }
   }

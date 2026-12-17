@@ -25,6 +25,7 @@ import { hgrpWorldMount } from './worldWeapons';
 
 const FIGHT_CLIPS: readonly HGRPClipTag[] = ['battle'];
 const WORLD_CLIPS: readonly HGRPClipTag[] = ['world'];
+const CUTSCENE_CLIPS: readonly HGRPClipTag[] = ['cutscene'];
 
 // The weapon types carried on the back when they are put away: the blades. A pistol's idle mount
 // is a spine bone, inside the body, its display config keeping it out of sight there, and an arts
@@ -100,7 +101,7 @@ async function loadHGRPWeapon(
   flags: HGRPCharacterFlags,
 ): Promise<void> {
   const assetId = hgrpWeaponAssetId(weapon, refined);
-  if (assetRegistry.getAssetDescriptor(assetId)) return;
+  if (assetRegistry.reuse(assetId)) return;
   const preset = await readJson<HGRPPreset>(weapon.preset);
   const variant =
     refined && weapon.refined ? await readJson<HGRPWeaponRefined>(weapon.refined) : undefined;
@@ -173,13 +174,15 @@ export async function equipHGRPWeapon(
     // WeaponHide its clips carry: every character's `uiteam_idle_*` holds WeaponHide at 1
     // throughout, a curve the Character Info clips share, while the hands grip as on the weapon
     // page and the user confirmed laevat holds her sword there. Inferred, not stated by the data:
-    // those clips count as not driving it.
+    // those clips count as not driving it. No cutscene shows the weapon: it is the player's to
+    // swap, and what a performance is given to hold is a prop of its own.
     entity.addComponent(
       world.createComponent(ParameterToggleComponent, {
         driver: host.id,
         parameter: slot.hideHash,
         shownAtMost: 0.01,
-        ignoredIn: HGRP_TEAM_CLIPS,
+        ignoredIn: [...HGRP_TEAM_CLIPS, ...CUTSCENE_CLIPS],
+        absentIn: CUTSCENE_CLIPS,
         shownUndrivenIn: [
           ...HGRP_TEAM_CLIPS,
           ...((slot.show?.fight ?? true) ? FIGHT_CLIPS : []),

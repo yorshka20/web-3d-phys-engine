@@ -181,7 +181,7 @@ source's radial one with a soft core; `Physics.Field.accelerationAt`), fluid dra
   sweeps into the air `sweep.ts`, a wall's skin friction `wall.ts`), wind motors
   (`wind/`: the air a ball or a box of wind blows at a point), the shapes things act on
   (`volume/`: sphere, cylinder, capsule, box — containment, bounds, volume), throws (`motion/launch.ts`: the velocity that lands a body
-  at a point, aimed through drag), blows that break a body (`impact/`: the impulse a striker passes on, how the pieces burst), a tumbling box against a plane (`contact/`) and the grids
+  at a point, aimed through drag), blows that break a body (`impact/`: the impulse a striker passes on, how the pieces burst), a tumbling box against a plane (`contact/`), a thin lens' circle of confusion (`optics/`) and the grids
   (`grid/staggered.ts`: staggered-grid sampling; `grid/uniform.ts`: the volume of a shape in each
   cell). A formula a second package needs lives here, never as a copy; world
   units are converted at the caller. Callers import only the namespace, `import { Physics } from
@@ -399,6 +399,12 @@ any new renderer→ecs import as a layering violation, not a convenience.
   (`CastEffectSystem`), and which move lays what is a row of hgrp's `HGRP_MOVE_EFFECTS`
   (`readers/castEffects.ts`): giving a move an explosion is a row there, never new code. Design:
   the kb's `design/physics/area-effects.md`.
+- **A cutscene plays through one entry**: `playCutscene` / `endCutscene` (`entities/cutscene.ts`)
+  take the entities cast as its actors over — where they stand, what poses them, whether they are
+  seen — and put all of it back. Its `CutsceneComponent` holds the one clock, which
+  `CutsceneSystem` moves on; the actors are posed as any `SequenceComponent` is, the shots shown by
+  `SequenceCameraSystem`. Everything is a function of that time, so a seek is `seek(t)` and nothing
+  else. Design: the kb's `design/animation/cutscene.md`.
 - `World` (`packages/ecs/src/core/ecs/World.ts`) is the coordinator — there is no separate
   SystemManager. Systems register with a `SystemPriorities` value (lower = earlier;
   per-group ranges `group * 1000`, step 10 inside a group, so a new system takes a free value

@@ -68,6 +68,7 @@ import { WeatherComponent } from '../../components/environment/WeatherComponent'
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
 import { WindComponent } from '../../components/environment/WindComponent';
 import { RootFrameComponent } from '../../components/rendering/RootFrameComponent';
+import { CutsceneComponent } from '../../components/cutscene/CutsceneComponent';
 import { SequenceComponent } from '../../components/rendering/SequenceComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
@@ -206,6 +207,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   RootFrameComponent,
   AnimGraphComponent,
   SequenceComponent,
+  CutsceneComponent,
   ParameterVisibilityComponent,
   ParameterToggleComponent,
   AnimatedMaterialComponent,

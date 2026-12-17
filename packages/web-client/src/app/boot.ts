@@ -14,6 +14,7 @@ import { combatSystems } from '@ecs/systems/combat/bundle';
 import { environmentSystems } from '@ecs/systems/environment/bundle';
 import { Input3DSystem } from '@ecs/systems/interaction/Input3DSystem';
 import { LifecycleSystem } from '@ecs/systems/core/LifecycleSystem';
+import { cutsceneSystems } from '@ecs/systems/cutscene/bundle';
 import { movementSystems } from '@ecs/systems/movement/bundle';
 import { physicsSystems } from '@ecs/systems/physics/bundle';
 import { PooledPropBackend } from '@ecs/systems/physics/props/pooledBackend';
@@ -86,6 +87,7 @@ export async function bootApp({
         propChecks: new URLSearchParams(window.location.search).has('propChecks'),
       }),
       movementSystems(),
+      cutsceneSystems(),
       combatSystems(),
       animationSystems(),
       environmentSystems(),

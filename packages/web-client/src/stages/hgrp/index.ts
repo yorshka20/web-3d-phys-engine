@@ -9,6 +9,7 @@ import { cameraViews } from '../../ui/camera/views';
 import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
 import { listHGRPScenes } from './scenery';
+import { listHGRPCutscenes } from './cutscene';
 import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { captureStudioLook } from './lookPresets';
@@ -51,6 +52,7 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
 
   await resetHGRPStage();
   await listHGRPScenes();
+  await listHGRPCutscenes();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
   // The leaves carry what they are made of whether or not the reaction systems are loaded
   world.poolComponents(REACTION_COMPONENTS);

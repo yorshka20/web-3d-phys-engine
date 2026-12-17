@@ -52,7 +52,7 @@ describe('dissolveWrites', () => {
   const frame = { min: 0, max: 2, direction: vec3.fromValues(0, 1, 0) };
 
   it('turns on the keyword and moves the cutoff plane up the bounds over the start', () => {
-    const w = dissolveWrites(playing(dissolve()), 0.3, frame, 'tex.png');
+    const w = dissolveWrites(playing(dissolve()), 0.3, frame, { id: 'tex.png', srgb: true });
     expect(w.keywords).toEqual(['VFX_CHARACTER_DISSOLVE']);
     expect(w.floats).toMatchObject({
       _UseDissolve: 0,
@@ -66,6 +66,7 @@ describe('dissolveWrites', () => {
     expect(w.vectors._CutOffDirection).toEqual([0, 1, 0, 0]);
     expect(w.vectors._DissolveEmissiveColor).toEqual([766.9961, 766.9961, 766.9961, 1]);
     expect(w.textures._DissolveTex).toBe('tex.png');
+    expect(w.textureSrgb).toEqual({ _DissolveTex: true });
     // Looping on past the start: the start's end, held against this frame's bounds
     expect(dissolveWrites(playing(dissolve()), 5, frame, undefined).floats._CutOffPosY).toBeCloseTo(
       2,

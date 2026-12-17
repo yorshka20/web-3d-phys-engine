@@ -9,11 +9,14 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //   state=1 | state=<name> which of the Animator states sharing the clip its effects are
 //                          those of: the n-th, or by path or dotted tail (Weapon.FromEquip)
 //   t=1.25                 animation time in seconds; the playback pauses there
+//   cutscene=<id>          a cutscene of the set plays, over whoever is on stage; with t, it holds
+//                          that time
 //   view=front|...|face    a camera preset (ui/camera/views.ts), landed without a transition
 //   cam=az,el,dist[,x,y,z] an explicit orbit pose, degrees and world units; overrides view
 //   look=studio|...        a look preset (lookPresets.ts)
 //   hdri=<id>              an environment HDRI (environment.ts)
 //   scenery=<id>|none      a set the characters stand in (scenery.ts), or the bare floor
+//   sceneryVariant=<id>    which state of it, of a set with several (a room's star rating)
 //   page=overview|...      the Character Info page the light rigs are lit for
 //   clock=3.0 | clock=live the shader clock frozen at this many seconds (time-driven effects),
 //                          or running again
@@ -46,11 +49,13 @@ export interface HGRPSceneRequest {
   clip?: number | string;
   state?: number | string;
   time?: number;
+  cutscene?: string;
   view?: string;
   camera?: HGRPCameraPose;
   look?: string;
   hdri?: string;
   scenery?: string;
+  sceneryVariant?: string;
   page?: string;
   clock?: number | 'live';
   ui?: boolean;
@@ -115,11 +120,13 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
     clip: clip === undefined ? undefined : /^\d+$/.test(clip) ? Number(clip) : clip,
     state: state === undefined ? undefined : /^\d+$/.test(state) ? Number(state) : state,
     time: number(params.get('t')),
+    cutscene: text('cutscene'),
     view: text('view'),
     camera: cameraPose(params.get('cam')),
     look: text('look'),
     hdri: text('hdri'),
     scenery: text('scenery'),
+    sceneryVariant: text('sceneryVariant'),
     page: text('page'),
     clock: params.get('clock') === 'live' ? 'live' : number(params.get('clock')),
     ui: flag(params.get('ui')),

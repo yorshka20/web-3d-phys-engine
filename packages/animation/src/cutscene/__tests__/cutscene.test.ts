@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineAt, screenAt, seenAt } from '../evaluate';
+import { lightShareAt, lineAt, screenAt, seenAt } from '../evaluate';
 import { readCutscene } from '../read';
 import type { Cutscene, CutsceneActor } from '../types';
 
@@ -42,6 +42,13 @@ describe('readCutscene', () => {
     );
     const voice = { source: 'v', start: 0, in: 0, out: 1, bus: 'voice' as const, actor: 'c' };
     expect(() => readCutscene(cutscene({ sounds: [voice] }))).toThrow('voice of no actor');
+  });
+
+  it('refuses a light listed twice and a dimmer that says nothing', () => {
+    const key = { source: 'key' };
+    expect(() => readCutscene(cutscene({ lights: [key, key] }))).toThrow('twice');
+    const dimmer = { start: 0, sampleRate: 60, values: [] };
+    expect(() => readCutscene(cutscene({ lights: [{ ...key, dimmer }] }))).toThrow('key');
   });
 
   it('refuses a cut that plays nothing', () => {
@@ -87,5 +94,16 @@ describe('the plain tracks', () => {
     expect(lineAt(lines, 3)).toBeUndefined();
     expect(seenAt(undefined, 9)).toBe(true);
     expect(seenAt([{ start: 1, duration: 1 }], 2)).toBe(false);
+  });
+});
+
+describe('lightShareAt', () => {
+  it('is on in its spans, holding its dimmer outside its samples', () => {
+    const dimmer = { start: 1, sampleRate: 2, values: [1, 0.5, 0] };
+    const light = { source: 'key', visible: [{ start: 0, duration: 3 }], dimmer };
+    expect([0, 1, 1.25, 1.5, 2.5, 3].map((t) => lightShareAt(light, t))).toEqual([
+      1, 1, 0.75, 0.5, 0, 0,
+    ]);
+    expect(lightShareAt({ source: 'key' }, 9)).toBe(1);
   });
 });
