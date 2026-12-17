@@ -11,6 +11,17 @@ export function readCutscene(data: unknown): Cutscene {
     throw new Error(`cutscene ${cutscene.id}: ${what}`);
   };
   if (!(cutscene.duration > 0)) fail('no duration');
+  const { loop } = cutscene;
+  if (
+    loop &&
+    !(
+      loop.start >= 0 &&
+      loop.duration > 0 &&
+      loop.start + loop.duration <= cutscene.duration + 1e-6
+    )
+  ) {
+    fail('a loop outside its duration');
+  }
   for (const track of ['actors', 'shots', 'sounds', 'lines', 'screen'] as const) {
     if (!Array.isArray(cutscene[track])) fail(`no ${track}`);
   }

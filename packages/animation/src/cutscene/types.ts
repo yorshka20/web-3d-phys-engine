@@ -15,8 +15,12 @@ export interface Cutscene {
   name: string;
   // Seconds; a track that ends sooner holds (a body, a shot) or is silent (the rest)
   duration: number;
+  // The stretch it goes round in once there, until it is skipped; absent, it ends at `duration`
+  loop?: CutsceneSpan;
   // The scene it plays in, by the asset set's id; absent, it plays on whatever stage there is
   set?: string;
+  // Which state of the set, where it has several (a room's light sets)
+  setVariant?: string;
   origin: CutscenePlace;
   actors: CutsceneActor[];
   // The camera: the cut running has the view, cutting from one to the next or blending over

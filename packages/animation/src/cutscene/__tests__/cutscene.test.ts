@@ -50,6 +50,20 @@ describe('readCutscene', () => {
   });
 });
 
+describe('a loop', () => {
+  it('lies within the cutscene', () => {
+    const ending = cutscene({ loop: { start: 3, duration: 1 } });
+    expect(readCutscene(ending)).toBe(ending);
+    for (const loop of [
+      { start: 3, duration: 2 },
+      { start: 3, duration: 0 },
+      { start: -1, duration: 2 },
+    ]) {
+      expect(() => readCutscene(cutscene({ loop }))).toThrow('loop');
+    }
+  });
+});
+
 describe('the plain tracks', () => {
   it('holds a fade until the next one', () => {
     const black: [number, number, number] = [0, 0, 0];
