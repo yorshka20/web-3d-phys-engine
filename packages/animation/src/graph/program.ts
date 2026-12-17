@@ -567,6 +567,11 @@ export class AnimGraphInstance {
     return duration;
   }
 
+  /** Lets the pose shown before this graph took over decay into its own over `seconds`. */
+  blendIn(seconds: number): void {
+    this.inertialization = seconds;
+  }
+
   /**
    * Starts over as a new instance would: parameters at their defaults, every state machine in
    * its entry state, every clock at 0 — an Animator enabled again after its object was

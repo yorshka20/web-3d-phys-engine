@@ -12,6 +12,7 @@ import {
 } from '../../stages/hgrp/air';
 import { paramDefaults } from '@renderer/params/schema';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { endClipOver } from '@ecs/entities/clipPlayback';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
@@ -167,6 +168,7 @@ import {
   hgrpPlayingNow,
   pickHGRPPlayingClip,
   playHGRPClip,
+  playHGRPClipOver,
   setHGRPPlaying,
   applyHGRPClipCloth,
 } from '@hgrp/prefabs/animator';
@@ -407,6 +409,9 @@ export interface WorkbenchState {
   cameraLocked: boolean;
   hidden: boolean;
   shortcutsOpen: boolean;
+  // Control mode's clip picker, and whether what it picks loops
+  clipPickerOpen: boolean;
+  clipLoops: boolean;
   settingsOpen: boolean;
   aboutOpen: boolean;
   layout: WorkbenchLayoutState;
@@ -469,6 +474,8 @@ export const workbench = createStore<WorkbenchState>()(() => ({
   cameraLocked: false,
   hidden: false,
   shortcutsOpen: false,
+  clipPickerOpen: false,
+  clipLoops: false,
   settingsOpen: false,
   aboutOpen: false,
   layout: readLayoutMemory(),
@@ -582,6 +589,8 @@ type StageProjection = Pick<
 function readStage(): StageProjection {
   const focused = focusedHGRPCharacter();
   const subject = subjectHGRPCharacter();
+  // Under control the clips are picked for whoever the keys move
+  const player = hgrpControlled()?.character ?? subject;
   return {
     characters: hgrpStage.characters.map((character) => ({
       assetId: character.assetId,
@@ -597,15 +606,15 @@ function readStage(): StageProjection {
     subjectId: subject?.assetId,
     subjectLabel: subject?.label ?? '',
     subjectName: subject && hgrpCharacterName(subject),
-    clips: subject
-      ? subject.source.clips.map((clip) => ({
+    clips: player
+      ? player.source.clips.map((clip) => ({
           name: clip.name,
           folder: clipFolderLabel(clip),
           duration: clip.duration,
           own: clip.own,
           drivesBody: clip.drivesBody,
           humanoid: clip.humanoid,
-          bodyStill: clip.humanoid && !hasHGRPAvatar(subject),
+          bodyStill: clip.humanoid && !hasHGRPAvatar(player),
           browse: clip.browse,
         }))
       : [],
@@ -657,6 +666,7 @@ export function connectHGRPWorkbench(world: World): () => void {
       refreshStage();
       // Control mode plays in the whole view: entering it, by any path, puts the inspector away
       if (entered && workbench.getState().control.controlled) setInspectorOpen(false);
+      if (!workbench.getState().control.controlled) patch({ clipPickerOpen: false });
     }),
     onLookPresetsChange(refreshLooks),
     onUIHiddenChange(() => patch({ hidden: isUIHidden() })),
@@ -1133,7 +1143,49 @@ export function toggleFreeCamera(): void {
   if (connectedWorld) setHGRPFreeCamera(connectedWorld, !hgrpFreeCamera());
 }
 
-/** Whether the camera sees from the character's eyes; under control the wheel changes it too. */
+export function setClipPickerOpen(open: boolean): void {
+  // The list is picked from with the cursor, which control mode has locked
+  if (open) document.exitPointerLock();
+  patch({ clipPickerOpen: open });
+}
+
+export function toggleClipPicker(): void {
+  setClipPickerOpen(!workbench.getState().clipPickerOpen);
+}
+
+export function setClipLoops(loops: boolean): void {
+  patch({ clipLoops: loops });
+}
+
+// The clip last asked for under control: one that loads slower than the next is not played
+let wantedClip: string | undefined;
+
+/** Plays a clip on the character under control, which the next thing asked of it ends. */
+export async function playControlledClip(name: string): Promise<void> {
+  const character = hgrpControlled()?.character;
+  if (!connectedWorld || !character) return;
+  wantedClip = name;
+  try {
+    await Promise.all([
+      ensureHGRPClip(hgrpContent(), character, name),
+      previewHGRPSkills(connectedWorld, character, name),
+    ]);
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+  if (wantedClip !== name || hgrpControlled()?.character !== character) return;
+  playHGRPClipOver(character, name, workbench.getState().clipLoops);
+}
+
+/** Ends the clip the character under control plays. */
+export function stopControlledClip(): void {
+  wantedClip = undefined;
+  const entity = hgrpControlled()?.character.entity;
+  if (entity) endClipOver(entity);
+}
+
+/** Whether the camera sees from the character's eyes. */
 export function isFirstPerson(): boolean {
   return hgrpPreviewEyes() || (!!connectedWorld && hgrpFirstPerson(connectedWorld));
 }
@@ -1197,7 +1249,7 @@ export function setPlaybackSpeed(speed: number, target?: HGRPStageCharacter): vo
 }
 
 export function seekPlayback(time: number, target?: HGRPStageCharacter): void {
-  playbackOf(target ?? subjectHGRPCharacter())?.graph?.seek(time);
+  playbackOf(target ?? subjectHGRPCharacter())?.posing?.seek(time);
 }
 
 export function selectLookPreset(id: string): void {

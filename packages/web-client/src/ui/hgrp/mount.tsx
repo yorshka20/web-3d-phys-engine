@@ -15,6 +15,7 @@ import {
   isLeadingSquad,
   isTimeStopped,
   switchControl,
+  toggleClipPicker,
   toggleFirstPerson,
   toggleFreeCamera,
   toggleInspector,
@@ -107,11 +108,23 @@ export function mountHGRPWorkbench(world: World): () => void {
     key: 'V',
     group: 'character',
     description: {
-      en: 'See from the character’s eyes, or leave them (under control the wheel all the way in / out too)',
-      zh: '进入 / 退出第一人称（操控时滚轮推到最近再推一次也可进入，往外拉退出）',
+      en: 'See from the character’s eyes, or leave them',
+      zh: '进入 / 退出第一人称',
     },
     handler: toggleFirstPerson,
     when: canToggleFirstPerson,
+  });
+
+  const offClipPicker = registerShortcut({
+    code: 'KeyN',
+    key: 'N',
+    group: 'character',
+    description: {
+      en: 'Pick a clip for the character to play; moving or acting ends it',
+      zh: '选一个动作播放；移动或出招会打断',
+    },
+    handler: toggleClipPicker,
+    when: isControlling,
   });
 
   const offStateMachine = registerShortcut({
@@ -167,6 +180,7 @@ export function mountHGRPWorkbench(world: World): () => void {
     offInspector();
     offTimeStop();
     offFirstPerson();
+    offClipPicker();
     offStateMachine();
     offSlower();
     offFaster();

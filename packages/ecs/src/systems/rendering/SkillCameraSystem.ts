@@ -105,8 +105,8 @@ export class SkillCameraSystem extends System {
         skills.cast = cast.cast;
         skills.started = new Set();
       }
-      if (cast.skill !== undefined) {
-        (skills.bySkill.get(cast.skill) ?? []).forEach((action, index) => {
+      if (cast.acting !== undefined) {
+        (skills.bySkill.get(cast.acting) ?? []).forEach((action, index) => {
           if (skills.started.has(index) || action.start > cast.elapsed) return;
           skills.started.add(index);
           skills.playing = {

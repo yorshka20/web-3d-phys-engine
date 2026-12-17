@@ -86,7 +86,7 @@ export class ClipEffectSystem extends System {
       const graph = host.tryGetComponent(AnimGraphComponent);
       const playing = graph?.current;
       // The state the host's graph still fades out of, while a crossfade runs
-      const fadingFrom = graph?.graph?.machine?.fading?.from;
+      const fadingFrom = graph?.posing?.machine?.fading?.from;
       const clip = playing?.clip.name;
       const elapsed = playing?.elapsed ?? 0;
       const vfx = host.tryGetComponent(EntityRenderVfxComponent);

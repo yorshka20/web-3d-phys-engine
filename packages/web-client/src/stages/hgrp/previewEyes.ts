@@ -50,7 +50,7 @@ export function enterHGRPPreviewEyes(world: World, character: HGRPStageCharacter
   preview = { ...from, target: entity.id };
   CameraModeManager.switchToFollowMode(
     camera.entity,
-    { target: entity.id, offset: [...character.anchor], wheelChangesView: false },
+    { target: entity.id, offset: [...character.anchor] },
     // Level; the head's own facing gives the yaw
     { yaw: 0, pitch: 0 },
   );

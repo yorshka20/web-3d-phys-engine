@@ -30,7 +30,7 @@ export class CombatModeSystem extends System {
       const slots = entity.getComponent<SkillSlotsComponent>(SkillSlotsComponent.componentName);
       const states = entity.tryGetComponent(CombatStatesComponent);
       const cast = entity.tryGetComponent(SkillCastComponent);
-      const skill = cast?.skill;
+      const skill = cast?.acting;
 
       const graph = entity.tryGetComponent(AnimGraphComponent)?.graph;
       if (!graph) continue;
