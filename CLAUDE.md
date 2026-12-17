@@ -163,7 +163,9 @@ Ten source packages plus an asset submodule:
 - `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
   sampling (`clip/`), the Unity humanoid solver and retargeting (`humanoid/`), the face rig
   (`facial/`), the pose graph (`graph/`: definition, compiled program, phase sync, pose
-  accumulator) and locomotion (`locomotion/`: the measurements — root motion, gait speed,
+  accumulator), cutscenes (`cutscene/`: the data a real-time cutscene is played from — actors, shots,
+  sounds, lines, screen cues over one timeline, in SI units and the engine's frame — and what its
+  plain tracks say at a time) and locomotion (`locomotion/`: the measurements — root motion, gait speed,
   takeoff, a whole set's `measureLocomotion` — and the locomotion state machine built from
   a clip set by role, `graph.ts`). ecs's `entities/controlledCharacter.ts` puts an entity
   under the player's keys with such a set (`takeCharacterControl` / `releaseCharacterControl`); `entities/roamer.ts` sets
