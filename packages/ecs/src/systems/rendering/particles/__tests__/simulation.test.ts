@@ -250,6 +250,14 @@ describe('simulation space', () => {
     expect(sim.batches[0].center[0]).toBeCloseTo(2, 4);
   });
 
+  it('starts where it is when its first frame is already some way in', () => {
+    const fx = effect(system({ simulationSpace: 'world', emission: burst(1) }));
+    const sim = simulate(fx);
+    sim.advance(1, mat4.fromTranslation(mat4.create(), [5, 0, 0]), undefined);
+    sim.write(undefined);
+    expect(sim.batches[0].instances[PARTICLE_INSTANCE.position]).toBeCloseTo(5, 4);
+  });
+
   it('emits world particles along the emitter path', () => {
     const fx = effect(
       system({

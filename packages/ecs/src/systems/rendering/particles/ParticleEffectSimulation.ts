@@ -518,7 +518,7 @@ export class ParticleEffectSimulation {
     this.effectTime = Math.max(0, target);
     this.stop = this.stopsAt(stopEmittingAt);
     mat4.copy(this.frameRoot, root);
-    this.lastRoot ??= mat4.create();
+    this.lastRoot ??= mat4.clone(root);
     if (!this.started) {
       if (this.steps > 0 || this.remainder > 0) this.reset();
       mat4.copy(this.lastRoot, root);
@@ -533,7 +533,7 @@ export class ParticleEffectSimulation {
     const last = Math.min(goal, this.steps + PARTICLE_MAX_STEPS_PER_FRAME);
     if (this.steps < last) {
       if (poses) poses.rootAt(delay + this.steps * PARTICLE_STEP, this.rootEnd);
-      else mat4.copy(this.rootEnd, this.lastRoot ?? root);
+      else mat4.copy(this.rootEnd, this.lastRoot);
       mat4.copy(this.interpolateFrom, this.rootEnd);
       this.poseNodes(delay + this.steps * PARTICLE_STEP);
     }
