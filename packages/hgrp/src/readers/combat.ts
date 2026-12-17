@@ -4,6 +4,7 @@ import type {
   CombatHook,
   CombatModeDef,
 } from '@ecs/components/combat/CombatStatesComponent';
+import type { ModeOpening } from '@ecs/components/rendering/ModeModelsComponent';
 import {
   type CastCenter,
   type CastEffect,
@@ -1538,6 +1539,25 @@ export function hgrpCombatCasts(battle: HGRPBattle): Record<string, StateSkill> 
     };
   }
   return casts;
+}
+
+/**
+ * Where the character's skills open its modes, by skill in the order of their timelines: the
+ * plan's openings on a cast (hgrpCombatPlan).
+ */
+export function hgrpModeOpenings(battle: HGRPBattle): Map<string, ModeOpening[]> {
+  const openings = new Map<string, ModeOpening[]>();
+  for (const { on, action } of hgrpCombatPlan(battle).hooks) {
+    if (action.kind !== 'openMode') continue;
+    let opening: { skill: string; at: number };
+    if (on.kind === 'marker') opening = on;
+    else if (on.kind === 'enter' && on.state === 'cast') opening = { skill: on.id, at: 0 };
+    else continue;
+    const { skill, at } = opening;
+    openings.set(skill, [...(openings.get(skill) ?? []), { mode: action.mode, at }]);
+  }
+  for (const list of openings.values()) list.sort((a, b) => a.at - b.at);
+  return openings;
 }
 
 /**

@@ -441,6 +441,8 @@ export class AnimGraphInstance {
   private clock = 0;
   private phase: PhaseClock = Number.NaN;
   private clockFrom = 0;
+  /** How many times the playhead was sought: a clock that moved by a seek played nothing between. */
+  seeks = 0;
   private phaseFrom: PhaseClock = Number.NaN;
   private readonly machines: MachineState[];
   // The longest inertialization an inertial transition asked since the last take
@@ -589,6 +591,7 @@ export class AnimGraphInstance {
 
   /** Moves every playing clock to `seconds` and ends every crossfade: a seek of the playhead. */
   seek(seconds: number): void {
+    this.seeks++;
     this.clock = this.clockFrom = seconds;
     this.phase = this.phaseFrom = Number.NaN;
     for (const machine of this.machines) {

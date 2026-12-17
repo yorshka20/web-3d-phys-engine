@@ -151,6 +151,7 @@ export async function loadHGRPSkillEffects(
 ): Promise<void> {
   const needs = skillNeeds(skills, skillIds ?? skills.bySkill.keys());
   const fresh: { effects: string[]; models: string[] } = { effects: [], models: [] };
+  const wornEffects = new Set([...needs.worn.values()].flatMap((names) => [...names]));
   const waits: Promise<void>[] = [];
   const newEffects = [...needs.effects].filter((name) => !skills.loads.has(`effect:${name}`));
   hooks.progress?.add(newEffects.length);
@@ -161,7 +162,10 @@ export async function loadHGRPSkillEffects(
       fresh.effects.push(name);
       load = content.effects
         .load(name)
-        .then(({ effect, resources }) => void skills.effects.set(name, { effect, resources }))
+        .then(async ({ effect, resources }) => {
+          if (wornEffects.has(name)) await loadWornVfx(content, skills, effect.entityVfx);
+          skills.effects.set(name, { effect, resources });
+        })
         .catch((error: unknown) => {
           console.error(`[hgrp] ${character.label}: skill effect ${name} failed to load`, error);
         })
@@ -203,7 +207,14 @@ export async function loadHGRPSkillEffects(
     const model = library.models.get(entity);
     return model ? [model.assetId] : [];
   });
-  await preloadEntities([], effects, [...new Set(models)]);
+  const worn = [...needs.worn].flatMap(([entity, names]) => {
+    const model = library.models.get(entity);
+    const vfx = [...names]
+      .flatMap((name) => skills.effects.get(name)?.effect.entityVfx ?? [])
+      .flatMap((name) => library.rendererVfx.get(name) ?? []);
+    return model && vfx.length > 0 ? [{ assetId: model.assetId, vfx }] : [];
+  });
+  await preloadEntities([], effects, [...new Set(models)], worn);
 }
 
 /**
@@ -213,10 +224,12 @@ export async function loadHGRPSkillEffects(
 function skillNeeds(
   skills: HGRPSkillVfx,
   skillIds: Iterable<string>,
-): { effects: Set<string>; models: Set<string> } {
+): { effects: Set<string>; models: Set<string>; worn: Map<string, Set<string>> } {
   const { library, entityModels } = skills.spawns;
   const effects = new Set<string>();
   const models = new Set<string>();
+  // By spawned entity, the effects whose render VFX it wears: they are loaded with them
+  const worn = new Map<string, Set<string>>();
   const visited = new Set<string>();
   const pending: string[] = [];
   const queue = (skill: string) => {
@@ -224,16 +237,22 @@ function skillNeeds(
     visited.add(skill);
     pending.push(skill);
   };
-  const visit = (actions: readonly SkillSpawnAction[]) => {
+  // `kept`: the entities the cast keeps, by key
+  const visit = (actions: readonly SkillSpawnAction[], kept = new Map<string, string>()) => {
     for (const action of actions) {
       if (action.kind === 'entity') {
+        if (action.key !== undefined) kept.set(action.key, action.entity.id);
         if (entityModels.has(action.entity.id)) models.add(action.entity.id);
         if (action.skill) queue(action.skill);
       } else if (action.kind === 'projectile') {
         queue(action.projectile.skill);
+      } else if (action.kind === 'wear') {
+        effects.add(action.effect);
+        const on = typeof action.on === 'object' ? kept.get(action.on.context) : undefined;
+        if (on !== undefined) worn.set(on, (worn.get(on) ?? new Set()).add(action.effect));
       } else if (action.kind === 'branch') {
-        visit(action.then);
-        visit(action.else);
+        visit(action.then, kept);
+        visit(action.else, kept);
       }
     }
   };
@@ -246,7 +265,22 @@ function skillNeeds(
     for (const action of library.effects.get(skill) ?? []) effects.add(action.effect);
     visit(library.spawns.get(skill) ?? []);
   }
-  return { effects, models };
+  return { effects, models, worn };
+}
+
+async function loadWornVfx(
+  content: HGRPContent,
+  skills: HGRPSkillVfx,
+  names: readonly string[],
+): Promise<void> {
+  const { rendererVfx } = skills.spawns.library;
+  await Promise.all(
+    names.map(async (name) => {
+      if (!rendererVfx.has(name)) {
+        rendererVfx.set(name, (await content.effects.loadEntity(name)).asset);
+      }
+    }),
+  );
 }
 
 /**

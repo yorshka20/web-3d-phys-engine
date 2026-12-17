@@ -12,10 +12,9 @@ import {
 import { SkillCastComponent } from '../../components/combat/SkillCastComponent';
 import { SkillSlotsComponent } from '../../components/combat/SkillSlotsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
-import { ModeModelsComponent } from '../../components/rendering/ModeModelsComponent';
-import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
 import type { Entity } from '../../core/ecs/Entity';
 import type { World } from '../../core/ecs/World';
+import { drawMode } from './modeModels';
 
 // The character a dispatch runs on
 interface Combatant {
@@ -227,19 +226,8 @@ function enterMode(at: Combatant, def: CombatModeDef, state: CombatState): void 
     graph.set(locomotion, true);
     state.undo.push(() => graph.set(locomotion, false));
   }
-  const looks = entity.tryGetComponent(ModeModelsComponent);
-  const model = looks?.models.find((row) => row.mode === def.id);
-  const render = model && world.getEntityById(model.entity)?.tryGetComponent(MeshRenderComponent);
-  const body = entity.tryGetComponent(MeshRenderComponent);
-  if (looks && render && body) {
-    const draw = (replaced: boolean) => {
-      render.visible = replaced;
-      looks.replacing += replaced ? 1 : -1;
-      for (const instance of looks.body) body.setInstanceVisible(instance, looks.replacing === 0);
-    };
-    draw(true);
-    state.undo.push(() => draw(false));
-  }
+  const undraw = drawMode(world, entity, def.id);
+  if (undraw) state.undo.push(undraw);
 }
 
 // The segments an attack begun at `start` chains through

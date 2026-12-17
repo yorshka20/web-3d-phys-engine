@@ -340,6 +340,10 @@ export type HGRPSkillAction = { start: number; end: number } & (
       rotationOffset: HGRPQuat | null;
       // Its lifetime, overriding the template's
       lifetime: HGRPValue | null;
+      // It dies when the action ends
+      diesWithAction?: boolean;
+      // The context key later actions find it under
+      keptAs?: string | null;
     }
   | {
       // A projectile (`HGRPBattle.projectiles`) is launched from one point to another

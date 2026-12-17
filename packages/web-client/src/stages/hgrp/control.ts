@@ -52,6 +52,7 @@ import { hgrpMotionSource } from '@hgrp/physique/physique';
 import { hgrpBody, hgrpMovementTuning } from '@hgrp/readers/movement';
 import { attachHGRPEyes } from '@hgrp/prefabs/eyes';
 import { attachHGRPModeModels } from '@hgrp/prefabs/modeModels';
+import { hgrpModeOpenings } from '@hgrp/readers/combat';
 import { attachHGRPSkillVfx, hasHGRPSkillVfx, setHGRPSkillCamera } from '@hgrp/prefabs/skills';
 import { hgrpCharacterSkills, loadHGRPSkillEffects } from '@hgrp/prefabs/skills';
 import {
@@ -657,8 +658,8 @@ function squadUnit(character: HGRPStageCharacter): number {
 }
 
 /**
- * Gives `character` the effects of the skills its clips play by hand (the preview), once they
- * have loaded; the skills keep the user's camera.
+ * Gives `character` the effects of the skills its clips play by hand (the preview), and the models
+ * the modes they open draw it with, once they have loaded; the skills keep the user's camera.
  */
 export async function previewHGRPSkills(
   world: World,
@@ -670,12 +671,19 @@ export async function previewHGRPSkills(
   // Only the skills the clip casts: a character's whole set of effects is hundreds of textures
   const casts = skills?.byClip[clip];
   if (skills && casts?.length) {
-    await loadHGRPSkillEffects(
-      hgrpContent(),
-      character,
-      skills,
-      casts.map((part) => part.skill),
-    );
+    const battle = await hgrpContent().battle(character.source.battlePath);
+    const openings = battle && hgrpModeOpenings(battle);
+    await Promise.all([
+      loadHGRPSkillEffects(
+        hgrpContent(),
+        character,
+        skills,
+        casts.map((part) => part.skill),
+      ),
+      battle && casts.some((part) => openings?.has(part.skill))
+        ? attachHGRPModeModels(world, character, battle)
+        : undefined,
+    ]);
   }
 }
 

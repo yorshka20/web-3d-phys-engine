@@ -1,6 +1,7 @@
 import { type ByteSource, readJson } from '@renderer/assets/download';
 import type { SkillSpawnModel } from '@ecs/components/combat/SkillSpawnsComponent';
 import { compileAnimGraph } from '@animation/graph/program';
+import { attachHumanoidRig } from '@animation/humanoid/binding';
 import type { HGRPPreset } from '../formats/preset';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -71,6 +72,11 @@ async function loadEntityModel(
   const model = assets.file(`_entities/${row.model}`);
   const presetFile = assets.file(`_entities/${row.preset}`);
   if (!model || !presetFile) throw new Error(`[hgrp] entity model ${id} is not in the asset set`);
+  const avatar = row.avatar && assets.file(`_entities/${row.avatar}`);
+  const avatarBinding = row.avatarBinding && assets.file(`_entities/${row.avatarBinding}`);
+  if (row.avatar && !(avatar && avatarBinding)) {
+    throw new Error(`[hgrp] entity model ${id}: its Avatar is not in the asset set`);
+  }
   const assetId = `_entities/${id}`;
   if (!assetRegistry.getAssetDescriptor(assetId)) {
     const clips = (row.animator?.states ?? []).flatMap((state) => {
@@ -85,6 +91,11 @@ async function loadEntityModel(
       flags: {},
       posed: clips.length > 0,
     });
+    if (avatar && avatarBinding) {
+      // Before any clip is attached: a humanoid clip's body is solved against it at play time
+      const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel;
+      attachHumanoidRig(model, await readJson(avatar), await readJson(avatarBinding));
+    }
     await AssetLoader.loadGLTFClips(assetId, clips);
     // The library hands the model out again after its last spawned entity goes
     assetRegistry.persist(assetId);

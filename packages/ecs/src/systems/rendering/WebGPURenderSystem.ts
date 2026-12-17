@@ -8,6 +8,7 @@ import { AfterImageGhostComponent } from '../../components/rendering/AfterImageG
 import { AnimatedMaterialComponent } from '../../components/rendering/AnimatedMaterialComponent';
 import { EffectMeshComponent } from '../../components/rendering/EffectMeshComponent';
 import { WeatherExposureComponent } from '../../components/environment/WeatherExposureComponent';
+import type { EntityRenderVfxAsset } from '@renderer/assets/vfx/resources';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { FactoryComponent } from '../../components/factory/FactoryComponent';
@@ -62,6 +63,8 @@ export interface RenderPreload {
   entities: Entity[];
   // glTF model assets no entity carries yet (an effect's mesh renderers)
   models?: string[];
+  // The render VFX such models will wear once entities show them
+  worn?: { assetId: string; vfx: readonly EntityRenderVfxAsset[] }[];
   // Particle batches that have not emitted yet
   particles?: ParticleBatch[];
 }
@@ -412,6 +415,7 @@ export class WebGPURenderSystem extends System {
     const renderables = [
       ...request.entities.flatMap((entity) => this.extractEntityRenderData(entity, true)),
       ...(request.models ?? []).flatMap((assetId) => this.modelRenderData(assetId)),
+      ...(request.worn ?? []).flatMap(({ assetId, vfx }) => this.modelRenderData(assetId, vfx)),
     ];
     const cloth = request.entities.flatMap(
       (entity) => entity.tryGetComponent(ClothComponent)?.job ?? [],
@@ -480,14 +484,21 @@ export class WebGPURenderSystem extends System {
   }
 
   /** A glTF model no entity carries yet, at the origin: what a preload needs of its draws. */
-  private modelRenderData(assetId: string): RenderData[] {
+  private modelRenderData(
+    assetId: string,
+    worn: readonly EntityRenderVfxAsset[] = [],
+  ): RenderData[] {
     const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as
       | GLTFModel
       | undefined;
     if (!model) return [];
     const identity = mat4.create() as Float32Array;
-    return model.instances.flatMap((instance, instanceIndex) =>
-      model.meshes[instance.meshIndex].primitives.map((primitive, primitiveIndex): RenderData => ({
+    const vfx = new EntityRenderVfxComponent();
+    for (const asset of worn) vfx.register(asset);
+    const { contributions } = entityVfxPreload(vfx);
+    return model.instances.flatMap((instance, instanceIndex) => {
+      const instanceVfx = instanceEntityVfx(vfx, instanceIndex, contributions);
+      return model.meshes[instance.meshIndex].primitives.map((primitive, primitiveIndex) => ({
         entityId: -1,
         type: 'gltf',
         assetId,
@@ -500,8 +511,12 @@ export class WebGPURenderSystem extends System {
         materialKey: primitive.material.materialKey,
         renderOrder: 0,
         castShadow: true,
-      })),
-    );
+        vfx: instanceVfx && {
+          ...instanceVfx,
+          key: `preload_vfx_${assetId}_i${instanceIndex}_p${primitiveIndex}`,
+        },
+      }));
+    });
   }
 
   private gatherParticles(): ParticleBatch[] {

@@ -2,6 +2,7 @@ import type { ReadonlyQuat, ReadonlyVec3, vec3 } from 'gl-matrix';
 import type { CameraImpulse } from '@animation/camera/impulse';
 import type { Curve } from '@animation/curve';
 import type { AnimParamWrite, AnimProgram } from '@animation/graph/program';
+import type { EntityRenderVfxAsset } from '@renderer/assets/vfx/resources';
 import { Component } from '../../core/ecs/Component';
 import type {
   LoadedSkillEffect,
@@ -182,6 +183,8 @@ export type SkillSpawnAction =
       // Seconds into the cast
       start: number;
       entity: SkillSpawnedEntity;
+      // The name it is kept under for later actions to stand on
+      key?: string;
       // What it casts on being born; undefined, nothing
       skill: string | undefined;
       at: SkillSpawnPoint;
@@ -204,6 +207,16 @@ export type SkillSpawnAction =
       kind: 'finish';
       start: number;
       of: SkillSpawnAnchor;
+    }
+  | {
+      // The renderers of the entities `on` names wear the render VFX of `effect`
+      // (VfxEffect.entityVfx) until `end`, or, left undefined, for as long as the effect runs
+      // (EffectAction on a context target)
+      kind: 'wear';
+      start: number;
+      end: number | undefined;
+      effect: string;
+      on: SkillSpawnAnchor;
     }
   | {
       // Keeps under `key` the targets `finder` picks around `center` (its root or point, put
@@ -266,6 +279,8 @@ export interface SkillSpawnLibrary {
   spawns: ReadonlyMap<string, readonly SkillSpawnAction[]>;
   effects: ReadonlyMap<string, readonly SkillEffectAction[]>;
   loaded: Map<string, LoadedSkillEffect>;
+  // The render VFX the `wear` actions' effects bring, by name
+  rendererVfx: Map<string, EntityRenderVfxAsset>;
   models: Map<string, SkillSpawnModel>;
   // Seconds
   durations: ReadonlyMap<string, number>;
@@ -338,5 +353,6 @@ const EMPTY_LIBRARY: SkillSpawnLibrary = {
   loaded: new Map(),
   models: new Map(),
   durations: new Map(),
+  rendererVfx: new Map(),
   values: new Map(),
 };

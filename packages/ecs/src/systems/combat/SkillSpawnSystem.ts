@@ -25,6 +25,10 @@ import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponen
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraShakeComponent } from '../../components/rendering/camera/CameraShakeComponent';
+import {
+  ENTITY_ROOT_HELPER,
+  EntityRenderVfxComponent,
+} from '../../components/rendering/EntityRenderVfxComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import {
@@ -37,6 +41,7 @@ import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { lookRotation } from '../animation/SkillEffectSystem';
+import { effectEnd } from '../rendering/particles/ParticleEffectSimulation';
 import { ParticleRandom } from '../rendering/particles/random';
 import { carriedWeaponFrame } from './carriedWeapon';
 import {
@@ -239,6 +244,8 @@ export class SkillSpawnSystem extends System {
         }
         return;
       }
+      case 'wear':
+        return this.wear(frame, spawns, action, ran);
       case 'find':
         return this.find(frame, action);
       case 'keep': {
@@ -268,6 +275,32 @@ export class SkillSpawnSystem extends System {
           this.run(frame, spawns, inner, ran);
         }
         return;
+      }
+    }
+  }
+
+  // An effect's render VFX on the entities named, played from `ran` seconds ago
+  private wear(
+    frame: SpawnFrame,
+    spawns: SkillSpawnsComponent,
+    action: Extract<SkillSpawnAction, { kind: 'wear' }>,
+    ran: number,
+  ): void {
+    const { loaded, rendererVfx } = spawns.library;
+    const effect = loaded.get(action.effect)?.effect;
+    if (!effect) return;
+    const runs = action.end === undefined ? effectEnd(effect) : action.end - action.start;
+    for (const entity of this.entitiesOf(frame, action.on)) {
+      const vfx = entity.tryGetComponent(EntityRenderVfxComponent);
+      if (!vfx) continue;
+      const at = vfx.time - ran;
+      for (const name of effect.entityVfx) {
+        const asset = rendererVfx.get(name);
+        if (!asset) continue;
+        vfx.register(asset);
+        const call = { name, helper: ENTITY_ROOT_HELPER, force: false, owner: action.effect };
+        vfx.timeline.push({ ...call, kind: 'play', at });
+        if (Number.isFinite(runs)) vfx.timeline.push({ ...call, kind: 'stop', at: at + runs });
       }
     }
   }
@@ -459,11 +492,16 @@ export class SkillSpawnSystem extends System {
       },
       spawns.library.models.get(action.entity.id),
     );
+    if (action.key !== undefined) frame.context.set(action.key, [{ entity: entity.id }]);
     if (action.skill !== undefined) {
       entity
         .getComponent<SkillCastComponent>(SkillCastComponent.componentName)
         .begin(action.skill, ran);
     }
+    // Born behind the cast (a clip sought past its birth): its life and its model are as far along
+    // as its skill
+    entity.getComponent<SpawnedHostComponent>(SpawnedHostComponent.componentName).age = ran;
+    entity.tryGetComponent(AnimGraphComponent)?.graph?.seek(ran);
   }
 
   private launch(
@@ -544,6 +582,7 @@ export class SkillSpawnSystem extends System {
       }),
     );
     entity.addComponent(this.world.createComponent(MeshRenderComponent, { visible: false }));
+    entity.addComponent(this.world.createComponent(EntityRenderVfxComponent, {}));
   }
 
   // A spawned entity on the mount it keeps to: the mount's frame (or its point) after its offset

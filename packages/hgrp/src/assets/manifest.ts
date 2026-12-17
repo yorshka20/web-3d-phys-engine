@@ -73,7 +73,8 @@ export const HGRP_ASSET_KINDS = {
   // The models skill-spawned entities show (hgrp-cook convert convertEntityLibrary,
   // formats/entities.ts): the index, per model its glb, preset and clips, the textures shared
   entityIndex: /^_entities\/index\.json$/,
-  entityModel: /^_entities\/(?!textures\/)[^/]+\/(?:[^/]+\.glb|preset\.json|clips\/[^/]+\.glb)$/,
+  entityModel:
+    /^_entities\/(?!textures\/)[^/]+\/(?:[^/]+\.glb|preset\.json|avatar(?:\.binding)?\.json|clips\/[^/]+\.glb)$/,
   entityTexture: /^_entities\/textures\/[^/]+\.(?:png|ktx2)$/,
   // The enemies (hgrp-cook convert convertEnemyLibrary, formats/enemies.ts), laid out likewise
   enemyIndex: /^_enemies\/index\.json$/,

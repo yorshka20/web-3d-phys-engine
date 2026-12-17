@@ -1,7 +1,10 @@
 import { type SkillCastEnd, SkillCastComponent } from '../../components/combat/SkillCastComponent';
+import { SkillEffectsComponent } from '../../components/rendering/SkillEffectsComponent';
+import { SpawnedHostComponent } from '../../components/combat/SpawnedHostComponent';
 import { StateSkillsComponent } from '../../components/combat/StateSkillsComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
+import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 
 // What the graph plays this frame, as a cast: `played` names the state or clip part, `cast` the
@@ -20,7 +23,9 @@ interface Playing {
  * begins a cast on the state's clock, a part of the same cast handing over to the next goes on with
  * it, leaving them ends the cast — run to its end when the state played out. A clip played by hand
  * casts on the clip's clock, for show when it plays over the graph. A cast's clock never runs back:
- * one that does (a looped clip wrapping, a seek back) casts the skill again. A state a jump enters
+ * one that does (a looped clip wrapping) casts the skill again. A clip whose playhead is sought casts
+ * afresh from there, and what its casts brought into the world goes: none of it was played to the
+ * new time. A state a jump enters
  * goes on with the cast from where it starts, passing over the timeline between
  * (SkillCastComponent.jump); one that begins a cast passes over the timeline before it.
  */
@@ -39,6 +44,11 @@ export class StateSkillSystem extends System {
       const states = entity.getComponent<StateSkillsComponent>(StateSkillsComponent.componentName);
       const cast = entity.getComponent<SkillCastComponent>(SkillCastComponent.componentName);
       const shown = anim.over !== undefined;
+      if (this.wasSought(states, anim)) {
+        cast.end();
+        states.played = states.playedCast = undefined;
+        this.clearCasts(entity);
+      }
       const now = anim.pick ? clipPlaying(states, anim) : statePlaying(states, anim);
       if (now?.played !== states.played) {
         const goesOn = now && states.playedCast === now.cast && cast.skill === now.skill;
@@ -58,6 +68,27 @@ export class StateSkillSystem extends System {
           cast.end('completed');
           cast.begin(now.skill, now.elapsed, shown);
         } else cast.elapsed = now.elapsed;
+      }
+    }
+  }
+
+  private wasSought(states: StateSkillsComponent, anim: AnimGraphComponent): boolean {
+    const graph = anim.pick && anim.posing;
+    const last = states.sought;
+    states.sought = graph && { graph, seeks: graph.seeks };
+    return graph !== undefined && last?.graph === graph && last.seeks !== graph.seeks;
+  }
+
+  // Removes the effects and the entities the entity's casts spawned
+  private clearCasts(entity: Entity): void {
+    const effects = entity.tryGetComponent(SkillEffectsComponent);
+    for (const spawned of effects?.spawned ?? []) {
+      const effect = this.world.getEntityById(spawned.entity);
+      if (effect) this.world.removeEntity(effect);
+    }
+    for (const host of this.world.getEntitiesWithComponents([SpawnedHostComponent])) {
+      if (host.tryGetComponent(SpawnedHostComponent)?.source === entity.id) {
+        this.world.removeEntity(host);
       }
     }
   }
