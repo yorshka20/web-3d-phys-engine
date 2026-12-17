@@ -500,7 +500,7 @@ function scenePartAssetId(part: ScenePart): string {
 
 async function loadScenePart(part: ScenePart): Promise<void> {
   const assetId = scenePartAssetId(part);
-  if (assetRegistry.getAssetDescriptor(assetId)) return;
+  if (assetRegistry.reuse(assetId)) return;
   const { source } = part;
   if (source.kind === 'gltf') {
     await AssetLoader.loadAssets([

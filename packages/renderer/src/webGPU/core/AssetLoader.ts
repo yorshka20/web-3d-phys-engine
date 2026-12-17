@@ -118,7 +118,7 @@ export class AssetLoader {
     priority: 'low' | 'normal' | 'high' = 'normal',
     track?: () => ByteReport,
   ): Promise<void> {
-    if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
+    if (assetRegistry.reuse(assetId)) return Promise.resolve();
     let load = this.textureLoads.get(assetId);
     if (!load) {
       load = this.fetchTexture(source, assetId, track?.()).finally(() =>
@@ -369,7 +369,7 @@ export class AssetLoader {
    */
   static loadFamilyModel(config: FamilyModelLoad): Promise<void> {
     const { assetId } = config;
-    if (assetRegistry.getAssetDescriptor(assetId)) return Promise.resolve();
+    if (assetRegistry.reuse(assetId)) return Promise.resolve();
     let load = this.modelLoads.get(assetId);
     if (!load) {
       load = this.fetchFamilyModel(config).finally(() => this.modelLoads.delete(assetId));
@@ -396,18 +396,25 @@ export class AssetLoader {
     // surface the model's rejection as unhandled
     parsed.catch(() => undefined);
 
-    await Promise.all(
-      textures.map(async (texture) => {
-        // Registered under its source's id, so a file already loaded is not loaded again: a
-        // character and the prop it carries share one preset and texture folder, the weapons one
-        // texture folder between them, and re-decoding a set costs hundreds of MB.
-        await this.loadTexture(texture, texture.id, priority, () => tally.track());
-      }),
-    );
+    // In use from here on: a texture found loaded may lose its last user before the model is
+    // registered and holds it
+    for (const { id } of textures) assetRegistry.acquire(id);
+    try {
+      await Promise.all(
+        textures.map(async (texture) => {
+          // Registered under its source's id, so a file already loaded is not loaded again: a
+          // character and the prop it carries share one preset and texture folder, the weapons one
+          // texture folder between them, and re-decoding a set costs hundreds of MB.
+          await this.loadTexture(texture, texture.id, priority, () => tally.track());
+        }),
+      );
 
-    const parsedModel = await parsed;
-    onProgress({ phase: 'processing', ...tally.progress() });
-    await this.registerGLTFModel(parsedModel, assetId, config.resolveMaterial, config.finish);
+      const parsedModel = await parsed;
+      onProgress({ phase: 'processing', ...tally.progress() });
+      await this.registerGLTFModel(parsedModel, assetId, config.resolveMaterial, config.finish);
+    } finally {
+      for (const { id } of textures) assetRegistry.release(id);
+    }
   }
 
   /**
