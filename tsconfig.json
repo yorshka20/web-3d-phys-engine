@@ -42,6 +42,11 @@
       "@hgrp/*": ["./packages/hgrp/src/*"]
     }
   },
-  "include": ["./packages/*/src/**/*.ts", "./packages/*/src/**/*.tsx", "./packages/*/src/**/*.d.ts", "global.d.ts"],
+  "include": [
+    "./packages/*/src/**/*.ts",
+    "./packages/*/src/**/*.tsx",
+    "./packages/*/src/**/*.d.ts",
+    "global.d.ts"
+  ],
   "exclude": ["node_modules", "**/dist"]
 }
