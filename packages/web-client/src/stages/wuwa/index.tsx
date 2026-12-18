@@ -1,6 +1,7 @@
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -83,6 +84,9 @@ async function showCharacter(world: World, id: string): Promise<void> {
     }),
   );
   entity.addComponent(world.createComponent(MeshRenderComponent, {}));
+  // Every section is skinned: without a skeleton its draws have no joint palette. It holds the
+  // bind pose until something plays on it
+  entity.addComponent(world.createComponent(SkeletonComponent, {}));
   world.addEntity(entity);
   stage.entity = entity;
   stage.selected = id;
