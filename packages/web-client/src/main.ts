@@ -16,6 +16,7 @@ import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
 import { mountFactoryUI } from './ui/factory/mount';
 import { mountHGRPWorkbench } from './ui/hgrp/mount';
+import { mountWuwaWorkbench } from './ui/wuwa/mount';
 import { mountReactionUI } from './ui/reaction/mount';
 import { mountShortcutHint } from './ui/shortcuts';
 import { createSpawnTab } from './ui/spawnTab';
@@ -35,10 +36,10 @@ window.addEventListener('load', () => {
     debugChrome,
     // The factory's grid starts at the origin, where the axes would stand among the buildings;
     // the HGRP workbench shows them on request
-    coordinate: stage !== 'factory' && stage !== 'hgrp',
+    coordinate: stage !== 'factory' && stage !== 'hgrp' && stage !== 'wuwa',
     // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it.
     // The factory's tools take the marker's key
-    targetIndicator: stage !== 'hgrp' && stage !== 'factory',
+    targetIndicator: stage !== 'hgrp' && stage !== 'factory' && stage !== 'wuwa',
     // The factory frames no character, and its digits are the build hotbar
     cameraShortcuts: stage !== 'factory',
     // Every stage may draw the HGRP effect library's materials
@@ -138,8 +139,7 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
       await createParticlesStage(world);
       break;
     case 'wuwa':
-      await createWuwaStage(world);
-      break;
+      return createWuwaStage(world, mountWuwaWorkbench);
     case 'reaction':
       return createReactionStage(world, mountReactionUI);
     case 'factory':

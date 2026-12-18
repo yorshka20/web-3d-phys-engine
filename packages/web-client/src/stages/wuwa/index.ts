@@ -6,12 +6,9 @@ import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
-import { Command } from 'cmdk';
-import { Search } from 'lucide-react';
-import { useState } from 'react';
+import { createStore } from 'zustand/vanilla';
 
-import type { CameraConfig } from '../../app/boot';
-import { registerDebugTab } from '../../ui/debugPanel';
+import type { CameraConfig, StageSetup } from '../../app/boot';
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import { wuwaCharacters, type WuwaAssetManifest, type WuwaCharacterEntry } from './manifest';
 
@@ -27,49 +24,73 @@ export const WUWA_CAMERA: CameraConfig = {
   fov: 30,
 };
 
-interface WuwaStage {
-  characters: WuwaCharacterEntry[];
-  selected: string;
-  entity?: Entity;
+export interface WuwaStageState {
+  characters: readonly WuwaCharacterEntry[];
+  // The character on stage, and the one being loaded to replace it
+  shown: string;
+  loading: string;
 }
 
-const stage: WuwaStage = { characters: [], selected: '' };
+/** The stage's state, which the workbench reads; only the stage writes it. */
+export const wuwaStage = createStore<WuwaStageState>()(() => ({
+  characters: [],
+  shown: '',
+  loading: '',
+}));
 
-export async function createWuwaStage(world: World): Promise<void> {
+export interface WuwaControls {
+  world: World;
+  showCharacter(id: string): Promise<void>;
+}
+
+let entity: Entity | undefined;
+
+export async function createWuwaStage(
+  world: World,
+  mountUI: (controls: WuwaControls) => void,
+): Promise<StageSetup> {
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
   applyFloorSettings();
+
+  const controls: WuwaControls = { world, showCharacter: (id) => showCharacter(world, id) };
+  mountUI(controls);
 
   const manifestUrl = new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href;
   const response = await fetch(manifestUrl);
   if (!response.ok) {
     throw new Error(`[wuwa] manifest ${manifestUrl}: ${response.status} ${response.statusText}`);
   }
-  stage.characters = wuwaCharacters((await response.json()) as WuwaAssetManifest, manifestUrl);
-  if (stage.characters.length === 0) {
+  const characters = wuwaCharacters((await response.json()) as WuwaAssetManifest, manifestUrl);
+  wuwaStage.setState({ characters });
+  if (characters.length === 0) {
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
   } else {
     const requested = new URLSearchParams(window.location.search).get('character');
-    const first = stage.characters.find(({ id }) => id === requested) ?? stage.characters[0];
+    const first = characters.find(({ id }) => id === requested) ?? characters[0];
     await showCharacter(world, first.id);
   }
-
-  registerDebugTab({
-    id: 'wuwa',
-    label: 'Wuwa',
-    render: () => <CharacterPicker world={world} />,
-  });
+  return { ownsUI: true };
 }
 
 async function showCharacter(world: World, id: string): Promise<void> {
-  const character = stage.characters.find((entry) => entry.id === id);
+  const { characters, shown, loading } = wuwaStage.getState();
+  if (id === shown || id === loading) return;
+  const character = characters.find((entry) => entry.id === id);
   if (!character) throw new Error(`[wuwa] no character "${id}" in the asset set`);
   const assetId = `wuwa_${character.id}`;
-  await AssetLoader.loadAssets([
-    { type: 'gltf_model_url', url: character.model, assetId, priority: 'high' },
-  ]);
+  wuwaStage.setState({ loading: id });
+  try {
+    await AssetLoader.loadAssets([
+      { type: 'gltf_model_url', url: character.model, assetId, priority: 'high' },
+    ]);
+  } finally {
+    // A later pick took over while this one loaded: that one places its own character
+    if (wuwaStage.getState().loading === id) wuwaStage.setState({ loading: '' });
+  }
+  if (wuwaStage.getState().loading !== '') return;
 
-  if (stage.entity) world.removeEntity(stage.entity);
-  const entity = world.createEntity('object');
+  if (entity) world.removeEntity(entity);
+  entity = world.createEntity('object');
   entity.setLabel(assetId);
   entity.addComponent(
     world.createComponent(Mesh3DComponent, {
@@ -88,46 +109,5 @@ async function showCharacter(world: World, id: string): Promise<void> {
   // bind pose until something plays on it
   entity.addComponent(world.createComponent(SkeletonComponent, {}));
   world.addEntity(entity);
-  stage.entity = entity;
-  stage.selected = id;
-}
-
-function CharacterPicker({ world }: { world: World }) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(stage.selected);
-  if (stage.characters.length === 0) {
-    return <div className="hgrp-readout-pill">No character cooked into assets/wuwa</div>;
-  }
-  const needle = query.trim().toLowerCase();
-  return (
-    <Command shouldFilter={false}>
-      <div className="hgrp-cmdk-input-wrap">
-        <Search size={14} />
-        <Command.Input
-          value={query}
-          onValueChange={setQuery}
-          className="hgrp-cmdk-input"
-          placeholder="Search characters…"
-        />
-      </div>
-      <Command.List className="hgrp-cmdk-list">
-        <Command.Empty className="hgrp-cmdk-empty">No matching character</Command.Empty>
-        {stage.characters
-          .filter(({ id }) => id.toLowerCase().includes(needle))
-          .map(({ id }) => (
-            <Command.Item
-              key={id}
-              value={id}
-              className={`hgrp-cmdk-item${id === selected ? ' active' : ''}`}
-              onSelect={() => {
-                setSelected(id);
-                void showCharacter(world, id);
-              }}
-            >
-              <span className="hgrp-clip-trigger-name">{id}</span>
-            </Command.Item>
-          ))}
-      </Command.List>
-    </Command>
-  );
+  wuwaStage.setState({ shown: id });
 }
