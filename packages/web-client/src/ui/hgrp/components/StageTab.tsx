@@ -19,7 +19,11 @@ import {
   Vec3Field,
 } from './ControlFields';
 import { useMessages } from './messages';
-import { useText, useWorkbench } from './hooks';
+import { usePreferences, useText, useWorkbench } from './hooks';
+import { ParamFields } from './ParamFields';
+import { PREFERENCES, setPreference } from '../preferences';
+
+const SHARPEN_FIELDS = ['sharpenAmount', 'sharpenRadius', 'sharpenThreshold', 'sharpenTaps'];
 
 /** The picture: the look presets, and the light and the post chain a look is made of. */
 export function StageTab() {
@@ -32,6 +36,7 @@ export function StageTab() {
   const t = m.stage;
   const tx = useText();
   const [lookName, setLookName] = useState(t.defaultLookName);
+  const image = usePreferences((state) => state.image);
 
   const {
     sceneSettings,
@@ -296,6 +301,29 @@ export function StageTab() {
               tonemapSettings.colorFilter = [next[0], next[1], next[2]];
               bump();
             }}
+          />
+        </div>
+      ),
+    },
+    {
+      // Preferences, not parts of the look: they stay as the looks change
+      id: 'image-filters',
+      title: t.imageFilters,
+      render: () => (
+        <div className="hgrp-field-list">
+          <ParamFields
+            schema={PREFERENCES.image}
+            values={image}
+            onChange={(name, value) => setPreference('image', name, value)}
+            labels={t}
+            optionLabels={{ ...m.settings.antiAliasing, ...t.sharpenTapOptions }}
+            // What tunes a filter shows while the filter is on
+            fields={[
+              'antiAliasing',
+              ...(image.antiAliasing.startsWith('taa') ? ['taaBlend'] : []),
+              'sharpen',
+              ...(image.sharpen ? SHARPEN_FIELDS : []),
+            ]}
           />
         </div>
       ),

@@ -135,13 +135,10 @@ function ResetButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-const SHARPEN_FIELDS = ['sharpenAmount', 'sharpenRadius', 'sharpenThreshold', 'sharpenTaps'];
-
 function DisplaySettings() {
   const m = useMessages();
   const t = m.performance;
   const layout = useWorkbench((state) => state.layout);
-  const image = usePreferences((state) => state.image);
   const ratioLabel = (option: PixelRatio) =>
     option === 0 ? t.pixelRatioDevice(window.devicePixelRatio || 1) : `${option}×`;
   const capLabel = (option: FrameCap) => (option === 0 ? t.capDisplayHint : `${option} FPS`);
@@ -158,18 +155,6 @@ function DisplaySettings() {
           onValueChange={(value) => setPixelRatio(Number(value) as PixelRatio)}
         />
         <p className="hgrp-settings-hint">{t.pixelRatioHint}</p>
-        <PreferenceFields
-          group="image"
-          labels={m.stage}
-          optionLabels={{ ...m.settings.antiAliasing, ...m.stage.sharpenTapOptions }}
-          // What tunes a filter shows while the filter is on
-          fields={[
-            'antiAliasing',
-            ...(image.antiAliasing.startsWith('taa') ? ['taaBlend'] : []),
-            'sharpen',
-            ...(image.sharpen ? SHARPEN_FIELDS : []),
-          ]}
-        />
       </SettingsSection>
       <SettingsSection title={m.settings.performance}>
         <SwitchField
