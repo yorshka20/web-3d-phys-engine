@@ -25,6 +25,9 @@ export const WUWA_CAMERA: CameraConfig = {
 };
 
 export interface WuwaStageState {
+  // The set's manifest and where it was read from, against which its file URLs resolve
+  manifest: WuwaAssetManifest;
+  manifestUrl: string;
   characters: readonly WuwaCharacterEntry[];
   // The character on stage, and the one being loaded to replace it
   shown: string;
@@ -33,6 +36,8 @@ export interface WuwaStageState {
 
 /** The stage's state, which the workbench reads; only the stage writes it. */
 export const wuwaStage = createStore<WuwaStageState>()(() => ({
+  manifest: { files: {} },
+  manifestUrl: '',
   characters: [],
   shown: '',
   loading: '',
@@ -60,8 +65,9 @@ export async function createWuwaStage(
   if (!response.ok) {
     throw new Error(`[wuwa] manifest ${manifestUrl}: ${response.status} ${response.statusText}`);
   }
-  const characters = wuwaCharacters((await response.json()) as WuwaAssetManifest, manifestUrl);
-  wuwaStage.setState({ characters });
+  const manifest = (await response.json()) as WuwaAssetManifest;
+  const characters = wuwaCharacters(manifest, manifestUrl);
+  wuwaStage.setState({ manifest, manifestUrl, characters });
   if (characters.length === 0) {
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
   } else {
