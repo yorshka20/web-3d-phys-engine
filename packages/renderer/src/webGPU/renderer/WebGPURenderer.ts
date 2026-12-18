@@ -278,7 +278,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     await context.initialize(canvas, {
       powerPreference: 'high-performance',
       requiredFeatures: ['timestamp-query'],
-      optionalFeatures: COMPRESSED_TEXTURE_FEATURES,
+      optionalFeatures: [...COMPRESSED_TEXTURE_FEATURES, 'depth32float-stencil8'],
       requiredLimits: {
         maxStorageBufferBindingSize: 1024 * 1024 * 64, // 64MB
         maxComputeWorkgroupStorageSize: 32768,

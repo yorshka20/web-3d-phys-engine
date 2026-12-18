@@ -19,6 +19,7 @@ import type { ForwardStageGlobals } from '@renderer/webGPU/core/materialFamily';
 import type { HGRPRenderSettings } from './settings';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
 import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
+import { sceneDepthCompare } from '@renderer/frame/sceneDepth';
 
 /**
  * HGRP Hair Under-Brow Stage
@@ -257,13 +258,13 @@ export class HGRPHairUnderBrowStage {
               ? {
                   format: this.context.getDepthStencilFormat(),
                   depthWriteEnabled: mode === 'depth',
-                  depthCompare: mode === 'depth' ? 'less' : 'equal',
+                  depthCompare: sceneDepthCompare(mode === 'depth' ? 'less' : 'equal'),
                   ...hgrpStencilState('hairYield'),
                 }
               : {
                   format: this.context.getDepthStencilFormat(),
                   depthWriteEnabled: false,
-                  depthCompare: 'less',
+                  depthCompare: sceneDepthCompare('less'),
                   stencilFront: OVER_BROW_STENCIL,
                   stencilBack: OVER_BROW_STENCIL,
                   stencilReadMask: HGRP_STENCIL_EYE_BIT,

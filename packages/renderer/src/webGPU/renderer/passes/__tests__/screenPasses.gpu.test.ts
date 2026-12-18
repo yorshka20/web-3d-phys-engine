@@ -1,5 +1,6 @@
 import { mat4 } from 'gl-matrix';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { perspectiveProjection } from '../../../../frame/sceneDepth';
 import type { CameraData, CameraFocus } from '../../../../frame/types';
 import { ServiceTokens } from '../../../core/decorators';
 import { HeadlessCompute } from '../../compute/HeadlessCompute';
@@ -84,7 +85,7 @@ describe('ScreenCoverPass', () => {
 });
 
 describe('DepthOfFieldPass', () => {
-  const projection = mat4.perspective(mat4.create(), 0.8, 1, 0.1, 1000);
+  const projection = perspectiveProjection(mat4.create(), 0.8, 1, 0.1, 1000);
   const depthOf = (distance: number) => (projection[10] * -distance + projection[14]) / distance;
 
   // A square in the middle (pixels 40..88) before a wall, each of one colour

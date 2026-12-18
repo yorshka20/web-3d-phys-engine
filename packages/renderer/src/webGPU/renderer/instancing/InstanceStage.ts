@@ -33,6 +33,7 @@ import { cullViewDraw } from '../compute/cull/InstanceCullStage';
 import { growCapacity, INDIRECT_DRAW_BYTES, instanceStreamBuffers } from './instanceStream';
 import { packSurroundings, SURROUNDINGS_FLOATS } from './surroundings';
 import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
+import { sceneDepthCompare } from '../../../frame/sceneDepth';
 
 const TRANSFORM_LAYOUT_ID = 'instanceTransformBindGroupLayout';
 export const GLTF_MATERIAL_LAYOUT_ID = 'gltfPbrMaterialBindGroupLayout';
@@ -438,7 +439,7 @@ export class InstanceStage {
         depthWriteEnabled: !blended,
         // A ghost may lie exactly over a drawn instance of the same mesh (a highlight): equal
         // depth must pass
-        depthCompare: batch.ghost ? 'less-equal' : 'less',
+        depthCompare: sceneDepthCompare(batch.ghost ? 'less-equal' : 'less'),
       },
     };
   }

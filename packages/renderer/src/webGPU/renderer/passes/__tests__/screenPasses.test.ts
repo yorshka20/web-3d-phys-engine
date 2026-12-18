@@ -1,5 +1,6 @@
 import { mat4 } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
+import { perspectiveProjection } from '../../../../frame/sceneDepth';
 import type { CameraData, CameraFocus } from '../../../../frame/types';
 import { DEPTH_OF_FIELD_FLOATS, packDepthOfField } from '../depthOfField';
 import { packScreenCover, SCREEN_COVER_FLOATS } from '../screenCover';
@@ -30,7 +31,7 @@ describe('packDepthOfField', () => {
   const out = new Float32Array(DEPTH_OF_FIELD_FLOATS);
   const camera = (focus?: CameraFocus): CameraData =>
     ({
-      projectionMatrix: mat4.perspective(mat4.create(), 0.8, 1.5, 0.1, 1000),
+      projectionMatrix: perspectiveProjection(mat4.create(), 0.8, 1.5, 0.1, 1000),
       focus,
     }) as unknown as CameraData;
 

@@ -14,6 +14,7 @@ import { MATERIAL_BIND_GROUP_LAYOUT_ID } from '../../core/standardMaterialLayout
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { ParticleDrawItem } from '../frame/DrawListBuilder';
 import { getOrCreateShadingFrameBindGroupLayout } from '../../core/shadingResources';
+import { sceneDepthCompare } from '../../../frame/sceneDepth';
 
 /**
  * Particle Stage
@@ -115,7 +116,7 @@ export class ParticleStage {
       depthStencil: {
         format: this.context.getDepthStencilFormat(),
         depthWriteEnabled: false,
-        depthCompare: state.depthCompare,
+        depthCompare: sceneDepthCompare(state.depthCompare),
         ...this.families.of(item.particle.material.materialType)?.stencilState(state.stencil),
       },
     };

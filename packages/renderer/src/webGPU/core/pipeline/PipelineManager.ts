@@ -21,6 +21,7 @@ import {
 } from './types';
 import { persistent } from '../resourceGraph';
 import { getOrCreateShadingFrameBindGroupLayout } from '../shadingResources';
+import { sceneDepthCompare } from '../../../frame/sceneDepth';
 
 // Simple cache entry for dual-layer cache
 interface SimpleCacheEntry {
@@ -880,7 +881,7 @@ export class PipelineManager {
     return {
       format: this.context.getDepthStencilFormat(),
       depthWriteEnabled: gpuKey.depthWrite,
-      depthCompare: gpuKey.depthCompare,
+      depthCompare: sceneDepthCompare(gpuKey.depthCompare),
       ...this.families.forShaderId(gpuKey.customShaderId)?.stencilState(gpuKey.stencil),
     };
   }

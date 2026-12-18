@@ -34,6 +34,7 @@ import { SkyStage } from './SkyStage';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { drawGeometryId } from '../../core/drawOwnership';
 import { persistent } from '../../core/resourceGraph';
+import { SCENE_DEPTH_CLEAR } from '../../../frame/sceneDepth';
 
 const NO_STAGE_DRAWS: FamilyStageDraws = new Map();
 
@@ -213,7 +214,7 @@ export class ForwardPass {
       ],
       depthStencilAttachment: {
         view: this.targets.getDepthView(),
-        depthClearValue: 1.0,
+        depthClearValue: SCENE_DEPTH_CLEAR,
         depthLoadOp: 'clear',
         depthStoreOp: 'store',
         stencilClearValue: 0,

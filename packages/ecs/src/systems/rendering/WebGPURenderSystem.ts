@@ -57,6 +57,7 @@ import { emptyWrites, mergeWrites } from './entityVfx/writes';
 import { firstPersonCamera, headAround } from './firstPerson';
 import { extractLights } from './lightExtraction';
 import { isDrawn, passesCulling, ultimateShowCasters } from './visibility';
+import { orthographicProjection, perspectiveProjection } from '@renderer/frame/sceneDepth';
 
 /** What WebGPURenderSystem.preload builds the GPU resources of. */
 export interface RenderPreload {
@@ -1078,7 +1079,7 @@ export class WebGPURenderSystem extends System {
     // Calculate projection matrix
     const projectionMatrix = mat4.create();
     if (cameraComponent.projectionMode === 'perspective') {
-      mat4.perspective(
+      perspectiveProjection(
         projectionMatrix,
         (cameraComponent.fov * Math.PI) / 180,
         aspectRatio,
@@ -1087,8 +1088,7 @@ export class WebGPURenderSystem extends System {
       );
     } else {
       const bounds = cameraComponent.viewBounds;
-      // WebGPU's clip depth is 0..1 (mat4.ortho maps to -1..1 and would clip the near half)
-      mat4.orthoZO(
+      orthographicProjection(
         projectionMatrix,
         bounds.left,
         bounds.right,

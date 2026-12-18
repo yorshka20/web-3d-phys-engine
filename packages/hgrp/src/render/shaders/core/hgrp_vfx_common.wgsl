@@ -73,8 +73,8 @@ fn hgrp_vfx_dither_keep(alpha: f32, pixel: vec2<f32>, tiling: f32, mode: f32, ed
     return keep - 1e-5 >= 0.0;
 }
 
-// Metres in front of the camera of a stored depth value, for the standard 0..1 perspective
-// projection the renderer uses: clip.z = a·z + b, clip.w = −z.
+// Metres in front of the camera of a stored depth value, for the perspective projection
+// the renderer uses (depth 1 at the near plane, 0 at the far one): clip.z = a·z + b, clip.w = −z.
 fn hgrp_vfx_view_depth(depth: f32) -> f32 {
     let a = mvp.projection_matrix[2][2];
     let b = mvp.projection_matrix[3][2];
@@ -99,7 +99,7 @@ fn hgrp_vfx_screen_uv(
     let view_offset = (mvp.view_matrix * vec4<f32>(world_position - origin.xyz, 0.0)).xy / units;
     var uv = mix(vec2<f32>(ndc.x, ndc.y * screen_size.y / screen_size.x), view_offset, local_pivot_space);
     uv.y = mix(uv.y, world_position.y / units, pos_y_as_screen_v);
-    let near = mvp.projection_matrix[3][2] / mvp.projection_matrix[2][2] / units;
+    let near = hgrp_vfx_view_depth(1.0);
     let origin_depth = hgrp_vfx_view_metres(origin.xyz);
     return uv * mix(1.0, max(1.0, origin_depth - near), use_depth);
 }

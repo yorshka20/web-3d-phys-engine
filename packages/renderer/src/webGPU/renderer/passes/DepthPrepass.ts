@@ -18,6 +18,7 @@ import {
   getOrCreateEmptyBindGroup,
   getOrCreateEmptyBindGroupLayout,
 } from '../../core/shadingResources';
+import { SCENE_DEPTH_CLEAR, sceneDepthCompare } from '../../../frame/sceneDepth';
 
 // A renderable a material family draws into the prepass
 /**
@@ -111,7 +112,7 @@ export class DepthPrepass {
       colorAttachments: [],
       depthStencilAttachment: {
         view: this.targets.getDepthView(),
-        depthClearValue: 1.0,
+        depthClearValue: SCENE_DEPTH_CLEAR,
         depthLoadOp: 'clear',
         depthStoreOp: 'store',
       },
@@ -237,7 +238,7 @@ export class DepthPrepass {
       depthStencil: {
         format: this.context.getPrepassDepthFormat(),
         depthWriteEnabled: true,
-        depthCompare: 'less',
+        depthCompare: sceneDepthCompare('less'),
       },
     };
   }
