@@ -214,10 +214,14 @@ export const WUWA_MATERIAL_PARAMS = {
   // in; -1: the model's own frame (WuwaMaterialDescriptor.objectFrameJoint)
   object_frame_joint: { source: { derived: true }, definition: { type: 'f32', default: -1 } },
   alpha_cutoff: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  // 1 on an M_CharV2_Com face: its skin is the vertex color R region (floor(R x 5)) within
+  // [SkinMin, SkinMax], not a TypeMask band
+  face_v2: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
 
   // The deferred combine's lights (calibration block)
   character_light: calibrated('character_light'),
   character_rim: calibrated('character_rim'),
+  rim_direction: calibrated('rim_direction'),
   character_ambient: calibrated('character_ambient'),
   ambient_intensity: calibrated('ambient_intensity'),
   shadow_light_share: calibrated('shadow_light_share'),

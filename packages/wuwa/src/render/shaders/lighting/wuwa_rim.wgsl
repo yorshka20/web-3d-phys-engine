@@ -37,7 +37,7 @@ fn wuwa_toon_rim(
 
     let z = wuwa_view_distance(frag_position.z);
     let v = normalize(mvp.camera_pos - world_position);
-    let l = key_light_dir();
+    let l = normalize(wuwa_material.rim_direction);
     let ndl = dot(l, n);
     let facing = wuwa_smooth01(clamp(5.0 * (ndl + 0.2), 0.0, 1.0));
     let ndh = clamp(dot(n, normalize(l + v)), 0.0, 1.0);

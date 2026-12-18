@@ -23,6 +23,17 @@ export const WUWA_CALIBRATION = {
     step: 0.01,
     label: 'characterRim',
   },
+  // KuroCharRimDir of the character screen (UI_SKY2), toward the rim light in our frame: elevation
+  // 30°, the screen's character facing UE −X turned to ours, +Z (a +90° turn about Y). The key
+  // light is another direction (GlobalCharacterDebugLightDirection, the scene's light)
+  rim_direction: {
+    type: 'vec3',
+    default: [-0.496732, 0.5, 0.709406],
+    min: -1,
+    max: 1,
+    step: 0.01,
+    label: 'rimDirection',
+  },
   // C_amb, KuroCharacterAmbientColor of the character screen (UI_SKY2)
   character_ambient: { type: 'color', default: [0.3, 0.405086, 0.5], label: 'characterAmbient' },
   ambient_intensity: {

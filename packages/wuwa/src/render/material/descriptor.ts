@@ -214,6 +214,7 @@ export function createWuwaMaterial(
   // A glass base without a MainTex (M_Char_Glass) has no texture opacity term: the default white
   // texture bound in its place would make it opaque
   if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
+  params.face_v2 = variant === 'face' && material?.shader === 'M_CharV2_Com' ? 1 : 0;
 
   if (!material) {
     console.warn(`[wuwa] glb material ${materialName} is not in preset.json, not drawn`);

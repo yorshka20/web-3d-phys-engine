@@ -256,10 +256,11 @@ export async function createWuwaStage(
 ): Promise<StageSetup> {
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
   sceneSettings.worldUnitsPerMetre = STAGE_SCALE;
-  // The character screen's light (UI_SKY2, kb wuwa render-pipeline/lighting.md §3.1, §6):
-  // KuroCharRimDir, elevation 30°, turned from the screen's character facing UE −X to ours, +Z
-  // (a +90° turn about Y); its exposure is 1, through Kuro's own tone curve
-  sceneSettings.lightDirection = [-0.496732, 0.5, 0.709406];
+  // The character screen's key light (UI_SKY2, kb wuwa render-pipeline/lighting.md §3.1, §6):
+  // GlobalCharacterDebugLightDirection (MPC c42), yaw 215°, elevation 45°, turned from the
+  // screen's character facing UE −X to ours, +Z (a +90° turn about Y); the rim has its own
+  // direction (calibration rim_direction). Its exposure is 1, through Kuro's own tone curve
+  sceneSettings.lightDirection = [-0.4056, 0.7071, 0.5792];
   sceneSettings.exposure = 1;
   sceneSettings.tonemap = 'kuro';
   applyFloorSettings();

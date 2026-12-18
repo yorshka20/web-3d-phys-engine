@@ -198,11 +198,8 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let emission = wuwa_material.emission_color.rgb * emission_mask * color +
         max(spec_color * (1.0 - skin) - vec3<f32>(1.0), vec3<f32>(0.0));
 
-    // The ramp: the row and weight are the region's. The dump weighs skin by a preshader slot
-    // (f_1568) whose expression the shader map does not carry; read as the region's RampInt, skin
-    // turns the ramp's saturated first row pink against the face, whose base pass reads no ramp,
-    // where the game keeps it white. Skin takes no ramp: lit it is its base color, in the shade
-    // SkinSubsurfaceColor.
+    // The ramp: the row and weight are the region's (the dump's f_1568 slot, read as the regions'
+    // RampInt); only skin takes it into the lit albedo, every region into the shadow color
     let ramp_lambert = clamp(half_lambert - terminator + 0.5, 0.0, 1.0);
     let ramp_hold = min(ramp_lambert, wuwa_material.solid_shadow_ramp_position);
     let row = select(
@@ -217,7 +214,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     ).rgb;
     let ramp_int = select(
         0.0,
-        wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region) * (1.0 - skin),
+        wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region),
         wuwa_material.use_ramp >= 0.5,
     );
     let bright = shaded * wuwa_material.shadow_color_bright;
