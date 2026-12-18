@@ -5,12 +5,16 @@ import '../hgrp/styles/controls.css';
 import '../hgrp/styles/tokens.css';
 import '../hgrp/styles/workbench.css';
 import { registerShortcut } from '../shortcuts';
+import { connectPreferences } from '../hgrp/preferences';
 import { installUIVisibility } from '../visibility';
+import { connectWorkbenchWorld, getActiveCameraComponents } from '../workbench/world';
 import { WuwaApp, wuwaLayout } from './WuwaApp';
 
 /** The wuwa stage's workbench: the HGRP workbench's layout, roster left, inspector right. */
 export function mountWuwaWorkbench(controls: WuwaControls): () => void {
   installUIVisibility();
+  const disconnect = connectWorkbenchWorld(controls.world);
+  connectPreferences(getActiveCameraComponents);
   const host = document.createElement('div');
   host.id = 'wuwa-workbench-root';
   document.body.appendChild(host);
@@ -35,5 +39,6 @@ export function mountWuwaWorkbench(controls: WuwaControls): () => void {
     offHelp();
     root.unmount();
     host.remove();
+    disconnect();
   };
 }

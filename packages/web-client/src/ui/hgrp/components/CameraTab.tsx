@@ -7,9 +7,9 @@ import {
   exitControl,
   faceCameraSubject,
   frameCameraSubject,
-  getActiveCameraComponents,
   resetCameraView,
 } from '../store';
+import { getActiveCameraComponents } from '../../workbench/world';
 import { OrbitFields } from '../../camera/OrbitFields';
 import { ViewFields } from '../../camera/ViewFields';
 import { useFrameTick } from '../../useFrameTick';

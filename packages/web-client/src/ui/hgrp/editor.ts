@@ -24,7 +24,8 @@ import { onHGRPControlChange } from '../../stages/hgrp/control';
 import { registerShortcut } from '../shortcuts';
 import { frameSampleStore } from './frameSample';
 import { motionFileId } from './motionFile';
-import { getWorkbenchWorld, isControlling, subjectHGRPCharacter, workbench } from './store';
+import { isControlling, subjectHGRPCharacter, workbench } from './store';
+import { getWorkbenchWorld } from '../workbench/world';
 
 // The editor on a character: its timeline run, and the camera sources as scaled to it
 interface EditorBinding {

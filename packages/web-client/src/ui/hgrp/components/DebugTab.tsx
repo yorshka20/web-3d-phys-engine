@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { EntityInspector } from '../../inspector/EntityInspector';
-import { getStageDebugOptions, getWorkbenchWorld } from '../store';
+import { getStageDebugOptions } from '../store';
+import { getWorkbenchWorld } from '../../workbench/world';
 import { LazyAccordion, SectionDefinition } from './ControlFields';
 import { DebugViewFields } from './DebugViewFields';
 import { useMessages } from './messages';
