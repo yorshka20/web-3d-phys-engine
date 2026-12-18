@@ -359,6 +359,30 @@
   flex-shrink: 0;
 }
 
+.hgrp-cutscene-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.hgrp-cutscene-detail {
+  font-size: 10px;
+  color: var(--hgrp-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.hgrp-cutscene-no-portrait {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--hgrp-text-muted);
+}
+
 .hgrp-cutscene-play {
   flex-shrink: 0;
   color: var(--hgrp-accent);

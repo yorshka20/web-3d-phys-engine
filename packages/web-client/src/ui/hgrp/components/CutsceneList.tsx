@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Loader2, Play } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clapperboard, Loader2, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { HGRPCutsceneRow } from '@hgrp/formats/cutscene';
 import { lastCutscene, openCutscene } from '../cutscene';
@@ -11,17 +11,29 @@ import { Portrait } from './Portrait';
 
 /**
  * What a cutscene is called: a performance, after the character who gives it; a scene of the story,
- * after the mission it plays in; one made twice, with the protagonist it is made for.
+ * after the mission it plays in, and to tell the mission's scenes apart (`detail`) its code and, of
+ * one made twice, the protagonist it is made for.
  */
-export function useCutsceneName(): (row: HGRPCutsceneRow) => string {
+function useCutsceneLabel(): (row: HGRPCutsceneRow) => { title: string; detail: string } {
   const characters = useWorkbench((state) => state.characters);
   const tx = useText();
   const { protagonist: versions } = useMessages().cutscene;
   return ({ name, code, kind, actors, protagonist, mission }) => {
     const actor = characters.find(({ label }) => label === actors[0]);
-    if (kind === 'gacha' && actor) return tx(actor.name);
-    const title = mission && code ? `${tx(gameText(mission.name))} ${code}` : name;
-    return protagonist ? `${title} · ${versions[protagonist]}` : title;
+    if (kind === 'gacha' && actor) return { title: tx(actor.name), detail: '' };
+    const place = code && name.endsWith(` ${code}`) ? name.slice(0, -code.length - 1) : name;
+    const title = mission ? tx(gameText(mission.name)) : place;
+    const told = [title === code ? undefined : code, protagonist && versions[protagonist]];
+    return { title, detail: told.filter(Boolean).join(' · ') };
+  };
+}
+
+/** The same in one line. */
+export function useCutsceneName(): (row: HGRPCutsceneRow) => string {
+  const labelOf = useCutsceneLabel();
+  return (row) => {
+    const { title, detail } = labelOf(row);
+    return detail ? `${title} ${detail}` : title;
   };
 }
 
@@ -35,6 +47,7 @@ export function CutsceneList({ query }: { query: string }) {
   const characters = useWorkbench((state) => state.characters);
   const folded = useWorkbench((state) => state.layout.foldedCutscenes);
   const nameOf = useCutsceneName();
+  const labelOf = useCutsceneLabel();
   const tx = useText();
   const t = useMessages().cutscene;
   const last = useRef<HTMLButtonElement>(null);
@@ -79,6 +92,9 @@ export function CutsceneList({ query }: { query: string }) {
             {open &&
               rows.map((row) => {
                 const played = row.id === lastCutscene();
+                const { title, detail } = labelOf(row);
+                // Whoever of the roster plays in it; many are of a place or of enemies alone
+                const portrait = row.actors.map((actor) => portraits.get(actor)).find(Boolean);
                 return (
                   <button
                     key={row.id}
@@ -93,11 +109,17 @@ export function CutsceneList({ query }: { query: string }) {
                     ) : (
                       <Play size={12} className="hgrp-cutscene-play" />
                     )}
-                    <Portrait
-                      portrait={portraits.get(row.actors[0])}
-                      className="hgrp-roster-portrait"
-                    />
-                    <span className="hgrp-roster-name">{nameOf(row)}</span>
+                    {portrait ? (
+                      <Portrait portrait={portrait} className="hgrp-roster-portrait" />
+                    ) : (
+                      <span className="hgrp-cutscene-no-portrait" aria-hidden="true">
+                        <Clapperboard size={12} />
+                      </span>
+                    )}
+                    <span className="hgrp-cutscene-label">
+                      <span className="hgrp-roster-name">{title}</span>
+                      {detail && <span className="hgrp-cutscene-detail hgrp-mono">{detail}</span>}
+                    </span>
                     <span className="hgrp-cmdk-meta hgrp-mono">{row.duration.toFixed(1)} s</span>
                   </button>
                 );
