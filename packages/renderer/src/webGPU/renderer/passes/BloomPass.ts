@@ -3,6 +3,7 @@ import bloomShader from '../../core/shaders/passes/bloom.wgsl';
 import bloomThresholdShader from '../../core/shaders/passes/bloom_threshold.wgsl';
 import { sceneSettings } from '../sceneSettings';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
+import { sceneExposure } from '../autoExposure';
 
 // Global bloom controls, mutated by the calibration GUI (module singleton, same rule as
 // tonemapSettings). The chain is URP's bloom (hgrp-shading-model §15), whose values
@@ -130,7 +131,7 @@ export class BloomPass {
     packBloomThreshold(bloomSettings.characterThreshold, this.paramsData, 4);
     this.paramsData[8] = bloomSettings.characterIntensity;
     this.paramsData[9] = bloomSettings.scatter;
-    this.paramsData[10] = sceneSettings.exposure;
+    this.paramsData[10] = sceneExposure();
     this.device.queue.writeBuffer(this.paramsBuffer!, 0, this.paramsData);
 
     const runStep = (

@@ -448,7 +448,10 @@ export function createGLTFMaterialShaderModule(): GLTFMaterialShaderModule {
       'core/constants.wgsl',
       'core/uniforms.wgsl',
       'core/gltf_types.wgsl',
+      'core/gltf_morphing.wgsl',
+      'core/gltf_skinning.wgsl',
       'bindings/gltf_bindings.wgsl',
+      'bindings/gltf_skin_bindings.wgsl',
       'bindings/shading_frame_bindings.wgsl',
       'lighting/scene_light.wgsl',
       'lighting/scene_shadow.wgsl',
@@ -775,6 +778,17 @@ export function createCloudNoiseShaderModule(): ShaderModule {
   );
 }
 
+export const EXPOSURE_METER_SHADER = 'exposure_meter';
+
+export function createExposureMeterShaderModule(): ShaderModule {
+  return createComputeShaderModule(
+    EXPOSURE_METER_SHADER,
+    'compute/exposure_meter.wgsl',
+    ['math/color.wgsl', 'core/exposure_meter_types.wgsl', 'bindings/exposure_meter_bindings.wgsl'],
+    "The scene's luminance in stops, which the auto exposure meters",
+  );
+}
+
 export const CLOUDS_SHADER = 'clouds';
 
 export function createCloudsShaderModule(): ShaderModule {
@@ -970,6 +984,7 @@ export function createShaderModules(): ShaderModule[] {
     createAtmosphereLUTsShaderModule(),
     createAerialPerspectiveVolumeShaderModule(),
     createCloudNoiseShaderModule(),
+    createExposureMeterShaderModule(),
     createCloudsShaderModule(),
     createAerialPerspectiveShaderModule(),
     createFieldMediumShaderModule(),

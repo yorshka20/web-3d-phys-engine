@@ -1,4 +1,5 @@
 import { type HGRPLoadedSky, loadHGRPCutsceneSky } from '@hgrp/prefabs/cutsceneSky';
+import { autoExposure, sceneExposure } from '@renderer/webGPU/renderer/autoExposure';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
@@ -21,25 +22,34 @@ export async function loadHGRPCutsceneLight(id: string): Promise<HGRPCutsceneLig
   const skies = await loadHGRPCutsceneSky(hgrpContent().assets, id);
   if (!skies) return undefined;
   let shown: HGRPLoadedSky | undefined;
-  let giveBack = () => {};
+  let lit: Lit | undefined;
   return {
     show(time) {
       const sky = skies.filter(({ start }) => start <= time).at(-1) ?? skies[0];
-      if (sky === shown) return;
-      giveBack();
-      giveBack = lightBy(sky);
-      shown = sky;
+      if (sky !== shown) {
+        lit?.giveBack();
+        lit = lightBy(sky);
+        shown = sky;
+      }
+      lit?.frame();
     },
     remove() {
-      giveBack();
-      giveBack = () => {};
+      lit?.giveBack();
+      lit = undefined;
       shown = undefined;
     },
   };
 }
 
-function lightBy({ exposure, sun, ambient, image }: HGRPLoadedSky): () => void {
-  const level = sceneSettings.exposure / exposure;
+interface Lit {
+  // Keeps up with the exposure, which a meter moves from frame to frame
+  frame(): void;
+  giveBack(): void;
+}
+
+function lightBy({ exposure, metered, sun, ambient, image }: HGRPLoadedSky): Lit {
+  const base = sceneSettings.exposure;
+  const backdrop = sceneSettings.clearColor;
   const undo = [
     override(sceneSettings, {
       exposure,
@@ -47,16 +57,27 @@ function lightBy({ exposure, sun, ambient, image }: HGRPLoadedSky): () => void {
       lightColor: [...sun.color],
       lightIntensity: sun.intensity,
       ambientIntensity: ambient,
-      // The backdrop is no part of the cutscene: it stays as bright as it was
-      clearColor: sceneSettings.clearColor.map((c) => c * level) as [number, number, number],
     }),
+    override(autoExposure, { settings: metered }),
     override(sceneEnvironment, { source: 'hdri', hdri: image, yaw: 0 }),
   ];
   const { sky: look } = hgrpEnvironment;
   setHGRPSky({ sky: true });
-  return () => {
-    for (const back of undo) back();
-    setHGRPSky({ sky: look });
+  let shownBackdrop: [number, number, number] | undefined;
+  return {
+    // The backdrop is no part of the cutscene: it stays as bright as it was
+    frame() {
+      const level = base / sceneExposure();
+      if (sceneSettings.clearColor !== shownBackdrop && sceneSettings.clearColor !== backdrop)
+        return;
+      shownBackdrop = backdrop.map((c) => c * level) as [number, number, number];
+      sceneSettings.clearColor = shownBackdrop;
+    },
+    giveBack() {
+      for (const back of undo) back();
+      if (sceneSettings.clearColor === shownBackdrop) sceneSettings.clearColor = backdrop;
+      setHGRPSky({ sky: look });
+    },
   };
 }
 

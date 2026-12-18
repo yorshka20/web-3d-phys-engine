@@ -6,6 +6,7 @@ import { bloomSettings, packBloomThreshold } from './BloomPass';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import type { CameraData, SceneScreenEffects } from '../../../frame/types';
 import type { Vec3 } from '../../../types/base';
+import { sceneExposure } from '../autoExposure';
 
 export interface TonemapTargets {
   getInputTexture(): GPUTexture;
@@ -81,7 +82,7 @@ export class TonemapPass {
     const pipeline = this.ensurePipeline();
     const bindGroup = this.ensureBindGroup();
 
-    this.settingsData[0] = sceneSettings.exposure;
+    this.settingsData[0] = sceneExposure();
     this.settingsData[1] = tonemapSettings.contrast;
     this.settingsData[2] = tonemapSettings.saturation;
     this.settingsData.set(tonemapSettings.colorFilter, 4);

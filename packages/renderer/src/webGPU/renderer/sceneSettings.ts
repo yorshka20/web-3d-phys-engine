@@ -1,6 +1,7 @@
 import { sceneEnvironment } from './sceneEnvironment';
 import type { SceneLightCounts } from './sceneLights';
 import { sceneWeather } from './sceneWeather';
+import { sceneExposure } from './autoExposure';
 
 // Global scene presentation controls, mutated by stages and the calibration GUI
 // (module-scoped singleton, same rule as tonemapSettings — pass-level state that belongs
@@ -188,7 +189,7 @@ export function packSceneLighting(
   }
   out[7] = sceneSettings.ambientIntensity;
   const yaw = (sceneEnvironment.yaw * Math.PI) / 180;
-  out.set([Math.cos(yaw), Math.sin(yaw), sceneSettings.exposure, lightCounts.family], 8);
+  out.set([Math.cos(yaw), Math.sin(yaw), sceneExposure(), lightCounts.family], 8);
   if (shadow) {
     out.set(shadow.lightViewProj as ArrayLike<number>, 12);
     out.set(shadow.params, 28);

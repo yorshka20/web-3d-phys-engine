@@ -51,13 +51,22 @@ export function hgrpCutsceneFile(id: string, source: string): string {
 /**
  * _cutscenes/<id>/sky.json, of a cutscene with suns and skies of its own: one lights it from its
  * start until the next one's, the first from 0, in the engine's frame. The levels are pre-exposed as
- * the cutscene's lamps are, and all of them are shown `exposure` times over.
+ * the cutscene's lamps are, and all of them are shown `exposure` times over, or as the meter has it.
  */
 export interface HGRPCutsceneSky {
   skies: {
     // Seconds
     start: number;
     exposure: number;
+    // Present when the picture is exposed by its meter instead, `exposure` then left aside: the
+    // stops the meter is corrected by, the shares of the metered pixels left out (darkest,
+    // brightest) and how fast the exposure follows it up and down, per second
+    metered?: {
+      compensation: number;
+      ignored: [number, number];
+      speedUp: number;
+      speedDown: number;
+    };
     // `direction` is toward it; `color` linear RGB, before intensity
     sun: {
       direction: [number, number, number];

@@ -7,6 +7,7 @@ import type { ShaderManager } from '../../core/shaders/ShaderManager';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import { sceneSettings } from '../sceneSettings';
 import { DEPTH_OF_FIELD_FLOATS, packDepthOfField } from './depthOfField';
+import { sceneExposure } from '../autoExposure';
 
 /** Both renderer-owned and recreated on resize. */
 export interface DepthOfFieldTargets {
@@ -59,7 +60,7 @@ export class DepthOfFieldPass {
   execute(commandEncoder: GPUCommandEncoder, camera: CameraData): void {
     const color = this.targets.getSceneColorTexture();
     const halfHeight = Math.ceil(color.height / 2);
-    if (!packDepthOfField(this.paramsData, camera, halfHeight, sceneSettings.exposure)) return;
+    if (!packDepthOfField(this.paramsData, camera, halfHeight, sceneExposure())) return;
     const { half, far, near, groups } = this.ensureTextures(color);
     this.device.queue.writeBuffer(this.params!, 0, this.paramsData);
 
