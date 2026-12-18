@@ -14,11 +14,10 @@ import { SystemPriorities } from '../../constants/systemPriorities';
 import { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
 import { EntityRenderVfxComponent } from '../../components/rendering/EntityRenderVfxComponent';
-import { effectEnd } from '../rendering/particles/ParticleEffectSimulation';
+import { playRendererVfx, stopRendererVfx } from '../rendering/entityVfx/effectCalls';
 import { ClipPoseSampler } from '@animation/clip/pose';
 import type { AnimPlayback } from '@animation/graph/program';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { mat4, vec3 } from 'gl-matrix';
 import { resolveGLTFModel } from './skeletonModel';
 import { addEffectEntity } from './effectEntity';
@@ -299,36 +298,4 @@ function segmentOf(model: GLTFModel, playing: AnimPlayback, from: number): Effec
     loop: playing.loop,
     speed: playing.speed,
   };
-}
-
-/**
- * A spawned effect's entity render VFX on its helper, on the clip clock (effect time 0 is the
- * clip's start): played when the effect starts, past its delay (OnEffectStart), and stopped at
- * its end, when it has one.
- */
-function playRendererVfx(
-  vfx: EntityRenderVfxComponent,
-  owner: string,
-  helper: number,
-  effect: VfxEffect,
-): void {
-  const start = Math.max(0, effect.logic?.delay ?? 0);
-  const end = effectEnd(effect);
-  for (const name of effect.entityVfx) {
-    vfx.timeline.push({ kind: 'play', name, at: start, helper, force: false, owner });
-    if (Number.isFinite(end)) {
-      vfx.timeline.push({ kind: 'stop', name, at: end, helper, force: false, owner });
-    }
-  }
-}
-
-// An effect removed at `at`: its calls after then never happen, and what it still plays stops
-function stopRendererVfx(vfx: EntityRenderVfxComponent, owner: string, at: number): void {
-  const own = vfx.timeline.filter((event) => event.owner === owner && event.at <= at);
-  vfx.timeline = vfx.timeline.filter((event) => event.owner !== owner || event.at <= at);
-  for (const play of own) {
-    if (play.kind !== 'play') continue;
-    if (own.some((e) => e.kind === 'stop' && e.name === play.name && e.at >= play.at)) continue;
-    vfx.timeline.push({ ...play, kind: 'stop', at });
-  }
 }

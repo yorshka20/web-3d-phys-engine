@@ -15,6 +15,7 @@ import {
   type TimeDilationWindow,
 } from '@ecs/components/combat/TimeDilationComponent';
 import { SkillCameraComponent } from '@ecs/components/rendering/camera/SkillCameraComponent';
+import { EntityRenderVfxComponent } from '@ecs/components/rendering/EntityRenderVfxComponent';
 import { SkillPartsComponent } from '@ecs/components/rendering/SkillPartsComponent';
 import {
   type LoadedSkillEffect,
@@ -35,6 +36,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { HGRPBattle } from '../formats/battle';
 import type { HGRPContent } from '../content';
 import { type HGRPCharacter, hgrpCharacterModel, hgrpPoolClipName } from './character';
+import { loadRendererVfx } from './clipEffects';
 import { hgrpClipCasts, hgrpCombatCasts } from '../readers/combat';
 import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCamera';
 import { characterMounts, Skips } from '../readers/context';
@@ -201,6 +203,14 @@ export async function loadHGRPSkillEffects(
     waits.push(load);
   }
   await Promise.all(waits);
+  // The character's renderers wear the render VFX of the effects its own casts play on it
+  const host = character.entity?.tryGetComponent(EntityRenderVfxComponent);
+  if (host) {
+    const worn = [...needs.host].flatMap(
+      (name) => skills.effects.get(name)?.effect.entityVfx ?? [],
+    );
+    await loadRendererVfx(content, character, host, [...new Set(worn)]);
+  }
   if (fresh.effects.length === 0 && fresh.models.length === 0) return;
   hooks.compiling?.();
   const effects = fresh.effects.flatMap((name) => {
@@ -228,9 +238,16 @@ export async function loadHGRPSkillEffects(
 function skillNeeds(
   skills: HGRPSkillVfx,
   skillIds: Iterable<string>,
-): { effects: Set<string>; models: Set<string>; worn: Map<string, Set<string>> } {
+): {
+  effects: Set<string>;
+  host: Set<string>;
+  models: Set<string>;
+  worn: Map<string, Set<string>>;
+} {
   const { library, entityModels } = skills.spawns;
   const effects = new Set<string>();
+  // Those the character's own timelines play on it
+  const host = new Set<string>();
   const models = new Set<string>();
   // By spawned entity, the effects whose render VFX it wears: they are loaded with them
   const worn = new Map<string, Set<string>>();
@@ -261,7 +278,10 @@ function skillNeeds(
     }
   };
   for (const id of skillIds) {
-    for (const action of skills.bySkill.get(id) ?? []) effects.add(action.effect);
+    for (const action of skills.bySkill.get(id) ?? []) {
+      effects.add(action.effect);
+      host.add(action.effect);
+    }
     visit(skills.spawns.bySkill.get(id) ?? []);
   }
   while (pending.length > 0) {
@@ -269,7 +289,7 @@ function skillNeeds(
     for (const action of library.effects.get(skill) ?? []) effects.add(action.effect);
     visit(library.spawns.get(skill) ?? []);
   }
-  return { effects, models, worn };
+  return { effects, host, models, worn };
 }
 
 async function loadWornVfx(
@@ -357,6 +377,12 @@ async function loadHGRPSkillVfx(
   const visibility = skillVisibility(battle, skillIds, visibilitySkips);
   const partSkips = new Skips();
   const parts = skillParts(battle, skillIds, model, partSkips);
+  for (const [skillId, plays] of parts.effects) {
+    const read = plays.flatMap(
+      ({ effect, start, end }) => reader.readEffect(effect, start, end) ?? [],
+    );
+    bySkill.set(skillId, [...(bySkill.get(skillId) ?? []), ...read]);
+  }
   const dilationSkips = new Skips();
   const dilations = skillTimeDilations(battle, skillIds, dilationSkips);
   for (const [what, skips] of [

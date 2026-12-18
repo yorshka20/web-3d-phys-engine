@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import type { HGRPBattle, HGRPSkillAction } from '../../formats/battle';
+import type { HGRPBattle, HGRPEffect, HGRPSkillAction } from '../../formats/battle';
 import { Skips } from '../context';
 import { skillParts } from '../skillParts';
 
@@ -20,13 +20,17 @@ const battleOf = (
     skills: { s: { frameRate: 30, actions } },
   }) as unknown as HGRPBattle;
 
+const appear = { name: 'appear' } as HGRPEffect;
+const leave = { name: 'leave' } as HGRPEffect;
 const legsOn = {
   parts: [{ part: 1, show: true, revert: true, target: OWNER }],
+  effects: [{ effect: appear, target: OWNER, source: OWNER }],
   seconds: null,
   then: ['legsLeft'],
 };
 const legsLeft = {
   parts: [{ part: 1, show: true, revert: true, target: OWNER }],
+  effects: [{ effect: leave, target: OWNER, source: OWNER }],
   seconds: 0.4,
   then: [],
 };
@@ -43,6 +47,21 @@ describe('skillParts', () => {
     );
     expect(parts).toEqual([{ instances: [1], shown: false }]);
     expect(bySkill.get('s')).toEqual([{ start: 0, end: 1, part: 0, show: true, linger: 0.4 }]);
+  });
+
+  it("plays a held buff's effects while it holds, then those of the buff it leaves", () => {
+    const { effects } = skillParts(
+      battleOf([{ kind: 'createBuff', start: 0, end: 30, buffs: ['legsOn'], held: true }], {
+        legsOn,
+        legsLeft,
+      }),
+      ['s'],
+      model,
+    );
+    expect(effects.get('s')).toEqual([
+      { effect: appear, start: 0, end: 1 },
+      { effect: leave, start: 1, end: 1.4 },
+    ]);
   });
 
   it('takes a buff created only where the caster lacks one setting the same', () => {
@@ -108,11 +127,13 @@ describe('skillParts', () => {
           legsOn,
           legsOff: {
             parts: [{ part: 1, show: false, revert: false, target: OWNER }],
+            effects: [],
             seconds: null,
             then: [],
           },
           wingsOn: {
             parts: [{ part: 2, show: true, revert: true, target: OWNER }],
+            effects: [],
             seconds: null,
             then: [],
           },

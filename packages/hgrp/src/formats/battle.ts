@@ -17,7 +17,7 @@
 import type { UnityCurveKeys } from './curve';
 
 /** The battle.json schema these types describe; the cook writes the same number. */
-export const HGRP_BATTLE_SCHEMA = 11;
+export const HGRP_BATTLE_SCHEMA = 12;
 
 /** A position or direction in the engine's frame. */
 export type HGRPVec3 = [number, number, number];
@@ -773,11 +773,13 @@ export interface HGRPBattle {
   modelParts: Record<string, string[]>;
   // The buffs that show or hide mesh groups of a target's model while they are on, by id: each
   // group `part` shown (`show`) or hidden, put back as the buff ends when `revert`; the buff's
-  // own length in seconds (null: until it is finished) and the buffs it creates as it finishes
+  // own length in seconds (null: until it is finished) and the buffs it creates as it finishes.
+  // `effects` play for as long as the buff is on: what its groups appear and leave in
   partBuffs: Record<
     string,
     {
       parts: { part: number; show: boolean; revert: boolean; target: HGRPTarget }[];
+      effects: { effect: HGRPEffect; target: HGRPTarget; source: HGRPTarget }[];
       seconds: HGRPValue | null;
       then: string[];
     }

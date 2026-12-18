@@ -199,7 +199,7 @@ const heldByCamera = ({ animations = [] }: VfxEffect) =>
   animations.some(({ tracks }) => tracks.some(({ node }) => node === 0));
 
 // Registered before the effect that plays them is added, so they show from its first frame
-async function loadRendererVfx(
+export async function loadRendererVfx(
   content: HGRPContent,
   character: HGRPCharacter,
   host: EntityRenderVfxComponent,
