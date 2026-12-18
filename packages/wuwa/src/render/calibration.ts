@@ -8,9 +8,11 @@ import { paramDefaults, type ParamSchema } from '@renderer/params/schema';
 // the live values on every frame and the inspector derives its controls from the schema, so a
 // value tuned against a game screenshot shows on the next frame.
 export const WUWA_CALIBRATION = {
-  // C_lit, KuroCharacterMainLightColor: not serialised, the 2.4.0 capture's value; the scene's
-  // key light color scales it
-  character_light: { type: 'color', default: [0.922, 0.921, 0.895], label: 'characterLight' },
+  // C_lit, KuroCharacterMainLightColor: on the character screen (UI_SKY2, CustomCharacterLighting
+  // Intensity 1) it is CharacterMainLightColor, overridden but not serialised, so the C++ default,
+  // taken as white (the 2.4.0 outdoor capture held 0.922, 0.921, 0.895); the scene's key light
+  // color scales it
+  character_light: { type: 'color', default: [1, 1, 1], label: 'characterLight' },
   // C_rim, KuroCharacterRimColor of the character screen (UI_SKY2): HDR and blue, so a vector
   // and not a colour, whose picker holds [0, 1]
   character_rim: {
