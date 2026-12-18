@@ -2,7 +2,7 @@ import { restPoseReference } from '@animation/clip/additive';
 import type { AnimationClip } from '@animation/clip/types';
 import type { AnimGraphDef } from '@animation/graph/graph';
 import { singleClipGraph } from '@animation/graph/singleClip';
-import { urlByteSource } from '@renderer/assets/download';
+import type { ByteSource } from '@renderer/assets/download';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 
@@ -20,24 +20,27 @@ export interface WuwaClipFile {
 }
 
 /**
- * Attaches `clip` and its ribbon clips to the character's model, `index` the URL its
- * clips/index.json was read from and `rows` that index's rows.
+ * Attaches `clip` and its ribbon clips to the character's model, `index` the path of its
+ * clips/index.json in the asset set, `rows` that index's rows and `file` the set's files by path.
  */
 export async function loadWuwaClip(options: {
   assetId: string;
   rows: readonly WuwaClipFile[];
   clip: string;
   index: string;
+  file: (path: string) => ByteSource | undefined;
 }): Promise<void> {
-  const { assetId, rows, clip, index } = options;
+  const { assetId, rows, clip, index, file: setFile } = options;
   const played = [rowOf(rows, clip), ...ribbonsOf(rows, clip)];
+  // A row's file is beside the index
+  const folder = index.slice(0, index.lastIndexOf('/') + 1);
   await AssetLoader.loadGLTFClips(
     assetId,
-    played.map(({ name, file }) => ({
-      name,
-      source: urlByteSource(new URL(file, index).href),
-      own: true,
-    })),
+    played.map(({ name, file }) => {
+      const source = setFile(folder + file);
+      if (!source) throw new Error(`[wuwa] clip ${folder + file} is not in the asset manifest`);
+      return { name, source, own: true };
+    }),
   );
   const model = AssetLoader.getAssetData<'gltf'>(assetId);
   if (!model?.nodes) throw new Error(`[wuwa] ${assetId}: the model carries no node hierarchy`);

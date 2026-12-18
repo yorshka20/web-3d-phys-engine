@@ -7,8 +7,10 @@ import { Badge, DropdownMenu, IconButton, Select, Tabs, Theme, Tooltip } from '@
 import {
   Camera,
   Compass,
+  Eye,
   Focus,
   Gauge,
+  Info,
   Languages,
   Lock,
   LockOpen,
@@ -20,13 +22,23 @@ import {
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
-import { type WuwaControls, wuwaStage } from '../../stages/wuwa';
+import {
+  canToggleWuwaFirstPerson,
+  toggleWuwaFirstPerson,
+  type WuwaControls,
+  wuwaOrbitViews,
+  wuwaPortrait,
+  wuwaStage,
+} from '../../stages/wuwa';
+import { Portrait } from '../hgrp/components/Portrait';
 import { wuwaCharacterName, wuwaSkinName } from '../../stages/wuwa/manifest';
 import { OrbitFields } from '../camera/OrbitFields';
 import { ViewFields } from '../camera/ViewFields';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
 import { LazyAccordion } from '../hgrp/components/ControlFields';
-import { useText } from '../hgrp/components/hooks';
+import { useLocale, useText } from '../hgrp/components/hooks';
+import { AboutDialog } from '../hgrp/components/AboutDialog';
+import { WUWA_ABOUT } from './aboutText';
 import { LanguageMenuContent } from '../hgrp/components/LanguageMenu';
 import { useMessages } from '../hgrp/components/messages';
 import { PerformancePanel } from '../hgrp/components/PerformancePanel';
@@ -70,6 +82,8 @@ interface WuwaLayout {
   transportOpen: boolean;
   fpsVisible: boolean;
   shortcutsOpen: boolean;
+  // The notice opens by itself until a visitor has closed it once
+  aboutOpen: boolean;
 }
 
 export const wuwaLayout = createStore<WuwaLayout>()(() => ({
@@ -79,10 +93,34 @@ export const wuwaLayout = createStore<WuwaLayout>()(() => ({
   transportOpen: true,
   fpsVisible: false,
   shortcutsOpen: false,
+  aboutOpen: !noticeAcknowledged(),
 }));
+
+const NOTICE_STORAGE_KEY = 'wuwa.notice-acknowledged.v1';
+
+function noticeAcknowledged(): boolean {
+  try {
+    return localStorage.getItem(NOTICE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setAboutOpen(open: boolean): void {
+  if (!open) {
+    try {
+      localStorage.setItem(NOTICE_STORAGE_KEY, '1');
+    } catch {
+      // storage unavailable: the notice shows again next visit
+    }
+  }
+  wuwaLayout.setState({ aboutOpen: open });
+}
 
 export function WuwaApp({ controls }: { controls: WuwaControls }) {
   const shortcutsOpen = useStore(wuwaLayout, (s) => s.shortcutsOpen);
+  const aboutOpen = useStore(wuwaLayout, (s) => s.aboutOpen);
+  const locale = useLocale();
   return (
     <Theme appearance="dark" accentColor="amber" grayColor="slate" radius="medium" scaling="90%">
       <div className="hgrp-workbench">
@@ -94,6 +132,7 @@ export function WuwaApp({ controls }: { controls: WuwaControls }) {
         <ViewportCorner />
         <Inspector controls={controls} />
         <WuwaTransport controls={controls} />
+        <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} text={WUWA_ABOUT[locale]} />
         <ShortcutsButton onOpen={() => wuwaLayout.setState({ shortcutsOpen: true })} />
         <ShortcutsDialog
           open={shortcutsOpen}
@@ -122,6 +161,7 @@ function Roster({ controls }: { controls: WuwaControls }) {
         onStage: onStage.includes(entry.id),
         focused: entry.id === focused,
         loading: loading.includes(entry.id),
+        leading: <Portrait portrait={wuwaPortrait(entry)} className="hgrp-roster-portrait" />,
         trailing:
           loading.includes(entry.id) &&
           (progress[entry.id] ? (
@@ -228,7 +268,8 @@ function CameraTab({ world }: { world: World }) {
   );
 }
 
-const VIEWS = cameraViews;
+// A view asked of the orbit camera takes it back from a character's eyes
+const VIEWS = wuwaOrbitViews;
 
 function TopBar() {
   const [viewKey, setViewKey] = useState('');
@@ -237,6 +278,8 @@ function TopBar() {
     return entry ? wuwaCharacterName(entry) : '';
   });
   const locked = useCameraLocked();
+  const firstPerson = useStore(wuwaStage, (s) => s.firstPerson);
+  const hasSubject = useStore(wuwaStage, () => canToggleWuwaFirstPerson());
   const m = useMessages();
   const t = m.topBar;
   const tx = useText();
@@ -306,6 +349,17 @@ function TopBar() {
               aria-label={t.lockLabel}
             >
               {locked ? <Lock size={14} /> : <LockOpen size={14} />}
+            </ToggleIconButton>
+          </Tooltip>
+          <Tooltip content={t.firstPerson}>
+            <ToggleIconButton
+              size="1"
+              pressed={firstPerson}
+              disabled={!hasSubject}
+              onClick={toggleWuwaFirstPerson}
+              aria-label={t.firstPersonLabel}
+            >
+              <Eye size={14} />
             </ToggleIconButton>
           </Tooltip>
           <Tooltip content={t.resetCamera}>
@@ -381,6 +435,17 @@ function SiteCorner() {
         </Tooltip>
         <LanguageMenuContent />
       </DropdownMenu.Root>
+      <Tooltip content={t.about}>
+        <IconButton
+          size="1"
+          variant="ghost"
+          color="gray"
+          onClick={() => setAboutOpen(true)}
+          aria-label={t.aboutLabel}
+        >
+          <Info size={13} />
+        </IconButton>
+      </Tooltip>
     </nav>
   );
 }

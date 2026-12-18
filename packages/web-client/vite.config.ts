@@ -77,6 +77,17 @@ const HGRP_CHUNKS: ChunkGroup[] = [
   { name: 'content', test: /[\\/]packages[\\/](hgrp|reaction)[\\/]src[\\/]/ },
   { name: 'app', test: (id) => APP.test(id) && !HGRP_UI.test(id) },
 ];
+// The wuwa page's layers: the same, its content the wuwa package and the HGRP reader it shares
+const WUWA_CHUNKS: ChunkGroup[] = [
+  { name: 'engine', test: (id) => ENGINE.test(id) && !BASIS.test(id) },
+  { name: 'content', test: /[\\/]packages[\\/](wuwa|hgrp)[\\/]src[\\/]/ },
+  { name: 'app', test: APP },
+];
+// The published pages, by build mode (`--mode hgrp`, `--mode wuwa`): each its own entry alone
+const PAGES: Record<string, { entry: string; chunks: ChunkGroup[] }> = {
+  hgrp: { entry: 'hgrp.html', chunks: HGRP_CHUNKS },
+  wuwa: { entry: 'wuwa.html', chunks: WUWA_CHUNKS },
+};
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
@@ -131,9 +142,9 @@ export default defineConfig(({ mode, command }) => {
       assetsDir: 'assets',
       rolldownOptions: {
         treeshake: dropDiagnosticLogs,
-        // `--mode hgrp` builds the HGRP-only page alone (the published site); every other
-        // build is the development entry with all stages
-        input: resolve(import.meta.dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
+        // `--mode hgrp` / `--mode wuwa` builds that published page alone; every other build is
+        // the development entry with all stages
+        input: resolve(import.meta.dirname, PAGES[mode]?.entry ?? 'index.html'),
         output: {
           keepNames: true,
           chunkFileNames: ({ name }) => `assets/${LAZY_CHUNK_NAMES[name] ?? name}-[hash].js`,
@@ -142,7 +153,7 @@ export default defineConfig(({ mode, command }) => {
           // imports the app, so the split cannot form a chunk cycle (the reason ecs and renderer
           // stay unsplit).
           codeSplitting: {
-            groups: layered([...VENDOR_CHUNKS, ...(mode === 'hgrp' ? HGRP_CHUNKS : [])]),
+            groups: layered([...VENDOR_CHUNKS, ...(PAGES[mode]?.chunks ?? [])]),
           },
         },
       },

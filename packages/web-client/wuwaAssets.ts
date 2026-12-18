@@ -22,6 +22,25 @@ function* filesBelow(folder: string): Generator<string> {
   }
 }
 
+/**
+ * The published files of the set under assets/wuwa (manifest.ts isWuwaAsset), in path order, and
+ * the roster's label of each character. Shared by the dev server's manifest and the deploy
+ * tooling, which publish the same files.
+ */
+export function scanWuwaAssets(): { files: string[]; labels: Record<string, WuwaCharacterLabel> } {
+  const files: string[] = [];
+  const labels: Record<string, WuwaCharacterLabel> = {};
+  for (const file of filesBelow(WUWA_ASSET_ROOT)) {
+    const rel = path.relative(WUWA_ASSET_ROOT, file).split(path.sep).join('/');
+    if (!isWuwaAsset(rel)) continue;
+    files.push(rel);
+    const preset = /^([^_/][^/]*)\/preset\.json$/.exec(rel);
+    if (preset) labels[preset[1]] = labelOf(file);
+  }
+  files.sort();
+  return { files, labels };
+}
+
 // Dev: the manifest named by VITE_WUWA_MANIFEST is generated per request from the gitignored
 // asset folder, its URLs pointing at the files the dev server serves from the package root, so a
 // freshly cooked character shows up on reload
@@ -40,16 +59,9 @@ export function wuwaAssetManifestDevPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         if (req.url?.split('?')[0] !== manifestPath) return next();
         const base = '/' + path.relative(packageRoot, WUWA_ASSET_ROOT).split(path.sep).join('/');
-        const files: Record<string, string> = {};
-        const labels: Record<string, WuwaCharacterLabel> = {};
-        for (const file of filesBelow(WUWA_ASSET_ROOT)) {
-          const rel = path.relative(WUWA_ASSET_ROOT, file).split(path.sep).join('/');
-          if (!isWuwaAsset(rel)) continue;
-          files[rel] = `${base}/${rel}`;
-          const preset = /^([^_/][^/]*)\/preset\.json$/.exec(rel);
-          if (preset) labels[preset[1]] = labelOf(file);
-        }
-        const manifest: WuwaAssetManifest = { files, labels };
+        const scan = scanWuwaAssets();
+        const files = Object.fromEntries(scan.files.map((rel) => [rel, `${base}/${rel}`]));
+        const manifest: WuwaAssetManifest = { files, labels: scan.labels };
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
         res.end(JSON.stringify(manifest));
@@ -65,10 +77,10 @@ function labelOf(presetFile: string): WuwaCharacterLabel {
   const { mtimeMs } = fs.statSync(presetFile);
   const cached = labelCache.get(presetFile);
   if (cached?.mtimeMs === mtimeMs) return cached.label;
-  const { displayName, skin } = JSON.parse(
+  const { displayName, skin, portraits } = JSON.parse(
     fs.readFileSync(presetFile, 'utf8'),
   ) as WuwaCharacterLabel;
-  const label = { displayName, skin };
+  const label = { displayName, skin, portraits };
   labelCache.set(presetFile, { mtimeMs, label });
   return label;
 }

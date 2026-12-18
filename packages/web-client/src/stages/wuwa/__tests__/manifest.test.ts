@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWuwaAsset, wuwaAssetUrl, wuwaCharacters } from '../manifest';
+import { isWuwaAsset, wuwaCharacters } from '../manifest';
 
 describe('wuwa manifest', () => {
   it('takes the cooked contract files and nothing of the export side', () => {
@@ -13,10 +13,11 @@ describe('wuwa manifest', () => {
     expect(isWuwaAsset('_attachments/Hulu/preset.json')).toBe(true);
     expect(isWuwaAsset('Changli/materials.json')).toBe(false);
     expect(isWuwaAsset('Changli/textures/T_Face_D.png')).toBe(false);
+    expect(isWuwaAsset('roster.json')).toBe(true);
     expect(isWuwaAsset('characters.json')).toBe(false);
   });
 
-  it('pairs each character with its preset and resolves shared paths', () => {
+  it('pairs each character with its preset, by path', () => {
     const manifest = {
       files: {
         'B/B.glb': '/a/B/B.glb',
@@ -25,17 +26,8 @@ describe('wuwa manifest', () => {
         '_textures/x.ktx2': '/a/_textures/x.ktx2',
       },
     };
-    const url = 'http://host/assets/index.json';
-    expect(wuwaCharacters(manifest, url)).toEqual([
-      {
-        id: 'A',
-        model: 'http://host/a/A/A.glb',
-        preset: 'http://host/a/A/preset.json',
-        clips: undefined,
-        label: {},
-      },
+    expect(wuwaCharacters(manifest)).toEqual([
+      { id: 'A', model: 'A/A.glb', preset: 'A/preset.json', clips: undefined, label: {} },
     ]);
-    expect(wuwaAssetUrl(manifest, url, '_textures/x.ktx2')).toBe('http://host/a/_textures/x.ktx2');
-    expect(wuwaAssetUrl(manifest, url, '_textures/y.ktx2')).toBeUndefined();
   });
 });

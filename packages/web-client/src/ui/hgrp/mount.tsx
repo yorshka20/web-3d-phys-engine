@@ -5,7 +5,7 @@ import { registerShortcut } from '../shortcuts';
 import { installUIVisibility } from '../visibility';
 import { MobileWorkbenchApp } from './components/MobileWorkbenchApp';
 import { WorkbenchApp } from './components/WorkbenchApp';
-import { isMobileDevice } from '@ecs/utils/platform';
+import { usesMobileUI } from '../workbench/mobile/MobileShell';
 import { HGRP_SQUAD_SIZE } from '../../stages/hgrp/control';
 import { connectCutscene } from './cutscene';
 import { connectEditor } from './editor';
@@ -29,14 +29,6 @@ import './styles/controls.css';
 import './styles/tokens.css';
 import './styles/workbench.css';
 import './styles/mobile.css';
-
-// `?layout=mobile` / `?layout=desktop` pick a workbench regardless of the device (`ui` is the scene request's)
-function usesMobileUI(): boolean {
-  const layout = new URLSearchParams(location.search).get('layout');
-  if (layout === 'mobile') return true;
-  if (layout === 'desktop') return false;
-  return isMobileDevice();
-}
 
 export function mountHGRPWorkbench(world: World): () => void {
   installUIVisibility();

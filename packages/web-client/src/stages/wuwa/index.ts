@@ -13,7 +13,7 @@ import {
   jointWorldPosition,
   type WorldSphere,
 } from '@ecs/utils/worldBounds';
-import { readJson, urlByteSource } from '@renderer/assets/download';
+import { type ByteSource, readJson } from '@renderer/assets/download';
 import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import type { AnimatedModel } from '@animation/rig';
 import { clipSourceOf } from '@animation/graph/clipSource';
@@ -27,6 +27,7 @@ import { loadWuwaClip, wuwaClipGraph } from '@wuwa/prefabs/clips';
 import { loadWuwaSwap, type WuwaSwapMaterials } from '@wuwa/prefabs/swap';
 import { wuwaSwappedPreset } from '@wuwa/render/material/swap';
 import type { WuwaAttachmentKind, WuwaMaterialSwap, WuwaPreset } from '@wuwa/formats/preset';
+import { attachEyes } from '@ecs/entities/eyes';
 import { attachWuwaModel } from '@wuwa/prefabs/attachments';
 import { setWuwaPartVisible, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
@@ -39,7 +40,17 @@ import { onSceneDoubleClick } from '../../ui/camera/pick';
 import { cameraViews, setFocusProvider } from '../../ui/camera/views';
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import {
-  wuwaAssetUrl,
+  enterPreviewEyes,
+  followPreviewEyes,
+  leavePreviewEyes,
+  previewEyesActive,
+  previewEyesTarget,
+  type PreviewEyesSubject,
+} from '../previewEyes';
+import { retainCachedAssets } from '../../app/assetCache';
+import type { HGRPPortrait } from '@hgrp/assets/roster';
+import { openWuwaAssetSet, type WuwaAssetSet } from './assetSet';
+import {
   wuwaCharacters,
   type WuwaAssetManifest,
   type WuwaCharacterEntry,
@@ -66,9 +77,8 @@ export function wuwaRendererExtensions(): RendererExtensions {
 }
 
 export interface WuwaStageState {
-  // The set's manifest and where it was read from, against which its file URLs resolve
+  // The set's manifest
   manifest: WuwaAssetManifest;
-  manifestUrl: string;
   characters: readonly WuwaCharacterEntry[];
   // The characters on stage, in row order, and those whose model is being fetched
   onStage: readonly string[];
@@ -85,6 +95,8 @@ export interface WuwaStageState {
   // What of each character on stage can be shown and hidden: its parts and what it carries
   parts: Readonly<Record<string, readonly WuwaPartRow[]>>;
   attachments: Readonly<Record<string, readonly WuwaAttachmentRow[]>>;
+  // The camera sees from the focused character's eyes
+  firstPerson: boolean;
 }
 
 /** A part of a character's model (preset.json `parts`): its sections with all their passes. */
@@ -134,7 +146,6 @@ export interface WuwaPlayback {
 /** The stage's state, which the workbench reads; only the stage writes it. */
 export const wuwaStage = createStore<WuwaStageState>()(() => ({
   manifest: { files: {} },
-  manifestUrl: '',
   characters: [],
   onStage: [],
   loading: [],
@@ -145,6 +156,7 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   swaps: {},
   parts: {},
   attachments: {},
+  firstPerson: false,
 }));
 
 export interface WuwaControls {
@@ -191,6 +203,52 @@ const CHARACTER_GAP = 0.5;
 const STAGE_SCALE = 4;
 
 const staged = new Map<string, StagedCharacter>();
+// The eyes of a wuwa model are its one eye mesh (`<n>_MI_Eye`, both eyes in it)
+const EYE_MESH = /_MI_Eye$/;
+let stageWorld: World | undefined;
+
+function syncFirstPerson(): void {
+  wuwaStage.setState({ firstPerson: previewEyesActive() });
+}
+
+// Who the first person sees as: the focused character, or the only one on stage
+function eyesSubject(): PreviewEyesSubject | undefined {
+  const { focused, onStage } = wuwaStage.getState();
+  const id = staged.has(focused) ? focused : onStage.length === 1 ? onStage[0] : undefined;
+  const character = id === undefined ? undefined : staged.get(id);
+  const model = id === undefined ? undefined : AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
+  if (!character || !model || !stageWorld) return undefined;
+  attachEyes(
+    stageWorld,
+    character.entity,
+    model,
+    character.preset.headJoint ?? WUWA_HEAD_JOINT,
+    EYE_MESH,
+  );
+  return { entity: character.entity, anchor: [0, 0, 0] };
+}
+
+/** Whether the camera can go to a character's eyes: one is focused, or alone on stage. */
+export function canToggleWuwaFirstPerson(): boolean {
+  const { focused, onStage } = wuwaStage.getState();
+  return previewEyesActive() || staged.has(focused) || onStage.length === 1;
+}
+
+/** Moves the camera to the focused character's eyes, or back to the orbit view it left. */
+export function toggleWuwaFirstPerson(): void {
+  if (!stageWorld) return;
+  if (!leavePreviewEyes(stageWorld)) {
+    const subject = eyesSubject();
+    if (subject) enterPreviewEyes(stageWorld, subject);
+  }
+  syncFirstPerson();
+}
+
+/** The camera's views, which take it back from a character's eyes first. */
+export function wuwaOrbitViews() {
+  if (stageWorld && leavePreviewEyes(stageWorld)) syncFirstPerson();
+  return cameraViews();
+}
 
 export async function createWuwaStage(
   world: World,
@@ -205,6 +263,7 @@ export async function createWuwaStage(
   sceneSettings.exposure = 1;
   sceneSettings.tonemap = 'kuro';
   applyFloorSettings();
+  stageWorld = world;
   installFocus(world);
 
   const controls: WuwaControls = {
@@ -230,14 +289,16 @@ export async function createWuwaStage(
   };
   mountUI(controls);
 
-  const manifestUrl = new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href;
-  const response = await fetch(manifestUrl);
-  if (!response.ok) {
-    throw new Error(`[wuwa] manifest ${manifestUrl}: ${response.status} ${response.statusText}`);
-  }
-  const manifest = (await response.json()) as WuwaAssetManifest;
-  const characters = wuwaCharacters(manifest, manifestUrl);
-  wuwaStage.setState({ manifest, manifestUrl, characters });
+  // Loose files in dev; a deployment's sealed packs, with the key it was built with
+  assets = await openWuwaAssetSet(
+    new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href,
+    { key: import.meta.env.VITE_WUWA_KEY || undefined },
+  );
+  // The published page's asset cache drops what this manifest no longer lists
+  if (import.meta.env.PROD) void retainCachedAssets(assets.urls());
+  const { manifest } = assets;
+  const characters = wuwaCharacters(manifest);
+  wuwaStage.setState({ manifest, characters });
   if (characters.length === 0) {
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
     return { ownsUI: true };
@@ -261,6 +322,10 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   const state = wuwaStage.getState();
   if (!onStage) {
     const character = staged.get(id);
+    if (character && character.entity.id === previewEyesTarget()) {
+      leavePreviewEyes(world);
+      syncFirstPerson();
+    }
     if (character) world.removeEntity(character.entity);
     character?.swap?.release();
     staged.delete(id);
@@ -360,7 +425,7 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   relayout();
   void loadAttachments(world, id, staging, model);
   if (character.clips) {
-    const index = await readJson<WuwaClipIndex>(urlByteSource(character.clips));
+    const index = await readJson<WuwaClipIndex>(requireFile(character.clips));
     if (staged.has(id)) {
       wuwaStage.setState({ clips: { ...wuwaStage.getState().clips, [id]: index.clips } });
     }
@@ -394,6 +459,11 @@ function relayout(): void {
 function focus(id: string): void {
   if (!staged.has(id)) return;
   wuwaStage.setState({ focused: id });
+  if (stageWorld && previewEyesActive()) {
+    followPreviewEyes(stageWorld, eyesSubject());
+    syncFirstPerson();
+    return;
+  }
   cameraViews().focus();
 }
 
@@ -412,18 +482,51 @@ function headSphere(id: string): WorldSphere | undefined {
   return { center, radius: (max[1] - min[1]) * 0.09 * scale };
 }
 
+// The set the stage reads, once its manifest is open
+let assets: WuwaAssetSet | undefined;
+
+/**
+ * A file of the set by its path below the set's root (`roster.json`, a portrait's `file`): its
+ * bytes, wherever the set serves it (a loose URL in dev, a pack member deployed). Undefined until
+ * the stage has opened the manifest, or for a path the set does not publish.
+ */
+export function wuwaSetFile(path: string): ByteSource | undefined {
+  return setFile(path);
+}
+
 // A file of the set by its path below the set's root
-function setFile(path: string) {
-  const { manifest, manifestUrl } = wuwaStage.getState();
-  const url = wuwaAssetUrl(manifest, manifestUrl, path);
-  return url === undefined ? undefined : urlByteSource(url);
+function setFile(path: string): ByteSource | undefined {
+  return assets?.file(path);
+}
+
+/**
+ * A character's head portrait for the roster, read through the same asset set as its model (loose
+ * in dev, from the packs in a deployment); undefined where none was exported.
+ */
+export function wuwaPortrait(entry: WuwaCharacterEntry): HGRPPortrait | undefined {
+  // Cards sit in packs of their own, which the list must not pull
+  const { head, headCircle } = entry.label.portraits ?? {};
+  const file = head ?? headCircle;
+  const image = file && wuwaSetFile(file.file);
+  if (!file || !image) return undefined;
+  return {
+    image,
+    texture: { width: file.width, height: file.height },
+    crop: { x: 0, y: 0, width: file.width, height: file.height },
+  };
+}
+
+function requireFile(path: string): ByteSource {
+  const source = setFile(path);
+  if (!source) throw new Error(`[wuwa] ${path} is not in the asset manifest`);
+  return source;
 }
 
 function loadCharacterModel(character: WuwaCharacterEntry, assetId: string): Promise<WuwaPreset> {
   return loadWuwaModel({
     assetId,
-    model: urlByteSource(character.model),
-    preset: urlByteSource(character.preset),
+    model: requireFile(character.model),
+    preset: requireFile(character.preset),
     file: setFile,
     priority: 'high',
     onProgress: (progress) => reportProgress(character.id, progress),
@@ -474,7 +577,7 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   } else {
     const rows = wuwaStage.getState().clips[id] ?? [];
     if (!entry.clips) throw new Error(`[wuwa] ${id} has no clips`);
-    await loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips });
+    await loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips, file: setFile });
     if (!staged.has(id)) return;
     playClip(character.entity, clipGraph(id, clip, playback.loop), {
       clip,

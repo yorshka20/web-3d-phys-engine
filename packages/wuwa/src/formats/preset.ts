@@ -97,6 +97,12 @@ export interface WuwaSkin {
   name?: WuwaLocalizedName;
 }
 
+export interface WuwaPortraitFile {
+  file: string;
+  width: number;
+  height: number;
+}
+
 export interface WuwaPreset {
   schemaVersion: number;
   character: string;
@@ -104,6 +110,8 @@ export interface WuwaPreset {
   skin?: WuwaSkin;
   // The rig's head joint by node name: the frame the face and eye shade in
   headJoint?: string;
+  // The character's exported UI portraits by kind, each a PNG by path below the asset root
+  portraits?: Partial<Record<'head' | 'headCircle' | 'card', WuwaPortraitFile>>;
   sections: WuwaSection[];
   materials: Readonly<Record<string, WuwaPresetMaterial>>;
   // Materials no slot starts with, which a swap puts in one, by UE asset name
