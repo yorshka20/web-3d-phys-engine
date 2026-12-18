@@ -6,7 +6,7 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { sceneExposure } from '../autoExposure';
 
 // Global bloom controls, mutated by the calibration GUI (module singleton, same rule as
-// tonemapSettings). The chain is URP's bloom (hgrp-shading-model §15), whose values
+// gradingSettings). The chain is URP's bloom (hgrp-shading-model §15), whose values
 // live in a scene post-processing volume the export does not carry (guess ledger A3): thresholds
 // are brightness of the EXPOSED linear scene color (the threshold reads the pre-exposed
 // target, so 1.0 is the curve's shoulder whatever the exposure), the rest are the shader's

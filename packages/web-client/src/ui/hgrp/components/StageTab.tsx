@@ -1,3 +1,4 @@
+import { GRADING_PARAMS } from '@renderer/webGPU/renderer/passes/grading';
 import { Button, Dialog, Flex, TextField } from '@radix-ui/themes';
 import { Download, Save, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
@@ -41,7 +42,7 @@ export function StageTab() {
   const [lookName, setLookName] = useState(t.defaultLookName);
   const image = usePreferences((state) => state.image);
 
-  const { sceneSettings, bloomSettings, tonemapSettings, hgrpRenderSettings } =
+  const { sceneSettings, bloomSettings, gradingSettings, hgrpRenderSettings } =
     getStageDebugOptions();
   const currentLook = looks.find((entry) => entry.id === activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
@@ -228,33 +229,12 @@ export function StageTab() {
               bump();
             }}
           />
-          <SliderField
-            label={t.contrast}
-            value={tonemapSettings.contrast}
-            min={0.5}
-            max={2}
-            step={0.01}
-            onChange={(v) => {
-              tonemapSettings.contrast = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.saturation}
-            value={tonemapSettings.saturation}
-            min={0}
-            max={2}
-            step={0.01}
-            onChange={(v) => {
-              tonemapSettings.saturation = v;
-              bump();
-            }}
-          />
-          <ColorField
-            label={t.colorFilter}
-            value={tonemapSettings.colorFilter}
-            onChange={(next) => {
-              tonemapSettings.colorFilter = [next[0], next[1], next[2]];
+          <ParamFields
+            schema={GRADING_PARAMS}
+            values={gradingSettings}
+            labels={t}
+            onChange={(name, value) => {
+              (gradingSettings as Record<string, unknown>)[name] = value;
               bump();
             }}
           />

@@ -1,8 +1,10 @@
 import bloomThresholdShader from '../../core/shaders/passes/bloom_threshold.wgsl';
+import colorLutShader from '../../core/shaders/passes/color_lut.wgsl';
 import tonemapShader from '../../core/shaders/passes/tonemap.wgsl';
+import { packParams, paramLayout, paramStructWGSL } from '../../../params/layout';
 import { Inject, ServiceTokens } from '../../core/decorators';
-import { sceneSettings } from '../sceneSettings';
 import { bloomSettings, packBloomThreshold } from './BloomPass';
+import { GRADING_PARAMS, gradingSettings } from './grading';
 import { GPUPassTimer } from '../../core/GPUPassTimer';
 import type { CameraData, SceneScreenEffects } from '../../../frame/types';
 import type { Vec3 } from '../../../types/base';
@@ -14,30 +16,18 @@ export interface TonemapTargets {
   getOutputView(): GPUTextureView;
 }
 
-// Global tonemap controls, mutated by the calibration GUI (module-scoped like the pass
-// itself — TonemapPass is renderer-private and constructor-wired, not a DI service).
-export const tonemapSettings = {
-  // The exposure is sceneSettings.exposure: the pre-exposure of the stored scene color,
-  // applied ahead of the bloom, so it is scene state the bloom pass reads too.
-  // Grading after the curve, in the encoded (perceptual) domain: contrast about mid grey,
-  // saturation about luma. Identity by default.
-  contrast: 1.0,
-  saturation: 1.0,
-  // The color filter, a linear multiplier in AP1 ahead of the curve — the
-  // `_ColorGradingCB_ColorFilter` of the reference grading, which applies it in that position.
-  // Ahead of the curve a tint moves the mid-tones while a bright pixel still bleaches toward white;
-  // a gain after the curve would tint the blacks instead. It stays identity: a global tint is the
-  // wrong shape for a per-garment difference, and the grading stages that can lift one material
-  // without the others (split toning, lift-gamma-gain) are not reproduced.
-  colorFilter: [1.0, 1.0, 1.0] as [number, number, number],
-};
+// The color LUT's edge, in texels: the reference's LogLut size
+const LUT_SIZE = 32;
+const GRADING_LAYOUT = paramLayout(GRADING_PARAMS);
 
 /**
  * Tonemap Pass
  *
  * Exposes the HDR scene color (sceneSettings.exposure, a pre-exposure), composites
  * the bloom chain onto it in URP's uber-post form (bloomSettings intensity /
- * subtract / tint), applies the ACES curve and the manual sRGB encode, writing an ENCODED LDR
+ * subtract / tint), looks the result up in the color LUT (gradingSettings and the ACES curve,
+ * rebaked by a compute dispatch whenever a grading value changes) and applies the manual sRGB
+ * encode, writing an ENCODED LDR
  * texture that the FXAA pass consumes (FXAA
  * expects perceptual-domain input, so the encode cannot be left to an sRGB view here).
  * Carries no debug code: the debug views are DebugViewPass, which reads this pass's output.
@@ -57,8 +47,16 @@ export class TonemapPass {
   private bindGroupBloomView?: GPUTextureView;
   private linearClamp?: GPUSampler;
   private settingsBuffer?: GPUBuffer;
-  // TonemapSettings in tonemap.wgsl: nine vec4s in struct order
-  private readonly settingsData = new Float32Array(36);
+  // TonemapSettings in tonemap.wgsl: eight vec4s in struct order
+  private readonly settingsData = new Float32Array(32);
+  private lutPipeline?: GPUComputePipeline;
+  private lutBindGroup?: GPUBindGroup;
+  private lut?: GPUTexture;
+  private gradingBuffer?: GPUBuffer;
+  private readonly gradingData = new ArrayBuffer(GRADING_LAYOUT.byteSize);
+  // The grading values the LUT was last baked from
+  private readonly bakedGrading = new Uint8Array(GRADING_LAYOUT.byteSize);
+  private lutBaked = false;
   private readonly center = new Float32Array(4);
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -81,15 +79,13 @@ export class TonemapPass {
   ): void {
     const pipeline = this.ensurePipeline();
     const bindGroup = this.ensureBindGroup();
+    this.bakeLut(commandEncoder);
 
     this.settingsData[0] = sceneExposure();
-    this.settingsData[1] = tonemapSettings.contrast;
-    this.settingsData[2] = tonemapSettings.saturation;
-    this.settingsData.set(tonemapSettings.colorFilter, 4);
-    packBloomThreshold(bloomSettings.threshold, this.settingsData, 8);
-    this.settingsData[12] = bloomSettings.intensity;
-    this.settingsData[13] = bloomSettings.subtract;
-    this.settingsData.set(bloomSettings.tint, 16);
+    packBloomThreshold(bloomSettings.threshold, this.settingsData, 4);
+    this.settingsData[8] = bloomSettings.intensity;
+    this.settingsData[9] = bloomSettings.subtract;
+    this.settingsData.set(bloomSettings.tint, 12);
     this.packScreenEffects(screenEffects, camera);
     this.device.queue.writeBuffer(this.settingsBuffer!, 0, this.settingsData);
 
@@ -118,22 +114,22 @@ export class TonemapPass {
     const data = this.settingsData;
     const split = chromaticAberration.intensity > 0;
     this.screenPoint(split ? chromaticAberration.center : radialBlur.center, camera);
-    data[20] = this.center[0];
-    data[21] = this.center[1];
-    data[22] = Math.max(radialBlur.intensity, 0);
-    data[23] = radialBlur.intensity > 0 ? radialBlur.power : 1;
-    data[24] = Math.max(chromaticAberration.intensity, 0);
-    data[25] =
+    data[16] = this.center[0];
+    data[17] = this.center[1];
+    data[18] = Math.max(radialBlur.intensity, 0);
+    data[19] = radialBlur.intensity > 0 ? radialBlur.power : 1;
+    data[20] = Math.max(chromaticAberration.intensity, 0);
+    data[21] =
       (radialBlur.intensity > 0 && radialBlur.averageSteps) ||
       (split && chromaticAberration.averageSteps)
         ? 1
         : 0;
-    data.set(vignette.color, 28);
+    data.set(vignette.color, 24);
     // URP's vignette scales: three screen halves at full intensity, an exponent up to 5
-    data[31] = Math.max(vignette.intensity, 0) * 3;
-    data[32] = Math.max(vignette.smoothness * 5, 0.01);
+    data[27] = Math.max(vignette.intensity, 0) * 3;
+    data[28] = Math.max(vignette.smoothness * 5, 0.01);
     const input = this.targets.getInputTexture();
-    data[33] = vignette.rounded ? input.width / input.height : 1;
+    data[29] = vignette.rounded ? input.width / input.height : 1;
   }
 
   // `point`'s viewport uv (y down) through the camera, the screen's middle when there is none or
@@ -176,6 +172,7 @@ export class TonemapPass {
       minFilter: 'linear',
       addressModeU: 'clamp-to-edge',
       addressModeV: 'clamp-to-edge',
+      addressModeW: 'clamp-to-edge',
     });
 
     this.bindGroupLayout = this.device.createBindGroupLayout({
@@ -201,6 +198,11 @@ export class TonemapPass {
           binding: 3,
           visibility: GPUShaderStage.FRAGMENT,
           sampler: { type: 'filtering' },
+        },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.FRAGMENT,
+          texture: { sampleType: 'float', viewDimension: '3d' },
         },
       ],
     });
@@ -246,10 +248,64 @@ export class TonemapPass {
         { binding: 1, resource: { buffer: this.settingsBuffer } },
         { binding: 2, resource: bloomView },
         { binding: 3, resource: this.linearClamp! },
+        { binding: 4, resource: this.ensureLut().createView({ dimension: '3d' }) },
       ],
     });
     this.bindGroupInput = input;
     this.bindGroupBloomView = bloomView;
     return this.bindGroup;
+  }
+
+  private ensureLut(): GPUTexture {
+    this.lut ??= this.device.createTexture({
+      label: 'tonemap_color_lut',
+      dimension: '3d',
+      size: [LUT_SIZE, LUT_SIZE, LUT_SIZE],
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    return this.lut;
+  }
+
+  // Rebakes the LUT when a grading value differs from the ones it was baked from
+  private bakeLut(commandEncoder: GPUCommandEncoder): void {
+    packParams(GRADING_LAYOUT, gradingSettings, this.gradingData);
+    const packed = new Uint8Array(this.gradingData);
+    if (this.lutBaked && packed.every((byte, i) => byte === this.bakedGrading[i])) return;
+    this.bakedGrading.set(packed);
+    this.lutBaked = true;
+
+    if (!this.lutPipeline) {
+      const module = this.device.createShaderModule({
+        label: 'color_lut_shader',
+        code: paramStructWGSL('GradingParams', GRADING_LAYOUT) + '\n' + colorLutShader,
+      });
+      this.lutPipeline = this.device.createComputePipeline({
+        label: 'color_lut_pipeline',
+        layout: 'auto',
+        compute: { module, entryPoint: 'bake' },
+      });
+      this.gradingBuffer = this.device.createBuffer({
+        label: 'color_lut_grading',
+        size: GRADING_LAYOUT.byteSize,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      this.lutBindGroup = this.device.createBindGroup({
+        label: 'color_lut_bind_group',
+        layout: this.lutPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.gradingBuffer } },
+          { binding: 1, resource: this.ensureLut().createView({ dimension: '3d' }) },
+        ],
+      });
+    }
+    this.device.queue.writeBuffer(this.gradingBuffer!, 0, this.gradingData);
+
+    const pass = commandEncoder.beginComputePass({ label: 'color_lut_bake' });
+    pass.setPipeline(this.lutPipeline);
+    pass.setBindGroup(0, this.lutBindGroup!);
+    const groups = LUT_SIZE / 4;
+    pass.dispatchWorkgroups(groups, groups, groups);
+    pass.end();
   }
 }

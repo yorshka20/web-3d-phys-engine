@@ -13,7 +13,7 @@ export interface TAATargets {
 }
 
 // TAA controls, mutated by the calibration GUI (module singleton, same rule as
-// tonemapSettings). `blend` is the weight of the current frame: lower = more history, more
+// gradingSettings). `blend` is the weight of the current frame: lower = more history, more
 // stable and softer; higher = crisper and more aliased.
 export const taaSettings = {
   blend: 0.1,

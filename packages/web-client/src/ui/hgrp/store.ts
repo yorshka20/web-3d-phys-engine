@@ -48,7 +48,7 @@ import {
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
 import { requestFrameHold } from '@renderer/webGPU/renderer/passes/DebugViewPass';
-import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
+import { gradingSettings } from '@renderer/webGPU/renderer/passes/grading';
 import { sceneEnvironment } from '@renderer/webGPU/renderer/sceneEnvironment';
 import {
   HGRP_HDRIS,
@@ -1624,7 +1624,7 @@ export function getStageDebugOptions() {
     selectHGRPEnvironment,
     setHGRPSky,
     bloomSettings,
-    tonemapSettings,
+    gradingSettings,
     hgrpRenderSettings,
     // The lights the rig would feed the shading now, under its current switches
     activeSceneLightCount: () =>

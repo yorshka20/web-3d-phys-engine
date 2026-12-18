@@ -4,7 +4,7 @@ import { sceneWeather } from './sceneWeather';
 import { sceneExposure } from './autoExposure';
 
 // Global scene presentation controls, mutated by stages and the calibration GUI
-// (module-scoped singleton, same rule as tonemapSettings — pass-level state that belongs
+// (module-scoped singleton, same rule as gradingSettings — pass-level state that belongs
 // to no material or entity).
 // Which anti-aliasing stages close the post chain (renderer renderTick): TAA accumulates
 // jittered frames into a history, FXAA is a single-frame edge filter; both together softens
@@ -23,7 +23,7 @@ export const sceneSettings = {
   // carry. It therefore sits AHEAD of the bloom — the bloom thresholds exposed color, as URP's
   // prefilter reads the pre-exposed target — and the bloom and tonemap passes apply it wherever
   // they read the stored color (equivalent to the forward pass writing it, without touching every
-  // material shader). The curve is a modified ACES fit, ACES_MODIFIED (passes/tonemap.wgsl), middle
+  // material shader). The curve is a modified ACES fit, ACES_MODIFIED (passes/color_lut.wgsl), middle
   // grey 0.18 -> 0.10 display-linear; 2.0 puts the mid-tones where the previous Narkowicz curve had
   // them at 1.0 (its 0.4 and this curve's 0.8 both land near 0.54), so the lighting calibrated
   // against that curve carries over.

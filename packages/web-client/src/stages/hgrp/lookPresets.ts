@@ -1,5 +1,10 @@
 import { bloomSettings } from '@renderer/webGPU/renderer/passes/BloomPass';
-import { tonemapSettings } from '@renderer/webGPU/renderer/passes/TonemapPass';
+import {
+  GRADING_PARAMS,
+  type GradingSettings,
+  gradingSettings,
+} from '@renderer/webGPU/renderer/passes/grading';
+import { withParamDefaults } from '@renderer/params/schema';
 import { paramDefaults } from '@renderer/params/schema';
 import {
   ATMOSPHERE_PARAMS,
@@ -60,7 +65,7 @@ export interface HGRPLook {
       tint: Rgb;
       maxIterations: number;
     };
-    tonemap: { contrast: number; saturation: number; colorFilter: Rgb };
+    grading: GradingSettings;
   };
 }
 
@@ -114,11 +119,7 @@ export function currentLook(): HGRPLook {
         tint: rgb(bloomSettings.tint),
         maxIterations: bloomSettings.maxIterations,
       },
-      tonemap: {
-        contrast: tonemapSettings.contrast,
-        saturation: tonemapSettings.saturation,
-        colorFilter: rgb(tonemapSettings.colorFilter),
-      },
+      grading: withParamDefaults(GRADING_PARAMS, gradingSettings),
     },
   };
 }
@@ -144,7 +145,7 @@ function lookSection(look: HGRPLook, section: HGRPLookSection): HGRPLookPatch {
     case 'rig':
       return { lighting: { rig: look.lighting.rig } };
     case 'grading':
-      return { post: { exposure: look.post.exposure, tonemap: look.post.tonemap } };
+      return { post: { exposure: look.post.exposure, grading: look.post.grading } };
     case 'bloom':
       return { post: { bloom: look.post.bloom } };
   }
@@ -206,11 +207,8 @@ export function applyLook(look: HGRPLookPatch): void {
       Object.assign(bloomSettings, scalars);
       if (tint) bloomSettings.tint = rgb(tint);
     }
-    if (post.tonemap) {
-      const { colorFilter, ...scalars } = post.tonemap;
-      Object.assign(tonemapSettings, scalars);
-      if (colorFilter) tonemapSettings.colorFilter = rgb(colorFilter);
-    }
+    if (post.grading)
+      Object.assign(gradingSettings, withParamDefaults(GRADING_PARAMS, post.grading));
   }
 }
 
