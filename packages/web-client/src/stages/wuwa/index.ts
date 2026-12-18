@@ -15,7 +15,7 @@ import {
 } from '@ecs/utils/worldBounds';
 import { readJson, urlByteSource } from '@renderer/assets/download';
 import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
-import { singleClipGraph } from '@animation/graph/singleClip';
+import type { AnimatedModel } from '@animation/rig';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import { playClip, playGraph } from '@ecs/entities/clipPlayback';
@@ -23,6 +23,12 @@ import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WUWA_HEAD_JOINT } from '@wuwa/render/material/descriptor';
 import { createWuwaMaterialFamily } from '@wuwa/render/family';
 import { loadWuwaModel } from '@wuwa/prefabs/model';
+import { loadWuwaClip, wuwaClipGraph } from '@wuwa/prefabs/clips';
+import { loadWuwaSwap, type WuwaSwapMaterials } from '@wuwa/prefabs/swap';
+import { wuwaSwappedPreset } from '@wuwa/render/material/swap';
+import type { WuwaAttachmentKind, WuwaMaterialSwap, WuwaPreset } from '@wuwa/formats/preset';
+import { attachWuwaModel } from '@wuwa/prefabs/attachments';
+import { setWuwaPartVisible, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
@@ -74,6 +80,47 @@ export interface WuwaStageState {
   // What each character on stage plays: its clips once their index is read, the one picked
   clips: Readonly<Record<string, readonly WuwaClipRow[]>>;
   playback: Readonly<Record<string, WuwaPlayback>>;
+  // The material swaps of each character on stage, and which holds
+  swaps: Readonly<Record<string, WuwaSwaps>>;
+  // What of each character on stage can be shown and hidden: its parts and what it carries
+  parts: Readonly<Record<string, readonly WuwaPartRow[]>>;
+  attachments: Readonly<Record<string, readonly WuwaAttachmentRow[]>>;
+}
+
+/** A part of a character's model (preset.json `parts`): its sections with all their passes. */
+export interface WuwaPartRow {
+  id: string;
+  hideable: boolean;
+  visible: boolean;
+}
+
+/** A model a character carries (preset.json `attachments`). */
+export interface WuwaAttachmentRow {
+  id: string;
+  kind: WuwaAttachmentKind;
+  status: 'loading' | 'ready' | 'failed';
+  visible: boolean;
+}
+
+export interface WuwaSwaps {
+  rows: readonly WuwaSwapRow[];
+  // The controller whose materials are drawn; empty: the character's own
+  active: string;
+  // The controller whose textures are loading
+  pending: string;
+}
+
+/** A material swap as the workbench lists it. */
+export interface WuwaSwapRow {
+  controller: string;
+  apply: WuwaMaterialSwap['apply'];
+  dataType: WuwaMaterialSwap['dataType'];
+  time: WuwaMaterialSwap['time'];
+  keep: boolean;
+  // Slots the swap names, and of those the ones left as they are (wuwaSwappedPreset): a shared
+  // effect material the cook does not carry, or a base material the family does not draw
+  slots: number;
+  skipped: number;
 }
 
 export interface WuwaPlayback {
@@ -95,6 +142,9 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   focused: '',
   clips: {},
   playback: {},
+  swaps: {},
+  parts: {},
+  attachments: {},
 }));
 
 export interface WuwaControls {
@@ -112,6 +162,12 @@ export interface WuwaControls {
   seek(id: string, time: number): void;
   // Where the character's clip is, in seconds
   playhead(id: string): number;
+  // Draws the character under one of its material swaps (empty: its own materials)
+  applySwap(id: string, controller: string): Promise<void>;
+  // Shows or hides a part of the character's model (a part that is not hideable refuses), or a
+  // model it carries; the lists are the stage state's `parts` / `attachments`
+  setPartVisible(id: string, part: string, visible: boolean): void;
+  setAttachmentVisible(id: string, attachment: string, visible: boolean): void;
 }
 
 interface StagedCharacter {
@@ -120,6 +176,12 @@ interface StagedCharacter {
   bounds: ModelBounds;
   // The head joint's node, which the face close-up frames; -1 when the rig has none
   head: number;
+  preset: WuwaPreset;
+  // The swap drawn, once its materials are in place
+  swap?: WuwaSwapMaterials;
+  parts: readonly WuwaModelPart[];
+  // The entities of its attachments, by attachment id, once loaded
+  attachments: Map<string, Entity>;
 }
 
 // Clear space between two characters' bind-pose boxes, in metres
@@ -162,6 +224,9 @@ export async function createWuwaStage(
     setPlayback,
     seek: (id, time) => graphOf(id)?.posing?.seek(time),
     playhead,
+    applySwap,
+    setPartVisible,
+    setAttachmentVisible,
   };
   mountUI(controls);
 
@@ -197,14 +262,21 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   if (!onStage) {
     const character = staged.get(id);
     if (character) world.removeEntity(character.entity);
+    character?.swap?.release();
     staged.delete(id);
     const { [id]: _clips, ...clips } = state.clips;
     const { [id]: _playback, ...playback } = state.playback;
+    const { [id]: _swaps, ...swaps } = state.swaps;
+    const { [id]: _parts, ...parts } = state.parts;
+    const { [id]: _attachments, ...attachments } = state.attachments;
     wuwaStage.setState({
       onStage: state.onStage.filter((entry) => entry !== id),
       focused: state.focused === id ? '' : state.focused,
       clips,
       playback,
+      swaps,
+      parts,
+      attachments,
     });
     relayout();
     return;
@@ -214,8 +286,9 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   if (!character) throw new Error(`[wuwa] no character "${id}" in the asset set`);
   const assetId = `wuwa_${character.id}`;
   wuwaStage.setState({ loading: [...state.loading, id] });
+  let preset: WuwaPreset;
   try {
-    await loadCharacterModel(character, assetId);
+    preset = await loadCharacterModel(character, assetId);
   } finally {
     receivedProgress.delete(id);
     const { loading, progress } = wuwaStage.getState();
@@ -248,7 +321,9 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   entity.addComponent(world.createComponent(ModelBoundsComponent, { bounds }));
   world.addEntity(entity);
   const head = model.nodes?.findIndex((node) => node.name === WUWA_HEAD_JOINT) ?? -1;
-  staged.set(id, { entity, bounds, head });
+  const parts = wuwaParts(preset, model);
+  const staging: StagedCharacter = { entity, bounds, head, preset, parts, attachments: new Map() };
+  staged.set(id, staging);
   // Row order is roster order, whatever order the loads finish in
   const order = wuwaStage.getState().characters.map((entry) => entry.id);
   const next = [...wuwaStage.getState().onStage, id].sort(
@@ -260,8 +335,30 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
       ...wuwaStage.getState().playback,
       [id]: { clip: '', loop: true, playing: true, speed: 1 },
     },
+    swaps: {
+      ...wuwaStage.getState().swaps,
+      [id]: {
+        rows: (preset.materialSwaps ?? []).map((swap) => swapRow(preset, swap)),
+        active: '',
+        pending: '',
+      },
+    },
+    parts: {
+      ...wuwaStage.getState().parts,
+      [id]: parts.map(({ id: part, hideable }) => ({ id: part, hideable, visible: true })),
+    },
+    attachments: {
+      ...wuwaStage.getState().attachments,
+      [id]: (preset.attachments ?? []).map(({ id: attachment, kind }) => ({
+        id: attachment,
+        kind,
+        status: 'loading' as const,
+        visible: true,
+      })),
+    },
   });
   relayout();
+  void loadAttachments(world, id, staging, model);
   if (character.clips) {
     const index = await readJson<WuwaClipIndex>(urlByteSource(character.clips));
     if (staged.has(id)) {
@@ -315,16 +412,19 @@ function headSphere(id: string): WorldSphere | undefined {
   return { center, radius: (max[1] - min[1]) * 0.09 * scale };
 }
 
-async function loadCharacterModel(character: WuwaCharacterEntry, assetId: string): Promise<void> {
+// A file of the set by its path below the set's root
+function setFile(path: string) {
   const { manifest, manifestUrl } = wuwaStage.getState();
-  await loadWuwaModel({
+  const url = wuwaAssetUrl(manifest, manifestUrl, path);
+  return url === undefined ? undefined : urlByteSource(url);
+}
+
+function loadCharacterModel(character: WuwaCharacterEntry, assetId: string): Promise<WuwaPreset> {
+  return loadWuwaModel({
     assetId,
     model: urlByteSource(character.model),
     preset: urlByteSource(character.preset),
-    file: (path) => {
-      const url = wuwaAssetUrl(manifest, manifestUrl, path);
-      return url === undefined ? undefined : urlByteSource(url);
-    },
+    file: setFile,
     priority: 'high',
     onProgress: (progress) => reportProgress(character.id, progress),
   });
@@ -372,13 +472,11 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   if (clip === '') {
     playGraph(character.entity, undefined);
   } else {
-    const row = wuwaStage.getState().clips[id]?.find((candidate) => candidate.name === clip);
-    if (!row || !entry.clips) throw new Error(`[wuwa] ${id} has no clip "${clip}"`);
-    await AssetLoader.loadGLTFClips(`wuwa_${id}`, [
-      { name: clip, source: urlByteSource(new URL(row.file, entry.clips).href), own: true },
-    ]);
+    const rows = wuwaStage.getState().clips[id] ?? [];
+    if (!entry.clips) throw new Error(`[wuwa] ${id} has no clips`);
+    await loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips });
     if (!staged.has(id)) return;
-    playClip(character.entity, singleClipGraph(clip, { loop: playback.loop }), {
+    playClip(character.entity, clipGraph(id, clip, playback.loop), {
       clip,
       state: undefined,
       loop: playback.loop,
@@ -388,6 +486,10 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   wuwaStage.setState({
     playback: { ...wuwaStage.getState().playback, [id]: { ...playback, clip } },
   });
+}
+
+function clipGraph(id: string, clip: string, loop: boolean) {
+  return wuwaClipGraph(wuwaStage.getState().clips[id] ?? [], clip, loop);
 }
 
 function setPlayback(
@@ -407,7 +509,7 @@ function setPlayback(
     const time = playhead(id);
     playClip(
       entity,
-      singleClipGraph(next.clip, { loop: next.loop }),
+      clipGraph(id, next.clip, next.loop),
       {
         clip: next.clip,
         state: undefined,
@@ -435,4 +537,145 @@ function reportProgress(id: string, progress: AssetLoadProgress): void {
     progressFrame = 0;
     wuwaStage.setState({ progress: Object.fromEntries(receivedProgress) });
   });
+}
+
+function swapRow(preset: WuwaPreset, swap: WuwaMaterialSwap): WuwaSwapRow {
+  const targets = Object.values(swap.slots);
+  return {
+    controller: swap.controller,
+    apply: swap.apply,
+    dataType: swap.dataType,
+    time: swap.time,
+    keep: swap.keep,
+    slots: targets.length,
+    skipped: wuwaSwappedPreset(preset, swap).skipped.length,
+  };
+}
+
+function setSwaps(id: string, change: Partial<Pick<WuwaSwaps, 'active' | 'pending'>>): void {
+  const swaps = wuwaStage.getState().swaps[id];
+  if (!swaps) return;
+  wuwaStage.setState({ swaps: { ...wuwaStage.getState().swaps, [id]: { ...swaps, ...change } } });
+}
+
+// The swap is the entity's: the model asset keeps its own materials, and the entity's render
+// component draws the swap's in their place. The textures load before anything is replaced, so
+// the character never draws half swapped; a later request wins over one still loading.
+async function applySwap(id: string, controller: string): Promise<void> {
+  const character = staged.get(id);
+  if (!character) return;
+  let next: WuwaSwapMaterials | undefined;
+  if (controller !== '') {
+    const swap = character.preset.materialSwaps?.find((entry) => entry.controller === controller);
+    if (!swap) throw new Error(`[wuwa] ${id} has no material swap "${controller}"`);
+    setSwaps(id, { pending: controller });
+    try {
+      next = await loadWuwaSwap({
+        assetId: `wuwa_${id}`,
+        preset: character.preset,
+        swap,
+        file: setFile,
+        priority: 'high',
+      });
+    } catch (error) {
+      if (wuwaStage.getState().swaps[id]?.pending === controller) setSwaps(id, { pending: '' });
+      throw error;
+    }
+    if (staged.get(id) !== character || wuwaStage.getState().swaps[id]?.pending !== controller) {
+      next.release();
+      return;
+    }
+    for (const { slot, reason } of next.skipped) {
+      console.warn(`[wuwa] ${id} ${controller}: ${slot} keeps its material (${reason})`);
+    }
+  }
+  const render = character.entity.getComponent<MeshRenderComponent>(
+    MeshRenderComponent.componentName,
+  );
+  for (const key of character.swap?.materials.keys() ?? []) render.replaceMaterial(key, undefined);
+  character.swap?.release();
+  character.swap = next;
+  for (const [key, material] of next?.materials ?? []) render.replaceMaterial(key, material);
+  setSwaps(id, { active: controller, pending: '' });
+}
+
+function setPartVisible(id: string, part: string, visible: boolean): void {
+  const character = staged.get(id);
+  const found = character?.parts.find((entry) => entry.id === part);
+  if (!character || !found) throw new Error(`[wuwa] ${id} has no part "${part}"`);
+  setWuwaPartVisible(
+    character.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName),
+    found,
+    visible,
+  );
+  updatePartRow(id, part, { visible });
+}
+
+function updatePartRow(id: string, part: string, change: Partial<WuwaPartRow>): void {
+  const rows = wuwaStage.getState().parts[id];
+  if (!rows) return;
+  wuwaStage.setState({
+    parts: {
+      ...wuwaStage.getState().parts,
+      [id]: rows.map((row) => (row.id === part ? { ...row, ...change } : row)),
+    },
+  });
+}
+
+function updateAttachmentRow(id: string, attachment: string, change: Partial<WuwaAttachmentRow>) {
+  const rows = wuwaStage.getState().attachments[id];
+  if (!rows) return;
+  wuwaStage.setState({
+    attachments: {
+      ...wuwaStage.getState().attachments,
+      [id]: rows.map((row) => (row.id === attachment ? { ...row, ...change } : row)),
+    },
+  });
+}
+
+// Each attachment loads on its own: one that fails leaves the character and the others drawn
+async function loadAttachments(
+  world: World,
+  id: string,
+  character: StagedCharacter,
+  model: AnimatedModel,
+): Promise<void> {
+  await Promise.all(
+    (character.preset.attachments ?? []).map(async (attachment) => {
+      try {
+        const entity = await attachWuwaModel({
+          world,
+          host: character.entity,
+          preset: character.preset,
+          model,
+          attachment,
+          file: setFile,
+        });
+        // Taken off stage while it loaded: the carrier's removal did not reach it
+        if (staged.get(id) !== character) {
+          world.removeEntity(entity);
+          return;
+        }
+        character.attachments.set(attachment.id, entity);
+        const row = wuwaStage.getState().attachments[id]?.find((r) => r.id === attachment.id);
+        entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
+          row?.visible ?? true;
+        updateAttachmentRow(id, attachment.id, { status: 'ready' });
+      } catch (error) {
+        console.error(`[wuwa] ${id}: attachment ${attachment.id} failed to load`, error);
+        updateAttachmentRow(id, attachment.id, { status: 'failed' });
+      }
+    }),
+  );
+}
+
+// An attachment still loading takes the choice when it is ready
+function setAttachmentVisible(id: string, attachment: string, visible: boolean): void {
+  const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
+  if (!row) throw new Error(`[wuwa] ${id} carries no attachment "${attachment}"`);
+  const entity = staged.get(id)?.attachments.get(attachment);
+  if (entity) {
+    entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = visible;
+  }
+  updateAttachmentRow(id, attachment, { visible });
 }

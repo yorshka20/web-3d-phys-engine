@@ -3,7 +3,7 @@ import { paramDefaults, type ParamSchema } from '@renderer/params/schema';
 // The values the shader dump does not hold, the same for every wuwa material: the deferred toon
 // pass's light inputs (View cb1[261..262] in 2.4.0, written from the SkyLight's Kuro character
 // fields; the character screen's values, wuwa kb design/render-pipeline/lighting.md §3.1, §7.3)
-// and the outline's width unit. Declared
+// and the outline's pixel floor. Declared
 // once: the material blocks take these definitions as their fields (params.ts), the binder writes
 // the live values on every frame and the inspector derives its controls from the schema, so a
 // value tuned against a game screenshot shows on the next frame.
@@ -40,13 +40,15 @@ export const WUWA_CALIBRATION = {
     step: 0.01,
     label: 'shadowLightShare',
   },
-  outline_unit: {
+  // K (View[279].y, a Kuro view constant no asset or capture holds) at a 1080-pixel-high view:
+  // the outline's floor in pixels, scaled with the view's height
+  outline_pixel_scale: {
     type: 'f32',
-    default: 0.025,
+    default: 1.5,
     min: 0,
-    max: 0.1,
-    step: 0.001,
-    label: 'outlineUnit',
+    max: 4,
+    step: 0.05,
+    label: 'outlinePixelScale',
   },
 } as const satisfies ParamSchema;
 

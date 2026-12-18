@@ -23,6 +23,13 @@ import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { AnimationClip } from '@animation/clip/types';
 import { createStore } from 'zustand/vanilla';
+import {
+  downloadJson,
+  forgetStored,
+  openJson,
+  readStored,
+  writeStored,
+} from '../workbench/overrides';
 import { GLTFModel } from '@renderer/assets/GltfModel';
 import { hgrpRefreshPermutation, HGRPMaterialDescriptor } from '@hgrp/render/material/descriptor';
 import {
@@ -1570,16 +1577,12 @@ export function ensureCharacterBaseline(
   if (cached) return cached;
   const pristine = snapshotHGRPShading(materials);
   presetBaselines.set(character.assetId, pristine);
-  try {
-    const stored = localStorage.getItem(`hgrp-shading-${character.assetId}`);
-    if (stored) {
-      applyHGRPShading(materials, JSON.parse(stored) as HGRPShadingState);
-    }
-  } catch (error) {
-    console.warn('[hgrp-ui] Ignoring unreadable localStorage state:', error);
-  }
+  const stored = readStored<HGRPShadingState>(shadingKey(character));
+  if (stored) applyHGRPShading(materials, stored);
   return pristine;
 }
+
+const shadingKey = (character: HGRPStageCharacter) => `hgrp-shading-${character.assetId}`;
 
 export function hasMaterialOverrides(
   pristine: HGRPShadingState,
@@ -1592,14 +1595,7 @@ export function saveCharacterOverrides(
   character: HGRPStageCharacter,
   materials: HGRPMaterialDescriptor[],
 ): void {
-  try {
-    localStorage.setItem(
-      `hgrp-shading-${character.assetId}`,
-      JSON.stringify(snapshotHGRPShading(materials)),
-    );
-  } catch (error) {
-    console.warn('[hgrp-ui] Failed to persist overrides:', error);
-  }
+  writeStored(shadingKey(character), snapshotHGRPShading(materials));
   countMaterialEdit();
 }
 
@@ -1608,11 +1604,7 @@ export function resetCharacterOverrides(
   materials: HGRPMaterialDescriptor[],
   pristine: HGRPShadingState,
 ): void {
-  try {
-    localStorage.removeItem(`hgrp-shading-${character.assetId}`);
-  } catch {
-    // ignore storage errors
-  }
+  forgetStored(shadingKey(character));
   applyHGRPShading(materials, pristine);
   countMaterialEdit();
 }
@@ -1621,36 +1613,18 @@ export function exportCharacterOverrides(
   character: HGRPStageCharacter,
   materials: HGRPMaterialDescriptor[],
 ): void {
-  const state = snapshotHGRPShading(materials);
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `${character.assetId}-shading.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadJson(`${character.assetId}-shading.json`, snapshotHGRPShading(materials));
 }
 
 export function importCharacterOverrides(
   materials: HGRPMaterialDescriptor[],
   onApplied: () => void,
 ): void {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'application/json';
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text()) as HGRPShadingState;
-      applyHGRPShading(materials, parsed);
-      onApplied();
-      countMaterialEdit();
-    } catch (error) {
-      console.error('[hgrp-ui] Failed to import shading state:', error);
-    }
-  };
-  input.click();
+  openJson<HGRPShadingState>((state) => {
+    applyHGRPShading(materials, state);
+    onApplied();
+    countMaterialEdit();
+  });
 }
 
 export {

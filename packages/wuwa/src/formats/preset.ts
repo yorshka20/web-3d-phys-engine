@@ -58,12 +58,101 @@ export interface WuwaPresetMaterial {
   keywordsOff?: readonly string[];
 }
 
+/**
+ * What a swap puts in a slot: a variant by name (`variants`), the material of another slot of the
+ * character, or a shared effect material the cook does not carry (skipped).
+ */
+export type WuwaSwapTarget = string | { slot: string } | { external: string };
+
+/**
+ * A material controller that replaces slot materials (UE's MaterialController data): the kb's
+ * design/wuwa-assets/cooked-contract.md §3b.
+ */
+export interface WuwaMaterialSwap {
+  controller: string;
+  apply: 'ReplaceBaseMaterials' | 'ReplaceMaterial';
+  dataType: 'Timeline' | 'Runtime' | 'Manual';
+  // Seconds: when the swap takes over after its trigger, how long a loop of it lasts, and when it
+  // ends (0: it holds until it is reverted)
+  time: { start: number; loop: number; end: number };
+  // Not swapped back when it ends
+  keep: boolean;
+  // Slot -> what it draws while the swap holds
+  slots: Readonly<Record<string, WuwaSwapTarget>>;
+  // The kinds of source that set it off (an anim sequence, the config database, ...)
+  triggers: readonly string[];
+}
+
 /** `<id>/preset.json`. */
+/** A name in the languages the game ships it in. */
+export interface WuwaLocalizedName {
+  en?: string;
+  zh?: string;
+}
+
+/** The outfit a cooked model is: its skin id, whether it is the one the character starts in. */
+export interface WuwaSkin {
+  id: string;
+  default: boolean;
+  name?: WuwaLocalizedName;
+}
+
 export interface WuwaPreset {
   schemaVersion: number;
   character: string;
+  displayName?: WuwaLocalizedName;
+  skin?: WuwaSkin;
   // The rig's head joint by node name: the frame the face and eye shade in
   headJoint?: string;
   sections: WuwaSection[];
   materials: Readonly<Record<string, WuwaPresetMaterial>>;
+  // Materials no slot starts with, which a swap puts in one, by UE asset name
+  variants?: Readonly<Record<string, WuwaPresetMaterial>>;
+  materialSwaps?: readonly WuwaMaterialSwap[];
+  // The skeleton's sockets; absent from a preset cooked before them
+  sockets?: readonly WuwaSocket[];
+  // What a viewer may show and hide of the model; absent from a preset cooked before them
+  parts?: readonly WuwaPart[];
+  // Models carried on the character: weapons, the hulu, outfit meshes of their own
+  attachments?: readonly WuwaAttachment[];
+}
+
+/**
+ * A UE skeleton socket: a frame below a bone, in the model's frame conventions (glTF axes,
+ * metres), relative to the bone.
+ */
+export interface WuwaSocket {
+  name: string;
+  bone: string;
+  translation: readonly [number, number, number];
+  // xyzw
+  rotation: readonly [number, number, number, number];
+  scale: readonly [number, number, number];
+}
+
+/** A piece of the model shown and hidden as one: glb mesh nodes, with all their passes. */
+export interface WuwaPart {
+  id: string;
+  nodes: readonly string[];
+  // False where other passes depend on it being drawn (the face and eyes: stencil, face shadow)
+  hideable: boolean;
+}
+
+export type WuwaAttachmentKind = 'weapon' | 'hulu' | 'outfitMesh';
+
+/**
+ * A model the character carries. Skinned, it is bound to the character's skeleton by joint name
+ * and posed with it; otherwise it is carried rigidly on `socket` (a WuwaSocket of the character)
+ * or `bone`.
+ */
+export interface WuwaAttachment {
+  id: string;
+  kind: WuwaAttachmentKind;
+  // Paths below the set's root; without a preset of its own the model's glb materials are
+  // slots of the character's preset
+  model: string;
+  preset?: string;
+  skinned: boolean;
+  bone?: string;
+  socket?: string;
 }

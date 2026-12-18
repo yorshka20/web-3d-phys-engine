@@ -146,15 +146,16 @@ interface SwitchFieldProps {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
 }
 
-export function SwitchField({ label, checked, onCheckedChange }: SwitchFieldProps) {
+export function SwitchField({ label, checked, onCheckedChange, disabled }: SwitchFieldProps) {
   return (
     <label className="hgrp-field-row">
       <span className="hgrp-field-label" title={label}>
         {label}
       </span>
-      <Switch size="1" checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch size="1" checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </label>
   );
 }

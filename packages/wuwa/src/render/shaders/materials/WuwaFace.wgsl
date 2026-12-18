@@ -1,8 +1,7 @@
 // MSM_ToonFace with UseSDFShadow (M_Char_Com's face permutations): the lit term is the face SDF
 // (MaskTex, its x and w averaged) against the key light's angle to the head's forward axis, in the
 // head joint's posed frame, so the shadow line turns with the head and not with the normals. The
-// map is authored for a light on one side and mirrored in u for the other. Skin throughout, so
-// the shadow color is SkinSubsurfaceColor pulled toward the ramp's skin row.
+// map is authored for a light on one side and mirrored in u for the other.
 
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
@@ -31,9 +30,10 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     }
 
     let base = wuwa_desaturate(wuwa_base_color(main, skin), wuwa_material.desaturation);
-    let ramp_weight = wuwa_ramp_weight(input.uv0, false);
-    let shadow_color = wuwa_shadow_color(wuwa_material.solid_shadow_ramp_position, skin, ramp_weight);
-    let albedo = wuwa_lit_albedo(base, wuwa_material.solid_shadow_ramp_position, skin, ramp_weight * skin);
+    // The face pass reads no ramp, though the face material carries one: GBufferB is
+    // lerp(SubsurfaceColor, SkinSubsurfaceColor, skin) and GBufferC the tinted base alone
+    let shadow_color = wuwa_shadow_color(wuwa_material.solid_shadow_ramp_position, skin, 0.0);
+    let albedo = base;
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
     return vec4<f32>(wuwa_toon_combine(albedo, shadow_color, lit, n) + rim, 1.0);
 }

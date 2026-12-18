@@ -94,6 +94,14 @@ export const WUWA_MATERIAL_PARAMS = {
   use_toon_specular: toggle('UseToonSpecular'),
   use_main_tex_alpha_emission: toggle('UseMainTexA'),
 
+  // Glass (M_Char_BlurTransLucentGlass): the opacity is MainTex.a x OpacityIntensity or, where
+  // more, GlassOpacity plus a fifth of the edge, the fresnel term smoothstepped from
+  // FresnelMaskOffset over FresnelMaskWidth (narrowed by Thickness x vertex alpha)
+  glass_opacity: scalar('GlassOpacity', 0.1),
+  fresnel_mask_offset: scalar('FresnelMaskOffset', 0.2),
+  fresnel_mask_width: scalar('FresnelMaskWidth', 1),
+  glass_thickness: scalar('Thickness', 0),
+
   // The palette index of the head joint, whose posed frame the SDF face shadow reads the light
   // in; -1: the model's own frame (WuwaMaterialDescriptor.objectFrameJoint)
   object_frame_joint: { source: { derived: true }, definition: { type: 'f32', default: -1 } },
@@ -112,14 +120,19 @@ export const WUWA_OUTLINE_PARAMS = {
   outline_color: vector('OutlineColor', [0, 0, 0, 1]),
   // The stroke is MainTex x OutlineColorTint where UseMainTex is set, OutlineColor elsewhere
   outline_color_tint: vector('OutlineColorTint', [0.45, 0.45, 0.45, 0]),
-  outline_width: scalar('OutlineWidth', 0.08),
-  outline_max_width: scalar('MaxOutlineWidth', 0.55),
-  outline_min_width: scalar('MinWidth', 0.015),
+  // The hull's world thickness: OutlineClipWidth (centimetres before the shader's 0.136414),
+  // scaled by vertex color G from VertexGMinWidthFactor up (UseVertexGreen_OutlineWidth)
+  outline_clip_width: scalar('OutlineClipWidth', 0.7),
+  outline_vertex_g_min: scalar('VertexGMinWidthFactor', 0),
+  // The pixel floor: a stroke under OutlineHoldDistance x 0.1 floor pixels keeps its own width,
+  // a wider one is held at least a floor wide, and at most OutlineMax floors with UseOutlineMax
+  outline_hold_distance: scalar('OutlineHoldDistance', 0.5),
+  outline_max: scalar('OutlineMax', 1),
+  outline_use_max: toggle('UseOutlineMax'),
   outline_use_main_tex: toggle('UseMainTex'),
   // Vertex color G scales the width
   outline_use_vertex_green: toggle('UseVertexGreen_OutlineWidth'),
-  // Metres of hull per OutlineWidth unit at a metre from the camera (calibration block)
-  outline_unit: calibrated('outline_unit'),
+  outline_pixel_scale: calibrated('outline_pixel_scale'),
   character_ambient: calibrated('character_ambient'),
   ambient_intensity: calibrated('ambient_intensity'),
   // Vertex color B pushes the hull back along the view ray by B x InnerOutlineMulti x

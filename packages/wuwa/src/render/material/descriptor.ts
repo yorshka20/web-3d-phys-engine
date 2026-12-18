@@ -14,13 +14,14 @@ import {
   wuwaBangsTextures,
   wuwaStencilMask,
 } from './bangs';
+import { wuwaBaseVariant, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
 
 /**
  * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
- * MSM_ToonCommon cloth and body, MSM_ToonHair, MSM_ToonFace with the SDF face shadow, and the
- * eye (M_Char_Eye).
+ * MSM_ToonCommon cloth and body, MSM_ToonHair, MSM_ToonFace with the SDF face shadow, the
+ * eye (M_Char_Eye) and translucent glass (bases.ts).
  */
-export const WUWA_SHADER_VARIANTS = ['common', 'hair', 'face', 'eye'] as const;
+export const WUWA_SHADER_VARIANTS = ['common', 'hair', 'face', 'eye', 'glass'] as const;
 export type WuwaShaderVariant = (typeof WUWA_SHADER_VARIANTS)[number];
 
 /** The texture slots of the main pass's group 2, by the UE texture parameter they bind. */
@@ -85,31 +86,19 @@ export function wuwaVariantOfShaderId(id: string): WuwaShaderVariant | undefined
   return WUWA_SHADER_VARIANTS.find((variant) => wuwaShaderId(variant) === id);
 }
 
-export function wuwaMaterialKey(character: string, materialName: string): string {
-  return `wuwa_${character}_${materialName}`;
+/** A slot's material identity; `swap` names the material swap it is drawn under, if any. */
+export function wuwaMaterialKey(character: string, materialName: string, swap?: string): string {
+  const key = `wuwa_${character}_${materialName}`;
+  return swap ? `${key}~${swap}` : key;
 }
 
-const TOON_BASES = new Set(['M_Char_Com', 'M_CharV2_Com']);
-
 /**
- * How a slot's material is drawn: by its base material and shading model. Undefined for the
- * materials the family has no main-pass shader for (outline, stencil, hair-through and
- * face-shadow passes, the special bases such as M_Char_XinHen).
+ * How a slot's material is drawn: by its base material and shading model (bases.ts). Undefined
+ * for the passes that are not a main pass (outline, stencil, hair-through and face-shadow) and
+ * the main slots the family draws nowhere.
  */
 export function wuwaVariantOf(material: WuwaPresetMaterial): WuwaShaderVariant | undefined {
-  if (material.kind !== 'main') return undefined;
-  if (material.shader === 'M_Char_Eye') return 'eye';
-  if (!TOON_BASES.has(material.shader)) return undefined;
-  switch (material.state.shadingModel) {
-    case 'MSM_ToonFace':
-      return 'face';
-    case 'MSM_ToonHair':
-      return 'hair';
-    case 'MSM_ToonCommon':
-      return 'common';
-    default:
-      return undefined;
-  }
+  return material.kind === 'main' ? wuwaBaseVariant(material) : undefined;
 }
 
 /**
@@ -148,7 +137,7 @@ export function wuwaSampledTextures(preset: WuwaPreset): string[] {
     const { main, outline } = passesOf(preset, section.passes[0]);
     if (!main || !wuwaVariantOf(main)) continue;
     for (const parameter of Object.values(WUWA_TEXTURE_SLOTS)) {
-      const file = main.textures[parameter];
+      const file = main.textures[wuwaTextureParameter(main, parameter)];
       if (file) files.add(file);
     }
     const outlineTex = outline?.textures.MainTex;
@@ -161,12 +150,14 @@ export function wuwaSampledTextures(preset: WuwaPreset): string[] {
 /**
  * The family material of one glb material slot (a section's main pass). It joins its section's
  * outline pass (an OL_* slot on M_CharacterOutline) so the hull is drawn from the same
- * renderable.
+ * renderable. A material built under a swap (`swap`, its controller; `preset` the character's
+ * with the swap's slots in place, wuwaSwappedPreset) has a key of its own.
  */
 export function createWuwaMaterial(
   preset: WuwaPreset,
   materialName: string,
   textureId: WuwaTextureResolver,
+  swap?: string,
 ): WuwaMaterialDescriptor {
   const { main: material, outline, outlineName, castShadow } = passesOf(preset, materialName);
   const variant = material ? wuwaVariantOf(material) : undefined;
@@ -190,21 +181,29 @@ export function createWuwaMaterial(
     }
   };
 
-  if (variant) {
+  if (variant && material) {
     for (const [slot, parameter] of Object.entries(WUWA_TEXTURE_SLOTS)) {
-      bind(slot, material, parameter);
+      bind(slot, material, wuwaTextureParameter(material, parameter));
     }
     bind(WUWA_OUTLINE_TEXTURE_SLOT, outline, 'MainTex');
     bind(WUWA_HET_TEXTURE_SLOT, wuwaStencilMask(preset, materialName), 'Mask');
   }
 
-  const alphaMode: AlphaMode = material?.state.blendMode === 'BLEND_Masked' ? 'mask' : 'opaque';
+  const alphaMode: AlphaMode =
+    variant === 'glass'
+      ? 'blend'
+      : material?.state.blendMode === 'BLEND_Masked'
+        ? 'mask'
+        : 'opaque';
   const params = wuwaParamValues(WUWA_MATERIAL_PARAMS, material);
   params.alpha_cutoff = alphaMode === 'mask' ? (material?.state.alphaCutoff ?? 0.3333) : 0;
+  // A glass base without a MainTex (M_Char_Glass) has no texture opacity term: the default white
+  // texture bound in its place would make it opaque
+  if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
 
   if (!material) {
     console.warn(`[wuwa] glb material ${materialName} is not in preset.json, not drawn`);
-  } else if (!variant) {
+  } else if (!variant && !wuwaHiddenAtRest(material)) {
     console.warn(
       `[wuwa] ${materialName}: ${material.shader} (${material.state.shadingModel}) has no shader yet, not drawn`,
     );
@@ -215,7 +214,7 @@ export function createWuwaMaterial(
     materialName,
     variant: variant ?? 'common',
     customShaderId: wuwaShaderId(variant ?? 'common'),
-    materialKey: wuwaMaterialKey(preset.character, materialName),
+    materialKey: wuwaMaterialKey(preset.character, materialName, swap),
     params,
     textures,
     srgb,

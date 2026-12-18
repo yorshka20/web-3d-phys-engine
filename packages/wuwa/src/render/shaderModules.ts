@@ -35,6 +35,7 @@ const VARIANT_MAIN: Record<WuwaShaderVariant, { fileName: string; description: s
   hair: { fileName: 'materials/WuwaCommon.wgsl', description: 'Wuwa MSM_ToonHair' },
   face: { fileName: 'materials/WuwaFace.wgsl', description: 'Wuwa MSM_ToonFace (SDF face shadow)' },
   eye: { fileName: 'materials/WuwaEye.wgsl', description: 'Wuwa M_Char_Eye' },
+  glass: { fileName: 'materials/WuwaGlass.wgsl', description: 'Wuwa translucent glass' },
 };
 
 // What every module is made of: the renderer's structs, skinning and morphing, the family's

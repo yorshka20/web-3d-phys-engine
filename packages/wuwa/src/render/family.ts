@@ -60,10 +60,11 @@ export class WuwaMaterialFamily implements MaterialFamily {
     return wuwaShaderFragment(path, lookup);
   }
 
-  // Every main pass the family draws is opaque or alpha-tested; the stencil passes (HET, HETA_,
-  // FS_) are the forward stage's (WuwaBangsPasses)
-  pipelineFacts(): MaterialDepthFacts {
-    return { depthWrite: true, depthCompare: 'less', stencil: 'none' };
+  // The opaque and alpha-tested main passes write depth; the glass, blended over what is behind
+  // it, tests against it only. The stencil passes (HET, HETA_, FS_) are the forward stage's
+  // (WuwaBangsPasses)
+  pipelineFacts(facts: MaterialPipelineFacts): MaterialDepthFacts {
+    return { depthWrite: facts.alphaMode !== 'blend', depthCompare: 'less', stencil: 'none' };
   }
 
   stencilState(): Partial<GPUDepthStencilState> {
@@ -87,11 +88,15 @@ export class WuwaMaterialFamily implements MaterialFamily {
     if (material.hidden) return {};
     const { bangs } = material;
     const stageLists: string[] = [];
-    if (material.outline) stageLists.push(WUWA_STAGE_LIST.outline);
+    const blend = material.alphaMode === 'blend';
+    // A glass's hull would show through the whole of it: the glass lays no depth over the hull's
+    // back faces
+    if (material.outline && !blend) stageLists.push(WUWA_STAGE_LIST.outline);
     if (bangs?.stencil) stageLists.push(WUWA_STAGE_LIST.stencil);
     if (bangs?.faceShadow) stageLists.push(WUWA_STAGE_LIST.faceShadow);
     if (bangs?.faceShadowStrength !== undefined) stageLists.push(WUWA_STAGE_LIST.faceShadowed);
     if (bangs?.hairThrough) stageLists.push(WUWA_STAGE_LIST.hairThrough);
+    if (blend) return { walk: 'transparent', stageLists };
     // A hair with a HETA pass draws in the stage, around the HET stamp (WuwaBangsPasses)
     return { walk: bangs?.hairThrough ? undefined : 'opaque', stageLists };
   }
@@ -101,10 +106,14 @@ export class WuwaMaterialFamily implements MaterialFamily {
   }
 
   readonly depth: FamilyDepthHooks = {
-    inDepthPrepass: (material) => !(material as WuwaMaterialDescriptor).hidden,
+    // The glass lays no depth: what is behind it still draws, and shows through
+    inDepthPrepass: (material) => {
+      const wuwa = material as WuwaMaterialDescriptor;
+      return !wuwa.hidden && wuwa.alphaMode !== 'blend';
+    },
     castsCharacterShadow: (material) => {
       const wuwa = material as WuwaMaterialDescriptor;
-      return !wuwa.hidden && wuwa.castShadow;
+      return !wuwa.hidden && wuwa.castShadow && wuwa.alphaMode !== 'blend';
     },
     // An alpha-tested part casts as a solid: the cutout pass binds the renderer's own layout,
     // which the family's group 2 does not follow

@@ -1,13 +1,14 @@
-// The outline hull of M_CharacterOutline (a section's OL_* pass), drawn with front faces culled.
-// Each vertex moves along its outline normal (TEXCOORD_1, octahedral in the vertex tangent frame:
-// the cook's contract) in view space, by its xy by an NDC offset that is constant in world
-// size beyond a short distance and screen-constant near the camera (the HGRP hull's falloff),
-// OutlineWidth x vertex color G wide (UseVertexGreen_OutlineWidth), held between MinWidth and
-// MaxOutlineWidth. UE's width unit is not decoded: the calibration block's outline_unit turns it into
-// metres. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
-// character ambient. A stroke thinner than a pixel is drawn one pixel wide with its width as its opacity.
-// With UseVertexColorB_InnerOutline, vertex color B pushes the hull back along the view ray
-// (kb wuwa design/render-pipeline/extra-passes.md §1.2, step 5).
+// The outline hull of M_CharacterOutline (a section's OL_* pass), drawn with front faces culled,
+// after the 3.6 dump's outline vertex shader (wuwa_export _render/outline.json "formula"; kb wuwa
+// design/render-pipeline/extra-passes.md §1.2). Each vertex moves along its outline normal
+// (TEXCOORD_1, octahedral in the vertex tangent frame: the cook's contract) taken into clip space,
+// by a fixed world thickness: OutlineClipWidth x 0.136414 cm, scaled by vertex color G from
+// VertexGMinWidthFactor up (UseVertexGreen_OutlineWidth). The clip offset is then held to a pixel
+// floor of K pixels: a stroke under OutlineHoldDistance x 0.1 floors keeps its width, a wider one
+// is widened to a floor, capped at OutlineMax floors with UseOutlineMax. The offset's depth part
+// is left out. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
+// character ambient. With UseVertexColorB_InnerOutline, vertex color B pushes the hull back along
+// the view ray.
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
@@ -21,7 +22,8 @@ struct WuwaOutlineVertexOutput {
     @location(1) coverage: f32,
 }
 
-const WUWA_OUTLINE_NEAR_KNEE: f32 = 4.58;
+// Centimetres of world thickness per OutlineClipWidth: 0.1 x 0.767327 / 0.5625
+const WUWA_OUTLINE_CM_PER_WIDTH: f32 = 0.136414;
 
 // The octahedral unit vector of `e` in [-1, 1]^2
 fn wuwa_octahedral_decode(e: vec2<f32>) -> vec3<f32> {
@@ -40,10 +42,12 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
     let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
     var view_pos = mvp.view_matrix * world_position;
+    // World units per metre of the glb (the stage's layout scale)
+    let scale = length(mvp.model_matrix[0].xyz);
     // The inner outline: vertex color B sinks the hull along the view ray (centimetres in UE),
     // so where a stroke would cross the surface in front of it, that surface covers it
     if wuwa_outline.outline_use_inner >= 0.5 {
-        let push = 0.0001 * input.color_0.b * wuwa_outline.inner_outline_multi *
+        let push = 0.0001 * scale * input.color_0.b * wuwa_outline.inner_outline_multi *
             wuwa_outline.inner_outline_offset;
         view_pos = vec4<f32>(view_pos.xyz + normalize(view_pos.xyz) * push, 1.0);
     }
@@ -56,30 +60,31 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
     let world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
     let view_normal = (mvp.view_matrix * vec4<f32>(world_normal, 0.0)).xyz;
 
-    let scale = length(mvp.model_matrix[0].xyz);
-    let depth = max(-view_pos.z / scale, 0.001);
-    let half_fov = atan(1.0 / mvp.projection_matrix[1][1]);
-    let aspect_fix = mvp.projection_matrix[0][0] / mvp.projection_matrix[1][1];
-    let width_scale = select(1.0, input.color_0.g, wuwa_outline.outline_use_vertex_green >= 0.5);
-    let width = clamp(
-        wuwa_outline.outline_width * width_scale,
-        wuwa_outline.outline_min_width * width_scale,
-        wuwa_outline.outline_max_width,
-    );
-    let dir_len = length(view_normal.xy);
-    let dir = select(vec2<f32>(0.0), view_normal.xy / dir_len, dir_len > 1e-5);
-    // World width / (depth x tan(halfFov)) is the NDC width; nearer than the knee it holds still
-    let magnitude = width * wuwa_outline.outline_unit * min(1.0, WUWA_OUTLINE_NEAR_KNEE * depth * half_fov) /
-        (depth * tan(half_fov));
-    var ndc_offset = dir * vec2<f32>(aspect_fix, 1.0) * magnitude;
-    let size = vec2<f32>(textureDimensions(scene_depth));
-    output.coverage = min(length(ndc_offset * size * 0.5), 1.0);
-    if width > 0.0 {
-        ndc_offset = sign(ndc_offset) * max(abs(ndc_offset), vec2<f32>(2.0) / size);
-    }
-
     let clip = mvp.projection_matrix * view_pos;
-    output.position = vec4<f32>(clip.xy + ndc_offset * clip.w, clip.z, clip.w);
+    let clip_normal = (mvp.projection_matrix * vec4<f32>(view_normal, 0.0)).xyz;
+    let clip_normal_len = length(clip_normal);
+    let nc = select(vec3<f32>(0.0), clip_normal / clip_normal_len, clip_normal_len > 1e-6);
+    let width_scale = select(
+        1.0,
+        mix(wuwa_outline.outline_vertex_g_min, 1.0, input.color_0.g),
+        wuwa_outline.outline_use_vertex_green >= 0.5,
+    );
+    let thickness = wuwa_outline.outline_clip_width * width_scale * WUWA_OUTLINE_CM_PER_WIDTH *
+        0.01 * scale;
+    // Both axes scale by P00, as UE's do: a world thickness along x, that over the aspect along y
+    var offset = nc.xy * thickness * mvp.projection_matrix[0][0];
+
+    let size = vec2<f32>(textureDimensions(scene_depth));
+    let floor_pixels = wuwa_outline.outline_pixel_scale * size.y / 1080.0;
+    let pixel = 2.0 * clip.w * floor_pixels / size;
+    let reach = abs(offset);
+    let hold = smoothstep(vec2<f32>(0.0), pixel * wuwa_outline.outline_hold_distance * 0.1, reach);
+    let cap = select(999.0, wuwa_outline.outline_max, wuwa_outline.outline_use_max >= 0.5);
+    let held = reach + (min(max(pixel, reach), pixel * cap) - reach) * hold;
+    offset = sign(offset) * held;
+
+    output.position = vec4<f32>(clip.xy + offset, clip.z, clip.w);
+    output.coverage = 1.0;
     output.uv0 = input.texcoord_0;
     return output;
 }

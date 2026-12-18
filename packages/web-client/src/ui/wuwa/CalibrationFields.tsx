@@ -1,8 +1,4 @@
-import {
-  resetWuwaCalibration,
-  WUWA_CALIBRATION,
-  wuwaCalibration,
-} from '@wuwa/render/calibration';
+import { resetWuwaCalibration, WUWA_CALIBRATION, wuwaCalibration } from '@wuwa/render/calibration';
 import { ParamFields } from '../hgrp/components/ParamFields';
 import { ResetButton } from '../hgrp/components/ControlFields';
 import { useText } from '../hgrp/components/hooks';
@@ -14,7 +10,7 @@ const LABELS: Readonly<Record<string, Text>> = {
   characterAmbient: { zh: '角色环境光 C_amb', en: 'Character ambient (C_amb)' },
   ambientIntensity: { zh: '环境光强度', en: 'Ambient intensity' },
   shadowLightShare: { zh: '暗部主光份额', en: 'Key light in shadow' },
-  outlineUnit: { zh: '描边宽度单位 (m)', en: 'Outline unit (m)' },
+  outlinePixelScale: { zh: '描边最小像素 (1080p)', en: 'Outline pixel floor (1080p)' },
   reset: { zh: '恢复默认', en: 'Reset' },
 };
 

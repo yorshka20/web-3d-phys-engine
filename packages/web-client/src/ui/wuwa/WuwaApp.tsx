@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { type WuwaControls, wuwaStage } from '../../stages/wuwa';
+import { wuwaCharacterName, wuwaSkinName } from '../../stages/wuwa/manifest';
 import { OrbitFields } from '../camera/OrbitFields';
 import { ViewFields } from '../camera/ViewFields';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
@@ -56,10 +57,11 @@ import {
 } from '../workbench/LoadProgress';
 import { RosterPanel } from '../workbench/Roster';
 import { CalibrationFields } from './CalibrationFields';
+import { CharacterTab } from './CharacterTab';
 import { captureScene } from '../workbench/screenshot';
 import { Transport } from '../workbench/Transport';
 
-type InspectorTab = 'stage' | 'scene' | 'camera' | 'debug';
+type InspectorTab = 'stage' | 'character' | 'scene' | 'camera' | 'debug';
 
 interface WuwaLayout {
   rosterOpen: boolean;
@@ -90,7 +92,7 @@ export function WuwaApp({ controls }: { controls: WuwaControls }) {
         <Roster controls={controls} />
         <SiteCorner />
         <ViewportCorner />
-        <Inspector world={controls.world} />
+        <Inspector controls={controls} />
         <WuwaTransport controls={controls} />
         <ShortcutsButton onOpen={() => wuwaLayout.setState({ shortcutsOpen: true })} />
         <ShortcutsDialog
@@ -112,17 +114,21 @@ function Roster({ controls }: { controls: WuwaControls }) {
   const report = (id: string) => (error: unknown) => console.error(`[wuwa] ${id}:`, error);
   return (
     <RosterPanel
-      entries={characters.map(({ id }) => ({
-        id,
-        name: id,
-        title: id,
-        search: [id],
-        onStage: onStage.includes(id),
-        focused: id === focused,
-        loading: loading.includes(id),
+      entries={characters.map((entry) => ({
+        id: entry.id,
+        name: wuwaCharacterName(entry),
+        title: `${wuwaCharacterName(entry)} (${entry.id})`,
+        search: [entry.id, wuwaCharacterName(entry), wuwaSkinName(entry) ?? ''],
+        onStage: onStage.includes(entry.id),
+        focused: entry.id === focused,
+        loading: loading.includes(entry.id),
         trailing:
-          loading.includes(id) &&
-          (progress[id] ? <LoadBar progress={progress[id]} /> : <ProgressBar value={undefined} />),
+          loading.includes(entry.id) &&
+          (progress[entry.id] ? (
+            <LoadBar progress={progress[entry.id]} />
+          ) : (
+            <ProgressBar value={undefined} />
+          )),
       }))}
       open={open}
       onOpenChange={(rosterOpen) => wuwaLayout.setState({ rosterOpen })}
@@ -132,7 +138,8 @@ function Roster({ controls }: { controls: WuwaControls }) {
   );
 }
 
-function Inspector({ world }: { world: World }) {
+function Inspector({ controls }: { controls: WuwaControls }) {
+  const { world } = controls;
   const open = useStore(wuwaLayout, (s) => s.inspectorOpen);
   const tab = useStore(wuwaLayout, (s) => s.inspectorTab);
   const m = useMessages();
@@ -162,12 +169,14 @@ function Inspector({ world }: { world: World }) {
       >
         <Tabs.List size="1" className="hgrp-inspector-tablist">
           <Tabs.Trigger value="stage">{t.tabs.stage}</Tabs.Trigger>
+          <Tabs.Trigger value="character">{t.tabs.character}</Tabs.Trigger>
           <Tabs.Trigger value="scene">{t.tabs.scene}</Tabs.Trigger>
           <Tabs.Trigger value="camera">{t.tabs.camera}</Tabs.Trigger>
           <Tabs.Trigger value="debug">{t.tabs.debug}</Tabs.Trigger>
         </Tabs.List>
         <div className="hgrp-inspector-scroll">
           {tab === 'stage' && <StageTab />}
+          {tab === 'character' && <CharacterTab controls={controls} />}
           {tab === 'scene' && <SceneTab />}
           {tab === 'camera' && <CameraTab world={world} />}
           {tab === 'debug' && <EntityInspector world={world} text={m.scene} />}
@@ -223,7 +232,10 @@ const VIEWS = cameraViews;
 
 function TopBar() {
   const [viewKey, setViewKey] = useState('');
-  const shown = useStore(wuwaStage, (s) => s.focused);
+  const shown = useStore(wuwaStage, (s) => {
+    const entry = s.characters.find((character) => character.id === s.focused);
+    return entry ? wuwaCharacterName(entry) : '';
+  });
   const locked = useCameraLocked();
   const m = useMessages();
   const t = m.topBar;
