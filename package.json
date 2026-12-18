@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @web-3d-phys-engine/web-client dev",
+    "dev:https": "pnpm --filter @web-3d-phys-engine/web-client dev:https",
     "build": "tsc && pnpm --filter @web-3d-phys-engine/web-client build",
     "preview": "pnpm --filter @web-3d-phys-engine/web-client preview",
     "typecheck": "tsc --noEmit",

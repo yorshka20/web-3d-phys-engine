@@ -582,23 +582,27 @@ HDRI, light page, frozen shader clock, UI off), applied by `stages/hgrp/automati
 sets `<html data-hgrp-ready="1">` once the requested picture is on screen and stable and exposes
 `window.hgrp.apply(request)` / `catalog()` for further frames without a reload.
 
-**`main.ts` mounts no tweakpane pane** (user convention, 2026-09-03; applies to the stages that
-use the tweakpane debug panel) — the global camera panel is
-the one exception; every other pane is mounted by the stage that owns its content, via
-`registerDebugTab(...)`. **No widgets exist off screen**: the panel disposes a tab's pane when it
-is hidden or switched away, and folder contents are built on first expand (`ui/lazyFolder.ts`);
-register per-frame refreshes through the panel's `onVisibleFrame` callback instead of holding a
-`requestAnimationFrame`. A pane is therefore rebuilt often — anything that must survive
-(dialled-in values, a baseline snapshot) lives in module scope, never in the widgets. Mechanism
-and the measured costs behind these rules: learnings `architecture.md`.
+**Every panel is React, on the workbench's stack** (user rule, 2026-12-18: tweakpane is gone and
+not to come back): `@radix-ui/themes` + `cmdk` and the field components of
+`ui/hgrp/components/ControlFields.tsx`, for the development entry's debug chrome too.
+**`main.ts` mounts no panel of a stage's** (user convention, 2026-09-03) — the global camera panel
+(`ui/cameraPanel.tsx`) is the one exception; every other tab is registered by the stage that owns
+its content, via `registerDebugTab({ id, label, render })` (`ui/debugPanel.tsx`). **No widgets exist
+off screen**: only the visible tab's component is mounted, and only while the panel is open, so a
+tab is mounted often — anything that must survive (dialled-in values, a baseline snapshot) lives in
+module scope, never in component state. Fields that show values the engine moves behind them
+re-render with `useFrameTick` (`ui/useFrameTick.ts`), which stops with the unmount; a tab never
+holds a `requestAnimationFrame` of its own.
 
 Vite specifics: inline `wgslLoader`/`gltfLoader` plugins inline `.wgsl`/`.gltf` as strings (also
 registered for workers); Khronos sample models are never imported — `stages/gltf.ts` builds URLs
 from `import.meta.env.VITE_GLTF_SAMPLES_BASE` (committed default in `web-client/.env`: the
 commit-pinned jsDelivr CDN; local-submodule override via `/@fs` in `.env.development.local`);
 COEP/COOP headers are set for SharedArrayBuffer/workers (dev server config; `public/_headers`
-for Cloudflare Pages). SharedArrayBuffer and WebGPU need a secure context, so reaching the dev
-server from another device needs a *trusted* https certificate (Chrome withholds cross-origin
+for Cloudflare Pages). The dev server speaks plain http by default (`http://localhost:5173`, a
+secure context on localhost); `pnpm dev:https` (`DEV_HTTPS=1`) serves https. SharedArrayBuffer and WebGPU
+need a secure context, so reaching the dev server from another device needs `pnpm dev:https` and a
+*trusted* https certificate (Chrome withholds cross-origin
 isolation from a clicked-through self-signed one): put a `tailscale cert` pair in the gitignored
 `packages/web-client/.certs/` (`dev.crt` / `dev.key`, command in `vite.config.ts`) and open
 `https://<machine>.<tailnet>.ts.net:5173`; without them the dev server falls back to a

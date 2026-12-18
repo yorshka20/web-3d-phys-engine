@@ -5,7 +5,9 @@ import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
-import { Pane } from 'tweakpane';
+import { Command } from 'cmdk';
+import { Search } from 'lucide-react';
+import { useState } from 'react';
 
 import type { CameraConfig } from '../../app/boot';
 import { registerDebugTab } from '../../ui/debugPanel';
@@ -53,7 +55,7 @@ export async function createWuwaStage(world: World): Promise<void> {
   registerDebugTab({
     id: 'wuwa',
     label: 'Wuwa',
-    mount: (container) => mountTab(world, container),
+    render: () => <CharacterPicker world={world} />,
   });
 }
 
@@ -86,17 +88,42 @@ async function showCharacter(world: World, id: string): Promise<void> {
   stage.selected = id;
 }
 
-function mountTab(world: World, container: HTMLElement): () => void {
-  const pane = new Pane({ container });
+function CharacterPicker({ world }: { world: World }) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(stage.selected);
   if (stage.characters.length === 0) {
-    pane.addBlade({ view: 'text', label: 'roster', parse: String, value: 'no character cooked' });
-  } else {
-    pane
-      .addBinding(stage, 'selected', {
-        label: 'character',
-        options: Object.fromEntries(stage.characters.map(({ id }) => [id, id])),
-      })
-      .on('change', ({ value }) => void showCharacter(world, value));
+    return <div className="hgrp-readout-pill">No character cooked into assets/wuwa</div>;
   }
-  return () => pane.dispose();
+  const needle = query.trim().toLowerCase();
+  return (
+    <Command shouldFilter={false}>
+      <div className="hgrp-cmdk-input-wrap">
+        <Search size={14} />
+        <Command.Input
+          value={query}
+          onValueChange={setQuery}
+          className="hgrp-cmdk-input"
+          placeholder="Search characters…"
+        />
+      </div>
+      <Command.List className="hgrp-cmdk-list">
+        <Command.Empty className="hgrp-cmdk-empty">No matching character</Command.Empty>
+        {stage.characters
+          .filter(({ id }) => id.toLowerCase().includes(needle))
+          .map(({ id }) => (
+            <Command.Item
+              key={id}
+              value={id}
+              className={`hgrp-cmdk-item${id === selected ? ' active' : ''}`}
+              onSelect={() => {
+                setSelected(id);
+                void showCharacter(world, id);
+              }}
+            >
+              <span className="hgrp-clip-trigger-name">{id}</span>
+            </Command.Item>
+          ))}
+      </Command.List>
+    </Command>
+  );
 }

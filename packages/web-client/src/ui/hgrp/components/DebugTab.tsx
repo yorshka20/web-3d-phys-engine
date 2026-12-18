@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { getStageDebugOptions } from '../store';
+import { EntityInspector } from '../../inspector/EntityInspector';
+import { getStageDebugOptions, getWorkbenchWorld } from '../store';
 import { LazyAccordion, SectionDefinition } from './ControlFields';
 import { DebugViewFields } from './DebugViewFields';
-import { EntityInspector } from './EntityInspector';
 import { useMessages } from './messages';
 
 /** What a developer looks into: the shading's debug views and the world's entities. */
@@ -12,6 +12,7 @@ export function DebugTab() {
   const m = useMessages();
   const t = m.stage;
   const { sceneSettings } = getStageDebugOptions();
+  const world = getWorkbenchWorld();
   const sections: SectionDefinition[] = [
     {
       id: 'debug-view',
@@ -28,7 +29,7 @@ export function DebugTab() {
     {
       id: 'entities',
       title: m.scene.entities,
-      render: () => <EntityInspector />,
+      render: () => world && <EntityInspector world={world} text={m.scene} />,
     },
   ];
 

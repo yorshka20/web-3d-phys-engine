@@ -80,33 +80,33 @@ const HGRP_CHUNKS: ChunkGroup[] = [
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
-// DEV_HTTP=1 serves plain http instead, a secure context on localhost only: for a browser
-// that cannot take the tailnet name, such as an embedded one
-const plainHttp = process.env.DEV_HTTP === '1';
-const devCert =
-  !plainHttp &&
-  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.crt')) &&
-  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.key'))
-    ? {
-        cert: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.crt')),
-        key: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.key')),
-      }
+// The dev server speaks plain http, a secure context on localhost only; DEV_HTTPS=1
+// (`pnpm dev:https`) serves https for other devices: with that pair when it is there, else with a
+// self-signed certificate
+function devCertificate() {
+  const cert = resolve(import.meta.dirname, '.certs/dev.crt');
+  const key = resolve(import.meta.dirname, '.certs/dev.key');
+  return fs.existsSync(cert) && fs.existsSync(key)
+    ? { cert: fs.readFileSync(cert), key: fs.readFileSync(key) }
     : undefined;
+}
 
 export default defineConfig(({ mode, command }) => {
+  const https = command === 'serve' && process.env.DEV_HTTPS === '1';
+  const devCert = https ? devCertificate() : undefined;
   return {
     base: '/',
     // Dev server only: SharedArrayBuffer needs a secure context, and plain http is one only on
     // localhost. Chrome withholds cross-origin isolation from a page whose certificate was
-    // clicked through, so the cert must be trusted: a `tailscale cert` pair in .certs/ (see
-    // below), else a self-signed one that only works on localhost-class origins
+    // clicked through, so with DEV_HTTPS=1 the cert must be trusted: a `tailscale cert` pair in
+    // .certs/ (see above), else a self-signed one that only works on localhost-class origins
     plugins: [
       react(),
       ...sourcePlugins(),
       hgrpAssetManifestDevPlugin(),
       polyHavenAssetsDevPlugin(),
       wuwaAssetManifestDevPlugin(),
-      ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
+      ...(https && !devCert ? [basicSsl()] : []),
     ],
     worker: {
       // Module workers: the asset worker imports WebAssembly as an ES module (mikktspace), whose

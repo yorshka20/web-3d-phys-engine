@@ -5,26 +5,42 @@ import { IconButton } from '@radix-ui/themes';
 import { Command } from 'cmdk';
 import { RefreshCw, Search } from 'lucide-react';
 import { useState } from 'react';
-import { DEGREES_PER_RADIAN, type InspectorField } from '../../inspector/fields';
-import { entityTitle, inspectableEntities, inspectedComponents } from '../../inspector/registry';
-import { getWorkbenchWorld } from '../store';
-import { NumberField, SliderField, SwitchField, Vec3Field } from './ControlFields';
-import { useMessages } from './messages';
+import { NumberField, SliderField, SwitchField, Vec3Field } from '../hgrp/components/ControlFields';
+import { DEGREES_PER_RADIAN, type InspectorField } from './fields';
+import { entityTitle, inspectableEntities, inspectedComponents } from './registry';
 
 // cmdk mounts every item it is given: a longer list is cut and asks for a search
 const LIST_LIMIT = 200;
+
+export interface EntityInspectorText {
+  entitySearch: string;
+  entityRefresh: string;
+  entityNoMatch: string;
+  entityMore: (hidden: number) => string;
+  entityBounds: string;
+}
+
+export const ENTITY_INSPECTOR_TEXT: EntityInspectorText = {
+  entitySearch: 'Search entities…',
+  entityRefresh: 'Refresh list',
+  entityNoMatch: 'No matching entity',
+  entityMore: (hidden) => `${hidden} more, narrow the search`,
+  entityBounds: 'Outline bounds',
+};
+
+interface EntityInspectorProps {
+  world: World;
+  text?: EntityInspectorText;
+}
 
 /**
  * The world's entities, searched by name, and the components of the one chosen. The list is
  * read when it opens and on demand: entities come and go while it is open.
  */
-export function EntityInspector() {
-  const world = getWorkbenchWorld();
-  const t = useMessages().scene;
-  const [entities, setEntities] = useState(() => (world ? inspectableEntities(world) : []));
+export function EntityInspector({ world, text: t = ENTITY_INSPECTOR_TEXT }: EntityInspectorProps) {
+  const [entities, setEntities] = useState(() => inspectableEntities(world));
   const [query, setQuery] = useState('');
   const [chosenId, setChosenId] = useState<string>();
-  if (!world) return null;
 
   const needle = query.trim().toLowerCase();
   const matched = entities.filter((entity) => entityTitle(entity).toLowerCase().includes(needle));
@@ -70,15 +86,20 @@ export function EntityInspector() {
           )}
         </Command.List>
       </Command>
-      {chosen && <EntityFields key={chosen.id} world={world} entity={chosen} />}
+      {chosen && <EntityFields key={chosen.id} world={world} entity={chosen} text={t} />}
     </div>
   );
 }
 
-function EntityFields({ world, entity }: { world: World; entity: Entity }) {
+interface EntityFieldsProps {
+  world: World;
+  entity: Entity;
+  text: EntityInspectorText;
+}
+
+function EntityFields({ world, entity, text: t }: EntityFieldsProps) {
   const [, setTick] = useState(0);
   const bump = () => setTick((n) => n + 1);
-  const t = useMessages().scene;
   return (
     <div className="hgrp-entity-fields">
       <SwitchField

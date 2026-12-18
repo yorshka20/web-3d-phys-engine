@@ -235,7 +235,7 @@ function clamp01(n: number): number {
   return Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
 }
 
-function floatToHex(color: readonly number[]): string {
+export function floatToHex(color: readonly number[]): string {
   const hex = (v: number) =>
     Math.round(clamp01(v) * 255)
       .toString(16)
@@ -243,7 +243,7 @@ function floatToHex(color: readonly number[]): string {
   return `#${hex(color[0])}${hex(color[1])}${hex(color[2])}`;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
+export function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
   const g = Number.parseInt(clean.slice(2, 4), 16) / 255;

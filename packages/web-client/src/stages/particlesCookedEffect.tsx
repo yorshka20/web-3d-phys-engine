@@ -5,7 +5,9 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { openBuildHGRPAssets } from '../app/hgrpAssetSet';
 import type { VfxCurve, VfxEffect } from '@renderer/assets/vfx/types';
-import type { FolderApi } from 'tweakpane';
+import { Button } from '@radix-ui/themes';
+import { useFrameTick } from '../ui/useFrameTick';
+import { SelectField, SliderField, SwitchField } from '../ui/hgrp/components/ControlFields';
 import {
   createVfxLibrary,
   listVfxEffects,
@@ -150,144 +152,101 @@ function effectComponent(): ParticleEffectComponent | undefined {
   return entity?.tryGetComponent(ParticleEffectComponent);
 }
 
-/** The section's controls and read-outs, built into `folder` by the page's debug tab. */
-export function mountCookedEffectFolder(
-  world: World,
-  folder: FolderApi,
-  onVisibleFrame: (tick: () => void) => void,
-): void {
+/** The section's controls and read-outs, shown by the page's debug tab. */
+export function CookedEffectFields({ world }: { world: World }) {
+  // The simulation's counts and the playhead move on their own
+  const bump = useFrameTick();
   const library = cooked.library;
-  if (!library) {
-    folder.addBinding({ library: cooked.error }, 'library', {
-      readonly: true,
-      multiline: true,
-      rows: 2,
-    });
-    return;
-  }
+  if (!library) return <div className="hgrp-readout-pill">{cooked.error}</div>;
 
-  const picker = { effect: cooked.effect };
-  const pickerBinding = folder
-    .addBinding(picker, 'effect', {
-      label: 'effect',
-      options: Object.fromEntries(cooked.effects.map((name) => [name, name])),
-    })
-    .on('change', (ev) => {
-      if (ev.value === cooked.effect || cooked.loading) return;
-      void playCookedEffect(world, ev.value).catch((error) =>
-        console.error(`[particles] ${ev.value}:`, error),
-      );
-    });
+  const fx = effectComponent();
+  const paused = fx?.clock.kind === 'free' ? Boolean(fx.clock.paused) : false;
+  const stats = readStats();
+  return (
+    <div className="hgrp-field-list">
+      <SelectField
+        label="effect"
+        value={cooked.effect}
+        options={cooked.effects.map((name) => ({ value: name, label: name }))}
+        onValueChange={(name) => {
+          if (name === cooked.effect || cooked.loading) return;
+          void playCookedEffect(world, name).catch((error) =>
+            console.error(`[particles] ${name}:`, error),
+          );
+        }}
+      />
+      <div className="hgrp-action-grid">
+        <Button
+          size="1"
+          variant="soft"
+          onClick={() => {
+            const current = effectComponent();
+            if (!current) return;
+            current.stopEmittingAt = undefined;
+            current.elapsed = 0;
+          }}
+        >
+          Restart
+        </Button>
+        {/* Stops the effect as its spawner would: emission ends and its end clips play */}
+        <Button size="1" variant="soft" onClick={() => effectComponent()?.stopEmitting()}>
+          Stop
+        </Button>
+      </div>
+      <SwitchField
+        label="pause"
+        checked={paused}
+        onCheckedChange={(value) => {
+          if (fx?.clock.kind === 'free') fx.clock.paused = value;
+          bump();
+        }}
+      />
+      <SliderField
+        label="time"
+        value={fx?.elapsed ?? 0}
+        min={0}
+        max={cooked.span}
+        step={0.01}
+        onChange={(value) => {
+          if (fx) fx.elapsed = value;
+          bump();
+        }}
+      />
+      {stats.map(([label, value]) => (
+        <div key={label} className="hgrp-readout-pill" style={{ whiteSpace: 'pre-wrap' }}>
+          {label}: {value}
+        </div>
+      ))}
+    </div>
+  );
+}
 
-  const clock = {
-    get time(): number {
-      return effectComponent()?.elapsed ?? 0;
-    },
-    set time(value: number) {
-      const fx = effectComponent();
-      if (fx) fx.elapsed = value;
-    },
-    get paused(): boolean {
-      const fx = effectComponent();
-      return fx?.clock.kind === 'free' ? Boolean(fx.clock.paused) : false;
-    },
-    set paused(value: boolean) {
-      const fx = effectComponent();
-      if (fx?.clock.kind === 'free') fx.clock.paused = value;
-    },
-  };
-  folder.addButton({ title: 'Restart' }).on('click', () => {
-    const fx = effectComponent();
-    if (fx) fx.stopEmittingAt = undefined;
-    clock.time = 0;
-  });
-  // Stops the effect as its spawner would: emission ends and its end clips play
-  folder.addButton({ title: 'Stop' }).on('click', () => {
-    effectComponent()?.stopEmitting();
-  });
-  const paused = folder.addBinding(clock, 'paused', { label: 'pause' });
-  // The scrubber's range follows the playing effect, so it is rebuilt when the effect changes
-  let shownSpan = cooked.span;
-  let scrubber = folder.addBinding(clock, 'time', { label: 'time', min: 0, max: shownSpan });
-
-  const stats = {
-    live: 0,
-    drawnLive: 0,
-    systems: '',
-    skipped: '',
-    standIn: '',
-    unmapped: '',
-    missing: '',
-    meshUndrawn: '',
-  };
-  const readouts = [
-    folder.addBinding(stats, 'live', { label: 'live (simulated)', readonly: true }),
-    folder.addBinding(stats, 'drawnLive', { label: 'live (drawn)', readonly: true }),
-    folder.addBinding(stats, 'systems', { label: 'systems', readonly: true }),
-    folder.addBinding(stats, 'skipped', { label: 'sim skipped', readonly: true, rows: 2 }),
-    folder.addBinding(stats, 'standIn', {
-      label: 'stand-in (no particle shader)',
-      readonly: true,
-      multiline: true,
-      rows: 3,
-    }),
-    folder.addBinding(stats, 'unmapped', {
-      label: 'unmapped materials',
-      readonly: true,
-      multiline: true,
-      rows: 3,
-    }),
-    folder.addBinding(stats, 'missing', {
-      label: 'missing textures',
-      readonly: true,
-      multiline: true,
-      rows: 2,
-    }),
-    folder.addBinding(stats, 'meshUndrawn', {
-      label: 'mesh renderers (not drawn)',
-      readonly: true,
-      multiline: true,
-      rows: 3,
-    }),
+function readStats(): [string, string | number][] {
+  const simulation = effectComponent()?.simulation;
+  const report = cooked.report;
+  if (!simulation || !report) return [];
+  report.drawn = simulation.systems.filter((s) => s.batches.length > 0 || s.trailBatch).length;
+  report.inactive = simulation.skipped.inactiveSystems;
+  report.unresolved = simulation.skipped.unresolvedRenderers;
+  const s = simulation.skipped;
+  return [
+    ['live (simulated)', simulation.systems.reduce((n, sys) => n + sys.simulation.count, 0)],
+    [
+      'live (drawn)',
+      simulation.batches.reduce((n, b) => n + (b.mode === 'trail' ? 0 : b.count), 0),
+    ],
+    [
+      'systems',
+      `${report.drawn}/${report.systems} drawn · ${report.inactive} inactive · ` +
+        `${report.noRenderer} no renderer · ${report.unresolved} unresolved`,
+    ],
+    [
+      'sim skipped',
+      `subEmitters ${s.subEmitters} · meshShapes w/o data ${s.meshShapesWithoutData}`,
+    ],
+    ['stand-in (no particle shader)', report.standInMaterials.join('\n') || 'none'],
+    ['unmapped materials', report.unmappedMaterials.join('\n') || 'none'],
+    ['missing textures', report.missingTextures.join('\n') || 'none'],
+    ['mesh renderers (not drawn)', report.undrawnMeshRenderers.join('\n') || 'none'],
   ];
-
-  onVisibleFrame(() => {
-    const fx = effectComponent();
-    const simulation = fx?.simulation;
-    const report = cooked.report;
-    if (simulation && report) {
-      report.drawn = simulation.systems.filter((s) => s.batches.length > 0 || s.trailBatch).length;
-      report.inactive = simulation.skipped.inactiveSystems;
-      report.unresolved = simulation.skipped.unresolvedRenderers;
-      stats.live = simulation.systems.reduce((n, s) => n + s.simulation.count, 0);
-      stats.drawnLive = simulation.batches.reduce(
-        (n, b) => n + (b.mode === 'trail' ? 0 : b.count),
-        0,
-      );
-      stats.systems =
-        `${report.drawn}/${report.systems} drawn · ${report.inactive} inactive · ` +
-        `${report.noRenderer} no renderer · ${report.unresolved} unresolved`;
-      const s = simulation.skipped;
-      stats.skipped =
-        `subEmitters ${s.subEmitters} · ` + `meshShapes w/o data ${s.meshShapesWithoutData}`;
-      stats.standIn = report.standInMaterials.join('\n') || 'none';
-      stats.unmapped = report.unmappedMaterials.join('\n') || 'none';
-      stats.missing = report.missingTextures.join('\n') || 'none';
-      stats.meshUndrawn = report.undrawnMeshRenderers.join('\n') || 'none';
-    }
-    if (cooked.span !== shownSpan) {
-      shownSpan = cooked.span;
-      const index = folder.children.indexOf(scrubber);
-      scrubber.dispose();
-      scrubber = folder.addBinding(clock, 'time', { label: 'time', min: 0, max: shownSpan, index });
-    }
-    // An effect that failed to load puts the picker back on the one still playing
-    if (!cooked.loading && picker.effect !== cooked.effect) {
-      picker.effect = cooked.effect;
-      pickerBinding.refresh();
-    }
-    scrubber.refresh();
-    paused.refresh();
-    for (const readout of readouts) readout.refresh();
-  });
 }

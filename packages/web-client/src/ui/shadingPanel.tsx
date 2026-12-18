@@ -4,8 +4,10 @@ import {
   PMX_SHADING_SCHEMA_VERSION,
   ShadingParamsManager,
 } from '@renderer/webGPU/core/ShadingParamsManager';
-import { Pane } from 'tweakpane';
+import { Button } from '@radix-ui/themes';
+import { useState } from 'react';
 import type { DebugTab } from './debugPanel';
+import { SliderField } from './hgrp/components/ControlFields';
 import preset from '../presets/pmx-shading.json';
 
 const STORAGE_KEY = 'pmx-shading-params';
@@ -95,63 +97,86 @@ function importPreset(onLoaded: (imported: ShadingPreset) => void): void {
 }
 
 /**
- * Mount the PMX shading tuning panel (toggle with G). Must be called after game.initialize()
- * so the renderer's DI container holds the ShadingParamsManager instance.
+ * The PMX shading tuning tab. Registered after game.initialize(), so the renderer's DI container
+ * holds the ShadingParamsManager instance.
  */
 export function createPMXShadingTab(): DebugTab {
-  return { id: 'pmx-shading', label: 'PMX', mount: mountPane };
+  return { id: 'pmx-shading', label: 'PMX', render: () => <ShadingFields /> };
 }
 
-function mountPane(container: HTMLElement): () => void {
+// The tab unmounts whenever it goes off screen; the values outlive it
+let values: Record<string, number> | undefined;
+
+function ShadingFields() {
+  const [, setTick] = useState(0);
+  const bump = () => setTick((n) => n + 1);
   const manager = globalContainer.resolve<ShadingParamsManager>(
     ServiceTokens.SHADING_PARAMS_MANAGER,
   );
-
-  const values = loadInitialValues();
-  manager.setParams(values);
-
-  const pane = new Pane({ container });
-
-  for (const def of PMX_SHADING_PARAM_SCHEMA) {
-    pane
-      .addBinding(values, def.key, {
-        label: def.label,
-        min: def.min,
-        max: def.max,
-        step: def.step,
-      })
-      .on('change', (ev) => {
-        manager.setParam(def.key, ev.value as number);
-        saveToLocalStorage(values);
-      });
+  if (!values) {
+    values = loadInitialValues();
+    manager.setParams(values);
   }
+  const current = values;
 
   const applyAll = () => {
-    manager.setParams(values);
-    saveToLocalStorage(values);
-    pane.refresh();
+    manager.setParams(current);
+    saveToLocalStorage(current);
+    bump();
   };
 
-  pane.addButton({ title: 'Export JSON' }).on('click', () => exportPreset(values));
-  pane.addButton({ title: 'Import JSON' }).on('click', () =>
-    importPreset((imported) => {
-      mergePreset(values, imported, 'imported file');
-      applyAll();
-    }),
-  );
-  pane.addButton({ title: 'Reset to preset' }).on('click', () => {
+  const resetToPreset = () => {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
       // storage unavailable — reset still applies in-memory
     }
     for (const def of PMX_SHADING_PARAM_SCHEMA) {
-      values[def.key] = def.default;
+      current[def.key] = def.default;
     }
-    mergePreset(values, preset as ShadingPreset, 'preset file');
-    manager.setParams(values);
-    pane.refresh();
-  });
+    mergePreset(current, preset as ShadingPreset, 'preset file');
+    manager.setParams(current);
+    bump();
+  };
 
-  return () => pane.dispose();
+  return (
+    <div className="hgrp-field-list">
+      {PMX_SHADING_PARAM_SCHEMA.map((def) => (
+        <SliderField
+          key={def.key}
+          label={def.label}
+          value={current[def.key]}
+          min={def.min}
+          max={def.max}
+          step={def.step}
+          onChange={(value) => {
+            current[def.key] = value;
+            manager.setParam(def.key, value);
+            saveToLocalStorage(current);
+            bump();
+          }}
+        />
+      ))}
+      <div className="hgrp-action-grid">
+        <Button size="1" variant="soft" onClick={() => exportPreset(current)}>
+          Export JSON
+        </Button>
+        <Button
+          size="1"
+          variant="soft"
+          onClick={() =>
+            importPreset((imported) => {
+              mergePreset(current, imported, 'imported file');
+              applyAll();
+            })
+          }
+        >
+          Import JSON
+        </Button>
+        <Button size="1" variant="soft" color="gray" onClick={resetToPreset}>
+          Reset to preset
+        </Button>
+      </div>
+    </div>
+  );
 }

@@ -17,12 +17,18 @@ import { GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { WebGPUMaterialDescriptor } from '@renderer/material/types';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { mat4 } from 'gl-matrix';
-import { Pane } from 'tweakpane';
 import type { CameraConfig } from '../app/boot';
 import { registerDebugTab } from '../ui/debugPanel';
 import {
+  LazyAccordion,
+  SelectField,
+  SliderField,
+  SwitchField,
+} from '../ui/hgrp/components/ControlFields';
+import { useFrameTick } from '../ui/useFrameTick';
+import {
+  CookedEffectFields,
   createCookedEffect,
-  mountCookedEffectFolder,
   setCookedEffectVisible,
 } from './particlesCookedEffect';
 
@@ -101,7 +107,7 @@ export async function createParticlesStage(world: World): Promise<void> {
   registerDebugTab({
     id: 'particles',
     label: 'Particles',
-    mount: (container, onVisibleFrame) => mountTab(world, container, onVisibleFrame),
+    render: () => <ParticlesFields world={world} />,
   });
 }
 
@@ -442,36 +448,86 @@ class DemoEmitterSystem extends System {
   }
 }
 
-function mountTab(
-  world: World,
-  container: HTMLElement,
-  onVisibleFrame: (tick: () => void) => void,
-): () => void {
-  const pane = new Pane({ container });
-  pane
-    .addBinding(settings, 'section', {
-      label: 'show',
-      options: { 'cooked effect': 'cooked', 'stand-in emitters': 'standIn' },
-    })
-    .on('change', showSection);
-  mountCookedEffectFolder(world, pane.addFolder({ title: 'Cooked effect' }), onVisibleFrame);
-  const standIn = pane.addFolder({ title: 'Stand-in emitters' });
-  const modes = standIn.addFolder({ title: 'Render modes' });
-  modes.addBinding(settings, 'billboard', { label: 'billboard (fire)' });
-  modes.addBinding(settings, 'stretched', { label: 'stretched (sparks)' });
-  modes.addBinding(settings, 'horizontal', { label: 'horizontal (rings)' });
-  modes.addBinding(settings, 'vertical', { label: 'vertical (sheet)' });
-  modes.addBinding(settings, 'mesh', { label: 'mesh (cubes)' });
-  standIn.addBinding(settings, 'countScale', { label: 'count x', min: 0.1, max: 8, step: 0.1 });
-  standIn.addBinding(settings, 'fireSortingOrder', {
-    label: 'fire sortingOrder',
-    min: -2,
-    max: 2,
-    step: 1,
-  });
-  const live = standIn.addBinding(settings, 'live', { label: 'live particles', readonly: true });
-  onVisibleFrame(() => live.refresh());
-  return () => pane.dispose();
+const RENDER_MODES = [
+  ['billboard', 'billboard (fire)'],
+  ['stretched', 'stretched (sparks)'],
+  ['horizontal', 'horizontal (rings)'],
+  ['vertical', 'vertical (sheet)'],
+  ['mesh', 'mesh (cubes)'],
+] as const;
+
+function ParticlesFields({ world }: { world: World }) {
+  // The live count moves on its own
+  const bump = useFrameTick();
+  return (
+    <div className="hgrp-field-list">
+      <SelectField
+        label="show"
+        value={settings.section}
+        options={[
+          { value: 'cooked', label: 'cooked effect' },
+          { value: 'standIn', label: 'stand-in emitters' },
+        ]}
+        onValueChange={(value) => {
+          settings.section = value as typeof settings.section;
+          showSection();
+          bump();
+        }}
+      />
+      <LazyAccordion
+        sections={[
+          {
+            id: 'cooked',
+            title: 'Cooked effect',
+            defaultOpen: true,
+            render: () => <CookedEffectFields world={world} />,
+          },
+          {
+            id: 'standIn',
+            title: 'Stand-in emitters',
+            render: () => (
+              <div className="hgrp-field-list">
+                {RENDER_MODES.map(([mode, label]) => (
+                  <SwitchField
+                    key={mode}
+                    label={label}
+                    checked={settings[mode]}
+                    onCheckedChange={(checked) => {
+                      settings[mode] = checked;
+                      bump();
+                    }}
+                  />
+                ))}
+                <SliderField
+                  label="count x"
+                  value={settings.countScale}
+                  min={0.1}
+                  max={8}
+                  step={0.1}
+                  onChange={(value) => {
+                    settings.countScale = value;
+                    bump();
+                  }}
+                />
+                <SliderField
+                  label="fire sortingOrder"
+                  value={settings.fireSortingOrder}
+                  min={-2}
+                  max={2}
+                  step={1}
+                  onChange={(value) => {
+                    settings.fireSortingOrder = value;
+                    bump();
+                  }}
+                />
+                <div className="hgrp-readout-pill">live particles: {settings.live}</div>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
 }
 
 // A white disc with a smooth alpha falloff
