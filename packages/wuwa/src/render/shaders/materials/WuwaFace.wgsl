@@ -6,7 +6,9 @@
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
-    let skin = wuwa_skin_factor(input.color, input.uv0, false);
+    // Skin from TypeMask.x under UseTypeMask (some faces carry vertex color R = 0 throughout),
+    // vertex color R otherwise
+    let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
     let n = normalize(input.world_normal);
     let l = key_light_dir();
 
