@@ -7,10 +7,12 @@
 // Stage order, all at identity by default: white balance (LMS) -> sRGB to AP0 -> contrast in
 // ACEScc -> AP0 to AP1 -> color filter -> split toning (gamma 2.2) ->
 // shadows / midtones / highlights -> lift / gamma / gain ->
-// hue shift -> saturation -> modified ACES curve -> AP1 to sRGB.
+// hue shift -> saturation -> modified ACES curve (none for the kuro tonemap) -> AP1 to sRGB.
 
 @group(0) @binding(0) var<uniform> grading: GradingParams;
 @group(0) @binding(1) var lut: texture_storage_3d<rgba16float, write>;
+// x = 1 bakes no tone curve: the kuro tonemap applies its curve ahead of the LUT (tonemap.wgsl)
+@group(0) @binding(2) var<uniform> curve: vec4<f32>;
 
 // LogC (Alexa EI 800 constants, the encoding of the reference's LUT coordinates)
 const LOGC_CUT: f32 = 0.011361;
@@ -171,6 +173,9 @@ fn grade(scene: vec3<f32>) -> vec3<f32> {
     ap1 = shadows_midtones_highlights(ap1);
     ap1 = lift_gamma_gain(ap1);
     ap1 = max(hue_saturation(ap1), vec3<f32>(0.0));
+    if (curve.x > 0.5) {
+        return clamp(AP1_TO_SRGB * ap1, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     return aces_modified_tonemap(ap1);
 }
 

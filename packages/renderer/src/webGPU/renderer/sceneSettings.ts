@@ -10,6 +10,11 @@ import { sceneExposure } from './autoExposure';
 // jittered frames into a history, FXAA is a single-frame edge filter; both together softens
 // most, none presents the tonemap output as is.
 export type AntiAliasingMode = 'off' | 'fxaa' | 'taa' | 'taa+fxaa';
+// The tone curve and display encode of the tonemap pass (passes/tonemap.wgsl). 'aces': the
+// modified ACES fit baked into the color LUT, then the sRGB piecewise encode. 'kuro': Wuthering
+// Waves' r.KuroTonemapping = 3 — a Hable-form curve on the exposed, bloomed color ahead of the
+// LUT (which then holds the grading alone), then a pure 2.2 power encode (r.TonemapperGamma=2.2).
+export type TonemapMode = 'aces' | 'kuro';
 
 export const sceneSettings = {
   // The reference pipeline resolves with TAAU (renderpipeline.json m_desktopTAAUSettings: scale 1,
@@ -27,6 +32,8 @@ export const sceneSettings = {
   // them at 1.0 (its 0.4 and this curve's 0.8 both land near 0.54), so the lighting calibrated
   // against that curve carries over.
   exposure: 2.0,
+
+  tonemap: 'aces' as TonemapMode,
 
   // Background of the HDR scene target, in LINEAR light — it runs through exposure x ACES
   // and the sRGB encode like every shaded pixel. Default black; showcase stages set a

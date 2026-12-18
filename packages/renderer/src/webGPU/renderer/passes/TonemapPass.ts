@@ -9,6 +9,7 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
 import type { CameraData, SceneScreenEffects } from '../../../frame/types';
 import type { Vec3 } from '../../../types/base';
 import { sceneExposure } from '../autoExposure';
+import { sceneSettings, type TonemapMode } from '../sceneSettings';
 
 export interface TonemapTargets {
   getInputTexture(): GPUTexture;
@@ -27,7 +28,8 @@ const GRADING_LAYOUT = paramLayout(GRADING_PARAMS);
  * the bloom chain onto it in URP's uber-post form (bloomSettings intensity /
  * subtract / tint), looks the result up in the color LUT (gradingSettings and the ACES curve,
  * rebaked by a compute dispatch whenever a grading value changes) and applies the manual sRGB
- * encode, writing an ENCODED LDR
+ * encode (sceneSettings.tonemap 'kuro': the Kuro curve ahead of a curve-less LUT and a 2.2 power
+ * encode instead), writing an ENCODED LDR
  * texture that the FXAA pass consumes (FXAA
  * expects perceptual-domain input, so the encode cannot be left to an sRGB view here).
  * Carries no debug code: the debug views are DebugViewPass, which reads this pass's output.
@@ -57,6 +59,8 @@ export class TonemapPass {
   // The grading values the LUT was last baked from
   private readonly bakedGrading = new Uint8Array(GRADING_LAYOUT.byteSize);
   private lutBaked = false;
+  private bakedTonemap?: TonemapMode;
+  private curveBuffer?: GPUBuffer;
   private readonly center = new Float32Array(4);
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -82,6 +86,7 @@ export class TonemapPass {
     this.bakeLut(commandEncoder);
 
     this.settingsData[0] = sceneExposure();
+    this.settingsData[1] = sceneSettings.tonemap === 'kuro' ? 1 : 0;
     packBloomThreshold(bloomSettings.threshold, this.settingsData, 4);
     this.settingsData[8] = bloomSettings.intensity;
     this.settingsData[9] = bloomSettings.subtract;
@@ -267,12 +272,21 @@ export class TonemapPass {
     return this.lut;
   }
 
-  // Rebakes the LUT when a grading value differs from the ones it was baked from
+  // Rebakes the LUT when a grading value or the tonemap mode differs from the ones it was baked
+  // from
   private bakeLut(commandEncoder: GPUCommandEncoder): void {
     packParams(GRADING_LAYOUT, gradingSettings, this.gradingData);
     const packed = new Uint8Array(this.gradingData);
-    if (this.lutBaked && packed.every((byte, i) => byte === this.bakedGrading[i])) return;
+    const tonemap = sceneSettings.tonemap;
+    if (
+      this.lutBaked &&
+      this.bakedTonemap === tonemap &&
+      packed.every((byte, i) => byte === this.bakedGrading[i])
+    ) {
+      return;
+    }
     this.bakedGrading.set(packed);
+    this.bakedTonemap = tonemap;
     this.lutBaked = true;
 
     if (!this.lutPipeline) {
@@ -290,16 +304,27 @@ export class TonemapPass {
         size: GRADING_LAYOUT.byteSize,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
+      this.curveBuffer = this.device.createBuffer({
+        label: 'color_lut_curve',
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
       this.lutBindGroup = this.device.createBindGroup({
         label: 'color_lut_bind_group',
         layout: this.lutPipeline.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: this.gradingBuffer } },
           { binding: 1, resource: this.ensureLut().createView({ dimension: '3d' }) },
+          { binding: 2, resource: { buffer: this.curveBuffer } },
         ],
       });
     }
     this.device.queue.writeBuffer(this.gradingBuffer!, 0, this.gradingData);
+    this.device.queue.writeBuffer(
+      this.curveBuffer!,
+      0,
+      new Float32Array([tonemap === 'kuro' ? 1 : 0, 0, 0, 0]),
+    );
 
     const pass = commandEncoder.beginComputePass({ label: 'color_lut_bake' });
     pass.setPipeline(this.lutPipeline);

@@ -7,6 +7,9 @@
 // perceptual-domain input and passes encoded values through to the swapchain untouched — hence
 // the explicit encode here instead of an sRGB view.
 //
+// In the kuro mode (sceneSettings.tonemap) the curve runs here instead, ahead of the LUT, and the
+// encode is a pure 2.2 power; see kuro_curve.
+//
 // The grading chain and the modified ACES curve (TONEMAPPING_ACES_MODIFIED; hgrp-shading-model
 // §12.3) are baked into a 3D LUT addressed in LogC (color_lut.wgsl), the way the reference bakes
 // its LogLut: every grading stage then sits ahead of the curve in the reference's own position.
@@ -22,7 +25,7 @@
 @group(0) @binding(0) var scene_color: texture_2d<f32>;
 
 struct TonemapSettings {
-    // x = exposure (sceneSettings.exposure)
+    // x = exposure (sceneSettings.exposure), y = 1 for the kuro tonemap (sceneSettings.tonemap)
     params: vec4<f32>,
     // _BloomThreshold packing (threshold, threshold - knee, 2 knee, 0.25 / knee), the same
     // extraction the prefilter ran, re-run here on the full-res exposed scene for the
@@ -146,6 +149,24 @@ fn vignette(color: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     return color * mix(tonemap_settings.vignette.rgb, vec3<f32>(1.0), lit);
 }
 
+// r.KuroTonemapping = 3 (wuwa lighting §6.3.2): Hable's filmic numerator / denominator with no
+// white-point normalization, per channel, on the exposed and bloomed color; it peaks a little
+// above 1 near x = 2..8 and falls back toward 1 - E/F, hence the saturate. A..F are the engine's
+// defaults, no asset overrides them.
+const KURO_A: f32 = 60.0;
+const KURO_B: f32 = 0.79;
+const KURO_C: f32 = 21.4;
+const KURO_D: f32 = 64.0;
+const KURO_E: f32 = 0.01;
+const KURO_F: f32 = 0.36;
+
+fn kuro_curve(c: vec3<f32>) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0));
+    let numerator = x * (KURO_A * x + KURO_C * KURO_B) + KURO_D * KURO_E;
+    let denominator = x * (KURO_A * x + KURO_B) + KURO_D * KURO_F;
+    return clamp(numerator / denominator - KURO_E / KURO_F, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 fn srgb_encode(x: vec3<f32>) -> vec3<f32> {
     let lo = x * 12.92;
     let hi = 1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055;
@@ -158,5 +179,10 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let bloom = textureSample(bloom_tex, linear_clamp, uv).rgb;
     let scene = radial_scene(uv) * tonemap_settings.params.x;
     let composed = vignette(bloom_composite(scene, bloom), uv);
+    if (tonemap_settings.params.y > 0.5) {
+        // The LUT was baked without a curve in this mode: it grades the curve's output
+        let display = max(color_graded(kuro_curve(composed)), vec3<f32>(0.0));
+        return vec4<f32>(pow(display, vec3<f32>(1.0 / 2.2)), 1.0);
+    }
     return vec4<f32>(srgb_encode(color_graded(composed)), 1.0);
 }
