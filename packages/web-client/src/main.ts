@@ -10,6 +10,7 @@ import {
   REACTION_CAMERA,
   reactionRendererExtensions,
 } from './stages/reaction';
+import { createWuwaStage, WUWA_CAMERA } from './stages/wuwa';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
@@ -55,7 +56,8 @@ type Stage =
   | 'hgrp'
   | 'particles'
   | 'factory'
-  | 'reaction';
+  | 'reaction'
+  | 'wuwa';
 
 const stages: Stage[] = [
   'geometry',
@@ -68,6 +70,7 @@ const stages: Stage[] = [
   'particles',
   'factory',
   'reaction',
+  'wuwa',
 ];
 
 function resolveStage(): Stage {
@@ -95,6 +98,7 @@ const stageCameraConfig: Partial<Record<Stage, CameraConfig>> = {
   particles: PARTICLES_CAMERA,
   factory: FACTORY_CAMERA,
   reaction: REACTION_CAMERA,
+  wuwa: WUWA_CAMERA,
 };
 
 // For the stages without UI of their own
@@ -132,6 +136,9 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
       break;
     case 'particles':
       await createParticlesStage(world);
+      break;
+    case 'wuwa':
+      await createWuwaStage(world);
       break;
     case 'reaction':
       return createReactionStage(world, mountReactionUI);

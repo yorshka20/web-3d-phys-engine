@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 import { aliasesOf, sourcePlugins } from '../../scripts/vite-sources.ts';
 import { hgrpAssetManifestDevPlugin } from './hgrpAssets.ts';
 import { polyHavenAssetsDevPlugin } from './polyHavenAssets.ts';
+import { wuwaAssetManifestDevPlugin } from './wuwaAssets.ts';
 
 const packageJson = fs.readJSONSync(resolve(import.meta.dirname, '../../package.json'));
 
@@ -104,6 +105,7 @@ export default defineConfig(({ mode, command }) => {
       ...sourcePlugins(),
       hgrpAssetManifestDevPlugin(),
       polyHavenAssetsDevPlugin(),
+      wuwaAssetManifestDevPlugin(),
       ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
     ],
     worker: {
