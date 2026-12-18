@@ -5,6 +5,8 @@ import type { HGRPSceneMaterial } from './scene';
 // table; the textures are shared by every cutscene's pieces.
 
 export const HGRP_CUTSCENE_PIECES = 'props.json';
+// Beside a piece drawn in the characters' materials (`props/<name>.glb`): their preset
+export const HGRP_CUTSCENE_PROP_PRESET = '.preset.json';
 export const HGRP_CUTSCENE_PIECES_SCHEMA = 1;
 
 export interface HGRPCutscenePieces {

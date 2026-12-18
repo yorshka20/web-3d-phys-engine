@@ -1,6 +1,8 @@
 import { mat4 } from 'gl-matrix';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { setShown } from '@ecs/entities/cutscene';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
@@ -24,6 +26,7 @@ import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPAssetSet } from '../assets/assetSet';
+import { hgrpWeaponAssetId } from '../assets/sources';
 import { listVfxEffects, type LoadedVfxEffect } from '../assets/vfxLibrary';
 import type { HGRPContent } from '../content';
 import {
@@ -36,6 +39,7 @@ import {
 } from '../formats/cutscene';
 import {
   HGRP_CUTSCENE_PIECES,
+  HGRP_CUTSCENE_PROP_PRESET,
   HGRP_CUTSCENE_PIECES_SCHEMA,
   type HGRPCutscenePieces,
 } from '../formats/cutscenePieces';
@@ -48,6 +52,7 @@ import { applyHGRPClipCloth } from './animator';
 import { ensureHGRPClip, type HGRPCharacter } from './character';
 import { type HGRPLibraryModel, loadHGRPLibraryModel } from './libraryModel';
 import { loadHGRPModel } from './model';
+import { loadHGRPWeapon } from './weapon';
 import { addHGRPSceneLights, sceneMaterial } from './scene';
 
 const COOK = 'hgrp-cook convert --cutscenes-only';
@@ -281,40 +286,54 @@ async function loadOwn(
   return ownPerformer(world, await loadHGRPLibraryModel(world, source), source.assetId);
 }
 
-// A piece of scenery that plays: a model of the cutscene's own folder, in plain PBR materials
+// A piece of scenery that plays: a model of the cutscene's own folder, in plain PBR materials, or
+// in the characters' where a preset beside it says so; one with clips of its own is posed by them
 async function loadPiece(
   world: World,
   { assets }: HGRPContent,
   cutscene: string,
-  { id, asset }: CutsceneActor,
+  { id, asset, body }: CutsceneActor,
 ): Promise<Performer | undefined> {
   const path = hgrpCutsceneFile(cutscene, asset);
   const file = assets.file(path);
   if (!file) return undefined;
-  const { materials, pieces } = await assets.json<HGRPCutscenePieces>(
-    hgrpCutsceneFile(cutscene, HGRP_CUTSCENE_PIECES),
-    HGRP_CUTSCENE_PIECES_SCHEMA,
-    COOK,
-  );
   const textureOf = (name: string) => {
     const texture = assets.file(`${HGRP_CUTSCENE_ROOT}/textures/${name}`);
     if (!texture) throw new Error(`[hgrp] ${path} wears ${name}, which the set lacks`);
     return texture;
   };
-  const worn = pieces[asset].flatMap((row) => Object.values(materials[row].textures));
-  await AssetLoader.loadFamilyModel({
-    model: file,
-    assetId: path,
-    textures: [...new Set(worn)].map(textureOf),
-    resolveMaterial: async ({ name }) => ({
-      ...(await sceneMaterial(
-        materials[Number(name)],
-        `${path}:${name}`,
-        async (texture) => texture && textureOf(texture).id,
-      )),
-      customShaderId: 'gltf_material_shader',
-    }),
-  });
+  const presetFile = assets.file(path.replace(/\.glb$/, HGRP_CUTSCENE_PROP_PRESET));
+  if (presetFile) {
+    const preset = await readJson<HGRPPreset>(presetFile);
+    const worn = Object.values(preset.materials).flatMap(({ textures }) => Object.values(textures));
+    await loadHGRPModel({
+      model: file,
+      assetId: path,
+      preset,
+      textures: Object.fromEntries(worn.map((name) => [name, textureOf(name)])),
+      flags: {},
+    });
+  } else {
+    const { materials, pieces } = await assets.json<HGRPCutscenePieces>(
+      hgrpCutsceneFile(cutscene, HGRP_CUTSCENE_PIECES),
+      HGRP_CUTSCENE_PIECES_SCHEMA,
+      COOK,
+    );
+    const worn = pieces[asset].flatMap((row) => Object.values(materials[row].textures));
+    await AssetLoader.loadFamilyModel({
+      model: file,
+      assetId: path,
+      textures: [...new Set(worn)].map(textureOf),
+      resolveMaterial: async ({ name }) => ({
+        ...(await sceneMaterial(
+          materials[Number(name)],
+          `${path}:${name}`,
+          async (texture) => texture && textureOf(texture).id,
+        )),
+        customShaderId: 'gltf_material_shader',
+      }),
+    });
+  }
   const entity = world.createEntity('object');
   entity.setLabel(id);
   entity.addComponent(
@@ -329,6 +348,10 @@ async function loadPiece(
       scale: [1, 1, 1],
     }),
   );
+  if (body.length > 0) {
+    entity.addComponent(world.createComponent(SkeletonComponent, {}));
+    entity.addComponent(world.createComponent(AnimGraphComponent, {}));
+  }
   entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   world.addEntity(entity);
   return { entity, assetId: path };
@@ -337,23 +360,32 @@ async function loadPiece(
 // A model of a character's own folder (`<character>/…/<name>/<name>.glb`), textured from it
 async function loadProp(
   world: World,
-  { assets }: HGRPContent,
+  { assets, weapons }: HGRPContent,
   { id, asset }: CutsceneActor,
   host: Performer,
 ): Promise<Performer | undefined> {
-  const model = assets.file(`${asset}/${asset.split('/').pop()}.glb`);
-  const preset = assets.file(`${asset}/preset.json`);
-  if (!host.character || !model || !preset) return undefined;
+  if (!host.character) return undefined;
   const { maxPotential, source } = host.character;
-  // As the character's own world weapons are registered (worldWeapons.ts), to share them
-  const assetId = `${host.assetId}/${asset.slice(asset.indexOf('/') + 1)}`;
-  await loadHGRPModel({
-    model,
-    assetId,
-    preset: await readJson<HGRPPreset>(preset),
-    textures: source.textures,
-    flags: { maxPotential },
-  });
+  // A weapon of the library, as the characters mount it, or one of the character's own world weapons
+  const weapon = weapons.find((candidate) => asset === `_weapons/${candidate.model}`);
+  let assetId: string;
+  if (weapon) {
+    await loadHGRPWeapon(weapon, false, { maxPotential });
+    assetId = hgrpWeaponAssetId(weapon);
+  } else {
+    const model = assets.file(`${asset}/${asset.split('/').pop()}.glb`);
+    const preset = assets.file(`${asset}/preset.json`);
+    if (!model || !preset) return undefined;
+    // As the character's own world weapons are registered (worldWeapons.ts), to share them
+    assetId = `${host.assetId}/${asset.slice(asset.indexOf('/') + 1)}`;
+    await loadHGRPModel({
+      model,
+      assetId,
+      preset: await readJson<HGRPPreset>(preset),
+      textures: source.textures,
+      flags: { maxPotential },
+    });
+  }
   const entity = createSocketedModel(world, {
     label: id,
     assetId,

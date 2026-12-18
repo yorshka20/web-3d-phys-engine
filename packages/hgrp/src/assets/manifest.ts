@@ -147,6 +147,7 @@ export const HGRP_ASSET_KINDS = {
   cutsceneSkyMap: /^_cutscenes\/[^/]+\/sky_\d+\.bin$/,
   // The pieces of scenery that play in it, what they wear, and the textures all cutscenes' share
   cutsceneProp: /^_cutscenes\/[^/]+\/props\/[^/]+\.glb$/,
+  cutscenePropPreset: /^_cutscenes\/[^/]+\/props\/[^/]+\.preset\.json$/,
   cutscenePieces: /^_cutscenes\/[^/]+\/props\.json$/,
   cutsceneTexture: /^_cutscenes\/textures\/[^/]+\.(?:png|ktx2)$/,
   cutsceneSound: /^_cutscenes\/[^/]+\/audio\/[^/]+\.ogg$/,

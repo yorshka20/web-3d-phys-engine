@@ -95,7 +95,7 @@ export function hgrpWeaponsFor(content: HGRPContent, character: HGRPCharacter): 
 
 // A weapon's model is loaded once per variant and shared by every character that mounts it.
 // The refined variant is the same glb with its edits applied, registered as an asset of its own.
-async function loadHGRPWeapon(
+export async function loadHGRPWeapon(
   weapon: HGRPWeaponSource,
   refined: boolean,
   flags: HGRPCharacterFlags,
