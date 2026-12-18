@@ -273,6 +273,12 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       float('_OutlineOffsetZ', 0, { min: 0, max: 1, step: 0.01 }),
       'pushes the hull 0.1 m per unit down the view ray (depth only) so inner lines recede',
     ),
+    f32(
+      'outline_average_normal',
+      'outline',
+      float('_OutlineAverageNormal', 1),
+      'the hull moves along the baked smooth normal; 0 = along the shading normal',
+    ),
     // The three eye colors are the shader's [HDR] properties: stored linear, read as stored
     // (the iris matched the reference renders that way; primitives.ts HGRPColorSpace).
     vec4('matcap_color', 'eyeMatcap', color('_MatcapColor', WHITE, true, 'linear')),

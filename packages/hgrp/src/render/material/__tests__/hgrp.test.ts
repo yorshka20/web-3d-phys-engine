@@ -85,6 +85,7 @@ const MATERIAL_PARAMS_F32_INDEX: Record<string, number> = {
   outline_color_saturation: 27,
   eye_highlight: 28,
   outline_offset_z: 29,
+  outline_average_normal: 30,
   matcap_color: 32,
   eye_highlight_color: 36,
   eye_scattering_color: 40,
@@ -1203,6 +1204,15 @@ describe('packHGRPParams', () => {
         permutation: { variant: 'CharacterNPR', enabled: ['fur'] },
       }),
     ).toBe(0);
+  });
+
+  it('packs whether the outline hull moves along the smooth normal, on unless the material says otherwise', () => {
+    const smooth = (floats: Record<string, number>) =>
+      packHGRPParams(HGRP_MATERIAL_PARAMS_LAYOUT, material('CharacterNPR', { floats }))[
+        MATERIAL_PARAMS_F32_INDEX.outline_average_normal
+      ];
+    expect(smooth({})).toBe(1);
+    expect(smooth({ _OutlineAverageNormal: 0 })).toBe(0);
   });
 
   it('decodes stored colors per the Unity color-space rule and leaves vectors and [HDR] colors alone', () => {
