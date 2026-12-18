@@ -11,12 +11,19 @@ export interface WuwaAssetManifest {
 // named after it and its passes and materials (_kb design/wuwa-assets/cooked-contract.md)
 const CHARACTER_MODEL = /^([^_/][^/]*)\/\1\.glb$/;
 const CHARACTER_PRESET = /^([^_/][^/]*)\/preset\.json$/;
+// The character's clips: one glb each, joined onto its model by node path, and their index
+const CHARACTER_CLIPS = /^([^_/][^/]*)\/clips\/(index\.json|[^/]+\.glb)$/;
 // What the characters share, named by path from their preset.json: the base materials'
 // defaults and the textures
 const SHARED = /^(_materials\/[^/]+\.json|_textures\/.+\.(ktx2|png|hdr))$/;
 
 export function isWuwaAsset(path: string): boolean {
-  return CHARACTER_MODEL.test(path) || CHARACTER_PRESET.test(path) || SHARED.test(path);
+  return (
+    CHARACTER_MODEL.test(path) ||
+    CHARACTER_PRESET.test(path) ||
+    CHARACTER_CLIPS.test(path) ||
+    SHARED.test(path)
+  );
 }
 
 export interface WuwaCharacterEntry {
@@ -24,6 +31,24 @@ export interface WuwaCharacterEntry {
   model: string;
   // Its passes and materials
   preset: string;
+  // Its clips/index.json; absent for a character with no clips cooked
+  clips?: string;
+}
+
+/** A character's clips/index.json (the HGRP clip index's shape, each row naming its file). */
+export interface WuwaClipIndex {
+  clips: WuwaClipRow[];
+}
+
+export interface WuwaClipRow {
+  name: string;
+  // Beside the index
+  file: string;
+  // Seconds
+  duration: number;
+  fps: number;
+  // Whether it keys the body's root joint, not only cloth, hair or the face
+  drivesBody: boolean;
 }
 
 /** The URL of a file of the set by its path below the root (`_textures/...`), as a preset.json names it. */
@@ -51,7 +76,8 @@ export function wuwaCharacters(
       console.warn(`[wuwa] ${id} has a model and no preset.json: re-cook it`);
       continue;
     }
-    characters.push({ id, model: new URL(url, manifestUrl).href, preset });
+    const clips = wuwaAssetUrl(manifest, manifestUrl, `${id}/clips/index.json`);
+    characters.push({ id, model: new URL(url, manifestUrl).href, preset, clips });
   }
   return characters.sort((a, b) => a.id.localeCompare(b.id));
 }

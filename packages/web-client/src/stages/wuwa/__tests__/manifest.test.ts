@@ -5,6 +5,8 @@ describe('wuwa manifest', () => {
   it('takes the cooked contract files and nothing of the export side', () => {
     expect(isWuwaAsset('Changli/Changli.glb')).toBe(true);
     expect(isWuwaAsset('Changli/preset.json')).toBe(true);
+    expect(isWuwaAsset('Changli/clips/index.json')).toBe(true);
+    expect(isWuwaAsset('Changli/clips/Stand2.glb')).toBe(true);
     expect(isWuwaAsset('_materials/M_Char_Com.json')).toBe(true);
     expect(isWuwaAsset('_textures/Aki/Character/T_Face_D.ktx2')).toBe(true);
     expect(isWuwaAsset('Changli/materials.json')).toBe(false);
@@ -23,7 +25,12 @@ describe('wuwa manifest', () => {
     };
     const url = 'http://host/assets/index.json';
     expect(wuwaCharacters(manifest, url)).toEqual([
-      { id: 'A', model: 'http://host/a/A/A.glb', preset: 'http://host/a/A/preset.json' },
+      {
+        id: 'A',
+        model: 'http://host/a/A/A.glb',
+        preset: 'http://host/a/A/preset.json',
+        clips: undefined,
+      },
     ]);
     expect(wuwaAssetUrl(manifest, url, '_textures/x.ktx2')).toBe('http://host/a/_textures/x.ktx2');
     expect(wuwaAssetUrl(manifest, url, '_textures/y.ktx2')).toBeUndefined();

@@ -13,7 +13,11 @@ import {
   jointWorldPosition,
   type WorldSphere,
 } from '@ecs/utils/worldBounds';
-import { urlByteSource } from '@renderer/assets/download';
+import { readJson, urlByteSource } from '@renderer/assets/download';
+import { singleClipGraph } from '@animation/graph/singleClip';
+import { clipSourceOf } from '@animation/graph/clipSource';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import { playClip, playGraph } from '@ecs/entities/clipPlayback';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WUWA_HEAD_JOINT } from '@wuwa/render/material/descriptor';
 import { createWuwaMaterialFamily } from '@wuwa/render/family';
@@ -32,6 +36,8 @@ import {
   wuwaCharacters,
   type WuwaAssetManifest,
   type WuwaCharacterEntry,
+  type WuwaClipIndex,
+  type WuwaClipRow,
 } from './manifest';
 
 // The Wuthering Waves character stage (`?stage=wuwa`, `&character=a,b` picks who is on stage
@@ -62,6 +68,16 @@ export interface WuwaStageState {
   loading: readonly string[];
   // The character the camera keys act on; none frames the whole row
   focused: string;
+  // What each character on stage plays: its clips once their index is read, the one picked
+  clips: Readonly<Record<string, readonly WuwaClipRow[]>>;
+  playback: Readonly<Record<string, WuwaPlayback>>;
+}
+
+export interface WuwaPlayback {
+  // Empty: the bind pose
+  clip: string;
+  loop: boolean;
+  playing: boolean;
 }
 
 /** The stage's state, which the workbench reads; only the stage writes it. */
@@ -72,6 +88,8 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   onStage: [],
   loading: [],
   focused: '',
+  clips: {},
+  playback: {},
 }));
 
 export interface WuwaControls {
@@ -80,6 +98,12 @@ export interface WuwaControls {
   showCharacter(id: string): Promise<void>;
   setOnStage(id: string, onStage: boolean): Promise<void>;
   focus(id: string): void;
+  // Plays one of the character's clips by hand (empty: the bind pose), loading it first
+  playClip(id: string, clip: string): Promise<void>;
+  setPlayback(id: string, playback: Partial<Pick<WuwaPlayback, 'loop' | 'playing'>>): void;
+  seek(id: string, time: number): void;
+  // Where the character's clip is, in seconds
+  playhead(id: string): number;
 }
 
 interface StagedCharacter {
@@ -120,6 +144,10 @@ export async function createWuwaStage(
       if (onStage) cameraViews().focus({ resetAngles: true });
     },
     focus,
+    playClip: (id, clip) => playCharacterClip(id, clip),
+    setPlayback,
+    seek: (id, time) => graphOf(id)?.posing?.seek(time),
+    playhead,
   };
   mountUI(controls);
 
@@ -156,9 +184,13 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     const character = staged.get(id);
     if (character) world.removeEntity(character.entity);
     staged.delete(id);
+    const { [id]: _clips, ...clips } = state.clips;
+    const { [id]: _playback, ...playback } = state.playback;
     wuwaStage.setState({
       onStage: state.onStage.filter((entry) => entry !== id),
       focused: state.focused === id ? '' : state.focused,
+      clips,
+      playback,
     });
     relayout();
     return;
@@ -195,6 +227,7 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   // Every section is skinned: without a skeleton its draws have no joint palette. It holds the
   // bind pose until something plays on it
   entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  entity.addComponent(world.createComponent(AnimGraphComponent, {}));
   entity.addComponent(world.createComponent(ModelBoundsComponent, { bounds }));
   world.addEntity(entity);
   const head = model.nodes?.findIndex((node) => node.name === WUWA_HEAD_JOINT) ?? -1;
@@ -204,8 +237,17 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   const next = [...wuwaStage.getState().onStage, id].sort(
     (a, b) => order.indexOf(a) - order.indexOf(b),
   );
-  wuwaStage.setState({ onStage: next });
+  wuwaStage.setState({
+    onStage: next,
+    playback: { ...wuwaStage.getState().playback, [id]: { clip: '', loop: true, playing: true } },
+  });
   relayout();
+  if (character.clips) {
+    const index = await readJson<WuwaClipIndex>(urlByteSource(character.clips));
+    if (staged.has(id)) {
+      wuwaStage.setState({ clips: { ...wuwaStage.getState().clips, [id]: index.clips } });
+    }
+  }
 }
 
 // The row re-packs around whoever is on stage, so taking a character off closes its gap. Each
@@ -295,4 +337,64 @@ function installFocus(world: World): void {
       }),
     focus,
   );
+}
+
+function graphOf(id: string): AnimGraphComponent | undefined {
+  return staged.get(id)?.entity.tryGetComponent(AnimGraphComponent);
+}
+
+async function playCharacterClip(id: string, clip: string): Promise<void> {
+  const character = staged.get(id);
+  const entry = wuwaStage.getState().characters.find((candidate) => candidate.id === id);
+  const playback = wuwaStage.getState().playback[id];
+  if (!character || !entry || !playback) return;
+  if (clip === '') {
+    playGraph(character.entity, undefined);
+  } else {
+    const row = wuwaStage.getState().clips[id]?.find((candidate) => candidate.name === clip);
+    if (!row || !entry.clips) throw new Error(`[wuwa] ${id} has no clip "${clip}"`);
+    await AssetLoader.loadGLTFClips(`wuwa_${id}`, [
+      { name: clip, source: urlByteSource(new URL(row.file, entry.clips).href), own: true },
+    ]);
+    if (!staged.has(id)) return;
+    playClip(character.entity, singleClipGraph(clip, { loop: playback.loop }), {
+      clip,
+      state: undefined,
+      loop: playback.loop,
+    });
+  }
+  setPlayback(id, {});
+  wuwaStage.setState({
+    playback: { ...wuwaStage.getState().playback, [id]: { ...playback, clip } },
+  });
+}
+
+function setPlayback(id: string, change: Partial<Pick<WuwaPlayback, 'loop' | 'playing'>>): void {
+  const playback = wuwaStage.getState().playback[id];
+  const graph = graphOf(id);
+  if (!playback || !graph) return;
+  const next = { ...playback, ...change };
+  graph.playing = next.playing;
+  wuwaStage.setState({ playback: { ...wuwaStage.getState().playback, [id]: next } });
+  // A change of looping replays the clip from where it is
+  if (change.loop !== undefined && change.loop !== playback.loop && next.clip !== '') {
+    const entity = staged.get(id)!.entity;
+    const time = playhead(id);
+    playClip(
+      entity,
+      singleClipGraph(next.clip, { loop: next.loop }),
+      {
+        clip: next.clip,
+        state: undefined,
+        loop: next.loop,
+      },
+      time,
+    );
+  }
+}
+
+function playhead(id: string): number {
+  const graph = graphOf(id)?.posing;
+  const model = AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
+  return (graph && model && graph.current(clipSourceOf(model))?.time) ?? 0;
 }
