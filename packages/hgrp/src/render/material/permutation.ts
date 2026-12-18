@@ -191,6 +191,9 @@ export function hgrpResolvePermutation(
     if (!hgrpSubsystemSwitchedOn(subsystem, floats, keywords)) {
       continue;
     }
+    if (subsystem.depthPassesOnly && floats._SurfaceType === 1) {
+      continue;
+    }
     const missing = hgrpSubsystemMissingTextures(subsystem, variant, textures);
     if (missing.length > 0) {
       dropped.push({

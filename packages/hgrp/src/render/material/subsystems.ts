@@ -179,6 +179,10 @@ export interface HGRPSubsystem {
   // toggle only when something consumes it — a hook or the draw lists; a slot-only subsystem
   // awaiting its implementation (HGRP_UNIMPLEMENTED_SLOTS) shows no dead switch.
   drawList?: { variants: readonly HGRPShaderVariant[] };
+  // The subsystem acts in the passes that lay depth ahead of the shading (the depth pre-draw, the
+  // outline hull) and not in the shading itself, so a transparent material (_SurfaceType 1),
+  // which draws neither, never enables it whatever its gate says.
+  depthPassesOnly?: boolean;
   // The variants whose authored shader declares the gate. A subsystem with textures is placed by
   // the variant slot tables; a hook-only one names its variants here, or a stale toggle left on
   // another shader's material would switch it on. A slot name two shaders both bind (_MainTex
@@ -531,11 +535,13 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
   // The hair's cut-out over the brow (hgrp-shading-model §5): where the mask is below
   // _HairBrowMaskThreshold the hair material's own draw discards; those strands are drawn again
   // by HGRPHairUnderBrowStage, yielding to the brow and iris. A hair without the mask yields
-  // whole (textures.ts `unset`). Off-stub: an opaque mask.
+  // whole (textures.ts `unset`). A transparent hair keeps every strand in its one blended draw:
+  // the cut belongs to the depth and outline passes it does not have. Off-stub: an opaque mask.
   {
     id: 'browThrough',
     gate: '_DrawUnderBrow',
     tier: 'static',
+    depthPassesOnly: true,
     textures: ['_HairBrowMask'],
     wgsl: {
       include: 'lighting/hgrp/brow_cutout.wgsl',
