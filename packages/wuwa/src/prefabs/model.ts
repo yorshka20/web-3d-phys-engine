@@ -12,9 +12,8 @@ import {
 export interface WuwaModelLoad {
   assetId: string;
   model: ByteSource;
-  // The character's preset.json, or one already read (an attachment drawn with its carrier's
-  // slots)
-  preset: ByteSource | WuwaPreset;
+  // The model's preset.json
+  preset: ByteSource;
   // A file of the set by its path below the set's root, as preset.json names it; undefined
   // when the set does not publish it
   file: (path: string) => ByteSource | undefined;
@@ -40,7 +39,7 @@ export async function readWuwaPreset(source: ByteSource): Promise<WuwaPreset> {
  * preset, which the character's material swaps are built from.
  */
 export async function loadWuwaModel(config: WuwaModelLoad): Promise<WuwaPreset> {
-  const preset = 'sections' in config.preset ? config.preset : await readWuwaPreset(config.preset);
+  const preset = await readWuwaPreset(config.preset);
   const textures = new Map<string, ByteSource>();
   for (const path of wuwaSampledTextures(preset)) {
     const source = config.file(path);

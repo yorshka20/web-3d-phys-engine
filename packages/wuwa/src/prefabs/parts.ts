@@ -43,5 +43,13 @@ export function setWuwaPartVisible(
   visible: boolean,
 ): void {
   if (!visible && !part.hideable) throw new Error(`[wuwa] part ${part.id} cannot be hidden`);
-  for (const instance of part.instances) render.setInstanceVisible(instance, visible);
+  drawWuwaPart(render, part, visible);
+}
+
+/**
+ * Draws a part or not, whether or not a viewer may hide it: a part an outfit mesh draws in its
+ * place (wuwaReplacedParts) is off the carrier while that mesh shows, the face and eyes too.
+ */
+export function drawWuwaPart(render: MeshRenderComponent, part: WuwaModelPart, drawn: boolean) {
+  for (const instance of part.instances) render.setInstanceVisible(instance, drawn);
 }

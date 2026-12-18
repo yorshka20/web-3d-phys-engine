@@ -123,6 +123,8 @@ export interface WuwaPreset {
   parts?: readonly WuwaPart[];
   // Models carried on the character: weapons, the hulu, outfit meshes of their own
   attachments?: readonly WuwaAttachment[];
+  // In an attachment's own preset: which mesh it is
+  attachment?: WuwaAttachmentIdentity;
 }
 
 /**
@@ -146,21 +148,58 @@ export interface WuwaPart {
   hideable: boolean;
 }
 
-export type WuwaAttachmentKind = 'weapon' | 'hulu' | 'outfitMesh';
+/**
+ * What a character carries: its weapon, the hulu on its waist, the other mesh components of its
+ * world blueprint (props), and meshes of its outfit's own.
+ */
+export type WuwaAttachmentKind = 'weapon' | 'hulu' | 'prop' | 'extra';
 
 /**
- * A model the character carries. Skinned, it is bound to the character's skeleton by joint name
- * and posed with it; otherwise it is carried rigidly on `socket` (a WuwaSocket of the character)
- * or `bone`.
+ * Where a rigid attachment rides: on a socket of the character (WuwaSocket) or a bone, else on
+ * the character's origin, moved by its own transform in that frame (glTF axes, metres).
  */
-export interface WuwaAttachment {
-  id: string;
-  kind: WuwaAttachmentKind;
-  // Paths below the set's root; without a preset of its own the model's glb materials are
-  // slots of the character's preset
-  model: string;
-  preset?: string;
-  skinned: boolean;
+export interface WuwaAttachmentPlacement {
   bone?: string;
   socket?: string;
+  translation?: readonly [number, number, number];
+  // xyzw
+  rotation?: readonly [number, number, number, number];
+  scale?: readonly [number, number, number];
+}
+
+/** A weapon's two places: in hand (the attachment's own placement) and put away. */
+export interface WuwaAttachmentStates {
+  drawn: WuwaAttachmentPlacement;
+  sheathed: WuwaAttachmentPlacement;
+}
+
+/**
+ * A model the character carries (cooked-contract.md §3 `attachments[]`). Skinned, its bones are
+ * the character's and it is posed with them by name, at the character's origin; otherwise it is
+ * carried rigidly where its placement says.
+ */
+export interface WuwaAttachment extends WuwaAttachmentPlacement {
+  // Unique among the character's attachments
+  id: string;
+  kind: WuwaAttachmentKind;
+  // The UE mesh asset
+  mesh: string;
+  // Paths below the set's root: its glb and its own preset.json (shared by every character
+  // that carries the same mesh)
+  model: string;
+  preset: string;
+  skinned: boolean;
+  // Whether the game draws it on the character outside a skill: a weapon only in a fight, the
+  // hulu unless the outfit hides it, a component unless it is hidden in game
+  shown: boolean;
+  states?: WuwaAttachmentStates;
+  // The blueprint component's tags
+  tags?: readonly string[];
+}
+
+/** What an attachment's own preset.json adds to the v2 shape. */
+export interface WuwaAttachmentIdentity {
+  id: string;
+  kind: WuwaAttachmentKind;
+  meshClass: string;
 }

@@ -57,7 +57,9 @@ const TEXT = {
   ownParts: { zh: '部件', en: 'Parts' },
   attachments: { zh: '挂件', en: 'Attachments' },
   required: { zh: '不可隐藏', en: 'always shown' },
+  inHand: { zh: '武器拿在手上（关：收在背上）', en: 'Weapon in hand (off: sheathed)' },
   attachmentStatus: {
+    idle: { zh: '未加载', en: 'not loaded' },
     loading: { zh: '加载中', en: 'loading' },
     failed: { zh: '加载失败', en: 'failed' },
   },
@@ -145,11 +147,20 @@ function CharacterInspector({ id, controls, slots, materials }: CharacterInspect
         id: row.id,
         label:
           row.status === 'ready'
-            ? `${row.id} · ${row.kind}`
-            : `${row.id} · ${row.kind} (${tx(TEXT.attachmentStatus[row.status])})`,
+            ? `${row.mesh} · ${row.kind}`
+            : `${row.mesh} · ${row.kind} (${tx(TEXT.attachmentStatus[row.status])})`,
         visible: row.visible,
-        locked: row.status === 'failed',
+        locked: row.status === 'loading',
       })),
+    },
+    {
+      id: 'inHand',
+      title: tx(TEXT.inHand),
+      parts: (attachmentRows ?? []).flatMap((row) =>
+        row.sheathed === undefined
+          ? []
+          : [{ id: row.id, label: row.mesh, visible: !row.sheathed, locked: !row.visible }],
+      ),
     },
   ].filter((group) => group.parts.length > 0);
 
@@ -196,6 +207,7 @@ function CharacterInspector({ id, controls, slots, materials }: CharacterInspect
             groups={partGroups}
             onToggle={(group, part, visible) => {
               if (group === 'parts') controls.setPartVisible(id, part, visible);
+              else if (group === 'inHand') controls.setAttachmentSheathed(id, part, !visible);
               else controls.setAttachmentVisible(id, part, visible);
             }}
           />

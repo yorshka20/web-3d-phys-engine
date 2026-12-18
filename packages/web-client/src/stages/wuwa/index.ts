@@ -26,10 +26,15 @@ import { loadWuwaModel } from '@wuwa/prefabs/model';
 import { loadWuwaClip, wuwaClipGraph } from '@wuwa/prefabs/clips';
 import { loadWuwaSwap, type WuwaSwapMaterials } from '@wuwa/prefabs/swap';
 import { wuwaSwappedPreset } from '@wuwa/render/material/swap';
-import type { WuwaAttachmentKind, WuwaMaterialSwap, WuwaPreset } from '@wuwa/formats/preset';
+import type {
+  WuwaAttachment,
+  WuwaAttachmentKind,
+  WuwaMaterialSwap,
+  WuwaPreset,
+} from '@wuwa/formats/preset';
 import { attachEyes } from '@ecs/entities/eyes';
-import { attachWuwaModel } from '@wuwa/prefabs/attachments';
-import { setWuwaPartVisible, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
+import { attachWuwaModel, setWuwaSheathed, wuwaReplacedParts } from '@wuwa/prefabs/attachments';
+import { drawWuwaPart, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
@@ -106,12 +111,19 @@ export interface WuwaPartRow {
   visible: boolean;
 }
 
-/** A model a character carries (preset.json `attachments`). */
+/**
+ * A model a character carries (preset.json `attachments`). One the game does not draw outside a
+ * skill starts hidden and is fetched the first time it is shown; a weapon starts put away.
+ */
 export interface WuwaAttachmentRow {
   id: string;
   kind: WuwaAttachmentKind;
-  status: 'loading' | 'ready' | 'failed';
+  // The UE mesh asset
+  mesh: string;
+  status: 'idle' | 'loading' | 'ready' | 'failed';
   visible: boolean;
+  // A weapon's: on its sheathed place rather than in hand
+  sheathed?: boolean;
 }
 
 export interface WuwaSwaps {
@@ -180,6 +192,8 @@ export interface WuwaControls {
   // model it carries; the lists are the stage state's `parts` / `attachments`
   setPartVisible(id: string, part: string, visible: boolean): void;
   setAttachmentVisible(id: string, attachment: string, visible: boolean): void;
+  // Puts a weapon away or in hand
+  setAttachmentSheathed(id: string, attachment: string, sheathed: boolean): void;
 }
 
 interface StagedCharacter {
@@ -192,8 +206,11 @@ interface StagedCharacter {
   // The swap drawn, once its materials are in place
   swap?: WuwaSwapMaterials;
   parts: readonly WuwaModelPart[];
-  // The entities of its attachments, by attachment id, once loaded
-  attachments: Map<string, Entity>;
+  // The world it stands in and the model it was loaded from, which its attachments ride on
+  world: World;
+  model: AnimatedModel;
+  // Its attachments by id, once loaded, and the parts of its own an outfit mesh draws in its place
+  attachments: Map<string, { entity: Entity; replaces: readonly string[] }>;
 }
 
 // Clear space between two characters' bind-pose boxes, in metres
@@ -287,6 +304,7 @@ export async function createWuwaStage(
     applySwap,
     setPartVisible,
     setAttachmentVisible,
+    setAttachmentSheathed,
   };
   mountUI(controls);
 
@@ -389,7 +407,16 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   world.addEntity(entity);
   const head = model.nodes?.findIndex((node) => node.name === WUWA_HEAD_JOINT) ?? -1;
   const parts = wuwaParts(preset, model);
-  const staging: StagedCharacter = { entity, bounds, head, preset, parts, attachments: new Map() };
+  const staging: StagedCharacter = {
+    entity,
+    bounds,
+    head,
+    preset,
+    parts,
+    world,
+    model,
+    attachments: new Map(),
+  };
   staged.set(id, staging);
   // Row order is roster order, whatever order the loads finish in
   const order = wuwaStage.getState().characters.map((entry) => entry.id);
@@ -416,16 +443,13 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     },
     attachments: {
       ...wuwaStage.getState().attachments,
-      [id]: (preset.attachments ?? []).map(({ id: attachment, kind }) => ({
-        id: attachment,
-        kind,
-        status: 'loading' as const,
-        visible: true,
-      })),
+      [id]: (preset.attachments ?? []).map(attachmentRow),
     },
   });
   relayout();
-  void loadAttachments(world, id, staging, model);
+  for (const row of wuwaStage.getState().attachments[id] ?? []) {
+    if (row.visible) void loadAttachment(id, staging, row.id);
+  }
   if (character.clips) {
     const index = await readJson<WuwaClipIndex>(requireFile(character.clips));
     if (staged.has(id)) {
@@ -704,16 +728,34 @@ async function applySwap(id: string, controller: string): Promise<void> {
   setSwaps(id, { active: controller, pending: '' });
 }
 
+// A part the viewer hides is checked against its being hideable; a part an outfit mesh replaces
+// is off whatever the viewer chose
 function setPartVisible(id: string, part: string, visible: boolean): void {
   const character = staged.get(id);
   const found = character?.parts.find((entry) => entry.id === part);
   if (!character || !found) throw new Error(`[wuwa] ${id} has no part "${part}"`);
-  setWuwaPartVisible(
-    character.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName),
-    found,
-    visible,
-  );
+  if (!visible && !found.hideable) throw new Error(`[wuwa] ${id}: part ${part} cannot be hidden`);
   updatePartRow(id, part, { visible });
+  drawParts(id);
+}
+
+function drawParts(id: string): void {
+  const character = staged.get(id);
+  if (!character) return;
+  const rows = wuwaStage.getState().attachments[id] ?? [];
+  const replaced = new Set(
+    [...character.attachments].flatMap(([attachment, { replaces }]) =>
+      rows.find((row) => row.id === attachment)?.visible ? replaces : [],
+    ),
+  );
+  const render = character.entity.getComponent<MeshRenderComponent>(
+    MeshRenderComponent.componentName,
+  );
+  const visible = wuwaStage.getState().parts[id] ?? [];
+  for (const part of character.parts) {
+    const row = visible.find((entry) => entry.id === part.id);
+    drawWuwaPart(render, part, (row?.visible ?? true) && !replaced.has(part.id));
+  }
 }
 
 function updatePartRow(id: string, part: string, change: Partial<WuwaPartRow>): void {
@@ -738,49 +780,82 @@ function updateAttachmentRow(id: string, attachment: string, change: Partial<Wuw
   });
 }
 
-// Each attachment loads on its own: one that fails leaves the character and the others drawn
-async function loadAttachments(
-  world: World,
-  id: string,
-  character: StagedCharacter,
-  model: AnimatedModel,
-): Promise<void> {
-  await Promise.all(
-    (character.preset.attachments ?? []).map(async (attachment) => {
-      try {
-        const entity = await attachWuwaModel({
-          world,
-          host: character.entity,
-          preset: character.preset,
-          model,
-          attachment,
-          file: setFile,
-        });
-        // Taken off stage while it loaded: the carrier's removal did not reach it
-        if (staged.get(id) !== character) {
-          world.removeEntity(entity);
-          return;
-        }
-        character.attachments.set(attachment.id, entity);
-        const row = wuwaStage.getState().attachments[id]?.find((r) => r.id === attachment.id);
-        entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
-          row?.visible ?? true;
-        updateAttachmentRow(id, attachment.id, { status: 'ready' });
-      } catch (error) {
-        console.error(`[wuwa] ${id}: attachment ${attachment.id} failed to load`, error);
-        updateAttachmentRow(id, attachment.id, { status: 'failed' });
-      }
-    }),
-  );
+function attachmentRow(attachment: WuwaAttachment): WuwaAttachmentRow {
+  const weapon = attachment.states !== undefined;
+  return {
+    id: attachment.id,
+    kind: attachment.kind,
+    mesh: attachment.mesh,
+    status: 'idle',
+    // A weapon rests on its sheathed place, as the HGRP stage carries one on the back
+    visible: weapon || attachment.shown,
+    sheathed: weapon ? true : undefined,
+  };
 }
 
-// An attachment still loading takes the choice when it is ready
-function setAttachmentVisible(id: string, attachment: string, visible: boolean): void {
-  const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
-  if (!row) throw new Error(`[wuwa] ${id} carries no attachment "${attachment}"`);
-  const entity = staged.get(id)?.attachments.get(attachment);
-  if (entity) {
-    entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = visible;
+// Each attachment loads on its own: one that fails leaves the character and the others drawn
+async function loadAttachment(
+  id: string,
+  character: StagedCharacter,
+  attachmentId: string,
+): Promise<void> {
+  const { world, model } = character;
+  const attachment = character.preset.attachments?.find((entry) => entry.id === attachmentId);
+  if (!attachment) return;
+  updateAttachmentRow(id, attachment.id, { status: 'loading' });
+  try {
+    const { entity, preset } = await attachWuwaModel({
+      world,
+      host: character.entity,
+      preset: character.preset,
+      model,
+      attachment,
+      file: setFile,
+    });
+    // Taken off stage while it loaded: the carrier's removal did not reach it
+    if (staged.get(id) !== character) {
+      world.removeEntity(entity);
+      return;
+    }
+    const replaces =
+      attachment.kind === 'extra' && attachment.skinned
+        ? wuwaReplacedParts(character.parts, preset)
+        : [];
+    character.attachments.set(attachment.id, { entity, replaces });
+    updateAttachmentRow(id, attachment.id, { status: 'ready' });
+    drawAttachment(id, attachment.id);
+  } catch (error) {
+    console.error(`[wuwa] ${id}: attachment ${attachment.id} failed to load`, error);
+    updateAttachmentRow(id, attachment.id, { status: 'failed' });
   }
+}
+
+// What the attachment's row says, on its entity and on the parts it replaces
+function drawAttachment(id: string, attachment: string): void {
+  const loaded = staged.get(id)?.attachments.get(attachment);
+  const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
+  if (!loaded || !row) return;
+  loaded.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
+    row.visible;
+  if (row.sheathed !== undefined) setWuwaSheathed(loaded.entity, row.sheathed);
+  drawParts(id);
+}
+
+// One not loaded yet is fetched the first time it is shown, and takes the row's choices then
+function setAttachmentVisible(id: string, attachment: string, visible: boolean): void {
+  const character = staged.get(id);
+  const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
+  if (!character || !row) throw new Error(`[wuwa] ${id} carries no attachment "${attachment}"`);
   updateAttachmentRow(id, attachment, { visible });
+  if (row.status === 'ready') drawAttachment(id, attachment);
+  else if (visible && (row.status === 'idle' || row.status === 'failed')) {
+    void loadAttachment(id, character, attachment);
+  }
+}
+
+function setAttachmentSheathed(id: string, attachment: string, sheathed: boolean): void {
+  const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
+  if (row?.sheathed === undefined) throw new Error(`[wuwa] ${id}: ${attachment} is no weapon`);
+  updateAttachmentRow(id, attachment, { sheathed });
+  drawAttachment(id, attachment);
 }
