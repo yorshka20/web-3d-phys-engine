@@ -123,11 +123,38 @@ export function currentLook(): HGRPLook {
   };
 }
 
+/** Any part of a look. */
+export interface HGRPLookPatch {
+  lighting?: Partial<HGRPLook['lighting']>;
+  post?: Partial<HGRPLook['post']>;
+}
+
+/** The parts of a look that are tuned apart. */
+export type HGRPLookSection = 'lighting' | 'rig' | 'grading' | 'bloom';
+
+function lookSection(look: HGRPLook, section: HGRPLookSection): HGRPLookPatch {
+  switch (section) {
+    case 'lighting': {
+      const { lightDirection, lightColor, lightIntensity, ambientIntensity, shadow } =
+        look.lighting;
+      return {
+        lighting: { lightDirection, lightColor, lightIntensity, ambientIntensity, shadow },
+      };
+    }
+    case 'rig':
+      return { lighting: { rig: look.lighting.rig } };
+    case 'grading':
+      return { post: { exposure: look.post.exposure, tonemap: look.post.tonemap } };
+    case 'bloom':
+      return { post: { bloom: look.post.bloom } };
+  }
+}
+
 /**
  * Put a look on the scene. Tolerant of a partial look (an older save): a missing field keeps
  * its current value, so a saved look never resets what it did not know about.
  */
-export function applyLook(look: Partial<HGRPLook>): void {
+export function applyLook(look: HGRPLookPatch): void {
   const lighting = look.lighting;
   if (lighting) {
     if (lighting.lightDirection) sceneSettings.lightDirection = rgb(lighting.lightDirection);
@@ -335,6 +362,14 @@ export function applyLookPreset(id: string): boolean {
   const preset = lookPresets().find((entry) => entry.id === id);
   if (!preset) return false;
   applyLook(preset.look);
+  return true;
+}
+
+/** Puts one section of the scene back to what a preset holds for it. */
+export function applyLookPresetSection(id: string, section: HGRPLookSection): boolean {
+  const preset = lookPresets().find((entry) => entry.id === id);
+  if (!preset) return false;
+  applyLook(lookSection(preset.look, section));
   return true;
 }
 

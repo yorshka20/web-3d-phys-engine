@@ -153,8 +153,10 @@ import {
 } from '../../stages/hgrp/lightPage';
 import {
   applyLookPreset,
+  applyLookPresetSection,
   exportLook,
   HGRPLookPreset,
+  type HGRPLookSection,
   importLook,
   lookPresets,
   onLookPresetsChange,
@@ -1299,6 +1301,11 @@ export function selectLookPreset(id: string): void {
   if (applyLookPreset(id)) {
     patch({ activeLookId: id });
   }
+}
+
+/** Puts one section of the picture back to what the selected look holds for it. */
+export function resetLookSection(section: HGRPLookSection): void {
+  applyLookPresetSection(workbench.getState().activeLookId, section);
 }
 
 /** Shows a set (or none), under the look it opens with when it names one. */

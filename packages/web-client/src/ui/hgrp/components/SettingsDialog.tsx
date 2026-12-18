@@ -1,5 +1,5 @@
-import { Button, Dialog, IconButton } from '@radix-ui/themes';
-import { Camera, Gauge, RotateCcw, UserCog, X } from 'lucide-react';
+import { Dialog, IconButton } from '@radix-ui/themes';
+import { Camera, Gauge, UserCog, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import type { CAMERA_HANDLING_PARAMS } from '../../camera/handling';
@@ -20,7 +20,7 @@ import {
   setSettingsOpen,
 } from '../store';
 import { BorrowedClothSwitch, OwnClothSwitch } from './ClothFields';
-import { SelectField, SwitchField } from './ControlFields';
+import { ResetButton, SelectField, SwitchField } from './ControlFields';
 import { usePreferences, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 import { ParamFields } from './ParamFields';
@@ -123,14 +123,11 @@ function SettingsSection({ title, children }: { title: string; children: ReactNo
   );
 }
 
-function ResetButton({ onClick }: { onClick: () => void }) {
+function ResetGroup({ onClick }: { onClick: () => void }) {
   const t = useMessages().settings;
   return (
     <div className="hgrp-settings-group">
-      <Button size="1" variant="soft" color="gray" onClick={onClick}>
-        <RotateCcw size={12} />
-        {t.reset}
-      </Button>
+      <ResetButton label={t.reset} onClick={onClick} />
     </div>
   );
 }
@@ -191,7 +188,7 @@ function DisplaySettings() {
         <PreferenceFields group="passes" labels={t.passFields} />
         <p className="hgrp-settings-hint">{t.depthPrepassHint}</p>
       </SettingsSection>
-      <ResetButton
+      <ResetGroup
         onClick={() => {
           resetDisplayLayout();
           resetPreferences('image');
@@ -219,7 +216,7 @@ function CameraSettings() {
       ])}
       {section(m.settings.gestures, ['enableRotation', 'enableZoom', 'enablePan'])}
       {section(m.settings.limits, ['minDistance', 'maxDistance', 'near', 'far'])}
-      <ResetButton onClick={() => resetPreferences('camera')} />
+      <ResetGroup onClick={() => resetPreferences('camera')} />
     </>
   );
 }
@@ -236,7 +233,7 @@ function CharacterSettings() {
       <SettingsSection title={m.settings.control}>
         <PreferenceFields group="control" labels={m.camera} />
       </SettingsSection>
-      <ResetButton
+      <ResetGroup
         onClick={() => {
           resetClipCloth();
           resetPreferences('control');

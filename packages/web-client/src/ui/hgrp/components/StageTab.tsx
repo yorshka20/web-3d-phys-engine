@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   deleteSavedLook,
   exportCurrentLook,
+  resetLookSection,
   getStageDebugOptions,
   importLookFile,
   saveCurrentLook,
@@ -12,6 +13,7 @@ import {
 import {
   ColorField,
   LazyAccordion,
+  ResetButton,
   SectionDefinition,
   SelectField,
   SliderField,
@@ -21,7 +23,8 @@ import {
 import { useMessages } from './messages';
 import { usePreferences, useText, useWorkbench } from './hooks';
 import { ParamFields } from './ParamFields';
-import { PREFERENCES, setPreference } from '../preferences';
+import { PREFERENCES, resetPreferences, setPreference } from '../preferences';
+import { createHGRPRenderSettings } from '@hgrp/render/settings';
 
 const SHARPEN_FIELDS = ['sharpenAmount', 'sharpenRadius', 'sharpenThreshold', 'sharpenTaps'];
 
@@ -205,6 +208,16 @@ export function StageTab() {
               />
             </>
           )}
+          <ResetButton
+            label={m.settings.reset}
+            onClick={() => {
+              resetLookSection('lighting');
+              // No look holds it: the family's own default
+              hgrpRenderSettings.hairOverBrowOpacity =
+                createHGRPRenderSettings().hairOverBrowOpacity;
+              bump();
+            }}
+          />
         </div>
       ),
     },
@@ -253,6 +266,13 @@ export function StageTab() {
               }}
             />
           ))}
+          <ResetButton
+            label={m.settings.reset}
+            onClick={() => {
+              resetLookSection('rig');
+              bump();
+            }}
+          />
         </div>
       ),
     },
@@ -302,6 +322,13 @@ export function StageTab() {
               bump();
             }}
           />
+          <ResetButton
+            label={m.settings.reset}
+            onClick={() => {
+              resetLookSection('grading');
+              bump();
+            }}
+          />
         </div>
       ),
     },
@@ -325,6 +352,7 @@ export function StageTab() {
               ...(image.sharpen ? SHARPEN_FIELDS : []),
             ]}
           />
+          <ResetButton label={m.settings.reset} onClick={() => resetPreferences('image')} />
         </div>
       ),
     },
@@ -415,6 +443,13 @@ export function StageTab() {
             step={1}
             onChange={(v) => {
               bloomSettings.maxIterations = v;
+              bump();
+            }}
+          />
+          <ResetButton
+            label={m.settings.reset}
+            onClick={() => {
+              resetLookSection('bloom');
               bump();
             }}
           />

@@ -1,6 +1,6 @@
 import * as Accordion from '@radix-ui/react-accordion';
-import { Badge, Popover, Select, Slider, Switch } from '@radix-ui/themes';
-import { ChevronRight } from 'lucide-react';
+import { Badge, Button, Popover, Select, Slider, Switch } from '@radix-ui/themes';
+import { ChevronRight, RotateCcw } from 'lucide-react';
 import { ReactNode, useState } from 'react';
 
 interface SliderFieldProps {
@@ -317,6 +317,17 @@ export function ColorField({ label, value, hasAlpha = false, onChange }: ColorFi
           )}
         </Popover.Content>
       </Popover.Root>
+    </div>
+  );
+}
+
+export function ResetButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <div>
+      <Button size="1" variant="soft" color="gray" onClick={onClick}>
+        <RotateCcw size={12} />
+        {label}
+      </Button>
     </div>
   );
 }
