@@ -3,32 +3,18 @@ import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTa
 import { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '@ecs/components/rendering/camera/CameraControlComponent';
 import type { World } from '@ecs/core/ecs/World';
-import {
-  Badge,
-  Button,
-  DropdownMenu,
-  IconButton,
-  Select,
-  Tabs,
-  TextField,
-  Theme,
-  Tooltip,
-} from '@radix-ui/themes';
+import { Badge, DropdownMenu, IconButton, Select, Tabs, Theme, Tooltip } from '@radix-ui/themes';
 import {
   Camera,
-  ChevronLeft,
   Compass,
   Focus,
   Gauge,
   Languages,
-  Loader2,
   Lock,
   LockOpen,
   RotateCcw,
   ScanFace,
-  Search,
   Sliders,
-  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -57,6 +43,7 @@ import {
   LightingFields,
   PostFields,
 } from '../workbench/sceneFields';
+import { RosterPanel } from '../workbench/Roster';
 import { captureScene } from '../workbench/screenshot';
 
 type InspectorTab = 'stage' | 'scene' | 'camera' | 'debug';
@@ -98,94 +85,28 @@ export function WuwaApp({ controls }: { controls: WuwaControls }) {
 }
 
 function Roster({ controls }: { controls: WuwaControls }) {
-  const [query, setQuery] = useState('');
   const open = useStore(wuwaLayout, (s) => s.rosterOpen);
   const characters = useStore(wuwaStage, (s) => s.characters);
-  const shown = useStore(wuwaStage, (s) => s.shown);
+  const onStage = useStore(wuwaStage, (s) => s.onStage);
   const loading = useStore(wuwaStage, (s) => s.loading);
-
-  if (!open) {
-    return (
-      <aside className="hgrp-roster">
-        <div className="hgrp-roster-collapsed hgrp-corner-pill hgrp-glass-panel">
-          <Tooltip content="Characters">
-            <Button
-              size="1"
-              variant="ghost"
-              color="gray"
-              onClick={() => wuwaLayout.setState({ rosterOpen: true })}
-            >
-              <Users size={13} />
-              <span className="hgrp-mono">{characters.length}</span>
-            </Button>
-          </Tooltip>
-        </div>
-      </aside>
-    );
-  }
-
-  const needle = query.trim().toLowerCase();
-  const filtered = needle
-    ? characters.filter(({ id }) => id.toLowerCase().includes(needle))
-    : characters;
+  const focused = useStore(wuwaStage, (s) => s.focused);
+  const report = (id: string) => (error: unknown) => console.error(`[wuwa] ${id}:`, error);
   return (
-    <aside className="hgrp-roster" aria-label="Characters">
-      <div className="hgrp-roster-card hgrp-glass-panel">
-        <div className="hgrp-panel-header">
-          <span className="hgrp-panel-title">
-            <Users size={14} />
-            <span>Characters</span>
-            <Badge size="1" color="gray" variant="soft">
-              {characters.length}
-            </Badge>
-          </span>
-          <IconButton
-            size="1"
-            variant="ghost"
-            color="gray"
-            onClick={() => wuwaLayout.setState({ rosterOpen: false })}
-            aria-label="Collapse"
-          >
-            <ChevronLeft size={14} />
-          </IconButton>
-        </div>
-        <div style={{ padding: '8px 8px 2px' }}>
-          <TextField.Root
-            size="1"
-            placeholder="Filter…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          >
-            <TextField.Slot>
-              <Search size={12} />
-            </TextField.Slot>
-          </TextField.Root>
-        </div>
-        <div className="hgrp-roster-list">
-          {filtered.map(({ id }) => (
-            <div key={id} className={`hgrp-roster-item${id === shown ? ' on-stage focused' : ''}`}>
-              <button
-                type="button"
-                className="hgrp-roster-focus-btn"
-                title={id}
-                onClick={() =>
-                  void controls
-                    .showCharacter(id)
-                    .catch((error) => console.error(`[wuwa] ${id}:`, error))
-                }
-              >
-                {id === loading ? (
-                  <Loader2 size={12} className="hgrp-spin" />
-                ) : (
-                  <span className="hgrp-status-dot" />
-                )}
-                <span className="hgrp-roster-name">{id}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </aside>
+    <RosterPanel
+      entries={characters.map(({ id }) => ({
+        id,
+        name: id,
+        title: id,
+        search: [id],
+        onStage: onStage.includes(id),
+        focused: id === focused,
+        loading: loading.includes(id),
+      }))}
+      open={open}
+      onOpenChange={(rosterOpen) => wuwaLayout.setState({ rosterOpen })}
+      onShow={(id) => void controls.showCharacter(id).catch(report(id))}
+      onToggle={(id, next) => void controls.setOnStage(id, next).catch(report(id))}
+    />
   );
 }
 
@@ -280,7 +201,7 @@ const VIEWS = cameraViews;
 
 function TopBar() {
   const [viewKey, setViewKey] = useState('');
-  const shown = useStore(wuwaStage, (s) => s.shown);
+  const shown = useStore(wuwaStage, (s) => s.focused);
   const locked = useCameraLocked();
   const m = useMessages();
   const t = m.topBar;
