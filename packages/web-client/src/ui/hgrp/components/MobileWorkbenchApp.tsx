@@ -36,6 +36,7 @@ import {
   toggleCharacterOnStage,
 } from '../store';
 import {
+  CameraMoveControl,
   MobileEmptyStage,
   MobileList,
   MobileRosterGrid,
@@ -155,6 +156,7 @@ export function MobileWorkbenchApp() {
                   <RoundButton small label={m.topBar.resetCameraLabel} onClick={resetCameraView}>
                     <RotateCcw size={16} />
                   </RoundButton>
+                  <CameraMoveControl />
                   <RoundButton
                     small
                     label={t.views}

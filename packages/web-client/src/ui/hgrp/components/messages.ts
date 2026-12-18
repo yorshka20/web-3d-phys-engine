@@ -131,6 +131,16 @@ const en = {
     close: 'Close',
     noSubject: 'No character',
     remove: (name: string) => `Take ${name} off stage`,
+    move: {
+      toggle: 'Move the camera',
+      pad: 'Camera position',
+      forward: 'Forward',
+      back: 'Back',
+      left: 'Left',
+      right: 'Right',
+      up: 'Up',
+      down: 'Down',
+    },
   },
   settings: {
     title: 'Settings',
@@ -860,6 +870,16 @@ const zh: Messages = {
     close: '关闭',
     noSubject: '未选角色',
     remove: (name) => `让${name}下场`,
+    move: {
+      toggle: '移动镜头',
+      pad: '镜头位置',
+      forward: '前进',
+      back: '后退',
+      left: '左移',
+      right: '右移',
+      up: '上移',
+      down: '下移',
+    },
   },
   settings: {
     title: '设置',

@@ -38,6 +38,7 @@ import {
   MobileRosterGrid,
   MobileStatus,
   MobileTransport,
+  CameraMoveControl,
   Notice,
   Rail,
   RailGroup,
@@ -143,6 +144,7 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                   >
                     <RotateCcw size={16} />
                   </RoundButton>
+                  <CameraMoveControl />
                   <RoundButton
                     small
                     label={t.views}

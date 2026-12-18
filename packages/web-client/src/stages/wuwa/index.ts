@@ -307,10 +307,11 @@ export async function createWuwaStage(
   const requested = (new URLSearchParams(window.location.search).get('character') ?? '')
     .split(',')
     .filter((id) => characters.some((entry) => entry.id === id));
-  const first = requested.length > 0 ? requested : [characters[0].id];
+  // The stage opens empty unless `?character=` names who to show
   // The textures are decoded for the device's block formats, known once the renderer runs
   const started = async () => {
-    await Promise.all(first.map((id) => setOnStage(world, id, true)));
+    if (requested.length === 0) return;
+    await Promise.all(requested.map((id) => setOnStage(world, id, true)));
     cameraViews().focus({ resetAngles: true, animate: false });
   };
   return {

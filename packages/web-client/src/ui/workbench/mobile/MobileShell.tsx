@@ -1,10 +1,26 @@
 import { TextField } from '@radix-ui/themes';
-import { Eye, Loader2, Pause, Play, Search, Users, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Eye,
+  Loader2,
+  Move,
+  Pause,
+  Play,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   type ComponentProps,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { isMobileDevice } from '@ecs/utils/platform';
@@ -104,6 +120,134 @@ export function Rail({
     <nav className={`hgrp-mobile-rail hgrp-mobile-rail--${side}`} aria-label={label}>
       {children}
     </nav>
+  );
+}
+
+type CameraMove = 'forward' | 'back' | 'left' | 'right' | 'up' | 'down';
+
+// Share of the orbit distance the target travels each second a button is held
+const CAMERA_MOVE_SPEED = 0.6;
+
+/** The unit step of a move for a camera at this azimuth: right and forward stay level. */
+function cameraMoveStep(move: CameraMove, azimuth: number): [number, number, number] {
+  const right: [number, number, number] = [Math.cos(azimuth), 0, -Math.sin(azimuth)];
+  const forward: [number, number, number] = [-Math.sin(azimuth), 0, -Math.cos(azimuth)];
+  switch (move) {
+    case 'right':
+      return right;
+    case 'left':
+      return [-right[0], 0, -right[2]];
+    case 'forward':
+      return forward;
+    case 'back':
+      return [-forward[0], 0, -forward[2]];
+    case 'up':
+      return [0, 1, 0];
+    case 'down':
+      return [0, -1, 0];
+  }
+}
+
+/** One button of the pad: the orbit target keeps moving while it is held. */
+function CameraMoveButton({
+  move,
+  label,
+  children,
+}: {
+  move: CameraMove;
+  label: string;
+  children: ReactNode;
+}) {
+  const stop = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => stop.current?.(), []);
+  const start = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    stop.current?.();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    let last = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const views = cameraViews();
+      const goal = views.current();
+      if (goal && views.isOrbiting()) {
+        const travel = goal.distance * CAMERA_MOVE_SPEED * Math.min(0.05, (now - last) / 1000);
+        const [x, y, z] = cameraMoveStep(move, goal.azimuth);
+        views.setPose({
+          target: [
+            goal.target[0] + x * travel,
+            goal.target[1] + y * travel,
+            goal.target[2] + z * travel,
+          ],
+        });
+      }
+      last = now;
+      frame = requestAnimationFrame(tick);
+    });
+    stop.current = () => {
+      cancelAnimationFrame(frame);
+      stop.current = undefined;
+    };
+  };
+  return (
+    <RoundButton
+      small
+      label={label}
+      className="hgrp-mobile-move"
+      onPointerDown={start}
+      onPointerUp={() => stop.current?.()}
+      onPointerCancel={() => stop.current?.()}
+      onLostPointerCapture={() => stop.current?.()}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {children}
+    </RoundButton>
+  );
+}
+
+/**
+ * Pans the orbit camera's target in camera space, a button at a time while it is held:
+ * forward / back and left / right along the ground as the camera faces, up / down along the
+ * world's vertical.
+ */
+export function CameraMovePad() {
+  const t = useMessages().mobile.move;
+  return (
+    <div className="hgrp-mobile-move-pad hgrp-glass-panel" role="group" aria-label={t.pad}>
+      <div className="hgrp-mobile-move-cross">
+        <CameraMoveButton move="forward" label={t.forward}>
+          <ChevronUp size={18} />
+        </CameraMoveButton>
+        <CameraMoveButton move="left" label={t.left}>
+          <ChevronLeft size={18} />
+        </CameraMoveButton>
+        <CameraMoveButton move="right" label={t.right}>
+          <ChevronRight size={18} />
+        </CameraMoveButton>
+        <CameraMoveButton move="back" label={t.back}>
+          <ChevronDown size={18} />
+        </CameraMoveButton>
+      </div>
+      <div className="hgrp-mobile-move-vertical">
+        <CameraMoveButton move="up" label={t.up}>
+          <ArrowUpToLine size={16} />
+        </CameraMoveButton>
+        <CameraMoveButton move="down" label={t.down}>
+          <ArrowDownToLine size={16} />
+        </CameraMoveButton>
+      </div>
+    </div>
+  );
+}
+
+/** The camera group's button that raises the pad; the pad itself sits at the screen's bottom right. */
+export function CameraMoveControl() {
+  const [open, setOpen] = useState(false);
+  const t = useMessages().mobile.move;
+  return (
+    <>
+      <RoundButton small label={t.toggle} active={open} onClick={() => setOpen(!open)}>
+        <Move size={16} />
+      </RoundButton>
+      {open && <CameraMovePad />}
+    </>
   );
 }
 
