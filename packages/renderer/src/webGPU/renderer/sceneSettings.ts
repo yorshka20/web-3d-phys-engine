@@ -13,10 +13,9 @@ export type AntiAliasingMode = 'off' | 'fxaa' | 'taa' | 'taa+fxaa';
 
 export const sceneSettings = {
   // The reference pipeline resolves with TAAU (renderpipeline.json m_desktopTAAUSettings: scale 1,
-  // history 0.95 / 0.85 in motion), which reprojects characters by their motion vectors. Our TAA
-  // has no velocity buffer, so an animated character smears through its history; FXAA is the
-  // default until per-object motion vectors exist.
-  antiAliasing: 'fxaa' as AntiAliasingMode,
+  // history 0.95 / 0.85 in motion), which reprojects characters by their motion vectors, as ours
+  // does through the depth prepass's velocity target.
+  antiAliasing: 'taa' as AntiAliasingMode,
 
   // Linear-light multiplier on the HDR scene color: a pre-exposure (_ExposureWithMiscParams.y),
   // which the forward pass multiplies into every stored pixel and whose value the export does not

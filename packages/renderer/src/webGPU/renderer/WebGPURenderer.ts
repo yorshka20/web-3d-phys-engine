@@ -40,7 +40,7 @@ import { CloudNoise } from './passes/CloudNoise';
 import { CloudStage } from './passes/CloudStage';
 import { DebugViewPass } from './passes/DebugViewPass';
 import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
-import { DepthPrepass } from './passes/DepthPrepass';
+import { DepthPrepass, VELOCITY_FORMAT } from './passes/DepthPrepass';
 import { EnvironmentBakePass } from './passes/EnvironmentBakePass';
 import { ExposureMeterPass } from './passes/ExposureMeterPass';
 import { FieldMediumStage } from './passes/FieldMediumStage';
@@ -123,6 +123,9 @@ interface SizedTextures {
    *  desaturating scene colour adjustment before the transparents, then the distortion objects
    *  after the transparent walk */
   sceneColorCopy: GPUTexture;
+  /** The characters' screen motion since the previous frame, written by the depth prepass and
+   *  read by the TAA (passes/depth_prepass.wgsl) */
+  velocity: GPUTexture;
 }
 
 /**
@@ -449,6 +452,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     );
     const depthPrepass = new DepthPrepass({
       getDepthView: () => this.sizedTextures.sceneDepth.createView(),
+      getVelocityView: () => this.sizedTextures.velocity.createView(),
     });
     // Not a sized target: the shadow map's resolution is the volume's, not the canvas's
     const characterShadowPass = new CharacterShadowPass({
@@ -484,6 +488,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     const taaPass = new TAAPass({
       getInputTexture: () => this.sizedTextures.ldr,
       getDepthTexture: () => this.sizedTextures.depth,
+      getVelocityTexture: () => this.sizedTextures.velocity,
     });
     const fxaaPass = new FXAAPass();
     const debugViewPass = new DebugViewPass({
@@ -594,7 +599,17 @@ export class WebGPURenderer implements IWebGPURenderer {
       label: 'Scene Color Copy Texture',
     });
 
-    return { depth, sceneDepth, ldr, sceneColor, sceneColorCopy };
+    const velocity = this.device.createTexture({
+      size: {
+        width: canvas.width,
+        height: canvas.height,
+      },
+      format: VELOCITY_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      label: 'Velocity Texture',
+    });
+
+    return { depth, sceneDepth, ldr, sceneColor, sceneColorCopy, velocity };
   }
 
   /**
