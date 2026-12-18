@@ -1,7 +1,8 @@
 // MSM_ToonCommon and MSM_ToonHair (M_Char_Com / M_CharV2_Com): cloth, body and hair. The base
-// color takes the toon specular (always on hair, behind UseToonSpecular elsewhere) and the mask's
-// shadow-color switch; the lit term is the biased half-Lambert smoothstepped about ShadowProcess,
-// darkened by the character's own shadow; the shadow color comes from the ramp.
+// color takes the PBR block on cloth and body (UsePBR: specular, EnvBRDF, matcap), the toon
+// specular (always on hair, behind UseToonSpecular elsewhere) and the mask's shadow-color switch;
+// the lit term is the biased half-Lambert smoothstepped about ShadowProcess, darkened by the
+// character's own shadow; the shadow color comes from the ramp.
 
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
@@ -19,14 +20,32 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let l = key_light_dir();
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
 
-    var base = wuwa_base_color(main, skin);
+    let terms = wuwa_toon_terms(n, l, mask.y);
+    let albedo_tinted = wuwa_base_color(main, skin);
+    var base = albedo_tinted;
+    var metal_emission = vec3<f32>(0.0);
+    if !WUWA_HAIR {
+        let type_id = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
+        let pbr = wuwa_com_pbr(
+            albedo_tinted,
+            n,
+            view_dir,
+            l,
+            input.world_position,
+            input.uv0,
+            skin,
+            type_id,
+            wuwa_lit_edge(terms),
+        );
+        base = pbr.color;
+        metal_emission = pbr.emission;
+    }
     if WUWA_HAIR || wuwa_material.use_toon_specular >= 0.5 {
         base = base + vec3<f32>(wuwa_toon_specular(n, view_dir, mask.x));
     }
     base = base * mix(wuwa_material.shadow_color_dark, wuwa_material.shadow_color_bright, mask.z);
     base = wuwa_desaturate(base, wuwa_material.desaturation);
 
-    let terms = wuwa_toon_terms(n, l, mask.y);
     let ramp_u = wuwa_ramp_u(terms);
     let ramp_weight = wuwa_ramp_weight(input.uv0, WUWA_HAIR);
     let shadow_color = wuwa_shadow_color(ramp_u, skin, ramp_weight);
@@ -44,7 +63,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         1.0,
     );
     let emission_mask = select(mask.w, alpha_emission, wuwa_material.use_main_tex_alpha_emission >= 0.5);
-    let emission = wuwa_material.emission_color.rgb * base * emission_mask;
+    let emission = wuwa_emission(albedo_tinted, emission_mask) + metal_emission;
 
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
     return vec4<f32>(wuwa_toon_combine_occluded(albedo, shadow_color, lit, wuwa_ambient_occlusion(terms)) + emission + rim, 1.0);

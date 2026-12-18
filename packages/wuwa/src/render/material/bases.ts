@@ -59,6 +59,16 @@ export function wuwaHiddenAtRest(material: WuwaPresetMaterial): boolean {
   return REVEALED_BASES.has(material.shader) && !revealed(material);
 }
 
+// The bases whose base pass has M_Char_Com's PBR block (UsePBR) as the family ports it.
+// M_CharV2_Com's is another one: metal, roughness and specular come from its region table
+// (RegionIDTex), not from Normal_Roughness_Metallic
+const COM_PBR_BASES = new Set(['M_Char_Com', 'M_Char_Com_Special']);
+
+/** Whether a main slot's UsePBR is M_Char_Com's PBR block. */
+export function wuwaHasComPbr(material: WuwaPresetMaterial): boolean {
+  return COM_PBR_BASES.has(material.shader);
+}
+
 /** The texture parameter of `material` a slot reads, by the slot's UE parameter name. */
 export function wuwaTextureParameter(material: WuwaPresetMaterial, parameter: string): string {
   return TEXTURE_ALIASES[material.shader]?.[parameter] ?? parameter;

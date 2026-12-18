@@ -77,6 +77,7 @@ function variantModule(variant: WuwaShaderVariant): ShaderModule {
       'lighting/character_shadow.wgsl',
       'lighting/wuwa_toon.wgsl',
       'lighting/wuwa_rim.wgsl',
+      'lighting/wuwa_pbr.wgsl',
       'core/wuwa_vertex.wgsl',
     ],
     compilationOptions: { vertexFormat: ['full'] },

@@ -94,6 +94,30 @@ export const WUWA_MATERIAL_PARAMS = {
   use_toon_specular: toggle('UseToonSpecular'),
   use_main_tex_alpha_emission: toggle('UseMainTexA'),
 
+  // M_Char_Com's PBR block (UsePBR): Normal_Roughness_Metallic.z metal (a metal from 0.85),
+  // .w roughness; a toon Blinn specular of SpecularPower (MetalSpecularPower on metal), the
+  // EnvBRDF through the matcap (MatCapInt; MetalMatCapInt lit, MetalMatCapBack in the shade),
+  // weighed by PBRRateIntensity; a metal's specular glows by MetalEmissionStrength
+  use_pbr: toggle('UsePBR'),
+  // The TypeMask band [0.5, 0.9] takes no PBR
+  use_pbr_mask: toggle('使用PBRMask'),
+  metallic_intensity: scalar('MetallicIntensity_Debug', 1),
+  roughness_intensity: scalar('RoughnessIntensity_Debug', 1),
+  specular_power: scalar('SpecularPower', 15),
+  metal_specular_power: scalar('MetalSpecularPower', 20),
+  pbr_rate: scalar('PBRRateIntensity', 1),
+  matcap_int: scalar('MatCapInt', 1),
+  metal_matcap_int: scalar('MetalMatCapInt', 5),
+  metal_matcap_back: scalar('MetalMatCapBack', 4),
+  metal_emission_strength: scalar('MetalEmissionStrength', 2),
+  // The breathing of the emission above EmissionBreathThreshold (UseBreathLight)
+  use_breath_light: toggle('UseBreathLight'),
+  emission_strength: scalar('EmissionStrength', 1),
+  emission_breath_threshold: scalar('EmissionBreathThreshold', 0.9),
+  breathe_strength: scalar('BreatheStrength', 2),
+  breathe_frequency: scalar('BreatheFrequency', 0),
+  breathe_proportion: scalar('BreathePropotion', 0.5),
+
   // Glass (M_Char_BlurTransLucentGlass): the opacity is MainTex.a x OpacityIntensity or, where
   // more, GlassOpacity plus a fifth of the edge, the fresnel term smoothstepped from
   // FresnelMaskOffset over FresnelMaskWidth (narrowed by Thickness x vertex alpha)

@@ -14,7 +14,7 @@ import {
   wuwaBangsTextures,
   wuwaStencilMask,
 } from './bangs';
-import { wuwaBaseVariant, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
+import { wuwaBaseVariant, wuwaHasComPbr, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
 
 /**
  * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
@@ -33,6 +33,8 @@ export const WUWA_TEXTURE_SLOTS = {
   height_light_tex: 'HeightLightMap',
   // The _ID map: y weighs the ramp into the shadow and lit colors of cloth and face
   type_mask_tex: 'TypeMask',
+  // The PBR block's matcap: four grey levels by roughness in r, g, b, a
+  matcap_tex: 'MatCapTex',
 } as const;
 export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
 
@@ -200,6 +202,7 @@ export function createWuwaMaterial(
   // A glass base without a MainTex (M_Char_Glass) has no texture opacity term: the default white
   // texture bound in its place would make it opaque
   if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
+  if (material && !wuwaHasComPbr(material)) params.use_pbr = 0;
 
   if (!material) {
     console.warn(`[wuwa] glb material ${materialName} is not in preset.json, not drawn`);

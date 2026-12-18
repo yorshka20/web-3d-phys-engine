@@ -17,8 +17,8 @@ fn wuwa_desaturate(color: vec3<f32>, amount: f32) -> vec3<f32> {
 }
 
 // Skin: a band of the skin channel (at or above 0.9 is skin) where UseSkinMask_DYN is on, else
-// DefaultSkinFactor. The channel is TypeMask.x on cloth and body with UseTypeMask, vertex color R
-// on hair and face (the face permutations read COLOR even with UseTypeMask on).
+// DefaultSkinFactor. The channel is TypeMask.x with UseTypeMask, vertex color R on hair and
+// wherever UseTypeMask is off.
 fn wuwa_skin_factor(vertex_color: vec4<f32>, uv: vec2<f32>, from_type_mask: bool) -> f32 {
     let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, uv).x;
     let channel = select(vertex_color.r, type_mask, from_type_mask);
@@ -136,13 +136,19 @@ fn wuwa_ramp_u(terms: WuwaToonTerms) -> f32 {
 // ShadowProcess -+ ShadowWidth (f_1872, f_1868) and 1 - SolidShadowWidth and SolidShadowWidth
 // (f_1880, f_1888), as the 2.4.0 capture's material buffer shows them.
 fn wuwa_lit_func(terms: WuwaToonTerms) -> f32 {
+    return (wuwa_lit_edge(terms) * 0.5 + 0.5) *
+        (1.0 + (terms.occlusion - 1.0) * wuwa_material.solid_shadow_strength);
+}
+
+// The base pass's own lit term before the GBuffer packs it: the smoothstep about ShadowProcess
+// under the occlusion's top band. The PBR block switches its specular and matcap on it (>= 0.4).
+fn wuwa_lit_edge(terms: WuwaToonTerms) -> f32 {
     let lo = wuwa_material.shadow_process - wuwa_material.shadow_width;
     let hi = wuwa_material.shadow_process + wuwa_material.shadow_width;
     let edge = wuwa_smooth01(clamp((terms.half_lambert - lo) / max(hi - lo, 1e-4), 0.0, 1.0));
     let band = max(wuwa_material.solid_shadow_width, 1e-4);
     let open = clamp((terms.occlusion - (1.0 - band)) / band, 0.0, 1.0);
-    return (open * edge * 0.5 + 0.5) *
-        (1.0 + (terms.occlusion - 1.0) * wuwa_material.solid_shadow_strength);
+    return open * edge;
 }
 
 // The lit term as the deferred pass reads LitFunc back: smoothstep of (2 LitFunc - 1)
