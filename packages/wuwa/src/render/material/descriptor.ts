@@ -14,14 +14,22 @@ import {
   wuwaBangsTextures,
   wuwaStencilMask,
 } from './bangs';
-import { wuwaBaseVariant, wuwaHasComPbr, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
+import { wuwaBaseVariant, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
 
 /**
  * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
- * MSM_ToonCommon cloth and body, MSM_ToonHair, MSM_ToonFace with the SDF face shadow, the
+ * MSM_ToonCommon cloth and body (M_CharV2_Com's on a variant of its own: its maps mean other
+ * things and its PBR is a per-region table), MSM_ToonHair, MSM_ToonFace with the SDF face shadow, the
  * eye (M_Char_Eye) and translucent glass (bases.ts).
  */
-export const WUWA_SHADER_VARIANTS = ['common', 'hair', 'face', 'eye', 'glass'] as const;
+export const WUWA_SHADER_VARIANTS = [
+  'common',
+  'common_v2',
+  'hair',
+  'face',
+  'eye',
+  'glass',
+] as const;
 export type WuwaShaderVariant = (typeof WUWA_SHADER_VARIANTS)[number];
 
 /** The texture slots of the main pass's group 2, by the UE texture parameter they bind. */
@@ -35,6 +43,10 @@ export const WUWA_TEXTURE_SLOTS = {
   type_mask_tex: 'TypeMask',
   // The PBR block's matcap: four grey levels by roughness in r, g, b, a
   matcap_tex: 'MatCapTex',
+  // Fur cards' strand mask, on UV2 (UseFurry)
+  fur_tex: 'Fur_Tex',
+  // M_CharV2_Com's _RGID: x x 255 holds the texel's region in the low nibble, a second one high
+  region_tex: 'RegionIDTex',
 } as const;
 export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
 
@@ -202,7 +214,6 @@ export function createWuwaMaterial(
   // A glass base without a MainTex (M_Char_Glass) has no texture opacity term: the default white
   // texture bound in its place would make it opaque
   if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
-  if (material && !wuwaHasComPbr(material)) params.use_pbr = 0;
 
   if (!material) {
     console.warn(`[wuwa] glb material ${materialName} is not in preset.json, not drawn`);

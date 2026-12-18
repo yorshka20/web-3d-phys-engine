@@ -13,6 +13,8 @@ type Source =
   | { scalar: string }
   | { vector: string }
   | { switch: string }
+  // Up to four scalars packed into one vec4, in order (M_CharV2_Com's per-region tables)
+  | { pack: readonly string[] }
   // Set by the family itself, not read from the cooked material
   | { derived: true };
 
@@ -29,6 +31,16 @@ export const vector = (name: string, value: readonly number[]): WuwaParam => ({
   source: { vector: name },
   definition: { type: 'vec4', default: value },
 });
+export const pack = (names: readonly string[], value: readonly number[]): WuwaParam => ({
+  source: { pack: names },
+  definition: { type: 'vec4', default: value },
+});
+// M_CharV2_Com's region table: one quantity of regions 0..3 (RegionIDTex's low or high nibble)
+const regions = (quantity: string, value: number): WuwaParam =>
+  pack(
+    [0, 1, 2, 3].map((region) => `${region}_${quantity}`),
+    [value, value, value, value],
+  );
 // A static switch as a 0 / 1 float: the shader blends by it instead of branching
 export const toggle = (name: string, value = false): WuwaParam => ({
   source: { switch: name },
@@ -52,6 +64,9 @@ export const WUWA_MATERIAL_PARAMS = {
   // Eye: the iris' shade and the highlight (rgb, w intensity)
   eye_shadow_color: vector('ShadowColor', [0.6, 0.6, 0.6, 0]),
   height_light_color: vector('HeightLightColor', [0, 0, 0, 1]),
+  // Eye: an iris per eye side by side in MainTex, placed by UE's UV2, which the cook writes into
+  // TEXCOORD_1 for these eyes (UseDifferentColorEyes)
+  eye_different_colors: toggle('UseDifferentColorEyes'),
 
   normal_strength: scalar('NormalStrength', 1),
   // Skin: the vertex color band (UseSkinMask) or DefaultSkinFactor
@@ -63,6 +78,12 @@ export const WUWA_MATERIAL_PARAMS = {
   desaturation: scalar('Desaturation', 0),
   // The emission mask MainTex.a x OpacityIntensity, decoded above DecodeSpecThreshold
   decode_spec_threshold: scalar('DecodeSpecThreshold', 0.9),
+  // ... and below DecodeShadowThreshold the shadow mask (UseMainTexA, ToonCommon)
+  decode_shadow_threshold: scalar('DecodeShadowThreshold', 0.5),
+  // ToonCommon's view-dependent terminator (UseVDLShadowoffset)
+  use_view_shadow_offset: toggle('UseVDLShadowoffset'),
+  front_shadow_process_offset: scalar('FrontShadowProcessOffset', 0.4),
+  back_shadow_process_offset: scalar('BackShadowProcessOffset', -0.1),
   opacity_intensity: scalar('OpacityIntensity', 1),
 
   // The lit term: n.l biased by the mask's shadow offset, then smoothstepped about ShadowProcess
@@ -94,6 +115,24 @@ export const WUWA_MATERIAL_PARAMS = {
   use_toon_specular: toggle('UseToonSpecular'),
   use_main_tex_alpha_emission: toggle('UseMainTexA'),
 
+  // The alpha test of fur cards (UseFurry, lighting/wuwa_fur.wgsl): Fur_Tex's strands on UV2
+  // where the vertex alpha is at most 0.25 (UseVertexColor), faded toward the root by vertex R
+  // (FurBlendUseVertexRFade), clipped where the card turns edge-on (UseTangentClip, MIN..MAX)
+  // and by FurRangeStep; UseMainTexAlpha takes TypeMask.x x OpacityIntensity as the opacity
+  use_furry: toggle('UseFurry'),
+  use_tangent_clip: toggle('UseTangentClip'),
+  use_main_tex_alpha: scalar('UseMainTexAlpha', 0),
+  use_vertex_color: scalar('UseVertexColor', 0),
+  fur_blend_use_vertex_r_fade: scalar('FurBlendUseVertexRFade', 0),
+  fur_alpha_intensity: scalar('FurAlphaIntensity', 1),
+  fur_tex_bias: scalar('FurTexBias', 0),
+  fur_tex_u: scalar('FurTexU', 1),
+  fur_uv_scale: scalar('FurUVScale', 1),
+  fur_range_step: scalar('FurRangeStep', 0),
+  fur_range_step_offset: scalar('FurRangeStepOffset', 0),
+  tangent_clip_min: scalar('MIN', 0),
+  tangent_clip_max: scalar('MAX', 1),
+
   // M_Char_Com's PBR block (UsePBR): Normal_Roughness_Metallic.z metal (a metal from 0.85),
   // .w roughness; a toon Blinn specular of SpecularPower (MetalSpecularPower on metal), the
   // EnvBRDF through the matcap (MatCapInt; MetalMatCapInt lit, MetalMatCapBack in the shade),
@@ -117,6 +156,51 @@ export const WUWA_MATERIAL_PARAMS = {
   breathe_strength: scalar('BreatheStrength', 2),
   breathe_frequency: scalar('BreatheFrequency', 0),
   breathe_proportion: scalar('BreathePropotion', 0.5),
+
+  // M_CharV2_Com (ToonCommon): every quantity by the texel's region (RegionIDTex), regions 0..3
+  // one vec4 each, region 4 in the region4_* blocks; ranges of regions [min, max] pick the skin
+  // and the regions that take the Fresnel overlay, the anisotropic lobe and the matcap's alpha
+  region_metallic: regions('Metallic', 0),
+  region_roughness: regions('Roughness', 0),
+  region_shadow_width: regions('ShadowWidth', 0.01),
+  region_spec_int: regions('Spec_Int', 1),
+  region_spec_width: regions('Spec_Width', 0.5),
+  region_spec_smooth: regions('Spec_Smooth', 1),
+  region_ramp_id: regions('RampID', 0),
+  region_ramp_int: regions('RampInt', 0.3),
+  region4_a: pack(['4_Metallic', '4_Roughness', '4_ShadowWidth', '4_Spec_Int'], [0, 0, 0.01, 1]),
+  region4_b: pack(['4_Spec_Width', '4_Spec_Smooth', '4_RampID', '4_RampInt'], [0.5, 1, 0, 0.3]),
+  region_skin_fresnel: pack(['SkinMin', 'SkinMax', 'FresnelMin', 'FresnelMax'], [5, 5, 5, 5]),
+  region_aniso_matcap: pack(
+    ['AnisotropyMin', 'AnisotropyMax', 'ExtraMatcapMin', 'ExtraMatcapMax'],
+    [5, 5, 5, 5],
+  ),
+  // Metal and roughness from the table alone (1) or added to TypeMask.y / Normal_Roughness_Metallic.w
+  // (0); ShadowWidth scaled by the region's; the matcap read with the mapped normal
+  v2_flags: pack(
+    ['UseIDMetallicParam', 'UseIDRoughnessParam', 'ShadowWidthUseID', 'UseTexNormal'],
+    [0, 0, 0, 1],
+  ),
+  v2_aniso: pack(
+    ['PBRAnisotropyU', 'PBRAnisotropyV', 'UsePixelTangent', 'EdgeEnvBRDFIntensity'],
+    [0.2, 0.01, 1, 1],
+  ),
+  v2_matcap: pack(['NonMetallicMatCapInt', 'MatcapMaxMip'], [1, 5, 0, 0]),
+  // Two Fresnel layers overlaid on the base color: each eases from its color at grazing views to
+  // neutral 0.5 over [FresnelRangeMin, FresnelRangeMin x FresnelRangeMax]
+  fresnel_color0: vector('0_FresnelColor', [0.5, 0.5, 0.5, 0]),
+  fresnel_color1: vector('1_FresnelColor', [0.5, 0.5, 0.5, 0]),
+  fresnel_range: pack(
+    ['0_FresnelRangeMin', '0_FresnelRangeMax', '1_FresnelRangeMin', '1_FresnelRangeMax'],
+    [0.3, 1, 0.1, 0.3],
+  ),
+  fresnel_shape: pack(
+    ['0_FresnelRangePower', '1_FresnelRangePower', 'UseFresnel1', 'FresnelIntensity'],
+    [1, 1, 0, 1],
+  ),
+  matcap_color: vector('MatcapColor', [1, 1, 1, 1]),
+  pbr_specular_color: vector('PBRSpecularColor', [1, 1, 1, 1]),
+  pbr_indirect_color: vector('PBRIndirectColor', [1, 1, 1, 1]),
 
   // Glass (M_Char_BlurTransLucentGlass): the opacity is MainTex.a x OpacityIntensity or, where
   // more, GlassOpacity plus a fifth of the edge, the fresnel term smoothstepped from
@@ -203,13 +287,18 @@ export function wuwaParamValues(
 ): WuwaParamValues {
   const values: WuwaParamValues = {};
   if (!material) return values;
-  for (const [name, { source }] of Object.entries(table)) {
+  for (const [name, { source, definition }] of Object.entries(table)) {
     if ('scalar' in source) {
       const value = material.floats[source.scalar];
       if (value !== undefined) values[name] = value;
     } else if ('vector' in source) {
       const value = material.colors[source.vector];
       if (value !== undefined) values[name] = value;
+    } else if ('pack' in source) {
+      if (source.pack.some((ue) => material.floats[ue] !== undefined)) {
+        const fallback = definition.default as readonly number[];
+        values[name] = fallback.map((value, i) => material.floats[source.pack[i] ?? ''] ?? value);
+      }
     } else if ('switch' in source) {
       if (material.keywords?.includes(source.switch)) values[name] = 1;
       else if (material.keywordsOff?.includes(source.switch)) values[name] = 0;

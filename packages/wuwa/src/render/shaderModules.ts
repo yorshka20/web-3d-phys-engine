@@ -32,6 +32,10 @@ const VARIANT_MAIN: Record<WuwaShaderVariant, { fileName: string; description: s
     fileName: 'materials/WuwaCommon.wgsl',
     description: 'Wuwa MSM_ToonCommon (cloth, body)',
   },
+  common_v2: {
+    fileName: 'materials/WuwaCommonV2.wgsl',
+    description: 'Wuwa M_CharV2_Com MSM_ToonCommon (region table PBR)',
+  },
   hair: { fileName: 'materials/WuwaCommon.wgsl', description: 'Wuwa MSM_ToonHair' },
   face: { fileName: 'materials/WuwaFace.wgsl', description: 'Wuwa MSM_ToonFace (SDF face shadow)' },
   eye: { fileName: 'materials/WuwaEye.wgsl', description: 'Wuwa M_Char_Eye' },
@@ -78,6 +82,7 @@ function variantModule(variant: WuwaShaderVariant): ShaderModule {
       'lighting/wuwa_toon.wgsl',
       'lighting/wuwa_rim.wgsl',
       'lighting/wuwa_pbr.wgsl',
+      'lighting/wuwa_fur.wgsl',
       'core/wuwa_vertex.wgsl',
     ],
     compilationOptions: { vertexFormat: ['full'] },

@@ -7,7 +7,10 @@
 
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
-    let main = textureSample(main_tex, main_tex_sampler, input.uv0);
+    // UseDifferentColorEyes: MainTex holds an iris per eye, read at UE's UV2 (glb TEXCOORD_1 on
+    // these eyes, the cook's contract)
+    let main_uv = select(input.uv0, input.uv1, wuwa_material.eye_different_colors >= 0.5);
+    let main = textureSample(main_tex, main_tex_sampler, main_uv);
     wuwa_alpha_clip(main.a);
     let n = normalize(input.world_normal);
     let head = wuwa_head_light(key_light_dir());

@@ -5,10 +5,10 @@
 // character's own shadow; the shadow color comes from the ramp.
 
 @fragment
-fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let mask = wuwa_toon_mask(input.uv0);
-    wuwa_alpha_clip(main.a);
+    wuwa_alpha_clip(wuwa_opacity(input, main.a, front_facing));
 
     let n = wuwa_shading_normal(
         input.world_normal,
@@ -20,7 +20,12 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let l = key_light_dir();
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
 
-    let terms = wuwa_toon_terms(n, l, mask.y);
+    // Hair keeps its shadow mask in the toon mask whatever UseMainTexA says (PS_HAIR)
+    let shadow_mask = select(wuwa_shadow_mask(main.a, mask.y), mask.y, WUWA_HAIR);
+    var terms = wuwa_toon_terms(n, l, shadow_mask);
+    if !WUWA_HAIR {
+        terms = wuwa_view_terminator(terms, n, l, view_dir);
+    }
     let albedo_tinted = wuwa_base_color(main, skin);
     var base = albedo_tinted;
     var metal_emission = vec3<f32>(0.0);

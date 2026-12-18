@@ -28,14 +28,14 @@ function revealed(material: WuwaPresetMaterial): boolean {
   return (material.floats.XingHenControl ?? 0) >= 0.5;
 }
 
-function toonVariant(shadingModel: string): WuwaShaderVariant | undefined {
+function toonVariant(shader: string, shadingModel: string): WuwaShaderVariant | undefined {
   switch (shadingModel) {
     case 'MSM_ToonFace':
       return 'face';
     case 'MSM_ToonHair':
       return 'hair';
     case 'MSM_ToonCommon':
-      return 'common';
+      return shader === 'M_CharV2_Com' ? 'common_v2' : 'common';
     default:
       return undefined;
   }
@@ -46,7 +46,7 @@ export function wuwaBaseVariant(material: WuwaPresetMaterial): WuwaShaderVariant
   const { shader } = material;
   if (shader === 'M_Char_Eye') return 'eye';
   if (GLASS_BASES.has(shader)) return 'glass';
-  if (TOON_BASES.has(shader)) return toonVariant(material.state.shadingModel);
+  if (TOON_BASES.has(shader)) return toonVariant(shader, material.state.shadingModel);
   if (shader === 'M_Char_Aimisi_Heart' && revealed(material)) return 'common';
   return undefined;
 }
@@ -57,16 +57,6 @@ export function wuwaBaseVariant(material: WuwaPresetMaterial): WuwaShaderVariant
  */
 export function wuwaHiddenAtRest(material: WuwaPresetMaterial): boolean {
   return REVEALED_BASES.has(material.shader) && !revealed(material);
-}
-
-// The bases whose base pass has M_Char_Com's PBR block (UsePBR) as the family ports it.
-// M_CharV2_Com's is another one: metal, roughness and specular come from its region table
-// (RegionIDTex), not from Normal_Roughness_Metallic
-const COM_PBR_BASES = new Set(['M_Char_Com', 'M_Char_Com_Special']);
-
-/** Whether a main slot's UsePBR is M_Char_Com's PBR block. */
-export function wuwaHasComPbr(material: WuwaPresetMaterial): boolean {
-  return COM_PBR_BASES.has(material.shader);
 }
 
 /** The texture parameter of `material` a slot reads, by the slot's UE parameter name. */

@@ -65,6 +65,8 @@ fn wuwa_toon_specular(n: vec3<f32>, view_dir: vec3<f32>, mask_x: f32) -> f32 {
 struct WuwaToonTerms {
     half_lambert: f32,
     occlusion: f32,
+    // The terminator's centre: ShadowProcess, moved by the view on cloth (wuwa_view_terminator)
+    process: f32,
 }
 
 fn wuwa_toon_terms(n: vec3<f32>, l: vec3<f32>, mask_y: f32) -> WuwaToonTerms {
@@ -79,7 +81,34 @@ fn wuwa_toon_terms(n: vec3<f32>, l: vec3<f32>, mask_y: f32) -> WuwaToonTerms {
     var terms: WuwaToonTerms;
     terms.half_lambert = dot(n, l) * 0.5 + 0.5 + offset;
     terms.occlusion = min(mask_y, process) / max(process, 1e-4);
+    terms.process = wuwa_material.shadow_process;
     return terms;
+}
+
+// The shadow mask MainTex's alpha carries below DecodeShadowThreshold where UseMainTexA is on
+// (the alpha's upper band is the emission mask); the toon mask's y elsewhere
+fn wuwa_shadow_mask(main_alpha: f32, mask_y: f32) -> f32 {
+    let threshold = max(wuwa_material.decode_shadow_threshold, 1e-4);
+    let decoded = min(max(main_alpha * wuwa_material.opacity_intensity, 0.0), threshold) / threshold;
+    return select(mask_y, decoded, wuwa_material.use_main_tex_alpha_emission >= 0.5);
+}
+
+// ToonCommon's view-dependent terminator (UseVDLShadowoffset, PS_COM:654-655): toward grazing
+// views the centre moves by FrontShadowProcessOffset when the camera looks along the light and
+// by BackShadowProcessOffset against it; the light-view term fades as the view turns vertical
+fn wuwa_view_terminator(terms: WuwaToonTerms, n: vec3<f32>, l: vec3<f32>, v: vec3<f32>) -> WuwaToonTerms {
+    var out = terms;
+    if wuwa_material.use_view_shadow_offset < 0.5 {
+        return out;
+    }
+    let facing = (dot(l, v) * (1.0 - abs(v.y)) + 1.0) * 0.5;
+    let offset = mix(
+        wuwa_material.back_shadow_process_offset,
+        wuwa_material.front_shadow_process_offset,
+        facing,
+    );
+    out.process = offset * (1.0 - clamp(dot(n, v), 0.0, 1.0)) + wuwa_material.shadow_process;
+    return out;
 }
 
 // The shadow color: SubsurfaceColor (SkinSubsurfaceColor on skin), pulled toward the ramp's
@@ -128,7 +157,7 @@ fn wuwa_lit_albedo(base: vec3<f32>, ramp_u: f32, skin: f32, weight: f32) -> vec3
 // middle whatever ShadowProcess is (the 2.4.0 capture subtracts the same centre)
 fn wuwa_ramp_u(terms: WuwaToonTerms) -> f32 {
     let solid = min(max(terms.half_lambert, 0.0), wuwa_material.solid_shadow_ramp_position);
-    return mix(solid, terms.half_lambert, terms.occlusion) + 0.5 - wuwa_material.shadow_process;
+    return mix(solid, terms.half_lambert, terms.occlusion) + 0.5 - terms.process;
 }
 
 // The GBuffer's LitFunc: 0.5 + 0.5 x the occlusion's top band x smoothstep about ShadowProcess,
@@ -143,8 +172,8 @@ fn wuwa_lit_func(terms: WuwaToonTerms) -> f32 {
 // The base pass's own lit term before the GBuffer packs it: the smoothstep about ShadowProcess
 // under the occlusion's top band. The PBR block switches its specular and matcap on it (>= 0.4).
 fn wuwa_lit_edge(terms: WuwaToonTerms) -> f32 {
-    let lo = wuwa_material.shadow_process - wuwa_material.shadow_width;
-    let hi = wuwa_material.shadow_process + wuwa_material.shadow_width;
+    let lo = terms.process - wuwa_material.shadow_width;
+    let hi = terms.process + wuwa_material.shadow_width;
     let edge = wuwa_smooth01(clamp((terms.half_lambert - lo) / max(hi - lo, 1e-4), 0.0, 1.0));
     let band = max(wuwa_material.solid_shadow_width, 1e-4);
     let open = clamp((terms.occlusion - (1.0 - band)) / band, 0.0, 1.0);
@@ -159,7 +188,11 @@ fn wuwa_lit_from_terms(terms: WuwaToonTerms) -> f32 {
 // The deferred pass's darkening of the ambient where LitFunc falls under one half (occluded
 // texels): 0.7 + 0.3 x smoothstep(2 LitFunc)
 fn wuwa_ambient_occlusion(terms: WuwaToonTerms) -> f32 {
-    return 0.7 + 0.3 * wuwa_smooth01(clamp(wuwa_lit_func(terms) * 2.0, 0.0, 1.0));
+    return wuwa_ambient_from_func(wuwa_lit_func(terms));
+}
+
+fn wuwa_ambient_from_func(lit_func: f32) -> f32 {
+    return 0.7 + 0.3 * wuwa_smooth01(clamp(lit_func * 2.0, 0.0, 1.0));
 }
 
 fn wuwa_lit_from_func(lit_func: f32) -> f32 {

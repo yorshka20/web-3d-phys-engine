@@ -37,6 +37,8 @@ export const WUWA_UNSET_TEXTURE: Record<WuwaTextureSlot, string> = {
   height_light_tex: 'gltf_default_black',
   type_mask_tex: 'gltf_default_black',
   matcap_tex: 'gltf_default_black',
+  fur_tex: 'gltf_default_white',
+  region_tex: 'gltf_default_black',
 };
 
 // Group 2 of the outline hull: its params block, the stroke's texture and a sampler
