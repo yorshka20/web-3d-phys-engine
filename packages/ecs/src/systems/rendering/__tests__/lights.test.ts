@@ -73,6 +73,7 @@ describe('light entities', () => {
         nprParams: [0.5, 0, 0, 0],
         falloffExponent: -1,
         specularIntensity: 1,
+        authoredIntensity: 1,
       }),
     );
     await world.updateRender(1 / 60);

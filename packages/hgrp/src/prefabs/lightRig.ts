@@ -206,6 +206,7 @@ function addLight(
       nprParams: [light.hgrp.m_lightNPRType === NPR_TYPE_FOG ? fogAlpha : x, y, z, w],
       falloffExponent: light.hgrp.m_falloffExponent,
       specularIntensity: light.specularIntensity,
+      authoredIntensity: intensity,
     }),
   );
   world.addEntity(entity);

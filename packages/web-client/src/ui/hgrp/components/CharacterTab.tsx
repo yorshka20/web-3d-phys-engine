@@ -52,6 +52,7 @@ import {
 } from './ControlFields';
 import { hgrpGatedLayers } from '@hgrp/render/material/shadingState';
 import { gameText } from '../../i18n/text';
+import { CharacterLightFields, LightRigFields, lightRigBadge } from './LightRigFields';
 import { ParamFields } from './ParamFields';
 import { useMessages } from './messages';
 import { useText, useWorkbench } from './hooks';
@@ -146,6 +147,15 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   }));
 
   const subSections: SectionDefinition[] = [
+    ...(character.lights > 0
+      ? [
+          {
+            id: `${character.assetId}:lights`,
+            title: m.stage.characterLights,
+            render: () => <CharacterLightFields character={character} />,
+          },
+        ]
+      : []),
     {
       id: `${character.assetId}:transform`,
       title: t.placement,
@@ -422,7 +432,8 @@ export function CharacterTab() {
   // Subscribed for re-renders only: the tab reads the stage and the materials directly
   useWorkbench((state) => state.characters);
   useWorkbench((state) => state.materialEdits);
-  const t = useMessages().character;
+  const messages = useMessages();
+  const t = messages.character;
   const tx = useText();
   const loadedCharacters = hgrpStage.characters.filter((c) => Boolean(c.entity));
 
@@ -430,7 +441,7 @@ export function CharacterTab() {
     return <div className="hgrp-readout-pill">{t.none}</div>;
   }
 
-  const sections: SectionDefinition[] = loadedCharacters.map((character) => {
+  const characterSections: SectionDefinition[] = loadedCharacters.map((character) => {
     const materials = collectHGRPMaterials(character.assetId);
     const pristine = ensureCharacterBaseline(character, materials);
     const modified = hasMaterialOverrides(pristine, materials);
@@ -443,6 +454,15 @@ export function CharacterTab() {
       render: () => <CharacterInspector character={character} />,
     };
   });
+  const sections: SectionDefinition[] = [
+    {
+      id: 'light-rig',
+      title: messages.stage.lightRigShared,
+      badge: lightRigBadge(),
+      render: () => <LightRigFields />,
+    },
+    ...characterSections,
+  ];
 
   return (
     <div className="hgrp-section-stack">

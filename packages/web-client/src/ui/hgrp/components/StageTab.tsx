@@ -41,17 +41,8 @@ export function StageTab() {
   const [lookName, setLookName] = useState(t.defaultLookName);
   const image = usePreferences((state) => state.image);
 
-  const {
-    sceneSettings,
-    bloomSettings,
-    tonemapSettings,
-    hgrpRenderSettings,
-    hgrpLightRig,
-    loadedLightCount,
-    lightPages,
-    setHGRPLightPage,
-    activeSceneLightCount,
-  } = getStageDebugOptions();
+  const { sceneSettings, bloomSettings, tonemapSettings, hgrpRenderSettings } =
+    getStageDebugOptions();
   const currentLook = looks.find((entry) => entry.id === activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
 
@@ -215,61 +206,6 @@ export function StageTab() {
               // No look holds it: the family's own default
               hgrpRenderSettings.hairOverBrowOpacity =
                 createHGRPRenderSettings().hairOverBrowOpacity;
-              bump();
-            }}
-          />
-        </div>
-      ),
-    },
-    {
-      id: 'light-rig',
-      title: t.lightRig,
-      badge: `${activeSceneLightCount()} / ${loadedLightCount()}`,
-      render: () => (
-        <div className="hgrp-field-list">
-          <SwitchField
-            label={t.rigEnabled}
-            checked={hgrpRenderSettings.lights.enabled}
-            onCheckedChange={(v) => {
-              hgrpRenderSettings.lights.enabled = v;
-              bump();
-            }}
-          />
-          <SelectField
-            label={t.page}
-            value={hgrpLightRig.page}
-            options={lightPages.map((page) => ({ value: page, label: page }))}
-            onValueChange={(value) => {
-              setHGRPLightPage(value as typeof hgrpLightRig.page);
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.intensityScale}
-            value={hgrpRenderSettings.lights.intensityScale}
-            min={0}
-            max={2}
-            step={0.01}
-            onChange={(v) => {
-              hgrpRenderSettings.lights.intensityScale = v;
-              bump();
-            }}
-          />
-          {(['diffuse', 'ramp', 'specular', 'rim', 'fog'] as const).map((typeKey) => (
-            <SwitchField
-              key={typeKey}
-              label={t.lightType(typeKey)}
-              checked={hgrpRenderSettings.lights.types[typeKey]}
-              onCheckedChange={(v) => {
-                hgrpRenderSettings.lights.types[typeKey] = v;
-                bump();
-              }}
-            />
-          ))}
-          <ResetButton
-            label={m.settings.reset}
-            onClick={() => {
-              resetLookSection('rig');
               bump();
             }}
           />

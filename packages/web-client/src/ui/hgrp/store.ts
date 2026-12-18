@@ -1,3 +1,4 @@
+import type { HGRPCharacter } from '@hgrp/prefabs/character';
 import {
   addHGRPCloud,
   AIR_WAVE_PARAMS,
@@ -148,8 +149,11 @@ import { applyFloorSettings, floorSettings } from '../../stages/backdrop';
 import {
   HGRP_LIGHT_PAGES,
   hgrpLightRig,
+  hgrpRigLights,
   hgrpLoadedLightCount,
+  resetHGRPRigLights,
   setHGRPLightPage,
+  setHGRPRigLight,
 } from '../../stages/hgrp/lightPage';
 import {
   applyLookPreset,
@@ -1635,6 +1639,15 @@ export function getStageDebugOptions() {
     loadedLightCount: hgrpLoadedLightCount,
     lightPages: HGRP_LIGHT_PAGES,
     setHGRPLightPage,
+    // The lit group's lights of a character, for calibrating one light at a time
+    rigLights: (character: HGRPCharacter) =>
+      connectedWorld ? hgrpRigLights(connectedWorld, character) : undefined,
+    setRigLight: (id: string, change: { enabled?: boolean; intensity?: number }) => {
+      if (connectedWorld) setHGRPRigLight(connectedWorld, id, change);
+    },
+    resetRigLights: (character: HGRPCharacter) => {
+      if (connectedWorld) resetHGRPRigLights(connectedWorld, character);
+    },
     floorSettings,
     applyFloorSettings,
     requestFrameHold,

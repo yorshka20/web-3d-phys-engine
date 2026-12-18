@@ -243,6 +243,7 @@ export function addHGRPSceneLights(
         nprParams: light.npr.params,
         falloffExponent: light.falloffExponent,
         specularIntensity: light.specular,
+        authoredIntensity: light.intensity,
       }),
     );
     world.addEntity(entity);
