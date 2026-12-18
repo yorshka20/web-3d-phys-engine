@@ -2,7 +2,8 @@ import { ToggleIconButton } from './ToggleIconButton';
 import { IconButton, SegmentedControl, Tooltip } from '@radix-ui/themes';
 import { Clapperboard, Swords, Users } from 'lucide-react';
 import { CutsceneList } from './CutsceneList';
-import { LoadBar, useLoads } from './LoadProgress';
+import { useLoads } from './LoadProgress';
+import { LoadBar } from '../../workbench/LoadProgress';
 import {
   openRoster,
   type RosterTabId,
