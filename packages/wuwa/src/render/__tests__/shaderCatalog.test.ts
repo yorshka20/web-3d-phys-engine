@@ -3,15 +3,28 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { composeShaderSource } from '@renderer/webGPU/core/shaders/compose';
 import { WUWA_SHADER_VARIANTS, wuwaShaderId } from '../material/descriptor';
-import { isWuwaShaderId, WUWA_OUTLINE_SHADER_ID, wuwaShaderModules } from '../shaderModules';
+import {
+  isWuwaShaderId,
+  WUWA_FACE_SHADOW_SHADER_ID,
+  WUWA_FACE_SHADOWED_SHADER_ID,
+  WUWA_OUTLINE_SHADER_ID,
+  WUWA_STENCIL_SHADER_ID,
+  wuwaShaderModules,
+} from '../shaderModules';
 import { wuwaShaderFragment } from '../shaders/fragments';
 
 describe('wuwa shader catalog', () => {
   const modules = wuwaShaderModules();
 
-  it('lists one module per variant and the outline, each its own', () => {
+  it('lists one module per variant and per pass, each its own', () => {
     expect(modules.map((module) => module.id).sort()).toEqual(
-      [...WUWA_SHADER_VARIANTS.map(wuwaShaderId), WUWA_OUTLINE_SHADER_ID].sort(),
+      [
+        ...WUWA_SHADER_VARIANTS.map(wuwaShaderId),
+        WUWA_OUTLINE_SHADER_ID,
+        WUWA_STENCIL_SHADER_ID,
+        WUWA_FACE_SHADOW_SHADER_ID,
+        WUWA_FACE_SHADOWED_SHADER_ID,
+      ].sort(),
     );
     for (const module of modules) {
       expect(isWuwaShaderId(module.id)).toBe(true);

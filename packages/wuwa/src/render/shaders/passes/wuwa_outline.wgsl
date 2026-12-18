@@ -3,9 +3,11 @@
 // the cook's contract) in view space, by its xy by an NDC offset that is constant in world
 // size beyond a short distance and screen-constant near the camera (the HGRP hull's falloff),
 // OutlineWidth x vertex color G wide (UseVertexGreen_OutlineWidth), held between MinWidth and
-// MaxOutlineWidth. UE's width unit is not decoded: WUWA_OUTLINE_UNIT is the guess that turns it into
-// metres. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the key
-// light. A stroke thinner than a pixel is drawn one pixel wide with its width as its opacity.
+// MaxOutlineWidth. UE's width unit is not decoded: the calibration block's outline_unit turns it into
+// metres. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
+// character ambient. A stroke thinner than a pixel is drawn one pixel wide with its width as its opacity.
+// With UseVertexColorB_InnerOutline, vertex color B pushes the hull back along the view ray
+// (kb wuwa design/render-pipeline/extra-passes.md §1.2, step 5).
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
@@ -19,8 +21,6 @@ struct WuwaOutlineVertexOutput {
     @location(1) coverage: f32,
 }
 
-// Metres of hull per OutlineWidth unit at a metre from the camera
-const WUWA_OUTLINE_UNIT: f32 = 0.025;
 const WUWA_OUTLINE_NEAR_KNEE: f32 = 4.58;
 
 // The octahedral unit vector of `e` in [-1, 1]^2
@@ -39,7 +39,14 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
     let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
-    let view_pos = mvp.view_matrix * world_position;
+    var view_pos = mvp.view_matrix * world_position;
+    // The inner outline: vertex color B sinks the hull along the view ray (centimetres in UE),
+    // so where a stroke would cross the surface in front of it, that surface covers it
+    if wuwa_outline.outline_use_inner >= 0.5 {
+        let push = 0.0001 * input.color_0.b * wuwa_outline.inner_outline_multi *
+            wuwa_outline.inner_outline_offset;
+        view_pos = vec4<f32>(view_pos.xyz + normalize(view_pos.xyz) * push, 1.0);
+    }
     let normal = normalize(morphed.normal);
     let tangent = normalize(input.tangent.xyz);
     let bitangent = cross(normal, tangent) * input.tangent.w;
@@ -62,7 +69,7 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
     let dir_len = length(view_normal.xy);
     let dir = select(vec2<f32>(0.0), view_normal.xy / dir_len, dir_len > 1e-5);
     // World width / (depth x tan(halfFov)) is the NDC width; nearer than the knee it holds still
-    let magnitude = width * WUWA_OUTLINE_UNIT * min(1.0, WUWA_OUTLINE_NEAR_KNEE * depth * half_fov) /
+    let magnitude = width * wuwa_outline.outline_unit * min(1.0, WUWA_OUTLINE_NEAR_KNEE * depth * half_fov) /
         (depth * tan(half_fov));
     var ndc_offset = dir * vec2<f32>(aspect_fix, 1.0) * magnitude;
     let size = vec2<f32>(textureDimensions(scene_depth));
@@ -85,5 +92,7 @@ fn fs_main(input: WuwaOutlineVertexOutput) -> @location(0) vec4<f32> {
         main.rgb * wuwa_outline.outline_color_tint.rgb,
         wuwa_outline.outline_use_main_tex >= 0.5,
     );
-    return vec4<f32>(color * scene_lighting.light_color.rgb, input.coverage);
+    // The deferred pass shades an outline pixel (ShadingModel 13) with the character ambient alone
+    let ambient = wuwa_outline.character_ambient * wuwa_outline.ambient_intensity;
+    return vec4<f32>(color * ambient, input.coverage);
 }

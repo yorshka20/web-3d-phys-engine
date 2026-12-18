@@ -17,7 +17,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
     let l = key_light_dir();
-    let skin = wuwa_skin_factor(input.color);
+    let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
 
     var base = wuwa_base_color(main, skin);
     if WUWA_HAIR || wuwa_material.use_toon_specular >= 0.5 {
@@ -27,13 +27,25 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     base = wuwa_desaturate(base, wuwa_material.desaturation);
 
     let terms = wuwa_toon_terms(n, l, mask.y);
-    let shadow_color = wuwa_shadow_color(wuwa_ramp_u(terms), skin);
+    let ramp_u = wuwa_ramp_u(terms);
+    let ramp_weight = wuwa_ramp_weight(input.uv0, WUWA_HAIR);
+    let shadow_color = wuwa_shadow_color(ramp_u, skin, ramp_weight);
+    let albedo = wuwa_lit_albedo(base, ramp_u, skin, select(ramp_weight * skin, 0.0, WUWA_HAIR));
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let lit = wuwa_lit_from_terms(terms) * self_shadow;
 
     // The emission mask is MainTex's alpha where UseMainTexA is on, the mask's w elsewhere
-    let emission_mask = select(mask.w, main.a, wuwa_material.use_main_tex_alpha_emission >= 0.5);
+    // MainTex's alpha decodes above DecodeSpecThreshold only: below it the alpha is the texture's
+    // other data, so an opaque texture does not glow
+    let alpha_emission = clamp(
+        (main.a * wuwa_material.opacity_intensity - wuwa_material.decode_spec_threshold) /
+            max(1.0 - wuwa_material.decode_spec_threshold, 1e-4),
+        0.0,
+        1.0,
+    );
+    let emission_mask = select(mask.w, alpha_emission, wuwa_material.use_main_tex_alpha_emission >= 0.5);
     let emission = wuwa_material.emission_color.rgb * base * emission_mask;
 
-    return vec4<f32>(wuwa_toon_combine(base, shadow_color, lit, n) + emission, 1.0);
+    let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
+    return vec4<f32>(wuwa_toon_combine_occluded(albedo, shadow_color, lit, wuwa_ambient_occlusion(terms)) + emission + rim, 1.0);
 }

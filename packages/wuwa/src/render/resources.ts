@@ -27,13 +27,15 @@ export function wuwaSamplerName(slot: string): string {
 }
 
 // What an unbound slot reads (the renderer's default glTF textures): a missing normal map is
-// flat, a missing mask lights everything, a missing highlight adds nothing
+// flat, a missing mask lights everything, a missing highlight adds nothing, a missing TypeMask
+// weighs no ramp in
 export const WUWA_UNSET_TEXTURE: Record<WuwaTextureSlot, string> = {
   main_tex: 'gltf_default_white',
   mask_tex: 'gltf_default_white',
   normal_tex: 'gltf_default_bump',
   ramp_tex: 'gltf_default_white',
   height_light_tex: 'gltf_default_black',
+  type_mask_tex: 'gltf_default_black',
 };
 
 // Group 2 of the outline hull: its params block, the stroke's texture and a sampler

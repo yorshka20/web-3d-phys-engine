@@ -13,6 +13,7 @@ import {
   type WuwaMaterialDescriptor,
   type WuwaTextureSlot,
 } from './material/descriptor';
+import { wuwaCalibration } from './calibration';
 import { WUWA_MATERIAL_LAYOUT, WUWA_OUTLINE_LAYOUT, type WuwaParamValues } from './material/params';
 import {
   WUWA_MATERIAL_BINDINGS,
@@ -34,6 +35,18 @@ const WUWA_DEFAULT_SAMPLER_STATE: Readonly<UnitySamplerState> = {
   filterMode: 1,
   aniso: 1,
 };
+
+/** A further pass of a material, as its group 2 binds it (ensurePassBindGroup). */
+export interface WuwaPassBindings {
+  // The pass's name among the material's resources
+  name: string;
+  layout: GPUBindGroupLayout;
+  // Its params block, at binding 0
+  params: ParamLayout;
+  values: WuwaParamValues;
+  // Slots of the material's `textures`, each with its own sampler
+  textures: readonly { slot: string; binding: number; samplerBinding: number; unset: string }[];
+}
 
 export class WuwaMaterialBinder {
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -65,7 +78,7 @@ export class WuwaMaterialBinder {
         ]),
       ],
     }));
-    this.write(buffer, WUWA_MATERIAL_LAYOUT, material.params);
+    this.write(buffer, WUWA_MATERIAL_LAYOUT, { ...material.params, ...wuwaCalibration });
     return bindGroup;
   }
 
@@ -91,7 +104,32 @@ export class WuwaMaterialBinder {
         ],
       }),
     );
-    this.write(buffer, WUWA_OUTLINE_LAYOUT, material.outline?.params ?? {});
+    this.write(buffer, WUWA_OUTLINE_LAYOUT, { ...material.outline?.params, ...wuwaCalibration });
+    return bindGroup;
+  }
+
+  ensurePassBindGroup(source: MaterialSource, pass: WuwaPassBindings): GPUBindGroup {
+    const material = source.material as WuwaMaterialDescriptor;
+    const materialId = dataKey(source, source.materialKey);
+    const buffer = this.paramsBuffer(scoped(materialId, `${pass.name}Params`), pass.params);
+    const bindGroup = this.bindGroupManager.ensureBindGroup(
+      scoped(materialId, `${pass.name}Bind`),
+      () => ({
+        layout: pass.layout,
+        label: `${materialId.key}/${pass.name}Bind`,
+        entries: [
+          { binding: 0, resource: { buffer } },
+          ...pass.textures.flatMap((texture) => [
+            {
+              binding: texture.binding,
+              resource: this.view(material, texture.slot, texture.unset),
+            },
+            { binding: texture.samplerBinding, resource: this.sampler(material, texture.slot) },
+          ]),
+        ],
+      }),
+    );
+    this.write(buffer, pass.params, pass.values);
     return bindGroup;
   }
 

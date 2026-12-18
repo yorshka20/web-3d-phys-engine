@@ -60,8 +60,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
     return wuwaShaderFragment(path, lookup);
   }
 
-  // Every main pass the family draws is opaque or alpha-tested: the translucent and stencil
-  // passes (HET, HETA_, FS_) are not drawn yet
+  // Every main pass the family draws is opaque or alpha-tested; the stencil passes (HET, HETA_,
+  // FS_) are the forward stage's (WuwaBangsPasses)
   pipelineFacts(): MaterialDepthFacts {
     return { depthWrite: true, depthCompare: 'less', stencil: 'none' };
   }
@@ -85,10 +85,15 @@ export class WuwaMaterialFamily implements MaterialFamily {
   route(descriptor: MaterialPipelineFacts): MaterialDrawRoute {
     const material = descriptor as WuwaMaterialDescriptor;
     if (material.hidden) return {};
-    return {
-      walk: 'opaque',
-      stageLists: material.outline ? [WUWA_STAGE_LIST.outline] : [],
-    };
+    const { bangs } = material;
+    const stageLists: string[] = [];
+    if (material.outline) stageLists.push(WUWA_STAGE_LIST.outline);
+    if (bangs?.stencil) stageLists.push(WUWA_STAGE_LIST.stencil);
+    if (bangs?.faceShadow) stageLists.push(WUWA_STAGE_LIST.faceShadow);
+    if (bangs?.faceShadowStrength !== undefined) stageLists.push(WUWA_STAGE_LIST.faceShadowed);
+    if (bangs?.hairThrough) stageLists.push(WUWA_STAGE_LIST.hairThrough);
+    // A hair with a HETA pass draws in the stage, around the HET stamp (WuwaBangsPasses)
+    return { walk: bangs?.hairThrough ? undefined : 'opaque', stageLists };
   }
 
   createForwardStage(globals: ForwardStageGlobals): WuwaForwardStage {

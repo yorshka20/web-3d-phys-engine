@@ -7,7 +7,7 @@
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
-    let skin = wuwa_skin_factor(input.color);
+    let skin = wuwa_skin_factor(input.color, input.uv0, false);
     let n = normalize(input.world_normal);
     let l = key_light_dir();
 
@@ -23,9 +23,17 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     if wuwa_material.use_sdf_shadow < 0.5 {
         lit = wuwa_lit_from_terms(wuwa_toon_terms(n, l, 1.0));
     }
-    lit = lit * sample_character_shadow(input.world_position, n, input.position.xy);
+    let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
+    lit = lit * self_shadow;
+    // The face under the bangs' shadow (the FS pass's stamp) is shaded wholly in shadow
+    if WUWA_FACE_SHADOWED {
+        lit = 0.0;
+    }
 
     let base = wuwa_desaturate(wuwa_base_color(main, skin), wuwa_material.desaturation);
-    let shadow_color = wuwa_shadow_color(wuwa_material.solid_shadow_ramp_position, skin);
-    return vec4<f32>(wuwa_toon_combine(base, shadow_color, lit, n), 1.0);
+    let ramp_weight = wuwa_ramp_weight(input.uv0, false);
+    let shadow_color = wuwa_shadow_color(wuwa_material.solid_shadow_ramp_position, skin, ramp_weight);
+    let albedo = wuwa_lit_albedo(base, wuwa_material.solid_shadow_ramp_position, skin, ramp_weight * skin);
+    let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
+    return vec4<f32>(wuwa_toon_combine(albedo, shadow_color, lit, n) + rim, 1.0);
 }

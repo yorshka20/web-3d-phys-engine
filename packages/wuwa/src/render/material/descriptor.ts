@@ -7,6 +7,13 @@ import {
   type WuwaParamValues,
   wuwaParamValues,
 } from './params';
+import {
+  WUWA_HET_TEXTURE_SLOT,
+  type WuwaBangs,
+  wuwaBangs,
+  wuwaBangsTextures,
+  wuwaStencilMask,
+} from './bangs';
 
 /**
  * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
@@ -23,6 +30,8 @@ export const WUWA_TEXTURE_SLOTS = {
   normal_tex: 'Normal_Roughness_Metallic',
   ramp_tex: 'Ramp',
   height_light_tex: 'HeightLightMap',
+  // The _ID map: y weighs the ramp into the shadow and lit colors of cloth and face
+  type_mask_tex: 'TypeMask',
 } as const;
 export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
 
@@ -52,6 +61,8 @@ export interface WuwaMaterialDescriptor extends FamilyMaterialBase {
   samplers: Readonly<Record<string, UnitySamplerState>>;
   // The section's outline pass, when it has one that draws
   outline?: WuwaOutline;
+  // The passes around the bangs the slot takes part in (bangs.ts)
+  bangs?: WuwaBangs;
   // Whether the part casts the character shadow (the section's castShadow)
   castShadow: boolean;
   // A slot the family draws nowhere: a pass it does not implement, or an empty material
@@ -143,6 +154,7 @@ export function wuwaSampledTextures(preset: WuwaPreset): string[] {
     const outlineTex = outline?.textures.MainTex;
     if (outlineTex) files.add(outlineTex);
   }
+  for (const file of wuwaBangsTextures(preset)) files.add(file);
   return [...files];
 }
 
@@ -183,6 +195,7 @@ export function createWuwaMaterial(
       bind(slot, material, parameter);
     }
     bind(WUWA_OUTLINE_TEXTURE_SLOT, outline, 'MainTex');
+    bind(WUWA_HET_TEXTURE_SLOT, wuwaStencilMask(preset, materialName), 'Mask');
   }
 
   const alphaMode: AlphaMode = material?.state.blendMode === 'BLEND_Masked' ? 'mask' : 'opaque';
@@ -214,6 +227,9 @@ export function createWuwaMaterial(
             params: wuwaParamValues(WUWA_OUTLINE_PARAMS, outline),
           }
         : undefined,
+    bangs: variant
+      ? wuwaBangs(preset, materialName, variant === 'face', WUWA_HET_TEXTURE_SLOT in textures)
+      : undefined,
     castShadow,
     hidden: !variant,
     alphaMode,

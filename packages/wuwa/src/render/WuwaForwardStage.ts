@@ -21,6 +21,12 @@ import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/sh
 import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
 import { type DrawItem, drawBindGroup } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import { WuwaMaterialBinder } from './binder';
+import {
+  WUWA_BANGS_LIST,
+  WUWA_OUTSIDE_STAMP_REF,
+  WuwaBangsPasses,
+  wuwaOutsideStampStencil,
+} from './WuwaBangsPasses';
 import { wuwaOutlineBindGroupLayout } from './resources';
 import { WUWA_OUTLINE_SHADER_ID } from './shaderModules';
 
@@ -31,14 +37,16 @@ export const WUWA_STAGE_LIST = {
    * opaque walk: what keeps a hull to the silhouette ring is its own part's depth, already down.
    */
   outline: 'outline',
+  ...WUWA_BANGS_LIST,
 } as const;
 
 const NO_DRAWS: DrawItem[] = [];
 
 /**
- * The wuwa draws that are not one main draw per material: the outline hulls. Their pipeline is
- * built here rather than through the semantic pipeline key, which cannot express front-face
- * culling; per material it binds the outline's own group 2 (WuwaMaterialBinder).
+ * The wuwa draws that are not one main draw per material: the outline hulls and the bangs passes
+ * (WuwaBangsPasses). The hulls' pipeline is built here rather than through the semantic pipeline
+ * key, which cannot express front-face culling; per material it binds the outline's own group 2
+ * (WuwaMaterialBinder).
  */
 export class WuwaForwardStage implements FamilyForwardStage {
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
@@ -50,10 +58,14 @@ export class WuwaForwardStage implements FamilyForwardStage {
 
   private readonly binder = new WuwaMaterialBinder();
   private readonly pipelines = new RenderPipelineCache(() => this.device);
+  private readonly bangs: WuwaBangsPasses;
 
-  constructor(private readonly globals: ForwardStageGlobals) {}
+  constructor(private readonly globals: ForwardStageGlobals) {
+    this.bangs = new WuwaBangsPasses(globals, this.binder);
+  }
 
   async preload(draws: FamilyStageDraws): Promise<void> {
+    await this.bangs.preload(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
     if (items.length === 0) return;
     for (const { renderable } of items) {
@@ -64,6 +76,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
   }
 
   async prepare(draws: FamilyStageDraws): Promise<void> {
+    await this.bangs.prepare(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
     const bound = new Map<string, GPUBindGroup>();
     for (const item of items) {
@@ -89,6 +102,16 @@ export class WuwaForwardStage implements FamilyForwardStage {
     frameData: FrameData,
   ): void {
     if (anchor !== 'afterOpaque') return;
+    this.bangs.encodeBeforeOutline(renderPass, draws, frameData);
+    this.encodeOutline(renderPass, draws, frameData);
+    this.bangs.encodeAfterOutline(renderPass, draws, frameData);
+  }
+
+  private encodeOutline(
+    renderPass: GPURenderPassEncoder,
+    draws: FamilyStageDraws,
+    frameData: FrameData,
+  ): void {
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
     if (items.length === 0) return;
 
@@ -97,6 +120,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
     let boundGeometryId: string | undefined;
     let boundMvpKey: string | undefined;
     renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
+    renderPass.setStencilReference(WUWA_OUTSIDE_STAMP_REF);
     for (const item of items) {
       const { renderable } = item;
       const geometry = item.geometry!;
@@ -169,6 +193,8 @@ export class WuwaForwardStage implements FamilyForwardStage {
             format: this.context.getDepthStencilFormat(),
             depthWriteEnabled: true,
             depthCompare: sceneDepthCompare('less-equal'),
+            // Off the HET stamp: there the hair in front leaves no depth for a hull to hide behind
+            ...wuwaOutsideStampStencil(),
           },
         };
       },

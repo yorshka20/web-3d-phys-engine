@@ -16,10 +16,13 @@ fn wuwa_desaturate(color: vec3<f32>, amount: f32) -> vec3<f32> {
     return mix(color, vec3<f32>(dot(color, WUWA_LUMA)), amount);
 }
 
-// Skin: the vertex color band (R at or above 0.9 is skin) where UseSkinMask_DYN is on, else
-// DefaultSkinFactor
-fn wuwa_skin_factor(vertex_color: vec4<f32>) -> f32 {
-    let banded = select(0.0, 1.0, vertex_color.r >= 0.9);
+// Skin: a band of the skin channel (at or above 0.9 is skin) where UseSkinMask_DYN is on, else
+// DefaultSkinFactor. The channel is TypeMask.x on cloth and body with UseTypeMask, vertex color R
+// on hair and face (the face permutations read COLOR even with UseTypeMask on).
+fn wuwa_skin_factor(vertex_color: vec4<f32>, uv: vec2<f32>, from_type_mask: bool) -> f32 {
+    let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, uv).x;
+    let channel = select(vertex_color.r, type_mask, from_type_mask);
+    let banded = select(0.0, 1.0, channel >= 0.9);
     return select(wuwa_material.default_skin_factor, banded, wuwa_material.use_skin_mask >= 0.5);
 }
 
@@ -82,7 +85,19 @@ fn wuwa_toon_terms(n: vec3<f32>, l: vec3<f32>, mask_y: f32) -> WuwaToonTerms {
 // The shadow color: SubsurfaceColor (SkinSubsurfaceColor on skin), pulled toward the ramp's
 // texel by RampInt. The ramp's u is the half-Lambert term, held under SolidShadow_RampPosition
 // where the texel is occluded; its v the material's row (RampPosition), 0.1 on skin.
-fn wuwa_shadow_color(ramp_u: f32, skin: f32) -> vec3<f32> {
+fn wuwa_ramp_texel(ramp_u: f32, skin: f32) -> vec3<f32> {
+    let v = mix(wuwa_material.ramp_position, 0.1, skin);
+    return textureSample(ramp_tex, ramp_tex_sampler, vec2<f32>(clamp(ramp_u, 0.0, 1.0), v)).rgb;
+}
+
+// How far the ramp's texel replaces the shadow color (and, by half, the lit albedo): RampInt on
+// hair, TypeMask.y elsewhere (a material without a TypeMask reads black: no ramp)
+fn wuwa_ramp_weight(uv: vec2<f32>, hair: bool) -> f32 {
+    let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, uv).y;
+    return select(type_mask, wuwa_material.ramp_int, hair);
+}
+
+fn wuwa_shadow_color(ramp_u: f32, skin: f32, weight: f32) -> vec3<f32> {
     let base = mix(
         wuwa_material.subsurface_color.rgb,
         wuwa_material.skin_subsurface_color.rgb,
@@ -90,49 +105,86 @@ fn wuwa_shadow_color(ramp_u: f32, skin: f32) -> vec3<f32> {
     );
     var color = base;
     if wuwa_material.use_ramp >= 0.5 {
-        let v = mix(wuwa_material.ramp_position, 0.1, skin);
-        let ramp = textureSample(ramp_tex, ramp_tex_sampler, vec2<f32>(clamp(ramp_u, 0.0, 1.0), v)).rgb;
-        color = mix(base, ramp, wuwa_material.ramp_int);
+        color = mix(base, wuwa_ramp_texel(ramp_u, skin), weight);
     }
     return wuwa_desaturate(color, wuwa_material.desaturation);
 }
 
-fn wuwa_ramp_u(terms: WuwaToonTerms) -> f32 {
-    let solid = min(max(terms.half_lambert, 0.0), wuwa_material.solid_shadow_ramp_position);
-    return mix(solid, terms.half_lambert, terms.occlusion);
+// The albedo the combine lights (GBufferC): the base color pulled toward the same ramp texel by
+// half of `weight`. The base pass writes lerp(base, 0.5 x (2 base + y (ramp - base)), skin): only
+// skin takes the ramp, so callers pass y x skin (hair, whose GBufferC has no ramp, passes 0). The
+// deferred pass reads it back as is, so the half is a blend weight, not an encoding. `base` comes
+// desaturated, so the ramp is too.
+fn wuwa_lit_albedo(base: vec3<f32>, ramp_u: f32, skin: f32, weight: f32) -> vec3<f32> {
+    // Not branching on `weight`: it is sampled, and textureSample needs uniform control flow
+    if wuwa_material.use_ramp < 0.5 {
+        return base;
+    }
+    let ramp = wuwa_desaturate(wuwa_ramp_texel(ramp_u, skin), wuwa_material.desaturation);
+    return mix(base, ramp, weight * 0.5);
 }
 
-// The lit term: the GBuffer's LitFunc (0.5 + 0.5 x occlusion x smoothstep about ShadowProcess,
-// darkened by SolidShadowStrength where occluded), as the deferred pass reads it back:
-// smoothstep of (2 LitFunc - 1)
-fn wuwa_lit_from_terms(terms: WuwaToonTerms) -> f32 {
+// The dump's preshader constant f_1848 is ShadowProcess, so the terminator lands on the ramp's
+// middle whatever ShadowProcess is (the 2.4.0 capture subtracts the same centre)
+fn wuwa_ramp_u(terms: WuwaToonTerms) -> f32 {
+    let solid = min(max(terms.half_lambert, 0.0), wuwa_material.solid_shadow_ramp_position);
+    return mix(solid, terms.half_lambert, terms.occlusion) + 0.5 - wuwa_material.shadow_process;
+}
+
+// The GBuffer's LitFunc: 0.5 + 0.5 x the occlusion's top band x smoothstep about ShadowProcess,
+// darkened by SolidShadowStrength where occluded. The preshader constants of the dump are
+// ShadowProcess -+ ShadowWidth (f_1872, f_1868) and 1 - SolidShadowWidth and SolidShadowWidth
+// (f_1880, f_1888), as the 2.4.0 capture's material buffer shows them.
+fn wuwa_lit_func(terms: WuwaToonTerms) -> f32 {
     let lo = wuwa_material.shadow_process - wuwa_material.shadow_width;
     let hi = wuwa_material.shadow_process + wuwa_material.shadow_width;
     let edge = wuwa_smooth01(clamp((terms.half_lambert - lo) / max(hi - lo, 1e-4), 0.0, 1.0));
-    let lit_func = (terms.occlusion * edge * 0.5 + 0.5) *
+    let band = max(wuwa_material.solid_shadow_width, 1e-4);
+    let open = clamp((terms.occlusion - (1.0 - band)) / band, 0.0, 1.0);
+    return (open * edge * 0.5 + 0.5) *
         (1.0 + (terms.occlusion - 1.0) * wuwa_material.solid_shadow_strength);
-    return wuwa_lit_from_func(lit_func);
+}
+
+// The lit term as the deferred pass reads LitFunc back: smoothstep of (2 LitFunc - 1)
+fn wuwa_lit_from_terms(terms: WuwaToonTerms) -> f32 {
+    return wuwa_lit_from_func(wuwa_lit_func(terms));
+}
+
+// The deferred pass's darkening of the ambient where LitFunc falls under one half (occluded
+// texels): 0.7 + 0.3 x smoothstep(2 LitFunc)
+fn wuwa_ambient_occlusion(terms: WuwaToonTerms) -> f32 {
+    return 0.7 + 0.3 * wuwa_smooth01(clamp(wuwa_lit_func(terms) * 2.0, 0.0, 1.0));
 }
 
 fn wuwa_lit_from_func(lit_func: f32) -> f32 {
     return wuwa_smooth01(clamp(lit_func * 2.0 - 1.0, 0.0, 1.0));
 }
 
-// The deferred combine's toon core under the key light, with the baked environment's
-// irradiance standing in for the character's ambient light
+// The deferred toon pass's combine (WWToonChara, its default path with no cast shadow): the lit
+// side is the albedo under the key light alone; the shadow side the character's flat ambient
+// color plus ShadowLightShare of the key light through the shadow color. The ambient is the
+// character's (GlobalCharacterAmbientColor), not the scene's irradiance, and never reaches the
+// lit side. Both colors are the calibration block's (render/calibration.ts).
+fn wuwa_toon_combine_occluded(
+    base: vec3<f32>,
+    shadow_color: vec3<f32>,
+    lit: f32,
+    ambient_occlusion: f32,
+) -> vec3<f32> {
+    let light = scene_lighting.light_color.rgb * wuwa_material.character_light;
+    let ambient = wuwa_material.character_ambient * wuwa_material.ambient_intensity;
+    let shade = ambient * ambient_occlusion + light * shadow_color * wuwa_material.shadow_light_share;
+    return base * mix(shade, light, lit);
+}
+
 fn wuwa_toon_combine(
     base: vec3<f32>,
     shadow_color: vec3<f32>,
     lit: f32,
     n: vec3<f32>,
 ) -> vec3<f32> {
-    let light = scene_lighting.light_color.rgb;
-    let ambient = env_irradiance(n) * WUWA_AMBIENT_SHARE;
-    return base * (mix(shadow_color, vec3<f32>(1.0), lit) * light + ambient * shadow_color);
+    return wuwa_toon_combine_occluded(base, shadow_color, lit, 1.0);
 }
-
-// The ambient light's share of the shading (a guess: the deferred pass's GI is not in the dump)
-const WUWA_AMBIENT_SHARE: f32 = 0.25;
 
 // The material's object frame in world space: the model matrix, composed with the posed frame of
 // the head joint for the face (wuwa_material.object_frame_joint, -1 for the model's own). A

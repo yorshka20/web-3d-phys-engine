@@ -1,6 +1,7 @@
 import type { ParamDefinition, ParamSchema } from '@renderer/params/schema';
 import { type ParamLayout, paramLayout, paramStructWGSL } from '@renderer/params/layout';
 import type { WuwaPresetMaterial } from '../../formats/preset';
+import { WUWA_CALIBRATION, type WuwaCalibrationName } from '../calibration';
 
 // The material uniform blocks of the family, declared once: each field names the WGSL member, the
 // cooked value it comes from (a float, color or static switch of the slot's preset material, by
@@ -15,23 +16,28 @@ type Source =
   // Set by the family itself, not read from the cooked material
   | { derived: true };
 
-interface WuwaParam {
+export interface WuwaParam {
   source: Source;
   definition: ParamDefinition;
 }
 
-const scalar = (name: string, value: number): WuwaParam => ({
+export const scalar = (name: string, value: number): WuwaParam => ({
   source: { scalar: name },
   definition: { type: 'f32', default: value },
 });
-const vector = (name: string, value: readonly number[]): WuwaParam => ({
+export const vector = (name: string, value: readonly number[]): WuwaParam => ({
   source: { vector: name },
   definition: { type: 'vec4', default: value },
 });
 // A static switch as a 0 / 1 float: the shader blends by it instead of branching
-const toggle = (name: string, value = false): WuwaParam => ({
+export const toggle = (name: string, value = false): WuwaParam => ({
   source: { switch: name },
   definition: { type: 'f32', default: value ? 1 : 0 },
+});
+// A value of the calibration block (render/calibration.ts), the same for every material
+const calibrated = (name: WuwaCalibrationName): WuwaParam => ({
+  source: { derived: true },
+  definition: WUWA_CALIBRATION[name],
 });
 
 /** The main pass's block (`WuwaMaterialParams`, group 2 binding 0). */
@@ -55,6 +61,9 @@ export const WUWA_MATERIAL_PARAMS = {
   shadow_color_dark: scalar('AniSwitch_ShadowColorDark', 1),
   shadow_color_bright: scalar('AniSwitch_ShadowColorBright', 1),
   desaturation: scalar('Desaturation', 0),
+  // The emission mask MainTex.a x OpacityIntensity, decoded above DecodeSpecThreshold
+  decode_spec_threshold: scalar('DecodeSpecThreshold', 0.9),
+  opacity_intensity: scalar('OpacityIntensity', 1),
 
   // The lit term: n.l biased by the mask's shadow offset, then smoothstepped about ShadowProcess
   solid_shadow_process: scalar('SolidShadowProcess', 0.2),
@@ -64,6 +73,8 @@ export const WUWA_MATERIAL_PARAMS = {
   shadow_process: scalar('ShadowProcess', 0.5),
   shadow_width: scalar('ShadowWidth', 0.03),
   solid_shadow_strength: scalar('SolidShadowStrength', 1),
+  // The occlusion's top band that still takes the lit edge
+  solid_shadow_width: scalar('SolidShadowWidth', 0.1),
   // The ramp: u the biased n.l (held under SolidShadow_RampPosition in occluded texels), v the row
   solid_shadow_ramp_position: scalar('SolidShadow_RampPosition', 0.2),
   ramp_position: scalar('RampPosition', 0.5),
@@ -71,9 +82,13 @@ export const WUWA_MATERIAL_PARAMS = {
   // Face: the SDF threshold's softness
   sdf_smoothness: scalar('SDFSmoothness', 0.02),
   light_emissive_int: scalar('LightEmissiveInt', 0),
+  // The screen-space rim's width (GBuffer RT6.x, read by the deferred toon pass); 0 draws none
+  toon_rim_width: scalar('ToonRimWidth', 0.03),
 
   use_normal_map: toggle('UseNormalMap'),
   use_toon_mask: toggle('UseToonMask'),
+  // Skin is read from TypeMask.x instead of vertex color R
+  use_type_mask: toggle('UseTypeMask'),
   use_ramp: toggle('UseRampColor'),
   use_sdf_shadow: toggle('UseSDFShadow'),
   use_toon_specular: toggle('UseToonSpecular'),
@@ -83,6 +98,13 @@ export const WUWA_MATERIAL_PARAMS = {
   // in; -1: the model's own frame (WuwaMaterialDescriptor.objectFrameJoint)
   object_frame_joint: { source: { derived: true }, definition: { type: 'f32', default: -1 } },
   alpha_cutoff: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+
+  // The deferred combine's lights (calibration block)
+  character_light: calibrated('character_light'),
+  character_rim: calibrated('character_rim'),
+  character_ambient: calibrated('character_ambient'),
+  ambient_intensity: calibrated('ambient_intensity'),
+  shadow_light_share: calibrated('shadow_light_share'),
 } as const satisfies Record<string, WuwaParam>;
 
 /** The outline hull's block (`WuwaOutlineParams`), from the section's OL_* pass material. */
@@ -96,13 +118,23 @@ export const WUWA_OUTLINE_PARAMS = {
   outline_use_main_tex: toggle('UseMainTex'),
   // Vertex color G scales the width
   outline_use_vertex_green: toggle('UseVertexGreen_OutlineWidth'),
+  // Metres of hull per OutlineWidth unit at a metre from the camera (calibration block)
+  outline_unit: calibrated('outline_unit'),
+  character_ambient: calibrated('character_ambient'),
+  ambient_intensity: calibrated('ambient_intensity'),
+  // Vertex color B pushes the hull back along the view ray by B x InnerOutlineMulti x
+  // InnerOutlineOffset centimetres, sinking it behind the surface in front: the strokes inside
+  // the silhouette (UseVertexColorB_InnerOutline)
+  outline_use_inner: toggle('UseVertexColorB_InnerOutline'),
+  inner_outline_multi: scalar('InnerOutlineMulti', 0),
+  inner_outline_offset: scalar('InnerOutlineOffset', 0),
 } as const satisfies Record<string, WuwaParam>;
 
 export type WuwaMaterialParamName = keyof typeof WUWA_MATERIAL_PARAMS;
 export type WuwaOutlineParamName = keyof typeof WUWA_OUTLINE_PARAMS;
 export type WuwaParamValues = Record<string, number | readonly number[]>;
 
-function schemaOf(table: Readonly<Record<string, WuwaParam>>): ParamSchema {
+export function schemaOf(table: Readonly<Record<string, WuwaParam>>): ParamSchema {
   return Object.fromEntries(
     Object.entries(table).map(([name, { definition }]) => [name, definition]),
   );
