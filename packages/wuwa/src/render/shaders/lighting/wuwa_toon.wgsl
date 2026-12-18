@@ -180,6 +180,19 @@ fn wuwa_lit_edge(terms: WuwaToonTerms) -> f32 {
     return open * edge;
 }
 
+// M_CharV2_Com's LitFunc occlusion: the occluded band is replaced by a backlight term, the light
+// and the view facing each other across the horizontal plane
+fn wuwa_backlit_occlusion(solid: f32, l: vec3<f32>, v: vec3<f32>) -> f32 {
+    let flat_l = vec2<f32>(l.x, l.z);
+    let flat_v = vec2<f32>(v.x, v.z);
+    let against = (clamp(
+        dot(flat_l / max(length(flat_l), 1e-4), flat_v / max(length(flat_v), 1e-4)),
+        -1.0,
+        -0.25,
+    ) + 1.0) * 1.3333334;
+    return against * against * (1.0 - solid) + solid;
+}
+
 // The lit term as the deferred pass reads LitFunc back: smoothstep of (2 LitFunc - 1)
 fn wuwa_lit_from_terms(terms: WuwaToonTerms) -> f32 {
     return wuwa_lit_from_func(wuwa_lit_func(terms));

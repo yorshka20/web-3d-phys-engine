@@ -38,11 +38,30 @@ fn wuwa_fur_alpha(input: GLTFVertexOutput, front_facing: bool) -> f32 {
     return mix(1.0, edge_on, root) * (1.0 - root * range) * strand * wuwa_material.fur_alpha_intensity;
 }
 
-fn wuwa_opacity(input: GLTFVertexOutput, main_alpha: f32, front_facing: bool) -> f32 {
+// `own_alpha` is the opacity without fur: MainTex.a on M_Char_Com, TypeMask.x x OpacityIntensity on
+// M_CharV2_Com
+fn wuwa_opacity(input: GLTFVertexOutput, own_alpha: f32, front_facing: bool) -> f32 {
     let fur = wuwa_fur_alpha(input, front_facing);
     if wuwa_material.use_furry < 0.5 && wuwa_material.use_main_tex_alpha < 0.5 {
-        return main_alpha;
+        return own_alpha;
     }
     let type_alpha = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
     return fur * mix(1.0, type_alpha * wuwa_material.opacity_intensity, wuwa_material.use_main_tex_alpha);
+}
+
+// M_CharV2_Com's clip. Its opacity is TypeMask.x x OpacityIntensity: MainTex.a holds the shadow
+// and emission masks there, so a painted shadow is no hole. UseTranslucent (sheer cloth) keeps a
+// share of the pixels equal to the opacity over 0.8333, a noise per pixel that TAA blends.
+fn wuwa_v2_clip(input: GLTFVertexOutput, type_alpha: f32, front_facing: bool) {
+    let alpha = wuwa_opacity(input, type_alpha * wuwa_material.opacity_intensity, front_facing);
+    if wuwa_material.use_translucent < 0.5 || wuwa_material.use_furry >= 0.5 {
+        wuwa_alpha_clip(alpha);
+        return;
+    }
+    let pixel = input.position.xy + vec2<f32>(scene_lighting.frame_params.x);
+    let noise = fract(52.982918 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let coverage = mix(wuwa_material.translucent_dither, 1.0, alpha);
+    if wuwa_material.alpha_cutoff > 0.0 && coverage < 0.8333 * (1.0 - noise) {
+        discard;
+    }
 }

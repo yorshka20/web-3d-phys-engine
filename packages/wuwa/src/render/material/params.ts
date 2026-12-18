@@ -41,6 +41,12 @@ const regions = (quantity: string, value: number): WuwaParam =>
     [0, 1, 2, 3].map((region) => `${region}_${quantity}`),
     [value, value, value, value],
   );
+// M_CharV2_Com's hair: one quantity of its three highlight bands
+const bands = (quantity: string, value: number): WuwaParam =>
+  pack(
+    [0, 1, 2].map((band) => `${band}_${quantity}`),
+    [value, value, value, 0],
+  );
 // A static switch as a 0 / 1 float: the shader blends by it instead of branching
 export const toggle = (name: string, value = false): WuwaParam => ({
   source: { switch: name },
@@ -120,6 +126,9 @@ export const WUWA_MATERIAL_PARAMS = {
   // (FurBlendUseVertexRFade), clipped where the card turns edge-on (UseTangentClip, MIN..MAX)
   // and by FurRangeStep; UseMainTexAlpha takes TypeMask.x x OpacityIntensity as the opacity
   use_furry: toggle('UseFurry'),
+  // Sheer cloth: the opacity dithers (wuwa_v2_clip)
+  use_translucent: toggle('UseTranslucent'),
+  translucent_dither: scalar('TranslucentDitherVaule', 0),
   use_tangent_clip: toggle('UseTangentClip'),
   use_main_tex_alpha: scalar('UseMainTexAlpha', 0),
   use_vertex_color: scalar('UseVertexColor', 0),
@@ -201,6 +210,41 @@ export const WUWA_MATERIAL_PARAMS = {
   matcap_color: vector('MatcapColor', [1, 1, 1, 1]),
   pbr_specular_color: vector('PBRSpecularColor', [1, 1, 1, 1]),
   pbr_indirect_color: vector('PBRIndirectColor', [1, 1, 1, 1]),
+
+  // M_CharV2_Com (ToonHair): three highlight bands across the strands, band i in component i.
+  // Each is centred at Position along the strand, Width wide (narrowed by Scale as the strand
+  // turns sideways, at least to ScaleArea) and moved by the camera's pitch (FlowMin) and at
+  // grazing views (EdgeLift); two noises jitter its edges
+  use_hair_highlight: toggle('UseHairHighlight'),
+  hair_position: bands('Position', 0.5),
+  hair_width: bands('Width', 0.1),
+  hair_scale: bands('Scale', 0.3),
+  hair_scale_area: bands('ScaleArea', 0),
+  hair_flow_min: bands('FlowMin', 0),
+  hair_edge_lift: bands('EdgeLift', 0),
+  hair_middle_mute: bands('UseMiddleMute', 0),
+  hair_use_noise: bands('UseNoise', 0),
+  hair_use_noise_offset: bands('UseNoiseOffset', 0),
+  hair_noise_up: bands('NoiseUpIntensity', 0),
+  hair_noise_down: bands('NoiseDownIntensity', 0),
+  hair_noise: pack(['1_TilingU', '1_OffsetU', '1_Intensity'], [1, 0, 1, 0]),
+  hair_noise2: pack(['2_TilingU', '2_OffsetU', '2_Intensity'], [1, 0, 1, 0]),
+  // Which of MaskTex.x / z and of the N.V row's r / g weighs a band; its strength lit and shaded
+  hair_mask_channel: bands('HairMaskChannel', 0),
+  hair_rim_hidden: bands('HairRimHiddenChannel', 0),
+  hair_intensity: bands('HighlightColorIntensity', 1),
+  hair_intensity_dark: bands('HighlightColorIntensity_Dark', 1),
+  hair_highlight_use_add: scalar('UseAdd', 0),
+  hair_highlight_use_emission: scalar('HighlightUseEmission', 0),
+  hair_ramp_index: scalar('RampIndex', 0),
+  // The hue shift of one layer (HueShiftChannel: 0 the base color, 1..3 a band)
+  use_hue_shift: toggle('UseHueShift'),
+  hue_shift_color: vector('HueShiftColor', [1, 1, 1, 0]),
+  hue_shift: pack(['HueIntensity', 'HueTilling', 'HueOffset', 'HueShiftChannel'], [1, 1, 0, 0]),
+  hue_shift_view: pack(
+    ['NoV/NoHBlend', 'NoV/H Power', 'HueShiftFlip', '2D/3DSwitch'],
+    [0, 1, 0, 1],
+  ),
 
   // Glass (M_Char_BlurTransLucentGlass): the opacity is MainTex.a x OpacityIntensity or, where
   // more, GlassOpacity plus a fifth of the edge, the fresnel term smoothstepped from

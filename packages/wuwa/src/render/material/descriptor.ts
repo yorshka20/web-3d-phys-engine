@@ -26,6 +26,7 @@ export const WUWA_SHADER_VARIANTS = [
   'common',
   'common_v2',
   'hair',
+  'hair_v2',
   'face',
   'eye',
   'glass',
@@ -255,17 +256,20 @@ export function createWuwaMaterial(
 /** The joint the face shades in when the preset names none: the Biped rig's head bone. */
 export const WUWA_HEAD_JOINT = 'Bip001Head';
 
-/** Points a face material at its skin's head joint (palette index in `jointNames`). */
+// The face and eye read the light in the head's frame, M_CharV2_Com's hair the camera's pitch
+const HEAD_FRAME_VARIANTS: ReadonlySet<WuwaShaderVariant> = new Set(['face', 'eye', 'hair_v2']);
+
+/** Points a face, eye or V2 hair material at its skin's head joint (palette index in `jointNames`). */
 export function wuwaResolveObjectFrame(
   material: WuwaMaterialDescriptor,
   jointNames: readonly string[],
   headJoint = WUWA_HEAD_JOINT,
 ): void {
-  if (material.variant !== 'face' && material.variant !== 'eye') return;
+  if (!HEAD_FRAME_VARIANTS.has(material.variant)) return;
   const joint = jointNames.indexOf(headJoint);
   if (joint < 0) {
     console.warn(
-      `[wuwa] ${material.materialName}: skin has no ${headJoint}, the face shadow stays in the model frame`,
+      `[wuwa] ${material.materialName}: skin has no ${headJoint}, it is shaded in the model frame`,
     );
     return;
   }

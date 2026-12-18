@@ -42,9 +42,9 @@ fn wuwa_overlay(base: vec3<f32>, blend: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
-    wuwa_alpha_clip(wuwa_opacity(input, main.a, front_facing));
     let nrm = textureSample(normal_tex, normal_tex_sampler, input.uv0);
     let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0);
+    wuwa_v2_clip(input, type_mask.x, front_facing);
     let id = u32(textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x * 255.5);
     let primary = id & 15u;
     let secondary = id >> 4u;
@@ -230,16 +230,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     );
     let shadow_color = wuwa_desaturate(mix(subsurface, ramp, ramp_int), wuwa_material.desaturation);
 
-    // LitFunc: the occluded band is replaced by a backlight term, the light and the view facing
-    // each other across the horizontal plane
-    let flat_l = vec2<f32>(l.x, l.z);
-    let flat_v = vec2<f32>(v.x, v.z);
-    let against = (clamp(
-        dot(flat_l / max(length(flat_l), 1e-4), flat_v / max(length(flat_v), 1e-4)),
-        -1.0,
-        -0.25,
-    ) + 1.0) * 1.3333334;
-    let occluded = against * against * (1.0 - solid) + solid;
+    let occluded = wuwa_backlit_occlusion(solid, l, v);
     let lit_func = (1.0 + (occluded - 1.0) * wuwa_material.solid_shadow_strength) *
         (lit * 0.5 + 0.5);
 

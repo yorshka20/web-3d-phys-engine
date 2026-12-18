@@ -37,6 +37,10 @@ const VARIANT_MAIN: Record<WuwaShaderVariant, { fileName: string; description: s
     description: 'Wuwa M_CharV2_Com MSM_ToonCommon (region table PBR)',
   },
   hair: { fileName: 'materials/WuwaCommon.wgsl', description: 'Wuwa MSM_ToonHair' },
+  hair_v2: {
+    fileName: 'materials/WuwaHairV2.wgsl',
+    description: 'Wuwa M_CharV2_Com MSM_ToonHair (highlight bands)',
+  },
   face: { fileName: 'materials/WuwaFace.wgsl', description: 'Wuwa MSM_ToonFace (SDF face shadow)' },
   eye: { fileName: 'materials/WuwaEye.wgsl', description: 'Wuwa M_Char_Eye' },
   glass: { fileName: 'materials/WuwaGlass.wgsl', description: 'Wuwa translucent glass' },

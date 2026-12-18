@@ -24,6 +24,14 @@ const TEXTURE_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>
   M_Char_Aimisi_Heart: { MainTex: 'BaseCol' },
 };
 
+// M_CharV2_Com's hair textures, in slots its shader has no other use for: with the shading
+// frame's own textures, a slot each would pass the 16 a WebGPU shader stage is sure to have
+const HAIR_V2_ALIASES: Readonly<Record<string, string>> = {
+  HeightLightMap: 'HairRamp',
+  MatCapTex: 'HairUVMap',
+  RegionIDTex: 'HairNoise',
+};
+
 function revealed(material: WuwaPresetMaterial): boolean {
   return (material.floats.XingHenControl ?? 0) >= 0.5;
 }
@@ -33,7 +41,7 @@ function toonVariant(shader: string, shadingModel: string): WuwaShaderVariant | 
     case 'MSM_ToonFace':
       return 'face';
     case 'MSM_ToonHair':
-      return 'hair';
+      return shader === 'M_CharV2_Com' ? 'hair_v2' : 'hair';
     case 'MSM_ToonCommon':
       return shader === 'M_CharV2_Com' ? 'common_v2' : 'common';
     default:
@@ -61,5 +69,7 @@ export function wuwaHiddenAtRest(material: WuwaPresetMaterial): boolean {
 
 /** The texture parameter of `material` a slot reads, by the slot's UE parameter name. */
 export function wuwaTextureParameter(material: WuwaPresetMaterial, parameter: string): string {
-  return TEXTURE_ALIASES[material.shader]?.[parameter] ?? parameter;
+  const aliases =
+    wuwaBaseVariant(material) === 'hair_v2' ? HAIR_V2_ALIASES : TEXTURE_ALIASES[material.shader];
+  return aliases?.[parameter] ?? parameter;
 }
