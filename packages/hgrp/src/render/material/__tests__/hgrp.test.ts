@@ -1188,6 +1188,23 @@ describe('packHGRPParams', () => {
     expect(packed[MATERIAL_PARAMS_F32_INDEX.face_rim_off_scale]).toBeCloseTo(0.5);
   });
 
+  it('packs the alpha clip of a transparent material that tests alpha, but of no fur shell', () => {
+    const cutoff = (overrides: Partial<HGRPMaterialDescriptor>) =>
+      packHGRPParams(
+        HGRP_MATERIAL_PARAMS_LAYOUT,
+        material('CharacterNPR', { alphaMode: 'blend', alphaCutoff: 0.1, ...overrides }),
+      )[MATERIAL_PARAMS_F32_INDEX.alpha_cutoff];
+    expect(cutoff({ floats: { _SurfaceType: 1 } })).toBe(0);
+    expect(cutoff({ floats: { _SurfaceType: 1, _EnableAlphaTest: 1 } })).toBeCloseTo(0.1);
+    expect(cutoff({ floats: { _SurfaceType: 1, _AlphaClip: 1 } })).toBeCloseTo(0.1);
+    expect(
+      cutoff({
+        floats: { _SurfaceType: 1, _EnableAlphaTest: 1 },
+        permutation: { variant: 'CharacterNPR', enabled: ['fur'] },
+      }),
+    ).toBe(0);
+  });
+
   it('decodes stored colors per the Unity color-space rule and leaves vectors and [HDR] colors alone', () => {
     // Mathf.GammaToLinearSpace: sRGB curve below 1, pow 2.2 above it (an HDR [Gamma] tint)
     expect(unityGammaToLinear(0.04045)).toBeCloseTo(0.04045 / 12.92, 6);

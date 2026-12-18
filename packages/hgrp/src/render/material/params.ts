@@ -120,9 +120,18 @@ export function hgrpHairYieldsWhole(material: HGRPMaterialDescriptor): boolean {
   );
 }
 
-// alpha_cutoff doubles as the clip switch: 0 disables the discard in the shader.
+// alpha_cutoff doubles as the clip switch: 0 disables the discard in the shader. The clip is the
+// alpha test's own switch, whatever the surface type: a transparent material that also tests
+// alpha discards below the threshold in its blended draw, so the texels it leaves out write no
+// depth over what is drawn after it. A fur shell is the exception: what it leaves out is its
+// coverage's to say, and its base alpha is tested nowhere.
 function packAlphaCutoff(material: HGRPMaterialDescriptor): number {
-  return material.alphaMode === 'mask' ? material.alphaCutoff : 0;
+  if (hgrpPermutationEnables(material.permutation, 'fur')) return 0;
+  const tests =
+    material.alphaMode === 'mask' ||
+    (material.alphaMode === 'blend' &&
+      (material.floats._AlphaClip === 1 || material.floats._EnableAlphaTest === 1));
+  return tests ? material.alphaCutoff : 0;
 }
 
 // VFX_CHARACTER_DISSOLVE's properties, declared alike by the CharacterNPR family and
@@ -190,7 +199,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       subsystem: 'surface',
       params: [],
       pack: packAlphaCutoff,
-      comment: '_AlphaClipThreshold when alphaMode is mask; 0.0 = alpha clip disabled',
+      comment: '_AlphaClipThreshold when the material tests alpha; 0.0 = alpha clip disabled',
     },
     f32(
       'shadow_color_brightness',
