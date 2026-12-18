@@ -174,7 +174,11 @@ export function createCheckerboardShaderModule(): CheckerboardShaderModule {
       'core/uniforms.wgsl',
       'core/vertex_types.wgsl',
       'bindings/simple_bindings.wgsl',
+      'bindings/shading_frame_bindings.wgsl',
+      'lighting/scene_light.wgsl',
+      'lighting/scene_shadow.wgsl',
     ],
+    shadingFrame: true,
     compilationOptions: {
       vertexFormat: ['full'],
       defines: {

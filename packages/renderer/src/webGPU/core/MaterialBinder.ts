@@ -34,6 +34,8 @@ import { BufferType } from './types';
 export interface MaterialBindings {
   group2?: GPUBindGroup;
   group3?: GPUBindGroup;
+  // Group 3 is the shading frame, which the pass drawing the material supplies
+  shadingFrame?: boolean;
 }
 
 // What material resolution reads off a draw: the material and its identity key. A mesh
@@ -101,6 +103,12 @@ export class MaterialBinder {
     const family = this.families.of(renderable.material.materialType);
     if (family) {
       return { group2: family.bindMaterial(renderable) };
+    }
+    if (this.shaderManager.readsShadingFrame(renderable.material.customShaderId)) {
+      return {
+        group2: this.ensureRegularMaterialBindGroup(renderable) ?? undefined,
+        shadingFrame: true,
+      };
     }
     return {
       group2: this.ensureTextureBindGroup(renderable),

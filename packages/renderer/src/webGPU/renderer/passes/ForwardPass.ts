@@ -446,10 +446,15 @@ export class ForwardPass {
       return;
     }
     const bindings = await this.materialBinder.ensureMaterialBindings(source);
-    // Group 3 of a material family's and a glTF material's pipelines is pass-level state (the
-    // shading frame: scene lighting, prepass depth), so the pass completes the binding plan
-    // here — the encode walk below binds whatever prepare resolved, with no per-family knowledge.
-    if (source.material.materialType === 'gltf' || this.families.of(source.material.materialType)) {
+    // Group 3 of a material family's, a glTF material's and a shading-frame shader's pipelines is
+    // pass-level state (the shading frame: scene lighting, prepass depth), so the pass completes
+    // the binding plan here — the encode walk below binds whatever prepare resolved, with no
+    // per-family knowledge.
+    if (
+      bindings.shadingFrame ||
+      source.material.materialType === 'gltf' ||
+      this.families.of(source.material.materialType)
+    ) {
       bindings.group3 = this.targets.getShadingFrameBindGroup();
     }
     frame.materials.set(source.materialKey, bindings);
