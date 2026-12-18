@@ -1,0 +1,43 @@
+import {
+  resetWuwaCalibration,
+  WUWA_CALIBRATION,
+  wuwaCalibration,
+} from '@wuwa/render/calibration';
+import { ParamFields } from '../hgrp/components/ParamFields';
+import { ResetButton } from '../hgrp/components/ControlFields';
+import { useText } from '../hgrp/components/hooks';
+import type { Text } from '../i18n/text';
+
+const LABELS: Readonly<Record<string, Text>> = {
+  characterAmbient: { zh: '角色环境光', en: 'Character ambient' },
+  ambientIntensity: { zh: '环境光强度', en: 'Ambient intensity' },
+  shadowLightShare: { zh: '暗部主光份额', en: 'Key light in shadow' },
+  outlineUnit: { zh: '描边宽度单位 (m)', en: 'Outline unit (m)' },
+  reset: { zh: '恢复默认', en: 'Reset' },
+};
+
+/** The wuwa family's calibration block: the values a game screenshot is matched with. */
+export function CalibrationFields({ onChange }: { onChange: () => void }) {
+  const tx = useText();
+  const labels = Object.fromEntries(Object.entries(LABELS).map(([key, text]) => [key, tx(text)]));
+  return (
+    <div className="hgrp-field-list">
+      <ParamFields
+        schema={WUWA_CALIBRATION}
+        values={wuwaCalibration}
+        labels={labels}
+        onChange={(name, value) => {
+          (wuwaCalibration as Record<string, unknown>)[name] = value;
+          onChange();
+        }}
+      />
+      <ResetButton
+        label={labels.reset}
+        onClick={() => {
+          resetWuwaCalibration();
+          onChange();
+        }}
+      />
+    </div>
+  );
+}

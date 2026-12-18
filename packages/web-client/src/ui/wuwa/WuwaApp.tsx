@@ -43,8 +43,21 @@ import {
   LightingFields,
   PostFields,
 } from '../workbench/sceneFields';
+import { ClipBrowser } from '../workbench/ClipBrowser';
+import { EmptyStageHint } from '../workbench/EmptyStageHint';
+import {
+  LoadBar,
+  LoadCard,
+  LoadDetail,
+  LoadStack,
+  ProgressBar,
+  loadFraction,
+  loadPhaseText,
+} from '../workbench/LoadProgress';
 import { RosterPanel } from '../workbench/Roster';
+import { CalibrationFields } from './CalibrationFields';
 import { captureScene } from '../workbench/screenshot';
+import { Transport } from '../workbench/Transport';
 
 type InspectorTab = 'stage' | 'scene' | 'camera' | 'debug';
 
@@ -52,6 +65,7 @@ interface WuwaLayout {
   rosterOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTab;
+  transportOpen: boolean;
   fpsVisible: boolean;
   shortcutsOpen: boolean;
 }
@@ -60,6 +74,7 @@ export const wuwaLayout = createStore<WuwaLayout>()(() => ({
   rosterOpen: true,
   inspectorOpen: false,
   inspectorTab: 'stage',
+  transportOpen: true,
   fpsVisible: false,
   shortcutsOpen: false,
 }));
@@ -69,11 +84,14 @@ export function WuwaApp({ controls }: { controls: WuwaControls }) {
   return (
     <Theme appearance="dark" accentColor="amber" grayColor="slate" radius="medium" scaling="90%">
       <div className="hgrp-workbench">
+        <LoadToast />
         <TopBar />
+        <EmptyHint />
         <Roster controls={controls} />
         <SiteCorner />
         <ViewportCorner />
         <Inspector world={controls.world} />
+        <WuwaTransport controls={controls} />
         <ShortcutsButton onOpen={() => wuwaLayout.setState({ shortcutsOpen: true })} />
         <ShortcutsDialog
           open={shortcutsOpen}
@@ -89,6 +107,7 @@ function Roster({ controls }: { controls: WuwaControls }) {
   const characters = useStore(wuwaStage, (s) => s.characters);
   const onStage = useStore(wuwaStage, (s) => s.onStage);
   const loading = useStore(wuwaStage, (s) => s.loading);
+  const progress = useStore(wuwaStage, (s) => s.progress);
   const focused = useStore(wuwaStage, (s) => s.focused);
   const report = (id: string) => (error: unknown) => console.error(`[wuwa] ${id}:`, error);
   return (
@@ -101,6 +120,9 @@ function Roster({ controls }: { controls: WuwaControls }) {
         onStage: onStage.includes(id),
         focused: id === focused,
         loading: loading.includes(id),
+        trailing:
+          loading.includes(id) &&
+          (progress[id] ? <LoadBar progress={progress[id]} /> : <ProgressBar value={undefined} />),
       }))}
       open={open}
       onOpenChange={(rosterOpen) => wuwaLayout.setState({ rosterOpen })}
@@ -369,6 +391,7 @@ function ViewportCorner() {
 function StageTab() {
   const bump = useBump();
   const t = useMessages().stage;
+  const tx = useText();
   return (
     <LazyAccordion
       sections={[
@@ -377,6 +400,11 @@ function StageTab() {
           title: t.lighting,
           defaultOpen: true,
           render: () => <LightingFields onChange={bump} />,
+        },
+        {
+          id: 'calibration',
+          title: tx({ zh: '卡通着色校准', en: 'Toon calibration' }),
+          render: () => <CalibrationFields onChange={bump} />,
         },
         { id: 'post', title: t.post, render: () => <PostFields onChange={bump} /> },
         { id: 'image-filters', title: t.imageFilters, render: () => <ImageFilterFields /> },
@@ -408,4 +436,85 @@ function SceneTab() {
 function useBump(): () => void {
   const [, setTick] = useState(0);
   return () => setTick((n) => n + 1);
+}
+
+/** The clip transport of the character the camera keys act on. */
+function WuwaTransport({ controls }: { controls: WuwaControls }) {
+  const focused = useStore(wuwaStage, (s) => s.focused || s.onStage[0] || '');
+  const clips = useStore(wuwaStage, (s) => s.clips[focused]);
+  const playback = useStore(wuwaStage, (s) => s.playback[focused]);
+  const open = useStore(wuwaLayout, (s) => s.transportOpen);
+  const m = useMessages();
+  if (!focused || !playback) return null;
+  const duration = clips?.find((clip) => clip.name === playback.clip)?.duration ?? 0;
+  const report = (error: unknown) => console.error(`[wuwa] ${focused}:`, error);
+  const usePlayhead = () => {
+    useFrameTick();
+    return controls.playhead(focused);
+  };
+  return (
+    <Transport
+      clip={playback.clip}
+      playing={playback.playing}
+      loop={playback.loop}
+      duration={duration}
+      open={open}
+      onOpenChange={(transportOpen) => wuwaLayout.setState({ transportOpen })}
+      onPlaying={(playing) => controls.setPlayback(focused, { playing })}
+      onLoop={(loop) => controls.setPlayback(focused, { loop })}
+      onSeek={(time) => controls.seek(focused, time)}
+      speed={{
+        value: playback.speed,
+        onChange: (speed) => controls.setPlayback(focused, { speed }),
+      }}
+      usePlayhead={usePlayhead}
+      clipPicker={(close) => (
+        <ClipBrowser
+          clips={clips ?? []}
+          placeholder={m.clips.search(focused)}
+          bindPose
+          currentClip={playback.clip}
+          onSelect={(name) => {
+            void controls.playClip(focused, name).catch(report);
+            close();
+          }}
+        />
+      )}
+    />
+  );
+}
+
+// A load sweeps until the loader's first report of it
+function LoadToast() {
+  const loading = useStore(wuwaStage, (s) => s.loading);
+  const progress = useStore(wuwaStage, (s) => s.progress);
+  const t = useMessages().load;
+  if (loading.length === 0) return null;
+  return (
+    <LoadStack>
+      {loading.map((id) => {
+        const load = progress[id];
+        return (
+          <LoadCard
+            key={id}
+            label={t.loading(id)}
+            value={load && loadFraction(load)}
+            details={load && <LoadDetail>{loadPhaseText(load, t)}</LoadDetail>}
+          />
+        );
+      })}
+    </LoadStack>
+  );
+}
+
+function EmptyHint() {
+  const staged = useStore(wuwaStage, (s) => s.onStage.length > 0 || s.loading.length > 0);
+  const rosterOpen = useStore(wuwaLayout, (s) => s.rosterOpen);
+  if (staged) return null;
+  return (
+    <EmptyStageHint
+      rosterOpen={rosterOpen}
+      onOpenRoster={() => wuwaLayout.setState({ rosterOpen: true })}
+    />
+  );
 }

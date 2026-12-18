@@ -1,3 +1,4 @@
+import type { HGRPClipBrowse } from '@hgrp/formats/clips';
 // The wuwa asset set's manifest: the cooked files under assets/wuwa by path, each with the URL it
 // is served at. Read by the page and by the dev server plugin (wuwaAssets.ts) alike, so it holds
 // nothing of the DOM or of Vite.
@@ -49,6 +50,8 @@ export interface WuwaClipRow {
   fps: number;
   // Whether it keys the body's root joint, not only cloth, hair or the face
   drivesBody: boolean;
+  // Where the clip browser files it; absent from an index cooked before the browse rows
+  browse?: HGRPClipBrowse;
 }
 
 /** The URL of a file of the set by its path below the root (`_textures/...`), as a preset.json names it. */

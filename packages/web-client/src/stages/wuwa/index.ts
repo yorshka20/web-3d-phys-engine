@@ -14,6 +14,7 @@ import {
   type WorldSphere,
 } from '@ecs/utils/worldBounds';
 import { readJson, urlByteSource } from '@renderer/assets/download';
+import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import { singleClipGraph } from '@animation/graph/singleClip';
 import { clipSourceOf } from '@animation/graph/clipSource';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
@@ -66,6 +67,8 @@ export interface WuwaStageState {
   // The characters on stage, in row order, and those whose model is being fetched
   onStage: readonly string[];
   loading: readonly string[];
+  // How far each loading character's files have come
+  progress: Readonly<Record<string, AssetLoadProgress>>;
   // The character the camera keys act on; none frames the whole row
   focused: string;
   // What each character on stage plays: its clips once their index is read, the one picked
@@ -78,6 +81,7 @@ export interface WuwaPlayback {
   clip: string;
   loop: boolean;
   playing: boolean;
+  speed: number;
 }
 
 /** The stage's state, which the workbench reads; only the stage writes it. */
@@ -87,6 +91,7 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   characters: [],
   onStage: [],
   loading: [],
+  progress: {},
   focused: '',
   clips: {},
   playback: {},
@@ -100,7 +105,10 @@ export interface WuwaControls {
   focus(id: string): void;
   // Plays one of the character's clips by hand (empty: the bind pose), loading it first
   playClip(id: string, clip: string): Promise<void>;
-  setPlayback(id: string, playback: Partial<Pick<WuwaPlayback, 'loop' | 'playing'>>): void;
+  setPlayback(
+    id: string,
+    playback: Partial<Pick<WuwaPlayback, 'loop' | 'playing' | 'speed'>>,
+  ): void;
   seek(id: string, time: number): void;
   // Where the character's clip is, in seconds
   playhead(id: string): number;
@@ -203,7 +211,10 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   try {
     await loadCharacterModel(character, assetId);
   } finally {
-    wuwaStage.setState({ loading: wuwaStage.getState().loading.filter((entry) => entry !== id) });
+    receivedProgress.delete(id);
+    const { loading, progress } = wuwaStage.getState();
+    const { [id]: _done, ...rest } = progress;
+    wuwaStage.setState({ loading: loading.filter((entry) => entry !== id), progress: rest });
   }
   const model = AssetLoader.getAssetData<'gltf'>(assetId);
   if (!model) throw new Error(`[wuwa] ${id}: the model did not load`);
@@ -239,7 +250,10 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   );
   wuwaStage.setState({
     onStage: next,
-    playback: { ...wuwaStage.getState().playback, [id]: { clip: '', loop: true, playing: true } },
+    playback: {
+      ...wuwaStage.getState().playback,
+      [id]: { clip: '', loop: true, playing: true, speed: 1 },
+    },
   });
   relayout();
   if (character.clips) {
@@ -306,6 +320,7 @@ async function loadCharacterModel(character: WuwaCharacterEntry, assetId: string
       return url === undefined ? undefined : urlByteSource(url);
     },
     priority: 'high',
+    onProgress: (progress) => reportProgress(character.id, progress),
   });
 }
 
@@ -369,12 +384,16 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   });
 }
 
-function setPlayback(id: string, change: Partial<Pick<WuwaPlayback, 'loop' | 'playing'>>): void {
+function setPlayback(
+  id: string,
+  change: Partial<Pick<WuwaPlayback, 'loop' | 'playing' | 'speed'>>,
+): void {
   const playback = wuwaStage.getState().playback[id];
   const graph = graphOf(id);
   if (!playback || !graph) return;
   const next = { ...playback, ...change };
   graph.playing = next.playing;
+  graph.speed = next.speed;
   wuwaStage.setState({ playback: { ...wuwaStage.getState().playback, [id]: next } });
   // A change of looping replays the clip from where it is
   if (change.loop !== undefined && change.loop !== playback.loop && next.clip !== '') {
@@ -397,4 +416,17 @@ function playhead(id: string): number {
   const graph = graphOf(id)?.posing;
   const model = AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
   return (graph && model && graph.current(clipSourceOf(model))?.time) ?? 0;
+}
+
+// The loader reports every received chunk; the workbench needs at most one update per frame
+const receivedProgress = new Map<string, AssetLoadProgress>();
+let progressFrame = 0;
+
+function reportProgress(id: string, progress: AssetLoadProgress): void {
+  receivedProgress.set(id, progress);
+  if (progressFrame) return;
+  progressFrame = requestAnimationFrame(() => {
+    progressFrame = 0;
+    wuwaStage.setState({ progress: Object.fromEntries(receivedProgress) });
+  });
 }
