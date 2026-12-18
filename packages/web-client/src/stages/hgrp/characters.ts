@@ -45,9 +45,7 @@ import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 //
 //   world scale     = globalScale x character scale
 //   anchor          = the model-space point set on the slot's ground point (bounds centre x/z,
-//                     lowest y — the feet), so the model stands on the ground whatever its
-//                     rip offset (Pelica's bind pose sits at x/z ≈ [-2.07, 4.97], Laevatian's is
-//                     origin-centred)
+//                     the model origin's y — the height its clips pose the feet from)
 //   slot ground pt  = globalScale x (slot + offset), lifted to the stage ground
 //   position        = slot ground point - R(rotation) * (world scale * anchor)
 //
@@ -64,10 +62,8 @@ import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 const FOLDER_QUALIFIERS: Readonly<Record<string, Text>> = {
   endminf: { en: 'female', zh: '女' },
   endminfink: { en: 'female, ink', zh: '女·水墨' },
-  endminfunmasked: { en: 'female, unmasked', zh: '女·无面罩' },
   endminm: { en: 'male', zh: '男' },
   endminmink: { en: 'male, ink', zh: '男·水墨' },
-  endminmunmasked: { en: 'male, unmasked', zh: '男·无面罩' },
 };
 
 /** What the UI calls a character: its name where the data has one, else its folder. */

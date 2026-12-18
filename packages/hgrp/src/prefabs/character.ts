@@ -152,8 +152,8 @@ export class HGRPCharacter {
   // The model's bind-pose bounds, its mounted weapons and props left out; known once the model
   // is loaded
   bounds: ModelBounds | undefined = undefined;
-  // The model-space point that stands on the ground: the bounds' centre x/z at their lowest y
-  // (the feet), whatever offset the exported bind pose sits at
+  // The model-space point that stands on the ground: the bounds' centre x/z at the height of
+  // the model's origin, which its clips pose the body from
   anchor: readonly [number, number, number] = [0, 0, 0];
   // Lights its rig holds
   lights = 0;
@@ -457,14 +457,17 @@ export async function loadHGRPCharacterModel(
   const layout = attachments ? await readJson<HGRPAttachmentLayout>(attachments) : undefined;
   character.mounts = resolveMounts(model, layout);
   character.weapon = resolveWeaponSlot(model, layout, character.mounts, options.refined);
-  // Placement is derived, never authored per character: the exported bind pose sits wherever
-  // the source scene put it (Pelica's is offset, bounds centre x/z ≈ [-2.07, 4.97], feet at
-  // y=0.69; Laevatian's is origin-centred, feet at y=0). Mounted weapons and props are left
-  // out: their geometry is in their own node's frame, and a prop parked at the feet must not
-  // move where the character stands.
+  // Where the character stands: its bounds' centre in x/z, so its bulk sits on its slot, and
+  // in y its model origin — the height every clip poses the body from, so it is where the
+  // ground is under any pose. The meshes' lowest point is not: a part shown only while a skill
+  // plays reaches below the feet, and a mesh bound in a frame of its own has bounds that are
+  // not in model space. Mounted weapons and props are left out of the bounds: their geometry
+  // is in their own node's frame.
   const bounds = modelBounds(model, new Set(character.mounts.flatMap((m) => m.instances)));
   const { min, max } = bounds;
-  const anchor = [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2] as const;
+  const root = model.roots?.[0];
+  const ground = (root === undefined ? undefined : model.nodes?.[root].translation[1]) ?? 0;
+  const anchor = [(min[0] + max[0]) / 2, ground, (min[2] + max[2]) / 2] as const;
   character.bounds = bounds;
   character.anchor = anchor;
   character.entity = createCharacterEntity(world, character, bounds);
