@@ -218,8 +218,8 @@ export async function loadHGRPCutscene(
   const effectEntities = cutscene.actors.flatMap((actor) => {
     const loaded = effects.get(actor.id);
     if (!loaded) return [];
-    // Drawn with the performer it is of, or with whoever plays where it stands by itself
-    const host = cast.get(actor.carriedBy?.actor ?? '') ?? characters[0]?.entity;
+    // Drawn with the performer it is of; one that stands by itself is seen whoever is in view
+    const host = cast.get(actor.carriedBy?.actor ?? '');
     const entityId = addEffectEntity(world, {
       label: `${id}/${actor.id}`,
       visibilityParent: host?.id,

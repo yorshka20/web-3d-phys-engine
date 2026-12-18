@@ -2,6 +2,7 @@ import { Transform3DComponent } from '../../components/physics/Transform3DCompon
 import { entityTimeScale } from '../combat/TimeDilationSystem';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
+import { RootFrameComponent } from '../../components/rendering/RootFrameComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
@@ -83,7 +84,8 @@ export class ParticleSimulationSystem extends System {
 
   // World units per unit of the frame the effect is authored in: the scale of the host at the
   // top of its VisibilityParentComponent chain, the frame its placement is measured in
-  // (SkillEffectSystem's unit); 1 for an effect drawn on its own
+  // (SkillEffectSystem's unit). One drawn on its own is authored in the unit of the stage it plays
+  // on (RootFrameComponent), 1 without
   private unitOf(entity: Entity): number {
     let host: Entity | undefined;
     for (let link = entity.tryGetComponent(VisibilityParentComponent); link;) {
@@ -93,7 +95,8 @@ export class ParticleSimulationSystem extends System {
       link = parent.tryGetComponent(VisibilityParentComponent);
     }
     const world = host?.tryGetComponent(Transform3DComponent)?.getWorldMatrix(this.hostWorld);
-    return world ? Math.hypot(world[0], world[1], world[2]) : 1;
+    if (world) return Math.hypot(world[0], world[1], world[2]);
+    return entity.tryGetComponent(RootFrameComponent)?.home.scale[0] ?? 1;
   }
 
   // The emitter's past, when the effect rides an animated host that can tell it
