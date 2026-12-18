@@ -62,6 +62,7 @@ const glow: SkillEffectAction = {
     scale: [1, 1, 1],
   },
   release: { byAction: false, interruptTime: 0, unpackPosition: true, unpackRotation: true },
+  wornBy: 'host',
 };
 
 const shot: ProjectileTemplate = {

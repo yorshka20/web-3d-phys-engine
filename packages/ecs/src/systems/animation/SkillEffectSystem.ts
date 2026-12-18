@@ -62,8 +62,8 @@ interface HostFrame {
  * camera systems placed it this frame.
  *
  * An effect on the host plays its entity render VFX on the host's renderers from its start
- * (EntityRenderVfxComponent, the root helper) and stops them when it is removed before its end;
- * a weapon's effect is the weapon's to wear.
+ * (EntityRenderVfxComponent, the root helper) and stops them when it is gone; a weapon effect's
+ * are the weapon's to wear, which is not done.
  *
  * Runs after the pose is composed and the cameras are placed, before the particles are simulated.
  */
@@ -107,7 +107,15 @@ export class SkillEffectSystem extends System {
         groundY: host.tryGetComponent(CharacterMovementComponent)?.ground?.[1] ?? world[13],
       };
 
-      effects.spawned = effects.spawned.filter((spawned) => this.effectOf(spawned) !== undefined);
+      effects.spawned = effects.spawned.filter((spawned) => {
+        if (this.effectOf(spawned) !== undefined) return true;
+        // Gone with its entity before an end of its own (a looping effect, removed from
+        // outside): what it had the host wear stops with it. One that ran out leaves its
+        // stop where its end is.
+        const stops = vfx?.timeline.some((e) => e.owner === spawned.entity && e.kind === 'stop');
+        if (vfx && !stops) stopRendererVfx(vfx, spawned.entity, rendererVfxNow(this.world, vfx));
+        return false;
+      });
       if (cast.cast !== effects.cast || (cast.skill === undefined && effects.skill !== undefined)) {
         this.endHeld(effects, vfx);
         effects.cast = cast.cast;
@@ -129,8 +137,7 @@ export class SkillEffectSystem extends System {
           if (!loaded) return;
           const spawned = this.spawn(at, action, loaded, ran);
           effects.spawned.push(spawned);
-          const { mount } = action.placement;
-          if (vfx && (mount === 'camera' || !('weapon' in mount))) {
+          if (vfx && action.wornBy === 'host') {
             const from = rendererVfxNow(this.world, vfx) - (cast.elapsed - action.start);
             playRendererVfx(vfx, spawned.entity, ENTITY_ROOT_HELPER, loaded.effect, from);
           }
