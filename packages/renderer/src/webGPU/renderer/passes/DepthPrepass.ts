@@ -4,6 +4,7 @@ import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
+import unityUvShader from '../../core/shaders/core/unity_uv.wgsl';
 import depthPrepassShader from '../../core/shaders/passes/depth_prepass.wgsl';
 import { BindGroupManager } from '../../core/BindGroupManager';
 import { GeometryManager } from '../../core/GeometryManager';
@@ -204,7 +205,7 @@ export class DepthPrepass {
         label: 'depth_prepass_shader',
         // Standalone pass source, so the shared skinning fragment and the dissolve clip are
         // spliced in here rather than through the material-shader include machinery
-        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${depth.clipWgsl()}\n${depthPrepassShader}`,
+        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${unityUvShader}\n${depth.clipWgsl()}\n${depthPrepassShader}`,
       });
       this.shaderModules.set(family, module);
     }

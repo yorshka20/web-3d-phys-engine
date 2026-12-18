@@ -479,6 +479,7 @@ describe('HGRP derived shader modules', () => {
           [
             fragment('core/gltf_morphing.wgsl'),
             fragment('core/gltf_skinning.wgsl'),
+            fragment('core/unity_uv.wgsl'),
             hgrpDissolveClipWgsl(),
             fragment(`passes/${pass}.wgsl`),
           ].join('\n'),
