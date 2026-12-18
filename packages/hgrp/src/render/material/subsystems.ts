@@ -635,9 +635,10 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
     id: 'screenUv',
     gate: '_UseScreenUV',
     tier: 'static',
-    shaders: ['VFXBaseV2', 'VFXAdvance'],
+    shaders: ['VFXBaseV2', 'VFXAdvance', 'VFXCaptureMesh'],
     variants: {
       VFXAdvance: { textures: [], include: 'lighting/hgrp/vfxadvance_screen_uv.wgsl' },
+      VFXCaptureMesh: { textures: [], include: 'lighting/hgrp/vfxcapturemesh_screen_uv.wgsl' },
     },
     wgsl: {
       include: 'lighting/hgrp/vfxbase_screen_uv.wgsl',
