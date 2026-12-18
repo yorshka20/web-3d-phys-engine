@@ -12,7 +12,7 @@ import { listHGRPScenes } from './scenery';
 import { listHGRPCutscenes } from './cutscene';
 import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
-import { captureStudioLook } from './lookPresets';
+import { applyLookPreset, captureStudioLook, defaultLookId } from './lookPresets';
 import { installHGRPAutomation } from './automation';
 import { installHGRPWeather } from './weather';
 import { installHGRPWorldActions } from './air';
@@ -51,6 +51,7 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
   captureStudioLook();
 
   await resetHGRPStage();
+  applyLookPreset(defaultLookId());
   await listHGRPScenes();
   await listHGRPCutscenes();
   void selectHGRPEnvironment(hgrpEnvironment.hdri);

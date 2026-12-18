@@ -163,6 +163,7 @@ import {
   type HGRPLookSection,
   importLook,
   lookPresets,
+  defaultLookId,
   onLookPresetsChange,
   removeLookPreset,
   saveLookPreset,
@@ -678,6 +679,7 @@ export function connectHGRPWorkbench(world: World): () => void {
   patch({
     ...readStage(),
     looks: lookPresets(),
+    activeLookId: defaultLookId(),
     cameraLocked: cameraViews().isLocked(),
     hidden: isUIHidden(),
     layout,
@@ -1501,8 +1503,8 @@ export function deleteSavedLook(id: string): void {
   const preset = lookPresets().find((entry) => entry.id === id);
   if (!preset || preset.builtin) return;
   removeLookPreset(id);
-  applyLookPreset('studio');
-  patch({ looks: lookPresets(), activeLookId: 'studio' });
+  applyLookPreset(defaultLookId());
+  patch({ looks: lookPresets(), activeLookId: defaultLookId() });
 }
 
 export function exportCurrentLook(): void {

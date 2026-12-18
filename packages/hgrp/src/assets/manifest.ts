@@ -117,6 +117,10 @@ export const HGRP_ASSET_KINDS = {
   // The roster's names and head-card portraits (hgrp-cook roster, roster.ts)
   roster: /^_global\/roster\.json$/,
   rosterPortrait: /^_global\/roster\/[^/]+\.png$/,
+  // The character screen's post-processing volume (hgrp-cook character-volume,
+  // formats/characterVolume.ts) and the reflection cubemap it names
+  characterVolume: /^_global\/charInfoVolume\.json$/,
+  characterReflectionMap: /^_global\/charinfo\/reflection\.bin$/,
   // Entity render VFX (hgrp-cook vfx-entity): one effect per file, an additive one's
   // material beside it; their textures are the library's
   vfxEntity: /^_vfx\/entity\/[^/]+\.entity\.json$/,

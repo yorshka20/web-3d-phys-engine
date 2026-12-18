@@ -19,6 +19,7 @@ import type { HGRPLightRigSettings } from '@hgrp/render/settings';
 
 import { untranslated, type Text } from '../../ui/i18n/text';
 import { applyFloorSettings } from '../backdrop';
+import { hgrpStage } from './characters';
 import {
   HGRP_HDRIS,
   HGRPHdriId,
@@ -305,6 +306,30 @@ function builtinPresets(): HGRPLookPreset[] {
         look.lighting.clearColor = [0.025, 0.03, 0.045];
         // The moon lights the same air as the sun would, its disc the sun's size
         outdoor(look, { sunDiameter: 0.52 });
+      }),
+    },
+    ...characterScreenPreset(),
+  ];
+}
+
+/** The look the stage opens with: the character screen's when the set has one. */
+export function defaultLookId(): string {
+  return hgrpStage.characterPicture ? 'characterScreen' : 'studio';
+}
+
+// The studio as the set's character screen finishes it: its grading, bloom and exposure
+function characterScreenPreset(): HGRPLookPreset[] {
+  const picture = hgrpStage.characterPicture;
+  if (!picture) return [];
+  return [
+    {
+      id: 'characterScreen',
+      label: { en: 'Character screen', zh: '角色界面' },
+      builtin: true,
+      look: variant((look) => {
+        look.post.exposure *= 2 ** picture.exposureStops;
+        look.post.grading = { ...look.post.grading, ...picture.grading };
+        if (picture.bloom) Object.assign(look.post.bloom, picture.bloom);
       }),
     },
   ];

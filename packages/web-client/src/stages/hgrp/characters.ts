@@ -16,6 +16,7 @@ import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import { type HGRPClipSource, readHGRPCharacterSources } from '@hgrp/assets/sources';
 import { type HGRPContent, openHGRPContent } from '@hgrp/content';
+import { type HGRPCharacterPicture, readCharacterPicture } from '@hgrp/readers/characterVolume';
 import {
   compareHGRPRelease,
   type HGRPCharacterIdentity,
@@ -104,6 +105,8 @@ export const hgrpStage = {
   characters: [] as HGRPStageCharacter[],
   // The published asset set the roster was read from, and what its characters share
   content: undefined as HGRPContent | undefined,
+  // How the set's character screen finishes its picture; undefined when the set has none
+  characterPicture: undefined as HGRPCharacterPicture | undefined,
   // What the strike view shows when it is switched on (strikeView.ts)
   strikeView: { hidden: new Set(), fade: 3 } as StrikeViewOptions,
 };
@@ -151,6 +154,8 @@ export async function resetHGRPStage(): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
   const assets = await openStageAssets();
   hgrpStage.content = await openHGRPContent(assets);
+  const volume = await hgrpStage.content.characterVolume();
+  hgrpStage.characterPicture = volume && readCharacterPicture(volume);
   const identities = await loadHGRPRoster(assets);
   const byRelease = compareHGRPRelease(identities);
   const characters = readRoster(assets).sort((a, b) => byRelease(a.label, b.label));
