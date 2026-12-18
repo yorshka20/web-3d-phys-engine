@@ -17,7 +17,7 @@
 import type { UnityCurveKeys } from './curve';
 
 /** The battle.json schema these types describe; the cook writes the same number. */
-export const HGRP_BATTLE_SCHEMA = 10;
+export const HGRP_BATTLE_SCHEMA = 11;
 
 /** A position or direction in the engine's frame. */
 export type HGRPVec3 = [number, number, number];
@@ -558,8 +558,10 @@ export type HGRPSkillAction = { start: number; end: number } & (
       }[];
     }
   | {
+      // `held`: the buffs are finished as the action ends, whatever their own length
       kind: 'createBuff';
       buffs: string[];
+      held: boolean;
     }
   | {
       kind: 'finishBuff';
@@ -767,6 +769,19 @@ export interface HGRPBattle {
   // The buffs that switch modes while they last, by id: the modes, and whether the buff lasts
   // until it is finished
   modeBuffs: Record<string, { modes: string[]; endless: boolean }>;
+  // The mesh groups of the model, by group id: the nodes of each in the converted model
+  modelParts: Record<string, string[]>;
+  // The buffs that show or hide mesh groups of a target's model while they are on, by id: each
+  // group `part` shown (`show`) or hidden, put back as the buff ends when `revert`; the buff's
+  // own length in seconds (null: until it is finished) and the buffs it creates as it finishes
+  partBuffs: Record<
+    string,
+    {
+      parts: { part: number; show: boolean; revert: boolean; target: HGRPTarget }[];
+      seconds: HGRPValue | null;
+      then: string[];
+    }
+  >;
   skills: Record<string, HGRPSkill>;
   // The montages the skills' animation actions play
   montages: Record<string, HGRPMontage>;

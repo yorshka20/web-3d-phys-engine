@@ -15,6 +15,7 @@ import {
   type TimeDilationWindow,
 } from '@ecs/components/combat/TimeDilationComponent';
 import { SkillCameraComponent } from '@ecs/components/rendering/camera/SkillCameraComponent';
+import { SkillPartsComponent } from '@ecs/components/rendering/SkillPartsComponent';
 import {
   type LoadedSkillEffect,
   type SkillEffectAction,
@@ -39,6 +40,7 @@ import { type HGRPSkillCameras, loadHGRPSkillCameras } from '../readers/skillCam
 import { characterMounts, Skips } from '../readers/context';
 import { EffectActionReader, SELF_TARGETS } from '../readers/effectActions';
 import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSpawns';
+import { type HGRPSkillParts, skillParts } from '../readers/skillParts';
 import { skillVisibility } from '../readers/skillVisibility';
 import { skillTimeDilations } from '../readers/timeDilation';
 import type { HGRPEntityLibrary } from './entityModels';
@@ -84,6 +86,8 @@ export interface HGRPSkillVfx {
   ultimateShows: Map<string, UltimateShowWindow[]>;
   // What each skill's timeline shows and hides of the caster (ShowHideActorAction), in seconds
   visibility: Map<string, SkillVisibilityWindow[]>;
+  // The mesh groups of the model each skill's timeline shows and hides, in seconds
+  parts: HGRPSkillParts;
   // The slow motions and hit stops each skill's timeline sets off on the caster, in seconds
   dilations: Map<string, TimeDilationWindow[]>;
   // The character's blackboard as its template starts it (battle.json entityBlackboard)
@@ -351,12 +355,15 @@ async function loadHGRPSkillVfx(
   const worldWeapons = loadHGRPWorldWeapons(character, battle, mounts, skillIds);
   const visibilitySkips = new Skips();
   const visibility = skillVisibility(battle, skillIds, visibilitySkips);
+  const partSkips = new Skips();
+  const parts = skillParts(battle, skillIds, model, partSkips);
   const dilationSkips = new Skips();
   const dilations = skillTimeDilations(battle, skillIds, dilationSkips);
   for (const [what, skips] of [
     ['skill effect actions', reader.skips],
     ['skill spawns', resolved.skips],
     ['skill shows / hides', visibilitySkips],
+    ['skill mesh groups', partSkips],
     ['skill time dilations', dilationSkips],
   ] as const) {
     if (skips.counts.size > 0) {
@@ -377,6 +384,7 @@ async function loadHGRPSkillVfx(
     worldWeapons: await worldWeapons,
     ultimateShows,
     visibility,
+    parts,
     dilations,
     blackboard: battle.entityBlackboard,
     loads: new Map(),
@@ -439,6 +447,9 @@ export function attachHGRPSkillVfx(
       world.createComponent(SkillVisibilityComponent, { bySkill: skills.visibility }),
     );
   }
+  const groups = entity.tryGetComponent(SkillPartsComponent);
+  if (groups) groups.recreate(skills.parts);
+  else entity.addComponent(world.createComponent(SkillPartsComponent, skills.parts));
   const dilation = entity.tryGetComponent(TimeDilationComponent);
   if (dilation) dilation.bySkill = skills.dilations;
   else {

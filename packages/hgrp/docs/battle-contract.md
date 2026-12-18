@@ -48,6 +48,8 @@ number; producer and engine move together.
 | `bundle` | the skills its commands start from: attacks, skill, combo skill, ultimate, dodge, the plunging attack, every skill it holds |
 | `modes` | modes that remap its attacks, commands, model and stand / dash clips while they are on |
 | `modeBuffs` | the buffs that switch modes while they last |
+| `modelParts` | the mesh groups of the model, by group id: the nodes of each in the converted model |
+| `partBuffs` | the buffs that show or hide mesh groups while they are on: the groups, the buff's own length and the buffs it creates as it finishes |
 | `entityBlackboard` | the entity blackboard's defaults |
 | `skills` | each skill: frame rate, length, the frame up to which it cannot be interrupted, its blackboard, where an untargeted cast aims, and its timeline actions |
 | `montages` | the clips the animation actions play: one clip, or a start / loop / end sequence; each names its clip, its clip folder, its length, whether it loops and whether it is humanoid |

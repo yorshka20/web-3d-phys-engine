@@ -103,6 +103,7 @@ import { ShatterComponent } from '../../components/physics/ShatterComponent';
 import { FlinchComponent } from '../../components/movement/FlinchComponent';
 import { WanderComponent } from '../../components/movement/WanderComponent';
 import { ModelBoundsComponent } from '../../components/rendering/ModelBoundsComponent';
+import { SkillPartsComponent } from '../../components/rendering/SkillPartsComponent';
 import { SkillVisibilityComponent } from '../../components/rendering/SkillVisibilityComponent';
 import { UltimateShowComponent } from '../../components/rendering/UltimateShowComponent';
 import { SelectionMarkerComponent } from '../../components/rendering/SelectionMarkerComponent';
@@ -200,6 +201,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CameraShakeComponent,
   UltimateShowComponent,
   SkillVisibilityComponent,
+  SkillPartsComponent,
   AnimatorStateComponent,
   AnimCurvesComponent,
   AnimEventsComponent,

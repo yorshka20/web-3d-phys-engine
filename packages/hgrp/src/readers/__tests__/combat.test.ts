@@ -440,7 +440,7 @@ describe('hgrpCombatPlan', () => {
         ...ULT_BATTLE.skills,
         sk_ult: skill(60, 30, [
           animation(0, 60, 'Skill01'),
-          { kind: 'createBuff', start: 0, end: 45, buffs: ['pause'] },
+          { kind: 'createBuff', start: 0, end: 45, buffs: ['pause'], held: true },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -478,7 +478,7 @@ describe('hgrpCombatPlan', () => {
           ...ULT_BATTLE.skills.ult,
           actions: [
             ...ULT_BATTLE.skills.ult.actions,
-            { kind: 'createBuff', start: 78, end: 81, buffs: ['base'] },
+            { kind: 'createBuff', start: 78, end: 81, buffs: ['base'], held: true },
           ],
         },
       },
@@ -512,7 +512,7 @@ describe('hgrpCombatPlan', () => {
         ...ULT_BATTLE.skills,
         sk: skill(60, 30, [
           animation(0, 60, 'Skill01'),
-          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'] },
+          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'], held: true },
         ]),
         ult: skill(60, 30, [
           animation(0, 60, 'Skill01'),
@@ -530,7 +530,7 @@ describe('hgrpCombatPlan', () => {
                 value: 0,
               },
             ],
-            then: [{ kind: 'createBuff', start: 0, end: 60, buffs: ['b'] }],
+            then: [{ kind: 'createBuff', start: 0, end: 60, buffs: ['b'], held: true }],
             else: [],
           },
         ]),
@@ -667,7 +667,7 @@ describe('a timeline in sections', () => {
         ...battle.skills,
         sk: skill(60, 30, [
           animation(0, 60, 'Skill01'),
-          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'] },
+          { kind: 'createBuff', start: 0, end: 60, buffs: ['b'], held: true },
         ]),
       },
     } as unknown as HGRPBattle;
