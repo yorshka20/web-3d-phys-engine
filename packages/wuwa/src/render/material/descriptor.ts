@@ -1,0 +1,244 @@
+import type { AlphaMode, FamilyMaterialBase } from '@renderer/material/types';
+import type { UnitySamplerState } from '@renderer/webGPU/core/TextureManager';
+import type { WuwaPreset, WuwaPresetMaterial } from '../../formats/preset';
+import {
+  WUWA_MATERIAL_PARAMS,
+  WUWA_OUTLINE_PARAMS,
+  type WuwaParamValues,
+  wuwaParamValues,
+} from './params';
+
+/**
+ * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
+ * MSM_ToonCommon cloth and body, MSM_ToonHair, MSM_ToonFace with the SDF face shadow, and the
+ * eye (M_Char_Eye).
+ */
+export const WUWA_SHADER_VARIANTS = ['common', 'hair', 'face', 'eye'] as const;
+export type WuwaShaderVariant = (typeof WUWA_SHADER_VARIANTS)[number];
+
+/** The texture slots of the main pass's group 2, by the UE texture parameter they bind. */
+export const WUWA_TEXTURE_SLOTS = {
+  main_tex: 'MainTex',
+  mask_tex: 'MaskTex',
+  normal_tex: 'Normal_Roughness_Metallic',
+  ramp_tex: 'Ramp',
+  height_light_tex: 'HeightLightMap',
+} as const;
+export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
+
+/** The outline hull's texture, in the same `textures` record as the main pass's. */
+export const WUWA_OUTLINE_TEXTURE_SLOT = 'outline_main_tex';
+
+export interface WuwaOutline {
+  // The OL_* pass material's name
+  materialName: string;
+  params: WuwaParamValues;
+}
+
+export interface WuwaMaterialDescriptor extends FamilyMaterialBase {
+  materialType: 'wuwa';
+  // The character's material slot (the glb material's name)
+  materialName: string;
+  variant: WuwaShaderVariant;
+  customShaderId: string;
+  materialKey: string;
+  // Field -> value of WUWA_MATERIAL_PARAMS
+  params: WuwaParamValues;
+  // Slot (WuwaTextureSlot, or WUWA_OUTLINE_TEXTURE_SLOT) -> registered texture asset id
+  textures: Readonly<Record<string, string>>;
+  // Slot -> whether its file holds sRGB color (the cook's texture facts)
+  srgb: Readonly<Record<string, boolean>>;
+  // Slot -> its texture's own sampler state (the preset's, UE's address and filter as Unity enums)
+  samplers: Readonly<Record<string, UnitySamplerState>>;
+  // The section's outline pass, when it has one that draws
+  outline?: WuwaOutline;
+  // Whether the part casts the character shadow (the section's castShadow)
+  castShadow: boolean;
+  // A slot the family draws nowhere: a pass it does not implement, or an empty material
+  hidden?: boolean;
+  // Palette index of the head joint (resolved after the model's skin is known)
+  objectFrameJoint?: number;
+}
+
+declare module '@renderer/material/types' {
+  interface FamilyMaterialDescriptors {
+    wuwa: WuwaMaterialDescriptor;
+  }
+}
+
+export function wuwaShaderId(variant: WuwaShaderVariant): string {
+  return `wuwa_${variant}_shader`;
+}
+
+export function wuwaVariantOfShaderId(id: string): WuwaShaderVariant | undefined {
+  return WUWA_SHADER_VARIANTS.find((variant) => wuwaShaderId(variant) === id);
+}
+
+export function wuwaMaterialKey(character: string, materialName: string): string {
+  return `wuwa_${character}_${materialName}`;
+}
+
+const TOON_BASES = new Set(['M_Char_Com', 'M_CharV2_Com']);
+
+/**
+ * How a slot's material is drawn: by its base material and shading model. Undefined for the
+ * materials the family has no main-pass shader for (outline, stencil, hair-through and
+ * face-shadow passes, the special bases such as M_Char_XinHen).
+ */
+export function wuwaVariantOf(material: WuwaPresetMaterial): WuwaShaderVariant | undefined {
+  if (material.kind !== 'main') return undefined;
+  if (material.shader === 'M_Char_Eye') return 'eye';
+  if (!TOON_BASES.has(material.shader)) return undefined;
+  switch (material.state.shadingModel) {
+    case 'MSM_ToonFace':
+      return 'face';
+    case 'MSM_ToonHair':
+      return 'hair';
+    case 'MSM_ToonCommon':
+      return 'common';
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A texture file (a path below the set's root, as preset.json names it) to the texture asset
+ * it is registered as; undefined when the file is not published.
+ */
+export type WuwaTextureResolver = (file: string) => string | undefined;
+
+interface WuwaPasses {
+  main?: WuwaPresetMaterial;
+  outlineName?: string;
+  outline?: WuwaPresetMaterial;
+  castShadow: boolean;
+}
+
+// The glb material of a section is named after its first pass, the main slot
+function passesOf(preset: WuwaPreset, materialName: string): WuwaPasses {
+  const { materials, sections } = preset;
+  const section = sections.find((entry) => entry.passes[0] === materialName);
+  const outlineName = section?.passes.find((pass) => materials[pass]?.kind === 'outline');
+  return {
+    main: materials[materialName],
+    outlineName,
+    outline: outlineName ? materials[outlineName] : undefined,
+    castShadow: section?.castShadow ?? false,
+  };
+}
+
+/**
+ * The texture files the family samples for a character: those its drawn materials bind to a
+ * slot. The rest (cube maps, type masks, the passes not yet implemented) are not loaded.
+ */
+export function wuwaSampledTextures(preset: WuwaPreset): string[] {
+  const files = new Set<string>();
+  for (const section of preset.sections) {
+    const { main, outline } = passesOf(preset, section.passes[0]);
+    if (!main || !wuwaVariantOf(main)) continue;
+    for (const parameter of Object.values(WUWA_TEXTURE_SLOTS)) {
+      const file = main.textures[parameter];
+      if (file) files.add(file);
+    }
+    const outlineTex = outline?.textures.MainTex;
+    if (outlineTex) files.add(outlineTex);
+  }
+  return [...files];
+}
+
+/**
+ * The family material of one glb material slot (a section's main pass). It joins its section's
+ * outline pass (an OL_* slot on M_CharacterOutline) so the hull is drawn from the same
+ * renderable.
+ */
+export function createWuwaMaterial(
+  preset: WuwaPreset,
+  materialName: string,
+  textureId: WuwaTextureResolver,
+): WuwaMaterialDescriptor {
+  const { main: material, outline, outlineName, castShadow } = passesOf(preset, materialName);
+  const variant = material ? wuwaVariantOf(material) : undefined;
+  const textures: Record<string, string> = {};
+  const srgb: Record<string, boolean> = {};
+  const samplers: Record<string, UnitySamplerState> = {};
+  const bind = (slot: string, source: WuwaPresetMaterial | undefined, parameter: string) => {
+    const file = source?.textures[parameter];
+    if (!file) return;
+    const id = textureId(file);
+    if (!id) {
+      console.warn(`[wuwa] ${materialName}: texture ${file} is not in the asset set`);
+      return;
+    }
+    textures[slot] = id;
+    const sampler = source.samplers?.[parameter];
+    srgb[slot] = sampler?.colorSpace === 'sRGB';
+    if (sampler) {
+      const { wrapU, wrapV, filterMode, aniso } = sampler;
+      samplers[slot] = { wrapU, wrapV, filterMode, aniso };
+    }
+  };
+
+  if (variant) {
+    for (const [slot, parameter] of Object.entries(WUWA_TEXTURE_SLOTS)) {
+      bind(slot, material, parameter);
+    }
+    bind(WUWA_OUTLINE_TEXTURE_SLOT, outline, 'MainTex');
+  }
+
+  const alphaMode: AlphaMode = material?.state.blendMode === 'BLEND_Masked' ? 'mask' : 'opaque';
+  const params = wuwaParamValues(WUWA_MATERIAL_PARAMS, material);
+  params.alpha_cutoff = alphaMode === 'mask' ? (material?.state.alphaCutoff ?? 0.3333) : 0;
+
+  if (!material) {
+    console.warn(`[wuwa] glb material ${materialName} is not in preset.json, not drawn`);
+  } else if (!variant) {
+    console.warn(
+      `[wuwa] ${materialName}: ${material.shader} (${material.state.shadingModel}) has no shader yet, not drawn`,
+    );
+  }
+
+  return {
+    materialType: 'wuwa',
+    materialName,
+    variant: variant ?? 'common',
+    customShaderId: wuwaShaderId(variant ?? 'common'),
+    materialKey: wuwaMaterialKey(preset.character, materialName),
+    params,
+    textures,
+    srgb,
+    samplers,
+    outline:
+      variant && outline && outlineName
+        ? {
+            materialName: outlineName,
+            params: wuwaParamValues(WUWA_OUTLINE_PARAMS, outline),
+          }
+        : undefined,
+    castShadow,
+    hidden: !variant,
+    alphaMode,
+    alphaCutoff: params.alpha_cutoff as number,
+    doubleSided: material?.state.twoSided ?? false,
+  };
+}
+
+/** The joint the face shades in when the preset names none: the Biped rig's head bone. */
+export const WUWA_HEAD_JOINT = 'Bip001Head';
+
+/** Points a face material at its skin's head joint (palette index in `jointNames`). */
+export function wuwaResolveObjectFrame(
+  material: WuwaMaterialDescriptor,
+  jointNames: readonly string[],
+  headJoint = WUWA_HEAD_JOINT,
+): void {
+  if (material.variant !== 'face' && material.variant !== 'eye') return;
+  const joint = jointNames.indexOf(headJoint);
+  if (joint < 0) {
+    console.warn(
+      `[wuwa] ${material.materialName}: skin has no ${headJoint}, the face shadow stays in the model frame`,
+    );
+    return;
+  }
+  material.objectFrameJoint = joint;
+  material.params = { ...material.params, object_frame_joint: joint };
+}

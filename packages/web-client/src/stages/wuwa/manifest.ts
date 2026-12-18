@@ -10,23 +10,23 @@ export interface WuwaAssetManifest {
 // A character is a folder whose name does not start with `_` (those are shared), holding a model
 // named after it and its passes and materials (_kb design/wuwa-assets/cooked-contract.md)
 const CHARACTER_MODEL = /^([^_/][^/]*)\/\1\.glb$/;
-const CHARACTER_MATERIALS = /^([^_/][^/]*)\/materials\.json$/;
-// What the characters share, named by path from their materials.json: the base materials'
+const CHARACTER_PRESET = /^([^_/][^/]*)\/preset\.json$/;
+// What the characters share, named by path from their preset.json: the base materials'
 // defaults and the textures
 const SHARED = /^(_materials\/[^/]+\.json|_textures\/.+\.(ktx2|png|hdr))$/;
 
 export function isWuwaAsset(path: string): boolean {
-  return CHARACTER_MODEL.test(path) || CHARACTER_MATERIALS.test(path) || SHARED.test(path);
+  return CHARACTER_MODEL.test(path) || CHARACTER_PRESET.test(path) || SHARED.test(path);
 }
 
 export interface WuwaCharacterEntry {
   id: string;
   model: string;
-  // Absent for a character cooked before its materials were
-  materials?: string;
+  // Its passes and materials
+  preset: string;
 }
 
-/** The URL of a file of the set by its path below the root (`_textures/...`), as a materials.json names it. */
+/** The URL of a file of the set by its path below the root (`_textures/...`), as a preset.json names it. */
 export function wuwaAssetUrl(
   manifest: WuwaAssetManifest,
   manifestUrl: string,
@@ -45,8 +45,13 @@ export function wuwaCharacters(
     const match = CHARACTER_MODEL.exec(path);
     if (!match) continue;
     const id = match[1];
-    const materials = wuwaAssetUrl(manifest, manifestUrl, `${id}/materials.json`);
-    characters.push({ id, model: new URL(url, manifestUrl).href, materials });
+    // A model with no preset is not a character of the set: the cook writes both or neither
+    const preset = wuwaAssetUrl(manifest, manifestUrl, `${id}/preset.json`);
+    if (preset === undefined) {
+      console.warn(`[wuwa] ${id} has a model and no preset.json: re-cook it`);
+      continue;
+    }
+    characters.push({ id, model: new URL(url, manifestUrl).href, preset });
   }
   return characters.sort((a, b) => a.id.localeCompare(b.id));
 }

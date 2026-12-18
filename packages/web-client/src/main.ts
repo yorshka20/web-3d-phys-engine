@@ -10,13 +10,14 @@ import {
   REACTION_CAMERA,
   reactionRendererExtensions,
 } from './stages/reaction';
-import { createWuwaStage, WUWA_CAMERA } from './stages/wuwa';
+import { createWuwaStage, WUWA_CAMERA, wuwaRendererExtensions } from './stages/wuwa';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
 import { mountFactoryUI } from './ui/factory/mount';
 import { mountHGRPWorkbench } from './ui/hgrp/mount';
 import { mountWuwaWorkbench } from './ui/wuwa/mount';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { mountReactionUI } from './ui/reaction/mount';
 import { mountShortcutHint } from './ui/shortcuts';
 import { createSpawnTab } from './ui/spawnTab';
@@ -42,8 +43,7 @@ window.addEventListener('load', () => {
     targetIndicator: stage !== 'hgrp' && stage !== 'factory' && stage !== 'wuwa',
     // The factory frames no character, and its digits are the build hotbar
     cameraShortcuts: stage !== 'factory',
-    // Every stage may draw the HGRP effect library's materials
-    rendererExtensions: { ...hgrpRendererExtensions(), ...reactionRendererExtensions() },
+    rendererExtensions: rendererExtensions(),
   });
 });
 
@@ -150,4 +150,18 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
     default:
       break;
   }
+}
+
+// Every stage may draw the HGRP effect library's materials, and the wuwa characters'. The HGRP
+// and reaction sets hand over the same reaction library: the renderer takes it once
+function rendererExtensions(): RendererExtensions {
+  const hgrp = hgrpRendererExtensions();
+  return {
+    ...hgrp,
+    ...reactionRendererExtensions(),
+    materialFamilies: [
+      ...(hgrp.materialFamilies ?? []),
+      ...(wuwaRendererExtensions().materialFamilies ?? []),
+    ],
+  };
 }

@@ -1,37 +1,67 @@
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
+import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
+import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
+import {
+  enclosingSphere,
+  entityWorldScale,
+  entityWorldSphere,
+  jointWorldPosition,
+  type WorldSphere,
+} from '@ecs/utils/worldBounds';
+import { urlByteSource } from '@renderer/assets/download';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
+import { WUWA_HEAD_JOINT } from '@wuwa/render/material/descriptor';
+import { createWuwaMaterialFamily } from '@wuwa/render/family';
+import { loadWuwaModel } from '@wuwa/prefabs/model';
+import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { createStore } from 'zustand/vanilla';
 
 import type { CameraConfig, StageSetup } from '../../app/boot';
+import { onSceneDoubleClick } from '../../ui/camera/pick';
+import { cameraViews, setFocusProvider } from '../../ui/camera/views';
 import { applyFloorSettings, floorSettings } from '../backdrop';
-import { wuwaCharacters, type WuwaAssetManifest, type WuwaCharacterEntry } from './manifest';
+import {
+  wuwaAssetUrl,
+  wuwaCharacters,
+  type WuwaAssetManifest,
+  type WuwaCharacterEntry,
+} from './manifest';
 
-// The Wuthering Waves character stage (`?stage=wuwa`, `&character=<id>` picks who shows first).
-// The roster is whatever the cooked set under assets/wuwa holds, read from its manifest; a
-// character is drawn from its glb's own materials until the wuwa material family exists.
+// The Wuthering Waves character stage (`?stage=wuwa`, `&character=a,b` picks who is on stage
+// first). The roster is whatever the cooked set under assets/wuwa holds, read from its
+// manifest. Any number of characters stand on stage at once, side by side in a row that
+// re-packs around whoever is on it; a character's model is fetched the first time it goes on.
 
 // A character stands about 1.6 m tall on the floor: the orbit looks at its chest
 export const WUWA_CAMERA: CameraConfig = {
   target: [0, -0.2, 0],
-  distance: 7,
+  distance: 9,
   elevationDegrees: 8,
   fov: 30,
 };
+
+// What the renderer is created with to draw the wuwa materials
+export function wuwaRendererExtensions(): RendererExtensions {
+  return { materialFamilies: [createWuwaMaterialFamily()] };
+}
 
 export interface WuwaStageState {
   // The set's manifest and where it was read from, against which its file URLs resolve
   manifest: WuwaAssetManifest;
   manifestUrl: string;
   characters: readonly WuwaCharacterEntry[];
-  // The character on stage, and the one being loaded to replace it
-  shown: string;
-  loading: string;
+  // The characters on stage, in row order, and those whose model is being fetched
+  onStage: readonly string[];
+  loading: readonly string[];
+  // The character the camera keys act on; none frames the whole row
+  focused: string;
 }
 
 /** The stage's state, which the workbench reads; only the stage writes it. */
@@ -39,25 +69,58 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   manifest: { files: {} },
   manifestUrl: '',
   characters: [],
-  shown: '',
-  loading: '',
+  onStage: [],
+  loading: [],
+  focused: '',
 }));
 
 export interface WuwaControls {
   world: World;
+  // Puts the character on stage when it is not, and focuses it
   showCharacter(id: string): Promise<void>;
+  setOnStage(id: string, onStage: boolean): Promise<void>;
+  focus(id: string): void;
 }
 
-let entity: Entity | undefined;
+interface StagedCharacter {
+  entity: Entity;
+  // Bind-pose bounds in model space; the row spaces characters by their width
+  bounds: ModelBounds;
+  // The head joint's node, which the face close-up frames; -1 when the rig has none
+  head: number;
+}
+
+// Clear space between two characters' bind-pose boxes, in metres
+const CHARACTER_GAP = 0.5;
+// World units per metre, as the HGRP stage lays its characters out: the floor's cells and the
+// orbit's range are sized for it, and the effect shaders measure metres through it
+const STAGE_SCALE = 4;
+
+const staged = new Map<string, StagedCharacter>();
 
 export async function createWuwaStage(
   world: World,
   mountUI: (controls: WuwaControls) => void,
 ): Promise<StageSetup> {
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
+  sceneSettings.worldUnitsPerMetre = STAGE_SCALE;
   applyFloorSettings();
+  installFocus(world);
 
-  const controls: WuwaControls = { world, showCharacter: (id) => showCharacter(world, id) };
+  const controls: WuwaControls = {
+    world,
+    showCharacter: async (id) => {
+      if (!wuwaStage.getState().onStage.includes(id)) await setOnStage(world, id, true);
+      focus(id);
+    },
+    // A character switched on takes the frame from the home angles, so it is never added off
+    // screen or seen from behind
+    setOnStage: async (id, onStage) => {
+      await setOnStage(world, id, onStage);
+      if (onStage) cameraViews().focus({ resetAngles: true });
+    },
+    focus,
+  };
   mountUI(controls);
 
   const manifestUrl = new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href;
@@ -70,33 +133,51 @@ export async function createWuwaStage(
   wuwaStage.setState({ manifest, manifestUrl, characters });
   if (characters.length === 0) {
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
-  } else {
-    const requested = new URLSearchParams(window.location.search).get('character');
-    const first = characters.find(({ id }) => id === requested) ?? characters[0];
-    await showCharacter(world, first.id);
+    return { ownsUI: true };
   }
-  return { ownsUI: true };
+  const requested = (new URLSearchParams(window.location.search).get('character') ?? '')
+    .split(',')
+    .filter((id) => characters.some((entry) => entry.id === id));
+  const first = requested.length > 0 ? requested : [characters[0].id];
+  // The textures are decoded for the device's block formats, known once the renderer runs
+  const started = async () => {
+    await Promise.all(first.map((id) => setOnStage(world, id, true)));
+    cameraViews().focus({ resetAngles: true, animate: false });
+  };
+  return {
+    ownsUI: true,
+    started: () => void started().catch((error) => console.error('[wuwa]', error)),
+  };
 }
 
-async function showCharacter(world: World, id: string): Promise<void> {
-  const { characters, shown, loading } = wuwaStage.getState();
-  if (id === shown || id === loading) return;
-  const character = characters.find((entry) => entry.id === id);
+async function setOnStage(world: World, id: string, onStage: boolean): Promise<void> {
+  const state = wuwaStage.getState();
+  if (!onStage) {
+    const character = staged.get(id);
+    if (character) world.removeEntity(character.entity);
+    staged.delete(id);
+    wuwaStage.setState({
+      onStage: state.onStage.filter((entry) => entry !== id),
+      focused: state.focused === id ? '' : state.focused,
+    });
+    relayout();
+    return;
+  }
+  if (state.onStage.includes(id) || state.loading.includes(id)) return;
+  const character = state.characters.find((entry) => entry.id === id);
   if (!character) throw new Error(`[wuwa] no character "${id}" in the asset set`);
   const assetId = `wuwa_${character.id}`;
-  wuwaStage.setState({ loading: id });
+  wuwaStage.setState({ loading: [...state.loading, id] });
   try {
-    await AssetLoader.loadAssets([
-      { type: 'gltf_model_url', url: character.model, assetId, priority: 'high' },
-    ]);
+    await loadCharacterModel(character, assetId);
   } finally {
-    // A later pick took over while this one loaded: that one places its own character
-    if (wuwaStage.getState().loading === id) wuwaStage.setState({ loading: '' });
+    wuwaStage.setState({ loading: wuwaStage.getState().loading.filter((entry) => entry !== id) });
   }
-  if (wuwaStage.getState().loading !== '') return;
+  const model = AssetLoader.getAssetData<'gltf'>(assetId);
+  if (!model) throw new Error(`[wuwa] ${id}: the model did not load`);
+  const bounds = modelBounds(model);
 
-  if (entity) world.removeEntity(entity);
-  entity = world.createEntity('object');
+  const entity = world.createEntity('object');
   entity.setLabel(assetId);
   entity.addComponent(
     world.createComponent(Mesh3DComponent, {
@@ -107,13 +188,111 @@ async function showCharacter(world: World, id: string): Promise<void> {
     world.createComponent(Transform3DComponent, {
       position: [0, floorSettings.height, 0],
       rotation: [0, 0, 0],
-      scale: [1, 1, 1],
+      scale: [STAGE_SCALE, STAGE_SCALE, STAGE_SCALE],
     }),
   );
   entity.addComponent(world.createComponent(MeshRenderComponent, {}));
   // Every section is skinned: without a skeleton its draws have no joint palette. It holds the
   // bind pose until something plays on it
   entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  entity.addComponent(world.createComponent(ModelBoundsComponent, { bounds }));
   world.addEntity(entity);
-  wuwaStage.setState({ shown: id });
+  const head = model.nodes?.findIndex((node) => node.name === WUWA_HEAD_JOINT) ?? -1;
+  staged.set(id, { entity, bounds, head });
+  // Row order is roster order, whatever order the loads finish in
+  const order = wuwaStage.getState().characters.map((entry) => entry.id);
+  const next = [...wuwaStage.getState().onStage, id].sort(
+    (a, b) => order.indexOf(a) - order.indexOf(b),
+  );
+  wuwaStage.setState({ onStage: next });
+  relayout();
+}
+
+// The row re-packs around whoever is on stage, so taking a character off closes its gap. Each
+// stands with its bounds' centre in x/z on its slot and its model origin on the floor. The row is
+// laid out in metres and scaled into the world with the characters.
+function relayout(): void {
+  const row = wuwaStage.getState().onStage.flatMap((id) => staged.get(id) ?? []);
+  const width = ({ bounds }: StagedCharacter) => bounds.max[0] - bounds.min[0];
+  const total =
+    row.reduce((sum, character) => sum + width(character), 0) +
+    CHARACTER_GAP * Math.max(row.length - 1, 0);
+  let cursor = -total / 2;
+  for (const character of row) {
+    const { min, max } = character.bounds;
+    const slot = cursor + width(character) / 2;
+    character.entity
+      .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
+      .setPosition([
+        STAGE_SCALE * (slot - (min[0] + max[0]) / 2),
+        floorSettings.height,
+        -STAGE_SCALE * ((min[2] + max[2]) / 2),
+      ]);
+    cursor += width(character) + CHARACTER_GAP;
+  }
+}
+
+function focus(id: string): void {
+  if (!staged.has(id)) return;
+  wuwaStage.setState({ focused: id });
+  cameraViews().focus();
+}
+
+function sphereOf(id: string): WorldSphere | undefined {
+  const character = staged.get(id);
+  return character && entityWorldSphere(character.entity);
+}
+
+function headSphere(id: string): WorldSphere | undefined {
+  const character = staged.get(id);
+  if (!character) return undefined;
+  const center = jointWorldPosition(character.entity, character.head);
+  const scale = entityWorldScale(character.entity);
+  if (!center || !scale) return undefined;
+  const { min, max } = character.bounds;
+  return { center, radius: (max[1] - min[1]) * 0.09 * scale };
+}
+
+async function loadCharacterModel(character: WuwaCharacterEntry, assetId: string): Promise<void> {
+  const { manifest, manifestUrl } = wuwaStage.getState();
+  await loadWuwaModel({
+    assetId,
+    model: urlByteSource(character.model),
+    preset: urlByteSource(character.preset),
+    file: (path) => {
+      const url = wuwaAssetUrl(manifest, manifestUrl, path);
+      return url === undefined ? undefined : urlByteSource(url);
+    },
+    priority: 'high',
+  });
+}
+
+/** What F, the presets and the face close-up frame, and the double-click that focuses. */
+function installFocus(world: World): void {
+  const focusedOrFirst = () => {
+    const { focused, onStage } = wuwaStage.getState();
+    return focused || onStage[0];
+  };
+  setFocusProvider({
+    body: () => {
+      const { focused, onStage } = wuwaStage.getState();
+      if (focused) return sphereOf(focused);
+      return enclosingSphere(onStage.flatMap((id) => sphereOf(id) ?? []));
+    },
+    head: () => {
+      const id = focusedOrFirst();
+      return id ? headSphere(id) : undefined;
+    },
+  });
+  const camera = world.getEntitiesWithComponents([ActiveCameraTag])[0] as Entity | undefined;
+  if (!camera) return;
+  onSceneDoubleClick(
+    camera,
+    () =>
+      wuwaStage.getState().onStage.flatMap((id) => {
+        const sphere = sphereOf(id);
+        return sphere ? [{ item: id, sphere }] : [];
+      }),
+    focus,
+  );
 }

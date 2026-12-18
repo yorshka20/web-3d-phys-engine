@@ -16,8 +16,10 @@ const IMPORTS = {
   ecs: ['renderer', 'animation', 'factory', 'workers', 'kernels', 'physics'],
   reaction: ['ecs', 'renderer', 'animation', 'factory', 'workers', 'kernels', 'physics'],
   hgrp: ['ecs', 'renderer', 'animation', 'factory', 'workers', 'kernels', 'physics'],
+  wuwa: ['ecs', 'renderer', 'animation', 'workers', 'kernels', 'physics'],
   'web-client': [
     'hgrp',
+    'wuwa',
     'reaction',
     'ecs',
     'renderer',
