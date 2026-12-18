@@ -82,6 +82,8 @@ export function wuwaSkinName(entry: WuwaCharacterEntry): string | undefined {
 /** A character's clips/index.json (the HGRP clip index's shape, each row naming its file). */
 export interface WuwaClipIndex {
   clips: WuwaClipRow[];
+  // The clip a character stands in once loaded (its standing idle)
+  defaultClip?: string;
 }
 
 export interface WuwaClipRow extends WuwaClipFile {

@@ -454,6 +454,15 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     const index = await readJson<WuwaClipIndex>(requireFile(character.clips));
     if (staged.has(id)) {
       wuwaStage.setState({ clips: { ...wuwaStage.getState().clips, [id]: index.clips } });
+      // A character stands in its idle, looping, once loaded, not in the bind pose
+      const idle = index.defaultClip;
+      const playback = wuwaStage.getState().playback[id];
+      if (idle && playback && index.clips.some((row) => row.name === idle)) {
+        wuwaStage.setState({
+          playback: { ...wuwaStage.getState().playback, [id]: { ...playback, loop: true } },
+        });
+        await playCharacterClip(id, idle);
+      }
     }
   }
 }
