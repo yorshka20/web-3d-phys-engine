@@ -63,6 +63,13 @@ fn hgrp_shade_coord(
     return vec4<f32>(shade, tint, mask.g, shadow_gate);
 }
 
+// The body skin's grazing-view tint (lighting/hgrp_npr.wgsl hgrp_skin_rim_tint): the face has
+// taken _SDFRimColor through its mask in hgrp_shade_coord, so nothing is left to add here.
+// Off-stub: the unmasked tint of a skin material without the SDF field.
+fn hgrp_body_rim_tint(albedo: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec3<f32> {
+    return albedo;
+}
+
 // The skin's weather (lighting/hgrp_weather.wgsl): the face drips, gated by _SDFMask.g where
 // the body skin beads (the off-stub). `specular` is the material's specular amount, which the
 // face gates by _SDFMask.g as its dry F0 does (lighting/hgrp_npr.wgsl spec_gate).

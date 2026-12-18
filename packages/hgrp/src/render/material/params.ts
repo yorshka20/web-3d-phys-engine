@@ -384,7 +384,7 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       'skin_rim_off_scale',
       'sdf',
       float('_SkinRimOffScale', 0.5, { min: 0, max: 2, step: 0.01 }),
-      '_SDFRimColor weight where _SDFMask.b = 1',
+      '_SDFRimColor weight where _SDFMask.b = 1, and on skin without the SDF field',
     ),
     f32(
       'face_rim_off_scale',

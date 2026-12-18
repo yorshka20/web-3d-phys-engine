@@ -174,6 +174,17 @@ fn hgrp_shade_inputs(
     return HGRPShadeInputs(base, albedo, shadow_color, ramp, ramp_view, shade.z, shade.w);
 }
 
+// Bare skin without the SDF field (arms, legs, neck) tints its albedo toward _SDFRimColor as
+// the surface turns from the view: weight (1 - (0.15 + 0.85 n.v)) x _SkinRimOffScale, no mask
+// and no camera gate — the face's tint (lighting/hgrp/sdf.wgsl) with its mask terms at 1. Only
+// the skin shader calls it, through the SDF subsystem's hgrp_body_rim_tint hook.
+fn hgrp_skin_rim_tint(albedo: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec3<f32> {
+    let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
+    let grazing = 1.0 - clamp(0.85 * ndotv + 0.15, 0.0, 1.0);
+    let weight = clamp(grazing * hgrp_material.skin_rim_off_scale, 0.0, 1.0);
+    return albedo * mix(vec3<f32>(1.0), hgrp_material.sdf_rim_color.rgb, weight);
+}
+
 // Shade blend + lighting of the inputs: the normal the hemisphere reads (`hemi_n`), the
 // probe path's ambient tint and its surface parameters (hgrp_metallic_gloss: metallic,
 // specular, occlusion, smoothness).

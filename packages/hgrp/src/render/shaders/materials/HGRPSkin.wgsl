@@ -52,6 +52,7 @@ fn fs_main(
         0.0,
         fresnel,
     );
+    inputs.albedo = hgrp_body_rim_tint(inputs.albedo, n, view_dir);
     inputs.albedo = hgrp_snow_albedo(inputs.albedo * wet.shade, snow);
     inputs.shadow_color = hgrp_snow_shadow_color(inputs.shadow_color * wet.shade, snow);
     // The skin variants sample the diffuse ramp ONCE: there is no view ramp on

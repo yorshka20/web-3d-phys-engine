@@ -244,6 +244,8 @@ export const HGRP_SUBSYSTEMS: readonly HGRPSubsystem[] = [
       // The face drips where the body beads (lighting/hgrp_weather.wgsl)
       hooks: [
         { fn: 'hgrp_shade_coord', off: 'vec4<f32>(shade_nl, 0.0, 1.0, 1.0)' },
+        // Bare skin off the face tints its albedo by the view angle alone, with no mask
+        { fn: 'hgrp_body_rim_tint', off: 'hgrp_skin_rim_tint(albedo, n, view_dir)' },
         {
           fn: 'hgrp_skin_weather',
           off: 'hgrp_weather_skin(input, raw, n, view_dir, specular, roughness)',
