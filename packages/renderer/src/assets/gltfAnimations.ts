@@ -3,6 +3,7 @@ import type { AnimationClip, AnimationChannel, AnimationSampler } from '@animati
 import type { GLTFModel, GLTFSkin } from './GltfModel';
 import type { RigNode } from '@animation/rig';
 import { nodePaths } from '@animation/rig';
+import type { ClipSkeleton } from '@animation/retarget/branch';
 import { readAccessorFloats } from './accessor';
 import { readAdditiveReferenceExtras } from '@animation/clip/additive';
 import { readClipMotionExtras } from '@animation/clip/motion';
@@ -85,6 +86,29 @@ export function convertGLTFAnimations(
   return { animations: converted, droppedChannels };
 }
 
+/** A document's node hierarchy at rest, and each node's index in it. */
+function documentSkeleton(doc: Document): ClipSkeleton & { nodeIndices: Map<Node, number> } {
+  const root = doc.getRoot();
+  const sourceNodes = root.listNodes();
+  const nodeIndices = new Map<Node, number>(sourceNodes.map((node, i) => [node, i]));
+  const nodes: RigNode[] = sourceNodes.map((node) => ({
+    name: node.getName(),
+    translation: [...node.getTranslation()] as [number, number, number],
+    rotation: [...node.getRotation()] as [number, number, number, number],
+    scale: [...node.getScale()] as [number, number, number],
+    children: node.listChildren().map((child) => nodeIndices.get(child)!),
+  }));
+  const scene = root.getDefaultScene() ?? root.listScenes()[0];
+  const roots = (scene?.listChildren() ?? []).map((node) => nodeIndices.get(node)!);
+  return { nodes, roots, nodeIndices };
+}
+
+/** The skeleton a clip document was baked on. */
+export function clipDocumentSkeleton(doc: Document): ClipSkeleton {
+  const { nodes, roots } = documentSkeleton(doc);
+  return { nodes, roots };
+}
+
 /**
  * Extract the posing data a static load throws away: the node hierarchy (kept as local TRS
  * so animation channels can drive t/r/s independently), the skins' joint lists and inverse
@@ -101,19 +125,7 @@ export function extractGLTFRig(doc: Document, posed = false): Partial<GLTFModel>
     return {};
   }
 
-  const sourceNodes = root.listNodes();
-  const nodeIndices = new Map<Node, number>(sourceNodes.map((node, i) => [node, i]));
-
-  const nodes: RigNode[] = sourceNodes.map((node) => ({
-    name: node.getName(),
-    translation: [...node.getTranslation()] as [number, number, number],
-    rotation: [...node.getRotation()] as [number, number, number, number],
-    scale: [...node.getScale()] as [number, number, number],
-    children: node.listChildren().map((child) => nodeIndices.get(child)!),
-  }));
-
-  const scene = root.getDefaultScene() ?? root.listScenes()[0];
-  const roots = (scene?.listChildren() ?? []).map((node) => nodeIndices.get(node)!);
+  const { nodes, roots, nodeIndices } = documentSkeleton(doc);
 
   const skins: GLTFSkin[] = sourceSkins.map((skin) => ({
     joints: skin.listJoints().map((joint) => nodeIndices.get(joint)!),

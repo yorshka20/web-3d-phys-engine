@@ -161,7 +161,8 @@ Ten source packages plus an asset submodule:
 
 - `packages/ecs` — ECS core plus all game components/systems (including the render *systems*).
 - `packages/animation` — animation data and evaluation, no GPU and no ECS: the clip model and
-  sampling (`clip/`), the Unity humanoid solver and retargeting (`humanoid/`), the face rig
+  sampling (`clip/`), the Unity humanoid solver and retargeting (`humanoid/`), what fits a clip's
+  face to a model it was not baked on (`retarget/`, rewritten once as the clip loads), the face rig
   (`facial/`), the pose graph (`graph/`: definition, compiled program, phase sync, pose
   accumulator), cutscenes (`cutscene/`: the data a real-time cutscene is played from — actors, shots,
   sounds, lines, screen cues over one timeline, in SI units and the engine's frame — and what its

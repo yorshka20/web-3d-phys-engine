@@ -37,6 +37,7 @@ import type { HGRPAttachmentLayout } from '../formats/attachments';
 import type { HGRPMontageClip } from '../formats/battle';
 import { attachHGRPAnimator, loadHGRPPropClips } from './animator';
 import { hgrpPerformedClip } from '../readers/performedClip';
+import { hgrpClipFit } from './clipFit';
 import { readHGRPRecruitClip } from './recruitClips';
 import { attachHGRPClipEffects, prepareHGRPClipEffects } from './clipEffects';
 import {
@@ -502,7 +503,9 @@ export async function ensureHGRPClip(
   if (!source) throw new Error(`[hgrp] ${clipName} is not in the clip pool`);
   const recruit = await readHGRPRecruitClip(content, character, model, source);
   await Promise.all([
-    AssetLoader.loadGLTFClips(character.assetId, [{ ...source, ...recruit }]).then(() => {
+    AssetLoader.loadGLTFClips(character.assetId, [
+      { ...source, ...recruit, fit: hgrpClipFit(content, model, source) },
+    ]).then(() => {
       // As it is attached, and in place: what plays it holds the clip itself
       const clip = recruit && model.animations?.find(({ name }) => name === clipName);
       if (clip && !clip.tags?.has('cutscene')) {

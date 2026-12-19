@@ -437,6 +437,7 @@ const frameT = vec3.create();
 const framePreQ = quat.create();
 const framePostQ = quat.create();
 let accum = new Float32Array(0);
+const NO_WEIGHTS = new Float32Array(0);
 
 /**
  * One face bone's local transform in the glb's terms, from 9 FBX-local floats (translation,
@@ -507,6 +508,24 @@ function accumulateCtrls(rig: FacialRig, weights: Float32Array): void {
       for (let k = 0; k < 9; k++) accum[base + k] += w * offsets[i * 9 + k];
     }
   }
+}
+
+export interface FaceBonePose {
+  translation: vec3;
+  rotation: quat;
+  scale: vec3;
+}
+
+/** The face bones' local transforms under ctrl `weights` (none: the rig's own rest), by model node. */
+export function facialPoseOf(rig: FacialRig, weights?: Float32Array): Map<number, FaceBonePose> {
+  accumulateCtrls(rig, weights ?? NO_WEIGHTS);
+  const pose = new Map<number, FaceBonePose>();
+  rig.nodes.forEach((node, b) => {
+    const bone = { translation: vec3.create(), rotation: quat.create(), scale: vec3.create() };
+    rigBoneLocal(rig, b, accum, b * 9, bone.translation, bone.rotation, bone.scale);
+    pose.set(node, bone);
+  });
+  return pose;
 }
 
 // Turns a node's rotation toward faceQ by `weight`, as Quaternion.Lerp: the shorter way round,
