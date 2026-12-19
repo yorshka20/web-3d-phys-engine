@@ -158,7 +158,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         input.uv0,
     );
     let v = normalize(mvp.camera_pos - input.world_position);
-    let l = key_light_dir();
+    let l = wuwa_key_light();
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
     let tinted = wuwa_base_color(main, skin);
 
@@ -200,7 +200,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let ramp_hold = min(ramp_lambert, wuwa_material.solid_shadow_ramp_position);
     let ramp = wuwa_ramp_at(
         mix(ramp_hold, ramp_lambert, solid),
-        wuwa_material.hair_ramp_index * 0.2 + 0.1,
+        wuwa_material.ramp_index * 0.2 + 0.1,
     );
     let subsurface = mix(
         wuwa_material.subsurface_color.rgb,

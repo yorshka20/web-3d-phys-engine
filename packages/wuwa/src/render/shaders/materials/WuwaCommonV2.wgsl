@@ -56,7 +56,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         );
     }
     let v = normalize(mvp.camera_pos - input.world_position);
-    let l = key_light_dir();
+    let l = wuwa_key_light();
     let ndv = dot(n, v);
     let ranges = wuwa_material.region_skin_fresnel;
     let skin = wuwa_in_regions(region_f, ranges.xy);
@@ -189,24 +189,31 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         max(spec_color * (1.0 - skin) - vec3<f32>(1.0), vec3<f32>(0.0));
 
     // The ramp: the row and weight are the region's (the dump's f_1568 slot, read as the regions'
-    // RampInt); only skin takes it into the lit albedo, every region into the shadow color
+    // RampInt) with UseRampIDMask, the material's RampIndex and RampInt without it; only skin
+    // takes it into the lit albedo, with UseOnlySkinRampColor, every region into the shadow color
+    let ramp_by_region = wuwa_material.use_ramp_id_mask >= 0.5;
     let ramp_lambert = clamp(half_lambert - terminator + 0.5, 0.0, 1.0);
     let ramp_hold = min(ramp_lambert, wuwa_material.solid_shadow_ramp_position);
-    let row = select(
+    let region_row = select(
         wuwa_region_value(wuwa_material.region_ramp_id, b4.z, region) * 0.2 + 0.1,
         0.0,
         region > 4u,
     );
+    let row = select(wuwa_material.ramp_index * 0.2 + 0.1, region_row, ramp_by_region);
     let ramp = wuwa_ramp_at(mix(ramp_hold, ramp_lambert, solid), row);
     let ramp_int = select(
         0.0,
-        wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region),
+        select(
+            wuwa_material.ramp_int,
+            wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region),
+            ramp_by_region,
+        ),
         wuwa_material.use_ramp >= 0.5,
     );
     let bright = shaded * wuwa_material.shadow_color_bright;
     let lit_color = 2.0 * bright + ramp_int * (ramp - bright);
     let lit_albedo = wuwa_desaturate(
-        clamp(mix(bright, 0.5 * lit_color, skin), vec3<f32>(0.0), vec3<f32>(1.0)),
+        clamp(mix(bright, 0.5 * lit_color, skin * wuwa_material.use_only_skin_ramp_color), vec3<f32>(0.0), vec3<f32>(1.0)),
         wuwa_material.desaturation,
     );
     let subsurface = mix(

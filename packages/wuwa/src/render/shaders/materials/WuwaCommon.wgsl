@@ -17,7 +17,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         input.uv0,
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
-    let l = key_light_dir();
+    let l = wuwa_key_light();
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
 
     // Hair keeps its shadow mask in the toon mask whatever UseMainTexA says (PS_HAIR)
@@ -52,9 +52,9 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     base = wuwa_desaturate(base, wuwa_material.desaturation);
 
     let ramp_u = wuwa_ramp_u(terms);
-    let ramp_weight = wuwa_ramp_weight(input.uv0, WUWA_HAIR);
+    let ramp_weight = wuwa_ramp_weight(input.uv0);
     let shadow_color = wuwa_shadow_color(ramp_u, skin, ramp_weight);
-    let albedo = wuwa_lit_albedo(base, ramp_u, skin, select(ramp_weight * skin, 0.0, WUWA_HAIR));
+    let albedo = wuwa_lit_albedo(base, ramp_u, skin, ramp_weight * wuwa_lit_ramp_coverage(skin));
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let lit = wuwa_lit_from_terms(terms);
 

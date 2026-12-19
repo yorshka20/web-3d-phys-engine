@@ -8,6 +8,20 @@
 
 const WUWA_LUMA: vec3<f32> = vec3<f32>(0.3, 0.59, 0.11);
 
+// The key light as the material sees it: LightOffset_Pitch (degrees, its sign ignored, under half a
+// degree none) lowers it toward the horizon at the same yaw, the whole way at 45. The cast shadow
+// and the head's light keep the scene's direction.
+fn wuwa_key_light() -> vec3<f32> {
+    let l = key_light_dir();
+    let pitch = abs(wuwa_material.light_offset_pitch);
+    let flat_length = length(l.xz);
+    if pitch < 0.5 || flat_length < 1e-4 {
+        return l;
+    }
+    let level = vec3<f32>(l.x / flat_length, 0.0, l.z / flat_length);
+    return normalize(mix(l, level, clamp(pitch / 45.0, 0.0, 1.0)));
+}
+
 fn wuwa_smooth01(x: f32) -> f32 {
     return x * x * (3.0 - 2.0 * x);
 }
@@ -124,11 +138,17 @@ fn wuwa_ramp_at(ramp_u: f32, row: f32) -> vec3<f32> {
     return textureSampleLevel(ramp_tex, ramp_tex_sampler, uv, 0.0).rgb;
 }
 
-// How far the ramp's texel replaces the shadow color (and, by half, the lit albedo): RampInt on
-// hair, TypeMask.y elsewhere (a material without a TypeMask reads black: no ramp)
-fn wuwa_ramp_weight(uv: vec2<f32>, hair: bool) -> f32 {
+// How far the ramp's texel replaces the shadow color (and, by half, the lit albedo): TypeMask.y
+// with UseRampMask (a material without a TypeMask reads black: no ramp), RampInt elsewhere
+fn wuwa_ramp_weight(uv: vec2<f32>) -> f32 {
     let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, uv).y;
-    return select(type_mask, wuwa_material.ramp_int, hair);
+    return select(wuwa_material.ramp_int, type_mask, wuwa_material.use_ramp_mask >= 0.5);
+}
+
+// How much of the texel's lit albedo takes the ramp: all of it with UseAllRampColor, its skin
+// with UseSkinAllRampColor, none elsewhere
+fn wuwa_lit_ramp_coverage(skin: f32) -> f32 {
+    return max(wuwa_material.use_all_ramp_color, wuwa_material.use_skin_all_ramp_color * skin);
 }
 
 fn wuwa_shadow_color(ramp_u: f32, skin: f32, weight: f32) -> vec3<f32> {
@@ -145,9 +165,8 @@ fn wuwa_shadow_color(ramp_u: f32, skin: f32, weight: f32) -> vec3<f32> {
 }
 
 // The albedo the combine lights (GBufferC): the base color pulled toward the same ramp texel by
-// half of `weight`. The base pass writes lerp(base, 0.5 x (2 base + y (ramp - base)), skin): only
-// skin takes the ramp, so callers pass y x skin (hair, whose GBufferC has no ramp, passes 0). The
-// deferred pass reads it back as is, so the half is a blend weight, not an encoding. `base` comes
+// half of `weight`. The base pass writes lerp(base, 0.5 x (2 base + k (ramp - base)), coverage),
+// so callers pass the ramp's weight x wuwa_lit_ramp_coverage. The deferred pass reads it back as is, so the half is a blend weight, not an encoding. `base` comes
 // desaturated, so the ramp is too.
 fn wuwa_lit_albedo(base: vec3<f32>, ramp_u: f32, skin: f32, weight: f32) -> vec3<f32> {
     // Not branching on `weight`: it is sampled, and textureSample needs uniform control flow

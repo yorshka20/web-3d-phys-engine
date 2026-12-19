@@ -140,6 +140,15 @@ export const WUWA_MATERIAL_PARAMS = {
   solid_shadow_ramp_position: scalar('SolidShadow_RampPosition', 0.2),
   ramp_position: scalar('RampPosition', 0.5),
   ramp_int: scalar('RampInt', 0),
+  // The ramp's weight is TypeMask.y where UseRampMask is on, RampInt elsewhere (M_Char_Com)
+  use_ramp_mask: toggle('UseRampMask'),
+  // What of the lit albedo takes the ramp too: the whole surface (UseAllRampColor), else skin
+  // (UseSkinAllRampColor; M_CharV2_Com's switch is UseOnlySkinRampColor), else nothing
+  use_all_ramp_color: toggle('UseAllRampColor'),
+  use_skin_all_ramp_color: toggle('UseSkinAllRampColor'),
+  use_only_skin_ramp_color: toggle('UseOnlySkinRampColor'),
+  // Degrees that lower the key light toward the horizon, 45 the whole way
+  light_offset_pitch: scalar('LightOffset_Pitch', 0),
   light_emissive_int: scalar('LightEmissiveInt', 0),
   // The screen-space rim's width (GBuffer RT6.x, read by the deferred toon pass); 0 draws none
   toon_rim_width: scalar('ToonRimWidth', 0.03),
@@ -208,8 +217,11 @@ export const WUWA_MATERIAL_PARAMS = {
   region_spec_int: regions('Spec_Int', 1),
   region_spec_width: regions('Spec_Width', 0.5),
   region_spec_smooth: regions('Spec_Smooth', 1),
+  // The ramp's row and weight are the region's with UseRampIDMask, RampIndex and RampInt elsewhere
+  use_ramp_id_mask: toggle('UseRampIDMask'),
   region_ramp_id: regions('RampID', 0),
   region_ramp_int: regions('RampInt', 0.3),
+  ramp_index: scalar('RampIndex', 0),
   region4_a: pack(['4_Metallic', '4_Roughness', '4_ShadowWidth', '4_Spec_Int'], [0, 0, 0.01, 1]),
   region4_b: pack(['4_Spec_Width', '4_Spec_Smooth', '4_RampID', '4_RampInt'], [0.5, 1, 0, 0.3]),
   region_skin_fresnel: pack(['SkinMin', 'SkinMax', 'FresnelMin', 'FresnelMax'], [5, 5, 5, 5]),
@@ -269,7 +281,6 @@ export const WUWA_MATERIAL_PARAMS = {
   hair_intensity_dark: bands('HighlightColorIntensity_Dark', 1),
   hair_highlight_use_add: scalar('UseAdd', 0),
   hair_highlight_use_emission: scalar('HighlightUseEmission', 0),
-  hair_ramp_index: scalar('RampIndex', 0),
   // The hue shift of one layer (HueShiftChannel: 0 the base color, 1..3 a band)
   use_hue_shift: toggle('UseHueShift'),
   hue_shift_color: vector('HueShiftColor', [1, 1, 1, 0]),

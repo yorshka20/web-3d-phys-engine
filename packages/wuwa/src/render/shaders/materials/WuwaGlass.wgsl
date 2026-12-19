@@ -16,7 +16,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         input.uv0,
     );
     let view_dir = normalize(mvp.camera_pos - input.world_position);
-    let l = key_light_dir();
+    let l = wuwa_key_light();
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
 
     // The edge: 1 - n.v smoothstepped from FresnelMaskOffset over FresnelMaskWidth, the band
@@ -40,7 +40,7 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
 
     let terms = wuwa_toon_terms(n, l, mask.y);
     let ramp_u = wuwa_ramp_u(terms);
-    let shadow_color = wuwa_shadow_color(ramp_u, skin, wuwa_ramp_weight(input.uv0, false));
+    let shadow_color = wuwa_shadow_color(ramp_u, skin, wuwa_ramp_weight(input.uv0));
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let lit = wuwa_lit_from_terms(terms);
 
