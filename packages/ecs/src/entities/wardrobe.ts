@@ -1,9 +1,15 @@
+import { type BodyCapsule, fitBodyCapsules } from '@animation/cloth/capsules';
+import { skeletonCloth } from '@animation/cloth/chains';
+import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
+import { skinnedVertices } from '@renderer/assets/skinnedVertices';
+import { instancesMovedBy } from '@renderer/assets/skinRegion';
 import { geometryTriangles } from '@renderer/geometry/subset';
 import { mat4 } from 'gl-matrix';
 import { Mesh3DComponent } from '../components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
+import { ClothComponent } from '../components/rendering/ClothComponent';
 import { PoseSourceComponent } from '../components/rendering/PoseSourceComponent';
 import { SkeletonComponent } from '../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../components/rendering/SocketComponent';
@@ -28,6 +34,8 @@ export interface WardrobeSource {
   entity: Entity;
   model: GLTFModel;
   items: readonly WardrobeItem[];
+  // The model's mesh instances that hang from chains of its own (hair, skirts, ribbons)
+  hanging: ReadonlySet<number>;
 }
 
 /** A complete body with the sources of what it wears. */
@@ -44,6 +52,27 @@ export interface DressedBody {
   sources: Map<string, WardrobeSource>;
 }
 
+// A body's limbs, which what hangs from any of its sources is kept out of
+const limbsOf = new WeakMap<GLTFModel, BodyCapsule[]>();
+
+// Gives a source the cloth of its own chains: posed by another source's joints it has no
+// animation for them, so they are simulated
+function attachChains(dressed: DressedBody, model: GLTFModel): ReadonlySet<number> {
+  const { shared } = dressed;
+  if (!model.cloth) {
+    let limbs = limbsOf.get(dressed.model);
+    if (!limbs) {
+      limbs = fitBodyCapsules(dressed.model, shared, skinnedVertices(dressed.model));
+      limbsOf.set(dressed.model, limbs);
+    }
+    attachSkinnedClothRig(model, skeletonCloth(model, shared, skinnedVertices(model), limbs), {
+      weave: false,
+    });
+  }
+  const { node, parent } = model.cloth!;
+  return instancesMovedBy(model, new Set(node.filter((_, i) => parent[i] >= 0)));
+}
+
 /**
  * Puts the loaded model `assetId` on the body as the source of `items`, nothing of it drawn until
  * an outfit wears one of them (dressBody). It stands where the body does and is hidden with it,
@@ -57,6 +86,8 @@ export function addWardrobeSource(
   items: readonly WardrobeItem[],
 ): WardrobeSource {
   const { world, body } = dressed;
+  // Before the entity takes its skeleton from the model: the cloth adds joints to it
+  const hanging = attachChains(dressed, model);
   const entity = world.createEntity('object');
   entity.setLabel(`${body.getLabel()}/${id}`);
   entity.addComponent(
@@ -75,13 +106,16 @@ export function addWardrobeSource(
   // The leading source plays the clips; the others keep their bind pose but for what they take
   // of the leader's
   entity.addComponent(world.createComponent(AnimGraphComponent, {}));
+  const cloth = world.createComponent(ClothComponent, {});
+  cloth.enabled = false;
+  entity.addComponent(cloth);
   entity.addComponent(
     world.createComponent(SocketComponent, { host: body.id, local: mat4.create() }),
   );
   entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: body.id }));
   entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   world.addEntity(entity);
-  const source = { id, entity, model, items };
+  const source = { id, entity, model, items, hanging };
   dressed.sources.set(id, source);
   return source;
 }
@@ -126,7 +160,7 @@ export interface Dressing {
 /**
  * Draws the body in `outfit`: of each source the nodes of its items worn, of the body what they
  * leave showing (`hiddenNodes`: nodes of the body switched off besides). The body and every
- * source follow the leader by the shared joints.
+ * source follow the leader by the shared joints; what hangs from another source is simulated.
  */
 export function dressBody(
   dressed: DressedBody,
@@ -175,7 +209,13 @@ export function dressBody(
 
   const lead = worn.find((item) => item.slot === dressed.leadSlot) ?? worn[0];
   const leader = lead && dressed.sources.get(lead.source);
-  for (const source of sources) follow(dressed, source.entity, leader?.entity);
+  for (const source of sources) {
+    follow(dressed, source.entity, leader?.entity);
+    // The leader's clips move its own chains
+    const render = renderOf(source.entity);
+    source.entity.getComponent<ClothComponent>(ClothComponent.componentName).enabled =
+      source !== leader && [...source.hanging].some((i) => render.isInstanceVisible(i));
+  }
   follow(dressed, body, leader?.entity);
   return { worn, leader };
 }
