@@ -1,3 +1,5 @@
+import type { AnimationClip } from '@animation/clip/types';
+import type { ClipSkeleton } from '@animation/retarget/branch';
 import {
   type ByteReport,
   type ByteSource,
@@ -78,6 +80,9 @@ export interface ClipSource {
   own?: boolean;
   // Carried onto the attached clip (AnimationClip.tags)
   tags?: readonly string[];
+  // Fits a clip baked on another model to this one, given the skeleton it was baked on, before
+  // anything can play it
+  fit?: (clip: AnimationClip, source: ClipSkeleton) => void | Promise<void>;
 }
 
 export class AssetLoader {
@@ -464,10 +469,18 @@ export class AssetLoader {
   ): Promise<void> {
     // Through its byte source like the model, so a published clip decodes the same way
     const bytes = ownedBuffer(await entry.source.read());
-    const { animations: attached, droppedChannels } = await this.assetWorkers().run('clip', {
+    const {
+      animations: attached,
+      droppedChannels,
+      skeleton,
+    } = await this.assetWorkers().run('clip', {
       bytes,
       modelPaths: modelNodePaths(model),
+      withSkeleton: entry.fit !== undefined,
     });
+    if (entry.fit && skeleton) {
+      for (const clip of attached) await entry.fit(clip, skeleton);
+    }
     model.animations = [...(model.animations ?? []), ...attached];
     attached.forEach((clip, i) => {
       clip.name = attached.length === 1 ? entry.name : `${entry.name}#${i}`;
