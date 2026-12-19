@@ -42,8 +42,14 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let ramp_u = wuwa_ramp_u(terms);
     let shadow_color = wuwa_shadow_color(ramp_u, skin, wuwa_ramp_weight(input.uv0, false));
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
-    let lit = wuwa_lit_from_terms(terms) * self_shadow;
+    let lit = wuwa_lit_from_terms(terms);
 
-    let color = wuwa_toon_combine_occluded(base, shadow_color, lit, wuwa_ambient_occlusion(terms));
+    let color = wuwa_toon_combine(
+        base,
+        shadow_color,
+        lit,
+        self_shadow,
+        wuwa_ambient_occlusion(terms),
+    );
     return vec4<f32>(color, opacity);
 }

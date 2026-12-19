@@ -1,8 +1,8 @@
 // MSM_ToonCommon and MSM_ToonHair (M_Char_Com / M_CharV2_Com): cloth, body and hair. The base
 // color takes the PBR block on cloth and body (UsePBR: specular, EnvBRDF, matcap), the toon
 // specular (always on hair, behind UseToonSpecular elsewhere) and the mask's shadow-color switch;
-// the lit term is the biased half-Lambert smoothstepped about ShadowProcess, darkened by the
-// character's own shadow; the shadow color comes from the ramp.
+// the lit term is the biased half-Lambert smoothstepped about ShadowProcess; the character's own
+// shadow dims the result; the shadow color comes from the ramp.
 
 @fragment
 fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
@@ -56,7 +56,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let shadow_color = wuwa_shadow_color(ramp_u, skin, ramp_weight);
     let albedo = wuwa_lit_albedo(base, ramp_u, skin, select(ramp_weight * skin, 0.0, WUWA_HAIR));
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
-    let lit = wuwa_lit_from_terms(terms) * self_shadow;
+    let lit = wuwa_lit_from_terms(terms);
 
     // The emission mask is MainTex's alpha where UseMainTexA is on, the mask's w elsewhere
     // MainTex's alpha decodes above DecodeSpecThreshold only: below it the alpha is the texture's
@@ -71,5 +71,12 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let emission = wuwa_emission(albedo_tinted, emission_mask) + metal_emission;
 
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
-    return vec4<f32>(wuwa_toon_combine_occluded(albedo, shadow_color, lit, wuwa_ambient_occlusion(terms)) + emission + rim, 1.0);
+    let shaded = wuwa_toon_combine(
+        albedo,
+        shadow_color,
+        lit,
+        self_shadow,
+        wuwa_ambient_occlusion(terms),
+    );
+    return vec4<f32>(shaded + emission + rim, 1.0);
 }

@@ -6,17 +6,6 @@
 // the matcap's alpha apply to. Formulas: wuwa kb design/render-pipeline/base-pass.md §3.5, the
 // sparkle, hue shift, second pattern and Fresnel rim layers not ported.
 
-// A region's value of one quantity: regions 0..3 in `table`, region 4 in `fifth`, none above
-fn wuwa_region_value(table: vec4<f32>, fifth: f32, region: u32) -> f32 {
-    let low = table[min(region, 3u)];
-    return select(select(low, fifth, region == 4u), 0.0, region > 4u);
-}
-
-// Whether a region lies in the table's [lo, hi]
-fn wuwa_in_regions(region: f32, range: vec2<f32>) -> f32 {
-    return select(0.0, 1.0, region + 0.5 >= range.x && range.y >= region - 0.5);
-}
-
 // The two Fresnel layers: each eases from its color at grazing views to neutral 0.5 (the second
 // toward the first), overlaid on the base color where the region takes it
 fn wuwa_v2_fresnel(ndv: f32) -> vec3<f32> {
@@ -45,11 +34,12 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let nrm = textureSample(normal_tex, normal_tex_sampler, input.uv0);
     let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0);
     wuwa_v2_clip(input, type_mask.x, front_facing);
-    let id = u32(textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x * 255.5);
+    let region_id = textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x;
+    let id = u32(region_id * 255.5);
     let primary = id & 15u;
     let secondary = id >> 4u;
     let has_secondary = secondary > 0u;
-    let region = select(primary, secondary, has_secondary && type_mask.w >= 0.5);
+    let region = wuwa_region_of(region_id, type_mask.w);
     let region_f = f32(region);
     let blend = select(0.0, type_mask.w, has_secondary);
 
@@ -207,11 +197,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         0.0,
         region > 4u,
     );
-    let ramp = textureSample(
-        ramp_tex,
-        ramp_tex_sampler,
-        vec2<f32>(mix(ramp_hold, ramp_lambert, solid), row),
-    ).rgb;
+    let ramp = wuwa_ramp_at(mix(ramp_hold, ramp_lambert, solid), row);
     let ramp_int = select(
         0.0,
         wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region),
@@ -235,11 +221,16 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
         (lit * 0.5 + 0.5);
 
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
-    let lit_final = wuwa_lit_from_func(lit_func) * self_shadow;
+    let lit_final = wuwa_lit_from_func(lit_func);
     let rim = wuwa_toon_rim(input.position, input.world_position, n, lit_albedo, self_shadow);
     return vec4<f32>(
-        wuwa_toon_combine_occluded(lit_albedo, shadow_color, lit_final, wuwa_ambient_from_func(lit_func)) +
-            emission + rim,
+        wuwa_toon_combine(
+            lit_albedo,
+            shadow_color,
+            lit_final,
+            self_shadow,
+            wuwa_ambient_from_func(lit_func),
+        ) + emission + rim,
         1.0,
     );
 }

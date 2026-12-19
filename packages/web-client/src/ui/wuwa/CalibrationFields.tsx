@@ -11,6 +11,7 @@ const LABELS: Readonly<Record<string, Text>> = {
   characterAmbient: { zh: '角色环境光 C_amb', en: 'Character ambient (C_amb)' },
   ambientIntensity: { zh: '环境光强度', en: 'Ambient intensity' },
   shadowLightShare: { zh: '暗部主光份额', en: 'Key light in shadow' },
+  castShadowWeight: { zh: '投影压暗程度', en: 'Cast shadow weight' },
   outlinePixelScale: { zh: '描边最小像素 (1080p)', en: 'Outline pixel floor (1080p)' },
   reset: { zh: '恢复默认', en: 'Reset' },
 };
