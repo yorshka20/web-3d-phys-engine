@@ -1,5 +1,7 @@
 import { systemBundle, type SystemBundle } from '../../core/ecs/SystemBundle';
 import { ClipEffectSystem } from './ClipEffectSystem';
+import { ClipFollowSystem } from './ClipFollowSystem';
+import { ClipVisibilitySystem } from './ClipVisibilitySystem';
 import { ClothSystem } from './ClothSystem';
 import { FacialSystem } from './FacialSystem';
 import { FootIKSystem } from './FootIKSystem';
@@ -15,6 +17,7 @@ import { SocketSystem } from './SocketSystem';
 // parameters switch on the model
 export function animationSystems(): SystemBundle {
   return systemBundle('animation', [
+    new ClipFollowSystem(),
     new SkeletalAnimationSystem(),
     new FacialSystem(),
     new FootIKSystem(),
@@ -26,5 +29,6 @@ export function animationSystems(): SystemBundle {
     new ParameterVisibilitySystem(),
     new SkillPartsSystem(),
     new ParameterToggleSystem(),
+    new ClipVisibilitySystem(),
   ]);
 }

@@ -1,6 +1,7 @@
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
+import { preloadEntities } from '@ecs/systems/rendering/preload';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
@@ -13,7 +14,7 @@ import {
   jointWorldPosition,
   type WorldSphere,
 } from '@ecs/utils/worldBounds';
-import { type ByteSource, readJson } from '@renderer/assets/download';
+import { type ByteSource, meterDownloads, readJson } from '@renderer/assets/download';
 import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import type { AnimatedModel } from '@animation/rig';
 import { clipSourceOf } from '@animation/graph/clipSource';
@@ -34,7 +35,20 @@ import type {
   WuwaPreset,
 } from '@wuwa/formats/preset';
 import { attachEyes } from '@ecs/entities/eyes';
-import { attachWuwaModel, setWuwaSheathed, wuwaReplacedParts } from '@wuwa/prefabs/attachments';
+import {
+  attachWuwaModel,
+  setWuwaAttachmentClips,
+  setWuwaAttachmentVisible,
+  setWuwaSheathed,
+  setWuwaWeaponAttacks,
+  wuwaReplacedParts,
+} from '@wuwa/prefabs/attachments';
+import {
+  wuwaCarried,
+  wuwaClipProps,
+  type WuwaClipProps,
+  wuwaShownAtRest,
+} from '@wuwa/prefabs/fixedProps';
 import { drawWuwaPart, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
@@ -113,8 +127,9 @@ export interface WuwaPartRow {
 }
 
 /**
- * A model a character carries (preset.json `attachments`). One the game does not draw outside a
- * skill starts hidden and is fetched the first time it is shown; a weapon starts put away.
+ * A model a character carries (preset.json `attachments` and `fixedProps`). One the game does not draw outside a
+ * skill starts hidden and is fetched the first time it is shown, by hand or by a clip that brings it
+ * out; a weapon starts put away.
  */
 export interface WuwaAttachmentRow {
   id: string;
@@ -122,6 +137,7 @@ export interface WuwaAttachmentRow {
   // The UE mesh asset
   mesh: string;
   status: 'idle' | 'loading' | 'ready' | 'failed';
+  // The viewer's choice, which a clip that shows or hides the model overrides while it plays
   visible: boolean;
   // A weapon's: on its sheathed place rather than in hand
   sheathed?: boolean;
@@ -210,6 +226,9 @@ interface StagedCharacter {
   // The world it stands in and the model it was loaded from, which its attachments ride on
   world: World;
   model: AnimatedModel;
+  // What it carries, and which of its clips show or hide that, known once its clips are
+  carried: readonly WuwaAttachment[];
+  clipProps?: WuwaClipProps;
   // Its attachments by id, once loaded, and the parts of its own an outfit mesh draws in its place
   attachments: Map<string, { entity: Entity; replaces: readonly string[] }>;
 }
@@ -372,15 +391,32 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
   if (!character) throw new Error(`[wuwa] no character "${id}" in the asset set`);
   const assetId = `wuwa_${character.id}`;
   wuwaStage.setState({ loading: [...state.loading, id] });
-  let preset: WuwaPreset;
+  // Its attachments and the clip it stands in download after the model, so the figure is the
+  // network's over the whole load
+  const report = () => {
+    const downloads = meter.progress();
+    const waiting = meter.active > 0 || downloads.files === 0;
+    reportProgress(id, { ...downloads, phase: waiting ? 'download' : 'processing' });
+  };
+  const meter = meterDownloads(report);
   try {
-    preset = await loadCharacterModel(character, assetId);
+    await stageCharacter(world, character, assetId);
   } finally {
+    meter.close();
     receivedProgress.delete(id);
     const { loading, progress } = wuwaStage.getState();
     const { [id]: _done, ...rest } = progress;
     wuwaStage.setState({ loading: loading.filter((entry) => entry !== id), progress: rest });
   }
+}
+
+async function stageCharacter(
+  world: World,
+  character: WuwaCharacterEntry,
+  assetId: string,
+): Promise<void> {
+  const { id } = character;
+  const preset = await loadCharacterModel(character, assetId);
   const model = AssetLoader.getAssetData<'gltf'>(assetId);
   if (!model) throw new Error(`[wuwa] ${id}: the model did not load`);
   const bounds = modelBounds(model);
@@ -399,7 +435,9 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
       scale: [STAGE_SCALE, STAGE_SCALE, STAGE_SCALE],
     }),
   );
-  entity.addComponent(world.createComponent(MeshRenderComponent, {}));
+  // Hidden until everything it draws with is ready: shown now, it would stand in its bind pose
+  // while its clip loads and stall the frames that build its pipelines and upload its textures
+  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   // Every section is skinned: without a skeleton its draws have no joint palette. It holds the
   // bind pose until something plays on it
   entity.addComponent(world.createComponent(SkeletonComponent, {}));
@@ -416,6 +454,7 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     parts,
     world,
     model,
+    carried: wuwaCarried(preset),
     attachments: new Map(),
   };
   staged.set(id, staging);
@@ -444,27 +483,42 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     },
     attachments: {
       ...wuwaStage.getState().attachments,
-      [id]: (preset.attachments ?? []).map(attachmentRow),
+      [id]: staging.carried.map(attachmentRow),
     },
   });
   relayout();
-  for (const row of wuwaStage.getState().attachments[id] ?? []) {
-    if (row.visible) void loadAttachment(id, staging, row.id);
-  }
-  if (character.clips) {
-    const index = await readJson<WuwaClipIndex>(requireFile(character.clips));
-    if (staged.has(id)) {
-      wuwaStage.setState({ clips: { ...wuwaStage.getState().clips, [id]: index.clips } });
-      // A character stands in its idle, looping, once loaded, not in the bind pose
-      const idle = index.defaultClip;
-      const playback = wuwaStage.getState().playback[id];
-      if (idle && playback && index.clips.some((row) => row.name === idle)) {
-        wuwaStage.setState({
-          playback: { ...wuwaStage.getState().playback, [id]: { ...playback, loop: true } },
-        });
-        await playCharacterClip(id, idle);
-      }
+  const attachments = (wuwaStage.getState().attachments[id] ?? []).flatMap((row) =>
+    row.visible ? [loadAttachment(id, staging, row.id)] : [],
+  );
+  try {
+    if (character.clips) await standInIdle(id, staging, character.clips);
+    await Promise.all(attachments);
+    await preloadEntities([
+      entity,
+      ...[...staging.attachments.values()].map((attachment) => attachment.entity),
+    ]);
+  } finally {
+    // Shown whatever failed on the way: without its clip it stands in the bind pose
+    if (staged.get(id) === staging) {
+      entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = true;
     }
+  }
+}
+
+// A character stands in its idle, looping, once loaded, not in the bind pose
+async function standInIdle(id: string, staging: StagedCharacter, clips: string): Promise<void> {
+  const index = await readJson<WuwaClipIndex>(requireFile(clips));
+  if (staged.get(id) !== staging) return;
+  staging.clipProps = wuwaClipProps(staging.preset, index.clips);
+  wuwaStage.setState({ clips: { ...wuwaStage.getState().clips, [id]: index.clips } });
+  for (const attachment of staging.attachments.keys()) bindClips(id, staging, attachment);
+  const idle = index.defaultClip;
+  const playback = wuwaStage.getState().playback[id];
+  if (idle && playback && index.clips.some((row) => row.name === idle)) {
+    wuwaStage.setState({
+      playback: { ...wuwaStage.getState().playback, [id]: { ...playback, loop: true } },
+    });
+    await playCharacterClip(id, idle);
   }
 }
 
@@ -565,7 +619,6 @@ function loadCharacterModel(character: WuwaCharacterEntry, assetId: string): Pro
     preset: requireFile(character.preset),
     file: setFile,
     priority: 'high',
-    onProgress: (progress) => reportProgress(character.id, progress),
   });
 }
 
@@ -613,8 +666,11 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   } else {
     const rows = wuwaStage.getState().clips[id] ?? [];
     if (!entry.clips) throw new Error(`[wuwa] ${id} has no clips`);
-    await loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips, file: setFile });
-    if (!staged.has(id)) return;
+    await Promise.all([
+      loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips, file: setFile }),
+      loadClipProps(id, character, clip),
+    ]);
+    if (staged.get(id) !== character) return;
     playClip(character.entity, clipGraph(id, clip, playback.loop), {
       clip,
       state: undefined,
@@ -800,7 +856,7 @@ function attachmentRow(attachment: WuwaAttachment): WuwaAttachmentRow {
     mesh: attachment.mesh,
     status: 'idle',
     // A weapon rests on its sheathed place, as the HGRP stage carries one on the back
-    visible: weapon || attachment.shown,
+    visible: weapon || wuwaShownAtRest(attachment),
     sheathed: weapon ? true : undefined,
   };
 }
@@ -812,7 +868,7 @@ async function loadAttachment(
   attachmentId: string,
 ): Promise<void> {
   const { world, model } = character;
-  const attachment = character.preset.attachments?.find((entry) => entry.id === attachmentId);
+  const attachment = character.carried.find((entry) => entry.id === attachmentId);
   if (!attachment) return;
   updateAttachmentRow(id, attachment.id, { status: 'loading' });
   try {
@@ -834,6 +890,7 @@ async function loadAttachment(
         ? wuwaReplacedParts(character.parts, preset)
         : [];
     character.attachments.set(attachment.id, { entity, replaces });
+    bindClips(id, character, attachment.id);
     updateAttachmentRow(id, attachment.id, { status: 'ready' });
     drawAttachment(id, attachment.id);
   } catch (error) {
@@ -842,13 +899,37 @@ async function loadAttachment(
   }
 }
 
+// Which of the character's clips show or hide an attachment it has loaded, or open it
+function bindClips(id: string, character: StagedCharacter, attachment: string): void {
+  const loaded = character.attachments.get(attachment);
+  const { clipProps } = character;
+  if (!loaded || !clipProps) return;
+  const weapon = character.carried.find((entry) => entry.id === attachment)?.kind === 'weapon';
+  setWuwaAttachmentClips(loaded.entity, {
+    shownIn: clipProps.shownIn.get(attachment),
+    hiddenIn: weapon ? clipProps.weaponHiddenIn : undefined,
+  });
+  if (weapon) setWuwaWeaponAttacks(loaded.entity, wuwaStage.getState().clips[id] ?? []);
+}
+
+// The props `clip` brings out are in place before it plays, so they show from its first frame
+async function loadClipProps(id: string, character: StagedCharacter, clip: string): Promise<void> {
+  const rows = wuwaStage.getState().attachments[id] ?? [];
+  await Promise.all(
+    rows.map(async ({ id: attachment, status }) => {
+      const spans = character.clipProps?.shownIn.get(attachment);
+      if (status !== 'idle' || !spans?.some((span) => span.clip === clip)) return;
+      await loadAttachment(id, character, attachment);
+    }),
+  );
+}
+
 // What the attachment's row says, on its entity and on the parts it replaces
 function drawAttachment(id: string, attachment: string): void {
   const loaded = staged.get(id)?.attachments.get(attachment);
   const row = wuwaStage.getState().attachments[id]?.find((entry) => entry.id === attachment);
   if (!loaded || !row) return;
-  loaded.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible =
-    row.visible;
+  setWuwaAttachmentVisible(loaded.entity, row.visible);
   if (row.sheathed !== undefined) setWuwaSheathed(loaded.entity, row.sheathed);
   drawParts(id);
 }

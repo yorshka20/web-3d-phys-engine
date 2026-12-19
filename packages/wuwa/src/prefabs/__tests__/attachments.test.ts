@@ -1,10 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { compileAnimGraph } from '@animation/graph/program';
+import {
+  wuwaFollowTracks,
+  wuwaPlayedRows,
+  wuwaPlaysClips,
+  wuwaRestGraph,
+} from '../attachmentClips';
+import type { WuwaClipFile } from '../clips';
 import { type AnimatedModel, restWorldMatrices, type RigNode } from '@animation/rig';
 import { mat4, vec3 } from 'gl-matrix';
 import { describe, expect, it, vi } from 'vitest';
 import type { WuwaAttachment, WuwaPreset } from '../../formats/preset';
 import { wuwaAttachmentPlace, wuwaReplacedParts } from '../attachments';
+import { wuwaCarried } from '../fixedProps';
 import { setWuwaPartVisible, wuwaParts } from '../parts';
 
 const node = (
@@ -111,6 +120,22 @@ describe('wuwaAttachmentPlace', () => {
     expect(worldOf(place, true)).toEqual([0, 1.6, 0]);
   });
 
+  it('places an effect prop by the clip that spawns it', () => {
+    const place = wuwaAttachmentPlace(preset, model, {
+      ...attachment({ kind: 'prop', bone: 'WeaponProp01' }),
+      plays: [
+        { clip: 'A', start: 0 },
+        { clip: 'B', start: 0, translation: [0.5, 0, 0] },
+      ],
+    });
+    if (typeof place === 'string' || place.skinned) throw new Error('no rigid place');
+    expect(place.byClip?.map(({ tags, node }) => [tags, node])).toEqual([
+      [['A'], 2],
+      [['B'], 2],
+    ]);
+    expect([...mat4.getTranslation(vec3.create(), place.byClip![1].local)]).toEqual([0.5, 0, 0]);
+  });
+
   it('places a skinned attachment at the carrier origin', () => {
     expect(wuwaAttachmentPlace(preset, model, attachment({ skinned: true }))).toEqual({
       skinned: true,
@@ -177,10 +202,38 @@ describe('wuwaParts', () => {
       };
       const names = new Set(json.nodes.map((entry) => entry.name));
       const sockets = new Set(read.sockets?.map((socket) => socket.name));
-      for (const attachment of read.attachments ?? []) {
+      const index = path.join(root, id, 'clips/index.json');
+      const clips = fs.existsSync(index)
+        ? (JSON.parse(fs.readFileSync(index, 'utf8')) as { clips: { name: string }[] }).clips
+        : [];
+      for (const { id: prop, plays } of read.fixedProps ?? []) {
+        for (const { clip } of plays ?? []) {
+          expect(
+            clips.some(({ name }) => name === clip),
+            `${id} ${prop} ${clip}`,
+          ).toBe(true);
+        }
+      }
+      const carried = wuwaCarried(read);
+      expect(new Set(carried.map((entry) => entry.id)).size, id).toBe(carried.length);
+      for (const attachment of carried) {
         const label = `${id} ${attachment.id}`;
         expect(fs.existsSync(path.join(root, attachment.model)), label).toBe(true);
         expect(fs.existsSync(path.join(root, attachment.preset)), label).toBe(true);
+        // What it plays of its own compiles, and its clips are in the set
+        if (wuwaPlaysClips(attachment)) {
+          const own = path.join(root, attachment.clips!);
+          const { clips: rows } = JSON.parse(fs.readFileSync(own, 'utf8')) as {
+            clips: WuwaClipFile[];
+          };
+          const rest = wuwaRestGraph(attachment, rows);
+          if (rest) compileAnimGraph(rest);
+          for (const { file } of wuwaPlayedRows(rows, rest, wuwaFollowTracks(attachment, rows))) {
+            expect(fs.existsSync(path.join(path.dirname(own), file)), `${label} ${file}`).toBe(
+              true,
+            );
+          }
+        }
         for (const placement of [
           attachment,
           attachment.states?.drawn,

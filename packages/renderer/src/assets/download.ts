@@ -25,10 +25,22 @@ export async function fetchBytes(
   report?: ByteReport,
   fetchFn: typeof fetch = fetch,
 ): Promise<Uint8Array> {
+  const tracks = [...meters].map((meter) => meter.track());
+  const metered: ByteReport | undefined =
+    tracks.length === 0
+      ? report
+      : (loaded, total) => {
+          report?.(loaded, total);
+          for (const track of tracks) track(loaded, total);
+        };
   if (requests < MAX_REQUESTS) requests++;
   else await new Promise<void>((resolve) => waiting.push(resolve));
   try {
-    return await requestBytes(url, report, fetchFn);
+    return await requestBytes(url, metered, fetchFn);
+  } catch (error) {
+    // A meter stops waiting for a download that failed: it brought nothing
+    for (const track of tracks) track(0, 0);
+    throw error;
   } finally {
     // The slot goes straight to the next in line
     const next = waiting.shift();
@@ -121,4 +133,41 @@ export class DownloadTally {
   progress(): DownloadProgress {
     return { ...this.sum };
   }
+}
+
+export interface DownloadMeter {
+  progress(): DownloadProgress;
+  /** Downloads it counts that are still under way. */
+  readonly active: number;
+  close(): void;
+}
+
+const meters = new Set<{ track(): ByteReport }>();
+
+/**
+ * Counts every download (fetchBytes) that starts while it is open, whoever asks for it: what a
+ * load takes off the network is then one figure, with no step of the load reporting its own.
+ * Loads that run side by side each count what starts during them, a file both wait for included.
+ * `onChange` hears a download start as well as its bytes arrive.
+ */
+export function meterDownloads(onChange: () => void): DownloadMeter {
+  const tally = new DownloadTally(onChange);
+  const meter = {
+    track(): ByteReport {
+      const report = tally.track();
+      onChange();
+      return report;
+    },
+  };
+  meters.add(meter);
+  return {
+    progress: () => tally.progress(),
+    get active() {
+      const { files, filesDone } = tally.progress();
+      return files - filesDone;
+    },
+    close: () => {
+      meters.delete(meter);
+    },
+  };
 }

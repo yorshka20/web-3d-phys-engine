@@ -13,12 +13,19 @@ export interface WuwaClipFile {
   name: string;
   // Beside the index
   file: string;
+  // The UE package it was cooked from (`Client/Content/…/AM_Attack01.uasset`)
+  source?: string;
+  // Seconds
+  duration?: number;
+  fps?: number;
   // The ribbon clips played on top of it: additives on the reference pose that key the
   // secondary bones (hair, skirt, ribbons) the body clip leaves at rest
   ribbons?: readonly string[];
   // Where the clip holds the skeleton's root bone (UE bForceRootLock / root motion, with its
   // RootMotionRootLock); absent: the root plays as keyed
   rootLock?: string;
+  // Where the clip browser files it
+  browse?: { category: string };
 }
 
 /**
@@ -32,13 +39,31 @@ export async function loadWuwaClip(options: {
   index: string;
   file: (path: string) => ByteSource | undefined;
 }): Promise<void> {
-  const { assetId, rows, clip, index, file: setFile } = options;
-  const played = [rowOf(rows, clip), ...ribbonsOf(rows, clip)];
+  const { assetId, rows, clip, index, file } = options;
+  const ribbons = ribbonsOf(rows, clip);
+  await attachWuwaClips({ assetId, rows: [rowOf(rows, clip), ...ribbons], index, file });
+  const model = AssetLoader.getAssetData<'gltf'>(assetId);
+  for (const { name } of ribbons) {
+    const loaded = model?.animations?.find((candidate) => candidate.name === name);
+    // A ribbon clip is the export's bake of an additive onto the reference pose
+    if (loaded) loaded.additiveReference ??= restPoseReference(model!.nodes!, loaded);
+  }
+}
+
+/** Attaches the clips of `rows` to a model, `index` the path of the clips/index.json listing them. */
+export async function attachWuwaClips(options: {
+  assetId: string;
+  rows: readonly WuwaClipFile[];
+  index: string;
+  file: (path: string) => ByteSource | undefined;
+}): Promise<void> {
+  const { assetId, rows, index, file: setFile } = options;
+  if (rows.length === 0) return;
   // A row's file is beside the index
   const folder = index.slice(0, index.lastIndexOf('/') + 1);
   await AssetLoader.loadGLTFClips(
     assetId,
-    played.map(({ name, file }) => {
+    rows.map(({ name, file }) => {
       const source = setFile(folder + file);
       if (!source) throw new Error(`[wuwa] clip ${folder + file} is not in the asset manifest`);
       return { name, source, own: true };
@@ -46,13 +71,13 @@ export async function loadWuwaClip(options: {
   );
   const model = AssetLoader.getAssetData<'gltf'>(assetId);
   if (!model?.nodes) throw new Error(`[wuwa] ${assetId}: the model carries no node hierarchy`);
-  played.forEach((row, i) => {
+  for (const row of rows) {
     const loaded = model.animations?.find((candidate) => candidate.name === row.name);
     if (!loaded) throw new Error(`[wuwa] ${assetId}: clip "${row.name}" did not attach`);
+    // What a clip's props are placed by (SocketComponent.byClip)
+    loaded.tags = new Set([row.name]);
     if (row.rootLock !== undefined) lockRoot(model, loaded, row.rootLock);
-    // A ribbon clip is the export's bake of an additive onto the reference pose
-    if (i > 0) loaded.additiveReference ??= restPoseReference(model.nodes!, loaded);
-  });
+  }
 }
 
 /**
