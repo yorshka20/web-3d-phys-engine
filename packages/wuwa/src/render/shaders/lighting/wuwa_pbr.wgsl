@@ -40,8 +40,9 @@ fn wuwa_com_pbr(
     var out: WuwaPbr;
     out.color = albedo;
     out.emission = vec3<f32>(0.0);
-    let metal = nrm.z * wuwa_material.metallic_intensity;
-    let rough = nrm.w * wuwa_material.roughness_intensity;
+    let scalars = wuwa_material.surface_scalars;
+    let metal = select(nrm.z * wuwa_material.metallic_intensity, scalars.z, scalars.x >= 0.5);
+    let rough = select(nrm.w * wuwa_material.roughness_intensity, scalars.y, scalars.x >= 0.5);
     if wuwa_material.use_pbr < 0.5 || 1.0 - rough < 0.01 {
         return out;
     }

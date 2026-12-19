@@ -7,7 +7,6 @@ fn wuwa_extrude_fur(
     color: vec4<f32>,
     uv2: vec2<f32>,
 ) -> vec3<f32> {
-    // The cook holds UV2 in TEXCOORD_1 on these vertices alone
     if wuwa_material.use_furry < 0.5 || color.a > 0.25 {
         return world_position;
     }
@@ -25,4 +24,11 @@ fn wuwa_extrude_fur(
     // World units per metre of the glb (the stage's layout scale)
     let scale = length(mvp.model_matrix[0].xyz);
     return world_position + world_normal * (reach * 0.01 * scale);
+}
+
+// Whether the cook holds UV2 in TEXCOORD_1 and UV1 in TEXCOORD_2 on this vertex: on the eyes with
+// an iris per eye and on the fur cards
+fn wuwa_uv12_swapped(color: vec4<f32>) -> bool {
+    return wuwa_material.eye_different_colors >= 0.5 ||
+        (wuwa_material.use_furry >= 0.5 && color.a <= 0.25);
 }

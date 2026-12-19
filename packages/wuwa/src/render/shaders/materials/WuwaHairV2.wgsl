@@ -3,26 +3,10 @@
 // HairNoise jitters it by HairUVMap.x across, and each band reads its colors from a row of
 // HairRamp, 0.5 being neutral: below it darkens the base color, above it screens or adds. The
 // shadow mask is MainTex.a's lower band; MaskTex.y only biases the terminator, and its x / z
-// weigh the bands. Formulas: wuwa kb design/render-pipeline/base-pass.md §3.5; the sparkle and
-// the second texture (Second_RGB) are not ported.
+// weigh the bands. Formulas: wuwa kb design/render-pipeline/base-pass-v2.md §2.8, §4; the sparkle
+// and the effect layers on top are lighting/wuwa_layers.wgsl's.
 //
 // HairRamp, HairUVMap and HairNoise sit in slots hair has no use for (bases.ts).
-
-// How open an unpainted texel of MainTex.a decodes (92 / 255 over a DecodeShadowThreshold of
-// 0.5). SolidShadowProcess is held under it: materials set to 0.9 would otherwise have no lit
-// texel at all, which their tuned terminators rule out. The dump's constant is unnamed; this is
-// our reading, not the dump's.
-const WUWA_HAIR_OPEN_LEVEL: f32 = 0.72;
-
-// The color HueShiftColor turns to around the grey axis
-fn wuwa_hair_hue(angle: f32) -> vec3<f32> {
-    let axis = vec3<f32>(0.57735);
-    let color = wuwa_material.hue_shift_color.rgb;
-    let grey = axis * dot(color, axis);
-    let chroma = color - grey;
-    return (grey + chroma * cos(angle) + cross(axis, chroma) * sin(angle)) *
-        wuwa_material.hue_shift.x;
-}
 
 // HairRamp at the row centred on `row`. Its rows are a single texel high and unrelated (three
 // bands' colors, then the N.V mask), so no mip below the first may be read: it would mix them
@@ -45,6 +29,12 @@ fn wuwa_hair_band(
     return select(dark, bright, ramp >= vec3<f32>(0.5));
 }
 
+struct WuwaHairHighlight {
+    color: vec3<f32>,
+    // What SparkleChannel picks from: HairUVMap.a, then how near each band's middle the texel lies
+    sparkle_levels: vec4<f32>,
+}
+
 // The base color under the three bands; above one it glows where HighlightUseEmission is on
 fn wuwa_hair_highlight(
     base: vec3<f32>,
@@ -53,7 +43,7 @@ fn wuwa_hair_highlight(
     n: vec3<f32>,
     v: vec3<f32>,
     lit: f32,
-) -> vec3<f32> {
+) -> WuwaHairHighlight {
     let strand = textureSample(matcap_tex, matcap_tex_sampler, uv);
     let ndv = dot(n, v);
     let facing = clamp(ndv, 0.0, 1.0);
@@ -118,14 +108,8 @@ fn wuwa_hair_highlight(
 
     // The hue shift turns with the view (and, as 2D/3DSwitch falls to 0, along the texture's u)
     // and tints one layer: the base color (channel 0) or a band (1..3), toward the band's middle
-    let shift = wuwa_material.hue_shift;
-    let view = wuwa_material.hue_shift_view;
-    let half_up = normalize(v + vec3<f32>(0.0, 1.0, 0.0));
-    let turned = min(pow(max(abs(mix(ndv, dot(n, half_up), view.x)), 1e-4), view.y), 1.0);
-    let phase = mix(turned, 1.0 - turned, view.z);
-    let turns = mix(uv.x * shift.y + phase, shift.y * phase, view.w);
-    let hue = wuwa_hair_hue((turns + shift.z) * 6.2831853);
-    let channel = i32(round(shift.w));
+    let hue = wuwa_hue_shift(uv, n, v, vec3<f32>(0.0, 1.0, 0.0));
+    let channel = i32(round(wuwa_material.hue_shift.w));
     let tent = vec3<f32>(1.0) - 2.0 * abs(u - vec3<f32>(0.5));
     let tinted = wuwa_material.use_hue_shift;
     let one = vec3<f32>(1.0);
@@ -142,7 +126,10 @@ fn wuwa_hair_highlight(
     var color = base * hue_base;
     color = wuwa_hair_band(color, ramp0, hue0, weight.x, strength.x);
     color = wuwa_hair_band(color, ramp1, hue1, weight.y, strength.y);
-    return wuwa_hair_band(color, ramp2, hue2, weight.z, strength.z);
+    var out: WuwaHairHighlight;
+    out.color = wuwa_hair_band(color, ramp2, hue2, weight.z, strength.z);
+    out.sparkle_levels = vec4<f32>(strand.a, tent);
+    return out;
 }
 
 @fragment
@@ -150,7 +137,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let type_alpha = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
     let opacity = type_alpha * wuwa_material.opacity_intensity;
-    wuwa_alpha_clip(wuwa_opacity(input, opacity, wuwa_is_fur_card(input.color), front_facing));
+    wuwa_alpha_clip(wuwa_opacity(input, input.uv0, opacity, wuwa_is_fur_card(input.color), front_facing));
     let mask = wuwa_toon_mask(input.uv0);
     let n = wuwa_shading_normal(
         input.world_normal,
@@ -163,11 +150,8 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let skin = wuwa_skin_factor(input.color, input.uv0, wuwa_material.use_type_mask >= 0.5);
     let tinted = wuwa_base_color(main, skin);
 
-    // The shadow mask: MainTex.a's lower band, open above 1 - SolidShadowWidth
-    let decoded = wuwa_shadow_mask(main.a, 1.0);
-    let process = clamp(wuwa_material.solid_shadow_process, 1e-4, WUWA_HAIR_OPEN_LEVEL);
-    let band = max(wuwa_material.solid_shadow_width, 1e-4);
-    let solid = clamp((min(decoded, process) / process - (1.0 - band)) / band, 0.0, 1.0);
+    // The shadow mask: MainTex.a's lower band
+    let solid = wuwa_v2_solid(wuwa_shadow_mask(main.a, 1.0));
 
     let bias = mask.y * wuwa_material.shadow_offset_adjust;
     let offset = select(
@@ -182,7 +166,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     );
 
     let highlighted = wuwa_hair_highlight(tinted, input.uv0, mask, n, v, lit);
-    let color = mix(tinted, highlighted, wuwa_material.use_hair_highlight);
+    let color = mix(tinted, highlighted.color, wuwa_material.use_hair_highlight);
     let albedo = wuwa_desaturate(
         clamp(color * wuwa_material.shadow_color_bright, vec3<f32>(0.0), vec3<f32>(1.0)),
         wuwa_material.desaturation,
@@ -192,8 +176,14 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let spec_threshold = wuwa_material.decode_spec_threshold;
     let emission_mask = (clamp(main.a, spec_threshold, 1.0) - spec_threshold) /
         max(1.0 - spec_threshold, 1e-4) * wuwa_material.use_main_tex_alpha_emission;
-    let emission = wuwa_emission(tinted, emission_mask) +
-        max(color - vec3<f32>(1.0), vec3<f32>(0.0)) * wuwa_material.hair_highlight_use_emission;
+    let sparkle_channel = clamp(i32(round(wuwa_material.sparkle_regions.z)), 0, 3);
+    let emission = max(
+        wuwa_emission(tinted, emission_mask) +
+            max(color - vec3<f32>(1.0), vec3<f32>(0.0)) * wuwa_material.hair_highlight_use_emission +
+            wuwa_sparkle(input, highlighted.sparkle_levels[sparkle_channel], 1.0, tinted, v) +
+            wuwa_effect_layers(input, n, v),
+        vec3<f32>(0.0),
+    );
 
     // The shadow color: the ramp's row RampIndex, held under SolidShadow_RampPosition where the
     // texel is painted dark

@@ -1,6 +1,17 @@
 // M_CharV2_Com's regions: a texel belongs to one of five (0..4), and a quantity given per region
 // is a table of the material's params.
 
+// How open M_CharV2_Com's painted shadow leaves a texel (body and hair): its mask's share of
+// SolidShadowProcess, its contrast raised about one half by SolidShadowWidth
+fn wuwa_v2_solid(shadow_mask: f32) -> f32 {
+    let process = wuwa_material.solid_shadow_process;
+    let level = min(shadow_mask, process) / max(process, 1e-3);
+    let band = wuwa_material.solid_shadow_width;
+    let lo = 0.5 - 0.5 * band;
+    let hi = 0.5 + 0.5 * band;
+    return (clamp(level, lo, hi) - lo) / max(hi - lo, 1e-4);
+}
+
 // A region's value of one quantity: regions 0..3 in `table`, region 4 in `fifth`, none above
 fn wuwa_region_value(table: vec4<f32>, fifth: f32, region: u32) -> f32 {
     let low = table[min(region, 3u)];

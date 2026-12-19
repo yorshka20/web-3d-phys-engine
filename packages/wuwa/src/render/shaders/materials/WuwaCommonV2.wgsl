@@ -4,8 +4,8 @@
 // regions are the fifths of TypeMask.w. Metal, roughness, the specular's strength and shape, the
 // shadow width, the ramp row and weight come from the region, and region ranges pick the skin and
 // the texels the Fresnel overlay, the anisotropic lobe and the matcap's alpha apply to. Formulas:
-// wuwa kb design/render-pipeline/base-pass.md §3.5; the sparkle, hue shift, second pattern and
-// Fresnel rim layers are not ported.
+// wuwa kb design/render-pipeline/base-pass-v2.md §2-3; the hue shift, sparkle and effect layers
+// are lighting/wuwa_layers.wgsl's.
 
 // The two Fresnel layers: each eases from its color at grazing views to neutral 0.5 (the second
 // toward the first), overlaid on the base color where the region takes it
@@ -31,11 +31,27 @@ fn wuwa_overlay(base: vec3<f32>, blend: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    let main = textureSample(main_tex, main_tex_sampler, input.uv0);
-    let nrm = textureSample(normal_tex, normal_tex_sampler, input.uv0);
-    let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0);
-    let region_id = textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x;
     let by_texture = wuwa_material.use_region_id >= 0.5;
+    let ranges = wuwa_material.region_skin_fresnel;
+    let fur_regions = wuwa_material.fur_regions;
+    // The fur is told by the region under the relief, everything else by the one it shows
+    let under_w = textureSampleLevel(type_mask_tex, type_mask_tex_sampler, input.uv0, 0.0).w;
+    let under_id = textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x;
+    let under = f32(select(
+        wuwa_region_of_mask(under_w),
+        wuwa_region_of(under_id, under_w),
+        by_texture,
+    ));
+    let relief = max(
+        wuwa_in_regions(under, fur_regions.zw) - wuwa_in_regions(under, ranges.xy),
+        0.0,
+    );
+    let uv = wuwa_relief_uv(input, relief, 1.0);
+
+    let main = textureSample(main_tex, main_tex_sampler, uv);
+    let nrm = textureSample(normal_tex, normal_tex_sampler, uv);
+    let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, uv);
+    let region_id = textureSampleLevel(region_tex, region_tex_sampler, uv, 0.0).x;
     let id = select(wuwa_region_of_mask(type_mask.w), u32(region_id * 255.5), by_texture);
     let primary = id & 15u;
     let secondary = id >> 4u;
@@ -43,20 +59,18 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let region = select(id, wuwa_region_of(region_id, type_mask.w), by_texture);
     let region_f = f32(region);
     let blend = select(0.0, type_mask.w, has_secondary);
-    let ranges = wuwa_material.region_skin_fresnel;
     let skin = wuwa_in_regions(region_f, ranges.xy);
 
     // The opacity is TypeMask.x x OpacityIntensity: MainTex.a holds the shadow and emission masks
     // here, so a painted shadow is no hole
     let own_opacity = type_mask.x * wuwa_material.opacity_intensity;
-    let fur_regions = wuwa_material.fur_regions;
     let fur_card = select(
         wuwa_is_fur_card(input.color),
-        wuwa_in_regions(region_f, fur_regions.xy) - wuwa_in_regions(region_f, fur_regions.zw) -
-            skin > 0.5,
+        wuwa_in_regions(under, fur_regions.xy) - wuwa_in_regions(under, fur_regions.zw) -
+            wuwa_in_regions(under, ranges.xy) > 0.5,
         wuwa_material.fur_mask_use_id >= 0.5,
     );
-    let masked_opacity = wuwa_opacity(input, own_opacity, fur_card, front_facing);
+    let masked_opacity = wuwa_opacity(input, uv, own_opacity, fur_card, front_facing);
     let opacity_range = wuwa_material.cloth_light_regions.zw;
     let eased_opacity = wuwa_smooth01(clamp(
         (own_opacity + wuwa_material.opacity_add - opacity_range.x) /
@@ -92,7 +106,10 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let ndv = dot(n, v);
 
     let tinted = main.rgb * wuwa_material.base_color_tint.rgb;
-    let albedo = tinted * mix(vec3<f32>(1.0), wuwa_material.skin_color.rgb, skin);
+    let hue_share = wuwa_material.use_hue_shift *
+        wuwa_in_regions(region_f, wuwa_material.hue_shift_regions.xy);
+    let albedo = tinted * mix(vec3<f32>(1.0), wuwa_material.skin_color.rgb, skin) *
+        mix(vec3<f32>(1.0), wuwa_hue_shift(input.uv0, n, v, l), hue_share);
     let fresnel_region = wuwa_in_regions(region_f, ranges.zw);
     let color = mix(albedo, wuwa_overlay(albedo, wuwa_v2_fresnel(ndv)), fresnel_region);
 
@@ -118,13 +135,11 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let rough = clamp(rough_raw, 0.0, 0.9);
     let rough_n = rough / 0.9;
 
-    // The lit term: MainTex.a's shadow band opens above 1 - SolidShadowWidth; the terminator
-    // moves with the view as M_Char_Com's does, by a fixed offset instead of Front / Back
+    // The lit term, under MainTex.a's painted shadow; the terminator moves with the view as
+    // M_Char_Com's does, by a fixed offset instead of Front / Back
     let threshold = max(wuwa_material.decode_shadow_threshold, 1e-4);
     let shadow_mask = min(max(main.a, 0.0), threshold) / threshold;
-    let process = max(wuwa_material.solid_shadow_process, 1e-4);
-    let band = max(wuwa_material.solid_shadow_width, 1e-4);
-    let solid = clamp((min(shadow_mask, process) / process - (1.0 - band)) / band, 0.0, 1.0);
+    let solid = wuwa_v2_solid(shadow_mask);
     let facing = dot(l, v) * (1.0 - abs(v.y)) + 1.0;
     let terminator = select(
         wuwa_material.shadow_process,
@@ -215,8 +230,16 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let spec_threshold = wuwa_material.decode_spec_threshold;
     let emission_mask = (clamp(main.a, spec_threshold, 1.0) - spec_threshold) /
         max(1.0 - spec_threshold, 1e-4);
-    let emission = wuwa_material.emission_color.rgb * emission_mask * color +
-        max(spec_color * (1.0 - skin) - vec3<f32>(1.0), vec3<f32>(0.0));
+    let sparkle_level = spec_gate *
+        mix(ndh, lobe * turn * turn * turn * turn, wuwa_material.sparkle_grain.w);
+    let sparkle_share = wuwa_in_regions(region_f, wuwa_material.sparkle_regions.xy);
+    let emission = max(
+        wuwa_emission(color, emission_mask) +
+            max(spec_color * (1.0 - skin) - vec3<f32>(1.0), vec3<f32>(0.0)) +
+            wuwa_sparkle(input, sparkle_level, sparkle_share, color, v) +
+            wuwa_effect_layers(input, n, v),
+        vec3<f32>(0.0),
+    );
 
     // The ramp: the row and weight are the region's (the dump's f_1568 slot, read as the regions'
     // RampInt) with UseRampIDMask, the material's RampIndex and RampInt without it; only skin

@@ -1,4 +1,4 @@
-// Shared vertex stage body for every HGRP variant shader (glTF 26-float vertex layout). Lives
+// Shared vertex stage body for every HGRP variant shader (glTF vertex layout). Lives
 // in one include so skeletal skinning lands here once instead of in four copies; the entry
 // point wrapping it is core/hgrp_npr_vertex_main.wgsl for the CharacterNPR shading family
 // (base-map tiling, fur extrusion) and core/hgrp_vertex_main.wgsl for the rest. The pass

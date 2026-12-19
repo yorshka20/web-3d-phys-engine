@@ -7,3 +7,8 @@ fn wuwa_extrude_fur(
 ) -> vec3<f32> {
     return world_position;
 }
+
+// ... nor any vertex whose UV sets the cook swapped
+fn wuwa_uv12_swapped(color: vec4<f32>) -> bool {
+    return false;
+}

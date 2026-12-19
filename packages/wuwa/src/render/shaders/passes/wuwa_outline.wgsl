@@ -6,7 +6,8 @@
 // VertexGMinWidthFactor up (UseVertexGreen_OutlineWidth). The clip offset is then held to a pixel
 // floor of K pixels: a stroke under OutlineHoldDistance x 0.1 floors keeps its width, a wider one
 // is widened to a floor, capped at OutlineMax floors with UseOutlineMax. The offset's depth part
-// is left out. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
+// is left out. UseCurvature adds CurvatureStrength x 0.01 over vertex color A eased between its
+// bounds. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
 // character ambient. With UseVertexColorB_InnerOutline, vertex color B pushes the hull back along
 // the view ray. A masked outline material draws nothing where the vertex alpha is under its clip
 // value: fur cards and other parts that take no stroke.
@@ -71,8 +72,16 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
         mix(wuwa_outline.outline_vertex_g_min, 1.0, input.color_0.g),
         wuwa_outline.outline_use_vertex_green >= 0.5,
     );
-    let thickness = wuwa_outline.outline_clip_width * width_scale * WUWA_OUTLINE_CM_PER_WIDTH *
-        0.01 * scale;
+    let curvature = wuwa_outline.outline_curvature;
+    let bend = clamp(
+        (input.color_0.a - curvature.y) / max(curvature.z - curvature.y, 1e-4),
+        0.0,
+        1.0,
+    );
+    let widened = 0.01 * curvature.x / max(bend * bend * (3.0 - 2.0 * bend), 0.001) *
+        wuwa_outline.outline_use_curvature;
+    let thickness = (wuwa_outline.outline_clip_width * width_scale + widened) *
+        WUWA_OUTLINE_CM_PER_WIDTH * 0.01 * scale;
     // Both axes scale by P00, as UE's do: a world thickness along x, that over the aspect along y
     var offset = nc.xy * thickness * mvp.projection_matrix[0][0];
 

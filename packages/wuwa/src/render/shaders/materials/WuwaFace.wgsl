@@ -13,6 +13,8 @@ struct WuwaFaceSurface {
     shadow_width: f32,
     // 1 in the open, below it where MainTex's alpha paints shade that no light lifts
     occlusion: f32,
+    // How much of the sparkle the region takes
+    sparkle_share: f32,
 }
 
 fn wuwa_face_surface(input: GLTFVertexOutput, main_alpha: f32) -> WuwaFaceSurface {
@@ -26,6 +28,7 @@ fn wuwa_face_surface(input: GLTFVertexOutput, main_alpha: f32) -> WuwaFaceSurfac
         out.ramp_row = mix(wuwa_material.ramp_position, 0.1, com_skin);
         out.shadow_width = wuwa_material.shadow_width;
         out.occlusion = 1.0;
+        out.sparkle_share = 1.0;
         return out;
     }
     let region = select(
@@ -57,6 +60,7 @@ fn wuwa_face_surface(input: GLTFVertexOutput, main_alpha: f32) -> WuwaFaceSurfac
     let open = clamp(main_alpha / threshold, 0.0, 1.0);
     let process = wuwa_material.solid_shadow_process;
     out.occlusion = min(open, process) / max(process, 1e-3);
+    out.sparkle_share = wuwa_in_regions(f32(region), wuwa_material.sparkle_regions.xy);
     return out;
 }
 
@@ -111,11 +115,12 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
 
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
+    let sparkle = max(wuwa_sparkle(input, 1.0, face.sparkle_share, base, v), vec3<f32>(0.0));
     return vec4<f32>(wuwa_toon_combine(
         albedo,
         shadow_color,
         lit,
         self_shadow,
         wuwa_ambient_from_func(lit_func),
-    ) + rim, 1.0);
+    ) + rim + sparkle, 1.0);
 }

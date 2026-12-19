@@ -5,7 +5,8 @@
 // LightDisable takes the last two back. The shadow is the face's SDF read at the face's uv, so the
 // shadow line crosses the eye and the skin around it as one. Read from the 3.8 material shaders
 // (MI_R2T1QianXiaMd10011Eye_52BE8393, two irises MI_R2T1FuluoluoMd10011Eye_8D591784); not ported:
-// the parallax (EM.y), the EyeEmissive glow and EyeLightSimulation, black on nearly every eye.
+// the EyeEmissive glow, 0 in the game's own parameter set, and EyeLightSimulation, black on nearly
+// every eye.
 
 // The uv extent of a SecondLight_Width of 1
 const WUWA_EYE_SHAPE_UNIT: f32 = 0.225;
@@ -21,22 +22,67 @@ fn wuwa_eye_rotate(p: vec2<f32>, angle: f32) -> vec2<f32> {
     return vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
+// How far the iris behind the cornea moves in the eye's uv: the view ray marched through the height
+// field EM.y, one at the eye white (which stays put) and falling toward the pupil. `level` is EM.y
+// at `uv`
+fn wuwa_eye_parallax(input: GLTFVertexOutput, uv: vec2<f32>, level: f32) -> vec2<f32> {
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    if wuwa_material.eye_parallax < 0.5 {
+        return vec2<f32>(0.0);
+    }
+    let v = normalize(mvp.camera_pos - input.world_position);
+    let view = vec3<f32>(
+        dot(input.world_tangent, v),
+        dot(input.world_bitangent, v),
+        dot(normalize(input.world_normal), v),
+    );
+    let placed = wuwa_material.eye_parallax_offset.xyz;
+    let p = vec3<f32>(mix(-placed.x, placed.x, input.color.g), placed.yz) + view;
+    // An eye seen edge on has no iris to move
+    let depth = max(p.z, 1e-2);
+    let reach = -p.xy / depth * (1.0 - level) * wuwa_material.eye_parallax_height;
+
+    let layers = 4.0 + 4.0 * min(abs(view.z), 1.0);
+    let layer = 1.0 / layers;
+    var offset = vec2<f32>(0.0);
+    var ray = 1.0;
+    var last_ray = 1.0;
+    var last_height = 1.0;
+    for (var i = 0; i < i32(layers) + 2; i++) {
+        let height = textureSampleGrad(matcap_tex, matcap_tex_sampler, uv + offset, dx, dy).y;
+        if ray < height {
+            let past = height - ray;
+            offset -= past / max(last_ray - last_height + past, 1e-5) * reach * layer;
+            break;
+        }
+        offset += reach * layer;
+        last_ray = ray;
+        last_height = height;
+        ray -= layer;
+    }
+    return offset;
+}
+
 // Where MainTex is read: EyeScale draws the iris larger or smaller about its centre, fading out
 // toward the eye white (EM.w). With two irises the centre is the one of the half `uv` lies in.
-fn wuwa_iris_uv(uv: vec2<f32>, eye_uv: vec2<f32>, two_irises: bool) -> vec2<f32> {
-    let toward_rim = textureSample(matcap_tex, matcap_tex_sampler, eye_uv).w;
+fn wuwa_iris_uv(uv: vec2<f32>, toward_rim: f32, two_irises: bool) -> vec2<f32> {
     let inside = wuwa_smooth01(clamp((0.9 - toward_rim) / 0.7, 0.0, 1.0));
     let scale = mix(vec2<f32>(1.0), wuwa_material.eye_size.xy * wuwa_material.eye_scale, inside);
     let centre = vec2<f32>(select(0.5, select(0.75, 0.25, uv.x <= 0.5), two_irises), 0.5);
     return (uv - centre) * scale + centre;
 }
 
-fn wuwa_eye_lights(iris: vec3<f32>, uv: vec2<f32>, side: f32) -> WuwaEyeLights {
+fn wuwa_eye_lights(
+    iris: vec3<f32>,
+    uv: vec2<f32>,
+    toward_rim: f32,
+    side: f32,
+) -> WuwaEyeLights {
     let placed = wuwa_material.eye_light_placement;
 
     let glint = wuwa_material.eye_glint;
     let glint_uv = (uv - glint.xy) / max(glint.zw, vec2<f32>(1e-3)) + vec2<f32>(0.5);
-    let toward_rim = textureSample(matcap_tex, matcap_tex_sampler, uv).w;
     let inside = wuwa_smooth01(
         clamp((1.0 - toward_rim) / max(wuwa_material.eye_glint_scale, 1e-3), 0.0, 1.0),
     );
@@ -84,24 +130,24 @@ fn wuwa_eye_lights(iris: vec3<f32>, uv: vec2<f32>, side: f32) -> WuwaEyeLights {
 
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
-    // UseDifferentColorEyes: MainTex holds an iris per eye, read at UE's UV2 (glb TEXCOORD_1 on
-    // these eyes, the cook's contract)
+    // UseDifferentColorEyes: MainTex holds an iris per eye, read at UV2
     let two_irises = wuwa_material.eye_different_colors >= 0.5;
-    let placed = select(input.uv0, input.uv1, two_irises);
-    let iris_uv = wuwa_iris_uv(placed, input.uv0, two_irises);
+    let placed = select(input.uv0, input.uv23.xy, two_irises);
+    let em = textureSample(matcap_tex, matcap_tex_sampler, placed);
+    let sunk = placed + wuwa_eye_parallax(input, placed, em.y);
+    let iris_uv = wuwa_iris_uv(sunk, em.w, two_irises);
     let main = textureSample(main_tex, main_tex_sampler, iris_uv);
     wuwa_alpha_clip(main.a);
     let n = normalize(input.world_normal);
     let head = wuwa_head_light(key_light_dir());
 
-    // The face's uv is TEXCOORD_1 but on the eyes whose TEXCOORD_1 holds the irises: those turn
-    // dark with the light's turn behind the head
-    let sdf_lit = wuwa_face_sdf_lit(wuwa_face_sdf(input.uv1, head), head, wuwa_material.shadow_width);
-    let lit = select(sdf_lit, smoothstep(-0.3, 0.3, head.y), two_irises);
+    // UV1 is the eye's place on the face
+    let lit = wuwa_face_sdf_lit(wuwa_face_sdf(input.uv1, head), head, wuwa_material.shadow_width);
 
     let lights = wuwa_eye_lights(
         main.rgb * wuwa_material.eye_main_tint.rgb,
         input.uv0,
+        em.w,
         input.color.g,
     );
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);

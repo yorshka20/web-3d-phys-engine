@@ -62,6 +62,16 @@ export const WUWA_CALIBRATION = {
     step: 0.01,
     label: 'castShadowWeight',
   },
+  // GlobalTimeHour, the hour the starry sky reads (M_Char_Com_Special): between 6 and 19 its sparks
+  // brighten and its stars go out. No data holds the character screen's hour; taken as night
+  time_of_day: {
+    type: 'f32',
+    default: 0,
+    min: 0,
+    max: 24,
+    step: 0.5,
+    label: 'timeOfDay',
+  },
   // K (View[279].y, a Kuro view constant no asset or capture holds) at a 1080-pixel-high view:
   // the outline's floor in pixels, scaled with the view's height
   outline_pixel_scale: {

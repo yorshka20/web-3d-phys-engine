@@ -81,6 +81,8 @@ struct WuwaToonTerms {
     occlusion: f32,
     // The terminator's centre: ShadowProcess, moved by the view on cloth (wuwa_view_terminator)
     process: f32,
+    // ... and its half width
+    width: f32,
 }
 
 fn wuwa_toon_terms(n: vec3<f32>, l: vec3<f32>, mask_y: f32) -> WuwaToonTerms {
@@ -96,6 +98,7 @@ fn wuwa_toon_terms(n: vec3<f32>, l: vec3<f32>, mask_y: f32) -> WuwaToonTerms {
     terms.half_lambert = dot(n, l) * 0.5 + 0.5 + offset;
     terms.occlusion = min(mask_y, process) / max(process, 1e-4);
     terms.process = wuwa_material.shadow_process;
+    terms.width = wuwa_material.shadow_width;
     return terms;
 }
 
@@ -196,8 +199,8 @@ fn wuwa_lit_func(terms: WuwaToonTerms) -> f32 {
 // The base pass's own lit term before the GBuffer packs it: the smoothstep about ShadowProcess
 // under the occlusion's top band. The PBR block switches its specular and matcap on it (>= 0.4).
 fn wuwa_lit_edge(terms: WuwaToonTerms) -> f32 {
-    let lo = terms.process - wuwa_material.shadow_width;
-    let hi = terms.process + wuwa_material.shadow_width;
+    let lo = terms.process - terms.width;
+    let hi = terms.process + terms.width;
     let edge = wuwa_smooth01(clamp((terms.half_lambert - lo) / max(hi - lo, 1e-4), 0.0, 1.0));
     let band = max(wuwa_material.solid_shadow_width, 1e-4);
     let open = clamp((terms.occlusion - (1.0 - band)) / band, 0.0, 1.0);

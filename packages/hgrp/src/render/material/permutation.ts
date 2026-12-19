@@ -85,7 +85,7 @@ export function hgrpVariantForShaderId(shaderId: string): HGRPShaderVariant | un
   );
 }
 
-// The whole family shares the glTF-converted vertex layout; pipeline code gates the 26-float
+// The whole family shares the glTF-converted vertex layout; pipeline code gates the fixed glTF
 // vertex buffer layout on this predicate instead of enumerating variant shader ids.
 export function isHGRPShaderId(shaderId: string | undefined): boolean {
   return !!shaderId && shaderId.startsWith('hgrp_');

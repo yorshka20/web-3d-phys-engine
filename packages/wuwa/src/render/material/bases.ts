@@ -1,5 +1,6 @@
 import type { WuwaPresetMaterial } from '../../formats/preset';
-import type { WuwaShaderVariant } from './descriptor';
+import type { WuwaShaderVariant, WuwaTextureSlot } from './descriptor';
+import { wuwaLayerTextures } from './layers';
 
 // What the family makes of each base material a character's main slot sits on. The toon bases
 // shade by their shading model; the rest are read onto the nearest shader the family has, or
@@ -76,9 +77,19 @@ export function wuwaHiddenAtRest(material: WuwaPresetMaterial): boolean {
   return REVEALED_BASES.has(material.shader) && !revealed(material);
 }
 
-/** The texture parameter of `material` a slot reads, by the slot's UE parameter name. */
-export function wuwaTextureParameter(material: WuwaPresetMaterial, parameter: string): string {
+/**
+ * The texture parameter of `material` a slot reads: the one a layer it draws puts there, else the
+ * slot's own (`parameter`, its UE name) or the variant's stand-in for it. Undefined for a slot only
+ * the layers use, on a material that draws none.
+ */
+export function wuwaTextureParameter(
+  material: WuwaPresetMaterial,
+  slot: WuwaTextureSlot,
+  parameter: string,
+): string | undefined {
   const variant = wuwaBaseVariant(material);
+  const layer = variant && wuwaLayerTextures(material, variant)[slot];
+  if (layer || slot === 'sparkle_tex') return layer;
   const aliases = VARIANT_ALIASES[variant ?? ''] ?? TEXTURE_ALIASES[material.shader];
   return aliases?.[parameter] ?? parameter;
 }

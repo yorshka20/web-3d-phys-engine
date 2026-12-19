@@ -13,13 +13,17 @@
 fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     var output: GLTFVertexOutput;
 
+    let swapped = wuwa_uv12_swapped(input.color_0);
+    let uv1 = select(input.texcoord_1, input.texcoord_2, swapped);
+    let uv2 = select(input.texcoord_2, input.texcoord_1, swapped);
+
     let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
     var world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
     let skinned_normal = (skin * vec4<f32>(morphed.normal, 0.0)).xyz;
     output.world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
     world_position = vec4<f32>(
-        wuwa_extrude_fur(world_position.xyz, output.world_normal, input.color_0, input.texcoord_1),
+        wuwa_extrude_fur(world_position.xyz, output.world_normal, input.color_0, uv2),
         1.0,
     );
     output.world_position = world_position.xyz;
@@ -37,7 +41,8 @@ fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
     }
 
     output.uv0 = input.texcoord_0;
-    output.uv1 = input.texcoord_1;
+    output.uv1 = uv1;
+    output.uv23 = vec4<f32>(uv2, input.texcoord_3);
     output.color = input.color_0;
     output.rest_position = morphed.position;
     output.rest_normal = morphed.normal;

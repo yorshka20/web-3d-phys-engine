@@ -7,7 +7,7 @@ import {
 import { VertexFormat } from '../../../geometry/GeometryFactory';
 
 /**
- * The fixed glTF vertex buffer layout: 26 floats per vertex, matching the packing order in
+ * The fixed glTF vertex buffer layout: GLTF_VERTEX_FLOATS per vertex, matching the packing order in
  * AssetLoader.convertGLTFPrimitiveToGeometry. Single definition shared by PipelineManager
  * (material pipelines) and pass-private pipelines (HGRP outline).
  */
@@ -47,8 +47,15 @@ export function createGltfVertexBufferLayout(): GPUVertexBufferLayout {
   attributes.push({ format: 'float32x4', offset, shaderLocation: 7 });
   offset += 16;
 
+  // Texcoord_2 and Texcoord_3 (locations 12, 13) - 2 floats each; 8 to 11 are an instanced draw's
+  // rows (MESH_INSTANCE_LOCATIONS)
+  attributes.push({ format: 'float32x2', offset, shaderLocation: 12 });
+  offset += 8;
+  attributes.push({ format: 'float32x2', offset, shaderLocation: 13 });
+  offset += 8;
+
   return {
-    arrayStride: offset, // 26 * 4 = 104 bytes
+    arrayStride: offset, // GLTF_VERTEX_FLOATS * 4
     attributes,
   };
 }

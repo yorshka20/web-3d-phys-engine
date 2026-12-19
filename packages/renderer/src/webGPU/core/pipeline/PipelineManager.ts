@@ -769,7 +769,7 @@ export class PipelineManager {
    */
   private createVertexBufferLayoutsFromGpuKey(gpuKey: GpuPipelineKey): GPUVertexBufferLayout[] {
     // Handle GLTF vertex layout (a material family renders glTF-converted geometry, so it
-    // shares the same fixed 26-float layout)
+    // shares the same fixed glTF layout)
     if (
       gpuKey.customShaderId === 'gltf_material_shader' ||
       this.families.forShaderId(gpuKey.customShaderId)

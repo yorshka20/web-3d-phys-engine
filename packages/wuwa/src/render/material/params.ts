@@ -104,9 +104,14 @@ export const WUWA_MATERIAL_PARAMS = {
     ['LightPositionX', 'LightPositionY', 'LightDisable', 'LightDifferentScale'],
     [0, 0, 0, 1],
   ),
-  // Eye: an iris per eye side by side in MainTex, placed by UE's UV2, which the cook writes into
-  // TEXCOORD_1 for these eyes (UseDifferentColorEyes)
+  // Eye: an iris per eye side by side in MainTex, placed by UV2 (UseDifferentColorEyes)
   eye_different_colors: toggle('UseDifferentColorEyes'),
+  // The iris sunk behind the cornea (UseParallaxOcclusion, on unless a material turns it off): the
+  // depth of EM.y's height field and an offset of the view, its x mirrored on the eye vertex
+  // color G marks
+  eye_parallax: toggle('UseParallaxOcclusion', true),
+  eye_parallax_height: scalar('ParallaxHeight', 0.25),
+  eye_parallax_offset: vector('ParallaxOffset', [0, 0, 0, 0]),
 
   normal_strength: scalar('NormalStrength', 1),
   // Skin: the vertex color band (UseSkinMask) or DefaultSkinFactor
@@ -174,6 +179,14 @@ export const WUWA_MATERIAL_PARAMS = {
     ['FurClusterMin', 'FurClusterMax', 'FurParallaxMin', 'FurParallaxMax'],
     [5, 5, 5, 5],
   ),
+  // The fur relief (UseFurryParallax, lighting/wuwa_fur_relief.wgsl) on the regions
+  // [FurParallaxMin, FurParallaxMax] of M_CharV2_Com, on vertex alpha 0.4..0.6 of M_Char_Com.
+  // `use_fur_relief` is the switch, on where the base draws it (layers.ts)
+  use_fur_relief: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  relief_vertex_mask: scalar('UseVertexAMask', 0),
+  relief_shape: pack(['Height', 'HeightMapSize', 'FlowmapScale', 'Plane'], [0, 1, 1, 0]),
+  relief_flow: pack(['FlowMapInt', 'FurRootInv', 'MinStep', 'MaxStep'], [0, 1, 8, 8]),
+  relief_fade: pack(['ParallaxRimFadeMin', 'ParallaxRimFadeMax'], [0, 1, 0, 0]),
   // How far a card stands off the body along its normal, in centimetres (wuwa_extrude_fur)
   fur_length: scalar('Length', 0),
   fur_offset: scalar('FurOffset', 0),
@@ -182,6 +195,8 @@ export const WUWA_MATERIAL_PARAMS = {
   translucent_dither: scalar('TranslucentDitherVaule', 0),
   // What shows through the part (WuwaThrough): 0 nothing, 1 sheer cloth, 2 a translucent material
   through: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  // A translucent M_Char_Com eases its opacity over Wet_OpacityPowerMin..Max (cloth_light_regions)
+  use_translucent: toggle('UseTranslucent'),
   // Light through thin cloth (UseTranslucentCloth, wuwa_cloth_transmission): how thin the opacity
   // is and how far the light stands behind, each an offset and a width; the facing band, its floor
   // and the strength; the regions it applies to (M_Char_Com counts as region 5) and the range
@@ -323,6 +338,122 @@ export const WUWA_MATERIAL_PARAMS = {
     ['NoV/NoHBlend', 'NoV/H Power', 'HueShiftFlip', '2D/3DSwitch'],
     [0, 1, 0, 1],
   ),
+  // The regions of the body whose base color takes it
+  hue_shift_regions: pack(['HueShiftMin', 'HueShiftMax'], [5, 5, 0, 0]),
+
+  // Sparkle (UseSparkle, wuwa_sparkle): where the mask passes SparkleRange -+ SparkleSoft, on the
+  // regions SparkleMin..Max of a body or face; `step` is the noise level a grain shows from.
+  // LegacyMode is the older grain: SparkleColor without threshold or hue. `use_sparkle` is the
+  // switch, on where the base draws it (layers.ts)
+  use_sparkle: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  sparkle_legacy: toggle('LegacyMode'),
+  sparkle_shape: pack(
+    ['SparkleRange', 'SparkleSoft', 'SparkleBaseLuminance', 'SparkleTiling'],
+    [0.5, 0.5, 0, 1],
+  ),
+  sparkle_light: pack(
+    ['SparkleIntensity', 'SparkleIntensityMax', 'SparkleColorful', 'SparkleTimeSpeed'],
+    [1, 1, 0, 0],
+  ),
+  sparkle_grain: pack(
+    ['step', 'SparkleStrength(FOV)', 'UseSparkleFOVStrength', 'SparkleRangeMode'],
+    [0, 1, 0, 0],
+  ),
+  // The regions, then the hair's mask: HairUVMap.a (0) or a highlight band (1..3)
+  sparkle_regions: pack(['SparkleMin', 'SparkleMax', 'SparkleChannel'], [5, 5, 0, 0]),
+  sparkle_uv: vector('Sparkle_UV_Switch', [1, 0, 0, 0]),
+  // How far UV2.y stands in for the mask (SparkleMaskUseUV2, LegacyMode alone reads it)
+  sparkle_mask_uv2: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  sparkle_tint: vector('HueShiftValue', [1, 1, 1, 1]),
+  sparkle_color: vector('SparkleColor', [1, 1, 1, 1]),
+
+  // The effect layers (UseEffectMaterial, wuwa_effect_layers), added to the emission: a second
+  // pattern (or a flat color without UseSecond) and a Fresnel rim, under R_Noise_A_Mask's channel
+  // the base material compiled in (layers.ts). The `derived` switches are on where the
+  // variant has the slots for their textures
+  use_effect_layers: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  use_second: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  // The flat color, shown where the material has no second pattern
+  effect_mask_color: vector('EffectMaskColor', [0, 0, 0, 1]),
+  use_second_noise: toggle('UseNoise'),
+  use_second_bump: toggle('UseBumpOffset'),
+  second_on_object: toggle('Second_UseObjectScreenUV'),
+  second_uv_select: vector('SecondTex_UVSwitch', [1, 0, 0, 0]),
+  // Tiling (xy), then drift a second (zw)
+  second_uv: vector('Second_UV', [1, 1, 0, 0]),
+  second_uv_offset: vector('Second_UV_Offset', [0, 0, 0, 0]),
+  second_object_uv: vector('Second_ScreenObjectUV', [0, 0, 1, 1]),
+  second_placing: pack(
+    ['Second_Rotation', 'Second_UseScreenUV', 'Second_BumpHeightRadio', 'Second_BumpHeight'],
+    [0, 0, 0, 0],
+  ),
+  // Power and gain of the refined texel, gain of the plain one, the blend from one to the other
+  second_refine: vector('Second_Refine', [1, 1, 1, 0]),
+  second_tint: vector('Second_ColorTint', [1, 1, 1, 1]),
+  noise_uv_select: vector('Noise_UVSwitch', [1, 0, 0, 0]),
+  noise_uv: vector('NoiseUV', [1, 1, 0, 0]),
+  noise_shape: pack(
+    ['NoiseStrength', 'Second_NoiseStrength', 'Noise_UseScreenUV'],
+    [1, 0.15, 0, 0],
+  ),
+  use_effect_rim: toggle('UseRim'),
+  effect_rim: pack(
+    ['FresnelRim_RimRange', 'FresnelRim_Smooth', 'FresnelRim_Reverse', 'Effect_Progress'],
+    [5, 0, 0, 0],
+  ),
+  effect_rim_color: vector('FresnelRim_RimColor', [0, 0, 0, 1]),
+  use_effect_flow: toggle('UseFlowEffectEdge'),
+  effect_flow_strength: scalar('FlowEffectEdge_Strength', 0.2),
+  effect_mask_channel: {
+    source: { derived: true },
+    definition: { type: 'vec4', default: [1, 0, 0, 0] },
+  },
+  // The mask's UV, from UV0 (0) to UV2 (1)
+  effect_mask_uv2: scalar('EffectMaskTexUV2Switch', 0),
+  // 1 where the mask's r, g and b each weigh their own color channel
+  effect_mask_split: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+
+  // Stockings (UseStocking, wuwa_stocking.wgsl) on the TypeMask.x band [0.5, 0.9]: the color from
+  // StockingEdgeColor at grazing views to StockingColor, a light facing the camera, an anisotropic
+  // sheen along the vertex tangent
+  use_stocking: toggle('UseStocking'),
+  stocking_color: vector('StockingColor', [1, 1, 1, 1]),
+  stocking_edge_color: vector('StockingEdgeColor', [1, 1, 1, 1]),
+  stocking_range: pack(
+    ['StockingRangeMin', 'StockingRangeMax', 'StockingIntensity', 'UseIDBMaskInStockingLight'],
+    [0, 1, 0, 0],
+  ),
+  stocking_light_color: vector('StockingLightColor', [0, 0, 0, 0]),
+  stocking_sheen: pack(
+    ['StockingLightRangeMin', 'StockingLightRangeMax', 'AnistropyInt', 'AnistropyNormalInt'],
+    [0, 1, 1, 0],
+  ),
+  stocking_sheen_color: vector('AnistropyColor', [0, 0, 0, 0]),
+
+  // M_Char_Com_Special: its emission has no mask and its painted shade a fixed edge; some of its
+  // compiled shaders take metal and roughness from two scalars (x on, y roughness, z metal)
+  special: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  surface_scalars: {
+    source: { derived: true },
+    definition: { type: 'vec4', default: [0, 0, 0, 0] },
+  },
+  // Its starry sky (UseStarrySky, wuwa_starry_sky.wgsl): two layers of sparks, a wave of light and
+  // Voronoi stars, where TypeMask.z shows it
+  use_starry_sky: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  starry_uv: vector('StarrySky_UV_Switch', [1, 0, 0, 0]),
+  starry_spark: pack(
+    ['SparkTiling', 'SparkTimeSpeed', 'SparkIntensity', 'SparkIntensityMax'],
+    [1, 0, 1, 1],
+  ),
+  starry_spark_light: pack(
+    ['SparkPower', 'SparkStrength', 'Spark_BStrength', 'Spark_BStrengthWave'],
+    [1, 1, 1, 1],
+  ),
+  starry_wave: pack(['WaveTiling', 'WaveSpeed', 'WaveNormalAmount', 'WaveAmount'], [1, 0, 0, 1]),
+  starry_stars: pack(['StarIntensity', 'SeqSwitchFactor'], [1, 0, 0, 0]),
+  starry_flow_low: vector('TintColorFlowNight02', [0, 0, 0, 0]),
+  starry_flow_high: vector('TintColorFlowNight', [0, 0, 0, 0]),
+  starry_flow_day: vector('TintColorFlowDay', [0, 0, 0, 0]),
 
   // Glass (M_Char_BlurTransLucentGlass): the opacity is MainTex.a x OpacityIntensity or, where
   // more, GlassOpacity plus a fifth of the edge, the fresnel term smoothstepped from
@@ -360,6 +491,7 @@ export const WUWA_MATERIAL_PARAMS = {
   ambient_intensity: calibrated('ambient_intensity'),
   shadow_light_share: calibrated('shadow_light_share'),
   cast_shadow_weight: calibrated('cast_shadow_weight'),
+  time_of_day: calibrated('time_of_day'),
 } as const satisfies Record<string, WuwaParam>;
 
 /** The outline hull's block (`WuwaOutlineParams`), from the section's OL_* pass material. */
@@ -388,6 +520,10 @@ export const WUWA_OUTLINE_PARAMS = {
   outline_use_inner: toggle('UseVertexColorB_InnerOutline'),
   inner_outline_multi: scalar('InnerOutlineMulti', 0),
   inner_outline_offset: scalar('InnerOutlineOffset', 0),
+  // UseCurvature widens the stroke by CurvatureStrength over vertex color A, eased between
+  // CurvatureMin and CurvatureMax
+  outline_use_curvature: toggle('UseCurvature'),
+  outline_curvature: pack(['CurvatureStrength', 'CurvatureMin', 'CurvatureMax'], [0, 0, 1, 0]),
   // A masked outline material draws no stroke where the vertex alpha is under its clip value
   outline_alpha_clip: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
 } as const satisfies Record<string, WuwaParam>;

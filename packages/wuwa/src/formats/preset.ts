@@ -41,6 +41,8 @@ export interface WuwaMaterialState {
 
 /** One material slot, its values resolved over its base material's defaults by the cook. */
 export interface WuwaPresetMaterial {
+  // The UE material's object path (`/Game/.../MI_X.MI_X`)
+  source?: string;
   // The base material (`M_Char_Com`, `M_CharacterOutline`, ...)
   shader: string;
   kind: WuwaPassKind;

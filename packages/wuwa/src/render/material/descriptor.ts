@@ -15,6 +15,7 @@ import {
   wuwaStencilMask,
 } from './bangs';
 import { wuwaBaseVariant, wuwaHiddenAtRest, wuwaTextureParameter } from './bases';
+import { wuwaLayerParams } from './layers';
 
 /**
  * The family's shaders, one per way a character part is shaded (WuwaShaderVariant):
@@ -48,15 +49,22 @@ export const WUWA_TEXTURE_SLOTS = {
   fur_tex: 'Fur_Tex',
   // M_CharV2_Com's _RGID: x x 255 holds the texel's region in the low nibble, a second one high
   region_tex: 'RegionIDTex',
+  // The sparkle's and the starry sky's noise or the fur relief's flow map, bound where a material
+  // draws one (layers.ts)
+  sparkle_tex: 'CommonNoiseMap',
 } as const;
 export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
+
+function textureSlots(): [WuwaTextureSlot, string][] {
+  return Object.entries(WUWA_TEXTURE_SLOTS) as [WuwaTextureSlot, string][];
+}
 
 /** The outline hull's texture, in the same `textures` record as the main pass's. */
 export const WUWA_OUTLINE_TEXTURE_SLOT = 'outline_main_tex';
 
 /**
- * What shows through a M_CharV2_Com part (WuwaThroughPasses): `sheer` cloth covers by a share of
- * its texels (UseTranslucent), a `translucent` material blends by its opacity.
+ * What shows through a part (WuwaThroughPasses): `sheer` M_CharV2_Com cloth covers by a share of
+ * its texels (UseTranslucent), a `translucent` material of either toon base blends by its opacity.
  */
 export type WuwaThrough = 'sheer' | 'translucent';
 
@@ -161,8 +169,9 @@ export function wuwaSampledTextures(preset: WuwaPreset): string[] {
   for (const section of preset.sections) {
     const { main, outline } = passesOf(preset, section.passes[0]);
     if (!main || !wuwaVariantOf(main)) continue;
-    for (const parameter of Object.values(WUWA_TEXTURE_SLOTS)) {
-      const file = main.textures[wuwaTextureParameter(main, parameter)];
+    for (const [slot, parameter] of textureSlots()) {
+      const source = wuwaTextureParameter(main, slot, parameter);
+      const file = source && main.textures[source];
       if (file) files.add(file);
     }
     const outlineTex = outline?.textures.MainTex;
@@ -207,14 +216,15 @@ export function createWuwaMaterial(
   };
 
   if (variant && material) {
-    for (const [slot, parameter] of Object.entries(WUWA_TEXTURE_SLOTS)) {
-      bind(slot, material, wuwaTextureParameter(material, parameter));
+    for (const [slot, parameter] of textureSlots()) {
+      const source = wuwaTextureParameter(material, slot, parameter);
+      if (source) bind(slot, material, source);
     }
     bind(WUWA_OUTLINE_TEXTURE_SLOT, outline, 'MainTex');
     bind(WUWA_HET_TEXTURE_SLOT, wuwaStencilMask(preset, materialName), 'Mask');
   }
 
-  const through = variant === 'common_v2' && material ? wuwaThroughOf(material) : undefined;
+  const through = material && variant ? wuwaThroughOf(material, variant) : undefined;
   const alphaMode: AlphaMode =
     variant === 'glass' || through === 'translucent'
       ? 'blend'
@@ -227,6 +237,7 @@ export function createWuwaMaterial(
   // texture bound in its place would make it opaque
   if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
   if (through) params.through = THROUGH_PARAM[through];
+  if (variant && material) Object.assign(params, wuwaLayerParams(material, variant));
   params.face_v2 = variant === 'face' && material?.shader === 'M_CharV2_Com' ? 1 : 0;
 
   if (!material) {
@@ -274,9 +285,14 @@ export function createWuwaMaterial(
 
 // Fur cuts its strands by the clip value whatever UseTranslucent says; a dither of an opaque
 // material clips nothing
-function wuwaThroughOf(material: WuwaPresetMaterial): WuwaThrough | undefined {
+function wuwaThroughOf(
+  material: WuwaPresetMaterial,
+  variant: WuwaShaderVariant,
+): WuwaThrough | undefined {
+  if (variant !== 'common_v2' && variant !== 'common') return undefined;
   const on = (key: string) => material.keywords?.includes(key) ?? false;
   if (material.state.blendMode === 'BLEND_Translucent') return 'translucent';
+  if (variant === 'common') return undefined;
   if (material.state.blendMode === 'BLEND_Masked' && on('UseTranslucent') && !on('UseFurry')) {
     return 'sheer';
   }

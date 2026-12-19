@@ -12,6 +12,7 @@ const LABELS: Readonly<Record<string, Text>> = {
   ambientIntensity: { zh: '环境光强度', en: 'Ambient intensity' },
   shadowLightShare: { zh: '暗部主光份额', en: 'Key light in shadow' },
   castShadowWeight: { zh: '投影压暗程度', en: 'Cast shadow weight' },
+  timeOfDay: { zh: '星空时刻', en: 'Starry sky hour' },
   outlinePixelScale: { zh: '描边最小像素 (1080p)', en: 'Outline pixel floor (1080p)' },
   reset: { zh: '恢复默认', en: 'Reset' },
 };
