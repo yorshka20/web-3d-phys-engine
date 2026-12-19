@@ -1,5 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import { CutsceneAudio, withSpeech } from '@ecs/audio/CutsceneAudio';
+import { masterVolume, onSoundVolumes } from '@ecs/audio/volumes';
 import { CutsceneComponent } from '@ecs/components/cutscene/CutsceneComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
@@ -131,6 +132,12 @@ async function open(
   const loaded: HGRPStageCharacter[] = [];
   const cast = new Map<string, HGRPStageCharacter>();
   const audio = new CutsceneAudio();
+  // Its voices, music and effects are mixed as they are to stand to each other
+  const setVolume = () => {
+    for (const bus of ['voice', 'music', 'effect'] as const) audio.setVolume(bus, masterVolume());
+  };
+  setVolume();
+  const unsubscribe = onSoundVolumes(setVolume);
   let set: HGRPCutsceneSet | undefined;
   let light: HGRPCutsceneLight | undefined;
   let release = () => {};
@@ -152,6 +159,7 @@ async function open(
     light?.remove();
     set?.remove();
     release();
+    unsubscribe();
     audio.dispose();
     for (const character of loaded) discard(world, character);
   };

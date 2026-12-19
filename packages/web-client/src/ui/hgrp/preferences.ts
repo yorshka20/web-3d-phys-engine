@@ -3,6 +3,7 @@
 // (`WRITERS`); no look or stage writes those fields. What belongs to the picture of the moment is
 // the inspector's, and goes with a look.
 
+import { setSoundVolumes } from '@ecs/audio/volumes';
 import { firstPersonSettings } from '@ecs/systems/rendering/firstPerson';
 import { ultimateShowSettings } from '@ecs/systems/rendering/visibility';
 import type { Camera3DComponent } from '@ecs/components/rendering/camera/Camera3DComponent';
@@ -19,6 +20,7 @@ import { taaSettings } from '@renderer/webGPU/renderer/passes/TAAPass';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 import { createStore } from 'zustand/vanilla';
 import { hgrpRenderSettings } from '../../stages/hgrp/renderSettings';
+import { SOUND_VOLUME_PARAMS } from '../audio/volumes';
 import { CAMERA_HANDLING_PARAMS } from '../camera/handling';
 
 const IMAGE_PARAMS = {
@@ -57,6 +59,7 @@ export const PREFERENCES = {
   passes: HGRP_PASS_PARAMS,
   camera: CAMERA_HANDLING_PARAMS,
   control: CONTROL_PARAMS,
+  sound: SOUND_VOLUME_PARAMS,
 } as const;
 
 export type PreferenceGroup = keyof typeof PREFERENCES;
@@ -96,6 +99,7 @@ const WRITERS: { [G in PreferenceGroup]: (values: PreferenceState[G]) => void } 
     ultimateShowSettings.showSquad = values.ultimateShowsSquad;
     firstPersonSettings.fov = values.firstPersonFov;
   },
+  sound: setSoundVolumes,
 };
 
 const STORAGE_KEY = 'hgrp-preferences';
@@ -138,6 +142,7 @@ function defaults(): PreferenceState {
     passes: paramDefaults(PREFERENCES.passes),
     camera: paramDefaults(PREFERENCES.camera),
     control: paramDefaults(PREFERENCES.control),
+    sound: paramDefaults(PREFERENCES.sound),
   };
 }
 

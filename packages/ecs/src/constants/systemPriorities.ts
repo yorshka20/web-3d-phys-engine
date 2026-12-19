@@ -130,6 +130,9 @@ export const SystemPriorities = {
   FLAME_VIEW: base(SystemGroup.EFFECTS) + 45, // Draw the flames standing over the burning props, a volume a fire
   SELECTION_MARKER: base(SystemGroup.EFFECTS) + 50, // Lay the bounds outlines over their targets' bounds as the frame left them
 
+  SPEECH: base(SystemGroup.EFFECTS) + 60, // Have the speakers answer what their casts and clips give them to say something at
+  SOUNDS: base(SystemGroup.EFFECTS) + 70, // Post the sounds the frame asked for where what makes them ended up, heard from the camera; stop those their casts let go of
+
   CLOTH: base(SystemGroup.GPU_HANDOFF) + 0, // Hand the bone cloth the frame's final pose and transform (simulated on the GPU)
   FACTORY_RENDER: base(SystemGroup.GPU_HANDOFF) + 10, // Turn the factories' layouts and belt items into instance batches
 

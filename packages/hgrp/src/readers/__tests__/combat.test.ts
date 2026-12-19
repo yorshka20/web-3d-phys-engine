@@ -734,7 +734,7 @@ describe('the plunge', () => {
         ...battle.skills,
         pl_end: skill(90, 20, [
           animation(0, 90, 'Attack02'),
-          { kind: 'damage', start: 0, end: 5, types: [] },
+          { kind: 'damage', start: 0, end: 5, types: [], target: { kind: 'target' }, sounds: [] },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -760,7 +760,7 @@ describe('the plunge', () => {
         ...battle.skills,
         pl_end: skill(90, 20, [
           animation(0, 90, 'Attack02'),
-          { kind: 'damage', start: 3, end: 5, types: [] },
+          { kind: 'damage', start: 3, end: 5, types: [], target: { kind: 'target' }, sounds: [] },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -793,11 +793,18 @@ describe('cast effects', () => {
       sk: {
         ...skill(120, 30, [
           animation(0, 120, 'Skill01'),
-          { kind: 'damage', start: 30, end: 33, types: [] },
-          { kind: 'damage', start: 45, end: 45, types: [] },
-          { kind: 'damage', start: 60, end: 60, types: [] },
-          { kind: 'damage', start: 75, end: 75, types: [] },
-          { kind: 'damage', start: 105, end: 106, types: [] },
+          { kind: 'damage', start: 30, end: 33, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 45, end: 45, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 60, end: 60, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 75, end: 75, types: [], target: { kind: 'target' }, sounds: [] },
+          {
+            kind: 'damage',
+            start: 105,
+            end: 106,
+            types: [],
+            target: { kind: 'target' },
+            sounds: [],
+          },
         ]),
         // A reach the run time widens: its authored value
         blackboard: blackboard('radius', 5, true),
@@ -806,7 +813,7 @@ describe('cast effects', () => {
         ...ULT_BATTLE.skills.cs,
         actions: [
           ...ULT_BATTLE.skills.cs.actions,
-          { kind: 'damage', start: 48, end: 50, types: [] },
+          { kind: 'damage', start: 48, end: 50, types: [], target: { kind: 'target' }, sounds: [] },
         ],
         blackboard: blackboard('radius', 3),
       },
@@ -814,7 +821,7 @@ describe('cast effects', () => {
         ...ULT_BATTLE.skills.ult,
         actions: [
           ...ULT_BATTLE.skills.ult.actions,
-          { kind: 'damage', start: 60, end: 60, types: [] },
+          { kind: 'damage', start: 60, end: 60, types: [], target: { kind: 'target' }, sounds: [] },
         ],
         blackboard: { ...blackboard('radius', 5), ...blackboard('duration', 6) },
       },
@@ -937,7 +944,7 @@ describe('cast effects', () => {
         ...battle.skills,
         a1: skill(30, 10, [
           animation(0, 30, 'Attack01'),
-          { kind: 'damage', start: 6, end: 9, types: [] },
+          { kind: 'damage', start: 6, end: 9, types: [], target: { kind: 'target' }, sounds: [] },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -966,9 +973,9 @@ describe('cast effects', () => {
         ...battle.skills,
         a1: skill(60, 10, [
           animation(0, 60, 'Attack01'),
-          { kind: 'damage', start: 9, end: 9, types: [] },
-          { kind: 'damage', start: 12, end: 13, types: [] },
-          { kind: 'damage', start: 30, end: 30, types: [] },
+          { kind: 'damage', start: 9, end: 9, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 12, end: 13, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 30, end: 30, types: [], target: { kind: 'target' }, sounds: [] },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -993,8 +1000,8 @@ describe('cast effects', () => {
         ...battle.skills,
         a1: skill(60, 10, [
           animation(0, 60, 'Attack01'),
-          { kind: 'damage', start: 12, end: 13, types: [] },
-          { kind: 'damage', start: 30, end: 30, types: [] },
+          { kind: 'damage', start: 12, end: 13, types: [], target: { kind: 'target' }, sounds: [] },
+          { kind: 'damage', start: 30, end: 30, types: [], target: { kind: 'target' }, sounds: [] },
         ]),
       },
     } as unknown as HGRPBattle;
@@ -1212,7 +1219,7 @@ describe('cast effects', () => {
       ...ULT_BATTLE.skills.ult,
       actions: [
         ...ULT_BATTLE.skills.ult.actions,
-        { kind: 'damage', start: 102, end: 102, types: [] },
+        { kind: 'damage', start: 102, end: 102, types: [], target: { kind: 'target' }, sounds: [] },
       ],
     };
     const { hooks } = hgrpCombatPlan(

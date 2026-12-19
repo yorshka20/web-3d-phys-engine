@@ -1027,7 +1027,8 @@ function hitAreas(skill: HGRPSkill): { effect: CastEffect; start: number; end: n
   });
 }
 
-function hitShapeOf(shape: HGRPHitShape): CastHitShape | undefined {
+/** A volume of a hit box in the engine's terms; undefined for one sized by a value of the cast's. */
+export function hitShapeOf(shape: HGRPHitShape): CastHitShape | undefined {
   const value = (v: HGRPValue) => (typeof v === 'number' ? v : undefined);
   const known = shape.positionRef === 0 && shape.positionMount === 'None';
   const offset = shape.offset;

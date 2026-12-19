@@ -1,4 +1,4 @@
-# The battle contract (`battle.json`, schema 10)
+# The battle contract (`battle.json`, schema 13)
 
 What a character does in the world: its skills and their timelines, what they spawn, where its
 effects mount, how it moves. The engine reads it from one file per character,
@@ -12,7 +12,7 @@ file and what each is for.
 
 ## Version
 
-`schemaVersion` must equal `HGRP_BATTLE_SCHEMA` (10). `HGRPAssetSet` refuses a file of any other
+`schemaVersion` must equal `HGRP_BATTLE_SCHEMA` (13). `HGRPAssetSet` refuses a file of any other
 version with an error naming the file, so a set built for an older engine fails at load instead
 of being half-read. A change to the contract that a reader would read differently bumps the
 number; producer and engine move together.
@@ -70,12 +70,14 @@ A skill's `actions` are sorted by start frame. Each has `start` and `end` frames
   `jump`, `listen`, `finishOwner`
 - **weapons**: `weaponVisible`, `weaponAnimation`, `weaponMount`
 - **effects and the world**: `effect`, `spawn`, `projectile`, `damage` (with the damage type of
-  each damage it deals), `createBuff`,
+  each damage it deals, whom it hits and the sounds of the hit), `createBuff`,
   `finishBuff`, `findTarget`, `convertTarget`, `setValue`
 - **volumes that act on what they reach**: `aura` (a hit volume about a root it follows for the
   action's window, and the actions each target it reaches takes: a dash that strikes all it passes)
 - **what a hit does to its targets**: `airborne`, `launchUpward`, `blowOff`, `crush`, `knockDown`, `takeDown`, `pushBack`,
   `pull` (who it reaches and how far, how high, how long)
+- **sound**: `sound` (a sound event and how it ends with its action), `voice` (a trigger the caster
+  may say a line at)
 - **camera**: `camera`, `cameraImpulse`
 - `custom` / `other`: present in the data, not modelled; kept by name so the readers report them
 
@@ -91,6 +93,14 @@ weapon). Branches, jumps and listeners are gated by **conditions**
 (`HGRPEffect`) name the effect and whether it is a VFX prefab or an entity effect, its mount
 (`HGRPMountRef`: a mount point of the host, or of a weapon it carries), how it is placed, turned
 and scaled from there, and how it is released when the action ends.
+
+## Sounds
+
+Sound events are named here and described in `sounds.json` beside (`src/formats/sounds.ts`, manifest
+kind `sounds`): what each event plays, stops or sets, as a tree of files, layers, picks and
+switches (ecs `src/audio/events.ts`), and the lines of the character by trigger, each with the rule
+it is let through by. The files are `audio/<file>.ogg` (kind `sound`). Both are optional: a character
+without them is silent.
 
 ## Producing a set
 

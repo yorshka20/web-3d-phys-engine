@@ -76,6 +76,10 @@ const shot: ProjectileTemplate = {
   finishDuration: 0,
   finishDistance: 0,
   skill: 'projectile:shot',
+  radius: 0.2,
+  sounds: {},
+  onHit: [],
+  onReach: [],
 };
 
 describe('SkillSpawnSystem', () => {

@@ -102,6 +102,9 @@ export const HGRP_ASSET_KINDS = {
   // The world side of a character (hgrp-cook battle, formats/battle.ts): skills and their
   // timelines, montages, mount points, body type, movement data
   battle: inCharacter(String.raw`battle\.json`),
+  // What it sounds like (hgrp-cook battle, formats/sounds.ts) and the files of it
+  sounds: inCharacter(String.raw`sounds\.json`),
+  sound: inCharacter(String.raw`audio/[^/]+\.ogg`),
   // The camera clips its skills take over the view with (hgrp-cook skill-cameras,
   // readers/skillCamera.ts), named by `HGRPBattle.cameras`
   skillCamera: inCharacter(String.raw`cameras/[^/]+\.json`),

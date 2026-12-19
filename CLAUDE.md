@@ -392,6 +392,12 @@ any new renderer→ecs import as a layering violation, not a convenience.
   The shards are a field of loose props handed over as a `PropTable`, of the modules `Tumbling`,
   `Lying` and `Fading` (`modules: { motion: 'box', lifetime }`): rows on the kernels with no rapier
   bodies.
+- **Sounds** (`audio/`, `systems/audio/`): an entity sounds an event of a `SoundBank` through
+  `requestSound` / `createSoundAt` (`entities/sound.ts`), and says lines through its
+  `SpeakerComponent`'s `cues`; `SpeakerSystem` decides which line is said, `SoundSystem` plays by
+  the one `SoundPlayer`, heard from the active camera. A skill's sounds are actions of
+  `SkillSpawnSystem` (`sound`, `voice`, `hit`). None of it knows a game: a set's reader gives the
+  events (`audio/events.ts`) and voices. How loud: `audio/volumes.ts`.
 - **A physical effect is an entity, laid through one entry**: `createWorldEffect`
   (`entities/areaEffects/worldEffect.ts`; `WorldEffect`: blast, impulse, field, heat, wave, wind, air
   blade, in SI) is what a cast, a projectile's hit or a stage calls; each effect's own system runs

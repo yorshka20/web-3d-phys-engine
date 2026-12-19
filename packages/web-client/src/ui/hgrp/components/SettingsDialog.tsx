@@ -1,5 +1,5 @@
 import { Dialog, IconButton } from '@radix-ui/themes';
-import { Camera, Gauge, UserCog, X } from 'lucide-react';
+import { Camera, Gauge, UserCog, Volume2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import type { CAMERA_HANDLING_PARAMS } from '../../camera/handling';
@@ -25,19 +25,20 @@ import { usePreferences, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 import { ParamFields } from './ParamFields';
 
-type SettingsGroupId = 'display' | 'camera' | 'characters';
+type SettingsGroupId = 'display' | 'camera' | 'characters' | 'sound';
 
 const GROUP_ICONS: Record<SettingsGroupId, ReactNode> = {
   display: <Gauge size={14} />,
   camera: <Camera size={14} />,
   characters: <UserCog size={14} />,
+  sound: <Volume2 size={14} />,
 };
 
-const GROUPS: readonly SettingsGroupId[] = ['display', 'camera', 'characters'];
+const GROUPS: readonly SettingsGroupId[] = ['display', 'camera', 'characters', 'sound'];
 
 /**
  * What the user has the workbench do on every visit, whatever the scene shows: quality and
- * performance, camera handling, how characters behave. What acts on the scene of the moment is
+ * performance, camera handling, how characters behave, how loud it is. What acts on the scene of the moment is
  * the inspector's.
  */
 export function SettingsDialog() {
@@ -89,6 +90,7 @@ export function SettingsBody({ compact = false }: { compact?: boolean }) {
         {group === 'display' && <DisplaySettings />}
         {group === 'camera' && <CameraSettings />}
         {group === 'characters' && <CharacterSettings />}
+        {group === 'sound' && <SoundSettings />}
       </div>
     </div>
   );
@@ -217,6 +219,18 @@ function CameraSettings() {
       {section(m.settings.gestures, ['enableRotation', 'enableZoom', 'enablePan'])}
       {section(m.settings.limits, ['minDistance', 'maxDistance', 'near', 'far'])}
       <ResetGroup onClick={() => resetPreferences('camera')} />
+    </>
+  );
+}
+
+function SoundSettings() {
+  const t = useMessages().settings;
+  return (
+    <>
+      <SettingsSection title={t.volume}>
+        <PreferenceFields group="sound" labels={t.volumes} />
+      </SettingsSection>
+      <ResetGroup onClick={() => resetPreferences('sound')} />
     </>
   );
 }

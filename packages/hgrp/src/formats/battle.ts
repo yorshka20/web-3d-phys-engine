@@ -17,7 +17,7 @@
 import type { UnityCurveKeys } from './curve';
 
 /** The battle.json schema these types describe; the cook writes the same number. */
-export const HGRP_BATTLE_SCHEMA = 12;
+export const HGRP_BATTLE_SCHEMA = 13;
 
 /** A position or direction in the engine's frame. */
 export type HGRPVec3 = [number, number, number];
@@ -287,6 +287,29 @@ export type HGRPSkillAction = { start: number; end: number } & (
       // 'pulse', 'cryst', 'natural', ...)
       kind: 'damage';
       types: string[];
+      // Whom it hits, and the sound events (`HGRPSounds.events`) heard where each is hit
+      target: HGRPTarget;
+      sounds: string[];
+    }
+  | {
+      // `event` (`HGRPSounds.events`) sounds from `start`, at the mount point `mount` of `target`.
+      // Ended within `interrupt` seconds it is cut short over `interruptFade`; ended later it stops
+      // over `stopFade`, or rings out (null)
+      kind: 'sound';
+      event: string;
+      target: HGRPTarget;
+      mount: string;
+      stopFade: number | null;
+      interrupt: number;
+      interruptFade: number;
+    }
+  | {
+      // `target` says a line of `trigger` (`HGRPVoices.triggers`); an interruption within
+      // `interrupt` seconds cuts it short
+      kind: 'voice';
+      trigger: string;
+      target: HGRPTarget;
+      interrupt: number;
     }
   | {
       // A camera shake an impact sets off (a Cinemachine impulse definition). `amplitude` is its
@@ -356,6 +379,9 @@ export type HGRPSkillAction = { start: number; end: number } & (
       handed: { key: string; value: HGRPValue | null }[];
       // The skills the projectile casts on launch, hit, block, reach, finish
       casts: { launch: boolean; hit: boolean; block: boolean; reach: boolean; finish: boolean };
+      // The skill it casts on each body it hits, and the one where it reaches its target
+      hitSkill: string | null;
+      reachSkill: string | null;
     }
   | {
       // The entity `of` names is finished
@@ -726,6 +752,11 @@ export interface HGRPProjectile {
   finishDistance: HGRPValue;
   finishOnReach: boolean;
   keepMoveOnReach: boolean;
+  // Metres about it in which it hits
+  radius: HGRPValue;
+  // The sound events it sets off: as it starts, all along its flight, on a hit, where it reaches its
+  // target and as it ends
+  sounds: Record<'launch' | 'loop' | 'hit' | 'reach' | 'finish', string | null>;
   // Its main effects finish before its flight does
   mainEffectsFinishEarly: boolean;
   effects: Record<'main' | 'launch' | 'reach' | 'hit' | 'block' | 'finish', HGRPEffect[]>;

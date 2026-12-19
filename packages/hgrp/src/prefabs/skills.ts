@@ -1,4 +1,5 @@
 import { preloadEntities } from '@ecs/systems/rendering/preload';
+import { SpeakerComponent } from '@ecs/components/audio/SpeakerComponent';
 import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import {
@@ -45,6 +46,7 @@ import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSp
 import { type HGRPSkillParts, skillParts } from '../readers/skillParts';
 import { skillVisibility } from '../readers/skillVisibility';
 import { skillTimeDilations } from '../readers/timeDilation';
+import { type HGRPCharacterSounds, loadHGRPSounds } from './sounds';
 import type { HGRPEntityLibrary } from './entityModels';
 import { hgrpWeaponCastVisibility, setHGRPWeaponCastVisibility } from './weapon';
 import type { CastVisibility } from '@ecs/components/rendering/ParameterToggleComponent';
@@ -76,6 +78,8 @@ export interface HGRPSkillVfx {
   byClip: Record<string, ClipSkill[]>;
   bySkill: Map<string, SkillEffectAction[]>;
   spawns: HGRPSkillSpawns;
+  // What the skills sound and say
+  sounds: HGRPCharacterSounds | undefined;
   // Every effect the skills and what they spawn play, by name
   effects: Map<string, LoadedSkillEffect>;
   // The views the skills take over (@hgrp/readers/skillCamera.ts)
@@ -143,7 +147,8 @@ export function hgrpCharacterSkills(
  * its GPU resources, so the first cast of each does not stall: the effects of the skills and of
  * everything they spawn, down the chain, and the spawned entities' models. What an earlier call
  * loaded is not loaded again. `progress` hears how many effects there are to load and each one
- * that settles; `compiling`, when they are all in and their pipelines are being built.
+ * that settles; `compiling`, when they are all in and their pipelines are being built. The
+ * character's sounds are read along with them, which nothing waits for.
  */
 export async function loadHGRPSkillEffects(
   content: HGRPContent,
@@ -155,6 +160,7 @@ export async function loadHGRPSkillEffects(
     compiling?: () => void;
   } = {},
 ): Promise<void> {
+  void skills.sounds?.bank.load(skills.sounds.files);
   const needs = skillNeeds(skills, skillIds ?? skills.bySkill.keys());
   const fresh: { effects: string[]; models: string[] } = { effects: [], models: [] };
   const wornEffects = new Set([...needs.worn.values()].flatMap((names) => [...names]));
@@ -365,6 +371,8 @@ async function loadHGRPSkillVfx(
   }
   const resolved = resolveHGRPSkillSpawns(battle, skillIds, mounts, effects, entityLibrary?.file);
   const { spawns } = resolved;
+  const sounds = await loadHGRPSounds(content, character);
+  spawns.library.sounds = sounds?.bank;
   const cameras = loadHGRPSkillCameras(
     content.assets,
     character.label,
@@ -404,6 +412,7 @@ async function loadHGRPSkillVfx(
     byClip,
     bySkill,
     spawns,
+    sounds,
     effects,
     cameras: await cameras,
     weaponVisibility: hgrpWeaponCastVisibility(battle, skillIds),
@@ -458,6 +467,11 @@ export function attachHGRPSkillVfx(
     spawning.aims = aims;
   } else {
     entity.addComponent(world.createComponent(SkillSpawnsComponent, { bySkill, library, aims }));
+  }
+  const { sounds } = skills;
+  if (sounds?.voices && !entity.tryGetComponent(SpeakerComponent)) {
+    const { bank, voices } = sounds;
+    entity.addComponent(world.createComponent(SpeakerComponent, { bank, voices }));
   }
   const shows = entity.tryGetComponent(UltimateShowComponent);
   if (shows) shows.bySkill = skills.ultimateShows;
