@@ -627,7 +627,9 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
 }
 
 function clipGraph(id: string, clip: string, loop: boolean) {
-  return wuwaClipGraph(wuwaStage.getState().clips[id] ?? [], clip, loop);
+  const model = AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
+  const clips = model ? clipSourceOf(model) : () => undefined;
+  return wuwaClipGraph(wuwaStage.getState().clips[id] ?? [], clip, loop, clips);
 }
 
 function setPlayback(
