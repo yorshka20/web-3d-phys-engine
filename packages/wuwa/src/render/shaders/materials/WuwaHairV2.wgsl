@@ -149,7 +149,8 @@ fn wuwa_hair_highlight(
 fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let type_alpha = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
-    wuwa_v2_clip(input, type_alpha, front_facing);
+    let opacity = type_alpha * wuwa_material.opacity_intensity;
+    wuwa_alpha_clip(wuwa_opacity(input, opacity, wuwa_is_fur_card(input.color), front_facing));
     let mask = wuwa_toon_mask(input.uv0);
     let n = wuwa_shading_normal(
         input.world_normal,

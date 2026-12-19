@@ -96,6 +96,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
     if (bangs?.faceShadow) stageLists.push(WUWA_STAGE_LIST.faceShadow);
     if (bangs?.faceShadowStrength !== undefined) stageLists.push(WUWA_STAGE_LIST.faceShadowed);
     if (bangs?.hairThrough) stageLists.push(WUWA_STAGE_LIST.hairThrough);
+    if (material.through) stageLists.push(WUWA_STAGE_LIST[material.through]);
+    if (material.through === 'translucent') return { stageLists };
     if (blend) return { walk: 'transparent', stageLists };
     // A hair with a HETA pass draws in the stage, around the HET stamp (WuwaBangsPasses)
     return { walk: bangs?.hairThrough ? undefined : 'opaque', stageLists };
@@ -113,7 +115,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
     },
     castsCharacterShadow: (material) => {
       const wuwa = material as WuwaMaterialDescriptor;
-      return !wuwa.hidden && wuwa.castShadow && wuwa.alphaMode !== 'blend';
+      const solid = wuwa.alphaMode !== 'blend' || wuwa.through === 'translucent';
+      return !wuwa.hidden && wuwa.castShadow && solid;
     },
     // An alpha-tested part casts as a solid: the cutout pass binds the renderer's own layout,
     // which the family's group 2 does not follow

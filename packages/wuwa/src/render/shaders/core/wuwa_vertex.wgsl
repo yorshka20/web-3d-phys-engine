@@ -1,6 +1,7 @@
 // The vertex stage of every wuwa main-pass shader (glTF vertex layout): morph targets, then
 // linear-blend skinning, then the draw's transform. COLOR_0 carries the cook's raw vertex color
-// (a data channel: skin band in R, outline width in G), passed through untouched.
+// (a data channel: skin band in R, outline width in G), passed through untouched. Fur cards stand
+// off the body (wuwa_extrude_fur; a module with no material block includes the fragment without).
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
@@ -14,12 +15,16 @@ fn vs_main(input: GLTFVertexInput) -> GLTFVertexOutput {
 
     let morphed = gltf_morph(input.vertex_index, input.position, input.normal);
     let skin = gltf_skin_matrix(input.joints_0, input.weights_0);
-    let world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
+    var world_position = mvp.model_matrix * skin * vec4<f32>(morphed.position, 1.0);
+    let skinned_normal = (skin * vec4<f32>(morphed.normal, 0.0)).xyz;
+    output.world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
+    world_position = vec4<f32>(
+        wuwa_extrude_fur(world_position.xyz, output.world_normal, input.color_0, input.texcoord_1),
+        1.0,
+    );
     output.world_position = world_position.xyz;
     output.position = mvp.projection_matrix * mvp.view_matrix * world_position;
 
-    let skinned_normal = (skin * vec4<f32>(morphed.normal, 0.0)).xyz;
-    output.world_normal = normalize((mvp.normal_matrix * vec4<f32>(skinned_normal, 0.0)).xyz);
     if length(input.tangent.xyz) > 0.0 {
         let skinned_tangent = (skin * vec4<f32>(input.tangent.xyz, 0.0)).xyz;
         output.world_tangent = normalize((mvp.model_matrix * vec4<f32>(skinned_tangent, 0.0)).xyz);

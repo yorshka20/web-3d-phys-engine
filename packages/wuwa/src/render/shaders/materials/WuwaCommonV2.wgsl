@@ -1,10 +1,11 @@
 // M_CharV2_Com's MSM_ToonCommon base pass (the 3.6 dump's MI_R2T1TaidaonvMd10011Up02, PS_V2):
 // cloth and body whose shading reads a region table. RegionIDTex gives each texel a region
-// (0..4, a second one in the high nibble that TypeMask.w blends in); metal, roughness, the
-// specular's strength and shape, the shadow width, the ramp row and weight come from the region,
-// and region ranges pick the skin and the texels the Fresnel overlay, the anisotropic lobe and
-// the matcap's alpha apply to. Formulas: wuwa kb design/render-pipeline/base-pass.md §3.5, the
-// sparkle, hue shift, second pattern and Fresnel rim layers not ported.
+// (0..4, a second one in the high nibble that TypeMask.w blends in); with UseRegionID off the
+// regions are the fifths of TypeMask.w. Metal, roughness, the specular's strength and shape, the
+// shadow width, the ramp row and weight come from the region, and region ranges pick the skin and
+// the texels the Fresnel overlay, the anisotropic lobe and the matcap's alpha apply to. Formulas:
+// wuwa kb design/render-pipeline/base-pass.md §3.5; the sparkle, hue shift, second pattern and
+// Fresnel rim layers are not ported.
 
 // The two Fresnel layers: each eases from its color at grazing views to neutral 0.5 (the second
 // toward the first), overlaid on the base color where the region takes it
@@ -33,15 +34,46 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let nrm = textureSample(normal_tex, normal_tex_sampler, input.uv0);
     let type_mask = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0);
-    wuwa_v2_clip(input, type_mask.x, front_facing);
     let region_id = textureSampleLevel(region_tex, region_tex_sampler, input.uv0, 0.0).x;
-    let id = u32(region_id * 255.5);
+    let by_texture = wuwa_material.use_region_id >= 0.5;
+    let id = select(wuwa_region_of_mask(type_mask.w), u32(region_id * 255.5), by_texture);
     let primary = id & 15u;
     let secondary = id >> 4u;
     let has_secondary = secondary > 0u;
-    let region = wuwa_region_of(region_id, type_mask.w);
+    let region = select(id, wuwa_region_of(region_id, type_mask.w), by_texture);
     let region_f = f32(region);
     let blend = select(0.0, type_mask.w, has_secondary);
+    let ranges = wuwa_material.region_skin_fresnel;
+    let skin = wuwa_in_regions(region_f, ranges.xy);
+
+    // The opacity is TypeMask.x x OpacityIntensity: MainTex.a holds the shadow and emission masks
+    // here, so a painted shadow is no hole
+    let own_opacity = type_mask.x * wuwa_material.opacity_intensity;
+    let fur_regions = wuwa_material.fur_regions;
+    let fur_card = select(
+        wuwa_is_fur_card(input.color),
+        wuwa_in_regions(region_f, fur_regions.xy) - wuwa_in_regions(region_f, fur_regions.zw) -
+            skin > 0.5,
+        wuwa_material.fur_mask_use_id >= 0.5,
+    );
+    let masked_opacity = wuwa_opacity(input, own_opacity, fur_card, front_facing);
+    let opacity_range = wuwa_material.cloth_light_regions.zw;
+    let eased_opacity = wuwa_smooth01(clamp(
+        (own_opacity + wuwa_material.opacity_add - opacity_range.x) /
+            max(opacity_range.y - opacity_range.x, 1e-4),
+        0.0,
+        1.0,
+    ));
+    let sheer = wuwa_material.through == WUWA_THROUGH_SHEER;
+    let coverage = wuwa_sheer_coverage(eased_opacity);
+    if sheer {
+        wuwa_sheer_clip(coverage);
+    } else {
+        wuwa_alpha_clip(masked_opacity);
+    }
+    if WUWA_THROUGH_STEP == WUWA_STEP_DEPTH {
+        return vec4<f32>(0.0);
+    }
 
     // The normal map's z is rebuilt and NormalStrength scales the bend from the vertex normal
     let vertex_n = normalize(input.world_normal);
@@ -58,8 +90,6 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let v = normalize(mvp.camera_pos - input.world_position);
     let l = wuwa_key_light();
     let ndv = dot(n, v);
-    let ranges = wuwa_material.region_skin_fresnel;
-    let skin = wuwa_in_regions(region_f, ranges.xy);
 
     let tinted = main.rgb * wuwa_material.base_color_tint.rgb;
     let albedo = tinted * mix(vec3<f32>(1.0), wuwa_material.skin_color.rgb, skin);
@@ -227,17 +257,33 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let lit_func = (1.0 + (occluded - 1.0) * wuwa_material.solid_shadow_strength) *
         (lit * 0.5 + 0.5);
 
+    let transmission = wuwa_cloth_transmission(eased_opacity, region_f, vertex_n, l, v);
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let lit_final = wuwa_lit_from_func(lit_func);
-    let rim = wuwa_toon_rim(input.position, input.world_position, n, lit_albedo, self_shadow);
-    return vec4<f32>(
-        wuwa_toon_combine(
-            lit_albedo,
-            shadow_color,
-            lit_final,
-            self_shadow,
-            wuwa_ambient_from_func(lit_func),
-        ) + emission + rim,
-        1.0,
+    let surface = wuwa_toon_combine_through(
+        lit_albedo,
+        shadow_color,
+        lit_final,
+        self_shadow,
+        wuwa_ambient_from_func(lit_func),
+        transmission,
     );
+    if wuwa_material.through == WUWA_THROUGH_TRANSLUCENT {
+        // Drawn forward in UE: the deferred pass adds no rim. A bright specular shows on clear glass
+        let shine = clamp(dot(spec_color, vec3<f32>(0.3, 0.59, 0.11)) - 1.0, 0.0, 1.0);
+        let opacity = clamp(max(shine, own_opacity + wuwa_material.opacity_add), 0.0, 1.0);
+        let is_glass = wuwa_material.use_blur_glass *
+            wuwa_in_regions(region_f, wuwa_material.glass_regions.xy);
+        let glass = wuwa_v2_glass(ndv, input.color.a, opacity, input.position);
+        if WUWA_THROUGH_STEP == WUWA_STEP_TINT {
+            return vec4<f32>(mix(vec3<f32>(1.0), glass.tint, is_glass), 1.0);
+        }
+        let covered = mix(opacity, glass.opacity, is_glass);
+        // Premultiplied; a glass region's emission is on top of the blend, not under it
+        return vec4<f32>(surface * covered + emission * mix(covered, 1.0, is_glass), covered);
+    }
+    let rim = wuwa_toon_rim(input.position, input.world_position, n, lit_albedo, self_shadow);
+    let shaded_surface = surface + emission + rim;
+    let covered = select(1.0, coverage, sheer);
+    return vec4<f32>(shaded_surface * covered, covered);
 }

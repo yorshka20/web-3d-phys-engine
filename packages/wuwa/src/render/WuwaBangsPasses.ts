@@ -5,7 +5,7 @@ import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
 import { GeometryManager } from '@renderer/webGPU/core/GeometryManager';
 import type { FamilyStageDraws, ForwardStageGlobals } from '@renderer/webGPU/core/materialFamily';
-import { MVPUniformManager, mvpBindingKey } from '@renderer/webGPU/core/MVPUniformManager';
+import { MVPUniformManager } from '@renderer/webGPU/core/MVPUniformManager';
 import {
   RenderPipelineCache,
   type RenderPipelineRequest,
@@ -14,7 +14,7 @@ import { createGltfVertexBufferLayout } from '@renderer/webGPU/core/pipeline/ver
 import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
 import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
-import { type DrawItem, drawBindGroup } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
+import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import {
   WUWA_FACE_SHADOW_LAYOUT,
   WUWA_HAIR_THROUGH_VEIL,
@@ -24,6 +24,7 @@ import {
 } from './material/bangs';
 import type { WuwaMaterialDescriptor } from './material/descriptor';
 import { WuwaMaterialBinder } from './binder';
+import { encodeItems } from './encodeItems';
 import {
   WUWA_STENCIL_TEXTURES,
   wuwaFaceShadowBindGroupLayout,
@@ -260,49 +261,21 @@ export class WuwaBangsPasses {
     mode: BangsDraw,
     frameData: FrameData,
   ): void {
-    if (!items || items.length === 0) return;
-
-    renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
-    renderPass.setStencilReference(stencilRefOf(mode));
-
-    let boundPipeline: GPURenderPipeline | undefined;
-    let boundMaterialKey: string | undefined;
+    if (!items) return;
     let boundBlend: number | undefined;
-    let boundGeometryId: string | undefined;
-    let boundMvpKey: string | undefined;
-    for (const item of items) {
-      const { renderable } = item;
-      const material = renderable.material as WuwaMaterialDescriptor;
-      const geometry = item.geometry!;
-      const pipeline = this.pipelines.get(this.request(mode, material));
-      if (pipeline !== boundPipeline) {
-        renderPass.setPipeline(pipeline);
-        boundPipeline = pipeline;
-      }
-      if (renderable.materialKey !== boundMaterialKey) {
-        renderPass.setBindGroup(2, drawBindGroup(item));
-        boundMaterialKey = renderable.materialKey;
-      }
-      const blend = blendConstantOf(mode, material);
-      if (blend !== undefined && blend !== boundBlend) {
+    encodeItems(renderPass, items, frameData, {
+      mvpUniformManager: this.mvpUniformManager,
+      frameBindGroup: this.globals.getFrameBindGroup(),
+      stencilReference: stencilRefOf(mode),
+      pipelineOf: ({ renderable }) =>
+        this.pipelines.get(this.request(mode, renderable.material as WuwaMaterialDescriptor)),
+      beforeDraw: ({ renderable }) => {
+        const blend = blendConstantOf(mode, renderable.material as WuwaMaterialDescriptor);
+        if (blend === undefined || blend === boundBlend) return;
         renderPass.setBlendConstant([blend, blend, blend, blend]);
         boundBlend = blend;
-      }
-      if (renderable.geometryId !== boundGeometryId) {
-        renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-        renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-        boundGeometryId = renderable.geometryId;
-      }
-      const mvpKey = mvpBindingKey(renderable, geometry);
-      if (mvpKey !== boundMvpKey) {
-        renderPass.setBindGroup(
-          1,
-          this.mvpUniformManager.updateMVPUniforms(renderable, geometry, frameData),
-        );
-        boundMvpKey = mvpKey;
-      }
-      renderPass.drawIndexed(geometry.indexCount);
-    }
+      },
+    });
   }
 
   private request(mode: BangsDraw, material: WuwaMaterialDescriptor): RenderPipelineRequest {

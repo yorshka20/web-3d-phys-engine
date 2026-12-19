@@ -10,7 +10,7 @@ import type {
   ForwardAnchor,
   ForwardStageGlobals,
 } from '@renderer/webGPU/core/materialFamily';
-import { MVPUniformManager, mvpBindingKey } from '@renderer/webGPU/core/MVPUniformManager';
+import { MVPUniformManager } from '@renderer/webGPU/core/MVPUniformManager';
 import {
   RenderPipelineCache,
   type RenderPipelineRequest,
@@ -19,14 +19,16 @@ import { createGltfVertexBufferLayout } from '@renderer/webGPU/core/pipeline/ver
 import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
 import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
-import { type DrawItem, drawBindGroup } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
+import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import { WuwaMaterialBinder } from './binder';
+import { encodeItems } from './encodeItems';
 import {
   WUWA_BANGS_LIST,
   WUWA_OUTSIDE_STAMP_REF,
   WuwaBangsPasses,
   wuwaOutsideStampStencil,
 } from './WuwaBangsPasses';
+import { WUWA_THROUGH_LIST, WuwaThroughPasses } from './WuwaThroughPasses';
 import { wuwaOutlineBindGroupLayout } from './resources';
 import { WUWA_OUTLINE_SHADER_ID } from './shaderModules';
 
@@ -38,13 +40,14 @@ export const WUWA_STAGE_LIST = {
    */
   outline: 'outline',
   ...WUWA_BANGS_LIST,
+  ...WUWA_THROUGH_LIST,
 } as const;
 
 const NO_DRAWS: DrawItem[] = [];
 
 /**
- * The wuwa draws that are not one main draw per material: the outline hulls and the bangs passes
- * (WuwaBangsPasses). The hulls' pipeline is built here rather than through the semantic pipeline
+ * The wuwa draws that are not one main draw per material: the outline hulls, the bangs passes
+ * (WuwaBangsPasses) and the parts something shows through (WuwaThroughPasses). The hulls' pipeline is built here rather than through the semantic pipeline
  * key, which cannot express front-face culling; per material it binds the outline's own group 2
  * (WuwaMaterialBinder).
  */
@@ -59,13 +62,16 @@ export class WuwaForwardStage implements FamilyForwardStage {
   private readonly binder = new WuwaMaterialBinder();
   private readonly pipelines = new RenderPipelineCache(() => this.device);
   private readonly bangs: WuwaBangsPasses;
+  private readonly through: WuwaThroughPasses;
 
   constructor(private readonly globals: ForwardStageGlobals) {
     this.bangs = new WuwaBangsPasses(globals, this.binder);
+    this.through = new WuwaThroughPasses(globals, this.binder);
   }
 
   async preload(draws: FamilyStageDraws): Promise<void> {
     await this.bangs.preload(draws);
+    await this.through.preload(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
     if (items.length === 0) return;
     for (const { renderable } of items) {
@@ -77,6 +83,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
 
   async prepare(draws: FamilyStageDraws): Promise<void> {
     await this.bangs.prepare(draws);
+    await this.through.prepare(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
     const bound = new Map<string, GPUBindGroup>();
     for (const item of items) {
@@ -101,6 +108,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
     draws: FamilyStageDraws,
     frameData: FrameData,
   ): void {
+    if (anchor === 'afterTransparent') this.through.encode(renderPass, draws, frameData);
     if (anchor !== 'afterOpaque') return;
     this.bangs.encodeBeforeOutline(renderPass, draws, frameData);
     this.encodeOutline(renderPass, draws, frameData);
@@ -112,42 +120,12 @@ export class WuwaForwardStage implements FamilyForwardStage {
     draws: FamilyStageDraws,
     frameData: FrameData,
   ): void {
-    const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
-    if (items.length === 0) return;
-
-    let boundPipeline: GPURenderPipeline | undefined;
-    let boundMaterialKey: string | undefined;
-    let boundGeometryId: string | undefined;
-    let boundMvpKey: string | undefined;
-    renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
-    renderPass.setStencilReference(WUWA_OUTSIDE_STAMP_REF);
-    for (const item of items) {
-      const { renderable } = item;
-      const geometry = item.geometry!;
-      if (item.pipeline !== boundPipeline) {
-        renderPass.setPipeline(item.pipeline!);
-        boundPipeline = item.pipeline;
-      }
-      if (renderable.materialKey !== boundMaterialKey) {
-        renderPass.setBindGroup(2, drawBindGroup(item));
-        boundMaterialKey = renderable.materialKey;
-      }
-      if (renderable.geometryId !== boundGeometryId) {
-        renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-        renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-        boundGeometryId = renderable.geometryId;
-      }
-      const mvpKey = mvpBindingKey(renderable, geometry);
-      if (mvpKey !== boundMvpKey) {
-        // Same uniformKey as the main draw: the shared bind group, its data already uploaded
-        renderPass.setBindGroup(
-          1,
-          this.mvpUniformManager.updateMVPUniforms(renderable, geometry, frameData),
-        );
-        boundMvpKey = mvpKey;
-      }
-      renderPass.drawIndexed(geometry.indexCount);
-    }
+    encodeItems(renderPass, draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS, frameData, {
+      mvpUniformManager: this.mvpUniformManager,
+      frameBindGroup: this.globals.getFrameBindGroup(),
+      stencilReference: WUWA_OUTSIDE_STAMP_REF,
+      pipelineOf: (item) => item.pipeline!,
+    });
   }
 
   private outlinePipeline(): RenderPipelineRequest {

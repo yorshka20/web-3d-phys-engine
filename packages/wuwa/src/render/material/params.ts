@@ -167,9 +167,43 @@ export const WUWA_MATERIAL_PARAMS = {
   // (FurBlendUseVertexRFade), clipped where the card turns edge-on (UseTangentClip, MIN..MAX)
   // and by FurRangeStep; UseMainTexAlpha takes TypeMask.x x OpacityIntensity as the opacity
   use_furry: toggle('UseFurry'),
-  // Sheer cloth: the opacity dithers (wuwa_v2_clip)
-  use_translucent: toggle('UseTranslucent'),
+  // The fur cards are the regions [FurClusterMin, FurClusterMax] with FurMaskUseID (M_CharV2_Com),
+  // less those the fur relief (FurParallaxMin..Max) and the skin take; by vertex alpha elsewhere
+  fur_mask_use_id: toggle('FurMaskUseID'),
+  fur_regions: pack(
+    ['FurClusterMin', 'FurClusterMax', 'FurParallaxMin', 'FurParallaxMax'],
+    [5, 5, 5, 5],
+  ),
+  // How far a card stands off the body along its normal, in centimetres (wuwa_extrude_fur)
+  fur_length: scalar('Length', 0),
+  fur_offset: scalar('FurOffset', 0),
+  // Sheer cloth: the opacity from this floor up is the share of the surface that covers
+  // (wuwa_sheer_coverage)
   translucent_dither: scalar('TranslucentDitherVaule', 0),
+  // What shows through the part (WuwaThrough): 0 nothing, 1 sheer cloth, 2 a translucent material
+  through: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
+  // Light through thin cloth (UseTranslucentCloth, wuwa_cloth_transmission): how thin the opacity
+  // is and how far the light stands behind, each an offset and a width; the facing band, its floor
+  // and the strength; the regions it applies to (M_Char_Com counts as region 5) and the range
+  // M_CharV2_Com's opacity is eased over
+  use_translucent_cloth: toggle('UseTranslucentCloth'),
+  cloth_light_mask: pack(
+    [
+      'TranslucentMask_Offset',
+      'TranslucentMask_Width',
+      'ViewLightMask_Offset',
+      'ViewLightMask_Width',
+    ],
+    [0, 0.5, 0, 0.5],
+  ),
+  cloth_light_facing: pack(
+    ['TraClothFresnelMin', 'TraClothFresnelMax', 'TraClothFresnelInt', 'LightIntensity'],
+    [0, 1, 0.5, 0],
+  ),
+  cloth_light_regions: pack(
+    ['TransClothMin', 'TransClothMax', 'Wet_OpacityPowerMin', 'Wet_OpacityPowerMax'],
+    [5, 5, 0, 1],
+  ),
   use_tangent_clip: toggle('UseTangentClip'),
   use_main_tex_alpha: scalar('UseMainTexAlpha', 0),
   use_vertex_color: scalar('UseVertexColor', 0),
@@ -297,6 +331,18 @@ export const WUWA_MATERIAL_PARAMS = {
   fresnel_mask_offset: scalar('FresnelMaskOffset', 0.2),
   fresnel_mask_width: scalar('FresnelMaskWidth', 1),
   glass_thickness: scalar('Thickness', 0),
+  // Glass on M_CharV2_Com (UseBlurTranslucentGlass): the regions that are glass, the width of the
+  // facing band over which its tint eases from EdgeFresnelColor to none, and how much more opaque
+  // it is where what lies behind is DepthMaskMin..Max x DepthMaskDistance centimetres off
+  use_blur_glass: toggle('UseBlurTranslucentGlass'),
+  opacity_add: scalar('OpacityAdd', 0),
+  glass_regions: pack(
+    ['BlurTranslucentMin', 'BlurTranslucentMax', 'EdgeFresnelWidth', 'DepMaskOpacity'],
+    [5, 5, 1, 0],
+  ),
+  glass_depth: pack(['DepthMaskDistance', 'DepthMaskMin', 'DepthMaskMax'], [50, 0, 1, 0]),
+  edge_fresnel_color: vector('EdgeFresnelColor', [1, 1, 1, 1]),
+  thick_color: vector('ThickColor', [1, 1, 1, 1]),
 
   // The palette index of the head joint, whose posed frame the SDF face shadow reads the light
   // in; -1: the model's own frame (WuwaMaterialDescriptor.objectFrameJoint)
@@ -342,6 +388,8 @@ export const WUWA_OUTLINE_PARAMS = {
   outline_use_inner: toggle('UseVertexColorB_InnerOutline'),
   inner_outline_multi: scalar('InnerOutlineMulti', 0),
   inner_outline_offset: scalar('InnerOutlineOffset', 0),
+  // A masked outline material draws no stroke where the vertex alpha is under its clip value
+  outline_alpha_clip: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
 } as const satisfies Record<string, WuwaParam>;
 
 export type WuwaMaterialParamName = keyof typeof WUWA_MATERIAL_PARAMS;

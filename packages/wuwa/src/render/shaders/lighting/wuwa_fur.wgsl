@@ -1,11 +1,16 @@
 // The opacity a masked main pass tests against OpacityMaskClipValue (M_CharV2_Com's MaskedOpacity
 // in the 3.6 dump). Fur cards (UseFurry) draw their strands from Fur_Tex on UE's UV2, which the
-// cook writes to TEXCOORD_1, wherever the vertex alpha is at most 0.25; UseMainTexAlpha multiplies
-// in TypeMask.x x OpacityIntensity.
+// cook writes to TEXCOORD_1 on their vertices (alpha at most 0.25); UseMainTexAlpha multiplies in
+// TypeMask.x x OpacityIntensity.
 // UE adds a screen dither of mean 0.5 to both terms and lets TAA blend the noise; the dither is
 // taken at its mean, so the strands cut where their expected coverage crosses the clip value.
 
-fn wuwa_fur_alpha(input: GLTFVertexOutput, front_facing: bool) -> f32 {
+// Whether a surface texel is a fur card's: by its vertex alpha (UseVertexColor)
+fn wuwa_is_fur_card(color: vec4<f32>) -> bool {
+    return mix(1.0, color.a, wuwa_material.use_vertex_color) <= 0.25;
+}
+
+fn wuwa_fur_alpha(input: GLTFVertexOutput, fur_card: bool, front_facing: bool) -> f32 {
     // Sampled ahead of every branch on varyings: the bias needs uniform control flow
     let strand = textureSampleBias(
         fur_tex,
@@ -13,8 +18,7 @@ fn wuwa_fur_alpha(input: GLTFVertexOutput, front_facing: bool) -> f32 {
         input.uv1 * vec2<f32>(wuwa_material.fur_tex_u, wuwa_material.fur_uv_scale),
         wuwa_material.fur_tex_bias,
     ).x;
-    let vertex_alpha = mix(1.0, input.color.a, wuwa_material.use_vertex_color);
-    if wuwa_material.use_furry < 0.5 || vertex_alpha > 0.25 {
+    if wuwa_material.use_furry < 0.5 || !fur_card {
         return 1.0;
     }
 
@@ -40,28 +44,11 @@ fn wuwa_fur_alpha(input: GLTFVertexOutput, front_facing: bool) -> f32 {
 
 // `own_alpha` is the opacity without fur: MainTex.a on M_Char_Com, TypeMask.x x OpacityIntensity on
 // M_CharV2_Com
-fn wuwa_opacity(input: GLTFVertexOutput, own_alpha: f32, front_facing: bool) -> f32 {
-    let fur = wuwa_fur_alpha(input, front_facing);
+fn wuwa_opacity(input: GLTFVertexOutput, own_alpha: f32, fur_card: bool, front_facing: bool) -> f32 {
+    let fur = wuwa_fur_alpha(input, fur_card, front_facing);
     if wuwa_material.use_furry < 0.5 && wuwa_material.use_main_tex_alpha < 0.5 {
         return own_alpha;
     }
     let type_alpha = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
     return fur * mix(1.0, type_alpha * wuwa_material.opacity_intensity, wuwa_material.use_main_tex_alpha);
-}
-
-// M_CharV2_Com's clip. Its opacity is TypeMask.x x OpacityIntensity: MainTex.a holds the shadow
-// and emission masks there, so a painted shadow is no hole. UseTranslucent (sheer cloth) keeps a
-// share of the pixels equal to the opacity over 0.8333, a noise per pixel that TAA blends.
-fn wuwa_v2_clip(input: GLTFVertexOutput, type_alpha: f32, front_facing: bool) {
-    let alpha = wuwa_opacity(input, type_alpha * wuwa_material.opacity_intensity, front_facing);
-    if wuwa_material.use_translucent < 0.5 || wuwa_material.use_furry >= 0.5 {
-        wuwa_alpha_clip(alpha);
-        return;
-    }
-    let pixel = input.position.xy + vec2<f32>(scene_lighting.frame_params.x);
-    let noise = fract(52.982918 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    let coverage = mix(wuwa_material.translucent_dither, 1.0, alpha);
-    if wuwa_material.alpha_cutoff > 0.0 && coverage < 0.8333 * (1.0 - noise) {
-        discard;
-    }
 }

@@ -8,7 +8,8 @@
 // is widened to a floor, capped at OutlineMax floors with UseOutlineMax. The offset's depth part
 // is left out. The stroke is MainTex x OutlineColorTint (UseMainTex) or OutlineColor, under the
 // character ambient. With UseVertexColorB_InnerOutline, vertex color B pushes the hull back along
-// the view ray.
+// the view ray. A masked outline material draws nothing where the vertex alpha is under its clip
+// value: fur cards and other parts that take no stroke.
 
 @group(0) @binding(0) var<uniform> time_data: TimeUniforms;
 @group(1) @binding(0) var<uniform> mvp: MVPUniforms;
@@ -20,6 +21,7 @@ struct WuwaOutlineVertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv0: vec2<f32>,
     @location(1) coverage: f32,
+    @location(2) alpha: f32,
 }
 
 // Centimetres of world thickness per OutlineClipWidth: 0.1 x 0.767327 / 0.5625
@@ -86,12 +88,16 @@ fn vs_main(input: GLTFVertexInput) -> WuwaOutlineVertexOutput {
     output.position = vec4<f32>(clip.xy + offset, clip.z, clip.w);
     output.coverage = 1.0;
     output.uv0 = input.texcoord_0;
+    output.alpha = input.color_0.a;
     return output;
 }
 
 @fragment
 fn fs_main(input: WuwaOutlineVertexOutput) -> @location(0) vec4<f32> {
     let main = textureSample(outline_main_tex, outline_sampler, input.uv0);
+    if input.alpha < wuwa_outline.outline_alpha_clip {
+        discard;
+    }
     let color = select(
         wuwa_outline.outline_color.rgb,
         main.rgb * wuwa_outline.outline_color_tint.rgb,

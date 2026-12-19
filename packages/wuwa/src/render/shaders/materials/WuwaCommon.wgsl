@@ -8,7 +8,7 @@
 fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let mask = wuwa_toon_mask(input.uv0);
-    wuwa_alpha_clip(wuwa_opacity(input, main.a, front_facing));
+    wuwa_alpha_clip(wuwa_opacity(input, main.a, wuwa_is_fur_card(input.color), front_facing));
 
     let n = wuwa_shading_normal(
         input.world_normal,
@@ -71,12 +71,21 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let emission = wuwa_emission(albedo_tinted, emission_mask) + metal_emission;
 
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
-    let shaded = wuwa_toon_combine(
+    // M_Char_Com has no regions: the fifth stands for all of it. Hair has no translucent cloth
+    let transmission = wuwa_cloth_transmission(
+        main.a * wuwa_material.opacity_intensity,
+        5.0,
+        normalize(input.world_normal),
+        l,
+        view_dir,
+    );
+    let shaded = wuwa_toon_combine_through(
         albedo,
         shadow_color,
         lit,
         self_shadow,
         wuwa_ambient_occlusion(terms),
+        transmission,
     );
     return vec4<f32>(shaded + emission + rim, 1.0);
 }

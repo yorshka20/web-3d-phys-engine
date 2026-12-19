@@ -54,6 +54,15 @@ export type WuwaTextureSlot = keyof typeof WUWA_TEXTURE_SLOTS;
 /** The outline hull's texture, in the same `textures` record as the main pass's. */
 export const WUWA_OUTLINE_TEXTURE_SLOT = 'outline_main_tex';
 
+/**
+ * What shows through a M_CharV2_Com part (WuwaThroughPasses): `sheer` cloth covers by a share of
+ * its texels (UseTranslucent), a `translucent` material blends by its opacity.
+ */
+export type WuwaThrough = 'sheer' | 'translucent';
+
+// The values of the `through` param (shaders/lighting/wuwa_through.wgsl)
+const THROUGH_PARAM: Record<WuwaThrough, number> = { sheer: 1, translucent: 2 };
+
 export interface WuwaOutline {
   // The OL_* pass material's name
   materialName: string;
@@ -79,6 +88,7 @@ export interface WuwaMaterialDescriptor extends FamilyMaterialBase {
   outline?: WuwaOutline;
   // The passes around the bangs the slot takes part in (bangs.ts)
   bangs?: WuwaBangs;
+  through?: WuwaThrough;
   // Whether the part casts the character shadow (the section's castShadow)
   castShadow: boolean;
   // A slot the family draws nowhere: a pass it does not implement, or an empty material
@@ -204,8 +214,9 @@ export function createWuwaMaterial(
     bind(WUWA_HET_TEXTURE_SLOT, wuwaStencilMask(preset, materialName), 'Mask');
   }
 
+  const through = variant === 'common_v2' && material ? wuwaThroughOf(material) : undefined;
   const alphaMode: AlphaMode =
-    variant === 'glass'
+    variant === 'glass' || through === 'translucent'
       ? 'blend'
       : material?.state.blendMode === 'BLEND_Masked'
         ? 'mask'
@@ -215,6 +226,7 @@ export function createWuwaMaterial(
   // A glass base without a MainTex (M_Char_Glass) has no texture opacity term: the default white
   // texture bound in its place would make it opaque
   if (variant === 'glass' && !material?.textures.MainTex) params.opacity_intensity = 0;
+  if (through) params.through = THROUGH_PARAM[through];
   params.face_v2 = variant === 'face' && material?.shader === 'M_CharV2_Com' ? 1 : 0;
 
   if (!material) {
@@ -239,18 +251,36 @@ export function createWuwaMaterial(
       variant && outline && outlineName
         ? {
             materialName: outlineName,
-            params: wuwaParamValues(WUWA_OUTLINE_PARAMS, outline),
+            params: {
+              ...wuwaParamValues(WUWA_OUTLINE_PARAMS, outline),
+              outline_alpha_clip:
+                outline.state.blendMode === 'BLEND_Masked'
+                  ? (outline.state.alphaCutoff ?? 0.3333)
+                  : 0,
+            },
           }
         : undefined,
     bangs: variant
       ? wuwaBangs(preset, materialName, variant === 'face', WUWA_HET_TEXTURE_SLOT in textures)
       : undefined,
+    through,
     castShadow,
     hidden: !variant,
     alphaMode,
     alphaCutoff: params.alpha_cutoff as number,
     doubleSided: material?.state.twoSided ?? false,
   };
+}
+
+// Fur cuts its strands by the clip value whatever UseTranslucent says; a dither of an opaque
+// material clips nothing
+function wuwaThroughOf(material: WuwaPresetMaterial): WuwaThrough | undefined {
+  const on = (key: string) => material.keywords?.includes(key) ?? false;
+  if (material.state.blendMode === 'BLEND_Translucent') return 'translucent';
+  if (material.state.blendMode === 'BLEND_Masked' && on('UseTranslucent') && !on('UseFurry')) {
+    return 'sheer';
+  }
+  return undefined;
 }
 
 /** The joint the face shades in when the preset names none: the Biped rig's head bone. */

@@ -250,13 +250,26 @@ fn wuwa_toon_combine(
     shadow: f32,
     ambient_occlusion: f32,
 ) -> vec3<f32> {
+    return wuwa_toon_combine_through(albedo, shadow_color, lit, shadow, ambient_occlusion, 0.0);
+}
+
+// ... with light coming through the surface (wuwa_cloth_transmission): outside the cast shadow it
+// raises the shade side's share of the key light, up to elevenfold
+fn wuwa_toon_combine_through(
+    albedo: vec3<f32>,
+    shadow_color: vec3<f32>,
+    lit: f32,
+    shadow: f32,
+    ambient_occlusion: f32,
+    transmission: f32,
+) -> vec3<f32> {
     let light = scene_lighting.light_color.rgb * wuwa_material.character_light;
     let ambient = wuwa_material.character_ambient * wuwa_material.ambient_intensity;
     let open = mix(1.0, shadow, wuwa_material.cast_shadow_weight);
     let through = mix(0.2 * ambient, light * wuwa_material.shadow_light_share, open) * shadow_color;
     let shade = ambient * ambient_occlusion;
     let dark = through + mix(shade, light, 0.4 * lit);
-    let bright = mix(shade + through, light, lit);
+    let bright = mix(shade + through * (1.0 + 10.0 * shadow * transmission), light, lit);
     return albedo * mix(dark, bright, open);
 }
 

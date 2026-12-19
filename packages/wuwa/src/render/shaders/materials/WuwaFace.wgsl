@@ -36,8 +36,18 @@ fn wuwa_face_surface(input: GLTFVertexOutput, main_alpha: f32) -> WuwaFaceSurfac
     let a4 = wuwa_material.region4_a;
     let b4 = wuwa_material.region4_b;
     out.skin = wuwa_in_regions(f32(region), wuwa_material.region_skin_fresnel.xy);
-    out.ramp_weight = wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region);
-    out.ramp_row = wuwa_region_value(wuwa_material.region_ramp_id, b4.z, region) * 0.2 + 0.1;
+    // The ramp's row and weight are the region's with UseRampIDMask, the material's without it
+    let ramp_by_region = wuwa_material.use_ramp_id_mask >= 0.5;
+    out.ramp_weight = select(
+        wuwa_material.ramp_int,
+        wuwa_region_value(wuwa_material.region_ramp_int, b4.w, region),
+        ramp_by_region,
+    );
+    out.ramp_row = 0.1 + 0.2 * select(
+        wuwa_material.ramp_index,
+        wuwa_region_value(wuwa_material.region_ramp_id, b4.z, region),
+        ramp_by_region,
+    );
     out.shadow_width = wuwa_material.shadow_width * mix(
         1.0,
         wuwa_region_value(wuwa_material.region_shadow_width, a4.z, region),
