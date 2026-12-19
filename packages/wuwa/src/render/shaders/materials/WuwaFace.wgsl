@@ -115,6 +115,15 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
 
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
+    // MainTex's alpha above DecodeSpecThreshold (UseMainTexA) is what glows on a face: the glitter
+    // painted about the eyes, the stars and marks
+    let spec_threshold = wuwa_material.decode_spec_threshold;
+    let glow = clamp(
+        (main.a * wuwa_material.opacity_intensity - spec_threshold) / max(1.0 - spec_threshold, 1e-4),
+        0.0,
+        1.0,
+    ) * wuwa_material.use_main_tex_alpha_emission;
+    let emission = max(wuwa_emission(base, glow), vec3<f32>(0.0));
     let sparkle = max(wuwa_sparkle(input, 1.0, face.sparkle_share, base, v), vec3<f32>(0.0));
     return vec4<f32>(wuwa_toon_combine(
         albedo,
@@ -122,5 +131,5 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
         lit,
         self_shadow,
         wuwa_ambient_from_func(lit_func),
-    ) + rim + sparkle, 1.0);
+    ) + rim + emission + sparkle, 1.0);
 }

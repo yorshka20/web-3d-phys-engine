@@ -91,11 +91,13 @@ fn wuwa_com_pbr(
     return out;
 }
 
-// The emission of an emission mask: EmissionColor over the albedo; with UseBreathLight the part
+// The emission of an emission mask: EmissionColor over the albedo, or alone with
+// UseAlphaBlendMode; with UseBreathLight the part
 // of the mask above EmissionBreathThreshold breathes, BreatheStrength x (cos(t x
 // BreatheFrequency) + BreathePropotion) x EmissionStrength (a constant at frequency 0)
 fn wuwa_emission(albedo: vec3<f32>, mask: f32) -> vec3<f32> {
-    let e = albedo * mask * wuwa_material.emission_color.rgb;
+    let e = mix(albedo, vec3<f32>(1.0), wuwa_material.emission_flat) * mask *
+        wuwa_material.emission_color.rgb;
     let breath = wuwa_material.breathe_strength *
         (cos(time_data.time * wuwa_material.breathe_frequency) + wuwa_material.breathe_proportion) *
         wuwa_material.emission_strength;
