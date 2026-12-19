@@ -67,9 +67,43 @@ export const WUWA_MATERIAL_PARAMS = {
   subsurface_color: vector('SubsurfaceColor', [0.5, 0.5, 0.5, 0]),
   skin_subsurface_color: vector('SkinSubsurfaceColor', [0.75, 0.66, 0.6, 1]),
   emission_color: vector('EmissionColor', [0, 0, 0, 0]),
-  // Eye: the iris' shade and the highlight (rgb, w intensity)
-  eye_shadow_color: vector('ShadowColor', [0.6, 0.6, 0.6, 0]),
+  // Eye: the lights painted on the iris, placed in its uv. The glint (EM.x) at a centre (xy) and a
+  // size (zw), faded toward the iris' rim over HeightLightScale, its strength the color's w
+  eye_main_tint: vector('MainTexColorTint', [1, 1, 1, 1]),
+  // The iris' own scale about its centre
+  eye_size: vector('EyeSize', [1, 1, 1, 1]),
+  eye_scale: scalar('EyeScale', 1),
+  eye_glint: pack(
+    ['HeightLight_PositionX', 'HeightLight_PositionY', 'HeightLight_WidthX', 'HeightLight_WidthY'],
+    [0.5, 0.5, 1, 1],
+  ),
+  eye_glint_color: vector('HeightLight_Color', [0, 0, 0, 1]),
+  eye_glint_scale: scalar('HeightLightScale', 0.45),
+  // The disc: centre and inverse size, then its turn, its edge's width and whether it shows
+  eye_disc: pack(
+    ['ShapePosition01X', 'ShapePosition01Y', 'ShapeScaleX', 'ShapeScaleY'],
+    [0.5, 0.5, 10, 10],
+  ),
+  eye_disc_shape: pack(['RotationAnlgle01', 'EdgeWidth', 'UseProLight'], [0, 0.6, 0, 0]),
+  eye_edge_color: vector('EdgeColor', [0, 0, 0, 1]),
+  // The HeightLightMap's shape: its centre (xy) and the other eye's move (zw); its size and turn
+  eye_shape_place: pack(
+    [
+      'SecondLight_PositionX',
+      'SecondLight_PositionY',
+      'SecondLight_Position_02X',
+      'SecondLight_Position_02Y',
+    ],
+    [0.25, 0.4, 0, 0],
+  ),
+  eye_shape: pack(['SecondLight_WidthX', 'SecondLight_WidthY', 'RotateAngle'], [1, 1, 0, 0]),
   height_light_color: vector('HeightLightColor', [0, 0, 0, 1]),
+  eye_outline_color: vector('OutLineColor', [0, 0, 0, 1]),
+  // Moves the disc and the shape together; LightDisable takes both back
+  eye_light_placement: pack(
+    ['LightPositionX', 'LightPositionY', 'LightDisable', 'LightDifferentScale'],
+    [0, 0, 0, 1],
+  ),
   // Eye: an iris per eye side by side in MainTex, placed by UE's UV2, which the cook writes into
   // TEXCOORD_1 for these eyes (UseDifferentColorEyes)
   eye_different_colors: toggle('UseDifferentColorEyes'),
@@ -106,8 +140,6 @@ export const WUWA_MATERIAL_PARAMS = {
   solid_shadow_ramp_position: scalar('SolidShadow_RampPosition', 0.2),
   ramp_position: scalar('RampPosition', 0.5),
   ramp_int: scalar('RampInt', 0),
-  // Face: the SDF threshold's softness
-  sdf_smoothness: scalar('SDFSmoothness', 0.02),
   light_emissive_int: scalar('LightEmissiveInt', 0),
   // The screen-space rim's width (GBuffer RT6.x, read by the deferred toon pass); 0 draws none
   toon_rim_width: scalar('ToonRimWidth', 0.03),
@@ -169,6 +201,7 @@ export const WUWA_MATERIAL_PARAMS = {
   // M_CharV2_Com (ToonCommon): every quantity by the texel's region (RegionIDTex), regions 0..3
   // one vec4 each, region 4 in the region4_* blocks; ranges of regions [min, max] pick the skin
   // and the regions that take the Fresnel overlay, the anisotropic lobe and the matcap's alpha
+  use_region_id: toggle('UseRegionID'),
   region_metallic: regions('Metallic', 0),
   region_roughness: regions('Roughness', 0),
   region_shadow_width: regions('ShadowWidth', 0.01),
@@ -258,8 +291,8 @@ export const WUWA_MATERIAL_PARAMS = {
   // in; -1: the model's own frame (WuwaMaterialDescriptor.objectFrameJoint)
   object_frame_joint: { source: { derived: true }, definition: { type: 'f32', default: -1 } },
   alpha_cutoff: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
-  // 1 on an M_CharV2_Com face: its skin is the vertex color R region (floor(R x 5)) within
-  // [SkinMin, SkinMax], not a TypeMask band
+  // 1 on an M_CharV2_Com face: its skin, ramp and shadow width go by region (RegionIDTex under
+  // UseRegionID, fifths of TypeMask.w elsewhere), not by the TypeMask's band
   face_v2: { source: { derived: true }, definition: { type: 'f32', default: 0 } },
 
   // The deferred combine's lights (calibration block)
@@ -269,6 +302,7 @@ export const WUWA_MATERIAL_PARAMS = {
   character_ambient: calibrated('character_ambient'),
   ambient_intensity: calibrated('ambient_intensity'),
   shadow_light_share: calibrated('shadow_light_share'),
+  cast_shadow_weight: calibrated('cast_shadow_weight'),
 } as const satisfies Record<string, WuwaParam>;
 
 /** The outline hull's block (`WuwaOutlineParams`), from the section's OL_* pass material. */

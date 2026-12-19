@@ -115,8 +115,13 @@ fn wuwa_view_terminator(terms: WuwaToonTerms, n: vec3<f32>, l: vec3<f32>, v: vec
 // texel by RampInt. The ramp's u is the half-Lambert term, held under SolidShadow_RampPosition
 // where the texel is occluded; its v the material's row (RampPosition), 0.1 on skin.
 fn wuwa_ramp_texel(ramp_u: f32, skin: f32) -> vec3<f32> {
-    let v = mix(wuwa_material.ramp_position, 0.1, skin);
-    return textureSample(ramp_tex, ramp_tex_sampler, vec2<f32>(clamp(ramp_u, 0.0, 1.0), v)).rgb;
+    return wuwa_ramp_at(ramp_u, mix(wuwa_material.ramp_position, 0.1, skin));
+}
+
+// The rows of a ramp are unrelated colors a few texels high: a mip below the first blends them
+fn wuwa_ramp_at(ramp_u: f32, row: f32) -> vec3<f32> {
+    let uv = vec2<f32>(clamp(ramp_u, 0.0, 1.0), row);
+    return textureSampleLevel(ramp_tex, ramp_tex_sampler, uv, 0.0).rgb;
 }
 
 // How far the ramp's texel replaces the shadow color (and, by half, the lit albedo): RampInt on
@@ -212,30 +217,28 @@ fn wuwa_lit_from_func(lit_func: f32) -> f32 {
     return wuwa_smooth01(clamp(lit_func * 2.0 - 1.0, 0.0, 1.0));
 }
 
-// The deferred toon pass's combine (WWToonChara, its default path with no cast shadow): the lit
-// side is the albedo under the key light alone; the shadow side the character's flat ambient
-// color plus ShadowLightShare of the key light through the shadow color. The ambient is the
-// character's (GlobalCharacterAmbientColor), not the scene's irradiance, and never reaches the
-// lit side. Both colors are the calibration block's (render/calibration.ts).
-fn wuwa_toon_combine_occluded(
-    base: vec3<f32>,
+// The deferred toon pass's combine (WWToonChara's main light; wuwa kb design/render-pipeline/
+// lighting.md §4.2). `lit` is the toon terminator the base pass drew and `shadow` the cast shadow's
+// visibility (1 unshadowed). The two are separate: a cast shadow leaves the terminator where it is
+// and only dims, by CastShadowWeight, toward a floor that keeps 0.4 of the key light on lit texels.
+// The lit side is the albedo under the key light; the shade side the character's flat ambient
+// color (not the scene's irradiance) plus a share of the key light through the shadow color. The
+// light's values are the calibration block's (render/calibration.ts).
+fn wuwa_toon_combine(
+    albedo: vec3<f32>,
     shadow_color: vec3<f32>,
     lit: f32,
+    shadow: f32,
     ambient_occlusion: f32,
 ) -> vec3<f32> {
     let light = scene_lighting.light_color.rgb * wuwa_material.character_light;
     let ambient = wuwa_material.character_ambient * wuwa_material.ambient_intensity;
-    let shade = ambient * ambient_occlusion + light * shadow_color * wuwa_material.shadow_light_share;
-    return base * mix(shade, light, lit);
-}
-
-fn wuwa_toon_combine(
-    base: vec3<f32>,
-    shadow_color: vec3<f32>,
-    lit: f32,
-    n: vec3<f32>,
-) -> vec3<f32> {
-    return wuwa_toon_combine_occluded(base, shadow_color, lit, 1.0);
+    let open = mix(1.0, shadow, wuwa_material.cast_shadow_weight);
+    let through = mix(0.2 * ambient, light * wuwa_material.shadow_light_share, open) * shadow_color;
+    let shade = ambient * ambient_occlusion;
+    let dark = through + mix(shade, light, 0.4 * lit);
+    let bright = mix(shade + through, light, lit);
+    return albedo * mix(dark, bright, open);
 }
 
 // The material's object frame in world space: the model matrix, composed with the posed frame of
@@ -268,6 +271,24 @@ fn wuwa_head_light(l: vec3<f32>) -> vec2<f32> {
         return vec2<f32>(0.0, 1.0);
     }
     return vec2<f32>(dot(side, flat_l), dot(forward, flat_l)) / len;
+}
+
+// The face SDF (MaskTex on a face and an eye) at the face's uv; light from the head's +X side
+// reads the map mirrored
+fn wuwa_face_sdf(uv: vec2<f32>, head: vec2<f32>) -> vec4<f32> {
+    let u = select(uv.x, 1.0 - uv.x, head.x > 0.0);
+    return textureSample(mask_tex, mask_tex_sampler, vec2<f32>(u, uv.y));
+}
+
+// The face's terminator: the map's x and w averaged, against the light's turn about the head
+// (straight ahead lights the whole face, side-on half of it, from behind none). The sum stands
+// where the half-Lambert stands on cloth, with the same ShadowWidth about ShadowProcess.
+fn wuwa_face_sdf_lit(sdf: vec4<f32>, head: vec2<f32>, width: f32) -> f32 {
+    let level = 0.5 * (0.5 * (sdf.x + sdf.w) + 0.5 + 0.5 * head.y);
+    let w = max(width, 1e-4);
+    return wuwa_smooth01(
+        clamp((level - wuwa_material.shadow_process + w) / (2.0 * w), 0.0, 1.0),
+    );
 }
 
 // Masked materials clip at OpacityMaskClipValue on MainTex's alpha

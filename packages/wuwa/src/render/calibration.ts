@@ -53,6 +53,15 @@ export const WUWA_CALIBRATION = {
     step: 0.01,
     label: 'shadowLightShare',
   },
+  // K.y of the deferred pass (cb1[260].y, 2.4.0 outdoor capture): how far a cast shadow dims
+  cast_shadow_weight: {
+    type: 'f32',
+    default: 0.65,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    label: 'castShadowWeight',
+  },
   // K (View[279].y, a Kuro view constant no asset or capture holds) at a 1080-pixel-high view:
   // the outline's floor in pixels, scaled with the view's height
   outline_pixel_scale: {

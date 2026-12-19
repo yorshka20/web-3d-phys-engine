@@ -84,6 +84,7 @@ function variantModule(variant: WuwaShaderVariant): ShaderModule {
       wuwaVariantFragment(variant),
       'lighting/character_shadow.wgsl',
       'lighting/wuwa_toon.wgsl',
+      'lighting/wuwa_region.wgsl',
       'lighting/wuwa_rim.wgsl',
       'lighting/wuwa_pbr.wgsl',
       'lighting/wuwa_fur.wgsl',

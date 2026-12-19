@@ -32,9 +32,18 @@ const HAIR_V2_ALIASES: Readonly<Record<string, string>> = {
   RegionIDTex: 'HairNoise',
 };
 
+// The eye's mask of its painted lights (x the glint, y the parallax height, w the distance to the
+// iris' rim), in the matcap's slot
+const EYE_ALIASES: Readonly<Record<string, string>> = { MatCapTex: 'EM' };
+
 function revealed(material: WuwaPresetMaterial): boolean {
   return (material.floats.XingHenControl ?? 0) >= 0.5;
 }
+
+const VARIANT_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  hair_v2: HAIR_V2_ALIASES,
+  eye: EYE_ALIASES,
+};
 
 function toonVariant(shader: string, shadingModel: string): WuwaShaderVariant | undefined {
   switch (shadingModel) {
@@ -69,7 +78,7 @@ export function wuwaHiddenAtRest(material: WuwaPresetMaterial): boolean {
 
 /** The texture parameter of `material` a slot reads, by the slot's UE parameter name. */
 export function wuwaTextureParameter(material: WuwaPresetMaterial, parameter: string): string {
-  const aliases =
-    wuwaBaseVariant(material) === 'hair_v2' ? HAIR_V2_ALIASES : TEXTURE_ALIASES[material.shader];
+  const variant = wuwaBaseVariant(material);
+  const aliases = VARIANT_ALIASES[variant ?? ''] ?? TEXTURE_ALIASES[material.shader];
   return aliases?.[parameter] ?? parameter;
 }

@@ -24,6 +24,12 @@ fn wuwa_hair_hue(angle: f32) -> vec3<f32> {
         wuwa_material.hue_shift.x;
 }
 
+// HairRamp at the row centred on `row`. Its rows are a single texel high and unrelated (three
+// bands' colors, then the N.V mask), so no mip below the first may be read: it would mix them
+fn wuwa_hair_ramp(u: f32, row: f32) -> vec3<f32> {
+    return textureSampleLevel(height_light_tex, height_light_tex_sampler, vec2<f32>(u, row), 0.0).rgb;
+}
+
 // One band over the color under it: `ramp` its HairRamp texel, `strength` its highlight's
 fn wuwa_hair_band(
     base: vec3<f32>,
@@ -103,12 +109,12 @@ fn wuwa_hair_highlight(
         vec3<f32>(1.0),
     );
 
-    let edge = textureSample(height_light_tex, height_light_tex_sampler, vec2<f32>(facing, 0.875));
+    let edge = wuwa_hair_ramp(facing, 0.875);
     let weight = mix(vec3<f32>(edge.x), vec3<f32>(edge.y), wuwa_material.hair_rim_hidden.xyz) *
         mix(vec3<f32>(mask.x), vec3<f32>(mask.z), wuwa_material.hair_mask_channel.xyz);
-    let ramp0 = textureSample(height_light_tex, height_light_tex_sampler, vec2<f32>(u.x, 0.125)).rgb;
-    let ramp1 = textureSample(height_light_tex, height_light_tex_sampler, vec2<f32>(u.y, 0.375)).rgb;
-    let ramp2 = textureSample(height_light_tex, height_light_tex_sampler, vec2<f32>(u.z, 0.625)).rgb;
+    let ramp0 = wuwa_hair_ramp(u.x, 0.125);
+    let ramp1 = wuwa_hair_ramp(u.y, 0.375);
+    let ramp2 = wuwa_hair_ramp(u.z, 0.625);
 
     // The hue shift turns with the view (and, as 2D/3DSwitch falls to 0, along the texture's u)
     // and tints one layer: the base color (channel 0) or a band (1..3), toward the band's middle
@@ -192,11 +198,10 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     // texel is painted dark
     let ramp_lambert = clamp(half_lambert - wuwa_material.shadow_process + 0.5, 0.0, 1.0);
     let ramp_hold = min(ramp_lambert, wuwa_material.solid_shadow_ramp_position);
-    let ramp = textureSample(
-        ramp_tex,
-        ramp_tex_sampler,
-        vec2<f32>(mix(ramp_hold, ramp_lambert, solid), wuwa_material.hair_ramp_index * 0.2 + 0.1),
-    ).rgb;
+    let ramp = wuwa_ramp_at(
+        mix(ramp_hold, ramp_lambert, solid),
+        wuwa_material.hair_ramp_index * 0.2 + 0.1,
+    );
     let subsurface = mix(
         wuwa_material.subsurface_color.rgb,
         wuwa_material.skin_subsurface_color.rgb,
@@ -210,11 +215,16 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let lit_func = (1.0 + (wuwa_backlit_occlusion(solid, l, v) - 1.0) *
         wuwa_material.solid_shadow_strength) * (lit * 0.5 + 0.5);
     let self_shadow = sample_character_shadow(input.world_position, n, input.position.xy);
-    let lit_final = wuwa_lit_from_func(lit_func) * self_shadow;
+    let lit_final = wuwa_lit_from_func(lit_func);
     let rim = wuwa_toon_rim(input.position, input.world_position, n, albedo, self_shadow);
     return vec4<f32>(
-        wuwa_toon_combine_occluded(albedo, shadow_color, lit_final, wuwa_ambient_from_func(lit_func)) +
-            emission + rim,
+        wuwa_toon_combine(
+            albedo,
+            shadow_color,
+            lit_final,
+            self_shadow,
+            wuwa_ambient_from_func(lit_func),
+        ) + emission + rim,
         1.0,
     );
 }
