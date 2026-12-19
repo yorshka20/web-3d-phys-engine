@@ -1,50 +1,62 @@
 import { Loader2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { showCharacter } from '../store';
-import { useText, useWorkbench } from './hooks';
-import { useMessages } from './messages';
-import { Portrait } from './Portrait';
+import type { HGRPPortrait } from '@hgrp/assets/roster';
+import { useMessages } from '../hgrp/components/messages';
+import { Portrait } from '../hgrp/components/Portrait';
+
+/** One character of the strip: on stage, or on its way there. */
+export interface CharacterStripEntry {
+  id: string;
+  name: string;
+  // The hover text
+  title: string;
+  portrait: HGRPPortrait | undefined;
+  loading: boolean;
+}
 
 /**
  * The characters on stage as a row of head cards, those still loading among them, with the
- * current one ringed and named: a press makes a character the current one and frames it.
+ * current one ringed and named. The stage supplies the rows and what a press does.
  */
-export function CharacterStrip() {
-  const characters = useWorkbench((state) => state.characters);
-  const subjectId = useWorkbench((state) => state.subjectId);
+export function CharacterStrip({
+  entries,
+  currentId,
+  onSelect,
+}: {
+  entries: readonly CharacterStripEntry[];
+  currentId: string | undefined;
+  onSelect(id: string): void;
+}) {
   const current = useRef<HTMLButtonElement>(null);
   const t = useMessages().topBar;
-  const tx = useText();
 
   useEffect(() => {
     current.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-  }, [subjectId]);
+  }, [currentId]);
 
-  const present = characters.filter((character) => character.onStage || character.loading);
-  if (present.length === 0) return null;
+  if (entries.length === 0) return null;
   return (
     <div className="hgrp-character-strip" role="group" aria-label={t.onStage}>
-      {present.map((character) => {
-        const isCurrent = character.assetId === subjectId;
-        const name = tx(character.name);
+      {entries.map(({ id, name, title, portrait, loading }) => {
+        const isCurrent = id === currentId;
         return (
           <button
-            key={character.assetId}
+            key={id}
             ref={isCurrent ? current : undefined}
             type="button"
             className={`hgrp-character-strip-item${isCurrent ? ' current' : ''}`}
-            disabled={character.loading}
-            onClick={() => void showCharacter(character.assetId)}
-            title={`${name} (${character.label})`}
+            disabled={loading}
+            onClick={() => onSelect(id)}
+            title={title}
             aria-label={name}
             aria-pressed={isCurrent}
           >
             <Portrait
-              portrait={character.portrait}
+              portrait={portrait}
               className="hgrp-character-strip-portrait"
               fallback={name.slice(0, 1).toUpperCase()}
             />
-            {character.loading && (
+            {loading && (
               <span className="hgrp-character-strip-loading">
                 <Loader2 size={16} className="hgrp-spin" />
               </span>

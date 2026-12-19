@@ -228,7 +228,7 @@ import {
 import { motionFileId } from './motionFile';
 import { keepEqual } from './keepEqual';
 import { connectPreferences } from './preferences';
-import { isUIHidden, onUIHiddenChange, setUIHidden } from '../visibility';
+import { isUIHidden, onUIHiddenChange } from '../visibility';
 
 const INSPECTOR_TABS = [
   'stage',
@@ -1484,10 +1484,6 @@ export function resetCameraView(): void {
 
 export function setCameraLocked(locked: boolean): void {
   cameraViews().setLocked(locked);
-}
-
-export function hideWorkbenchUI(): void {
-  setUIHidden(true);
 }
 
 /**

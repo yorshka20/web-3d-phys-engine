@@ -27,16 +27,7 @@
   border-radius: 999px;
 }
 
-/* ---- Top floating compact island ---- */
-
-.hgrp-topbar-wrap {
-  position: fixed;
-  top: var(--hgrp-edge);
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100vw - 28px);
-  z-index: 920;
-}
+/* ---- Tool pills of the top line ---- */
 
 .hgrp-topbar {
   display: flex;
@@ -45,32 +36,6 @@
   padding: 5px 10px;
   border-radius: 999px;
   white-space: nowrap;
-}
-
-.hgrp-topbar-collapsed {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.hgrp-brand {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.hgrp-brand-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--hgrp-accent);
-  box-shadow: 0 0 8px rgba(242, 194, 27, 0.75);
 }
 
 .hgrp-topbar-group {
@@ -609,30 +574,17 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
 }
 
 @media (max-width: 920px) {
-  .hgrp-topbar {
-    flex-wrap: wrap;
-    border-radius: var(--hgrp-radius);
-    justify-content: center;
-  }
   .hgrp-roster {
-    top: 62px;
     width: 216px;
     bottom: auto;
     max-height: 45vh;
   }
-  .hgrp-site-corner {
-    top: 62px;
-  }
-  .hgrp-viewport-corner {
-    top: calc(62px + var(--hgrp-corner-row));
-  }
   .hgrp-inspector {
-    top: calc(62px + var(--hgrp-corner-row));
     width: 340px;
   }
 }
 
-/* ---- The HGRP top line: scene tools, the characters on stage, camera tools and the corner ---- */
+/* ---- The top line: scene tools, the characters on stage, camera tools and the corner ---- */
 
 .hgrp-topline {
   /* The folded roster's pill, which the scene tools sit beside */

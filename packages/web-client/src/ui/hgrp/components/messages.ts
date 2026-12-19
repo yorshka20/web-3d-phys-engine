@@ -25,7 +25,6 @@ const en = {
   topBar: {
     expand: 'Expand toolbar',
     collapse: 'Collapse toolbar',
-    stage: 'Stage',
     lookPreset: 'Look preset',
     viewPreset: 'Camera angle preset',
     viewPlaceholder: 'View…',
@@ -765,7 +764,6 @@ const zh: Messages = {
   topBar: {
     expand: '展开工具栏',
     collapse: '收起工具栏',
-    stage: '舞台',
     lookPreset: '光照预设',
     viewPreset: '相机角度预设',
     viewPlaceholder: '视角…',
