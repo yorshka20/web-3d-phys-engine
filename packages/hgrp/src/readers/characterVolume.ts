@@ -15,6 +15,8 @@ export interface HGRPCharacterPicture {
   /** Undefined: the exposure stays fixed */
   autoExposure?: AutoExposure;
   bloom?: { threshold: number; intensity: number; scatter: number; tint: Vec3 };
+  /** Present when the volume tints the environment term itself: skin apart from the rest */
+  ambientTint?: { base: Vec3; skin: Vec3 };
 }
 
 const linear = (c: readonly number[]): Vec3 => [
@@ -22,6 +24,16 @@ const linear = (c: readonly number[]): Vec3 => [
   srgbToLinear(c[1]),
   srgbToLinear(c[2]),
 ];
+
+// An ambient tint as the shading multiplies by it: the colour's hue and saturation at the value
+// 2 / (2 - saturation), which keeps a saturated tint from darkening
+function ambientTint([r, g, b]: readonly number[]): Vec3 {
+  const max = Math.max(r, g, b);
+  if (max <= 0) return [1, 1, 1];
+  const saturation = (max - Math.min(r, g, b)) / max;
+  const value = 2 / (2 - saturation);
+  return [(r / max) * value, (g / max) * value, (b / max) * value];
+}
 
 // A shadows / midtones / highlights control as the shader multiplies by it: the colour made
 // linear, then the weight added, four times stronger when it brightens
@@ -32,7 +44,14 @@ function toneMultiplier([r, g, b, w]: Vec4): Vec3 {
 
 export function readCharacterPicture(volume: HGRPCharacterVolume): HGRPCharacterPicture {
   const picture: HGRPCharacterPicture = { grading: {}, exposureStops: 0 };
-  const { grading, tones, bloom, exposure } = volume;
+  const { grading, tones, bloom, exposure, character } = volume;
+  const { shadowTintControl, shadowTintColor, skinShadowTintColor } = character ?? {};
+  if (shadowTintControl === 1 && Array.isArray(shadowTintColor)) {
+    picture.ambientTint = {
+      base: ambientTint(shadowTintColor),
+      skin: Array.isArray(skinShadowTintColor) ? ambientTint(skinShadowTintColor) : [1, 1, 1],
+    };
+  }
   if (grading) {
     Object.assign(picture.grading, {
       contrast: 1 + grading.contrast / 100,

@@ -41,6 +41,8 @@ export interface HGRPLook {
     lightColor: Rgb;
     lightIntensity: number;
     ambientIntensity: number;
+    // null: the environment's probe tints the ambient
+    ambientTint: null | { base: Rgb; skin: Rgb };
     clearColor: Rgb;
     // The whole environment: what lights the scene and whether it is the visible sky too
     environment: {
@@ -92,6 +94,7 @@ export function currentLook(): HGRPLook {
       lightColor: rgb(sceneSettings.lightColor),
       lightIntensity: sceneSettings.lightIntensity,
       ambientIntensity: sceneSettings.ambientIntensity,
+      ambientTint: structuredClone(sceneSettings.ambientTint),
       clearColor: rgb(sceneSettings.clearColor),
       environment: {
         source: sceneEnvironment.source,
@@ -137,10 +140,17 @@ export type HGRPLookSection = 'lighting' | 'rig' | 'grading' | 'bloom';
 function lookSection(look: HGRPLook, section: HGRPLookSection): HGRPLookPatch {
   switch (section) {
     case 'lighting': {
-      const { lightDirection, lightColor, lightIntensity, ambientIntensity, shadow } =
+      const { lightDirection, lightColor, lightIntensity, ambientIntensity, ambientTint, shadow } =
         look.lighting;
       return {
-        lighting: { lightDirection, lightColor, lightIntensity, ambientIntensity, shadow },
+        lighting: {
+          lightDirection,
+          lightColor,
+          lightIntensity,
+          ambientIntensity,
+          ambientTint,
+          shadow,
+        },
       };
     }
     case 'rig':
@@ -164,6 +174,9 @@ export function applyLook(look: HGRPLookPatch): void {
     if (isFinite(lighting.lightIntensity)) sceneSettings.lightIntensity = lighting.lightIntensity;
     if (isFinite(lighting.ambientIntensity)) {
       sceneSettings.ambientIntensity = lighting.ambientIntensity;
+    }
+    if (lighting.ambientTint !== undefined) {
+      sceneSettings.ambientTint = structuredClone(lighting.ambientTint);
     }
     if (lighting.clearColor) {
       sceneSettings.clearColor = rgb(lighting.clearColor);
@@ -317,7 +330,8 @@ export function defaultLookId(): string {
   return hgrpStage.characterPicture ? 'characterScreen' : 'studio';
 }
 
-// The studio as the set's character screen finishes it: its grading, bloom and exposure
+// The studio as the set's character screen lights and finishes it: its ambient tint, grading,
+// bloom and exposure
 function characterScreenPreset(): HGRPLookPreset[] {
   const picture = hgrpStage.characterPicture;
   if (!picture) return [];
@@ -330,6 +344,7 @@ function characterScreenPreset(): HGRPLookPreset[] {
         look.post.exposure *= 2 ** picture.exposureStops;
         look.post.grading = { ...look.post.grading, ...picture.grading };
         if (picture.bloom) Object.assign(look.post.bloom, picture.bloom);
+        if (picture.ambientTint) look.lighting.ambientTint = picture.ambientTint;
       }),
     },
   ];

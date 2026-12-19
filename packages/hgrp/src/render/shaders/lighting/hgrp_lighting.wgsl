@@ -85,8 +85,9 @@ fn hgrp_hemi(n: vec3<f32>) -> f32 {
 // light(N) (§1.8), the multiplier on the shade blend. The key light contributes its luma on
 // both sides of the terminator and its chroma only on the lit side (w2); the environment
 // contributes its color shaped by the hemisphere, intensity clamped at 1.5; P0.y scales the
-// sum. `hemi_n` is the normal the hemisphere reads and `ambient_tint` the probe path's tint
-// (hgrp_ambient_tint).
+// sum. `hemi_n` is the normal the hemisphere reads and `ambient_tint` the environment's tint
+// (hgrp_ambient_tint); a tint the scene authors is whitened on the lit side (§1.4), the
+// probe's is not.
 // With a white key light the first term is a constant, so light(N) is nearly flat and the
 // shading comes from the shade blend — the hemisphere only breathes with the environment
 // intensity, which is why that intensity decides whether up-facing cloth saturates.
@@ -94,8 +95,8 @@ fn hgrp_light(hemi_n: vec3<f32>, ambient_tint: vec3<f32>, w2: f32) -> vec3<f32> 
     let lc = scene_lighting.light_color.rgb;
     let env_intensity = clamp(scene_lighting.light_color.w, 0.0, 1.5);
     let key = mix(vec3<f32>(hgrp_luma(lc)), lc, w2);
-    return (key + ambient_tint * (hgrp_hemi(hemi_n) * env_intensity)) *
-        HGRP_CHARACTER_PARAMS0.y;
+    let tint = mix(ambient_tint, vec3<f32>(1.0), scene_lighting.ambient_tint.w * w2);
+    return (key + tint * (hgrp_hemi(hemi_n) * env_intensity)) * HGRP_CHARACTER_PARAMS0.y;
 }
 
 // Shadow color for materials without a LUT (§1.6): the base color darkened by
@@ -316,8 +317,8 @@ fn hgrp_color_adjust(color: vec3<f32>, n: vec3<f32>, view_dir: vec3<f32>) -> vec
 // The ambient tint of the probe path (§1.4): the hue of the
 // irradiance along n at value 1, its saturation capped — at 0.7 for warm hues, 0.35 for cool
 // ones, and by the irradiance's own brightness — then rescaled by 2 / (2 - s) so a saturated
-// tint does not darken. Every variant's hemisphere ambient and the IBL multiply it.
-fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
+// tint does not darken.
+fn hgrp_probe_tint(n: vec3<f32>) -> vec3<f32> {
     let c = env_irradiance(n);
     let k = select(vec4<f32>(c.b, c.g, -1.0, 2.0 / 3.0), vec4<f32>(c.g, c.b, 0.0, -1.0 / 3.0), c.b <= c.g);
     let q = select(vec4<f32>(k.x, k.y, k.w, c.r), vec4<f32>(c.r, k.y, k.z, k.x), k.x <= c.r);
@@ -329,6 +330,23 @@ fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
     );
     let rgb = clamp(abs(fract(vec3<f32>(hue) + vec3<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
     return mix(vec3<f32>(1.0), rgb, saturation) * (2.0 / (2.0 - saturation));
+}
+
+// The environment's tint (§1.4): the scene's own where it authors one, the probe's otherwise.
+// Every variant's hemisphere ambient and the IBL multiply it.
+fn hgrp_ambient_tint(n: vec3<f32>) -> vec3<f32> {
+    if (scene_lighting.ambient_tint.w >= 0.5) {
+        return scene_lighting.ambient_tint.rgb;
+    }
+    return hgrp_probe_tint(n);
+}
+
+// The same on skin, which an authored tint colours apart.
+fn hgrp_skin_ambient_tint(n: vec3<f32>) -> vec3<f32> {
+    if (scene_lighting.ambient_tint.w >= 0.5) {
+        return scene_lighting.ambient_skin_tint.rgb;
+    }
+    return hgrp_probe_tint(n);
 }
 
 // IBL specular for every material, weighted by its F0 (metal reflects its albedo, a dielectric

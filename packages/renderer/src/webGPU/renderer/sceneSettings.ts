@@ -59,6 +59,14 @@ export const sceneSettings = {
   // IBL. At the ceiling the hemisphere term more than doubles light(N) from a side-facing to an
   // up-facing surface, which the reference frame's mid-grey quilted lining rules out.
   ambientIntensity: 0.5,
+  // The environment term's tint where the scene authors it instead of leaving it to the probe:
+  // one for skin and one for everything else, each a hue at the value that keeps a saturated
+  // tint from darkening. The lit side then whitens it, so it colours the shadow side alone.
+  // null takes the tint from the baked probe.
+  ambientTint: null as null | {
+    base: [number, number, number];
+    skin: [number, number, number];
+  },
 
   // World units per metre of the authored world: the scale a stage lays its world out at. The
   // effect shaders' lengths are metres (core/hgrp_vfx_common.wgsl hgrp_vfx_units_per_metre).
@@ -162,7 +170,7 @@ export function activeDebugView(): ActiveDebugView {
 // SceneLighting uniform block (core/uniforms.wgsl): three vec4s, the character shadow map's
 // light view-projection (a mat4), two shadow parameter rows, the frame row, then the scene shadow
 // map's view-projection and its two parameter rows, in struct order.
-export const SCENE_LIGHTING_BYTE_SIZE = 256;
+export const SCENE_LIGHTING_BYTE_SIZE = 288;
 
 // What the shading needs to look a shadow map up with
 export interface ShadowLookup {
@@ -211,6 +219,13 @@ export function packSceneLighting(
     out.set([...sceneShadow.lookupOffsets, 0, 0], 60);
   } else {
     out.fill(0, 40, 64);
+  }
+  const tint = sceneSettings.ambientTint;
+  if (tint) {
+    out.set([...tint.base, 1], 64);
+    out.set([...tint.skin, 0], 68);
+  } else {
+    out.fill(0, 64, 72);
   }
   return out;
 }

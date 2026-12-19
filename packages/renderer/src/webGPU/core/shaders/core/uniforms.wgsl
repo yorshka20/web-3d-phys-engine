@@ -67,6 +67,11 @@ struct SceneLighting {
     // The lookup's offsets in world units before its slope scaling: x along the normal, y
     // toward the light; zw unused
     scene_shadow_params2: vec4<f32>,
+    // rgb: the tint of the environment term where the scene sets one in place of the probe's
+    // (sceneSettings.ambientTint); w: 1 when it does, 0 when the probe tints
+    ambient_tint: vec4<f32>,
+    // rgb: the same on skin; w unused
+    ambient_skin_tint: vec4<f32>,
 }
 
 // The baked environment probe (renderer/passes/EnvironmentBakePass.ts, passes/environment_bake.wgsl
