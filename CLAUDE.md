@@ -396,8 +396,10 @@ any new renderer→ecs import as a layering violation, not a convenience.
   `requestSound` / `createSoundAt` (`entities/sound.ts`), and says lines through its
   `SpeakerComponent`'s `cues`; `SpeakerSystem` decides which line is said, `SoundSystem` plays by
   the one `SoundPlayer`, heard from the active camera. A skill's sounds are actions of
-  `SkillSpawnSystem` (`sound`, `voice`, `hit`). None of it knows a game: a set's reader gives the
-  events (`audio/events.ts`) and voices. How loud: `audio/volumes.ts`.
+  `SkillSpawnSystem` (`sound`, `voice`, `hit`), those a clip names by its AnimationEvents
+  `ClipSoundSystem`'s (`ClipSoundsComponent`), and what is said with nothing asked of anyone
+  `IdleTalkSystem`'s. A speaker's mouth follows its recording (`FacialComponent.speech`). None of it
+  knows a game: a set's reader gives the events (`audio/events.ts`) and voices. How loud: `audio/volumes.ts`.
 - **A physical effect is an entity, laid through one entry**: `createWorldEffect`
   (`entities/areaEffects/worldEffect.ts`; `WorldEffect`: blast, impulse, field, heat, wave, wind, air
   blade, in SI) is what a cast, a projectile's hit or a stage calls; each effect's own system runs

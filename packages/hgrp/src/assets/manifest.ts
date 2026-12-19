@@ -104,7 +104,7 @@ export const HGRP_ASSET_KINDS = {
   battle: inCharacter(String.raw`battle\.json`),
   // What it sounds like (hgrp-cook battle, formats/sounds.ts) and the files of it
   sounds: inCharacter(String.raw`sounds\.json`),
-  sound: inCharacter(String.raw`audio/[^/]+\.ogg`),
+  sound: new RegExp(String.raw`^(?:_common|${CHARACTER})/audio/[^/]+\.ogg$`),
   // The camera clips its skills take over the view with (hgrp-cook skill-cameras,
   // readers/skillCamera.ts), named by `HGRPBattle.cameras`
   skillCamera: inCharacter(String.raw`cameras/[^/]+\.json`),

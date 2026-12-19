@@ -48,6 +48,7 @@ import {
 import { loadHGRPLightRig } from './lightRig';
 import type { HGRPGain, HGRPPhysique } from '../physique/physique';
 import type { HGRPSkillVfx } from './skills';
+import type { HGRPCharacterSounds } from './sounds';
 
 /** The formation / team screen's clips. */
 export const HGRP_TEAM_CLIPS: readonly HGRPClipTag[] = ['team'];
@@ -160,6 +161,8 @@ export class HGRPCharacter {
   // Its skills, resolved the first time something asks (hgrpCharacterSkills); their effects
   // load per skill (loadHGRPSkillEffects)
   skills: Promise<HGRPSkillVfx | undefined> | undefined = undefined;
+  // What it sounds with, read the first time something asks (hgrpCharacterSounds)
+  sounds: Promise<HGRPCharacterSounds | undefined> | undefined = undefined;
   // The load under way, shared by every caller that asks while it runs; undefined once it
   // settles (the entity then says whether it succeeded). The load sets and clears it itself.
   loading: Promise<void> | undefined = undefined;
@@ -187,6 +190,7 @@ export class HGRPCharacter {
     this.anchor = [0, 0, 0];
     this.lights = 0;
     this.skills = undefined;
+    this.sounds = undefined;
   }
 }
 

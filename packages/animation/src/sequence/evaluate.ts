@@ -12,6 +12,7 @@ import type { AnimPoseSource } from '../graph/source';
 import type { CameraPose, CameraSampler } from '../camera/pose';
 import type { AnimationClip } from '../clip/types';
 import type { FacialRig, FacialSampler } from '../facial/facial';
+import { createFacialLips, type FacialLips, layFacialLips } from '../facial/lips';
 import {
   runningItem,
   runningItemAt,
@@ -143,19 +144,11 @@ export interface SequenceRunOptions {
   duration?: number;
 }
 
-/** The mouth a lip track speaks with, alone on the face. */
-export interface SequenceLips {
-  // The ctrl weights of the lips by themselves
-  weights: Float32Array;
-  // How far they take the mouth from what else holds it, 0..1
-  share: number;
-}
-
 /** What a timeline does with the face now. */
 export interface SequenceFace {
   pausesBlink: boolean;
   // Set where the lips play without a face track: the rest of the face is the body clip's
-  lips: SequenceLips | undefined;
+  lips: FacialLips | undefined;
 }
 
 interface FacialCut {
@@ -189,7 +182,7 @@ export class SequenceRun implements AnimPoseSource {
   lipItems: readonly SequenceItem[] | undefined;
   private readonly faceCut = {} as FacialCut;
   private readonly lipCut = {} as FacialCut;
-  private readonly lips: SequenceLips = { weights: new Float32Array(0), share: 0 };
+  private readonly lips = createFacialLips();
   private readonly faceNow: SequenceFace = { pausesBlink: false, lips: undefined };
   private from = 0;
   private cut: number | undefined;
@@ -336,7 +329,7 @@ export class SequenceRun implements AnimPoseSource {
     result.pausesBlink = Boolean(face?.sampler.pausesBlink || lip?.sampler.pausesBlink);
     result.lips = undefined;
     if (face) out.set(pose);
-    else if (lip) result.lips = this.lipsOf(rig, lip);
+    else if (lip) result.lips = layFacialLips(rig, lip.sampler, lip.time, this.lips);
     for (const cut of [face, lip]) if (cut) clearRegions(rig, cut.sampler, out);
     face?.sampler.add(face.time, out);
     lip?.sampler.add(lip.time, out);
@@ -351,25 +344,6 @@ export class SequenceRun implements AnimPoseSource {
     cut.sampler = sampler;
     cut.time = itemTimeAt(item, this.time);
     return cut;
-  }
-
-  // A lip source that keys the mouth has it whole; one that lies over the mouth (a voice) has as
-  // much of it as its own ctrls come to
-  private lipsOf(rig: FacialRig, { sampler, time }: FacialCut): SequenceLips {
-    const { lips } = this;
-    if (lips.weights.length !== rig.ctrlRegion.length) {
-      lips.weights = new Float32Array(rig.ctrlRegion.length);
-    }
-    const { weights } = lips;
-    weights.fill(0);
-    sampler.add(time, weights);
-    lips.share = 1;
-    if (sampler.regions.has('mouth')) return lips;
-    let open = 0;
-    for (let c = 0; c < weights.length; c++) if (rig.ctrlRegion[c] === 'mouth') open += weights[c];
-    lips.share = Math.min(Math.max(open, 0), 1);
-    if (lips.share > 0) for (let c = 0; c < weights.length; c++) weights[c] /= lips.share;
-    return lips;
   }
 
   takeInertialization(): number | undefined {

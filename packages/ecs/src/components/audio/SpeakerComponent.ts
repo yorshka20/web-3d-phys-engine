@@ -1,3 +1,5 @@
+import type { FacialSampler } from '@animation/facial/facial';
+import type { Vowel } from '@animation/facial/lipSync';
 import type { SoundBank } from '../../audio/SoundBank';
 import { Component } from '../../core/ecs/Component';
 import type { RequestedSound, SoundHold } from './SoundEmitterComponent';
@@ -16,6 +18,8 @@ export interface SpeechRule {
   cooldown: number;
   // Seconds waited before it is said
   delay: number;
+  // One cooldown to all who have a rule of this name, not one each
+  shared?: boolean;
 }
 
 /** What a speaker says at each trigger: one of `voices`, events of its bank, by the rule. */
@@ -29,6 +33,8 @@ export interface SpeakerVoices {
 /** Something the speaker is to say something at. */
 export interface SpeechCue {
   trigger: string;
+  // The line it is, an event of the bank, where that is settled: past the rule's chance and cooldown
+  line?: string;
   // Seconds ago it was due
   late: number;
   hold?: SoundHold;
@@ -37,7 +43,11 @@ export interface SpeechCue {
 export interface SpeakerProps {
   bank: SoundBank;
   voices: SpeakerVoices;
+  mouth?: SpeakerMouth;
 }
+
+/** The ctrl of its face rig each vowel is spoken with, as the face is now. */
+export type SpeakerMouth = () => Readonly<Record<Vowel, string>>;
 
 /**
  * An entity that has a voice: the triggers it is to say something at (`cues`: its casts', and its
@@ -48,6 +58,8 @@ export class SpeakerComponent extends Component {
 
   bank!: SoundBank;
   voices: SpeakerVoices = SILENT;
+  // Without one its lips stay shut
+  mouth: SpeakerMouth | undefined = undefined;
   readonly cues: SpeechCue[] = [];
   // Seconds it has been there, which the times below are on
   clock = 0;
@@ -56,6 +68,8 @@ export class SpeakerComponent extends Component {
   readonly cooling = new Map<string, number>();
   readonly said = new Map<string, number>();
   speaking: { rule: string; sound: RequestedSound } | undefined = undefined;
+  // The recording its lips follow, fitted to its face
+  lips: { buffer: AudioBuffer; sampler: FacialSampler } | undefined = undefined;
 
   constructor(props: SpeakerProps) {
     super(SpeakerComponent.componentName);
@@ -70,17 +84,20 @@ export class SpeakerComponent extends Component {
   reset(): void {
     super.reset();
     this.voices = SILENT;
+    this.mouth = undefined;
     this.cues.length = 0;
     this.clock = 0;
     this.waiting.length = 0;
     this.cooling.clear();
     this.said.clear();
     this.speaking = undefined;
+    this.lips = undefined;
   }
 
-  private assign({ bank, voices }: SpeakerProps): void {
+  private assign({ bank, voices, mouth }: SpeakerProps): void {
     this.bank = bank;
     this.voices = voices;
+    this.mouth = mouth;
   }
 }
 

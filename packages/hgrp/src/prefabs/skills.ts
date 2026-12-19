@@ -1,5 +1,4 @@
 import { preloadEntities } from '@ecs/systems/rendering/preload';
-import { SpeakerComponent } from '@ecs/components/audio/SpeakerComponent';
 import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
 import { SkillCastComponent } from '@ecs/components/combat/SkillCastComponent';
 import {
@@ -46,7 +45,7 @@ import { type HGRPSkillSpawns, resolveHGRPSkillSpawns } from '../readers/skillSp
 import { type HGRPSkillParts, skillParts } from '../readers/skillParts';
 import { skillVisibility } from '../readers/skillVisibility';
 import { skillTimeDilations } from '../readers/timeDilation';
-import { type HGRPCharacterSounds, loadHGRPSounds } from './sounds';
+import { type HGRPCharacterSounds, hgrpCharacterSounds } from './sounds';
 import type { HGRPEntityLibrary } from './entityModels';
 import { hgrpWeaponCastVisibility, setHGRPWeaponCastVisibility } from './weapon';
 import type { CastVisibility } from '@ecs/components/rendering/ParameterToggleComponent';
@@ -371,7 +370,7 @@ async function loadHGRPSkillVfx(
   }
   const resolved = resolveHGRPSkillSpawns(battle, skillIds, mounts, effects, entityLibrary?.file);
   const { spawns } = resolved;
-  const sounds = await loadHGRPSounds(content, character);
+  const sounds = await hgrpCharacterSounds(content, character);
   spawns.library.sounds = sounds?.bank;
   const cameras = loadHGRPSkillCameras(
     content.assets,
@@ -467,11 +466,6 @@ export function attachHGRPSkillVfx(
     spawning.aims = aims;
   } else {
     entity.addComponent(world.createComponent(SkillSpawnsComponent, { bySkill, library, aims }));
-  }
-  const { sounds } = skills;
-  if (sounds?.voices && !entity.tryGetComponent(SpeakerComponent)) {
-    const { bank, voices } = sounds;
-    entity.addComponent(world.createComponent(SpeakerComponent, { bank, voices }));
   }
   const shows = entity.tryGetComponent(UltimateShowComponent);
   if (shows) shows.bySkill = skills.ultimateShows;

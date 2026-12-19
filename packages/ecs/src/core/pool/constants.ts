@@ -1,3 +1,5 @@
+import { ClipSoundsComponent } from '../../components/audio/ClipSoundsComponent';
+import { IdleTalkComponent } from '../../components/audio/IdleTalkComponent';
 import { SoundEmitterComponent } from '../../components/audio/SoundEmitterComponent';
 import { SpeakerComponent } from '../../components/audio/SpeakerComponent';
 import { DamageComponent } from '../../components/core/DamageComponent';
@@ -235,6 +237,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SkillSpawnsComponent,
   SkillWeaponComponent,
   SpawnedHostComponent,
+  ClipSoundsComponent,
+  IdleTalkComponent,
   SoundEmitterComponent,
   SpeakerComponent,
   ForceFieldComponent,

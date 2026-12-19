@@ -18,7 +18,10 @@ import {
   facialApplyWeight,
   facialClipWeights,
   type FacialBlink,
+  type FacialRig,
 } from '@animation/facial/facial';
+import { layFacialLips } from '@animation/facial/lips';
+import type { SequenceFace } from '@animation/sequence/evaluate';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
@@ -31,7 +34,8 @@ import { resolveGLTFModel } from './skeletonModel';
  * `AnimEmotionWeight` curve (facialApplyWeight): a clip that animates the face itself switches
  * the rig off. A timeline (SequenceComponent) playing a face track stands in for the face clip and
  * takes the face over any clip; one playing lips alone takes the mouth and leaves the rest of the
- * face as the clip has it, on the rig or on the bones. A clip a rigless host's state plays (Character Info's display model,
+ * face as the clip has it, on the rig or on the bones; so does what the entity says
+ * (FacialComponent.speech) where no timeline plays. A clip a rigless host's state plays (Character Info's display model,
  * AnimatorStateComponent.faceRig) leaves the face to the clip entirely, unless an emotion was
  * chosen for the entity (FacialComponent.emotion), which takes the face over any clip, or a
  * timeline drives the face.
@@ -66,9 +70,8 @@ export class FacialSystem extends System {
       const { pose, blink, speye } = face.emotion ?? rig.resting;
       const clip = playing?.clip.facial;
       facialClipWeights(rig, pose, clip, playing?.time ?? 0, face.weights);
-      const timeline = entity
-        .tryGetComponent(SequenceComponent)
-        ?.run?.facial(rig, pose, face.weights);
+      const run = entity.tryGetComponent(SequenceComponent)?.run;
+      const timeline = run ? run.facial(rig, pose, face.weights) : this.speak(rig, face);
       const lips = timeline?.lips;
       if (
         face.emotion === undefined &&
@@ -128,6 +131,15 @@ export class FacialSystem extends System {
       }
       applyFacialBlendShapes(rig, face.weights, applyWeight, skeleton.morphWeights);
     }
+  }
+
+  // What the entity says, as a timeline playing lips alone has it
+  private speak(rig: FacialRig, face: FacialComponent): SequenceFace | undefined {
+    if (!face.speech) return undefined;
+    const { sampler, time } = face.speech;
+    const lips = layFacialLips(rig, sampler, time, face.lips);
+    sampler.add(time, face.weights!);
+    return { pausesBlink: false, lips };
   }
 
   private advanceBlink(face: FacialComponent, blink: FacialBlink, deltaTime: number): void {

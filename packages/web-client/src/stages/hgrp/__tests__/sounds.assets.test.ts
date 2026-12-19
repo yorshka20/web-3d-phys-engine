@@ -52,9 +52,18 @@ describe.skipIf(!present)('the sounds of a character', () => {
     }
     const heard = post.mock.calls.map(([{ event, late }]) => `${event} ${late.toFixed(3)}`);
     console.log(heard.join('\n'), '\nstarted', start.mock.calls.length);
+    const spoke = post.mock.calls.some(([{ kind }]) => kind === 'voice');
+    // Its steps, as the player has it run
+    post.mockClear();
+    await userEvent.keyboard('{w>}');
+    await wait(2);
+    await userEvent.keyboard('{/w}');
+    const steps = post.mock.calls.filter(([{ event }]) => event.startsWith('player_fol_fs_'));
+    console.log('steps', steps.map(([{ event }]) => event).join(' '));
     exitHGRPControl(world);
+    expect(steps.length).toBeGreaterThan(2);
     expect(start.mock.calls.length).toBeGreaterThan(0);
-    expect(post.mock.calls.some(([{ kind }]) => kind === 'voice')).toBe(true);
+    expect(spoke).toBe(true);
     expect(heard.some((event) => event.includes('_hit'))).toBe(true);
   });
 });

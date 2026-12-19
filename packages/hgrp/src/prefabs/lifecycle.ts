@@ -8,6 +8,7 @@ import {
   preloadHGRPCharacter,
 } from './character';
 import { hgrpEntranceClips } from './animator';
+import { attachHGRPSounds } from './sounds';
 import { equipHGRPWeapon } from './weapon';
 
 export interface HGRPCharacterLoadOptions extends Omit<HGRPCharacterModelOptions, 'onProgress'> {
@@ -57,6 +58,8 @@ export function loadHGRPCharacter(
       }
     }
     await preloadHGRPCharacter(world, content, character);
+    // Nothing waits for it to be heard
+    void attachHGRPSounds(world, content, character);
 
     const own = character.source.clips.filter((clip) => clip.own);
     console.log(

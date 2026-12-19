@@ -99,7 +99,10 @@ and scaled from there, and how it is released when the action ends.
 Sound events are named here and described in `sounds.json` beside (`src/formats/sounds.ts`, manifest
 kind `sounds`): what each event plays, stops or sets, as a tree of files, layers, picks and
 switches (ecs `src/audio/events.ts`), and the lines of the character by trigger, each with the rule
-it is let through by. The files are `audio/<file>.ogg` (kind `sound`). Both are optional: a character
+it is let through by. `ambient` names the events heard outside a skill (what the clips post: steps,
+cloth, voices; and the idle talk), and `idle` says when the character speaks up by itself and which
+talks with others it opens. A file is `audio/<file>.ogg` beside, or, where its name holds a folder, a
+path from the set's root (`_common/audio/`, what characters share; kind `sound`). Both are optional: a character
 without them is silent.
 
 ## Producing a set

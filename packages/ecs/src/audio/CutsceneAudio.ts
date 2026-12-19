@@ -2,13 +2,9 @@ import { itemsGoingRound } from '@animation/cutscene/evaluate';
 import type { CutsceneSources } from '@animation/cutscene/sources';
 import type { Cutscene, CutsceneSound, CutsceneSpan } from '@animation/cutscene/types';
 import type { FacialRig, FacialSampler } from '@animation/facial/facial';
-import {
-  analyzeSpeech,
-  speechSampler,
-  type SpeechTrack,
-  type Vowel,
-} from '@animation/facial/lipSync';
+import { speechSampler, type SpeechTrack, type Vowel } from '@animation/facial/lipSync';
 import { itemLength, soundCue, type SequenceItem } from '@animation/sequence/types';
+import { speechOf } from './speech';
 import { SoundTimeline, type GainKey, type TimelineSound } from './SoundTimeline';
 
 export type CutsceneBus = CutsceneSound['bus'];
@@ -62,7 +58,6 @@ function roundAt(loop: CutsceneSpan, time: number): number {
  */
 export class CutsceneAudio {
   private readonly timeline = new SoundTimeline<CutsceneBus>();
-  private readonly spoken = new Map<string, SpeechTrack>();
   // While going round a loop: how many rounds are scheduled, always one ahead of the one heard, so
   // that it starts on time
   private round:
@@ -92,13 +87,7 @@ export class CutsceneAudio {
   /** What a loaded voice says, for the mouth; worked out on first asking. */
   speech(source: string): SpeechTrack | undefined {
     const buffer = this.timeline.buffer(source);
-    if (!buffer) return undefined;
-    let track = this.spoken.get(source);
-    if (!track) {
-      track = analyzeSpeech(buffer.getChannelData(0), buffer.sampleRate);
-      this.spoken.set(source, track);
-    }
-    return track;
+    return buffer && speechOf(buffer);
   }
 
   volume(bus: CutsceneBus): number {
@@ -165,7 +154,6 @@ export class CutsceneAudio {
 
   dispose(): void {
     this.timeline.dispose();
-    this.spoken.clear();
   }
 }
 

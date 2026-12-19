@@ -300,6 +300,7 @@ export class SoundPosting {
   // Sounds to come or playing; `sources`, those playing or laid
   private left = 0;
   private readonly sources = new Set<AudioBufferSourceNode>();
+  private latest: { buffer: AudioBuffer; at: number; rate: number } | undefined;
   private readonly outs: GainNode[] = [];
   private stopped = false;
   endless = false;
@@ -313,6 +314,13 @@ export class SoundPosting {
 
   get done(): boolean {
     return this.left === 0;
+  }
+
+  /** The sound begun last and the second of it being heard; undefined before the first. */
+  heard(): { buffer: AudioBuffer; time: number } | undefined {
+    if (!this.latest || this.sources.size === 0) return undefined;
+    const { buffer, at, rate } = this.latest;
+    return { buffer, time: (this.context.currentTime - at) * rate };
   }
 
   play(laid: readonly LaidSound[], player: SoundPlayer, bank: SoundBank, fade: number): void {
@@ -370,6 +378,7 @@ export class SoundPosting {
       this.ended();
     };
     source.start(at);
+    this.latest = { buffer, at, rate: sound.rate };
     if (sound.loop && Number.isFinite(sound.lasts)) source.stop(at + sound.lasts);
     this.sources.add(source);
   }
