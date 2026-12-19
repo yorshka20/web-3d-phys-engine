@@ -121,6 +121,8 @@ export async function loadHGRPCutscene(
   if (!file) throw new Error(`[hgrp] no cutscene ${id} in the asset set`);
   const cutscene = readCutscene(await readJson(file));
 
+  // Whose copies of the shared libraries it reads (HGRPAssetSet.file)
+  const reader = `${HGRP_CUTSCENE_ROOT}/${id}`;
   const missing: string[] = [];
   const cast = new Map<string, Entity>();
   const characters: HGRPCharacter[] = [];
@@ -177,7 +179,7 @@ export async function loadHGRPCutscene(
       ...cutscene.actors.map(async (actor) => {
         if (actor.kind === 'effect') {
           if (!published.has(actor.asset)) return void missing.push(`effect ${actor.asset}`);
-          effects.set(actor.id, await content.effects.load(actor.asset));
+          effects.set(actor.id, await content.effects.load(actor.asset, reader));
           return;
         }
         const performer = await performerOf(actor);
@@ -190,7 +192,7 @@ export async function loadHGRPCutscene(
           if (clip) clips.set(keyOf(actor.id, source), clip);
           else missing.push(`${actor.id}: clip ${source}`);
         }
-        const vfx = await dress(content, performer, actor, missing);
+        const vfx = await dress(content, performer, actor, reader, missing);
         if (vfx.length > 0) worn.push({ assetId: performer.assetId, vfx });
         for (const source of sourcesOf([...actor.face, ...actor.lip])) {
           const face = await faceOf(content, performer, source);
@@ -473,6 +475,7 @@ async function dress(
   content: HGRPContent,
   { entity }: Performer,
   { id, looks = [] }: CutsceneActor,
+  reader: string,
   missing: string[],
 ): Promise<EntityRenderVfxAsset[]> {
   if (looks.length === 0) return [];
@@ -485,7 +488,7 @@ async function dress(
   const names = [...new Set(looks.map(({ effect }) => effect))].filter(
     (name) => published.has(name) || void missing.push(`${id}: look ${name}`),
   );
-  const loaded = await Promise.all(names.map((name) => content.effects.loadEntity(name)));
+  const loaded = await Promise.all(names.map((name) => content.effects.loadEntity(name, reader)));
   for (const { asset } of loaded) surface.register(asset);
   return loaded.map(({ asset }) => asset);
 }

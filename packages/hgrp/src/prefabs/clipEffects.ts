@@ -175,7 +175,7 @@ export function prepareHGRPClipEffects(
   const load = Promise.all(
     names.map((name) =>
       effects
-        .load(name)
+        .load(name, character.label)
         .then(async ({ effect, resources, materials }) => {
           if (host && onHelper.has(name))
             await loadRendererVfx(content, character, host, effect.entityVfx);
@@ -211,7 +211,7 @@ export async function loadRendererVfx(
       .filter((name) => !host.effects.has(name))
       .map((name) =>
         effects
-          .loadEntity(name)
+          .loadEntity(name, character.label)
           .then(({ asset }) => host.register(asset))
           .catch((error: unknown) => {
             console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);

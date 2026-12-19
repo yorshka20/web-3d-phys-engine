@@ -172,9 +172,10 @@ export async function loadHGRPSkillEffects(
     if (!load) {
       fresh.effects.push(name);
       load = content.effects
-        .load(name)
+        .load(name, character.label)
         .then(async ({ effect, resources }) => {
-          if (wornEffects.has(name)) await loadWornVfx(content, skills, effect.entityVfx);
+          if (wornEffects.has(name))
+            await loadWornVfx(content, character, skills, effect.entityVfx);
           skills.effects.set(name, { effect, resources });
         })
         .catch((error: unknown) => {
@@ -196,7 +197,7 @@ export async function loadHGRPSkillEffects(
       load = (async () => {
         if (!entities) return;
         try {
-          const model = await entities.model(id);
+          const model = await entities.model(id, character.label);
           const scale = entities.file.entities[entity]?.scale ?? 1;
           library.models.set(entity, { ...model, scale });
         } catch (error) {
@@ -299,6 +300,7 @@ function skillNeeds(
 
 async function loadWornVfx(
   content: HGRPContent,
+  character: HGRPCharacter,
   skills: HGRPSkillVfx,
   names: readonly string[],
 ): Promise<void> {
@@ -306,7 +308,7 @@ async function loadWornVfx(
   await Promise.all(
     names.map(async (name) => {
       if (!rendererVfx.has(name)) {
-        rendererVfx.set(name, (await content.effects.loadEntity(name)).asset);
+        rendererVfx.set(name, (await content.effects.loadEntity(name, character.label)).asset);
       }
     }),
   );

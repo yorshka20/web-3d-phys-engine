@@ -219,10 +219,20 @@ export function readHGRPCharacterSources(
 
 /** The weapon library: every weapon of _weapons/index.json, with the files of its model. */
 export async function readHGRPWeaponLibrary(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
-  const textures: Record<string, ByteSource> = {};
-  for (const [path, source] of assets.filesOf('weaponTexture')) {
-    textures[path.split('/').pop()!] = source;
-  }
+  const texturePaths = [...assets.filesOf('weaponTexture').keys()];
+  // The shared textures as one model's reader reads them, the same for every weapon of the model
+  const texturesOf = new Map<string, Record<string, ByteSource>>();
+  const texturesFor = (model: string) => {
+    let textures = texturesOf.get(model);
+    if (!textures) {
+      textures = {};
+      for (const path of texturePaths) {
+        textures[path.split('/').pop()!] = assets.file(path, `_weapons/${model}`)!;
+      }
+      texturesOf.set(model, textures);
+    }
+    return textures;
+  };
   const indexFile = assets.file('_weapons/index.json');
   if (!indexFile) return [];
   const index = await readJson<HGRPWeaponIndex>(indexFile);
@@ -245,7 +255,7 @@ export async function readHGRPWeaponLibrary(assets: HGRPAssetSet): Promise<HGRPW
         preset,
         refined,
         effectsPath,
-        textures,
+        textures: texturesFor(weapon.model),
       },
     ];
   });

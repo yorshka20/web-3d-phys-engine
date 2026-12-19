@@ -39,8 +39,9 @@ import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
  * to its URL, and every published path, to list the entity render VFX.
  */
 export interface VfxLibrarySource {
-  // A file of the library by its path under the library root; undefined when not published
-  file(path: string): ByteSource | undefined;
+  // A file of the library by its path under the library root; undefined when not published.
+  // `reader`: whose copy of it (HGRPAssetSet.file)
+  file(path: string, reader?: string): ByteSource | undefined;
   paths(): Iterable<string>;
 }
 
@@ -143,17 +144,35 @@ export async function listVfxEffects(library: VfxLibrary): Promise<string[]> {
   return Object.keys((await packIndex(library)).packs).sort();
 }
 
-/** `name` with its resources, loaded on first use. A failed load is retried on the next ask. */
-export function loadVfxEffect(library: VfxLibrary, name: string): Promise<LoadedVfxEffect> {
+// The library with its files read from `reader`'s copies; what is loaded is shared all the same
+function readBy(library: VfxLibrary, reader: string | undefined): VfxLibrary {
+  if (reader === undefined) return library;
+  const { source } = library;
+  return {
+    ...library,
+    source: { file: (path) => source.file(path, reader), paths: () => source.paths() },
+  };
+}
+
+/**
+ * `name` with its resources, loaded on first use, from the copies of `reader` (HGRPAssetSet.file)
+ * when the first to ask names itself. A failed load is retried on the next ask.
+ */
+export function loadVfxEffect(
+  library: VfxLibrary,
+  name: string,
+  reader?: string,
+): Promise<LoadedVfxEffect> {
   let load = library.loads.get(name);
   if (!load) {
     load = (async () => {
       const pack = (await packIndex(library)).packs[name];
       if (!pack) throw new Error(`effect ${name} is not in the effect library`);
-      const { effects, presets } = await loadPack(library, pack);
+      const files = readBy(library, reader);
+      const { effects, presets } = await loadPack(files, pack);
       const effect = effects[name];
       const preset = presets[effect.preset];
-      const { resources, materials } = await resolveResources(library, effect, preset);
+      const { resources, materials } = await resolveResources(files, effect, preset);
       return { effect, resources, materials };
     })();
     load.catch(() => library.loads.delete(name));
@@ -167,11 +186,16 @@ export function loadVfxEffect(library: VfxLibrary, name: string): Promise<Loaded
  * EntityRenderVfxComponent: an additive effect's overlay material built from its preset on the
  * character material path (a shader the HGRP family does not implement is reported and the
  * effect draws no overlay), a dissolve effect's texture resolved to its texture id. Loaded on first
- * use; a failed load is retried on the next ask.
+ * use, as loadVfxEffect; a failed load is retried on the next ask.
  */
-export function loadEntityVfx(library: VfxLibrary, name: string): Promise<LoadedEntityVfx> {
-  let load = library.entityLoads.get(name);
+export function loadEntityVfx(
+  shared: VfxLibrary,
+  name: string,
+  reader?: string,
+): Promise<LoadedEntityVfx> {
+  let load = shared.entityLoads.get(name);
   if (!load) {
+    const library = readBy(shared, reader);
     load = (async () => {
       const { effect } = await readJson<EntityVfxFile>(
         vfxFile(library, `entity/${name}.entity.json`),
@@ -208,8 +232,8 @@ export function loadEntityVfx(library: VfxLibrary, name: string): Promise<Loaded
       }
       return { asset, materials };
     })();
-    load.catch(() => library.entityLoads.delete(name));
-    library.entityLoads.set(name, load);
+    load.catch(() => shared.entityLoads.delete(name));
+    shared.entityLoads.set(name, load);
   }
   return load;
 }

@@ -74,7 +74,7 @@ async function loadHGRPSounds(
     );
     const folder = path.slice(0, path.lastIndexOf('/'));
     const bank = new SoundBank(character.label, events, (file) =>
-      assets.file(file.includes('/') ? file : `${folder}/audio/${file}`)?.read(),
+      assets.file(file.includes('/') ? file : `${folder}/audio/${file}`, character.label)?.read(),
     );
     return {
       bank,
