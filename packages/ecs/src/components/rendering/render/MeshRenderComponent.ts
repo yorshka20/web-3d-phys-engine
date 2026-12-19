@@ -1,4 +1,5 @@
 import type { GLTFPrimitiveMaterial } from '@renderer/assets/GltfModel';
+import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { Component } from '../../../core/ecs/Component';
 
 export interface MeshRenderProps {
@@ -30,6 +31,9 @@ export class MeshRenderComponent extends Component {
   // Asset material's materialKey -> the material this entity draws in its place. The asset is
   // shared by every entity that carries it, so a swap is the entity's and never the asset's.
   private replacedMaterials = new Map<string, GLTFPrimitiveMaterial>();
+  // The geometry this entity draws a primitive of a mesh instance with, in place of the asset's:
+  // the same vertices with fewer triangles (a body under what it wears). By `instance:primitive`
+  private ownGeometry = new Map<string, GeometryData>();
 
   constructor(props: MeshRenderProps = {}) {
     super(MeshRenderComponent.componentName);
@@ -48,6 +52,7 @@ export class MeshRenderComponent extends Component {
     this.renderOrder = 0;
     this.hiddenInstances.clear();
     this.replacedMaterials.clear();
+    this.ownGeometry.clear();
   }
 
   /** Whether mesh instance `index` of the entity's glTF document is drawn. */
@@ -69,6 +74,22 @@ export class MeshRenderComponent extends Component {
   replaceMaterial(materialKey: string, replacement: GLTFPrimitiveMaterial | undefined): void {
     if (replacement) this.replacedMaterials.set(materialKey, replacement);
     else this.replacedMaterials.delete(materialKey);
+  }
+
+  /** The entity's own geometry of a primitive of mesh instance `instance`, where it has one. */
+  geometryOf(instance: number, primitive: number): GeometryData | undefined {
+    return this.ownGeometry.get(`${instance}:${primitive}`);
+  }
+
+  /**
+   * Draws that primitive with `geometry` (the asset's with other indices); undefined restores the
+   * asset's. A new object each time the triangles change: a draw's geometry is rebuilt when the
+   * object under its id is another.
+   */
+  setGeometry(instance: number, primitive: number, geometry: GeometryData | undefined): void {
+    const key = `${instance}:${primitive}`;
+    if (geometry) this.ownGeometry.set(key, geometry);
+    else this.ownGeometry.delete(key);
   }
 
   private apply(props: MeshRenderProps): void {

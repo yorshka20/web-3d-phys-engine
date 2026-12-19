@@ -408,6 +408,15 @@ any new renderer→ecs import as a layering violation, not a convenience.
   (`CastEffectSystem`), and which move lays what is a row of hgrp's `HGRP_MOVE_EFFECTS`
   (`readers/castEffects.ts`): giving a move an explosion is a row there, never new code. Design:
   the kb's `design/physics/area-effects.md`.
+- **A body is dressed from a wardrobe** (`wardrobe/outfit.ts`, `entities/wardrobe.ts`): a complete
+  body, items worn over it by slot (`Outfit`: slot → item id), each item mesh nodes of the model
+  it comes from (its source). `dressBody` draws of each source the nodes of its items worn and of
+  the body the triangles they leave showing (an item's `hides` bitmap, `replaces` regions; a node's
+  `under` table has what covers the body cover it too), computed when the outfit changes, never per
+  frame; every source and the body follow the leading source's shared joints
+  (`PoseSourceComponent.follows`). None of it knows a game: a set's reader gives the body, the
+  catalog and the items (wuwa: `readers/wardrobe.ts`). Design: the kb's
+  `design/wuwa-assets/part-assembly.md`.
 - **A cutscene plays through one entry**: `playCutscene` / `endCutscene` (`entities/cutscene.ts`)
   take the entities cast as its actors over — where they stand, what poses them, whether they are
   seen — and put all of it back. Its `CutsceneComponent` holds the one clock, which

@@ -33,6 +33,7 @@ import type {
   WuwaAttachmentKind,
   WuwaMaterialSwap,
   WuwaPreset,
+  WuwaWardrobeIndex,
 } from '@wuwa/formats/preset';
 import { attachEyes } from '@ecs/entities/eyes';
 import {
@@ -41,7 +42,7 @@ import {
   setWuwaAttachmentVisible,
   setWuwaSheathed,
   setWuwaWeaponAttacks,
-  wuwaReplacedParts,
+  wuwaReplacedSections,
 } from '@wuwa/prefabs/attachments';
 import {
   wuwaCarried,
@@ -49,7 +50,18 @@ import {
   type WuwaClipProps,
   wuwaShownAtRest,
 } from '@wuwa/prefabs/fixedProps';
-import { drawWuwaPart, type WuwaModelPart, wuwaParts } from '@wuwa/prefabs/parts';
+import {
+  dressWuwaBody,
+  loadWuwaWardrobeModel,
+  wuwaDressedBody,
+  type WuwaDressed,
+  type WuwaWardrobeModel,
+  wuwaWardrobeIndex,
+} from '@wuwa/prefabs/dress';
+import { drawWuwaParts, type WuwaModelParts, wuwaParts } from '@wuwa/prefabs/parts';
+import { wuwaWardrobeCatalog } from '@wuwa/readers/wardrobe';
+import { undressBody } from '@ecs/entities/wardrobe';
+import type { Outfit, WardrobeEntry } from '@ecs/wardrobe/outfit';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
@@ -115,11 +127,25 @@ export interface WuwaStageState {
   // What of each character on stage can be shown and hidden: its parts and what it carries
   parts: Readonly<Record<string, readonly WuwaPartRow[]>>;
   attachments: Readonly<Record<string, readonly WuwaAttachmentRow[]>>;
+  // What each complete body on stage wears, and the wardrobe it wears from
+  wardrobes: Readonly<Record<string, WuwaWardrobeState>>;
   // The camera sees from the focused character's eyes
   firstPerson: boolean;
 }
 
-/** A part of a character's model (preset.json `parts`): its sections with all their passes. */
+/** A body's wardrobe: its body type's catalog, the models its items come from, and what is worn. */
+export interface WuwaWardrobeState {
+  sources: WuwaWardrobeIndex['sources'];
+  catalog: readonly WardrobeEntry[];
+  outfit: Outfit;
+  // Models of the outfit are still loading
+  pending: boolean;
+}
+
+/**
+ * A part of a character's model (preset.json `parts`): mesh nodes with all their passes, a
+ * semantic part (hair, shoes, skirt) in a model cut into parts.
+ */
 export interface WuwaPartRow {
   id: string;
   hideable: boolean;
@@ -185,6 +211,7 @@ export const wuwaStage = createStore<WuwaStageState>()(() => ({
   swaps: {},
   parts: {},
   attachments: {},
+  wardrobes: {},
   firstPerson: false,
 }));
 
@@ -211,6 +238,8 @@ export interface WuwaControls {
   setAttachmentVisible(id: string, attachment: string, visible: boolean): void;
   // Puts a weapon away or in hand
   setAttachmentSheathed(id: string, attachment: string, sheathed: boolean): void;
+  // Changes what a complete body wears: in each slot named, the item given (empty: nothing)
+  wear(id: string, slots: Readonly<Record<string, string>>): Promise<void>;
 }
 
 interface StagedCharacter {
@@ -222,15 +251,35 @@ interface StagedCharacter {
   preset: WuwaPreset;
   // The swap drawn, once its materials are in place
   swap?: WuwaSwapMaterials;
-  parts: readonly WuwaModelPart[];
+  parts: WuwaModelParts;
   // The world it stands in and the model it was loaded from, which its attachments ride on
   world: World;
   model: AnimatedModel;
   // What it carries, and which of its clips show or hide that, known once its clips are
   carried: readonly WuwaAttachment[];
   clipProps?: WuwaClipProps;
-  // Its attachments by id, once loaded, and the parts of its own an outfit mesh draws in its place
+  // Its attachments by id, once loaded, and the sections of its own an outfit mesh draws in its place
   attachments: Map<string, { entity: Entity; replaces: readonly string[] }>;
+  // A complete body's wardrobe models on stage
+  dressed?: WuwaDressed;
+  // Who plays its clips when it is not itself: a dressed body's are those of the model its face
+  // is of
+  animated?: Animated;
+}
+
+// The entity a character's clips play on, the asset they are attached to and their index
+interface Animated {
+  entity: Entity;
+  assetId: string;
+  clips?: string;
+}
+
+function animatedOf(id: string): Animated | undefined {
+  const character = staged.get(id);
+  if (!character) return undefined;
+  if (character.dressed) return character.animated;
+  const entry = wuwaStage.getState().characters.find((candidate) => candidate.id === id);
+  return { entity: character.entity, assetId: `wuwa_${id}`, clips: entry?.clips };
 }
 
 // Clear space between two characters' bind-pose boxes, in metres
@@ -325,6 +374,7 @@ export async function createWuwaStage(
     setPartVisible,
     setAttachmentVisible,
     setAttachmentSheathed,
+    wear,
   };
   mountUI(controls);
 
@@ -366,6 +416,7 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
       leavePreviewEyes(world);
       syncFirstPerson();
     }
+    if (character?.dressed) undressBody(character.dressed.dressed);
     if (character) world.removeEntity(character.entity);
     character?.swap?.release();
     staged.delete(id);
@@ -374,7 +425,9 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
     const { [id]: _swaps, ...swaps } = state.swaps;
     const { [id]: _parts, ...parts } = state.parts;
     const { [id]: _attachments, ...attachments } = state.attachments;
+    const { [id]: _wardrobe, ...wardrobes } = state.wardrobes;
     wuwaStage.setState({
+      wardrobes,
       onStage: state.onStage.filter((entry) => entry !== id),
       focused: state.focused === id ? '' : state.focused,
       clips,
@@ -479,7 +532,7 @@ async function stageCharacter(
     },
     parts: {
       ...wuwaStage.getState().parts,
-      [id]: parts.map(({ id: part, hideable }) => ({ id: part, hideable, visible: true })),
+      [id]: parts.parts.map(({ id: part, hideable }) => ({ id: part, hideable, visible: true })),
     },
     attachments: {
       ...wuwaStage.getState().attachments,
@@ -487,10 +540,13 @@ async function stageCharacter(
     },
   });
   relayout();
+  // A model cut into parts carries fills for openings none of its parts leaves while all are on
+  drawParts(id);
   const attachments = (wuwaStage.getState().attachments[id] ?? []).flatMap((row) =>
     row.visible ? [loadAttachment(id, staging, row.id)] : [],
   );
   try {
+    if (preset.body) await openWardrobe(id, staging);
     if (character.clips) await standInIdle(id, staging, character.clips);
     await Promise.all(attachments);
     await preloadEntities([
@@ -653,25 +709,25 @@ function installFocus(world: World): void {
 }
 
 function graphOf(id: string): AnimGraphComponent | undefined {
-  return staged.get(id)?.entity.tryGetComponent(AnimGraphComponent);
+  return animatedOf(id)?.entity.tryGetComponent(AnimGraphComponent);
 }
 
 async function playCharacterClip(id: string, clip: string): Promise<void> {
   const character = staged.get(id);
-  const entry = wuwaStage.getState().characters.find((candidate) => candidate.id === id);
+  const animated = animatedOf(id);
   const playback = wuwaStage.getState().playback[id];
-  if (!character || !entry || !playback) return;
+  if (!character || !animated || !playback) return;
   if (clip === '') {
-    playGraph(character.entity, undefined);
+    playGraph(animated.entity, undefined);
   } else {
     const rows = wuwaStage.getState().clips[id] ?? [];
-    if (!entry.clips) throw new Error(`[wuwa] ${id} has no clips`);
+    if (!animated.clips) throw new Error(`[wuwa] ${id} has no clips`);
     await Promise.all([
-      loadWuwaClip({ assetId: `wuwa_${id}`, rows, clip, index: entry.clips, file: setFile }),
+      loadWuwaClip({ assetId: animated.assetId, rows, clip, index: animated.clips, file: setFile }),
       loadClipProps(id, character, clip),
     ]);
-    if (staged.get(id) !== character) return;
-    playClip(character.entity, clipGraph(id, clip, playback.loop), {
+    if (staged.get(id) !== character || animatedOf(id)?.entity !== animated.entity) return;
+    playClip(animated.entity, clipGraph(id, clip, playback.loop), {
       clip,
       state: undefined,
       loop: playback.loop,
@@ -684,7 +740,8 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
 }
 
 function clipGraph(id: string, clip: string, loop: boolean) {
-  const model = AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
+  const assetId = animatedOf(id)?.assetId;
+  const model = assetId === undefined ? undefined : AssetLoader.getAssetData<'gltf'>(assetId);
   const clips = model ? clipSourceOf(model) : () => undefined;
   return wuwaClipGraph(wuwaStage.getState().clips[id] ?? [], clip, loop, clips);
 }
@@ -702,7 +759,7 @@ function setPlayback(
   wuwaStage.setState({ playback: { ...wuwaStage.getState().playback, [id]: next } });
   // A change of looping replays the clip from where it is
   if (change.loop !== undefined && change.loop !== playback.loop && next.clip !== '') {
-    const entity = staged.get(id)!.entity;
+    const entity = animatedOf(id)!.entity;
     const time = playhead(id);
     playClip(
       entity,
@@ -719,7 +776,8 @@ function setPlayback(
 
 function playhead(id: string): number {
   const graph = graphOf(id)?.posing;
-  const model = AssetLoader.getAssetData<'gltf'>(`wuwa_${id}`);
+  const assetId = animatedOf(id)?.assetId;
+  const model = assetId === undefined ? undefined : AssetLoader.getAssetData<'gltf'>(assetId);
   return (graph && model && graph.current(clipSourceOf(model))?.time) ?? 0;
 }
 
@@ -796,11 +854,11 @@ async function applySwap(id: string, controller: string): Promise<void> {
   setSwaps(id, { active: controller, pending: '' });
 }
 
-// A part the viewer hides is checked against its being hideable; a part an outfit mesh replaces
-// is off whatever the viewer chose
+// A part the viewer hides is checked against its being hideable; a section an outfit mesh
+// replaces is off whatever the viewer chose
 function setPartVisible(id: string, part: string, visible: boolean): void {
   const character = staged.get(id);
-  const found = character?.parts.find((entry) => entry.id === part);
+  const found = character?.parts.parts.find((entry) => entry.id === part);
   if (!character || !found) throw new Error(`[wuwa] ${id} has no part "${part}"`);
   if (!visible && !found.hideable) throw new Error(`[wuwa] ${id}: part ${part} cannot be hidden`);
   updatePartRow(id, part, { visible });
@@ -810,6 +868,10 @@ function setPartVisible(id: string, part: string, visible: boolean): void {
 function drawParts(id: string): void {
   const character = staged.get(id);
   if (!character) return;
+  if (character.dressed) {
+    dress(id, character);
+    return;
+  }
   const rows = wuwaStage.getState().attachments[id] ?? [];
   const replaced = new Set(
     [...character.attachments].flatMap(([attachment, { replaces }]) =>
@@ -819,11 +881,111 @@ function drawParts(id: string): void {
   const render = character.entity.getComponent<MeshRenderComponent>(
     MeshRenderComponent.componentName,
   );
-  const visible = wuwaStage.getState().parts[id] ?? [];
-  for (const part of character.parts) {
-    const row = visible.find((entry) => entry.id === part.id);
-    drawWuwaPart(render, part, (row?.visible ?? true) && !replaced.has(part.id));
+  const hidden = new Set(
+    (wuwaStage.getState().parts[id] ?? []).filter((row) => !row.visible).map((row) => row.id),
+  );
+  drawWuwaParts(render, character.parts, hidden, replaced);
+}
+
+// A complete body comes on stage bare, with its body type's wardrobe to wear from
+async function openWardrobe(id: string, character: StagedCharacter): Promise<void> {
+  const { preset, world, entity } = character;
+  const file = setFile(wuwaWardrobeIndex(preset.bodyType!));
+  const index = file ? await readJson<WuwaWardrobeIndex>(file) : undefined;
+  if (staged.get(id) !== character) return;
+  character.dressed = wuwaDressedBody(world, entity, `wuwa_${id}`, preset, setFile);
+  setWardrobe(id, {
+    sources: index?.sources ?? [],
+    catalog: index ? wuwaWardrobeCatalog(index) : [],
+    outfit: {},
+    pending: false,
+  });
+}
+
+function setWardrobe(id: string, wardrobe: WuwaWardrobeState): void {
+  wuwaStage.setState({ wardrobes: { ...wuwaStage.getState().wardrobes, [id]: wardrobe } });
+}
+
+// The nodes of a body the viewer switched off by its parts
+function hiddenBodyNodes(id: string, character: StagedCharacter): Set<string> {
+  const off = new Set(
+    (wuwaStage.getState().parts[id] ?? []).filter((row) => !row.visible).map((row) => row.id),
+  );
+  return new Set(
+    (character.preset.parts ?? [])
+      .filter((part) => off.has(part.id))
+      .flatMap((part) => part.nodes.map(({ node }) => node)),
+  );
+}
+
+// Draws the body in what the stage says it wears; returns who plays its clips
+function dress(id: string, character: StagedCharacter) {
+  const outfit = wuwaStage.getState().wardrobes[id]?.outfit ?? {};
+  return dressWuwaBody(character.dressed!, outfit, hiddenBodyNodes(id, character));
+}
+
+async function wear(id: string, slots: Readonly<Record<string, string>>): Promise<void> {
+  const character = staged.get(id);
+  const wardrobe = wuwaStage.getState().wardrobes[id];
+  const dressed = character?.dressed;
+  if (!character || !dressed || !wardrobe) throw new Error(`[wuwa] ${id} wears no wardrobe`);
+  const outfit: Record<string, string> = { ...wardrobe.outfit };
+  for (const [slot, item] of Object.entries(slots)) {
+    if (item) outfit[slot] = item;
+    else delete outfit[slot];
   }
+  const sourceOf = new Map(wardrobe.catalog.map((entry) => [entry.id, entry.source]));
+  const sources = new Set(
+    Object.values(outfit).map((item) => {
+      const source = sourceOf.get(item);
+      if (source === undefined) throw new Error(`[wuwa] ${id}: its wardrobe has no item ${item}`);
+      return source;
+    }),
+  );
+  setWardrobe(id, { ...wardrobe, outfit, pending: true });
+  // The last change asked for is the one drawn: an earlier one still loading gives way
+  const current = () =>
+    staged.get(id) === character && wuwaStage.getState().wardrobes[id]?.outfit === outfit;
+  try {
+    const missing = [...sources].filter((source) => !dressed.models.has(source));
+    const loaded = await Promise.all(
+      missing.map((model) => loadWuwaWardrobeModel(dressed, model, 'high')),
+    );
+    if (!current()) return;
+    const leader = dress(id, character);
+    const entities = loaded.map((model) => model.source.entity);
+    await preloadEntities([character.entity, ...entities]);
+    for (const entity of entities) {
+      entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = true;
+    }
+    if (!current()) return;
+    if (character.animated?.entity !== leader?.source.entity) {
+      await followLeader(id, character, leader);
+    }
+  } finally {
+    if (current()) setWardrobe(id, { ...wuwaStage.getState().wardrobes[id], pending: false });
+  }
+}
+
+// The body's clips are those of the model its face is of: a change of face is a change of clips
+async function followLeader(
+  id: string,
+  character: StagedCharacter,
+  leader: WuwaWardrobeModel | undefined,
+): Promise<void> {
+  if (character.animated) playGraph(character.animated.entity, undefined);
+  character.animated = leader && {
+    entity: leader.source.entity,
+    assetId: leader.assetId,
+    clips: setFile(leader.clips) ? leader.clips : undefined,
+  };
+  const state = wuwaStage.getState();
+  const playback = state.playback[id];
+  wuwaStage.setState({
+    clips: { ...state.clips, [id]: [] },
+    playback: playback ? { ...state.playback, [id]: { ...playback, clip: '' } } : state.playback,
+  });
+  if (character.animated?.clips) await standInIdle(id, character, character.animated.clips);
 }
 
 function updatePartRow(id: string, part: string, change: Partial<WuwaPartRow>): void {
@@ -886,9 +1048,7 @@ async function loadAttachment(
       return;
     }
     const replaces =
-      attachment.kind === 'extra' && attachment.skinned
-        ? wuwaReplacedParts(character.parts, preset)
-        : [];
+      attachment.kind === 'extra' && attachment.skinned ? wuwaReplacedSections(preset) : [];
     character.attachments.set(attachment.id, { entity, replaces });
     bindClips(id, character, attachment.id);
     updateAttachmentRow(id, attachment.id, { status: 'ready' });

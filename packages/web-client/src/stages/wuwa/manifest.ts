@@ -39,6 +39,10 @@ const SHARED = /^(_materials\/[^/]+\.json|_textures\/.+\.(ktx2|png|hdr))$/;
 const ROSTER = /^roster\.json$/;
 // The models a character carries (preset.json `attachments`), its own or shared, and their presets
 const ATTACHMENTS = /^([^_/][^/]*\/attachments|_attachments)\/.+\.(glb|json)$/;
+// The wardrobe of each body type (the garments worn on its complete body): its index, and each
+// model's preset, glb and clips
+const WARDROBE =
+  /^_wardrobe\/[^/]+\/(index\.json|[^/]+\/(preset\.json|[^/]+\.glb|clips\/(index\.json|[^/]+\.glb)))$/;
 
 export function isWuwaAsset(path: string): boolean {
   return (
@@ -47,7 +51,8 @@ export function isWuwaAsset(path: string): boolean {
     CHARACTER_CLIPS.test(path) ||
     SHARED.test(path) ||
     ROSTER.test(path) ||
-    ATTACHMENTS.test(path)
+    ATTACHMENTS.test(path) ||
+    WARDROBE.test(path)
   );
 }
 

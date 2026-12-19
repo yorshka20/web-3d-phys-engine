@@ -42,6 +42,7 @@ import {
 } from './attachmentClips';
 import { attachWuwaClips, type WuwaClipFile } from './clips';
 import { loadWuwaModel, readWuwaPreset } from './model';
+import { wuwaSectionId } from './parts';
 
 /**
  * Where an attachment rides on its carrier: for a rigid one a node of the carrier's pose (its
@@ -116,21 +117,17 @@ export function wuwaAttachmentPlace(
 }
 
 /**
- * The carrier's parts a skinned outfit mesh draws again in a form of its own (Daniya's burst
+ * The carrier's sections a skinned outfit mesh draws again in a form of its own (Daniya's burst
  * splits her body into `_Body` and `_Up1` / `_Up2`, each a copy of some of her sections): those
- * whose part id is one of its sections' main slot without `MI_`. Drawn together, the two copies
- * fight over the same depth, so showing the mesh takes these parts off the carrier.
+ * of its own sections' main slots, without `MI_` (wuwaSectionId). Drawn together, the two copies
+ * fight over the same depth, so showing the mesh takes these sections off the carrier.
  */
-export function wuwaReplacedParts(
-  carrierParts: readonly { id: string }[],
-  attachment: WuwaPreset,
-): string[] {
-  const own = new Set(
-    attachment.sections.flatMap((section) =>
-      section.passes[0] ? [section.passes[0].replace(/^MI_/, '')] : [],
+export function wuwaReplacedSections(attachment: WuwaPreset): string[] {
+  return [
+    ...new Set(
+      attachment.sections.flatMap((section) => (section.passes[0] ? [wuwaSectionId(section)] : [])),
     ),
-  );
-  return carrierParts.filter((part) => own.has(part.id)).map((part) => part.id);
+  ];
 }
 
 export interface WuwaAttachmentLoad {

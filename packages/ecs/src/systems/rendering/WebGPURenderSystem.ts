@@ -810,12 +810,15 @@ export class WebGPURenderSystem extends System {
           );
       mesh.primitives.forEach((primitive, primitiveIndex) => {
         const material = renderComponent.materialOf(primitive.material);
+        // The entity's own triangles of the primitive are a geometry of its own
+        const ownGeometry = renderComponent.geometryOf(instanceIndex, primitiveIndex);
+        const assetGeometryId = gltfGeometryId(assetId, instance.meshIndex, primitiveIndex);
         const draw: RenderData = {
           entityId: entity.numericId,
           type: 'gltf',
           assetId,
-          geometryId: gltfGeometryId(assetId, instance.meshIndex, primitiveIndex),
-          geometryData: primitive.geometry,
+          geometryId: ownGeometry ? `${assetGeometryId}_e${entity.id}` : assetGeometryId,
+          geometryData: ownGeometry ?? primitive.geometry,
           uniformKey,
           worldMatrix,
           normalMatrix,
