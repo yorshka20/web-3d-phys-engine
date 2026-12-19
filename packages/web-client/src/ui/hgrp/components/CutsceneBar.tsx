@@ -10,7 +10,7 @@ import {
 import { closeCutscene } from '../cutscene';
 import { useCutsceneName } from './CutsceneList';
 import { useCutscenes, useCutsceneTime } from './hooks';
-import { megabytes, ProgressBar } from './LoadProgress';
+import { megabytes, ProgressBar } from '../../workbench/LoadProgress';
 import { useMessages } from './messages';
 
 const SPEEDS = [0.25, 0.5, 1, 2] as const;

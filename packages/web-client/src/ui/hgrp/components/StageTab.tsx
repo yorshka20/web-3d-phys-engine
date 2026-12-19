@@ -1,4 +1,3 @@
-import { GRADING_PARAMS } from '@renderer/webGPU/renderer/passes/grading';
 import { Button, Dialog, Flex, TextField } from '@radix-ui/themes';
 import { Download, Save, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
@@ -11,23 +10,16 @@ import {
   saveCurrentLook,
   selectLookPreset,
 } from '../store';
-import {
-  ColorField,
-  LazyAccordion,
-  ResetButton,
-  SectionDefinition,
-  SelectField,
-  SliderField,
-  SwitchField,
-  Vec3Field,
-} from './ControlFields';
+import { LazyAccordion, SectionDefinition, SelectField, SliderField } from './ControlFields';
 import { useMessages } from './messages';
-import { usePreferences, useText, useWorkbench } from './hooks';
-import { ParamFields } from './ParamFields';
-import { PREFERENCES, resetPreferences, setPreference } from '../preferences';
+import { useText, useWorkbench } from './hooks';
 import { createHGRPRenderSettings } from '@hgrp/render/settings';
-
-const SHARPEN_FIELDS = ['sharpenAmount', 'sharpenRadius', 'sharpenThreshold', 'sharpenTaps'];
+import {
+  BloomFields,
+  ImageFilterFields,
+  LightingFields,
+  PostFields,
+} from '../../workbench/sceneFields';
 
 /** The picture: the look presets, and the light and the post chain a look is made of. */
 export function StageTab() {
@@ -40,10 +32,8 @@ export function StageTab() {
   const t = m.stage;
   const tx = useText();
   const [lookName, setLookName] = useState(t.defaultLookName);
-  const image = usePreferences((state) => state.image);
 
-  const { sceneSettings, bloomSettings, gradingSettings, hgrpRenderSettings } =
-    getStageDebugOptions();
+  const { hgrpRenderSettings } = getStageDebugOptions();
   const currentLook = looks.find((entry) => entry.id === activeLookId);
   const canDelete = Boolean(currentLook && !currentLook.builtin);
 
@@ -102,7 +92,15 @@ export function StageTab() {
       title: t.lighting,
       defaultOpen: true,
       render: () => (
-        <div className="hgrp-field-list">
+        <LightingFields
+          onChange={bump}
+          onReset={() => {
+            resetLookSection('lighting');
+            // No look holds it: the family's own default
+            hgrpRenderSettings.hairOverBrowOpacity = createHGRPRenderSettings().hairOverBrowOpacity;
+            bump();
+          }}
+        >
           <SliderField
             label={t.bangsOverBrows}
             value={hgrpRenderSettings.hairOverBrowOpacity}
@@ -114,262 +112,39 @@ export function StageTab() {
               bump();
             }}
           />
-          <Vec3Field
-            label={t.lightDirection}
-            value={sceneSettings.lightDirection}
-            min={-1}
-            max={1}
-            step={0.01}
-            onChange={(next) => {
-              sceneSettings.lightDirection = next;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.lightIntensity}
-            value={sceneSettings.lightIntensity}
-            min={0}
-            max={3}
-            step={0.01}
-            onChange={(v) => {
-              sceneSettings.lightIntensity = v;
-              bump();
-            }}
-          />
-          <ColorField
-            label={t.lightColor}
-            value={sceneSettings.lightColor}
-            onChange={(next) => {
-              sceneSettings.lightColor = [next[0], next[1], next[2]];
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.ambientIntensity}
-            value={sceneSettings.ambientIntensity}
-            min={0}
-            max={1.5}
-            step={0.01}
-            onChange={(v) => {
-              sceneSettings.ambientIntensity = v;
-              bump();
-            }}
-          />
-          <SwitchField
-            label={t.selfShadow}
-            checked={sceneSettings.shadow.enabled}
-            onCheckedChange={(v) => {
-              sceneSettings.shadow.enabled = v;
-              bump();
-            }}
-          />
-          {sceneSettings.shadow.enabled && (
-            <>
-              <SliderField
-                label={t.shadowStrength}
-                value={sceneSettings.shadow.strength}
-                min={0}
-                max={1}
-                step={0.01}
-                onChange={(v) => {
-                  sceneSettings.shadow.strength = v;
-                  bump();
-                }}
-              />
-              <SliderField
-                label={t.depthBias}
-                value={sceneSettings.shadow.depthBias}
-                min={0}
-                max={0.01}
-                step={0.0001}
-                onChange={(v) => {
-                  sceneSettings.shadow.depthBias = v;
-                  bump();
-                }}
-              />
-              <SliderField
-                label={t.normalBias}
-                value={sceneSettings.shadow.normalBias}
-                min={0}
-                max={6}
-                step={0.1}
-                onChange={(v) => {
-                  sceneSettings.shadow.normalBias = v;
-                  bump();
-                }}
-              />
-            </>
-          )}
-          <ResetButton
-            label={m.settings.reset}
-            onClick={() => {
-              resetLookSection('lighting');
-              // No look holds it: the family's own default
-              hgrpRenderSettings.hairOverBrowOpacity =
-                createHGRPRenderSettings().hairOverBrowOpacity;
-              bump();
-            }}
-          />
-        </div>
+        </LightingFields>
       ),
     },
     {
       id: 'post',
       title: t.post,
       render: () => (
-        <div className="hgrp-field-list">
-          <SliderField
-            label={t.exposure}
-            value={sceneSettings.exposure}
-            min={0.1}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              sceneSettings.exposure = v;
-              bump();
-            }}
-          />
-          <ParamFields
-            schema={GRADING_PARAMS}
-            values={gradingSettings}
-            labels={t}
-            onChange={(name, value) => {
-              (gradingSettings as Record<string, unknown>)[name] = value;
-              bump();
-            }}
-          />
-          <ResetButton
-            label={m.settings.reset}
-            onClick={() => {
-              resetLookSection('grading');
-              bump();
-            }}
-          />
-        </div>
+        <PostFields
+          onChange={bump}
+          onReset={() => {
+            resetLookSection('grading');
+            bump();
+          }}
+        />
       ),
     },
     {
       // Preferences, not parts of the look: they stay as the looks change
       id: 'image-filters',
       title: t.imageFilters,
-      render: () => (
-        <div className="hgrp-field-list">
-          <ParamFields
-            schema={PREFERENCES.image}
-            values={image}
-            onChange={(name, value) => setPreference('image', name, value)}
-            labels={t}
-            optionLabels={{ ...m.settings.antiAliasing, ...t.sharpenTapOptions }}
-            // What tunes a filter shows while the filter is on
-            fields={[
-              'antiAliasing',
-              ...(image.antiAliasing.startsWith('taa') ? ['taaBlend'] : []),
-              'sharpen',
-              ...(image.sharpen ? SHARPEN_FIELDS : []),
-            ]}
-          />
-          <ResetButton label={m.settings.reset} onClick={() => resetPreferences('image')} />
-        </div>
-      ),
+      render: () => <ImageFilterFields />,
     },
     {
       id: 'bloom',
       title: t.bloom,
       render: () => (
-        <div className="hgrp-field-list">
-          <SliderField
-            label={t.threshold}
-            value={bloomSettings.threshold}
-            min={0}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.threshold = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.characterThreshold}
-            value={bloomSettings.characterThreshold}
-            min={0}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.characterThreshold = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.characterIntensity}
-            value={bloomSettings.characterIntensity}
-            min={0}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.characterIntensity = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.intensity}
-            value={bloomSettings.intensity}
-            min={0}
-            max={4}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.intensity = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.subtract}
-            value={bloomSettings.subtract}
-            min={0}
-            max={1}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.subtract = v;
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.scatter}
-            value={bloomSettings.scatter}
-            min={0.05}
-            max={0.95}
-            step={0.01}
-            onChange={(v) => {
-              bloomSettings.scatter = v;
-              bump();
-            }}
-          />
-          <ColorField
-            label={t.tint}
-            value={bloomSettings.tint}
-            onChange={(next) => {
-              bloomSettings.tint = [next[0], next[1], next[2]];
-              bump();
-            }}
-          />
-          <SliderField
-            label={t.maxIterations}
-            value={bloomSettings.maxIterations}
-            min={1}
-            max={8}
-            step={1}
-            onChange={(v) => {
-              bloomSettings.maxIterations = v;
-              bump();
-            }}
-          />
-          <ResetButton
-            label={m.settings.reset}
-            onClick={() => {
-              resetLookSection('bloom');
-              bump();
-            }}
-          />
-        </div>
+        <BloomFields
+          onChange={bump}
+          onReset={() => {
+            resetLookSection('bloom');
+            bump();
+          }}
+        />
       ),
     },
   ];

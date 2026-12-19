@@ -760,6 +760,7 @@ export class WebGPURenderSystem extends System {
             vfx ? instanceEntityVfx(vfx, instanceIndex, vfxPreload?.contributions) : undefined,
           );
       mesh.primitives.forEach((primitive, primitiveIndex) => {
+        const material = renderComponent.materialOf(primitive.material);
         const draw: RenderData = {
           entityId: entity.numericId,
           type: 'gltf',
@@ -769,8 +770,8 @@ export class WebGPURenderSystem extends System {
           uniformKey,
           worldMatrix,
           normalMatrix,
-          material: ghost?.material ?? primitive.material,
-          materialKey: ghost?.materialKey ?? primitive.material.materialKey,
+          material: ghost?.material ?? material,
+          materialKey: ghost?.materialKey ?? material.materialKey,
           renderOrder: renderComponent.renderOrder,
           castShadow: renderComponent.castShadow,
           shadowOnly: unseen?.has(instanceIndex),

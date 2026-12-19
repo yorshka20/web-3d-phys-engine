@@ -10,7 +10,8 @@ import { mountSubtitles, type Subtitles } from '../cutscene/subtitles';
 import { registerShortcut } from '../shortcuts';
 import { closeEditor, editor } from './editor';
 import { frameSampleStore } from './frameSample';
-import { getWorkbenchWorld, workbench } from './store';
+import { workbench } from './store';
+import { getWorkbenchWorld } from '../workbench/world';
 
 /** The cutscene's time, sampled each frame while shown. */
 export const cutsceneTime = frameSampleStore(hgrpCutsceneTime);

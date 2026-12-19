@@ -1,10 +1,12 @@
 import { Button, Dialog, Flex, Heading, Link, Separator, Text } from '@radix-ui/themes';
 import type { ReactNode } from 'react';
-import { useMessages } from './messages';
+import { type Messages, useMessages } from './messages';
 
 interface AboutDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // The notice's wording when the stage is not the HGRP one
+  text?: Messages['about'];
 }
 
 const MAINTAINER_GITHUB = 'https://github.com/yorshka20';
@@ -54,8 +56,9 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 // The site's notice: what the project is, who owns what it shows and how to ask for removal,
 // what viewing costs, and the software it is built on. Opens by itself on a first visit
 // (store: aboutOpen).
-export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
-  const t = useMessages().about;
+export function AboutDialog({ open, onOpenChange, text }: AboutDialogProps) {
+  const own = useMessages().about;
+  const t = text ?? own;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Content maxWidth="560px">

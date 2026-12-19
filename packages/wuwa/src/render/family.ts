@@ -1,0 +1,132 @@
+import type { MaterialPipelineFacts } from '@renderer/material/types';
+import { BindGroupManager } from '@renderer/webGPU/core/BindGroupManager';
+import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
+import type { MaterialSource } from '@renderer/webGPU/core/MaterialBinder';
+import type {
+  FamilyDepthHooks,
+  ForwardStageGlobals,
+  MaterialDrawRoute,
+  MaterialFamily,
+} from '@renderer/webGPU/core/materialFamily';
+import type { MaterialDepthFacts } from '@renderer/webGPU/core/pipeline/types';
+import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
+import { WuwaMaterialBinder } from './binder';
+import type { WuwaMaterialDescriptor } from './material/descriptor';
+import { wuwaMaterialBindGroupLayout } from './resources';
+import { isWuwaShaderId, wuwaShaderModules } from './shaderModules';
+import { wuwaShaderFragment } from './shaders/fragments';
+import { WUWA_STAGE_LIST, WuwaForwardStage } from './WuwaForwardStage';
+
+// The family draws no particles and clips no depth: those hooks are never reached for its
+// materials, so reaching one is a wiring error.
+
+// The depth passes compile their dissolve entries into every family's module, clipping or not:
+// a clip that keeps every pixel stands in, and no pipeline of the family's ever uses it
+const KEEP_ALL_CLIP_WGSL = `
+struct DepthClipVertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) texcoord_0: vec2<f32>,
+    @location(1) texcoord_1: vec2<f32>,
+    @location(2) world_position: vec3<f32>,
+}
+
+fn depth_clip(input: DepthClipVertexOutput, view_matrix: mat4x4<f32>, object_position: vec3<f32>) {}
+`;
+function unsupported(what: string): never {
+  throw new Error(`[wuwa] the material family has no ${what}`);
+}
+
+/** The WuwaMaterial family (MSM_ToonCommon / Hair / Face and the eye), as the renderer draws it. */
+export class WuwaMaterialFamily implements MaterialFamily {
+  readonly materialType = 'wuwa';
+
+  private readonly binder = new WuwaMaterialBinder();
+
+  @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
+
+  ownsShaderId(id: string): boolean {
+    return isWuwaShaderId(id);
+  }
+
+  shaderModules(): ShaderModule[] {
+    return wuwaShaderModules();
+  }
+
+  deriveShaderModule(): ShaderModule | undefined {
+    return undefined;
+  }
+
+  shaderFragment(path: string, lookup: (path: string) => string | undefined): string | undefined {
+    return wuwaShaderFragment(path, lookup);
+  }
+
+  // The opaque and alpha-tested main passes write depth; the glass, blended over what is behind
+  // it, tests against it only. The stencil passes (HET, HETA_, FS_) are the forward stage's
+  // (WuwaBangsPasses)
+  pipelineFacts(facts: MaterialPipelineFacts): MaterialDepthFacts {
+    return { depthWrite: facts.alphaMode !== 'blend', depthCompare: 'less', stencil: 'none' };
+  }
+
+  stencilState(): Partial<GPUDepthStencilState> {
+    return {};
+  }
+
+  materialLayout(): GPUBindGroupLayout {
+    return wuwaMaterialBindGroupLayout(this.bindGroupManager);
+  }
+
+  bindMaterial(source: MaterialSource): GPUBindGroup {
+    return this.binder.ensureMaterialBindGroup(source);
+  }
+
+  particleShaderId(): string {
+    return unsupported('particle shader');
+  }
+
+  route(descriptor: MaterialPipelineFacts): MaterialDrawRoute {
+    const material = descriptor as WuwaMaterialDescriptor;
+    if (material.hidden) return {};
+    const { bangs } = material;
+    const stageLists: string[] = [];
+    const blend = material.alphaMode === 'blend';
+    // A glass's hull would show through the whole of it: the glass lays no depth over the hull's
+    // back faces
+    if (material.outline && !blend) stageLists.push(WUWA_STAGE_LIST.outline);
+    if (bangs?.stencil) stageLists.push(WUWA_STAGE_LIST.stencil);
+    if (bangs?.faceShadow) stageLists.push(WUWA_STAGE_LIST.faceShadow);
+    if (bangs?.faceShadowStrength !== undefined) stageLists.push(WUWA_STAGE_LIST.faceShadowed);
+    if (bangs?.hairThrough) stageLists.push(WUWA_STAGE_LIST.hairThrough);
+    if (blend) return { walk: 'transparent', stageLists };
+    // A hair with a HETA pass draws in the stage, around the HET stamp (WuwaBangsPasses)
+    return { walk: bangs?.hairThrough ? undefined : 'opaque', stageLists };
+  }
+
+  createForwardStage(globals: ForwardStageGlobals): WuwaForwardStage {
+    return new WuwaForwardStage(globals);
+  }
+
+  readonly depth: FamilyDepthHooks = {
+    // The glass lays no depth: what is behind it still draws, and shows through
+    inDepthPrepass: (material) => {
+      const wuwa = material as WuwaMaterialDescriptor;
+      return !wuwa.hidden && wuwa.alphaMode !== 'blend';
+    },
+    castsCharacterShadow: (material) => {
+      const wuwa = material as WuwaMaterialDescriptor;
+      return !wuwa.hidden && wuwa.castShadow && wuwa.alphaMode !== 'blend';
+    },
+    // An alpha-tested part casts as a solid: the cutout pass binds the renderer's own layout,
+    // which the family's group 2 does not follow
+    shadowCutout: () => false,
+    bindShadowCutout: () => unsupported('shadow cutout'),
+    clips: () => false,
+    clipWgsl: () => KEEP_ALL_CLIP_WGSL,
+    clipLayout: () => unsupported('depth clip'),
+    bindClip: () => unsupported('depth clip'),
+  };
+}
+
+/** The wuwa material family, registered by the stage that boots the renderer. */
+export function createWuwaMaterialFamily(): MaterialFamily {
+  return new WuwaMaterialFamily();
+}

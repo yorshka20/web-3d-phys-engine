@@ -12,6 +12,7 @@ import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
 import gltfSkinningShader from '../../core/shaders/core/gltf_skinning.wgsl';
+import unityUvShader from '../../core/shaders/core/unity_uv.wgsl';
 import characterShadowShader from '../../core/shaders/passes/character_shadow.wgsl';
 import { BufferType } from '../../core/types';
 import { BufferManager } from '../../core/BufferManager';
@@ -349,7 +350,7 @@ export class CharacterShadowPass {
     if (!shaderModule) {
       shaderModule = this.device.createShaderModule({
         label: 'character_shadow_shader',
-        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${depth.clipWgsl()}\n${characterShadowShader}`,
+        code: `${gltfMorphingShader}\n${gltfSkinningShader}\n${unityUvShader}\n${depth.clipWgsl()}\n${characterShadowShader}`,
       });
       this.shaderModules.set(family, shaderModule);
     }

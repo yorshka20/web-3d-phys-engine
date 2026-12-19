@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 import { aliasesOf, sourcePlugins } from '../../scripts/vite-sources.ts';
 import { hgrpAssetManifestDevPlugin } from './hgrpAssets.ts';
 import { polyHavenAssetsDevPlugin } from './polyHavenAssets.ts';
+import { wuwaAssetManifestDevPlugin } from './wuwaAssets.ts';
 
 const packageJson = fs.readJSONSync(resolve(import.meta.dirname, '../../package.json'));
 
@@ -76,35 +77,47 @@ const HGRP_CHUNKS: ChunkGroup[] = [
   { name: 'content', test: /[\\/]packages[\\/](hgrp|reaction)[\\/]src[\\/]/ },
   { name: 'app', test: (id) => APP.test(id) && !HGRP_UI.test(id) },
 ];
+// The wuwa page's layers: the same, its content the wuwa package and the HGRP reader it shares
+const WUWA_CHUNKS: ChunkGroup[] = [
+  { name: 'engine', test: (id) => ENGINE.test(id) && !BASIS.test(id) },
+  { name: 'content', test: /[\\/]packages[\\/](wuwa|hgrp)[\\/]src[\\/]/ },
+  { name: 'app', test: APP },
+];
+// The published pages, by build mode (`--mode hgrp`, `--mode wuwa`): each its own entry alone
+const PAGES: Record<string, { entry: string; chunks: ChunkGroup[] }> = {
+  hgrp: { entry: 'hgrp.html', chunks: HGRP_CHUNKS },
+  wuwa: { entry: 'wuwa.html', chunks: WUWA_CHUNKS },
+};
 
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
-// DEV_HTTP=1 serves plain http instead, a secure context on localhost only: for a browser
-// that cannot take the tailnet name, such as an embedded one
-const plainHttp = process.env.DEV_HTTP === '1';
-const devCert =
-  !plainHttp &&
-  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.crt')) &&
-  fs.existsSync(resolve(import.meta.dirname, '.certs/dev.key'))
-    ? {
-        cert: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.crt')),
-        key: fs.readFileSync(resolve(import.meta.dirname, '.certs/dev.key')),
-      }
+// The dev server speaks plain http, a secure context on localhost only; DEV_HTTPS=1
+// (`pnpm dev:https`) serves https for other devices: with that pair when it is there, else with a
+// self-signed certificate
+function devCertificate() {
+  const cert = resolve(import.meta.dirname, '.certs/dev.crt');
+  const key = resolve(import.meta.dirname, '.certs/dev.key');
+  return fs.existsSync(cert) && fs.existsSync(key)
+    ? { cert: fs.readFileSync(cert), key: fs.readFileSync(key) }
     : undefined;
+}
 
 export default defineConfig(({ mode, command }) => {
+  const https = command === 'serve' && process.env.DEV_HTTPS === '1';
+  const devCert = https ? devCertificate() : undefined;
   return {
     base: '/',
     // Dev server only: SharedArrayBuffer needs a secure context, and plain http is one only on
     // localhost. Chrome withholds cross-origin isolation from a page whose certificate was
-    // clicked through, so the cert must be trusted: a `tailscale cert` pair in .certs/ (see
-    // below), else a self-signed one that only works on localhost-class origins
+    // clicked through, so with DEV_HTTPS=1 the cert must be trusted: a `tailscale cert` pair in
+    // .certs/ (see above), else a self-signed one that only works on localhost-class origins
     plugins: [
       react(),
       ...sourcePlugins(),
       hgrpAssetManifestDevPlugin(),
       polyHavenAssetsDevPlugin(),
-      ...(command === 'serve' && !devCert && !plainHttp ? [basicSsl()] : []),
+      wuwaAssetManifestDevPlugin(),
+      ...(https && !devCert ? [basicSsl()] : []),
     ],
     worker: {
       // Module workers: the asset worker imports WebAssembly as an ES module (mikktspace), whose
@@ -129,9 +142,9 @@ export default defineConfig(({ mode, command }) => {
       assetsDir: 'assets',
       rolldownOptions: {
         treeshake: dropDiagnosticLogs,
-        // `--mode hgrp` builds the HGRP-only page alone (the published site); every other
-        // build is the development entry with all stages
-        input: resolve(import.meta.dirname, mode === 'hgrp' ? 'hgrp.html' : 'index.html'),
+        // `--mode hgrp` / `--mode wuwa` builds that published page alone; every other build is
+        // the development entry with all stages
+        input: resolve(import.meta.dirname, PAGES[mode]?.entry ?? 'index.html'),
         output: {
           keepNames: true,
           chunkFileNames: ({ name }) => `assets/${LAZY_CHUNK_NAMES[name] ?? name}-[hash].js`,
@@ -140,7 +153,7 @@ export default defineConfig(({ mode, command }) => {
           // imports the app, so the split cannot form a chunk cycle (the reason ecs and renderer
           // stay unsplit).
           codeSplitting: {
-            groups: layered([...VENDOR_CHUNKS, ...(mode === 'hgrp' ? HGRP_CHUNKS : [])]),
+            groups: layered([...VENDOR_CHUNKS, ...(PAGES[mode]?.chunks ?? [])]),
           },
         },
       },

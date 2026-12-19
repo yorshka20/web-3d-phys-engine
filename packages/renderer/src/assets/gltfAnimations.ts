@@ -17,6 +17,9 @@ import { readHumanoidClipExtras } from '@animation/humanoid/clip';
 // character's node hierarchy, no meshes, and one animation — is joined onto a model by node
 // PATH: the node names from the scene root down, the root itself excluded so a clip exported
 // under another prefab name still matches. It is the key the baker matched the Unity curves on.
+// A scene root is joined by its own name, `/<name>` (no path below a root starts with `/`): a
+// document whose scene holds several roots (a UE skeleton's root bone beside the mesh nodes
+// whose morph weights a clip drives) has no prefab name to strip.
 
 export function convertGLTFAnimations(
   animations: readonly Animation[],
@@ -141,6 +144,7 @@ function documentNodePaths(doc: Document): Map<Node, string> {
   const root = doc.getRoot();
   const scene = root.getDefaultScene() ?? root.listScenes()[0];
   for (const node of scene?.listChildren() ?? []) {
+    paths.set(node, `/${node.getName()}`);
     visit(node, '');
   }
   return paths;
@@ -170,7 +174,9 @@ export function modelNodePaths(model: GLTFModel): Map<string, number> {
   if (!model.nodes || !model.roots) {
     throw new Error('the model carries no node hierarchy to join clips onto');
   }
-  return nodePaths(model.nodes, model.roots);
+  const paths = nodePaths(model.nodes, model.roots);
+  for (const root of model.roots) paths.set(`/${model.nodes[root].name}`, root);
+  return paths;
 }
 
 // Append a clip document's animations to a rigged model, channels re-addressed to the model's

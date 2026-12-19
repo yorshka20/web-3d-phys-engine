@@ -39,7 +39,9 @@
       "@reaction": ["./packages/reaction/src"],
       "@reaction/*": ["./packages/reaction/src/*"],
       "@hgrp": ["./packages/hgrp/src"],
-      "@hgrp/*": ["./packages/hgrp/src/*"]
+      "@hgrp/*": ["./packages/hgrp/src/*"],
+      "@wuwa": ["./packages/wuwa/src"],
+      "@wuwa/*": ["./packages/wuwa/src/*"]
     }
   },
   "include": [

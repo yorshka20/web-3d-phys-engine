@@ -13,14 +13,8 @@ import { cutsceneTime } from '../cutscene';
 import { editor, editorTime, type EditorState } from '../editor';
 import { type PerformanceView, performanceView } from '../performance';
 import { preferences, type PreferenceState } from '../preferences';
-import {
-  firstPersonView,
-  playhead,
-  type ViewBasis,
-  viewBasis,
-  workbench,
-  type WorkbenchState,
-} from '../store';
+import { firstPersonView, playhead, workbench, type WorkbenchState } from '../store';
+import { type ViewBasis, viewBasis } from '../../workbench/world';
 
 /** Subscribes a component to one slice of the workbench; it re-renders when that slice changes. */
 export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {

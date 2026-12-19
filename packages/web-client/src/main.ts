@@ -10,11 +10,14 @@ import {
   REACTION_CAMERA,
   reactionRendererExtensions,
 } from './stages/reaction';
+import { createWuwaStage, WUWA_CAMERA, wuwaRendererExtensions } from './stages/wuwa';
 import { mountCameraPanel } from './ui/cameraPanel';
 import { registerDebugTab } from './ui/debugPanel';
 import { createEntityTab } from './ui/entityTab';
 import { mountFactoryUI } from './ui/factory/mount';
 import { mountHGRPWorkbench } from './ui/hgrp/mount';
+import { mountWuwaWorkbench } from './ui/wuwa/mount';
+import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { mountReactionUI } from './ui/reaction/mount';
 import { mountShortcutHint } from './ui/shortcuts';
 import { createSpawnTab } from './ui/spawnTab';
@@ -34,14 +37,13 @@ window.addEventListener('load', () => {
     debugChrome,
     // The factory's grid starts at the origin, where the axes would stand among the buildings;
     // the HGRP workbench shows them on request
-    coordinate: stage !== 'factory' && stage !== 'hgrp',
+    coordinate: stage !== 'factory' && stage !== 'hgrp' && stage !== 'wuwa',
     // The HGRP workbench frames its subject itself; a marker at the orbit target only covers it.
     // The factory's tools take the marker's key
-    targetIndicator: stage !== 'hgrp' && stage !== 'factory',
+    targetIndicator: stage !== 'hgrp' && stage !== 'factory' && stage !== 'wuwa',
     // The factory frames no character, and its digits are the build hotbar
     cameraShortcuts: stage !== 'factory',
-    // Every stage may draw the HGRP effect library's materials
-    rendererExtensions: { ...hgrpRendererExtensions(), ...reactionRendererExtensions() },
+    rendererExtensions: rendererExtensions(),
   });
 });
 
@@ -55,7 +57,8 @@ type Stage =
   | 'hgrp'
   | 'particles'
   | 'factory'
-  | 'reaction';
+  | 'reaction'
+  | 'wuwa';
 
 const stages: Stage[] = [
   'geometry',
@@ -68,6 +71,7 @@ const stages: Stage[] = [
   'particles',
   'factory',
   'reaction',
+  'wuwa',
 ];
 
 function resolveStage(): Stage {
@@ -95,6 +99,7 @@ const stageCameraConfig: Partial<Record<Stage, CameraConfig>> = {
   particles: PARTICLES_CAMERA,
   factory: FACTORY_CAMERA,
   reaction: REACTION_CAMERA,
+  wuwa: WUWA_CAMERA,
 };
 
 // For the stages without UI of their own
@@ -133,6 +138,8 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
     case 'particles':
       await createParticlesStage(world);
       break;
+    case 'wuwa':
+      return createWuwaStage(world, mountWuwaWorkbench);
     case 'reaction':
       return createReactionStage(world, mountReactionUI);
     case 'factory':
@@ -143,4 +150,18 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
     default:
       break;
   }
+}
+
+// Every stage may draw the HGRP effect library's materials, and the wuwa characters'. The HGRP
+// and reaction sets hand over the same reaction library: the renderer takes it once
+function rendererExtensions(): RendererExtensions {
+  const hgrp = hgrpRendererExtensions();
+  return {
+    ...hgrp,
+    ...reactionRendererExtensions(),
+    materialFamilies: [
+      ...(hgrp.materialFamilies ?? []),
+      ...(wuwaRendererExtensions().materialFamilies ?? []),
+    ],
+  };
 }

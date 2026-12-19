@@ -146,15 +146,16 @@ interface SwitchFieldProps {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
 }
 
-export function SwitchField({ label, checked, onCheckedChange }: SwitchFieldProps) {
+export function SwitchField({ label, checked, onCheckedChange, disabled }: SwitchFieldProps) {
   return (
     <label className="hgrp-field-row">
       <span className="hgrp-field-label" title={label}>
         {label}
       </span>
-      <Switch size="1" checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch size="1" checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </label>
   );
 }
@@ -235,7 +236,7 @@ function clamp01(n: number): number {
   return Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
 }
 
-function floatToHex(color: readonly number[]): string {
+export function floatToHex(color: readonly number[]): string {
   const hex = (v: number) =>
     Math.round(clamp01(v) * 255)
       .toString(16)
@@ -243,7 +244,7 @@ function floatToHex(color: readonly number[]): string {
   return `#${hex(color[0])}${hex(color[1])}${hex(color[2])}`;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
+export function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
   const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
