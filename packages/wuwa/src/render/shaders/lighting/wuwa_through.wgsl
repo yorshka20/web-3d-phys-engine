@@ -7,11 +7,29 @@ const WUWA_THROUGH_SHEER: f32 = 1.0;
 const WUWA_THROUGH_TRANSLUCENT: f32 = 2.0;
 
 // The step a pipeline draws (WuwaThroughPasses sets it): the opaque walk, which keeps the texels
-// nothing shows through; the nearest layer's depth; the tint laid on what is behind; the surface
+// nothing shows through; the nearest layer's depth; the tint laid on what is behind; the surface;
+// the walk's own depth, laid ahead of it (WuwaDepthPredraw)
 override WUWA_THROUGH_STEP: u32 = 0u;
 const WUWA_STEP_WALK: u32 = 0u;
 const WUWA_STEP_DEPTH: u32 = 1u;
 const WUWA_STEP_TINT: u32 = 2u;
+const WUWA_STEP_PREDRAW: u32 = 4u;
+
+// Whether the step keeps what the opaque walk keeps
+fn wuwa_step_walks() -> bool {
+    return WUWA_THROUGH_STEP == WUWA_STEP_WALK || WUWA_THROUGH_STEP == WUWA_STEP_PREDRAW;
+}
+
+// Whether the step lays depth only: a fragment is done once it has clipped
+fn wuwa_step_depth_only() -> bool {
+    return WUWA_THROUGH_STEP == WUWA_STEP_DEPTH || WUWA_THROUGH_STEP == WUWA_STEP_PREDRAW;
+}
+
+// The pre-draw of a material that clips nothing: with no discard its early depth test holds
+@fragment
+fn fs_depth_solid() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
 
 // The share of UE's dither (its noise uniform over 0.8333) that keeps a texel of sheer cloth:
 // `eased` is the opacity over Wet_OpacityPowerMin..Max
@@ -21,7 +39,7 @@ fn wuwa_sheer_coverage(eased: f32) -> f32 {
 
 // Drops the sheer cloth's texels the step does not draw
 fn wuwa_sheer_clip(coverage: f32) {
-    let least = select(1.0 / 255.0, 0.999, WUWA_THROUGH_STEP == WUWA_STEP_WALK);
+    let least = select(1.0 / 255.0, 0.999, wuwa_step_walks());
     if coverage < least {
         discard;
     }

@@ -17,8 +17,6 @@ import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent
 import { World } from '@ecs/core/ecs/World';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import { PropWorldSystem } from '@ecs/systems/physics/props/main/PropWorldSystem';
-import type { WebGPURenderSystem } from '@ecs/systems/rendering/WebGPURenderSystem';
-import { isMobileDevice } from '@ecs/utils/platform';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { AnimationClip } from '@animation/clip/types';
@@ -222,7 +220,6 @@ import { captureScene, type ScreenshotOutcome } from '../workbench/screenshot';
 import {
   connectWorkbenchWorld,
   getActiveCameraComponents,
-  workbenchLoop,
   workbenchWorld,
 } from '../workbench/world';
 import { motionFileId } from './motionFile';
@@ -323,25 +320,13 @@ export interface WorkbenchLayoutState {
   inspectorOpen: boolean;
   inspectorTab: InspectorTabId;
   fpsVisible: boolean;
-  frameCap: FrameCap;
   // Ticks a simulated second the loose props are stepped at
   physicsRate: PropRate;
-  pixelRatio: PixelRatio;
   // The bone cloth under clips borrowed from another character (own clips never simulate it)
   clothOwnClips: boolean;
   clothBorrowedClips: boolean;
   stateMachineOpen: boolean;
 }
-
-/** The render frame rate cap; 0 renders at the display's own rate. */
-export type FrameCap = 0 | 30 | 60;
-
-export const FRAME_CAPS: readonly FrameCap[] = [30, 60, 0];
-
-/** Canvas pixels per CSS pixel; 0 is the device's own ratio. */
-export type PixelRatio = 0 | 0.5 | 0.75 | 1 | 1.5 | 2;
-
-export const PIXEL_RATIOS: readonly PixelRatio[] = [0.5, 0.75, 1, 1.5, 2, 0];
 
 const LAYOUT_STORAGE_KEY = 'hgrp-workbench-layout-v2';
 
@@ -356,10 +341,7 @@ function layoutDefaults(): WorkbenchLayoutState {
     inspectorOpen: false,
     inspectorTab: 'stage',
     fpsVisible: true,
-    frameCap: 0,
     physicsRate: 30,
-    // A phone's native ratio (3 on most) draws more pixels than a desktop 1080p screen
-    pixelRatio: isMobileDevice() ? 2 : 0,
     // Off until the user turns it on: the cloth is a GPU pass of its own, which a phone cannot
     // spare
     clothOwnClips: false,
@@ -393,15 +375,9 @@ function readLayoutMemory(): WorkbenchLayoutState {
         ? parsed.inspectorTab
         : defaults.inspectorTab,
       fpsVisible: typeof parsed.fpsVisible === 'boolean' ? parsed.fpsVisible : defaults.fpsVisible,
-      frameCap: FRAME_CAPS.includes(parsed.frameCap as FrameCap)
-        ? (parsed.frameCap as FrameCap)
-        : defaults.frameCap,
       physicsRate: PROP_RATES.includes(parsed.physicsRate as PropRate)
         ? (parsed.physicsRate as PropRate)
         : defaults.physicsRate,
-      pixelRatio: PIXEL_RATIOS.includes(parsed.pixelRatio as PixelRatio)
-        ? (parsed.pixelRatio as PixelRatio)
-        : defaults.pixelRatio,
       clothOwnClips:
         typeof parsed.clothOwnClips === 'boolean' ? parsed.clothOwnClips : defaults.clothOwnClips,
       clothBorrowedClips:
@@ -664,10 +640,8 @@ export function connectHGRPWorkbench(world: World): () => void {
   const disconnectWorld = connectWorkbenchWorld(world);
   connectPreferences(getActiveCameraComponents);
   const layout = readLayoutMemory();
-  workbenchLoop!.setRenderFrameRate(layout.frameCap);
   const props = propWorldOf(world);
   if (props) props.rate = layout.physicsRate;
-  renderSystemOf(world)?.setPixelRatio(layout.pixelRatio || undefined);
   for (const character of hgrpStage.characters) {
     character.ownClipCloth = layout.clothOwnClips;
     character.borrowedClipCloth = layout.clothBorrowedClips;
@@ -816,27 +790,11 @@ export function setFpsVisible(visible: boolean): void {
   setLayout({ fpsVisible: visible });
 }
 
-export function setFrameCap(cap: FrameCap): void {
-  workbenchLoop?.setRenderFrameRate(cap);
-  setLayout({ frameCap: cap });
-}
-
 function propWorldOf(world: World | undefined): PropWorldSystem | undefined {
   return (
     world?.getSystem<PropWorldSystem>(PropWorldSystem.systemName, SystemPriorities.RENDER) ??
     undefined
   );
-}
-
-function renderSystemOf(world: World | undefined): WebGPURenderSystem | undefined {
-  return (
-    world?.getSystem<WebGPURenderSystem>('WebGPURenderSystem', SystemPriorities.RENDER) ?? undefined
-  );
-}
-
-export function setPixelRatio(ratio: PixelRatio): void {
-  renderSystemOf(workbenchWorld)?.setPixelRatio(ratio || undefined);
-  setLayout({ pixelRatio: ratio });
 }
 
 export function setOwnClipCloth(on: boolean): void {
@@ -864,8 +822,6 @@ export function setPhysicsRate(rate: PropRate): void {
 /** Puts the rendering's share of the settings back to their defaults. */
 export function resetDisplayLayout(): void {
   const defaults = layoutDefaults();
-  setPixelRatio(defaults.pixelRatio);
-  setFrameCap(defaults.frameCap);
   setPhysicsRate(defaults.physicsRate);
   setFpsVisible(defaults.fpsVisible);
   setCutsceneLevels(defaults.cutsceneLevels);

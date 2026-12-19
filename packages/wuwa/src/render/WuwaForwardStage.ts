@@ -28,6 +28,7 @@ import {
   WuwaBangsPasses,
   wuwaOutsideStampStencil,
 } from './WuwaBangsPasses';
+import { WUWA_PREDRAW_LIST, WuwaDepthPredraw } from './WuwaDepthPredraw';
 import { WUWA_THROUGH_LIST, WuwaThroughPasses } from './WuwaThroughPasses';
 import { wuwaOutlineBindGroupLayout } from './resources';
 import { WUWA_OUTLINE_SHADER_ID } from './shaderModules';
@@ -39,6 +40,7 @@ export const WUWA_STAGE_LIST = {
    * opaque walk: what keeps a hull to the silhouette ring is its own part's depth, already down.
    */
   outline: 'outline',
+  ...WUWA_PREDRAW_LIST,
   ...WUWA_BANGS_LIST,
   ...WUWA_THROUGH_LIST,
 } as const;
@@ -63,13 +65,16 @@ export class WuwaForwardStage implements FamilyForwardStage {
   private readonly pipelines = new RenderPipelineCache(() => this.device);
   private readonly bangs: WuwaBangsPasses;
   private readonly through: WuwaThroughPasses;
+  private readonly predraw: WuwaDepthPredraw;
 
   constructor(private readonly globals: ForwardStageGlobals) {
     this.bangs = new WuwaBangsPasses(globals, this.binder);
     this.through = new WuwaThroughPasses(globals, this.binder);
+    this.predraw = new WuwaDepthPredraw(globals, this.binder);
   }
 
   async preload(draws: FamilyStageDraws): Promise<void> {
+    await this.predraw.preload(draws.get(WUWA_STAGE_LIST.depthPredraw) ?? NO_DRAWS);
     await this.bangs.preload(draws);
     await this.through.preload(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
@@ -82,6 +87,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
   }
 
   async prepare(draws: FamilyStageDraws): Promise<void> {
+    await this.predraw.prepare(draws.get(WUWA_STAGE_LIST.depthPredraw) ?? NO_DRAWS);
     await this.bangs.prepare(draws);
     await this.through.prepare(draws);
     const items = draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS;
@@ -108,6 +114,13 @@ export class WuwaForwardStage implements FamilyForwardStage {
     draws: FamilyStageDraws,
     frameData: FrameData,
   ): void {
+    if (anchor === 'beforeOpaque') {
+      this.predraw.encode(
+        renderPass,
+        draws.get(WUWA_STAGE_LIST.depthPredraw) ?? NO_DRAWS,
+        frameData,
+      );
+    }
     if (anchor === 'afterTransparent') this.through.encode(renderPass, draws, frameData);
     if (anchor !== 'afterOpaque') return;
     this.bangs.encodeBeforeOutline(renderPass, draws, frameData);

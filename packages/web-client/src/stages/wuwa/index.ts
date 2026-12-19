@@ -22,6 +22,7 @@ import { playClip, playGraph } from '@ecs/entities/clipPlayback';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { WUWA_HEAD_JOINT } from '@wuwa/render/material/descriptor';
 import { createWuwaMaterialFamily } from '@wuwa/render/family';
+import { wuwaRenderSettings } from './renderSettings';
 import { loadWuwaModel } from '@wuwa/prefabs/model';
 import { loadWuwaClip, wuwaClipGraph } from '@wuwa/prefabs/clips';
 import { loadWuwaSwap, type WuwaSwapMaterials } from '@wuwa/prefabs/swap';
@@ -78,7 +79,7 @@ export const WUWA_CAMERA: CameraConfig = {
 
 // What the renderer is created with to draw the wuwa materials
 export function wuwaRendererExtensions(): RendererExtensions {
-  return { materialFamilies: [createWuwaMaterialFamily()] };
+  return { materialFamilies: [createWuwaMaterialFamily(wuwaRenderSettings)] };
 }
 
 export interface WuwaStageState {

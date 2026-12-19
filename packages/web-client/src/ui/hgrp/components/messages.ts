@@ -117,6 +117,12 @@ const en = {
       failed: 'No screenshot: the scene is not ready',
     },
     emptyTitle: 'No character on stage',
+    advice:
+      'On a phone the scene renders at 60 frames a second and 2× pixel density. If the device ' +
+      'runs hot or slow, lower either in the settings. For the best and the complete ' +
+      'experience, open this page on a computer.',
+    adviceSettings: 'Open settings',
+    adviceDismiss: 'Got it',
     pickCharacter: 'Choose a character',
     roster: 'Characters',
     character: 'Character',
@@ -859,6 +865,11 @@ const zh: Messages = {
       failed: '没截到图：场景还没准备好',
     },
     emptyTitle: '还没有角色上场',
+    advice:
+      '手机上默认以 60 帧、2× 像素密度渲染。如果发热或卡顿，可以在设置里调低这两项。' +
+      '想要最好、最完整的体验，请用电脑打开本页。',
+    adviceSettings: '打开设置',
+    adviceDismiss: '知道了',
     pickCharacter: '选择角色',
     roster: '角色',
     character: '角色设置',

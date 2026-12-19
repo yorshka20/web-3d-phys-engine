@@ -8,6 +8,7 @@ import {
   Languages,
   RotateCcw,
   ScanFace,
+  Settings,
   Sun,
   UserCog,
   Users,
@@ -19,7 +20,7 @@ import { type WuwaControls, wuwaPortrait, wuwaStage } from '../../stages/wuwa';
 import { Portrait } from '../hgrp/components/Portrait';
 import { wuwaCharacterName, wuwaSkinName } from '../../stages/wuwa/manifest';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
-import { LazyAccordion } from '../hgrp/components/ControlFields';
+import { LazyAccordion, ResetButton, SwitchField } from '../hgrp/components/ControlFields';
 import { useText } from '../hgrp/components/hooks';
 import { LanguageMenuContent } from '../hgrp/components/LanguageMenu';
 import { useMessages } from '../hgrp/components/messages';
@@ -33,7 +34,10 @@ import {
   loadPhaseText,
 } from '../workbench/LoadProgress';
 import {
+  MobileAdvice,
   MobileEmptyStage,
+  MobileFrameReadout,
+  MobilePassTimes,
   MobileList,
   MobileRosterGrid,
   MobileStatus,
@@ -45,30 +49,35 @@ import {
   RoundButton,
   Sheet,
   UnhideButton,
+  useMobileAdvice,
   useMobilePage,
   useNotice,
 } from '../workbench/mobile/MobileShell';
+import { resetPreferences } from '../hgrp/preferences';
+import { DepthPrepassField, DisplayFields } from '../workbench/DisplayFields';
 import { captureScene } from '../workbench/screenshot';
 import { BackdropFields, EnvironmentFields, LightingFields } from '../workbench/sceneFields';
 import { CharacterTab } from './CharacterTab';
 import { wuwaLayout } from './WuwaApp';
 
-type SheetId = 'roster' | 'character' | 'clips' | 'looks' | 'views';
+type SheetId = 'roster' | 'character' | 'clips' | 'looks' | 'views' | 'settings';
 
 /**
  * The wuwa workbench on a phone: the HGRP mobile layout (rails of round buttons, one sheet at a
  * time from the bottom) over the wuwa stage's store. What the set has no data for (weather,
- * look presets, settings) is not here.
+ * look presets) is not here.
  */
 export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
   const [sheet, setSheet] = useState<SheetId | undefined>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [bare, setBare] = useState(false);
   const [notice, setNotice] = useNotice();
+  const [advice, dismissAdvice] = useMobileAdvice();
   useMobilePage();
   const m = useMessages();
   const t = m.mobile;
   const shortcutsOpen = useStore(wuwaLayout, (s) => s.shortcutsOpen);
+  const fpsVisible = useStore(wuwaLayout, (s) => s.fpsVisible);
   const focused = useStore(wuwaStage, (s) => s.focused || s.onStage[0] || '');
   const staged = useStore(wuwaStage, (s) => s.onStage.length > 0 || s.loading.length > 0);
   const name = useStore(wuwaStage, (s) => {
@@ -87,7 +96,7 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
           <UnhideButton onClick={() => setBare(false)} />
         ) : (
           <>
-            <MobileStatus name={name} />
+            <MobileStatus name={name} trailing={fpsVisible && <MobileFrameReadout />} />
             <LoadToast />
             <Rail side="left" label={t.stageRail}>
               <RoundButton
@@ -174,6 +183,13 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                 <LanguageMenuContent />
               </DropdownMenu.Root>
               <RoundButton
+                label={t.settings}
+                active={sheet === 'settings'}
+                onClick={() => toggle('settings')}
+              >
+                <Settings size={18} />
+              </RoundButton>
+              <RoundButton
                 label={t.hideUI}
                 onClick={() => {
                   close();
@@ -191,7 +207,17 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                 onSpeed={(speed) => controls.setPlayback(focused, { speed })}
               />
             )}
-            {!sheet && !staged && <MobileEmptyStage onPick={() => setSheet('roster')} />}
+            {advice && !sheet ? (
+              <MobileAdvice
+                onSettings={() => {
+                  dismissAdvice();
+                  setSheet('settings');
+                }}
+                onDismiss={dismissAdvice}
+              />
+            ) : (
+              !sheet && !staged && <MobileEmptyStage onPick={() => setSheet('roster')} />
+            )}
             <Notice text={notice} />
             {sheet && (
               <Sheet key={sheet} title={t[sheet]} onClose={close}>
@@ -202,6 +228,7 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                 )}
                 {sheet === 'views' && <Views />}
                 {sheet === 'looks' && <Looks />}
+                {sheet === 'settings' && <DisplaySettings />}
               </Sheet>
             )}
           </>
@@ -230,7 +257,9 @@ function Roster({ controls, onPicked }: { controls: WuwaControls; onPicked: () =
         onStage: onStage.includes(entry.id),
         focused: entry.id === focused,
         loading: loading.includes(entry.id),
-        leading: <Portrait portrait={wuwaPortrait(entry)} className="hgrp-mobile-roster-portrait" />,
+        leading: (
+          <Portrait portrait={wuwaPortrait(entry)} className="hgrp-mobile-roster-portrait" />
+        ),
       }))}
       // One character at a time: a phone cannot hold two, so the others are unloaded first
       onShow={(id) => {
@@ -308,6 +337,32 @@ function Looks() {
         { id: 'backdrop', title: t.backdrop, render: () => <BackdropFields onChange={bump} /> },
       ]}
     />
+  );
+}
+
+// How densely and how often the scene is rendered
+function DisplaySettings() {
+  const t = useMessages();
+  const fpsVisible = useStore(wuwaLayout, (s) => s.fpsVisible);
+  return (
+    <div className="hgrp-field-list">
+      <DisplayFields />
+      <p className="hgrp-settings-hint">{t.performance.pixelRatioHint}</p>
+      <SwitchField
+        label={t.settings.performancePanel}
+        checked={fpsVisible}
+        onCheckedChange={(visible) => wuwaLayout.setState({ fpsVisible: visible })}
+      />
+      {fpsVisible && <MobilePassTimes />}
+      <DepthPrepassField />
+      <ResetButton
+        label={t.settings.reset}
+        onClick={() => {
+          resetPreferences('display');
+          resetPreferences('passes');
+        }}
+      />
+    </div>
   );
 }
 

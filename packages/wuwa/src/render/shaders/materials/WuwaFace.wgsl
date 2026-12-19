@@ -66,6 +66,10 @@ fn wuwa_face_surface(input: GLTFVertexOutput, main_alpha: f32) -> WuwaFaceSurfac
 
 @fragment
 fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
+    // The face clips nothing
+    if wuwa_step_depth_only() {
+        return vec4<f32>(0.0);
+    }
     let main = textureSample(main_tex, main_tex_sampler, input.uv0);
     let face = wuwa_face_surface(input, main.a);
     let n = normalize(input.world_normal);

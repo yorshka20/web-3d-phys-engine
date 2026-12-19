@@ -138,6 +138,9 @@ fn fs_main(input: GLTFVertexOutput) -> @location(0) vec4<f32> {
     let iris_uv = wuwa_iris_uv(sunk, em.w, two_irises);
     let main = textureSample(main_tex, main_tex_sampler, iris_uv);
     wuwa_alpha_clip(main.a);
+    if wuwa_step_depth_only() {
+        return vec4<f32>(0.0);
+    }
     let n = normalize(input.world_normal);
     let head = wuwa_head_light(key_light_dir());
 

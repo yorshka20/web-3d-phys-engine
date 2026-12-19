@@ -41,6 +41,7 @@ import {
 } from '../workbench/sceneFields';
 import { CameraTools } from '../workbench/CameraTools';
 import { CharacterStrip } from '../workbench/CharacterStrip';
+import { DepthPrepassField, DisplayFields } from '../workbench/DisplayFields';
 import { ClipBrowser } from '../workbench/ClipBrowser';
 import { EmptyStageHint } from '../workbench/EmptyStageHint';
 import {
@@ -352,7 +353,7 @@ function WuwaSiteCorner() {
 /** The picture: the light and the post chain. */
 function StageTab() {
   const bump = useBump();
-  const t = useMessages().stage;
+  const { stage: t, settings } = useMessages();
   const tx = useText();
   return (
     <LazyAccordion
@@ -371,8 +372,18 @@ function StageTab() {
         { id: 'post', title: t.post, render: () => <PostFields onChange={bump} /> },
         { id: 'image-filters', title: t.imageFilters, render: () => <ImageFilterFields /> },
         { id: 'bloom', title: t.bloom, render: () => <BloomFields onChange={bump} /> },
+        { id: 'display', title: settings.performance, render: () => <DisplaySection /> },
       ]}
     />
+  );
+}
+
+function DisplaySection() {
+  return (
+    <>
+      <DisplayFields />
+      <DepthPrepassField />
+    </>
   );
 }
 

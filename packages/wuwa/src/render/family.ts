@@ -13,6 +13,7 @@ import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
 import { WuwaMaterialBinder } from './binder';
 import type { WuwaMaterialDescriptor } from './material/descriptor';
 import { wuwaMaterialBindGroupLayout } from './resources';
+import { createWuwaRenderSettings, type WuwaRenderSettings } from './settings';
 import { isWuwaShaderId, wuwaShaderModules } from './shaderModules';
 import { wuwaShaderFragment } from './shaders/fragments';
 import { WUWA_STAGE_LIST, WuwaForwardStage } from './WuwaForwardStage';
@@ -32,6 +33,17 @@ struct DepthClipVertexOutput {
 
 fn depth_clip(input: DepthClipVertexOutput, view_matrix: mat4x4<f32>, object_position: vec3<f32>) {}
 `;
+// Whether a part's main draw is the opaque walk's. A hair with a HETA pass draws in the stage
+// instead, around the HET stamp (WuwaBangsPasses); glass and the translucent materials blend.
+function walksOpaque(material: WuwaMaterialDescriptor): boolean {
+  return (
+    !material.hidden &&
+    material.alphaMode !== 'blend' &&
+    material.through !== 'translucent' &&
+    !material.bangs?.hairThrough
+  );
+}
+
 function unsupported(what: string): never {
   throw new Error(`[wuwa] the material family has no ${what}`);
 }
@@ -41,6 +53,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
   readonly materialType = 'wuwa';
 
   private readonly binder = new WuwaMaterialBinder();
+
+  constructor(readonly settings: WuwaRenderSettings) {}
 
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
 
@@ -62,9 +76,22 @@ export class WuwaMaterialFamily implements MaterialFamily {
 
   // The opaque and alpha-tested main passes write depth; the glass, blended over what is behind
   // it, tests against it only. The stencil passes (HET, HETA_, FS_) are the forward stage's
-  // (WuwaBangsPasses)
+  // (WuwaBangsPasses). A pre-drawn part's main draw writes none, its pre-draw already did, and
+  // tests Equal against the depth that left (WuwaDepthPredraw).
   pipelineFacts(facts: MaterialPipelineFacts): MaterialDepthFacts {
-    return { depthWrite: facts.alphaMode !== 'blend', depthCompare: 'less', stencil: 'none' };
+    const predrawn = this.predrawn(facts as WuwaMaterialDescriptor);
+    return {
+      depthWrite: facts.alphaMode !== 'blend' && !predrawn,
+      depthCompare: predrawn ? 'equal' : 'less',
+      stencil: 'none',
+    };
+  }
+
+  // Whether WuwaDepthPredraw lays this part's depth ahead of its main draw: the parts of the
+  // opaque walk. The draw route and the main draw's depth state both follow it: an Equal main
+  // draw without its pre-draw would vanish.
+  private predrawn(material: WuwaMaterialDescriptor): boolean {
+    return this.settings.depthPrepass && walksOpaque(material);
   }
 
   stencilState(): Partial<GPUDepthStencilState> {
@@ -99,8 +126,9 @@ export class WuwaMaterialFamily implements MaterialFamily {
     if (material.through) stageLists.push(WUWA_STAGE_LIST[material.through]);
     if (material.through === 'translucent') return { stageLists };
     if (blend) return { walk: 'transparent', stageLists };
-    // A hair with a HETA pass draws in the stage, around the HET stamp (WuwaBangsPasses)
-    return { walk: bangs?.hairThrough ? undefined : 'opaque', stageLists };
+    if (!walksOpaque(material)) return { stageLists };
+    if (this.predrawn(material)) stageLists.push(WUWA_STAGE_LIST.depthPredraw);
+    return { walk: 'opaque', stageLists };
   }
 
   createForwardStage(globals: ForwardStageGlobals): WuwaForwardStage {
@@ -130,6 +158,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
 }
 
 /** The wuwa material family, registered by the stage that boots the renderer. */
-export function createWuwaMaterialFamily(): MaterialFamily {
-  return new WuwaMaterialFamily();
+export function createWuwaMaterialFamily(
+  settings: WuwaRenderSettings = createWuwaRenderSettings(),
+): MaterialFamily {
+  return new WuwaMaterialFamily(settings);
 }

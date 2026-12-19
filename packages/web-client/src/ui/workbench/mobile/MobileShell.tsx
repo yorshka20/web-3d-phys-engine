@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   Search,
+  Smartphone,
   Users,
   X,
 } from 'lucide-react';
@@ -24,7 +25,9 @@ import {
   useState,
 } from 'react';
 import { isMobileDevice } from '@ecs/utils/platform';
+import { gpuTimingSettings } from '@renderer/frame/gpuTimings';
 import { cameraViews } from '../../camera/views';
+import { usePerformance } from '../../hgrp/components/hooks';
 import { useMessages } from '../../hgrp/components/messages';
 
 // `?layout=mobile` / `?layout=desktop` pick a workbench regardless of the device
@@ -291,6 +294,105 @@ export function MobileEmptyStage({ onPick }: { onPick: () => void }) {
         >
           {t.pickCharacter}
         </button>
+      </div>
+    </div>
+  );
+}
+
+// GPU pass timing resolves and maps a buffer every frame: on only while a reading of it shows
+function useGpuTiming(): void {
+  useEffect(() => {
+    const timing = gpuTimingSettings.enabled;
+    gpuTimingSettings.enabled = true;
+    return () => {
+      gpuTimingSettings.enabled = timing;
+    };
+  }, []);
+}
+
+/** The frame rate and the GPU's time for a frame, for the status line. */
+export function MobileFrameReadout() {
+  useGpuTiming();
+  const fps = usePerformance((view) => view.fps);
+  const gpuMs = usePerformance((view) => view.gpuMs);
+  return (
+    <span className="hgrp-mono">
+      {fps} FPS{gpuMs !== undefined && ` · GPU ${gpuMs.toFixed(1)} ms`}
+    </span>
+  );
+}
+
+/** What each pass adds to the GPU's time for a frame, slowest first, and the size rendered at. */
+export function MobilePassTimes() {
+  useGpuTiming();
+  const passes = usePerformance((view) => view.gpuPasses);
+  const size = usePerformance((view) => view.renderSize);
+  return (
+    <div className="hgrp-mobile-pass-times hgrp-mono">
+      <div>{size}</div>
+      {passes.map(([name, ms]) => (
+        <div key={name} className="hgrp-mobile-pass-time">
+          <span>{name}</span>
+          <span>{ms.toFixed(2)} ms</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const ADVICE_STORAGE_KEY = 'workbench.mobile-advice.v1';
+
+function adviceSeen(): boolean {
+  try {
+    return localStorage.getItem(ADVICE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the phone advice is still to be shown, and what puts it away for good. */
+export function useMobileAdvice(): [boolean, () => void] {
+  const [open, setOpen] = useState(() => !adviceSeen());
+  const dismiss = () => {
+    try {
+      localStorage.setItem(ADVICE_STORAGE_KEY, '1');
+    } catch {
+      // storage unavailable: it shows again on the next visit
+    }
+    setOpen(false);
+  };
+  return [open, dismiss];
+}
+
+/**
+ * What a phone's user is told once: the rendering can be turned down in the settings, and the
+ * whole workbench is the desktop page's.
+ */
+export function MobileAdvice({
+  onSettings,
+  onDismiss,
+}: {
+  onSettings: () => void;
+  onDismiss: () => void;
+}) {
+  const t = useMessages().mobile;
+  return (
+    <div className="hgrp-empty-stage" role="status">
+      <div className="hgrp-empty-stage-card hgrp-glass-panel">
+        <Smartphone size={22} />
+        <div className="hgrp-mobile-advice">{t.advice}</div>
+        <div className="hgrp-mobile-advice-actions">
+          <button type="button" className="hgrp-mobile-chip" onClick={onSettings}>
+            {t.adviceSettings}
+          </button>
+          <button
+            type="button"
+            className="hgrp-mobile-chip hgrp-mobile-chip--accent"
+            onClick={onDismiss}
+          >
+            {t.adviceDismiss}
+          </button>
+        </div>
       </div>
     </div>
   );

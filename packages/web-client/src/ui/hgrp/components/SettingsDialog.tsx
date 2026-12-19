@@ -6,19 +6,15 @@ import type { CAMERA_HANDLING_PARAMS } from '../../camera/handling';
 import { PREFERENCES, type PreferenceGroup, resetPreferences, setPreference } from '../preferences';
 import { hasHGRPCutsceneLevels } from '../../../stages/hgrp/scenery';
 import {
-  FRAME_CAPS,
-  type FrameCap,
-  PIXEL_RATIOS,
-  type PixelRatio,
   resetClipCloth,
   resetDisplayLayout,
   setCutsceneLevels,
   setFpsVisible,
-  setFrameCap,
   setPhysicsRate,
-  setPixelRatio,
   setSettingsOpen,
 } from '../store';
+import { DisplayFields } from '../../workbench/DisplayFields';
+import { MobilePassTimes } from '../../workbench/mobile/MobileShell';
 import { BorrowedClothSwitch, OwnClothSwitch } from './ClothFields';
 import { ResetButton, SelectField, SwitchField } from './ControlFields';
 import { usePreferences, useWorkbench } from './hooks';
@@ -87,7 +83,7 @@ export function SettingsBody({ compact = false }: { compact?: boolean }) {
       </nav>
       <div className="hgrp-settings-content">
         <p className="hgrp-settings-intro">{t.intro}</p>
-        {group === 'display' && <DisplaySettings />}
+        {group === 'display' && <DisplaySettings compact={compact} />}
         {group === 'camera' && <CameraSettings />}
         {group === 'characters' && <CharacterSettings />}
         {group === 'sound' && <SoundSettings />}
@@ -134,25 +130,14 @@ function ResetGroup({ onClick }: { onClick: () => void }) {
   );
 }
 
-function DisplaySettings() {
+function DisplaySettings({ compact }: { compact: boolean }) {
   const m = useMessages();
   const t = m.performance;
   const layout = useWorkbench((state) => state.layout);
-  const ratioLabel = (option: PixelRatio) =>
-    option === 0 ? t.pixelRatioDevice(window.devicePixelRatio || 1) : `${option}×`;
-  const capLabel = (option: FrameCap) => (option === 0 ? t.capDisplayHint : `${option} FPS`);
   return (
     <>
       <SettingsSection title={m.settings.quality}>
-        <SelectField
-          label={t.pixelRatio}
-          value={String(layout.pixelRatio)}
-          options={PIXEL_RATIOS.map((option) => ({
-            value: String(option),
-            label: ratioLabel(option),
-          }))}
-          onValueChange={(value) => setPixelRatio(Number(value) as PixelRatio)}
-        />
+        <DisplayFields fields={['pixelRatio']} />
         <p className="hgrp-settings-hint">{t.pixelRatioHint}</p>
       </SettingsSection>
       <SettingsSection title={m.settings.performance}>
@@ -161,15 +146,8 @@ function DisplaySettings() {
           checked={layout.fpsVisible}
           onCheckedChange={setFpsVisible}
         />
-        <SelectField
-          label={t.cap}
-          value={String(layout.frameCap)}
-          options={FRAME_CAPS.map((option) => ({
-            value: String(option),
-            label: capLabel(option),
-          }))}
-          onValueChange={(value) => setFrameCap(Number(value) as FrameCap)}
-        />
+        {compact && layout.fpsVisible && <MobilePassTimes />}
+        <DisplayFields fields={['frameCap']} />
         <SelectField
           label={t.physicsRate}
           value={String(layout.physicsRate)}
@@ -193,6 +171,7 @@ function DisplaySettings() {
       <ResetGroup
         onClick={() => {
           resetDisplayLayout();
+          resetPreferences('display');
           resetPreferences('image');
           resetPreferences('passes');
         }}
