@@ -9,14 +9,13 @@ import { RosterPanel } from './RosterPanel';
 import { ScreenshotButton } from './ScreenshotButton';
 import { SequenceEditor } from './SequenceEditor';
 import { SettingsDialog } from './SettingsDialog';
-import { SiteCorner } from './SiteCorner';
 import { ShortcutsButton } from './ShortcutsButton';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { SquadBar } from './SquadBar';
 import { StateMachinePanel } from './StateMachinePanel';
 import { TopBar } from './TopBar';
 import { TransportBar } from './TransportBar';
-import { ViewportCorner } from './ViewportCorner';
+import { ViewportCorner } from '../../workbench/ViewportCorner';
 import { hasStage } from '../cutscene';
 import { CutsceneBar } from './CutsceneBar';
 import { CutsceneClose } from './CutsceneClose';
@@ -27,6 +26,8 @@ export function WorkbenchApp() {
   const controlling = useWorkbench((state) => state.control.controlled !== undefined);
   const shortcutsOpen = useWorkbench((state) => state.shortcutsOpen);
   const aboutOpen = useWorkbench((state) => state.aboutOpen);
+  const inspectorOpen = useWorkbench((state) => state.layout.inspectorOpen);
+  const fpsVisible = useWorkbench((state) => state.layout.fpsVisible);
   const editing = useEditor((state) => state.open);
   const staged = useCutscenes(hasStage);
   const cutsceneError = useCutscenes((state) => state.error !== '');
@@ -47,8 +48,7 @@ export function WorkbenchApp() {
             <TopBar />
             <EmptyStageHint />
             <RosterPanel />
-            <SiteCorner />
-            <ViewportCorner />
+            <ViewportCorner inspectorOpen={inspectorOpen} fpsVisible={fpsVisible} />
             <InspectorDrawer />
             {/* Under control the graph plays what the keys ask for: the transport has nothing to
                 drive, the state machine is what there is to see */}

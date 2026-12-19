@@ -25,7 +25,6 @@ const en = {
   topBar: {
     expand: 'Expand toolbar',
     collapse: 'Collapse toolbar',
-    stage: 'Stage',
     lookPreset: 'Look preset',
     viewPreset: 'Camera angle preset',
     viewPlaceholder: 'View…',
@@ -45,6 +44,7 @@ const en = {
     collapseAll: 'Collapse all panels',
     hideAll: 'Hide all UI (H)',
     hideAllLabel: 'Hide all UI',
+    onStage: 'Characters on stage',
   },
   roster: {
     expand: 'Expand character roster',
@@ -764,7 +764,6 @@ const zh: Messages = {
   topBar: {
     expand: '展开工具栏',
     collapse: '收起工具栏',
-    stage: '舞台',
     lookPreset: '光照预设',
     viewPreset: '相机角度预设',
     viewPlaceholder: '视角…',
@@ -784,6 +783,7 @@ const zh: Messages = {
     collapseAll: '收起所有面板',
     hideAll: '隐藏全部界面（H）',
     hideAllLabel: '隐藏全部界面',
+    onStage: '场上角色',
   },
   roster: {
     expand: '展开角色列表',
