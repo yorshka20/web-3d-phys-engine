@@ -40,7 +40,10 @@ import {
   setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
+  wearCharacterItems,
 } from '../store';
+import { isHGRPWardrobePending } from '../../../stages/hgrp/wardrobe';
+import { WardrobeFields } from '../../workbench/Wardrobe';
 import {
   ColorField,
   LazyAccordion,
@@ -62,6 +65,8 @@ import {
   SubjectBadge,
 } from '../../workbench/CharacterFields';
 import { useText, useWorkbench } from './hooks';
+
+const WARDROBE_TEXT = { title: { zh: '衣柜', en: 'Wardrobe' } };
 
 // The character blackboard values the user switches, where a character holds them: values its
 // skills branch on that come from stats the asset set does not carry
@@ -299,6 +304,25 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
       ),
     },
   ];
+
+  const wardrobe = character.wardrobe;
+  if (wardrobe && wardrobe.catalog.length > 0) {
+    subSections.push({
+      id: `${character.assetId}:wardrobe`,
+      title: tx(WARDROBE_TEXT.title),
+      render: () => (
+        <WardrobeFields
+          sources={wardrobe.sources.map(({ id }) => ({ id, label: id }))}
+          catalog={wardrobe.catalog}
+          outfit={wardrobe.outfit}
+          pending={isHGRPWardrobePending(character)}
+          slots={[...new Set(wardrobe.catalog.map((entry) => entry.slot))]}
+          slotName={(slot) => slot}
+          onWear={(change) => void wearCharacterItems(character, change, bump)}
+        />
+      ),
+    });
+  }
 
   if (materials.length > 0) {
     subSections.push({

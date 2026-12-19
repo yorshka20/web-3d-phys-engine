@@ -1,3 +1,4 @@
+import { wardrobeItems } from '@ecs/wardrobe/cooked';
 import type { WardrobeEntry, WardrobeItem } from '@ecs/wardrobe/outfit';
 import type { WuwaGarment, WuwaPartCondition, WuwaWardrobeIndex } from '../formats/preset';
 
@@ -7,13 +8,6 @@ export const WUWA_LEAD_SLOT = 'face';
 /** The joints of a body type's main skeleton: what every model of its wardrobe shares with the body. */
 export const followsWuwaBody = (joint: string): boolean =>
   joint === 'Root' || joint.startsWith('Bip001');
-
-/** The id of the item of `slot` (a garment's kind) that wardrobe model `source` brings. */
-export const wuwaItemId = (source: string, slot: string) => `${source}/${slot}`;
-
-function bytes(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-}
 
 // A cooked condition's keys are garment kinds, but for `ownShoes`: the shoes worn are the model's
 function condition(when: WuwaPartCondition): WardrobeItem['nodes'][number]['when'] {
@@ -26,21 +20,13 @@ export function wuwaWardrobeItems(
   source: string,
   garments: readonly WuwaGarment[],
 ): WardrobeItem[] {
-  return garments.map(({ id: slot, nodes, hides, replaces }) => ({
-    id: wuwaItemId(source, slot),
-    slot,
+  return wardrobeItems(
     source,
-    nodes: nodes.map(({ node, when, bodyTriangles }) => {
-      const table = bodyTriangles === undefined ? undefined : bytes(bodyTriangles);
-      return {
-        node,
-        when: when && condition(when),
-        under: table && new Uint16Array(table.buffer, 0, table.length >> 1),
-      };
-    }),
-    hides: hides === undefined ? undefined : bytes(hides),
-    replaces,
-  }));
+    garments.map((garment) => ({
+      ...garment,
+      nodes: garment.nodes.map((node) => ({ ...node, when: node.when && condition(node.when) })),
+    })),
+  );
 }
 
 /** A body type's catalog: every item of its wardrobe, before any model of it is loaded. */

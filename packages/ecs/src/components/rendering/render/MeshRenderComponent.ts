@@ -28,6 +28,9 @@ export class MeshRenderComponent extends Component {
   // shown or hidden per situation; hiding them is a property of this entity's rendering, not of the
   // shared asset.
   private hiddenInstances = new Set<number>();
+  // Mesh instances that are no part of what the entity is dressed in (entities/wardrobe.ts): a
+  // fact of their own, so showing an instance for a situation never puts back what was taken off
+  private unwornInstances = new Set<number>();
   // Asset material's materialKey -> the material this entity draws in its place. The asset is
   // shared by every entity that carries it, so a swap is the entity's and never the asset's.
   private replacedMaterials = new Map<string, GLTFPrimitiveMaterial>();
@@ -51,18 +54,25 @@ export class MeshRenderComponent extends Component {
     this.castShadow = true;
     this.renderOrder = 0;
     this.hiddenInstances.clear();
+    this.unwornInstances.clear();
     this.replacedMaterials.clear();
     this.ownGeometry.clear();
   }
 
   /** Whether mesh instance `index` of the entity's glTF document is drawn. */
   isInstanceVisible(index: number): boolean {
-    return !this.hiddenInstances.has(index);
+    return !this.hiddenInstances.has(index) && !this.unwornInstances.has(index);
   }
 
   setInstanceVisible(index: number, visible: boolean): void {
     if (visible) this.hiddenInstances.delete(index);
     else this.hiddenInstances.add(index);
+  }
+
+  /** Whether mesh instance `index` is part of what the entity is dressed in; one that is not is not drawn. */
+  setInstanceWorn(index: number, worn: boolean): void {
+    if (worn) this.unwornInstances.delete(index);
+    else this.unwornInstances.add(index);
   }
 
   /** The material this entity draws a primitive of its glTF asset with. */

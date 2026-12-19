@@ -213,6 +213,7 @@ import {
   leaveHGRPPreviewEyes,
 } from '../../stages/hgrp/previewEyes';
 import { hgrpCutscenes } from '../../stages/hgrp/cutscene';
+import { wearHGRPItems } from '../../stages/hgrp/wardrobe';
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
 import { frameSampleStore } from './frameSample';
@@ -968,6 +969,20 @@ export async function setCharacterWeaponRefined(
     console.warn(`[hgrp] ${character.label}: weapon refinement not switched`, error);
   }
   refreshStage();
+}
+
+// Wears wardrobe items on the character, by slot ('' empties a slot)
+export async function wearCharacterItems(
+  character: HGRPStageCharacter,
+  change: Readonly<Record<string, string>>,
+  onChange: () => void,
+): Promise<void> {
+  if (!workbenchWorld) return;
+  try {
+    await wearHGRPItems(workbenchWorld, character, change, onChange);
+  } catch (error) {
+    console.warn(`[hgrp] ${character.label}: clothes not changed`, error);
+  }
 }
 
 // Unlock or lock the character's max potential (its CharacterNPR_VFX layer and potential effects)
