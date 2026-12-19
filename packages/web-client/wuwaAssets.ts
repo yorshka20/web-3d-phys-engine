@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
+import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import {
   isWuwaAsset,
   type WuwaAssetManifest,
@@ -47,6 +47,20 @@ export function scanWuwaAssets(): { files: string[]; labels: Record<string, Wuwa
 export function wuwaAssetManifestDevPlugin(): Plugin {
   let manifestPath = '';
   let packageRoot = '';
+  // The preview server serves the build as the dev server serves the source: both answer these
+  const install = (server: ViteDevServer | PreviewServer) => {
+    if (!manifestPath.startsWith('/')) return;
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.split('?')[0] !== manifestPath) return next();
+      const base = '/' + path.relative(packageRoot, WUWA_ASSET_ROOT).split(path.sep).join('/');
+      const scan = scanWuwaAssets();
+      const files = Object.fromEntries(scan.files.map((rel) => [rel, `${base}/${rel}`]));
+      const manifest: WuwaAssetManifest = { files, labels: scan.labels };
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(manifest));
+    });
+  };
   return {
     name: 'wuwa-asset-manifest-dev',
     apply: 'serve',
@@ -54,19 +68,8 @@ export function wuwaAssetManifestDevPlugin(): Plugin {
       manifestPath = config.env.VITE_WUWA_MANIFEST ?? '';
       packageRoot = config.root;
     },
-    configureServer(server) {
-      if (!manifestPath.startsWith('/')) return;
-      server.middlewares.use((req, res, next) => {
-        if (req.url?.split('?')[0] !== manifestPath) return next();
-        const base = '/' + path.relative(packageRoot, WUWA_ASSET_ROOT).split(path.sep).join('/');
-        const scan = scanWuwaAssets();
-        const files = Object.fromEntries(scan.files.map((rel) => [rel, `${base}/${rel}`]));
-        const manifest: WuwaAssetManifest = { files, labels: scan.labels };
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        res.end(JSON.stringify(manifest));
-      });
-    },
+    configureServer: install,
+    configurePreviewServer: install,
   };
 }
 

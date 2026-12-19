@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin } from 'vite';
+import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import {
   HGRP_CLIP_INDEX,
   hgrpAssetKind,
@@ -118,6 +118,26 @@ export function hgrpAssetManifestDevPlugin(): Plugin {
   let manifestPath = '';
   let packageRoot = '';
   const hashes = new Map<string, ContentHash>();
+  // The preview server serves the build as the dev server serves the source: both answer these
+  const install = (server: ViteDevServer | PreviewServer) => {
+    if (!manifestPath.startsWith('/')) return;
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.split('?')[0] !== manifestPath) return next();
+      const { files, clipIndexes } = scanHGRPAssets();
+      const base = '/' + path.relative(packageRoot, HGRP_ASSET_ROOT).split(path.sep).join('/');
+      const there = [...canonicalFiles(HGRP_ASSET_ROOT, files, hashes)];
+      const manifest: HGRPAssetManifest = {
+        files: Object.fromEntries(
+          there.map(([file, canonical]) => [file, `${base}/${canonical.path}`]),
+        ),
+        bytes: there.map(([, { size }]) => size),
+        clipIndexes,
+      };
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(manifest));
+    });
+  };
   return {
     name: 'hgrp-asset-manifest-dev',
     apply: 'serve',
@@ -125,24 +145,7 @@ export function hgrpAssetManifestDevPlugin(): Plugin {
       manifestPath = config.env.VITE_HGRP_MANIFEST ?? '';
       packageRoot = config.root;
     },
-    configureServer(server) {
-      if (!manifestPath.startsWith('/')) return;
-      server.middlewares.use((req, res, next) => {
-        if (req.url?.split('?')[0] !== manifestPath) return next();
-        const { files, clipIndexes } = scanHGRPAssets();
-        const base = '/' + path.relative(packageRoot, HGRP_ASSET_ROOT).split(path.sep).join('/');
-        const there = [...canonicalFiles(HGRP_ASSET_ROOT, files, hashes)];
-        const manifest: HGRPAssetManifest = {
-          files: Object.fromEntries(
-            there.map(([file, canonical]) => [file, `${base}/${canonical.path}`]),
-          ),
-          bytes: there.map(([, { size }]) => size),
-          clipIndexes,
-        };
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        res.end(JSON.stringify(manifest));
-      });
-    },
+    configureServer: install,
+    configurePreviewServer: install,
   };
 }
