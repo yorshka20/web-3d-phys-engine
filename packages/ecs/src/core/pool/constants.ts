@@ -76,6 +76,8 @@ import { CutsceneComponent } from '../../components/cutscene/CutsceneComponent';
 import { SequenceComponent } from '../../components/rendering/SequenceComponent';
 import { RootMotionComponent } from '../../components/rendering/RootMotionComponent';
 import { AnimGraphComponent } from '../../components/rendering/AnimGraphComponent';
+import { ClipFollowComponent } from '../../components/rendering/ClipFollowComponent';
+import { ClipVisibilityComponent } from '../../components/rendering/ClipVisibilityComponent';
 import { ParameterToggleComponent } from '../../components/rendering/ParameterToggleComponent';
 import { ParameterVisibilityComponent } from '../../components/rendering/ParameterVisibilityComponent';
 import { AnimatorStateComponent } from '../../components/rendering/AnimatorStateComponent';
@@ -218,6 +220,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CutsceneComponent,
   ParameterVisibilityComponent,
   ParameterToggleComponent,
+  ClipFollowComponent,
+  ClipVisibilityComponent,
   AnimatedMaterialComponent,
   EffectMeshComponent,
   EntityRenderVfxComponent,

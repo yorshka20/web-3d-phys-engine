@@ -138,6 +138,9 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     let type_alpha = textureSample(type_mask_tex, type_mask_tex_sampler, input.uv0).x;
     let opacity = type_alpha * wuwa_material.opacity_intensity;
     wuwa_alpha_clip(wuwa_opacity(input, input.uv0, opacity, wuwa_is_fur_card(input.color), front_facing));
+    if wuwa_step_depth_only() {
+        return vec4<f32>(0.0);
+    }
     let mask = wuwa_toon_mask(input.uv0);
     let n = wuwa_shading_normal(
         input.world_normal,

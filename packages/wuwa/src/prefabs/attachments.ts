@@ -1,18 +1,46 @@
+import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { AnimatedModel } from '@animation/rig';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
+import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import {
+  ClipFollowComponent,
+  type FollowTrack,
+} from '@ecs/components/rendering/ClipFollowComponent';
+import {
+  type ClipSpan,
+  ClipVisibilityComponent,
+} from '@ecs/components/rendering/ClipVisibilityComponent';
 import { PoseSourceComponent } from '@ecs/components/rendering/PoseSourceComponent';
 import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
-import { SocketComponent, type SocketPlace } from '@ecs/components/rendering/SocketComponent';
+import {
+  type ClipSocket,
+  SocketComponent,
+  type SocketPlace,
+} from '@ecs/components/rendering/SocketComponent';
 import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
-import type { ByteSource } from '@renderer/assets/download';
+import { type ByteSource, readJson } from '@renderer/assets/download';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { mat4 } from 'gl-matrix';
-import type { WuwaAttachment, WuwaAttachmentPlacement, WuwaPreset } from '../formats/preset';
+import type {
+  WuwaAttachment,
+  WuwaAttachmentPlacement,
+  WuwaFixedProp,
+  WuwaPreset,
+} from '../formats/preset';
+import {
+  WUWA_ATTACKING,
+  wuwaAttackClips,
+  wuwaFollowTracks,
+  wuwaPlayedRows,
+  wuwaPlaysClips,
+  wuwaRestGraph,
+} from './attachmentClips';
+import { attachWuwaClips, type WuwaClipFile } from './clips';
 import { loadWuwaModel, readWuwaPreset } from './model';
 
 /**
@@ -21,7 +49,7 @@ import { loadWuwaModel, readWuwaPreset } from './model';
  * away; a skinned one sits on the carrier's origin, posed from the carrier's skeleton.
  */
 export type WuwaAttachmentPlace =
-  | { skinned: false; at: SocketPlace; sheathed?: SocketPlace }
+  | { skinned: false; at: SocketPlace; sheathed?: SocketPlace; byClip?: ClipSocket[] }
   | { skinned: true };
 
 /**
@@ -66,11 +94,21 @@ export function wuwaPlacementOf(
 export function wuwaAttachmentPlace(
   preset: WuwaPreset,
   model: AnimatedModel,
-  attachment: WuwaAttachment,
+  attachment: WuwaAttachment & Pick<Partial<WuwaFixedProp>, 'plays'>,
 ): WuwaAttachmentPlace | string {
   if (attachment.skinned) return { skinned: true };
   const at = wuwaPlacementOf(preset, model, attachment.states?.drawn ?? attachment);
   if (typeof at === 'string') return at;
+  if (attachment.plays) {
+    const byClip: ClipSocket[] = [];
+    for (const { clip, translation, rotation, scale } of attachment.plays) {
+      const { bone, socket } = attachment;
+      const place = wuwaPlacementOf(preset, model, { bone, socket, translation, rotation, scale });
+      if (typeof place === 'string') return `${clip}: ${place}`;
+      byClip.push({ ...place, tags: [clip] });
+    }
+    return { skinned: false, at, byClip };
+  }
   if (!attachment.states) return { skinned: false, at };
   const sheathed = wuwaPlacementOf(preset, model, attachment.states.sheathed);
   if (typeof sheathed === 'string') return `sheathed: ${sheathed}`;
@@ -123,8 +161,8 @@ export function wuwaAttachmentAssetId(attachment: WuwaAttachment): string {
  * with it: a rigid one where its placement says (SocketSystem; a weapon's sheathed place is the
  * socket's `stow`, taken while SocketComponent.stowed), a skinned one at the carrier's origin
  * posed from the carrier's skeleton by bone name (PoseSourceComponent). The entity belongs to the
- * carrier, so removing the carrier removes it. It starts hidden: MeshRenderComponent.visible
- * shows it.
+ * carrier, so removing the carrier removes it. It starts hidden: setWuwaAttachmentVisible shows it,
+ * and setWuwaAttachmentClips the carrier's clips that show or hide it meanwhile.
  */
 export async function attachWuwaModel(config: WuwaAttachmentLoad): Promise<WuwaAttached> {
   const { world, host, preset, attachment } = config;
@@ -145,6 +183,9 @@ export async function attachWuwaModel(config: WuwaAttachmentLoad): Promise<WuwaA
     file: config.file,
     priority: config.priority,
   });
+  const motion = wuwaPlaysClips(attachment)
+    ? await loadOwnClips(attachment, config.file)
+    : undefined;
   const label = `${host.getLabel() || preset.character}/${attachment.id}`;
   const entity = place.skinned
     ? skinnedAttachment(world, host, label, assetId)
@@ -155,11 +196,37 @@ export async function attachWuwaModel(config: WuwaAttachmentLoad): Promise<WuwaA
         node: place.at.node,
         local: place.at.local,
         stow: place.sheathed,
-        // A rigid mesh rigged in itself (every SkeletalMesh the cook writes) is drawn in its own
-        // bind pose
+        byClip: place.byClip,
+        // A rigid mesh rigged in itself (every SkeletalMesh the cook writes) is posed on its own
+        // skeleton: by its own clips, in its bind pose without any
         skinned: (AssetLoader.getAssetData<'gltf'>(assetId)?.skins?.length ?? 0) > 0,
       });
+  entity.addComponent(world.createComponent(ClipVisibilityComponent, { driver: host.id }));
+  if (motion) {
+    entity.addComponent(world.createComponent(AnimGraphComponent, {}));
+    entity.addComponent(world.createComponent(ClipFollowComponent, { driver: host.id, ...motion }));
+  }
   return { entity, preset: own };
+}
+
+// What an attachment plays, with the clips that takes on its model
+async function loadOwnClips(
+  attachment: WuwaAttachment,
+  file: (path: string) => ByteSource | undefined,
+): Promise<{ rest?: AnimGraphInstance; tracks: ReadonlyMap<string, FollowTrack> }> {
+  const index = attachment.clips!;
+  const source = file(index);
+  if (!source) throw new Error(`[wuwa] the set has no ${index}`);
+  const { clips: rows } = await readJson<{ clips: readonly WuwaClipFile[] }>(source);
+  const rest = wuwaRestGraph(attachment, rows);
+  const tracks = wuwaFollowTracks(attachment, rows);
+  await attachWuwaClips({
+    assetId: wuwaAttachmentAssetId(attachment),
+    rows: wuwaPlayedRows(rows, rest, tracks),
+    index,
+    file,
+  });
+  return { rest: rest && new AnimGraphInstance(compileAnimGraph(rest)), tracks };
 }
 
 function skinnedAttachment(world: World, host: Entity, label: string, assetId: string): Entity {
@@ -186,6 +253,31 @@ function skinnedAttachment(world: World, host: Entity, label: string, assetId: s
   entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   world.addEntity(entity);
   return entity;
+}
+
+/** Shows or hides an attachment wherever its carrier's clip says nothing of it. */
+export function setWuwaAttachmentVisible(entity: Entity, visible: boolean): void {
+  clipVisibilityOf(entity).visible = visible;
+}
+
+/** Where in the carrier's clips the attachment shows, and where it hides. */
+export function setWuwaAttachmentClips(
+  entity: Entity,
+  clips: { shownIn?: readonly ClipSpan[]; hiddenIn?: readonly ClipSpan[] },
+): void {
+  const visibility = clipVisibilityOf(entity);
+  visibility.shownIn = clips.shownIn ?? [];
+  visibility.hiddenIn = clips.hiddenIn ?? [];
+}
+
+/** Has a weapon open for its carrier's attacks, `rows` the carrier's clips/index.json. */
+export function setWuwaWeaponAttacks(entity: Entity, rows: readonly WuwaClipFile[]): void {
+  const follow = entity.tryGetComponent(ClipFollowComponent);
+  if (follow) follow.flags = [{ param: WUWA_ATTACKING, clips: wuwaAttackClips(rows) }];
+}
+
+function clipVisibilityOf(entity: Entity): ClipVisibilityComponent {
+  return entity.getComponent<ClipVisibilityComponent>(ClipVisibilityComponent.componentName);
 }
 
 /** Puts a weapon away (its sheathed place) or in hand. */

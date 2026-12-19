@@ -1,5 +1,4 @@
 import { DropdownMenu, Theme } from '@radix-ui/themes';
-import { gpuTimingSettings } from '@renderer/frame/gpuTimings';
 import {
   Compass,
   EyeOff,
@@ -17,7 +16,7 @@ import {
   CloudSnow,
   UserCog,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CAMERA_VIEW_PRESETS } from '../../camera/views';
 import {
   applyCameraView,
@@ -37,7 +36,9 @@ import {
 } from '../store';
 import {
   CameraMoveControl,
+  MobileAdvice,
   MobileEmptyStage,
+  MobileFrameReadout,
   MobileList,
   MobileRosterGrid,
   MobileStatus,
@@ -46,6 +47,7 @@ import {
   RoundButton,
   Sheet,
   UnhideButton,
+  useMobileAdvice,
   useMobilePage,
   useNotice,
 } from '../../workbench/mobile/MobileShell';
@@ -59,7 +61,7 @@ import { Portrait } from './Portrait';
 import { SettingsBody } from './SettingsDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { WeatherFields } from './WeatherFields';
-import { useLocale, usePerformance, useText, useWorkbench } from './hooks';
+import { useLocale, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 
 type SheetId = 'roster' | 'character' | 'clips' | 'looks' | 'environment' | 'views' | 'settings';
@@ -75,6 +77,7 @@ export function MobileWorkbenchApp() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [bare, setBare] = useState(false);
   const [notice, setNotice] = useNotice();
+  const [advice, dismissAdvice] = useMobileAdvice();
   useMobilePage();
   const shortcutsOpen = useWorkbench((state) => state.shortcutsOpen);
   const aboutOpen = useWorkbench((state) => state.aboutOpen);
@@ -213,7 +216,17 @@ export function MobileWorkbenchApp() {
                 onSpeed={setPlaybackSpeed}
               />
             )}
-            {!sheet && !staged && <MobileEmptyStage onPick={() => setSheet('roster')} />}
+            {advice && !aboutOpen && !sheet ? (
+              <MobileAdvice
+                onSettings={() => {
+                  dismissAdvice();
+                  setSheet('settings');
+                }}
+                onDismiss={dismissAdvice}
+              />
+            ) : (
+              !sheet && !staged && <MobileEmptyStage onPick={() => setSheet('roster')} />
+            )}
             <Notice text={notice} />
             {sheet && (
               <Sheet key={sheet} title={t[sheet]} onClose={close}>
@@ -242,26 +255,8 @@ function HGRPMobileStatus() {
   return (
     <MobileStatus
       name={subjectName ? tx(subjectName) : undefined}
-      trailing={fpsVisible && <FrameReadout />}
+      trailing={fpsVisible && <MobileFrameReadout />}
     />
-  );
-}
-
-function FrameReadout() {
-  // GPU pass timing resolves and maps a buffer every frame: on only while the readout shows
-  useEffect(() => {
-    const timing = gpuTimingSettings.enabled;
-    gpuTimingSettings.enabled = true;
-    return () => {
-      gpuTimingSettings.enabled = timing;
-    };
-  }, []);
-  const fps = usePerformance((view) => view.fps);
-  const gpuMs = usePerformance((view) => view.gpuMs);
-  return (
-    <span className="hgrp-mono">
-      {fps} FPS{gpuMs !== undefined && ` · GPU ${gpuMs.toFixed(1)} ms`}
-    </span>
   );
 }
 

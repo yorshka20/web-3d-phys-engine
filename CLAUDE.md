@@ -627,7 +627,11 @@ need a secure context, so reaching the dev server from another device needs `pnp
 isolation from a clicked-through self-signed one): put a `tailscale cert` pair in the gitignored
 `packages/web-client/.certs/` (`dev.crt` / `dev.key`, command in `vite.config.ts`) and open
 `https://<machine>.<tailnet>.ts.net:5173`; without them the dev server falls back to a
-self-signed cert that is only good for localhost.
+self-signed cert that is only good for localhost. `pnpm preview` /
+`pnpm preview:https` build the development entry and serve the build on port 4173 with the same
+headers, certificate and loose asset sets (`looseAssets.ts`; the manifest plugins answer the preview
+server too): what a phone is tested on, the dev server's unbundled modules being too many requests
+for one.
 
 **HGRP assets never enter the bundle.** The stage discovers its roster at runtime from an asset
 manifest at `VITE_HGRP_MANIFEST` (contract and the one table of published file kinds:

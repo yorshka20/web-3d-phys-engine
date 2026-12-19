@@ -85,7 +85,7 @@ fn fs_main(input: GLTFVertexOutput, @builtin(front_facing) front_facing: bool) -
     } else {
         wuwa_alpha_clip(masked_opacity);
     }
-    if WUWA_THROUGH_STEP == WUWA_STEP_DEPTH {
+    if wuwa_step_depth_only() {
         return vec4<f32>(0.0);
     }
 

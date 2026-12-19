@@ -125,6 +125,8 @@ export interface WuwaPreset {
   parts?: readonly WuwaPart[];
   // Models carried on the character: weapons, the hulu, outfit meshes of their own
   attachments?: readonly WuwaAttachment[];
+  // The weapons and props that are the character's own whatever weapon is equipped
+  fixedProps?: readonly WuwaFixedProp[];
   // In an attachment's own preset: which mesh it is
   attachment?: WuwaAttachmentIdentity;
 }
@@ -195,8 +197,82 @@ export interface WuwaAttachment extends WuwaAttachmentPlacement {
   // hulu unless the outfit hides it, a component unless it is hidden in game
   shown: boolean;
   states?: WuwaAttachmentStates;
+  // How the default weapon was picked: the character's signature weapon, the best of its trial
+  // line-ups, or the new player's; absent for an outfit's own weapon skin
+  basis?: 'signature' | 'trial' | 'starter';
   // The blueprint component's tags
   tags?: readonly string[];
+  // Its own clips' clips/index.json, by path below the set's root; absent for a mesh without any
+  clips?: string;
+  // What it plays of them; absent: it stands in its bind pose
+  motion?: WuwaMotion;
+}
+
+/** What a weapon or prop plays itself (cooked-contract.md §3 `motion`). */
+export interface WuwaMotion {
+  // While nothing below says otherwise; a weapon's state between attacks, in hand or put away
+  rest?: WuwaOwnPlay;
+  // Under the character's own clips, by name
+  byBodyAnim?: Readonly<Record<string, WuwaOwnPlay>>;
+  // A weapon's: every state of its blueprint's machine, by the blueprint's name for it
+  states?: Readonly<Record<string, WuwaOwnPlay>>;
+}
+
+/** Clips of the mesh's own one after another, over and over. */
+export interface WuwaOwnPlay {
+  segments: readonly {
+    // Null: the bind pose (the sequence moves none of the mesh's bones)
+    clip: string | null;
+    // Seconds into the play. Default 0
+    start?: number;
+    // The part of the clip played, in its seconds. Default: the whole clip
+    clipStart?: number;
+    clipEnd?: number;
+    // Default 1
+    rate?: number;
+    loops?: number;
+  }[];
+}
+
+/**
+ * A weapon or prop that is the character's own (a mesh under `Weapon/Prop/Role/`): its model does
+ * not change with the weapon equipped. It is carried as an attachment is, its id the blueprint
+ * component's name where a component holds it, the same as that component's `attachments` row, or
+ * `<component>:<mesh>@<socket>` for what another of the character's blueprints puts in it.
+ */
+export interface WuwaFixedProp extends WuwaAttachment {
+  // What draws it: a component of the blueprint that animations show and hide, or an effect an
+  // animation spawns
+  by: 'component' | 'effect';
+  // Whether a battle animation uses it
+  battle: boolean;
+  // The animations that bring it out, as UE package paths
+  battleAnims: readonly WuwaBattleAnim[];
+  otherAnims: readonly string[];
+  // An effect's: the clips that spawn it. Its own placement is the first one's
+  plays?: readonly WuwaPropPlay[];
+}
+
+/** One spawn of an effect's prop: when in the clip, and its transform on the prop's bone. */
+export interface WuwaPropPlay {
+  // By name, as clips/index.json lists it
+  clip: string;
+  // Seconds; without a duration it lasts to the clip's end
+  start: number;
+  duration?: number;
+  translation?: readonly [number, number, number];
+  rotation?: readonly [number, number, number, number];
+  scale?: readonly [number, number, number];
+  // What the prop plays itself meanwhile, and the UE name of that animation; without `own` it is
+  // drawn in its bind pose
+  own?: WuwaOwnPlay;
+  ownAnim?: string;
+}
+
+/** A battle animation using a fixed prop, and whether it hides the equipped weapon meanwhile. */
+export interface WuwaBattleAnim {
+  anim: string;
+  hidesEquippedWeapon: boolean;
 }
 
 /** What an attachment's own preset.json adds to the v2 shape. */

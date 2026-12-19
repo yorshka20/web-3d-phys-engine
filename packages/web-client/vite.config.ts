@@ -6,6 +6,7 @@ import { resolve } from 'path';
 import { defineConfig } from 'vite';
 import { aliasesOf, sourcePlugins } from '../../scripts/vite-sources.ts';
 import { hgrpAssetManifestDevPlugin } from './hgrpAssets.ts';
+import { looseAssetsPreviewPlugin } from './looseAssets.ts';
 import { polyHavenAssetsDevPlugin } from './polyHavenAssets.ts';
 import { wuwaAssetManifestDevPlugin } from './wuwaAssets.ts';
 
@@ -92,7 +93,7 @@ const PAGES: Record<string, { entry: string; chunks: ChunkGroup[] }> = {
 // `tailscale cert --cert-file .certs/dev.crt --key-file .certs/dev.key <machine>.<tailnet>.ts.net`
 // issues a publicly trusted certificate, so every tailnet device accepts https://<that name>:5173
 // The dev server speaks plain http, a secure context on localhost only; DEV_HTTPS=1
-// (`pnpm dev:https`) serves https for other devices: with that pair when it is there, else with a
+// (`pnpm dev:https`, `pnpm preview:https`) serves https for other devices: with that pair when it is there, else with a
 // self-signed certificate
 function devCertificate() {
   const cert = resolve(import.meta.dirname, '.certs/dev.crt');
@@ -105,6 +106,15 @@ function devCertificate() {
 export default defineConfig(({ mode, command }) => {
   const https = command === 'serve' && process.env.DEV_HTTPS === '1';
   const devCert = https ? devCertificate() : undefined;
+  const serving = {
+    host: '0.0.0.0',
+    https: devCert,
+    allowedHosts: ['.ts.net'],
+    headers: {
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+    },
+  };
   return {
     base: '/',
     // Dev server only: SharedArrayBuffer needs a secure context, and plain http is one only on
@@ -117,6 +127,7 @@ export default defineConfig(({ mode, command }) => {
       hgrpAssetManifestDevPlugin(),
       polyHavenAssetsDevPlugin(),
       wuwaAssetManifestDevPlugin(),
+      looseAssetsPreviewPlugin(),
       ...(https && !devCert ? [basicSsl()] : []),
     ],
     worker: {
@@ -165,16 +176,11 @@ export default defineConfig(({ mode, command }) => {
     json: {
       stringify: true,
     },
-    server: {
-      port: 5173,
-      host: '0.0.0.0',
-      https: devCert,
-      allowedHosts: ['.ts.net'],
-      headers: {
-        'Cross-Origin-Embedder-Policy': 'require-corp',
-        'Cross-Origin-Opener-Policy': 'same-origin',
-      },
-    },
+    server: { port: 5173, ...serving },
+    // The build served as a deployment serves it (`pnpm preview`, `pnpm preview:https`), reading
+    // the loose asset sets as the dev server does: what a phone is tested on, where the dev
+    // server's unbundled modules are too many requests to load
+    preview: { port: 4173, ...serving },
     define: {
       // When the page was built, shown as the site's last update (About). The commit's date, not
       // the clock's: a value that differs between two builds of the same code renames every

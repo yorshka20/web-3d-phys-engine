@@ -473,3 +473,32 @@ html.hgrp-mobile-page body {
     padding-top: 10px;
   }
 }
+
+/* ---- The advice a phone's user is given once ---- */
+
+.hgrp-mobile-advice {
+  color: var(--hgrp-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.hgrp-mobile-advice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- GPU time by pass (the settings sheet, with the performance panel on) ---- */
+
+.hgrp-mobile-pass-times {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--hgrp-text-muted);
+  font-size: 12px;
+}
+
+.hgrp-mobile-pass-time {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}

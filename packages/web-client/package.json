@@ -9,7 +9,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview",
+    "preview": "vite build && vite preview",
+    "preview:https": "vite build && DEV_HTTPS=1 vite preview",
     "test:assets": "vitest run --config vitest.assets.config.ts"
   },
   "dependencies": {
