@@ -248,6 +248,8 @@ export const WUWA_MATERIAL_PARAMS = {
   metal_matcap_int: scalar('MetalMatCapInt', 5),
   metal_matcap_back: scalar('MetalMatCapBack', 4),
   metal_emission_strength: scalar('MetalEmissionStrength', 2),
+  // The emission is EmissionColor alone, not over the albedo (UseAlphaBlendMode)
+  emission_flat: toggle('UseAlphaBlendMode'),
   // The breathing of the emission above EmissionBreathThreshold (UseBreathLight)
   use_breath_light: toggle('UseBreathLight'),
   emission_strength: scalar('EmissionStrength', 1),
