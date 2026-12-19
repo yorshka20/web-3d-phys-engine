@@ -122,6 +122,7 @@ export async function loadHGRPWardrobeModel(
 function matchSkin(model: HGRPWardrobeModel, wearer: HGRPWardrobe['skinTone']): void {
   const { preset, textures } = model;
   const skin = preset.skinTone;
+  wearer = preset.wearerTone ?? wearer;
   if (!wearer || !skin) return;
   const render = model.source.entity.getComponent<MeshRenderComponent>(
     MeshRenderComponent.componentName,

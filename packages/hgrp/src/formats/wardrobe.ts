@@ -30,6 +30,9 @@ export interface HGRPWardrobePreset extends HGRPPreset {
   garments: readonly CookedGarment[];
   // Its own skin's colour as `HGRPWardrobeBody.skinTone`, where it shows skin
   skinTone?: readonly [number, number, number];
+  // The wearer's skin where this model meets it, of a model fitted to one character: what its
+  // skin is matched to in place of the wearer's tone over its whole body
+  wearerTone?: readonly [number, number, number];
 }
 
 export const hgrpWardrobeIndexPath = (rig: string) => `_wardrobe/${rig}/index.json`;
