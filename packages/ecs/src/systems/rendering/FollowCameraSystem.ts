@@ -10,7 +10,6 @@ import type { CameraControlState } from '../../components/rendering/camera/Camer
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
-import { isSceneSurfaceEvent } from '../../utils/sceneSurface';
 import { wrapAngle } from '../movement/angles';
 import { withinNeck } from '../movement/facing';
 import { FIRST_PERSON_PITCH, firstPersonOf, firstPersonSettings, headPoints } from './firstPerson';
@@ -50,14 +49,6 @@ export class FollowCameraSystem extends System {
     });
   }
 
-  init(): void {
-    document.addEventListener('wheel', this.handleWheel, { passive: false });
-  }
-
-  destroy(): void {
-    document.removeEventListener('wheel', this.handleWheel);
-  }
-
   update(deltaTime: number): void {
     for (const entity of this.world.getEntitiesWithComponents([
       CameraControlComponent,
@@ -79,6 +70,16 @@ export class FollowCameraSystem extends System {
       if (!followed) continue;
 
       const input = entity.tryGetComponent(Input3DComponent);
+      const wheel = input?.takeWheel();
+      if (wheel && !first) {
+        state.distance = Math.max(
+          config.minDistance,
+          Math.min(
+            config.maxDistance,
+            state.distance * wheelZoomFactor(wheel.deltaY, config.zoomSensitivity),
+          ),
+        );
+      }
       if (input) {
         const [dx, dy] = input.getMouseDelta();
         if (dx !== 0 || dy !== 0) {
@@ -206,29 +207,6 @@ export class FollowCameraSystem extends System {
       this.lenses.delete(id);
     }
   }
-
-  private handleWheel = (event: WheelEvent): void => {
-    // Over UI overlays the wheel belongs to the panel
-    if (!isSceneSurfaceEvent(event)) return;
-    for (const entity of this.world.getEntitiesWithComponents([
-      CameraControlComponent,
-      ActiveCameraTag,
-    ])) {
-      const control = entity.getComponent<CameraControlComponent>(
-        CameraControlComponent.componentName,
-      );
-      const config = control.getFollowConfig();
-      const state = control.getFollowState();
-      if (control.getMode() !== 'follow' || !config || !state) continue;
-      event.preventDefault();
-      if (firstPersonOf(this.world, control)) continue;
-      const factor = wheelZoomFactor(event.deltaY, config.zoomSensitivity);
-      state.distance = Math.max(
-        config.minDistance,
-        Math.min(config.maxDistance, state.distance * factor),
-      );
-    }
-  };
 }
 
 // Whether the player moves the character: not while it plays a clip by hand

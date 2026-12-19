@@ -8,6 +8,7 @@ import type { Vec3 } from '@renderer/types/base';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import { ColliderComponent } from '../components/physics/ColliderComponent';
 import { InstanceRenderComponent } from '../components/rendering/InstanceRenderComponent';
+import { BackdropTag } from '../components/rendering/BackdropTag';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
 import { sceneryMeshCollider } from './sceneryCollider';
@@ -131,6 +132,7 @@ export function createSceneryPieces(world: World, props: SceneryPiecesProps): En
     props.solid === false ? undefined : sceneryMeshCollider(props.pieces, props.collisionTolerance);
   if (collider)
     entity.addComponent(world.createComponent(ColliderComponent, { shape3D: collider }));
+  entity.addComponent(world.createComponent(BackdropTag, {}));
   world.addEntity(entity);
   return entity;
 }

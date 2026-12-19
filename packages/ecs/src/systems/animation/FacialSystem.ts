@@ -157,6 +157,6 @@ export class FacialSystem extends System {
 
   // Uniform in [interval, interval + range] (SkeletalMorphCore._GenerateNextRandomInterval)
   private blinkInterval(blink: FacialBlink): number {
-    return blink.interval + Math.random() * blink.intervalRandomRange;
+    return blink.interval + this.world.replay.random() * blink.intervalRandomRange;
   }
 }

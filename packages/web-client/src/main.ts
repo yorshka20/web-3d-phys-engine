@@ -1,3 +1,5 @@
+import type { EngineServices } from '@ecs/core/worker/engineWorkers';
+import type { ServicePool } from '@workers/pool';
 import { World } from '@ecs';
 import { bootApp, type CameraConfig, type DebugChrome, type StageSetup } from './app/boot';
 import { createFactoryStage, FACTORY_CAMERA } from './stages/factory';
@@ -117,7 +119,10 @@ const debugChrome: DebugChrome = {
   },
 };
 
-async function createStage(world: World): Promise<StageSetup | undefined> {
+async function createStage(
+  world: World,
+  workers: ServicePool<EngineServices>,
+): Promise<StageSetup | undefined> {
   switch (stage) {
     case 'geometry':
       await createGeometryStage(world);
@@ -146,7 +151,7 @@ async function createStage(world: World): Promise<StageSetup | undefined> {
       return createFactoryStage(world, mountFactoryUI);
     case 'endfield':
     case 'hgrp':
-      return createHGRPStage(world, mountHGRPWorkbench);
+      return createHGRPStage(world, mountHGRPWorkbench, workers);
     default:
       break;
   }

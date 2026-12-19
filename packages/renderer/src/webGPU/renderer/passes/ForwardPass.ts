@@ -169,7 +169,15 @@ export class ForwardPass {
     await Promise.all(compiling);
   }
 
-  async execute(commandEncoder: GPUCommandEncoder, frameData: FrameData): Promise<void> {
+  /**
+   * `matte`: the scene is drawn over nothing — no sky, the target cleared to transparent black —
+   * so what the post chain makes of it is the foreground alone (passes/CapturePass.ts).
+   */
+  async execute(
+    commandEncoder: GPUCommandEncoder,
+    frameData: FrameData,
+    matte: boolean,
+  ): Promise<void> {
     // Prepare phase (async): build the ordered draw lists and resolve every GPU resource up
     // front, so the encode phase below is fully synchronous — no await between beginRenderPass
     // and end.
@@ -207,7 +215,7 @@ export class ForwardPass {
       colorAttachments: [
         {
           view: this.targets.getColorView(),
-          clearValue: [...sceneSettings.clearColor, 1],
+          clearValue: matte ? [0, 0, 0, 0] : [...sceneSettings.clearColor, 1],
           loadOp: 'clear',
           storeOp: 'store',
         },
@@ -246,11 +254,13 @@ export class ForwardPass {
     );
     encodeStages('afterOpaque', renderPass);
     // Behind everything opaque, and darkened with the rest of the scene
-    this.stages.skyStage.encode(
-      renderPass,
-      frameData.scene.camera,
-      this.targets.getShadingFrameBindGroup(),
-    );
+    if (!matte) {
+      this.stages.skyStage.encode(
+        renderPass,
+        frameData.scene.camera,
+        this.targets.getShadingFrameBindGroup(),
+      );
+    }
     // The scene depth takes the whole opaque depth once the opaque walk is done, for what
     // reads it: the aerial perspective measures each surface's distance, a decal reconstructs
     // the surface it projects onto, a soft fade measures its gap to it. The aerial

@@ -34,6 +34,9 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 //   rain=60                it rains on the characters at this intensity (the data's 0..100
 //                          scale; 0 stops it): they soak and dry over time
 //   snow=60                it snows on them likewise: the snow builds up and melts
+//   control=pelica[:type]  the character taken under control (with the body type of one
+//                          without battle data), its squad the others on stage; control=none
+//                          lets go
 
 export interface HGRPCameraPose {
   // Degrees
@@ -42,6 +45,11 @@ export interface HGRPCameraPose {
   // World units
   distance: number;
   target?: [number, number, number];
+}
+
+export interface HGRPControlRequest {
+  character: string;
+  bodyType?: string;
 }
 
 export interface HGRPSceneRequest {
@@ -66,6 +74,7 @@ export interface HGRPSceneRequest {
   weather?: WeatherPreview | 'off';
   rain?: number;
   snow?: number;
+  control?: HGRPControlRequest | 'none';
 }
 
 function number(raw: string | null): number | undefined {
@@ -106,6 +115,14 @@ function weatherPreview(raw: string | null): WeatherPreview | 'off' | undefined 
   return { rain, wetGlobal, wet, waterlineY, snow };
 }
 
+function controlRequest(raw: string | null): HGRPControlRequest | 'none' | undefined {
+  if (raw === null) return undefined;
+  if (raw === 'none') return 'none';
+  const [character, bodyType] = raw.split(':');
+  if (!character) throw new Error(`control must be name[:bodyType] or none: "${raw}"`);
+  return bodyType ? { character, bodyType } : { character };
+}
+
 /** The request a query string makes. Throws on a malformed value. */
 export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
   const params = new URLSearchParams(search);
@@ -137,6 +154,7 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
     weather: weatherPreview(params.get('weather')),
     rain: number(params.get('rain')),
     snow: number(params.get('snow')),
+    control: controlRequest(params.get('control')),
   };
   for (const key of Object.keys(request) as (keyof HGRPSceneRequest)[]) {
     if (request[key] === undefined) delete request[key];

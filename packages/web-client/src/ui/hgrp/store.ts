@@ -237,6 +237,7 @@ const INSPECTOR_TABS = [
   'scene',
   'physics',
   'mmd',
+  'export',
   'debug',
 ] as const;
 export type InspectorTabId = (typeof INSPECTOR_TABS)[number];

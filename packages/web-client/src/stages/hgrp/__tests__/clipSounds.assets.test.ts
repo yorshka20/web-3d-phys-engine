@@ -15,7 +15,7 @@ import { label, present, wait } from './strikeStage';
 describe.skipIf(!present)('the sounds of a character’s clips', () => {
   it('sounds its steps, moves and lines, and has it speak up left alone', async () => {
     const game = await bootApp({
-      stage: (world) => createHGRPStage(world, connectHGRPWorkbench),
+      stage: (world, workers) => createHGRPStage(world, connectHGRPWorkbench, workers),
       camera: HGRP_CAMERA,
       coordinate: false,
       targetIndicator: false,

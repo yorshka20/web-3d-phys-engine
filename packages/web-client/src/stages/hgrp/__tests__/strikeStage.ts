@@ -36,7 +36,7 @@ export const wait = (seconds: number) =>
 /** The stage with the character under control, `leaves` fallen within `radius` m about its feet. */
 export async function strikeStage({ leaves, radius }: { leaves: number; radius: number }) {
   const game = await bootApp({
-    stage: (world) => createHGRPStage(world, () => undefined),
+    stage: (world, workers) => createHGRPStage(world, () => undefined, workers),
     camera: HGRP_CAMERA,
     coordinate: false,
     targetIndicator: false,

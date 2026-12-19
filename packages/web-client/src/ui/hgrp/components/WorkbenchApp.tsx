@@ -1,6 +1,7 @@
 import { Theme } from '@radix-ui/themes';
 import { setAboutOpen, setShortcutsOpen } from '../store';
 import { AboutDialog } from './AboutDialog';
+import { CaptureStatus } from './CaptureStatus';
 import { CombatStatusBar } from './CombatStatusBar';
 import { EmptyStageHint } from './EmptyStageHint';
 import { InspectorDrawer } from './InspectorDrawer';
@@ -60,6 +61,7 @@ export function WorkbenchApp() {
         {staged && <CutsceneClose />}
         {(staged || cutsceneError) && <CutsceneBar />}
         {staged ? <ScreenshotButton /> : <ShortcutsButton />}
+        <CaptureStatus />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
         <SettingsDialog />

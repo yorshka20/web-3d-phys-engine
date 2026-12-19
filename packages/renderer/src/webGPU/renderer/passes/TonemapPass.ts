@@ -13,6 +13,8 @@ import { sceneSettings, type TonemapMode } from '../sceneSettings';
 
 export interface TonemapTargets {
   getInputTexture(): GPUTexture;
+  /** The forward pass's depth: what the geometry covered, the coverage of a matte background */
+  getDepthTexture(): GPUTexture;
   getBloomView(): GPUTextureView;
   getOutputView(): GPUTextureView;
 }
@@ -47,10 +49,11 @@ export class TonemapPass {
   private bindGroup?: GPUBindGroup;
   private bindGroupInput?: GPUTexture;
   private bindGroupBloomView?: GPUTextureView;
+  private bindGroupDepth?: GPUTexture;
   private linearClamp?: GPUSampler;
   private settingsBuffer?: GPUBuffer;
-  // TonemapSettings in tonemap.wgsl: eight vec4s in struct order
-  private readonly settingsData = new Float32Array(32);
+  // TonemapSettings in tonemap.wgsl: nine vec4s in struct order
+  private readonly settingsData = new Float32Array(36);
   private lutPipeline?: GPUComputePipeline;
   private lutBindGroup?: GPUBindGroup;
   private lut?: GPUTexture;
@@ -80,6 +83,7 @@ export class TonemapPass {
     commandEncoder: GPUCommandEncoder,
     screenEffects: SceneScreenEffects,
     camera: CameraData | undefined,
+    matte: boolean,
   ): void {
     const pipeline = this.ensurePipeline();
     const bindGroup = this.ensureBindGroup();
@@ -92,6 +96,7 @@ export class TonemapPass {
     this.settingsData[9] = bloomSettings.subtract;
     this.settingsData.set(bloomSettings.tint, 12);
     this.packScreenEffects(screenEffects, camera);
+    this.settingsData[32] = matte ? 1 : 0;
     this.device.queue.writeBuffer(this.settingsBuffer!, 0, this.settingsData);
 
     const renderPass = commandEncoder.beginRenderPass({
@@ -209,6 +214,11 @@ export class TonemapPass {
           visibility: GPUShaderStage.FRAGMENT,
           texture: { sampleType: 'float', viewDimension: '3d' },
         },
+        {
+          binding: 5,
+          visibility: GPUShaderStage.FRAGMENT,
+          texture: { sampleType: 'depth' },
+        },
       ],
     });
 
@@ -233,7 +243,13 @@ export class TonemapPass {
   private ensureBindGroup(): GPUBindGroup {
     const input = this.targets.getInputTexture();
     const bloomView = this.targets.getBloomView();
-    if (this.bindGroup && this.bindGroupInput === input && this.bindGroupBloomView === bloomView) {
+    const depth = this.targets.getDepthTexture();
+    if (
+      this.bindGroup &&
+      this.bindGroupInput === input &&
+      this.bindGroupBloomView === bloomView &&
+      this.bindGroupDepth === depth
+    ) {
       return this.bindGroup;
     }
 
@@ -254,10 +270,12 @@ export class TonemapPass {
         { binding: 2, resource: bloomView },
         { binding: 3, resource: this.linearClamp! },
         { binding: 4, resource: this.ensureLut().createView({ dimension: '3d' }) },
+        { binding: 5, resource: depth.createView({ aspect: 'depth-only' }) },
       ],
     });
     this.bindGroupInput = input;
     this.bindGroupBloomView = bloomView;
+    this.bindGroupDepth = depth;
     return this.bindGroup;
   }
 

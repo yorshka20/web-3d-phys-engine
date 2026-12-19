@@ -1,11 +1,12 @@
 import { mat4 } from 'gl-matrix';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { perspectiveProjection } from '../../../../frame/sceneDepth';
-import type { CameraData, CameraFocus } from '../../../../frame/types';
+import { perspectiveProjection, SCENE_DEPTH_CLEAR } from '../../../../frame/sceneDepth';
+import { type CameraData, type CameraFocus, noScreenEffects } from '../../../../frame/types';
 import { ServiceTokens } from '../../../core/decorators';
 import { HeadlessCompute } from '../../compute/HeadlessCompute';
 import { DepthOfFieldPass } from '../DepthOfFieldPass';
 import { ScreenCoverPass } from '../ScreenCoverPass';
+import { TonemapPass } from '../TonemapPass';
 
 const SIZE = 128;
 // rgba16float: 8 bytes a pixel, 1024 a row, a multiple of the 256 a copy needs
@@ -48,7 +49,7 @@ describe('ScreenCoverPass', () => {
       format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
-    return { texture, pass: new ScreenCoverPass({ getOutputTexture: () => texture }) };
+    return { texture, pass: new ScreenCoverPass() };
   }
 
   const fill = (encoder: GPUCommandEncoder, texture: GPUTexture) =>
@@ -71,7 +72,7 @@ describe('ScreenCoverPass', () => {
       const bytes = new Uint8Array(
         await submitAndRead(texture, 256, (encoder) => {
           fill(encoder, texture);
-          pass.execute(encoder, { fade, color: [1, 1, 1], aspect });
+          pass.execute(encoder, { fade, color: [1, 1, 1], aspect }, texture);
         }),
       );
       return (x: number, y: number) => bytes[y * 256 + x * 4 + 1];
@@ -81,6 +82,51 @@ describe('ScreenCoverPass', () => {
     expect((await at(1))(5, 5)).toBe(255);
     const barred = await at(1, 4);
     expect([barred(5, 7), barred(5, 8), barred(5, 23), barred(5, 24)]).toEqual([0, 255, 255, 0]);
+  });
+});
+
+describe('TonemapPass', () => {
+  // Nothing drawn: the scene black, its depth as a frame begins with or with a surface all over
+  async function shoot(depthValue: number, matte: boolean) {
+    const target = (format: GPUTextureFormat, usage: number) =>
+      device.createTexture({
+        size: [64, 4],
+        format,
+        usage: usage | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+    const scene = target('rgba16float', 0);
+    const bloom = target('rgba16float', 0);
+    const depth = target('depth24plus-stencil8', 0);
+    const output = target('rgba8unorm', GPUTextureUsage.COPY_SRC);
+    const pass = new TonemapPass('rgba8unorm', {
+      getInputTexture: () => scene,
+      getDepthTexture: () => depth,
+      getBloomView: () => bloom.createView(),
+      getOutputView: () => output.createView(),
+    });
+    const data = await submitAndRead(output, 256, (encoder) => {
+      encoder
+        .beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: {
+            view: depth.createView(),
+            depthClearValue: depthValue,
+            depthLoadOp: 'clear',
+            depthStoreOp: 'store',
+            stencilLoadOp: 'clear',
+            stencilStoreOp: 'store',
+          },
+        })
+        .end();
+      pass.execute(encoder, noScreenEffects(), undefined, matte);
+    });
+    return [...new Uint8Array(data, 0, 4)];
+  }
+
+  it('covers a matte where something was drawn only, and everything else always', async () => {
+    expect(await shoot(SCENE_DEPTH_CLEAR, true)).toEqual([0, 0, 0, 0]);
+    expect(await shoot(0.5, true)).toEqual([0, 0, 0, 255]);
+    expect((await shoot(SCENE_DEPTH_CLEAR, false))[3]).toBe(255);
   });
 });
 

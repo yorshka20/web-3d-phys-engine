@@ -414,6 +414,14 @@ any new renderer→ecs import as a layering violation, not a convenience.
   `CutsceneSystem` moves on; the actors are posed as any `SequenceComponent` is, the shots shown by
   `SequenceCameraSystem`. Everything is a function of that time, so a seek is `seek(t)` and nothing
   else. Design: the kb's `design/animation/cutscene.md`.
+- **A run of the world can be recorded and taken again** (`core/replay/`: `ReplaySession`, on
+  `World.replay`): the seed, every step's delta, the player's input, the application's commands and
+  the steps asynchronous results were taken at make the log; a driver plays it step by step. So
+  what moves or is drawn by chance takes `world.replay.random()`, never `Math.random()`; a system that takes a
+  worker's result asks `arrived(channel)`; the player's input goes through `Input3DSystem`'s
+  `dispatch`, never a DOM listener of a system's own; what the player does to a run by the UI is a
+  `defineCommand`. Sound is real time: a driven world is silent, and nothing that waits on it may
+  draw from the replay's random numbers. Design: the kb's `tasks/26-capture-and-recording-export/design.md`.
 - `World` (`packages/ecs/src/core/ecs/World.ts`) is the coordinator — there is no separate
   SystemManager. Systems register with a `SystemPriorities` value (lower = earlier;
   per-group ranges `group * 1000`, step 10 inside a group, so a new system takes a free value
@@ -590,6 +598,10 @@ notes: learnings `architecture.md` "HGRP React 工作台".
 HDRI, light page, frozen shader clock, UI off), applied by `stages/hgrp/automation.ts`, which
 sets `<html data-hgrp-ready="1">` once the requested picture is on screen and stable and exposes
 `window.hgrp.apply(request)` / `catalog()` for further frames without a reload.
+
+**Exports** (`capture/`, the workbench's Export tab): stills, video and recorded runs rendered
+frame by frame. The renderer's `CapturePass` makes the picture (as it is, transparent, over a key
+colour) and reads it back; encoders load on first use only.
 
 **Every panel is React, on the workbench's stack** (user rule, 2026-12-18: tweakpane is gone and
 not to come back): `@radix-ui/themes` + `cmdk` and the field components of

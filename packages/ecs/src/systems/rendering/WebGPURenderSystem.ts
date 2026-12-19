@@ -19,6 +19,12 @@ import type { FieldJob, FieldMedium } from '@renderer/frame/fields';
 import { ParticleRenderComponent } from '../../components/rendering/ParticleRenderComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { BackdropTag } from '../../components/rendering/BackdropTag';
+import {
+  type CaptureBackground,
+  type CapturedFrame,
+  isMatteBackground,
+} from '@renderer/frame/capture';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { MaterialComponent } from '../../components/rendering/render/MaterialComponent';
 import { MeshRenderComponent } from '../../components/rendering/render/MeshRenderComponent';
@@ -96,6 +102,13 @@ const PMX_GEOMETRY: GeometryData = {
   bounds: { min: [0, 0, 0], max: [0, 0, 0] },
 };
 
+/** A capture as the frame sees it: its background, and whether the backdrop stays in it. */
+export interface RenderCapture {
+  background: CaptureBackground;
+  /** Keep the BackdropTag entities (the floor, a set) under a transparent or keyed background */
+  keepBackdrop: boolean;
+}
+
 export class WebGPURenderSystem extends System {
   static getInstance(): WebGPURenderSystem {
     if (!WebGPURenderSystem.instance) {
@@ -126,6 +139,10 @@ export class WebGPURenderSystem extends System {
   submitMs = 0;
   // Render pixels per CSS pixel; undefined follows the device's own ratio
   private pixelRatio: number | undefined;
+  // A capture's background drops the backdrop entities from the frame unless it keeps them
+  private capture: RenderCapture | null = null;
+  // The frame in flight, or the last one
+  private frame: Promise<void> = Promise.resolve();
   private resizeObserver?: ResizeObserver;
 
   // New 3D camera system
@@ -402,9 +419,14 @@ export class WebGPURenderSystem extends System {
 
     // Resolved at submit; render() reports its own errors
     const start = performance.now();
-    void this.renderer
+    this.frame = this.renderer
       .render(deltaTime, frameData)
-      .then(() => (this.submitMs = performance.now() - start));
+      .then(() => void (this.submitMs = performance.now() - start));
+  }
+
+  /** Resolves once no frame is in flight: the next update draws one rather than skipping. */
+  idle(): Promise<void> {
+    return this.frame;
   }
 
   /**
@@ -630,7 +652,34 @@ export class WebGPURenderSystem extends System {
   }
 
   private shown(entity: Entity): boolean {
-    return isDrawn(this.world, entity) && passesCulling(this.world, entity, this.casters);
+    return (
+      isDrawn(this.world, entity) &&
+      passesCulling(this.world, entity, this.casters) &&
+      !(this.dropsBackdrop() && entity.hasComponent(BackdropTag.componentName))
+    );
+  }
+
+  private dropsBackdrop(): boolean {
+    const capture = this.capture;
+    return capture !== null && isMatteBackground(capture.background) && !capture.keepBackdrop;
+  }
+
+  /**
+   * What the frames are drawn against from the next one on, and so what a capture takes
+   * (frame/capture.ts); `null` is the scene as it is. The viewport shows the capture's picture.
+   */
+  setCapture(capture: RenderCapture | null): void {
+    this.capture = capture;
+    this.renderer.setCaptureBackground(capture?.background ?? null);
+  }
+
+  getCapture(): RenderCapture | null {
+    return this.capture;
+  }
+
+  /** The next frame's picture, as setCapture asked for it. */
+  captureFrame(): Promise<CapturedFrame> {
+    return this.renderer.captureFrame();
   }
 
   /**

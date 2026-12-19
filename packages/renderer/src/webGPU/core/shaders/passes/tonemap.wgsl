@@ -44,11 +44,14 @@ struct TonemapSettings {
     // x = the vignette's falloff exponent, y = the x scale of its distance (the aspect when
     // rounded)
     vignette_shape: vec4<f32>,
+    // x = 1 for a matte background: the scene was drawn over black, alpha carries the coverage
+    output: vec4<f32>,
 }
 @group(0) @binding(1) var<uniform> tonemap_settings: TonemapSettings;
 @group(0) @binding(2) var bloom_tex: texture_2d<f32>;
 @group(0) @binding(3) var linear_clamp: sampler;
 @group(0) @binding(4) var color_lut: texture_3d<f32>;
+@group(0) @binding(5) var scene_depth: texture_depth_2d;
 
 struct TonemapVertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -173,16 +176,32 @@ fn srgb_encode(x: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, x <= vec3<f32>(0.0031308));
 }
 
+// The exposed, bloomed scene colour -> the encoded display colour
+fn to_display(composed: vec3<f32>) -> vec3<f32> {
+    if (tonemap_settings.params.y > 0.5) {
+        // The LUT was baked without a curve in this mode: it grades the curve's output
+        let display = max(color_graded(kuro_curve(composed)), vec3<f32>(0.0));
+        return pow(display, vec3<f32>(1.0 / 2.2));
+    }
+    return srgb_encode(color_graded(composed));
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = position.xy / vec2<f32>(textureDimensions(scene_color));
     let bloom = textureSample(bloom_tex, linear_clamp, uv).rgb;
     let scene = radial_scene(uv) * tonemap_settings.params.x;
     let composed = vignette(bloom_composite(scene, bloom), uv);
-    if (tonemap_settings.params.y > 0.5) {
-        // The LUT was baked without a curve in this mode: it grades the curve's output
-        let display = max(color_graded(kuro_curve(composed)), vec3<f32>(0.0));
-        return vec4<f32>(pow(display, vec3<f32>(1.0 / 2.2)), 1.0);
+    let graded = to_display(composed);
+    if (tonemap_settings.output.x < 0.5) {
+        return vec4<f32>(graded, 1.0);
     }
-    return vec4<f32>(srgb_encode(color_graded(composed)), 1.0);
+    // Over a matte background the picture is the foreground premultiplied over black: the
+    // grading's black (lifted by a contrast below 1) is taken back to 0 so the background
+    // carries nothing. Coverage is what the geometry covered, the cleared depth (frame/sceneDepth.ts)
+    // being the far plane, 0; the post chain antialiases it with the colour.
+    let black = to_display(vec3<f32>(0.0));
+    let matted = clamp((graded - black) / max(vec3<f32>(1.0) - black, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let covered = textureLoad(scene_depth, vec2<i32>(position.xy), 0) > 0.0;
+    return vec4<f32>(matted, select(0.0, 1.0, covered));
 }

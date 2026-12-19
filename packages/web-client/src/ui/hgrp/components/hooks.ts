@@ -10,6 +10,7 @@ import { type CombatStatusView, combatStatus } from '../combatStatus';
 import { type ControlStateView, controlState } from '../controlState';
 import { type HGRPCutscenesState, hgrpCutscenes } from '../../../stages/hgrp/cutscene';
 import { cutsceneTime } from '../cutscene';
+import { capture, type CaptureState } from '../capture';
 import { editor, editorTime, type EditorState } from '../editor';
 import { type PerformanceView, performanceView } from '../performance';
 import { preferences, type PreferenceState } from '../preferences';
@@ -24,6 +25,11 @@ export function useWorkbench<T>(selector: (state: WorkbenchState) => T): T {
 /** One part of the user's preferences; it re-renders when that part changes. */
 export function usePreferences<T>(selector: (state: PreferenceState) => T): T {
   return useStore(preferences, selector);
+}
+
+/** One part of the export panel's state, re-rendering the component when it changes. */
+export function useCapture<T>(selector: (state: CaptureState) => T): T {
+  return useStore(capture, selector);
 }
 
 /** One part of the scenery selection, re-rendering the component when it changes. */

@@ -11,6 +11,8 @@
 // into a smear. It is then clipped toward the 3x3 neighbourhood's mean in YCoCg, within its
 // standard deviation, for what neither motion describes (transparent hair, morphs,
 // disocclusion). Runs in the perceptual (encoded) domain, after the tonemap, like FXAA.
+// Alpha is the frame's coverage (tonemap.wgsl): accumulated with the colour, clamped to the
+// neighbourhood's range, it gives the matte background antialiased edges.
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var history: texture_2d<f32>;
@@ -100,16 +102,21 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> TAAVertexOutput {
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(src));
     let p = vec2<i32>(position.xy);
-    let current = textureLoad(src, p, 0).rgb;
+    let current = textureLoad(src, p, 0);
 
     var sum = vec3<f32>(0.0);
     var sum_squares = vec3<f32>(0.0);
+    var least_coverage = current.a;
+    var most_coverage = current.a;
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             let q = clamp(p + vec2<i32>(dx, dy), vec2<i32>(0), dims - vec2<i32>(1));
-            let c = rgb_to_ycocg(textureLoad(src, q, 0).rgb);
+            let texel = textureLoad(src, q, 0);
+            let c = rgb_to_ycocg(texel.rgb);
             sum += c;
             sum_squares += c * c;
+            least_coverage = min(least_coverage, texel.a);
+            most_coverage = max(most_coverage, texel.a);
         }
     }
     let mean = sum / 9.0;
@@ -139,6 +146,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // textureSampleLevel: no implicit derivatives, so it may sit behind a per-pixel branch
     let sampled = sample_history(prev_uv, vec2<f32>(dims));
     let clipped = ycocg_to_rgb(clip_toward_mean(rgb_to_ycocg(sampled), mean, deviation * CLIP_GAMMA));
-    let blended = mix(clipped, current, taa.params.x);
-    return vec4<f32>(select(current, blended, valid), 1.0);
+    let coverage = textureSampleLevel(history, history_sampler, prev_uv, 0.0).a;
+    let accumulated = vec4<f32>(clipped, clamp(coverage, least_coverage, most_coverage));
+    let blended = mix(accumulated, current, taa.params.x);
+    return select(current, blended, valid);
 }

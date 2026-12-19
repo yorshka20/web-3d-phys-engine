@@ -3,6 +3,7 @@ import { setInspectorOpen, setInspectorTab } from '../store';
 import { CameraTab } from './CameraTab';
 import { CharacterTab } from './CharacterTab';
 import { DebugTab } from './DebugTab';
+import { ExportTab } from './ExportTab';
 import { MmdTab } from './MmdTab';
 import { PhysicsTab } from './PhysicsTab';
 import { SceneTab } from './SceneTab';
@@ -24,6 +25,7 @@ export function InspectorDrawer() {
         { id: 'camera', label: t.camera, render: () => <CameraTab /> },
         { id: 'physics', label: t.physics, render: () => <PhysicsTab /> },
         { id: 'mmd', label: t.mmd, render: () => <MmdTab /> },
+        { id: 'export', label: t.export, render: () => <ExportTab /> },
         { id: 'debug', label: t.debug, render: () => <DebugTab /> },
       ]}
       active={activeTab}

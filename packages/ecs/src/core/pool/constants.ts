@@ -113,6 +113,7 @@ import { UltimateShowComponent } from '../../components/rendering/UltimateShowCo
 import { SelectionMarkerComponent } from '../../components/rendering/SelectionMarkerComponent';
 import { VisibilityParentComponent } from '../../components/rendering/VisibilityParentComponent';
 import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraTag';
+import { BackdropTag } from '../../components/rendering/BackdropTag';
 import { Camera3DComponent } from '../../components/rendering/camera/Camera3DComponent';
 import { CameraControlComponent } from '../../components/rendering/camera/CameraControlComponent';
 import { SkillCameraComponent } from '../../components/rendering/camera/SkillCameraComponent';
@@ -183,6 +184,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   CameraControlComponent,
   Input3DComponent,
   ActiveCameraTag,
+  BackdropTag,
   PMXMeshComponent,
   EyesComponent,
   FacialComponent,

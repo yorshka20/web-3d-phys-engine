@@ -4,16 +4,10 @@ import { GPUPassTimer } from '../../core/GPUPassTimer';
 import { RenderPipelineCache, type RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { SCREEN_COVER_SHADER } from '../../core/shaders/create';
 import type { ShaderManager } from '../../core/shaders/ShaderManager';
-import { WebGPUContext } from '../../core/WebGPUContext';
 import { packScreenCover, SCREEN_COVER_FLOATS } from './screenCover';
 
-export interface ScreenCoverTargets {
-  /** The presentation target, the finished picture in it. */
-  getOutputTexture(): GPUTexture;
-}
-
 /**
- * Lays a cutscene's fade and bars over the presented picture (passes/screen_cover.wgsl), after
+ * Lays a cutscene's fade and bars over the finished picture (passes/screen_cover.wgsl), after
  * every stage that works on it: anti-aliasing history and sharpening never see them. Encodes
  * nothing while there is nothing to lay.
  */
@@ -25,21 +19,22 @@ export class ScreenCoverPass {
   private readonly paramsData = new Float32Array(SCREEN_COVER_FLOATS);
 
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
-  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
   @Inject(ServiceTokens.GPU_PASS_TIMER) private accessor gpuPassTimer!: GPUPassTimer;
 
-  constructor(private readonly targets: ScreenCoverTargets) {}
-
-  async preload(cover: ScreenCover | undefined): Promise<void> {
-    if (cover) await this.pipelines.compile(this.pipelineRequest());
+  async preload(cover: ScreenCover | undefined, format: GPUTextureFormat): Promise<void> {
+    if (cover) await this.pipelines.compile(this.pipelineRequest(format));
   }
 
-  execute(commandEncoder: GPUCommandEncoder, cover: ScreenCover | undefined): void {
+  /** Lays `cover` over `output`, which holds the finished picture. */
+  execute(
+    commandEncoder: GPUCommandEncoder,
+    cover: ScreenCover | undefined,
+    output: GPUTexture,
+  ): void {
     if (!cover) return;
-    const output = this.targets.getOutputTexture();
     if (!packScreenCover(this.paramsData, cover, output.width, output.height)) return;
-    const pipeline = this.pipelines.get(this.pipelineRequest());
+    const pipeline = this.pipelines.get(this.pipelineRequest(output.format));
     const bindGroup = this.ensureBindGroup();
     this.device.queue.writeBuffer(this.params!, 0, this.paramsData);
 
@@ -76,9 +71,9 @@ export class ScreenCoverPass {
     return this.layout;
   }
 
-  private pipelineRequest(): RenderPipelineRequest {
+  private pipelineRequest(format: GPUTextureFormat): RenderPipelineRequest {
     return {
-      key: 'screen_cover',
+      key: `screen_cover_${format}`,
       describe: () => {
         const module = this.shaderManager.getShaderModule(SCREEN_COVER_SHADER);
         return {
@@ -93,7 +88,7 @@ export class ScreenCoverPass {
             entryPoint: 'fs_main',
             targets: [
               {
-                format: this.context.getPreferredFormat(),
+                format,
                 blend: {
                   color: {
                     srcFactor: 'src-alpha',

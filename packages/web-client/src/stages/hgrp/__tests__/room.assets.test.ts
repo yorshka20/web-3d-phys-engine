@@ -53,7 +53,7 @@ describe.skipIf(!present)('a room', () => {
   beforeAll(async () => {
     vi.spyOn(console, 'error').mockImplementation((...args) => void errors.push(args));
     const game = await bootApp({
-      stage: (world) => createHGRPStage(world, () => undefined),
+      stage: (world, workers) => createHGRPStage(world, () => undefined, workers),
       camera: HGRP_CAMERA,
       coordinate: false,
       targetIndicator: false,

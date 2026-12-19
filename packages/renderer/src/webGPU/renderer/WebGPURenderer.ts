@@ -1,4 +1,5 @@
 import { COMPRESSED_TEXTURE_FEATURES, compressedTextureTarget } from '../../assets/ktx2/types';
+import { type CaptureBackground, type CapturedFrame, isMatteBackground } from '../../frame/capture';
 import { notifyFramePresented } from '../../frame/presented';
 import { FrameData } from '../../frame/types';
 import { RectArea } from '../../types/base';
@@ -35,6 +36,7 @@ import { ParticleStage } from './particles/ParticleStage';
 import { AerialPerspectiveStage } from './passes/AerialPerspectiveStage';
 import { BlitPass } from './passes/BlitPass';
 import { BloomPass } from './passes/BloomPass';
+import { CapturePass, type CaptureReadback } from './passes/CapturePass';
 import { CharacterShadowPass } from './passes/CharacterShadowPass';
 import { CloudNoise } from './passes/CloudNoise';
 import { CloudStage } from './passes/CloudStage';
@@ -94,6 +96,7 @@ interface FramePasses {
   taaPass: TAAPass;
   fxaaPass: FXAAPass;
   debugViewPass: DebugViewPass;
+  capturePass: CapturePass;
   blitPass: BlitPass;
   screenCoverPass: ScreenCoverPass;
 }
@@ -180,8 +183,14 @@ export class WebGPURenderer implements IWebGPURenderer {
   private readonly taaPass: TAAPass;
   private readonly fxaaPass: FXAAPass;
   private readonly debugViewPass: DebugViewPass;
+  private readonly capturePass: CapturePass;
   private readonly blitPass: BlitPass;
   private readonly screenCoverPass: ScreenCoverPass;
+  // What the frames are drawn against (setCaptureBackground), and the captures waiting for the
+  // next frame's picture
+  private captureBackground: CaptureBackground | null = null;
+  private captureWaiters: { resolve(frame: CapturedFrame): void; reject(error: unknown): void }[] =
+    [];
   // Per-frame shading globals (group 3): rebuilt when the scene depth texture is recreated
   private shadingFrameBindGroup?: GPUBindGroup;
   private shadingFrameBindGroupTargets?: SizedTextures;
@@ -328,6 +337,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.debugViewPass = passes.debugViewPass;
     this.taaPass = passes.taaPass;
     this.fxaaPass = passes.fxaaPass;
+    this.capturePass = passes.capturePass;
     this.blitPass = passes.blitPass;
     this.screenCoverPass = passes.screenCoverPass;
   }
@@ -482,6 +492,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     const tonemapPass = new TonemapPass('rgba8unorm', {
       getInputTexture: () => this.sizedTextures.sceneColor,
+      getDepthTexture: () => this.sizedTextures.depth,
       getBloomView: () => bloomPass.getBloomView(),
       getOutputView: () => this.sizedTextures.ldr.createView(),
     });
@@ -500,10 +511,6 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     const blitPass = new BlitPass({
       getOutputView: () => this.context.getContext().getCurrentTexture().createView(),
-    });
-
-    const screenCoverPass = new ScreenCoverPass({
-      getOutputTexture: () => this.context.getContext().getCurrentTexture(),
     });
 
     return {
@@ -526,8 +533,9 @@ export class WebGPURenderer implements IWebGPURenderer {
       debugViewPass,
       taaPass,
       fxaaPass,
+      capturePass: new CapturePass(),
       blitPass,
-      screenCoverPass,
+      screenCoverPass: new ScreenCoverPass(),
     };
   }
 
@@ -1037,7 +1045,7 @@ export class WebGPURenderer implements IWebGPURenderer {
         this.depthPrepass.preload(frameData),
         this.forwardPass.preload(frameData),
         this.depthOfFieldPass.preload(frameData.scene.camera),
-        this.screenCoverPass.preload(frameData.scene.cover),
+        this.screenCoverPass.preload(frameData.scene.cover, this.context.getPreferredFormat()),
       ]);
     } finally {
       this.encodingDone();
@@ -1146,14 +1154,22 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.characterShadowPass.execute(commandEncoder, frameData, casters);
     this.sceneShadowPass.execute(commandEncoder, frameData);
     this.depthPrepass.execute(commandEncoder, frameData, prepassDraws);
-    await this.forwardPass.execute(commandEncoder, frameData);
+    const background = this.captureBackground;
+    const matte = background !== null && isMatteBackground(background);
+    await this.forwardPass.execute(commandEncoder, frameData, matte);
     this.exposureMeterPass.execute(commandEncoder);
-    if (debugView === 'off') {
+    // A matte's background is nothing to blur, and a blurred edge would not match its coverage
+    if (debugView === 'off' && !matte) {
       this.depthOfFieldPass.execute(commandEncoder, frameData.scene.camera);
     }
     if (debugView === 'off' || debugView === 'diff') {
       this.bloomPass.execute(commandEncoder);
-      this.tonemapPass.execute(commandEncoder, frameData.scene.screenEffects, frameData.scene.camera);
+      this.tonemapPass.execute(
+        commandEncoder,
+        frameData.scene.screenEffects,
+        frameData.scene.camera,
+        matte,
+      );
     } else if (debugView === 'bloom') {
       this.bloomPass.execute(commandEncoder);
     }
@@ -1187,10 +1203,54 @@ export class WebGPURenderer implements IWebGPURenderer {
     if (sharpenSettings.enabled && sharpenSettings.amount > 0) {
       presented = this.sharpenPass.execute(commandEncoder, presented);
     }
+    // The capture's picture is what the viewport shows while one is set up, so what is seen is
+    // what is exported
+    const waiters = this.captureWaiters;
+    let readback: CaptureReadback | undefined;
+    const captured = background !== null || waiters.length > 0;
+    if (captured) {
+      presented = this.capturePass.execute(
+        commandEncoder,
+        presented,
+        background ?? { kind: 'scene' },
+      );
+      // A matte is the foreground alone: the fade and bars belong to the picture behind it
+      if (!matte) {
+        this.screenCoverPass.execute(commandEncoder, frameData.scene.cover, presented);
+      }
+      if (waiters.length > 0) {
+        this.captureWaiters = [];
+        readback = this.capturePass.copyOut(commandEncoder, presented);
+      }
+    }
     this.blitPass.execute(commandEncoder, presented);
-    this.screenCoverPass.execute(commandEncoder, frameData.scene.cover);
+    if (!captured) {
+      this.screenCoverPass.execute(
+        commandEncoder,
+        frameData.scene.cover,
+        this.context.getContext().getCurrentTexture(),
+      );
+    }
 
     this.submitFrame(commandEncoder);
+    if (readback) {
+      readback.read().then(
+        (frame) => {
+          for (const waiter of waiters) waiter.resolve(frame);
+        },
+        (error: unknown) => {
+          for (const waiter of waiters) waiter.reject(error);
+        },
+      );
+    }
+  }
+
+  setCaptureBackground(background: CaptureBackground | null): void {
+    this.captureBackground = background;
+  }
+
+  captureFrame(): Promise<CapturedFrame> {
+    return new Promise((resolve, reject) => this.captureWaiters.push({ resolve, reject }));
   }
 
   private submitFrame(commandEncoder: GPUCommandEncoder): void {

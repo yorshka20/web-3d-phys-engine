@@ -15,7 +15,8 @@ import { System } from '../../core/ecs/System';
  * Makes what the entities are asked to sound (SoundEmitterComponent) heard from where each is, by
  * the active camera: posts the events asked for this frame, stops those whose stretch of a cast is
  * over as their hold has it, and takes away the entities that were there for one sound only. Time
- * stopped, the sounds stand with it.
+ * stopped, the sounds stand with it; a driven world (ReplaySession.driven) is silent, what it asks for
+ * answered as sounding nothing.
  */
 export class SoundSystem extends System {
   private player: SoundPlayer | undefined;
@@ -31,8 +32,10 @@ export class SoundSystem extends System {
   update(frameTime: number): void {
     const player = (this.player ??= new SoundPlayer());
     const stopped = this.world.isTimeStopped();
-    player.hold(stopped);
+    const { driven } = this.world.replay;
+    player.hold(stopped || driven);
     if (stopped) return;
+    if (driven) return this.drop();
     const deltaTime = this.world.simulationStep(frameTime);
     this.listen(player);
     for (const entity of this.world.getEntitiesWithComponents([
@@ -72,6 +75,17 @@ export class SoundSystem extends System {
       if (sounds.once && requests.length === 0 && !sounds.emitter?.sounding) {
         this.world.removeEntity(entity);
       }
+    }
+  }
+
+  private drop(): void {
+    for (const entity of this.world.getEntitiesWithComponents([SoundEmitterComponent])) {
+      const { requests, once } = entity.getComponent<SoundEmitterComponent>(
+        SoundEmitterComponent.componentName,
+      );
+      for (const request of requests) request.posted = true;
+      requests.length = 0;
+      if (once) this.world.removeEntity(entity);
     }
   }
 

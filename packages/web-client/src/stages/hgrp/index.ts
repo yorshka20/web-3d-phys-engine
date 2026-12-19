@@ -1,4 +1,7 @@
 import { World } from '@ecs/core/ecs/World';
+import type { EngineServices } from '@ecs/core/worker/engineWorkers';
+import { ImageWorkers } from '@renderer/capture/pool';
+import type { ServicePool } from '@workers/pool';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { createReactionShaderLibrary } from '@reaction/render/library';
 import { createHGRPMaterialFamily } from '@hgrp/render/family';
@@ -14,9 +17,11 @@ import { installHGRPFocus } from './focus';
 import { hgrpEnvironment, selectHGRPEnvironment } from './environment';
 import { applyLookPreset, captureStudioLook, defaultLookId } from './lookPresets';
 import { installHGRPAutomation } from './automation';
+import { installCapture } from '../../ui/hgrp/capture';
 import { installHGRPWeather } from './weather';
 import { installHGRPWorldActions } from './air';
 import { installHGRPFieldViews } from './attractors';
+import { installHGRPControlCommands } from './control';
 import { hgrpRenderSettings } from './renderSettings';
 import { REACTION_COMPONENTS } from '@reaction/ecs/components';
 
@@ -40,7 +45,11 @@ export function hgrpRendererExtensions(): RendererExtensions {
 
 // `mountUI` mounts the workbench: the entry's to supply, so the published page loads it as a
 // chunk of its own that imports the stage and never the other way round
-export async function createHGRPStage(world: World, mountUI: (world: World) => unknown) {
+export async function createHGRPStage(
+  world: World,
+  mountUI: (world: World) => unknown,
+  workers: ServicePool<EngineServices>,
+) {
   // Dark studio backdrop (linear light, pre-tonemap): a bright one washes the picture out and
   // makes the characters' values hard to judge
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
@@ -60,6 +69,7 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
   installHGRPWeather(world);
   installHGRPWorldActions(world);
   installHGRPFieldViews(world);
+  installHGRPControlCommands(world);
 
   // The camera keys frame this stage's characters, and a double-click picks one
   installHGRPFocus(world);
@@ -68,7 +78,9 @@ export async function createHGRPStage(world: World, mountUI: (world: World) => u
   // The stage's whole UI: roster, transport and the inspector that replaces the debug panel
   await mountUI(world);
   // The URL's scene request and the window.hgrp API an automated client drives the stage with
-  installHGRPAutomation(world);
+  const ready = installHGRPAutomation(world);
+  // Exports and recordings; a page loaded for a capture holds its time from here
+  installCapture(world, ready, new ImageWorkers(workers));
 
   return { ownsUI: true };
 }
