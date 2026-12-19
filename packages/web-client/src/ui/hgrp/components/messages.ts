@@ -45,6 +45,7 @@ const en = {
     collapseAll: 'Collapse all panels',
     hideAll: 'Hide all UI (H)',
     hideAllLabel: 'Hide all UI',
+    onStage: 'Characters on stage',
   },
   roster: {
     expand: 'Expand character roster',
@@ -784,6 +785,7 @@ const zh: Messages = {
     collapseAll: '收起所有面板',
     hideAll: '隐藏全部界面（H）',
     hideAllLabel: '隐藏全部界面',
+    onStage: '场上角色',
   },
   roster: {
     expand: '展开角色列表',

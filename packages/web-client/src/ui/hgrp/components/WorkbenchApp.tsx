@@ -9,7 +9,6 @@ import { RosterPanel } from './RosterPanel';
 import { ScreenshotButton } from './ScreenshotButton';
 import { SequenceEditor } from './SequenceEditor';
 import { SettingsDialog } from './SettingsDialog';
-import { SiteCorner } from './SiteCorner';
 import { ShortcutsButton } from './ShortcutsButton';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { SquadBar } from './SquadBar';
@@ -47,7 +46,6 @@ export function WorkbenchApp() {
             <TopBar />
             <EmptyStageHint />
             <RosterPanel />
-            <SiteCorner />
             <ViewportCorner />
             <InspectorDrawer />
             {/* Under control the graph plays what the keys ask for: the transport has nothing to
