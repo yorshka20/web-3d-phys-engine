@@ -22,7 +22,7 @@ const SLOTS: Readonly<Record<string, Text>> = {
   headwear: { en: 'Headwear', zh: '头饰' },
   hood: { en: 'Hood', zh: '兜帽' },
   neckwear: { en: 'Neckwear', zh: '颈饰' },
-  // Off, the body's own
+  // Off, that of the clothes worn on it
   chest: { en: 'Chest', zh: '胸型' },
   // Off, the body's plain layer shows in their place
   undertop: { en: 'Underwear top', zh: '内衣' },
@@ -96,8 +96,42 @@ const groupOf = (source: string) => GROUPS.findIndex(({ of }) => of(source));
 
 export const wardrobeGroupName = (source: string): Text => GROUPS[groupOf(source)].label;
 
+// Who an azur model is, by its number: as the export's README names them, which has the Chinese of
+// two. A number not here is shown as it is
+const AZUR_MODELS: Readonly<Record<string, Text>> = {
+  '101003': untranslated('Han Youyou'),
+  '101010': { en: 'Tushan Xiaoyu', zh: '涂山小玉' },
+  '101014': untranslated('Lan Xiangzi'),
+  '101019': { en: 'Tushan Xiaoyu, night dress', zh: '涂山小玉 睡裙' },
+  '101029': { en: 'Tushan Xiaoyu, rabbit suit', zh: '涂山小玉 兔女郎' },
+  '102001': untranslated('Lily'),
+  '103002': untranslated('Ruby'),
+  '107001': untranslated('Symphoria'),
+  '107002': { en: 'Metsa', zh: '米莎' },
+  '107004': { en: 'Metsa, night dress', zh: '米莎 睡裙' },
+  '108001': untranslated('Terara'),
+  '108005': untranslated('Katalua'),
+  '109001': untranslated('Morwyn'),
+  '109002': untranslated('Shalle'),
+  '111001': untranslated('Faridah'),
+  '112001': untranslated('Cathbelle'),
+  '112002': untranslated('Anais'),
+  '199001': untranslated('Starborn'),
+  '199008': untranslated('Maple'),
+};
+
+// The cook lays an azur outfit in up to three sources: bound by its bones (`azur_109002`), fitted to
+// the body (`_fit`), and what of that fitting had to be made again (`_refit`), in the order the
+// later takes the place of the earlier
+const COSTUME = /^(azur_\d{6})(_fit|_refit)?$/;
+const MAKINGS: readonly (string | undefined)[] = [undefined, '_fit', '_refit'];
+
+/** The outfit a source is of: its own name but for one of several that make an outfit together. */
+const outfitOf = (source: string) => COSTUME.exec(source)?.[1] ?? source;
+
 const SELF = 'self';
 const OWN: Text = { en: 'Own', zh: '自己的' };
+const OWN_CHEST: Text = { en: 'Own chest', zh: '自己的胸型' };
 
 /** The slots that are no clothes: changing or taking off the clothes leaves what they hold. */
 export const WARDROBE_HEAD_SLOTS: readonly string[] = [
@@ -106,63 +140,56 @@ export const WARDROBE_HEAD_SLOTS: readonly string[] = [
   HGRP_CHEST_SLOT,
 ];
 
-// The sources listed nowhere: Azur Promilia's whole bodies, whose chest and outline are not right
-// on the set's characters. Its base bodies (`azur_body_04`) and its clothes are listed.
-const isHiddenSource = (source: string) => source.startsWith('azur_') && WHOLE_BODY.test(source);
-
-/**
- * The wardrobe as it is picked from by source, without the hidden ones: what the character wears of
- * its own model belongs with its own clothes, which are cut from that model. The sources are in the
- * order of their groups.
- */
-export function wardrobeBySource({ sources, catalog, ownSource }: HGRPWardrobe): {
-  sources: HGRPWardrobe['sources'];
-  catalog: readonly WardrobeEntry[];
-} {
-  return {
-    sources: sources
-      .filter(({ id }) => id !== SELF && !isHiddenSource(id))
-      .sort((a, b) => groupOf(a.id) - groupOf(b.id)),
-    catalog: catalog
-      .filter(({ source }) => !isHiddenSource(source))
-      .map((entry) => (entry.source === SELF ? { ...entry, source: ownSource } : entry)),
-  };
+// Each outfit laid in several sources as one: of a fitted outfit only what is fitted, as the bound
+// one has the same garments again and the head, which is a source of its own; of each slot the
+// latest making
+function asOutfits(catalog: readonly WardrobeEntry[]): WardrobeEntry[] {
+  const making = ({ source }: WardrobeEntry) => MAKINGS.indexOf(COSTUME.exec(source)?.[2]);
+  const isFitted = (entry: WardrobeEntry) => making(entry) > 0;
+  const fitted = new Set(catalog.filter(isFitted).map(({ source }) => outfitOf(source)));
+  const latest = new Map<string, number>();
+  const placeOf = ({ source, slot }: WardrobeEntry) => `${outfitOf(source)}/${slot}`;
+  for (const entry of catalog.filter(isFitted)) {
+    latest.set(placeOf(entry), Math.max(latest.get(placeOf(entry)) ?? 0, making(entry)));
+  }
+  return catalog
+    .filter(
+      (entry) =>
+        !fitted.has(outfitOf(entry.source)) || latest.get(placeOf(entry)) === making(entry),
+    )
+    .map((entry) => ({ ...entry, source: outfitOf(entry.source) }));
 }
 
 /**
- * The slots with no row of their own, what the set has for them being unfit to pick. Many of its
- * underwear tops are torn and show through what is worn over them.
+ * The wardrobe as it is picked from by source, an outfit one source whatever the cook made it in.
+ * What the character wears of its own model belongs with its own clothes, which are cut from that
+ * model. Its own chest stays apart: worn with the clothes it would no longer give way to the next
+ * ones'. The sources are in the order of their groups.
  */
-export const WARDROBE_HIDDEN_SLOTS: readonly string[] = ['undertop', 'chest'];
+export function wardrobeBySource({ sources, catalog, ownSource }: HGRPWardrobe): {
+  sources: { id: string }[];
+  catalog: readonly WardrobeEntry[];
+} {
+  const ids = [...new Set(sources.map(({ id }) => outfitOf(id)))];
+  return {
+    sources: ids.sort(byWardrobeGroup).map((id) => ({ id })),
+    catalog: asOutfits(catalog).map((entry) =>
+      entry.source === SELF && entry.slot !== HGRP_CHEST_SLOT
+        ? { ...entry, source: ownSource }
+        : entry,
+    ),
+  };
+}
 
-/**
- * The slots worn under the clothes: an outfit with none of its own goes over what is worn. A hidden
- * one goes with the clothes, as there is no row to take off what it would keep.
- */
-export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom'].filter(
-  (slot) => !WARDROBE_HIDDEN_SLOTS.includes(slot),
-);
-
-// What is worn in the place of a hidden underwear top
-const OVER_UNDERTOP = ['top', 'dress'];
-
-/** A change of clothes with the hidden underwear top taken off from under what it puts on. */
-export const wardrobeChange = (change: Record<string, string>): Record<string, string> =>
-  WARDROBE_HIDDEN_SLOTS.includes('undertop') && OVER_UNDERTOP.some((slot) => change[slot])
-    ? { undertop: '', ...change }
-    : change;
+/** The slots worn under the clothes: an outfit with none of its own goes over what is worn. */
+export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom'];
 
 // The word after the game of a source that is a piece of a body, not a set of clothes
 const PIECES = ['body', 'feet', 'hands', 'fitted', 'head', 'chest'];
 
-/**
- * Whether everything of a source together is an outfit to change into. Azur Promilia's clothes are
- * picked piece by piece only: made for its own bodies, a whole set of them has a wrong outline.
- */
+/** Whether everything of a source together is an outfit to change into. */
 export const isWardrobeOutfit = (source: string) =>
-  !source.startsWith('azur_') &&
-  (WHOLE_BODY.test(source) ||
-    (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1])));
+  WHOLE_BODY.test(source) || (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1]));
 
 /**
  * Whether the clothes are worn on a base body of the character's own build. A build the set has
@@ -175,6 +202,13 @@ export const hasWardrobeBody = ({ bodyId }: HGRPWardrobe) =>
 export const byWardrobeGroup = (a: string, b: string) => groupOf(a) - groupOf(b);
 
 export const wardrobeSlotName = (slot: string): Text => SLOTS[slot] ?? untranslated(slot);
+
+const EMPTY: Readonly<Record<string, Text>> = {
+  [HGRP_CHEST_SLOT]: { en: 'Automatic, as the clothes', zh: '自动，跟随衣服' },
+};
+
+/** What a slot shows while empty, where that is not that nothing is worn. */
+export const wardrobeEmptyName = (slot: string): Text | undefined => EMPTY[slot];
 
 // Where each slot is listed, in order
 const LAYOUT: WardrobeSlots = {
@@ -206,6 +240,7 @@ const modelName = (word: string) =>
 
 /** What an item is listed by: its source, and of a chest how far it stands out besides. */
 export function wardrobeItemName({ chests }: HGRPWardrobe, id: string, source: string): Text {
+  if (source === SELF && chests.has(id)) return OWN_CHEST;
   const name = wardrobeSourceName(source);
   const depth = chests.get(id)?.depth;
   if (depth === undefined) return name;
@@ -217,7 +252,7 @@ export function wardrobeSourceName(source: string): Text {
   if (source === SELF) return OWN;
   const shared = SHARED_BODIES[source];
   if (shared) return shared;
-  const [prefix, ...words] = source.split('_');
+  const [prefix, ...words] = outfitOf(source).split('_');
   if (prefix === 'hgrp') {
     const folder = words.join('_');
     const character = hgrpStage.characters.find(({ label }) => label === folder);
@@ -228,6 +263,9 @@ export function wardrobeSourceName(source: string): Text {
   const said = (word: string) =>
     word === 'body' && WHOLE_BODY.test(source) ? DRESSED_BODY : WORDS[word];
   const name = (locale: Locale) =>
-    [game[locale], ...words.map((word) => said(word)?.[locale] ?? modelName(word))].join(' ');
+    [
+      game[locale],
+      ...words.map((word) => (said(word) ?? AZUR_MODELS[word])?.[locale] ?? modelName(word)),
+    ].join(' ');
   return { en: name('en'), zh: name('zh') };
 }

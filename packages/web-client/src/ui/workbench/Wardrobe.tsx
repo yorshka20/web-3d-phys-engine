@@ -55,12 +55,10 @@ export interface WardrobeFieldsProps {
   // taking everything off leaves as they are
   keptSlots?: readonly string[];
   // Slots worn under the clothes: kept as `keptSlots` are, but for what comes of a source whose
-  // clothes are taken off
+  // clothes are taken off or changed
   underSlots?: readonly string[];
   // Slots that are never empty: their rows have a choice and no switch
   filledSlots?: readonly string[];
-  // Slots with no row of their own: a whole outfit still wears and takes off what it has for them
-  hiddenSlots?: readonly string[];
   // Whether a source is listed in the row that picks everything of one; every source where not given
   isOutfit?: (source: string) => boolean;
   // What the row that picks everything of one source is called, where a slot has the usual name
@@ -71,6 +69,8 @@ export interface WardrobeFieldsProps {
   slotName: (slot: string) => string;
   // What an item is listed by in its slot; the name of its source where not given
   itemName?: (entry: WardrobeEntry) => string;
+  // What an empty slot shows; the word for nothing worn where not given
+  emptyName?: (slot: string) => string | undefined;
   // Wears the item given for each slot named; '' empties the slot
   onWear: (change: Record<string, string>) => void;
 }
@@ -91,11 +91,11 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     slots: laid,
     slotName,
     itemName,
+    emptyName,
     onWear,
     keptSlots = [],
     underSlots = [],
     filledSlots = [],
-    hiddenSlots = [],
     isOutfit = () => true,
   } = props;
   const tx = useText();
@@ -124,8 +124,17 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     );
   });
   const dressed = worn.length > 0 || whole !== undefined;
+  // Underwear goes with the outfit it came with
+  const leaves = (slot: string) => {
+    const sourceOf = new Map(catalog.map(({ id, source }) => [id, source]));
+    const leaving = new Set(worn.map(([, item]) => sourceOf.get(item)));
+    if (whole) leaving.add(whole.id);
+    return outfit[slot] !== undefined && leaving.has(sourceOf.get(outfit[slot]));
+  };
   const wearAll = (items: ReadonlyMap<string, string>) => {
-    const changed = slots.filter((slot) => items.has(slot) || !(isKept(slot) || isUnder(slot)));
+    const changed = slots.filter(
+      (slot) => items.has(slot) || (isUnder(slot) ? leaves(slot) : !isKept(slot)),
+    );
     wear(Object.fromEntries(changed.map((slot) => [slot, items.get(slot) ?? ''])));
   };
   const wearSource = (source: string) =>
@@ -133,11 +142,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
   const toggleAll = (on: boolean) => {
     if (!on) {
       setLastWhole(outfit);
-      const sourceOf = new Map(catalog.map(({ id, source }) => [id, source]));
-      const leaving = new Set(worn.map(([, item]) => sourceOf.get(item)));
-      if (whole) leaving.add(whole.id);
-      const under = underSlots.filter((slot) => leaving.has(sourceOf.get(outfit[slot])));
-      wearAll(new Map(under.map((slot) => [slot, ''])));
+      wearAll(new Map());
       return;
     }
     const clothes = clothesOf(lastWhole ?? own);
@@ -170,7 +175,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
         key={slot}
         label={slotName(slot)}
         value={outfit[slot] ?? NONE}
-        placeholder={tx(TEXT.none)}
+        placeholder={emptyName?.(slot) ?? tx(TEXT.none)}
         options={options}
         onValueChange={(item) => wear({ [slot]: item })}
         toggle={
@@ -189,7 +194,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     <div className="hgrp-section-stack">
       {pending && <div className="hgrp-readout-pill">{tx(TEXT.loading)}</div>}
       {SECTION_IDS.map((id) => {
-        const listed = (laid[id] ?? []).filter((slot) => !hiddenSlots.includes(slot));
+        const listed = laid[id] ?? [];
         if (listed.length === 0 && !(id === 'whole' && hasSets)) return null;
         const filled = listed.filter((slot) => outfit[slot] !== undefined).length;
         return (
