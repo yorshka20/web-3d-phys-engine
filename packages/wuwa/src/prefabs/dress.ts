@@ -15,7 +15,7 @@ import type { WuwaPreset } from '../formats/preset';
 import {
   followsWuwaBody,
   WUWA_LEAD_SLOT,
-  wuwaSkinMatch,
+  wuwaMatchedSkinColor,
   wuwaWardrobeItems,
 } from '../readers/wardrobe';
 import { createWuwaMaterial, wuwaMaterialKey } from '../render/material/descriptor';
@@ -116,23 +116,44 @@ export async function loadWuwaWardrobeModel(
   return loaded;
 }
 
-// Every material of `preset` that tints skin, drawn on `entity` with its SkinColor times `match`
-// (undefined: as cooked)
-function matchSkin(
-  entity: Entity,
-  preset: WuwaPreset,
-  file: SetFile,
-  match: readonly [number, number, number] | undefined,
-): void {
+type Rgb = readonly [number, number, number];
+
+// The skin a body is drawn with: the face's, which every other skin worn with it takes
+interface WuwaSkin {
+  // SkinColor and SkinSubsurfaceColor of the face's material
+  color: Rgb;
+  subsurface?: readonly number[];
+  tone: Rgb;
+}
+
+// The skin of the face `model` brings, if it brings one
+function faceSkin(model: WuwaWardrobeModel): WuwaSkin | undefined {
+  const { preset, source } = model;
+  const node = source.items.find((item) => item.slot === WUWA_LEAD_SLOT)?.nodes[0]?.node;
+  const slot = preset.sections.find((section) => section.node === node)?.passes[0];
+  const colors = slot === undefined ? undefined : preset.materials[slot]?.colors;
+  const color = colors?.SkinColor;
+  if (!color || !preset.skinTone) return undefined;
+  return {
+    color: [color[0], color[1], color[2]],
+    subsurface: colors.SkinSubsurfaceColor,
+    tone: preset.skinTone,
+  };
+}
+
+// Every material of `preset` that tints skin, drawn on `entity` as `skin` (undefined: as cooked)
+function matchSkin(entity: Entity, preset: WuwaPreset, file: SetFile, skin?: WuwaSkin): void {
   const render = entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
+  const own = preset.skinTone;
   for (const [name, material] of Object.entries(preset.materials)) {
-    const skin = material.colors.SkinColor;
-    if (!skin) continue;
+    const cooked = material.colors.SkinColor;
+    if (!cooked) continue;
     const key = wuwaMaterialKey(preset.character, name);
-    if (!match) {
+    if (!skin || !own) {
       render.replaceMaterial(key, undefined);
       continue;
     }
+    const color = wuwaMatchedSkinColor(skin.color, skin.tone, own);
     const matched = {
       ...preset,
       materials: {
@@ -141,12 +162,13 @@ function matchSkin(
           ...material,
           colors: {
             ...material.colors,
-            SkinColor: [skin[0] * match[0], skin[1] * match[1], skin[2] * match[2], skin[3]],
+            SkinColor: [...color, cooked[3]],
+            ...(skin.subsurface && { SkinSubsurfaceColor: skin.subsurface }),
           },
         },
       },
     };
-    const id = `skin_${match.map((channel) => channel.toFixed(4)).join('_')}`;
+    const id = `skin_${[...color, ...(skin.subsurface ?? [])].map((c) => c.toFixed(4)).join('_')}`;
     render.replaceMaterial(
       key,
       createWuwaMaterial(matched, name, (path) => file(path)?.id, id),
@@ -155,9 +177,9 @@ function matchSkin(
 }
 
 /**
- * Draws the body in `outfit` (dressBody), every skin matched to the face worn: the body's and
- * every other model's SkinColor by the face's skin tone. Returns the model that plays the
- * character's clips, the face's.
+ * Draws the body in `outfit` (dressBody), every skin drawn as the face's: the body's and every
+ * other model's skin take the face's skin colours, by their own skin tone. Returns the model
+ * that plays the character's clips, the face's.
  */
 export function dressWuwaBody(
   body: WuwaDressed,
@@ -167,17 +189,10 @@ export function dressWuwaBody(
   const { worn, leader } = dressBody(body.dressed, outfit, hiddenNodes);
   const faceOf = worn.find((item) => item.slot === WUWA_LEAD_SLOT)?.source;
   const face = faceOf === undefined ? undefined : body.models.get(faceOf);
-  const tone = face?.preset.skinTone;
-  const own = body.preset.skinTone;
-  matchSkin(body.dressed.body, body.preset, body.file, tone && own && wuwaSkinMatch(tone, own));
+  const skin = face && faceSkin(face);
+  matchSkin(body.dressed.body, body.preset, body.file, skin);
   for (const model of body.models.values()) {
-    const skin = model.preset.skinTone;
-    matchSkin(
-      model.source.entity,
-      model.preset,
-      body.file,
-      tone && skin && model !== face ? wuwaSkinMatch(tone, skin) : undefined,
-    );
+    matchSkin(model.source.entity, model.preset, body.file, model === face ? undefined : skin);
   }
   return leader && body.models.get(leader.id);
 }

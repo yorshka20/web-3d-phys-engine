@@ -6,7 +6,7 @@ import type { WuwaPreset, WuwaWardrobeIndex } from '../../formats/preset';
 import {
   followsWuwaBody,
   wuwaItemId,
-  wuwaSkinMatch,
+  wuwaMatchedSkinColor,
   wuwaWardrobeCatalog,
   wuwaWardrobeItems,
 } from '../wardrobe';
@@ -43,7 +43,9 @@ describe('wuwa wardrobe', () => {
       true,
       false,
     ]);
-    expect(wuwaSkinMatch([1, 0.5, 0.5], [0.5, 0.5, 1])).toEqual([2, 1, 0.5]);
+    // Texture times SkinColor comes out the same on both sides
+    const matched = wuwaMatchedSkinColor([0.9, 1, 0.8], [1, 0.5, 0.5], [0.5, 0.5, 1]);
+    expect(matched.map((value) => +value.toFixed(6))).toEqual([1.8, 1, 0.4]);
   });
 
   // The cooked set, where one is present with a body: the catalog names what each model brings,
