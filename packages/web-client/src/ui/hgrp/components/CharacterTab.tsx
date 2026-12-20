@@ -46,6 +46,7 @@ import {
   wearCharacterItems,
 } from '../store';
 import {
+  hasWardrobeBody,
   isWardrobeOutfit,
   WARDROBE_HEAD_SLOTS,
   WARDROBE_UNDER_SLOTS,
@@ -323,7 +324,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   ];
 
   const wardrobe = character.wardrobe;
-  if (wardrobe && wardrobe.catalog.length > 0) {
+  if (wardrobe && hasWardrobeBody(wardrobe) && wardrobe.catalog.length > 0) {
     const picked = wardrobeBySource(wardrobe);
     const sourceOf = new Map(wardrobe.catalog.map(({ id, source }) => [id, source]));
     subSections.push({

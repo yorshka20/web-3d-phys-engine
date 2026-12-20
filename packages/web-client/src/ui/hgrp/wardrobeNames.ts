@@ -120,6 +120,13 @@ const PIECES = ['body', 'feet', 'hands', 'fitted', 'head'];
 export const isWardrobeOutfit = (source: string) =>
   WHOLE_BODY.test(source) || (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1]));
 
+/**
+ * Whether the clothes are worn on a base body of the character's own build. A build the set has
+ * none for (the men) is dressed on another game's, which is a woman's.
+ */
+export const hasWardrobeBody = ({ bodyId }: HGRPWardrobe) =>
+  bodyId !== undefined && bodyId in SHARED_BODIES;
+
 /** Sources in the order of their groups, as a grouped list takes them. */
 export const byWardrobeGroup = (a: string, b: string) => groupOf(a) - groupOf(b);
 
