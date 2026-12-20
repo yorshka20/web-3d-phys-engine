@@ -22,6 +22,7 @@ import { ActiveCameraTag } from '../../components/rendering/camera/ActiveCameraT
 import { BackdropTag } from '../../components/rendering/BackdropTag';
 import {
   type CaptureBackground,
+  type CaptureQuality,
   type CapturedFrame,
   isMatteBackground,
 } from '@renderer/frame/capture';
@@ -107,6 +108,8 @@ export interface RenderCapture {
   background: CaptureBackground;
   /** Keep the BackdropTag entities (the floor, a set) under a transparent or keyed background */
   keepBackdrop: boolean;
+  /** How much of the picture to draw (frame/capture.ts); omitted means the full chain */
+  quality?: CaptureQuality;
 }
 
 export class WebGPURenderSystem extends System {
@@ -670,7 +673,7 @@ export class WebGPURenderSystem extends System {
    */
   setCapture(capture: RenderCapture | null): void {
     this.capture = capture;
-    this.renderer.setCaptureBackground(capture?.background ?? null);
+    this.renderer.setCaptureBackground(capture?.background ?? null, capture?.quality);
   }
 
   getCapture(): RenderCapture | null {

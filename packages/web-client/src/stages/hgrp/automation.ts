@@ -9,6 +9,7 @@ import {
   installStageAutomation,
   type StageAutomation,
   type StageCatalog,
+  type StageFrameWaiter,
 } from '../automation';
 import type { PartSubject } from '../bodyPart';
 import { oneOf } from '../request';
@@ -130,7 +131,11 @@ async function wearItems(
   );
 }
 
-async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
+async function applyRequest(
+  world: World,
+  request: HGRPSceneRequest,
+  waitFrames: StageFrameWaiter,
+): Promise<void> {
   // A request is of the stage, which a cutscene has taken over
   endHGRPCutscene(world);
   if (request.scale !== undefined) setStageGlobalScale(request.scale);
@@ -239,7 +244,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     for (const character of posed) restartHGRPClipEffects(character);
   }
 
-  await applyStageView(request, partSubject);
+  await applyStageView(request, partSubject, waitFrames);
 
   if (request.cutscene !== undefined) {
     const ids = hgrpCutscenes.getState().list.map(({ id }) => id);
@@ -256,7 +261,7 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
     await enterHGRPControl(world, characterNamed(character), bodyType);
   }
 
-  await hgrpEffectsSettled(world, hgrpContent());
+  await hgrpEffectsSettled(world, hgrpContent(), waitFrames);
 }
 
 /** Applies `request` after the requests before it; resolves once its picture is on screen. */
@@ -293,7 +298,7 @@ export function installHGRPAutomation(world: World): Promise<void> {
   const automation = installStageAutomation<HGRPSceneRequest>(world, {
     alias: 'hgrp',
     parse: parseHGRPSceneRequest,
-    apply: (request) => applyRequest(world, request),
+    apply: (request, waitFrames) => applyRequest(world, request, waitFrames),
     characters: () =>
       hgrpStage.characters.map((character) => ({
         name: character.label,

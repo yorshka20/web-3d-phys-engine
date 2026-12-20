@@ -250,9 +250,13 @@ export function restartHGRPClipEffects(character: HGRPCharacter): void {
  * its clip's playhead (a far seek catches up over a few frames), so a picture taken after it
  * shows the effects the paused clip holds.
  */
-export async function hgrpEffectsSettled(world: World, content: HGRPContent): Promise<void> {
+export async function hgrpEffectsSettled(
+  world: World,
+  content: HGRPContent,
+  waitFrames: (count: number) => Promise<void> = afterPresentedFrames,
+): Promise<void> {
   await content.effects.settled();
   for (let frame = 0; frame < CATCH_UP_FRAMES && !clipEffectsCaughtUp(world); frame++) {
-    await afterPresentedFrames(1);
+    await waitFrames(1);
   }
 }

@@ -1,7 +1,12 @@
 import { COMPRESSED_TEXTURE_FEATURES, compressedTextureTarget } from '../../assets/ktx2/types';
-import { type CaptureBackground, type CapturedFrame, isMatteBackground } from '../../frame/capture';
+import {
+  type CaptureBackground,
+  type CaptureQuality,
+  type CapturedFrame,
+  isMatteBackground,
+} from '../../frame/capture';
 import { notifyFramePresented } from '../../frame/presented';
-import { FrameData } from '../../frame/types';
+import { FrameData, noScreenEffects } from '../../frame/types';
 import { RectArea } from '../../types/base';
 import { MVPUniformManager, TimeManager, WebGPUContext, WebGPUResourceManager } from '../core';
 import { AssetLoader } from '../core/AssetLoader';
@@ -189,8 +194,13 @@ export class WebGPURenderer implements IWebGPURenderer {
   // What the frames are drawn against (setCaptureBackground), and the captures waiting for the
   // next frame's picture
   private captureBackground: CaptureBackground | null = null;
+  private captureQuality: CaptureQuality = 'full';
   private captureWaiters: { resolve(frame: CapturedFrame): void; reject(error: unknown): void }[] =
     [];
+  // A geometry-quality capture skips the bloom chain; the tonemap still binds a bloom input, so
+  // this one transparent texel stands in for it.
+  private noBloomTexture?: GPUTexture;
+  private noBloomView?: GPUTextureView;
   // Per-frame shading globals (group 3): rebuilt when the scene depth texture is recreated
   private shadingFrameBindGroup?: GPUBindGroup;
   private shadingFrameBindGroupTargets?: SizedTextures;
@@ -493,7 +503,10 @@ export class WebGPURenderer implements IWebGPURenderer {
     const tonemapPass = new TonemapPass('rgba8unorm', {
       getInputTexture: () => this.sizedTextures.sceneColor,
       getDepthTexture: () => this.sizedTextures.depth,
-      getBloomView: () => bloomPass.getBloomView(),
+      getBloomView: () =>
+        this.captureQuality === 'geometry' && activeDebugView() === 'off'
+          ? this.ensureNoBloomView()
+          : bloomPass.getBloomView(),
       getOutputView: () => this.sizedTextures.ldr.createView(),
     });
     const taaPass = new TAAPass({
@@ -1086,7 +1099,14 @@ export class WebGPURenderer implements IWebGPURenderer {
     // While a debug view is selected the debug view pass presents instead of the
     // anti-aliasing stages, and only the passes whose output it shows run.
     const debugView = activeDebugView();
-    const aaMode = sceneSettings.antiAliasing;
+    const quality = debugView === 'off' ? this.captureQuality : 'full';
+    let aaMode = sceneSettings.antiAliasing;
+    if (debugView === 'off') {
+      if (quality === 'geometry') aaMode = 'off';
+      else if (quality === 'standard' && (aaMode === 'taa' || aaMode === 'taa+fxaa')) {
+        aaMode = 'fxaa';
+      }
+    }
     const useTaa = debugView === 'off' && (aaMode === 'taa' || aaMode === 'taa+fxaa');
     const useFxaa = aaMode === 'fxaa' || aaMode === 'taa+fxaa';
 
@@ -1157,18 +1177,19 @@ export class WebGPURenderer implements IWebGPURenderer {
     const background = this.captureBackground;
     const matte = background !== null && isMatteBackground(background);
     await this.forwardPass.execute(commandEncoder, frameData, matte);
-    this.exposureMeterPass.execute(commandEncoder);
+    if (quality === 'full') this.exposureMeterPass.execute(commandEncoder);
     // A matte's background is nothing to blur, and a blurred edge would not match its coverage
-    if (debugView === 'off' && !matte) {
+    if (debugView === 'off' && !matte && quality === 'full') {
       this.depthOfFieldPass.execute(commandEncoder, frameData.scene.camera);
     }
     if (debugView === 'off' || debugView === 'diff') {
-      this.bloomPass.execute(commandEncoder);
+      if (quality !== 'geometry') this.bloomPass.execute(commandEncoder);
       this.tonemapPass.execute(
         commandEncoder,
-        frameData.scene.screenEffects,
+        quality === 'geometry' ? noScreenEffects() : frameData.scene.screenEffects,
         frameData.scene.camera,
         matte,
+        quality !== 'geometry',
       );
     } else if (debugView === 'bloom') {
       this.bloomPass.execute(commandEncoder);
@@ -1200,7 +1221,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // The reference look sharpens the anti-aliased image before it is presented
     // (passes/SharpenPass.ts); after every AA stage, or the AA would soften what the sharpen
     // brought out
-    if (sharpenSettings.enabled && sharpenSettings.amount > 0) {
+    if (quality !== 'geometry' && sharpenSettings.enabled && sharpenSettings.amount > 0) {
       presented = this.sharpenPass.execute(commandEncoder, presented);
     }
     // The capture's picture is what the viewport shows while one is set up, so what is seen is
@@ -1245,8 +1266,27 @@ export class WebGPURenderer implements IWebGPURenderer {
     }
   }
 
-  setCaptureBackground(background: CaptureBackground | null): void {
+  setCaptureBackground(
+    background: CaptureBackground | null,
+    quality: CaptureQuality = 'full',
+  ): void {
     this.captureBackground = background;
+    // A null background is the ordinary viewport: it always uses the interactive chain.
+    this.captureQuality = background === null ? 'full' : quality;
+  }
+
+  // A valid zeroed input for the tonemap when a geometry capture does not run the bloom chain.
+  private ensureNoBloomView(): GPUTextureView {
+    if (!this.noBloomTexture) {
+      this.noBloomTexture = this.device.createTexture({
+        label: 'capture_no_bloom',
+        size: { width: 1, height: 1 },
+        format: 'rgba16float',
+        usage: GPUTextureUsage.TEXTURE_BINDING,
+      });
+      this.noBloomView = this.noBloomTexture.createView();
+    }
+    return this.noBloomView!;
   }
 
   captureFrame(): Promise<CapturedFrame> {

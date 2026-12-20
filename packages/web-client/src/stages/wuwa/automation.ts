@@ -1,7 +1,12 @@
 import type { AnimatedModel } from '@animation/rig';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
-import { applyStageSurroundings, applyStageView, installStageAutomation } from '../automation';
+import {
+  applyStageSurroundings,
+  applyStageView,
+  installStageAutomation,
+  type StageFrameWaiter,
+} from '../automation';
 import type { PartSubject } from '../bodyPart';
 import { definedFields, oneOf, parseStageRequest, type StageRequest } from '../request';
 import type { WuwaControls, WuwaStageState } from './index';
@@ -25,7 +30,7 @@ export function parseWuwaRequest(search: string): StageRequest {
 export function installWuwaAutomation(controls: WuwaControls, stage: WuwaStageView): void {
   installStageAutomation(controls.world, {
     parse: parseWuwaRequest,
-    apply: (request) => applyRequest(controls, stage, request),
+    apply: (request, waitFrames) => applyRequest(controls, stage, request, waitFrames),
     characters: () => {
       const { characters, onStage, wardrobes, clips } = stage.state();
       return characters.map(({ id }) => ({
@@ -42,6 +47,7 @@ async function applyRequest(
   controls: WuwaControls,
   stage: WuwaStageView,
   request: StageRequest,
+  waitFrames: StageFrameWaiter,
 ): Promise<void> {
   applyStageSurroundings(request);
   if (request.characters !== undefined) {
@@ -69,7 +75,7 @@ async function applyRequest(
       controls.setPlayback(id, { playing: false });
     }
   }
-  await applyStageView(request, () => partSubject(stage));
+  await applyStageView(request, () => partSubject(stage), waitFrames);
 }
 
 function clipNamed(state: WuwaStageState, id: string, clip: number | string): string {
