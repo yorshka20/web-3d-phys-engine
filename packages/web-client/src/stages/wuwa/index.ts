@@ -80,6 +80,8 @@ import {
   type PreviewEyesSubject,
 } from '../previewEyes';
 import { retainCachedAssets } from '../../app/assetCache';
+import { buildPackSource } from '../../app/buildPackSource';
+import type { PackSourcePool } from '../../app/buildPackServices';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
 import { openWuwaAssetSet, type WuwaAssetSet } from './assetSet';
 import { installWuwaAutomation } from './automation';
@@ -341,6 +343,7 @@ export function wuwaOrbitViews() {
 export async function createWuwaStage(
   world: World,
   mountUI: (controls: WuwaControls) => void,
+  workers: PackSourcePool,
 ): Promise<StageSetup> {
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
   sceneSettings.worldUnitsPerMetre = STAGE_SCALE;
@@ -380,10 +383,10 @@ export async function createWuwaStage(
   };
   mountUI(controls);
 
-  // Loose files in dev; a deployment's sealed packs, with the key it was built with
+  // Loose files in dev; a deployment's sealed packs, with the reader it was built with
   assets = await openWuwaAssetSet(
     new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href,
-    { key: import.meta.env.VITE_WUWA_KEY || undefined },
+    { readerLoader: buildPackSource(import.meta.env.VITE_WUWA_KEY, workers) },
   );
   // The published page's asset cache drops what this manifest no longer lists
   if (import.meta.env.PROD) void retainCachedAssets(assets.urls());

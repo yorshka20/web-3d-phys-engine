@@ -13,6 +13,7 @@ import { quat, vec3 } from 'gl-matrix';
 
 import { retainCachedAssets } from '../../app/assetCache';
 import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
+import type { PackSourcePool } from '../../app/buildPackServices';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import { type HGRPClipSource, readHGRPCharacterSources } from '@hgrp/assets/sources';
 import { type HGRPContent, openHGRPContent } from '@hgrp/content';
@@ -123,8 +124,8 @@ const CHARACTER_GAP = 0.5;
 // (hgrp-cook convert) appears in the Stage tab without a code change. Only locations are
 // listed — the preset JSON is read at load time, so an unswitched character costs nothing
 // but its row in the list.
-async function openStageAssets(): Promise<HGRPAssetSet> {
-  const assets = await openBuildHGRPAssets();
+async function openStageAssets(workers: PackSourcePool): Promise<HGRPAssetSet> {
+  const assets = await openBuildHGRPAssets(workers);
   void retainCachedAssets(assets.urls());
   return assets;
 }
@@ -150,9 +151,9 @@ export function setHGRPStageScale(scale: number): void {
   sceneSettings.worldUnitsPerMetre = scale;
 }
 
-export async function resetHGRPStage(): Promise<void> {
+export async function resetHGRPStage(workers: PackSourcePool): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
-  const assets = await openStageAssets();
+  const assets = await openStageAssets(workers);
   hgrpStage.content = await openHGRPContent(assets);
   const volume = await hgrpStage.content.characterVolume();
   hgrpStage.characterPicture = volume && readCharacterPicture(volume);

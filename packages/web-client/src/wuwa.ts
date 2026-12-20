@@ -8,7 +8,7 @@ import { mountWuwaWorkbench } from './ui/wuwa/mount';
 window.addEventListener('load', () => {
   installAssetCache(import.meta.env.VITE_WUWA_MANIFEST);
   void bootApp({
-    stage: (world) => createWuwaStage(world, mountWuwaWorkbench),
+    stage: (world, workers) => createWuwaStage(world, mountWuwaWorkbench, workers),
     camera: WUWA_CAMERA,
     coordinate: false,
     targetIndicator: false,

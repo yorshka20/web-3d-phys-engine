@@ -1,5 +1,4 @@
 import { World } from '@ecs/core/ecs/World';
-import type { EngineServices } from '@ecs/core/worker/engineWorkers';
 import { ImageWorkers } from '@renderer/capture/pool';
 import type { ServicePool } from '@workers/pool';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
@@ -8,6 +7,7 @@ import { createHGRPMaterialFamily } from '@hgrp/render/family';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import type { CameraConfig } from '../../app/boot';
+import type { AppServices } from '../../game/workers';
 import { cameraViews } from '../../ui/camera/views';
 import { applyFloorSettings } from '../backdrop';
 import { resetHGRPStage } from './characters';
@@ -48,7 +48,7 @@ export function hgrpRendererExtensions(): RendererExtensions {
 export async function createHGRPStage(
   world: World,
   mountUI: (world: World) => unknown,
-  workers: ServicePool<EngineServices>,
+  workers: ServicePool<AppServices>,
 ) {
   // Dark studio backdrop (linear light, pre-tonemap): a bright one washes the picture out and
   // makes the characters' values hard to judge
@@ -59,7 +59,7 @@ export async function createHGRPStage(
   // The calibrated defaults are the Studio look; every other look is a variant of it
   captureStudioLook();
 
-  await resetHGRPStage();
+  await resetHGRPStage(workers);
   applyLookPreset(defaultLookId());
   await listHGRPScenes();
   await listHGRPCutscenes();

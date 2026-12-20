@@ -3,7 +3,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { hgrpAssetSet, openHGRPAssetSet } from '../assetSet';
 import type { HGRPAssetManifest } from '../manifest';
-import { HGRP_PACK_CODECS, importHGRPPackKey } from '../pack';
+import { HGRP_PACK_CODECS, packReaderOf } from '../pack';
 
 // The writer's side of pack.ts, as a deployment seals a payload (node:crypto's AES-CTR runs its
 // counter over the whole block, as the reader asks WebCrypto to)
@@ -47,7 +47,10 @@ function deployment() {
 describe('a packed asset set', () => {
   it('unseals the manifest and reads members of compressed and stored packs back', async () => {
     const { key, glb, fetchFn } = deployment();
-    const set = await openHGRPAssetSet(`${BASE}index.bin`, { fetchFn, key });
+    const set = await openHGRPAssetSet(`${BASE}index.bin`, {
+      fetchFn,
+      readerLoader: packReaderOf({ key }),
+    });
     const model = set.file('pelica/pelica.glb')!;
     expect(model.id).toBe('c0');
     expect(await model.read()).toEqual(new Uint8Array(glb));
@@ -61,7 +64,10 @@ describe('a packed asset set', () => {
 
   it('downloads a pack once for its members, and counts it once', async () => {
     const { key, fetchFn } = deployment();
-    const set = await openHGRPAssetSet(`${BASE}index.bin`, { fetchFn, key });
+    const set = await openHGRPAssetSet(`${BASE}index.bin`, {
+      fetchFn,
+      readerLoader: packReaderOf({ key }),
+    });
     const totals: (number | undefined)[] = [];
     await Promise.all(
       ['pelica/pelica.glb', 'pelica/preset.json'].map((path) =>
@@ -76,7 +82,7 @@ describe('a packed asset set', () => {
     expect(totals.at(-1)).toBe(0);
   });
 
-  it('refuses a packed manifest without a key', async () => {
+  it('refuses a packed manifest without a reader', async () => {
     const { fetchFn } = deployment();
     await expect(openHGRPAssetSet(`${BASE}index.bin`, { fetchFn })).rejects.toThrow();
   });
@@ -96,7 +102,7 @@ describe('a packed asset set', () => {
         clipIndexes: {},
       },
       `${BASE}index.bin`,
-      { fetchFn, packKey: await importHGRPPackKey(key.toString('base64')) },
+      { fetchFn, packReader: await packReaderOf({ key: key.toString('base64') })!() },
     );
     const read = async (reader?: string) => {
       const source = set.file('_vfx/textures/a.png', reader)!;
@@ -110,5 +116,16 @@ describe('a packed asset set', () => {
     expect(fetched).toEqual(['2.bin', '0.bin']);
     const viaLibrary = set.vfxSource().file('textures/a.png', 'pelica')!;
     expect([...(await viaLibrary.read())]).toEqual([4]);
+  });
+});
+
+describe('packReaderOf', () => {
+  it('is none for a build told of no sealing, an empty variable included', () => {
+    expect(packReaderOf({})).toBeUndefined();
+    expect(packReaderOf({ key: '' })).toBeUndefined();
+  });
+
+  it('refuses a key that is not 32 bytes', async () => {
+    await expect(packReaderOf({ key: 'not a key' })!()).rejects.toThrow();
   });
 });

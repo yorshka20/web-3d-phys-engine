@@ -653,7 +653,11 @@ manifest at `VITE_HGRP_MANIFEST` (contract and the one table of published file k
 the gitignored `assets/hgrp/`, so a newly converted character appears on reload. A deployment
 publishes the set separately under content-hashed names and points the build at its hashed
 manifest, so an unchanged asset keeps its URL and every cache of it across app builds; the
-deploy tooling itself is machine-local (`deploy/`, git-excluded).
+deploy tooling itself is machine-local (`deploy/`, git-excluded). How a published set's
+packs are opened is the build's own choice in `web-client/src/app/buildPackSource.ts`: the built-in
+reader for a build given the pack key (`VITE_HGRP_KEY`, `VITE_WUWA_KEY`), and with neither the set
+is served as loose files (dev). A deployment's build may carry its own reader there, run by the
+app worker pool's `packSource` service (`web-client/src/app/buildPackServices.ts`).
 
 `docs/gltf-sample-assets.md` maps the Khronos sample library to renderer feature gaps (core-spec
 gaps, extension tiers, hero-asset requirement checklists) — consult it when picking glTF test
