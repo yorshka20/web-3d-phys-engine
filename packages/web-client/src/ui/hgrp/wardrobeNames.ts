@@ -77,6 +77,9 @@ const WORDS: Readonly<Record<string, Text>> = {
   chest: { en: 'chest', zh: '胸型' },
   // Its face, its hair and what is worn in it, each on its own
   head: { en: 'head', zh: '头部' },
+  // The builds of the wuwa bodies
+  FemaleM: { en: 'medium', zh: '中等体型' },
+  FemaleXL: { en: 'tall', zh: '高个体型' },
 };
 
 // What a wardrobe's lists are grouped by: the game a source is of, in the order listed
@@ -117,6 +120,47 @@ const AZUR_MODELS: Readonly<Record<string, Text>> = {
   '112002': { en: 'Anais', zh: '艾妮丝' },
   '199001': { en: 'Starborn', zh: '星临者' },
   '199008': { en: 'Maple', zh: '枫糖' },
+};
+
+// Who a wuwa model is, by its folder's name for it: pinyin, or what the character was called before
+// the game's release. One not here is shown as it is
+const WUWA_MODELS: Readonly<Record<string, Text>> = {
+  Aimisi: { en: 'Aemeath', zh: '爱弥斯' },
+  Anna: { en: 'Anna', zh: '安娜' },
+  Aogusita: { en: 'Augusta', zh: '奥古斯塔' },
+  BaiLian: { en: 'Baizhi', zh: '白芷' },
+  Calbrena: { en: 'Galbrena', zh: '嘉贝莉娜' },
+  ChangLi: { en: 'Changli', zh: '长离' },
+  Chun: { en: 'Camellya', zh: '椿' },
+  Fuluoluo: { en: 'Phrolova', zh: '弗洛洛' },
+  FuluoluoLifu: { en: 'Phrolova, formal dress', zh: '弗洛洛 礼服' },
+  Jianxin: { en: 'Jianxin', zh: '鉴心' },
+  Jinxi: { en: 'Jinhsi', zh: '今汐' },
+  Kanteleila: { en: 'Cantarella', zh: '坎特蕾拉' },
+  Linnaea: { en: 'Lynae', zh: '琳奈' },
+  Linnai: { en: 'Lynae', zh: '琳奈' },
+  Lucy: { en: 'Lucy', zh: '露西' },
+  Luosela: { en: 'Lucilla', zh: '洛瑟菈' },
+  Lupa: { en: 'Lupa', zh: '露帕' },
+  Maxiaofang: { en: 'Chixia', zh: '炽霞' },
+  PlayerFemale: { en: 'Rover (female)', zh: '女漂泊者' },
+  QianXia: { en: 'Chisa', zh: '千咲' },
+  Qingxiao: { en: 'Qingxiao', zh: '清宵' },
+  Sanhua: { en: 'Sanhua', zh: '散华' },
+  ShenXin: { en: 'Hsin, transformed', zh: '心 变身' },
+  Shouanren: { en: 'Shorekeeper', zh: '守岸人' },
+  Suisui: { en: 'Suisui', zh: '穗穗' },
+  Taidaonv: { en: 'Hiyuki', zh: '绯雪' },
+  Taohua: { en: 'Taoqi', zh: '桃祈' },
+  Xiakong: { en: 'Ciaccona', zh: '夏空' },
+  Xin: { en: 'Hsin', zh: '心' },
+  Xuanling: { en: 'Yangyang: Xuanling', zh: '秧秧·玄翎' },
+  Yangyang: { en: 'Yangyang', zh: '秧秧' },
+  Yangyangwumao: { en: 'Yangyang, no hat', zh: '秧秧 无帽' },
+  Yinlin: { en: 'Yinlin', zh: '吟霖' },
+  Younuo: { en: 'Iuno', zh: '尤诺' },
+  Zanni: { en: 'Zani', zh: '赞妮' },
+  Zhezhi: { en: 'Zhezhi', zh: '折枝' },
 };
 
 // The cook lays an azur outfit in up to three sources: bound by its bones (`azur_109002`), fitted to
@@ -231,11 +275,17 @@ export const wardrobeSlots = (slots: Iterable<string>) => layWardrobe(LAYOUT, sl
 const WHOLE_BODY = /^(?:azur_body_\d{6}|wuwa_body_(?:R\d|NH)T\d.+)$/;
 const DRESSED_BODY: Text = { en: 'whole body', zh: '整身' };
 
-// A wuwa model's folder (`R2T1SanhuaMd10011`) by its character and, where it has one, number
-const modelName = (word: string) =>
-  word.replace(/^(?:R\d|NH)T\d(.+?)(?:Md(\d+))?$/, (_, name, number) =>
-    number ? `${name} ${number}` : name,
-  );
+// A look a wuwa character is sold besides its own
+const COSTUME_LOOK: Text = { en: 'costume', zh: '时装' };
+
+// A wuwa model's folder (`R2T1SanhuaMd10011`, of a piece of it `LinnaiMd10011`): its character, and
+// in the number which look of theirs it is, the first their own
+function wuwaModelName(word: string): Text | undefined {
+  const [, model, look] = /^(?:(?:R\d|NH)T\d)?(.+?)(?:Md(\d)\d*)?$/.exec(word) ?? [];
+  const name = WUWA_MODELS[model] ?? (look ? untranslated(model) : undefined);
+  if (!name || look === undefined || look === '1') return name;
+  return { en: `${name.en}, ${COSTUME_LOOK.en}`, zh: `${name.zh} ${COSTUME_LOOK.zh}` };
+}
 
 /** What an item is listed by: its source, and of a chest how far it stands out besides. */
 export function wardrobeItemName({ chests }: HGRPWardrobe, id: string, source: string): Text {
@@ -261,10 +311,10 @@ export function wardrobeSourceName(source: string): Text {
   if (!game) return untranslated(source);
   const said = (word: string) =>
     word === 'body' && WHOLE_BODY.test(source) ? DRESSED_BODY : WORDS[word];
+  const modelOf = (word: string) => (prefix === 'wuwa' ? wuwaModelName(word) : AZUR_MODELS[word]);
   const name = (locale: Locale) =>
-    [
-      game[locale],
-      ...words.map((word) => (said(word) ?? AZUR_MODELS[word])?.[locale] ?? modelName(word)),
-    ].join(' ');
+    [game[locale], ...words.map((word) => (said(word) ?? modelOf(word))?.[locale] ?? word)].join(
+      ' ',
+    );
   return { en: name('en'), zh: name('zh') };
 }
