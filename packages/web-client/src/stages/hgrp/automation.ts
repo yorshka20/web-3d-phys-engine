@@ -8,6 +8,7 @@ import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
 
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../../ui/camera/views';
 import {
+  notifyInspectorChange,
   seekPlayback,
   selectClipForCharacter,
   selectLookPreset,
@@ -16,6 +17,7 @@ import {
   setPlaybackPlaying,
   setStageGlobalScale,
 } from '../../ui/hgrp/store';
+import { WARDROBE_HEAD_SLOTS } from '../../ui/hgrp/wardrobeNames';
 import { setUIHidden } from '../../ui/visibility';
 import {
   hgrpClipFor,
@@ -36,6 +38,7 @@ import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
 import { HGRP_SCENERY, HGRPSceneryId, hgrpScenery } from './scenery';
 import { chooseHGRPClipState, pickHGRPPlayingClip } from '@hgrp/prefabs/animator';
 import { ensureHGRPClip } from '@hgrp/prefabs/character';
+import { leaveHGRPWardrobe, wearHGRPItems } from './wardrobe';
 import { hgrpWeather, hgrpWeatherLoaded } from './weather';
 import {
   hgrpEffectsSettled,
@@ -89,6 +92,47 @@ function characterNamed(name: string): HGRPStageCharacter {
 
 function onStage(): HGRPStageCharacter[] {
   return hgrpStage.characters.filter(hgrpOnStage);
+}
+
+/**
+ * Puts on each of `characters` the items of its wardrobe among `items`, and nothing else of it but
+ * its own face and hair where none are named;
+ * one whose wardrobe has none of them is drawn as the set has it. Resolves once what they wear is
+ * loaded and drawn. An item none of them can wear throws.
+ */
+async function wearItems(
+  world: World,
+  characters: readonly HGRPStageCharacter[],
+  items: readonly string[],
+): Promise<void> {
+  const wearers = characters.flatMap((character) =>
+    character.wardrobe
+      ? [{ character, catalog: character.wardrobe.catalog, own: character.wardrobe.own }]
+      : [],
+  );
+  const known = new Set(wearers.flatMap(({ catalog }) => catalog.map(({ id }) => id)));
+  for (const item of items) oneOf('wardrobe item', item, [...known]);
+  await Promise.all(
+    wearers.map(({ character, catalog, own }) => {
+      if (!catalog.some(({ id }) => items.includes(id))) {
+        return leaveHGRPWardrobe(character, notifyInspectorChange);
+      }
+      const named: Record<string, string> = {};
+      for (const { id, slot } of catalog) {
+        if (!items.includes(id)) continue;
+        if (named[slot]) {
+          throw new Error(`[hgrp] ${named[slot]} and ${id} are worn in the same slot, ${slot}`);
+        }
+        named[slot] = id;
+      }
+      const unnamed = (slot: string) =>
+        (WARDROBE_HEAD_SLOTS.includes(slot) ? own[slot] : undefined) ?? '';
+      const change = Object.fromEntries(
+        catalog.map(({ slot }) => [slot, named[slot] ?? unnamed(slot)]),
+      );
+      return wearHGRPItems(world, character, change, notifyInspectorChange);
+    }),
+  );
 }
 
 async function applyRequest(world: World, request: HGRPSceneRequest): Promise<void> {
@@ -164,6 +208,9 @@ async function applyRequest(world: World, request: HGRPSceneRequest): Promise<vo
   }
 
   const posed = onStage();
+  if (request.wear !== undefined) {
+    await wearItems(world, posed, request.wear === 'none' ? [] : request.wear);
+  }
   if (request.clip !== undefined) {
     for (const character of posed) {
       const clip = hgrpClipFor(character, request.clip);
@@ -281,6 +328,8 @@ function catalog() {
     characters: hgrpStage.characters.map((character) => ({
       name: character.label,
       onStage: hgrpOnStage(character),
+      // Known once the character is loaded
+      wardrobe: character.wardrobe?.catalog.map((item) => item.id) ?? [],
       clips: character.source.clips.filter((clip) => clip.own).map((clip) => clip.name),
     })),
     looks: lookPresets().map((preset) => preset.id),

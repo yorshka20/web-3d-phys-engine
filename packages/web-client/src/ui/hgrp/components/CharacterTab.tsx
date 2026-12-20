@@ -13,6 +13,7 @@ import {
 } from '../../../stages/hgrp/physics';
 import { EntityBlackboardComponent } from '@ecs/components/combat/EntityBlackboardComponent';
 import { hgrpHasPotentialEffects } from '@hgrp/prefabs/displayEffects';
+import { HGRP_FACE_SLOT, type HGRPWardrobe } from '@hgrp/prefabs/dress';
 import { hgrpWeaponsFor } from '@hgrp/prefabs/weapon';
 import {
   HGRP_GAIN_PARAMS,
@@ -32,16 +33,28 @@ import {
   hgrpRefreshPermutation,
   hgrpStage,
   importCharacterOverrides,
+  isHGRPDressed,
   notifyInspectorChange,
   resetCharacterOverrides,
   resetHGRPPlacement,
+  restoreCharacterClothes,
   saveCharacterOverrides,
+  selectBodyPart,
   selectCharacterWeapon,
   setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
   wearCharacterItems,
 } from '../store';
+import {
+  WARDROBE_BODY_PART_SLOTS,
+  WARDROBE_HEAD_SLOTS,
+  wardrobeBySource,
+  wardrobeGroupName,
+  wardrobeSlotName,
+  wardrobeSlots,
+  wardrobeSourceName,
+} from '../wardrobeNames';
 import { isHGRPWardrobePending } from '../../../stages/hgrp/wardrobe';
 import { WardrobeFields } from '../../workbench/Wardrobe';
 import {
@@ -66,7 +79,68 @@ import {
 } from '../../workbench/CharacterFields';
 import { useText, useWorkbench } from './hooks';
 
-const WARDROBE_TEXT = { title: { zh: '衣柜', en: 'Wardrobe' } };
+const WARDROBE_TEXT = {
+  title: { zh: '衣柜', en: 'Wardrobe' },
+  everything: { zh: '全部换成', en: 'Everything from' },
+  restore: { zh: '恢复原样', en: 'Restore original' },
+  bodyParts: {
+    zh: '素体部位（这个体型的所有角色共用）',
+    en: 'Body parts (shared by every character of this build)',
+  },
+  bodyPartsIdle: {
+    zh: '换过装、站上素体后才能选',
+    en: 'Change its clothes first: it is not on the base body yet',
+  },
+  bodyOwn: { zh: '素体自带', en: "The body's own" },
+};
+
+// A body part's value for the body's own: no item is named so
+const BODY_OWN = '-';
+
+interface BodyPartFieldsProps {
+  wardrobe: HGRPWardrobe;
+}
+
+/** What the base body is where its wearer has nothing on, chosen for everyone on that body. */
+function BodyPartFields({ wardrobe }: BodyPartFieldsProps) {
+  const tx = useText();
+  const { bodyId, parts, catalog, dressed } = wardrobe;
+  const slots = WARDROBE_BODY_PART_SLOTS.filter((slot) =>
+    catalog.some((entry) => entry.slot === slot),
+  );
+  if (bodyId === undefined || slots.length === 0) return null;
+  return (
+    <div className="hgrp-section-stack">
+      <span className="hgrp-field-label-muted">{tx(WARDROBE_TEXT.bodyParts)}</span>
+      {dressed ? (
+        slots.map((slot) => (
+          <SelectField
+            key={slot}
+            label={tx(wardrobeSlotName(slot))}
+            value={parts[slot] ?? BODY_OWN}
+            options={[
+              { value: BODY_OWN, label: tx(WARDROBE_TEXT.bodyOwn) },
+              ...catalog
+                .filter((entry) => entry.slot === slot)
+                .map(({ id, source }) => ({
+                  value: id,
+                  label: tx(wardrobeSourceName(source)),
+                  group: tx(wardrobeGroupName(source)),
+                })),
+            ]}
+            onValueChange={(item) =>
+              void selectBodyPart(bodyId, slot, item === BODY_OWN ? '' : item)
+            }
+          />
+        ))
+      ) : (
+        <Text size="1" color="gray">
+          {tx(WARDROBE_TEXT.bodyPartsIdle)}
+        </Text>
+      )}
+    </div>
+  );
+}
 
 // The character blackboard values the user switches, where a character holds them: values its
 // skills branch on that come from stats the asset set does not carry
@@ -307,19 +381,47 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
 
   const wardrobe = character.wardrobe;
   if (wardrobe && wardrobe.catalog.length > 0) {
+    const picked = wardrobeBySource(wardrobe);
+    const sourceOf = new Map(wardrobe.catalog.map(({ id, source }) => [id, source]));
     subSections.push({
       id: `${character.assetId}:wardrobe`,
       title: tx(WARDROBE_TEXT.title),
       render: () => (
-        <WardrobeFields
-          sources={wardrobe.sources.map(({ id }) => ({ id, label: id }))}
-          catalog={wardrobe.catalog}
-          outfit={wardrobe.outfit}
-          pending={isHGRPWardrobePending(character)}
-          slots={[...new Set(wardrobe.catalog.map((entry) => entry.slot))]}
-          slotName={(slot) => slot}
-          onWear={(change) => void wearCharacterItems(character, change, bump)}
-        />
+        <div className="hgrp-section-stack">
+          <WardrobeFields
+            sources={picked.sources.map(({ id }) => ({
+              id,
+              label: tx(wardrobeSourceName(id)),
+              group: tx(wardrobeGroupName(id)),
+            }))}
+            catalog={picked.catalog}
+            keptSlots={WARDROBE_HEAD_SLOTS}
+            // A character with a face of its own shows that where no other is chosen
+            filledSlots={HGRP_FACE_SLOT in wardrobe.own ? [HGRP_FACE_SLOT] : []}
+            outfit={wardrobe.outfit}
+            own={wardrobe.own}
+            wholeName={tx(WARDROBE_TEXT.everything)}
+            pending={isHGRPWardrobePending(character)}
+            slots={wardrobeSlots(wardrobe.catalog.map((entry) => entry.slot))}
+            slotName={(slot) => tx(wardrobeSlotName(slot))}
+            itemName={({ id }) => tx(wardrobeSourceName(sourceOf.get(id)!))}
+            onWear={(change) => void wearCharacterItems(character, change, bump)}
+          />
+          <BodyPartFields wardrobe={wardrobe} />
+          <Button
+            size="1"
+            variant="soft"
+            color="gray"
+            disabled={!isHGRPDressed(character)}
+            onClick={() => {
+              restoreCharacterClothes(character);
+              bump();
+            }}
+          >
+            <RotateCcw size={12} />
+            {tx(WARDROBE_TEXT.restore)}
+          </Button>
+        </div>
       ),
     });
   }

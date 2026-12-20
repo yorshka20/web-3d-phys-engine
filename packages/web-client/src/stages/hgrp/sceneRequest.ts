@@ -5,6 +5,10 @@ import type { WeatherPreview } from '@ecs/components/environment/WeatherComponen
 // Every field is optional; an absent field leaves that part of the stage as it is.
 //
 //   char=pelica,laevat     characters on stage, by folder; the first is focused
+//   wear=<item>[,<item>]   all that the characters on stage wear from their wardrobes, by item id
+//                          (azur_109002/outfit), each the items its own wardrobe has
+//                          (its own hair stays on where none is named);
+//                          wear=none puts their own clothes back on
 //   clip=3 | clip=<name>   the n-th own clip, or a clip of the pool by name (own first)
 //   state=1 | state=<name> which of the Animator states sharing the clip its effects are
 //                          those of: the n-th, or by path or dotted tail (Weapon.FromEquip)
@@ -54,6 +58,7 @@ export interface HGRPControlRequest {
 
 export interface HGRPSceneRequest {
   characters?: string[];
+  wear?: string[] | 'none';
   clip?: number | string;
   state?: number | string;
   time?: number;
@@ -115,6 +120,13 @@ function weatherPreview(raw: string | null): WeatherPreview | 'off' | undefined 
   return { rain, wetGlobal, wet, waterlineY, snow };
 }
 
+function names(raw: string | null): string[] | undefined {
+  return raw
+    ?.split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
 function controlRequest(raw: string | null): HGRPControlRequest | 'none' | undefined {
   if (raw === null) return undefined;
   if (raw === 'none') return 'none';
@@ -130,10 +142,8 @@ export function parseHGRPSceneRequest(search: string): HGRPSceneRequest {
   const clip = text('clip');
   const state = text('state');
   const request: HGRPSceneRequest = {
-    characters: text('char')
-      ?.split(',')
-      .map((name) => name.trim())
-      .filter(Boolean),
+    characters: names(params.get('char')),
+    wear: params.get('wear') === 'none' ? 'none' : names(params.get('wear')),
     clip: clip === undefined ? undefined : /^\d+$/.test(clip) ? Number(clip) : clip,
     state: state === undefined ? undefined : /^\d+$/.test(state) ? Number(state) : state,
     time: number(params.get('t')),

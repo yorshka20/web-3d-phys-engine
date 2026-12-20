@@ -213,7 +213,13 @@ import {
   leaveHGRPPreviewEyes,
 } from '../../stages/hgrp/previewEyes';
 import { hgrpCutscenes } from '../../stages/hgrp/cutscene';
-import { wearHGRPItems } from '../../stages/hgrp/wardrobe';
+import {
+  isHGRPWardrobePending,
+  leaveHGRPWardrobe,
+  setHGRPBodyPart,
+  wearHGRPItems,
+} from '../../stages/hgrp/wardrobe';
+import type { Outfit } from '@ecs/wardrobe/outfit';
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
 import { frameSampleStore } from './frameSample';
@@ -255,6 +261,13 @@ export interface WorkbenchCharacter {
   focused: boolean;
   hasWeapons: boolean;
   weaponVisible: boolean;
+  // What it wears from its wardrobe, and whether a change of it is still loading
+  outfit: Outfit | undefined;
+  dressing: boolean;
+  // The items that are its base body where it wears nothing there
+  bodyParts: Outfit | undefined;
+  // Whether it is dressed from the wardrobe at all, not drawn as the set has it
+  dressed: boolean;
 }
 
 export interface WorkbenchClip {
@@ -605,6 +618,10 @@ function readStage(): StageProjection {
       focused: character === focused,
       hasWeapons: character.weapon !== undefined,
       weaponVisible: character.weaponVisible,
+      outfit: character.wardrobe?.outfit,
+      dressing: isHGRPWardrobePending(character),
+      bodyParts: character.wardrobe?.parts,
+      dressed: isHGRPDressed(character),
     })),
     subjectId: subject?.assetId,
     subjectLabel: subject?.label ?? '',
@@ -982,6 +999,27 @@ export async function wearCharacterItems(
     await wearHGRPItems(workbenchWorld, character, change, onChange);
   } catch (error) {
     console.warn(`[hgrp] ${character.label}: clothes not changed`, error);
+  }
+}
+
+// A change of clothes makes an outfit of its own, taking them off puts the character's back
+export function isHGRPDressed({ wardrobe }: HGRPStageCharacter): boolean {
+  return wardrobe !== undefined && wardrobe.outfit !== wardrobe.own;
+}
+
+// Draws the character as the set has it again, nothing of its wardrobe on
+export function restoreCharacterClothes(character: HGRPStageCharacter): void {
+  leaveHGRPWardrobe(character, refreshStage);
+}
+
+// Makes `item` ('' for the body's own) the part a shared body has in `slot`, on everyone who is
+// dressed on it
+export async function selectBodyPart(bodyId: string, slot: string, item: string): Promise<void> {
+  if (!workbenchWorld) return;
+  try {
+    await setHGRPBodyPart(workbenchWorld, bodyId, slot, item, refreshStage);
+  } catch (error) {
+    console.warn(`[hgrp] ${bodyId}: ${slot} not changed`, error);
   }
 }
 

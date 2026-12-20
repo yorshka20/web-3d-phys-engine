@@ -25,6 +25,13 @@
   gap: 10px;
 }
 
+.hgrp-select-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .hgrp-field-block {
   display: flex;
   flex-direction: column;
