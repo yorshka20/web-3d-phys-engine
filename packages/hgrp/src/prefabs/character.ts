@@ -128,9 +128,10 @@ export class HGRPCharacter {
   weaponVisible = true;
   // Whether the bone cloth simulates under the character's own clips, which carry their
   // secondary motion baked, and under a clip borrowed from another character or a motion file
-  // (applyHGRPClipCloth)
-  ownClipCloth = false;
-  borrowedClipCloth = false;
+  // (applyHGRPClipCloth); `clothByDefault` says where the user has not
+  ownClipCloth: boolean | undefined = undefined;
+  borrowedClipCloth: boolean | undefined = undefined;
+  clothByDefault = false;
   // Max potential unlocked: the CharacterNPR_VFX layer and the potential effects
   // are on
   maxPotential: boolean;
@@ -290,7 +291,7 @@ function createCharacterEntity(
     weightCurve: animatorHash('MagicaClothWeight'),
   });
   // Nothing picked yet: the character moves under its own animator
-  cloth.enabled = character.ownClipCloth;
+  cloth.enabled = character.ownClipCloth ?? character.clothByDefault;
   entity.addComponent(cloth);
 
   // No material: an HGRP primitive is drawn from the material joined onto it at load time.

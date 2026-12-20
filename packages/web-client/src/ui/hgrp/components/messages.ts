@@ -499,7 +499,7 @@ const en = {
     ownCloth: 'Cloth simulation under its own clips',
     cloth: 'Cloth simulation under borrowed clips',
     clothHint:
-      'A character’s own clips have their cloth motion baked; the simulation is its own GPU pass, set apart for its own clips and for clips from other characters or motion files.',
+      'Keeps skirts and hair clear of the body. The simulation is its own GPU pass, on by default while a character is in parts, except on phones, and set apart for a character’s own clips and for clips from other characters or motion files.',
     wisdGreaterWill: 'Intellect over will (A type)',
     offset: 'Offset (m)',
     rotation: 'Rotation (deg)',
@@ -1300,7 +1300,7 @@ const zh: Messages = {
     ownCloth: '自身动作启用布料模拟',
     cloth: '跨角色动作启用布料模拟',
     clothHint:
-      '角色自己的动作已经烘焙好布料运动。模拟单独占一个 GPU 计算步骤，自身动作和跨角色动作（其他角色的动作或动作文件）分开开关。',
+      '让裙摆和头发避开身体。模拟单独占一个 GPU 计算步骤，默认只在角色部件化时打开，手机上不自动打开；自身动作和跨角色动作（其他角色的动作或动作文件）分开开关。',
     wisdGreaterWill: '智识高于意志（A 型）',
     offset: '偏移（米）',
     rotation: '旋转（度）',

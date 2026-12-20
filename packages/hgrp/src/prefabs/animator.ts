@@ -158,7 +158,8 @@ export function playHGRPClipOver(character: HGRPCharacter, clip: string, loop: b
 
 /**
  * Turns the bone cloth on or off for the clip the character plays: under its own clips as
- * `ownClipCloth` says, under any other as `borrowedClipCloth` does. With no clip picked the
+ * `ownClipCloth` says, under any other as `borrowedClipCloth` does, and as `clothByDefault` does
+ * where that one is not set. With no clip picked the
  * character moves under its own animator (its states, its locomotion), which counts as its own,
  * as does a clip played over it.
  */
@@ -171,7 +172,8 @@ export function applyHGRPClipCloth(character: HGRPCharacter): void {
     clip === undefined ||
     entity.tryGetComponent(AnimGraphComponent)?.over !== undefined ||
     character.source.clips.some((source) => source.own && source.name === clip);
-  cloth.enabled = own ? character.ownClipCloth : character.borrowedClipCloth;
+  cloth.enabled =
+    (own ? character.ownClipCloth : character.borrowedClipCloth) ?? character.clothByDefault;
 }
 
 /** Runs or pauses the character's playback clocks. */

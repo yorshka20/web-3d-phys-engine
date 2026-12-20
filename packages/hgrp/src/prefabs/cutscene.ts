@@ -219,7 +219,7 @@ export async function loadHGRPCutscene(
   }
   for (const character of characters) {
     const cloth = character.entity?.tryGetComponent(ClothComponent);
-    if (cloth) cloth.enabled = character.ownClipCloth;
+    if (cloth) cloth.enabled = character.ownClipCloth ?? character.clothByDefault;
   }
 
   const effectEntities = cutscene.actors.flatMap((actor) => {

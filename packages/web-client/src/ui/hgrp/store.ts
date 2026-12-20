@@ -271,6 +271,8 @@ export interface WorkbenchCharacter {
   dressing: boolean;
   // Whether it is dressed from the wardrobe at all, not drawn as the set has it
   dressed: boolean;
+  // Whether its bone cloth runs where the user has not said
+  clothByDefault: boolean;
 }
 
 /** The base body every character of a build shares. */
@@ -351,9 +353,11 @@ export interface WorkbenchLayoutState {
   fpsVisible: boolean;
   // Ticks a simulated second the loose props are stepped at
   physicsRate: PropRate;
-  // The bone cloth under clips borrowed from another character (own clips never simulate it)
-  clothOwnClips: boolean;
-  clothBorrowedClips: boolean;
+  // Whether the bone cloth simulates under a character's own clips, and under clips borrowed from
+  // another character, as the user set it; unset, while a character is drawn in parts, phones aside
+  // (applyHGRPPartsCloth)
+  ownClipsCloth: boolean | undefined;
+  borrowedClipsCloth: boolean | undefined;
   stateMachineOpen: boolean;
 }
 
@@ -371,10 +375,8 @@ function layoutDefaults(): WorkbenchLayoutState {
     inspectorTab: 'stage',
     fpsVisible: true,
     physicsRate: 30,
-    // Off until the user turns it on: the cloth is a GPU pass of its own, which a phone cannot
-    // spare
-    clothOwnClips: false,
-    clothBorrowedClips: false,
+    ownClipsCloth: undefined,
+    borrowedClipsCloth: undefined,
     stateMachineOpen: true,
   };
 }
@@ -407,12 +409,12 @@ function readLayoutMemory(): WorkbenchLayoutState {
       physicsRate: PROP_RATES.includes(parsed.physicsRate as PropRate)
         ? (parsed.physicsRate as PropRate)
         : defaults.physicsRate,
-      clothOwnClips:
-        typeof parsed.clothOwnClips === 'boolean' ? parsed.clothOwnClips : defaults.clothOwnClips,
-      clothBorrowedClips:
-        typeof parsed.clothBorrowedClips === 'boolean'
-          ? parsed.clothBorrowedClips
-          : defaults.clothBorrowedClips,
+      ownClipsCloth:
+        typeof parsed.ownClipsCloth === 'boolean' ? parsed.ownClipsCloth : defaults.ownClipsCloth,
+      borrowedClipsCloth:
+        typeof parsed.borrowedClipsCloth === 'boolean'
+          ? parsed.borrowedClipsCloth
+          : defaults.borrowedClipsCloth,
       stateMachineOpen:
         typeof parsed.stateMachineOpen === 'boolean'
           ? parsed.stateMachineOpen
@@ -668,6 +670,7 @@ function readStage(): StageProjection {
       outfit: character.wardrobe?.outfit,
       dressing: isHGRPWardrobePending(character),
       dressed: isHGRPDressed(character),
+      clothByDefault: character.clothByDefault,
     })),
     bodies: readBodies(),
     subjectId: subject?.assetId,
@@ -709,8 +712,8 @@ export function connectHGRPWorkbench(world: World): () => void {
   const props = propWorldOf(world);
   if (props) props.rate = layout.physicsRate;
   for (const character of hgrpStage.characters) {
-    character.ownClipCloth = layout.clothOwnClips;
-    character.borrowedClipCloth = layout.clothBorrowedClips;
+    character.ownClipCloth = layout.ownClipsCloth;
+    character.borrowedClipCloth = layout.borrowedClipsCloth;
   }
   patch({
     ...readStage(),
@@ -863,20 +866,20 @@ function propWorldOf(world: World | undefined): PropWorldSystem | undefined {
   );
 }
 
-export function setOwnClipCloth(on: boolean): void {
+export function setOwnClipCloth(on: boolean | undefined): void {
   for (const character of hgrpStage.characters) {
     character.ownClipCloth = on;
     applyHGRPClipCloth(character);
   }
-  setLayout({ clothOwnClips: on });
+  setLayout({ ownClipsCloth: on });
 }
 
-export function setBorrowedClipCloth(on: boolean): void {
+export function setBorrowedClipCloth(on: boolean | undefined): void {
   for (const character of hgrpStage.characters) {
     character.borrowedClipCloth = on;
     applyHGRPClipCloth(character);
   }
-  setLayout({ clothBorrowedClips: on });
+  setLayout({ borrowedClipsCloth: on });
 }
 
 export function setPhysicsRate(rate: PropRate): void {
@@ -895,8 +898,8 @@ export function resetDisplayLayout(): void {
 
 export function resetClipCloth(): void {
   const defaults = layoutDefaults();
-  setOwnClipCloth(defaults.clothOwnClips);
-  setBorrowedClipCloth(defaults.clothBorrowedClips);
+  setOwnClipCloth(defaults.ownClipsCloth);
+  setBorrowedClipCloth(defaults.borrowedClipsCloth);
 }
 
 export function setInspectorOpen(open: boolean): void {

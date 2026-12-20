@@ -70,7 +70,7 @@ export class ClothSystem extends System {
       const skeleton = entity.getComponent<SkeletonComponent>(SkeletonComponent.componentName);
       const model = resolveGLTFModel(entity);
       const rig = model?.cloth;
-      if (!cloth.enabled || !rig || !skeleton.initialized) {
+      if (!this.runs(cloth) || !rig || !skeleton.initialized) {
         // Stale once it resumes: the next frame restarts from the animated pose
         cloth.hasPrevious = false;
         continue;
@@ -84,6 +84,12 @@ export class ClothSystem extends System {
       job.wind[2] = direction[2] * speed;
       job.wind[3] = this.world.simulationTime;
     }
+  }
+
+  // Whether the cloth is to be simulated: switched on, and its wearer's with it
+  private runs({ enabled, wearer }: ClothComponent): boolean {
+    if (!enabled || wearer === undefined) return enabled;
+    return this.world.getEntityById(wearer)?.tryGetComponent(ClothComponent)?.enabled === true;
   }
 
   private createJob(entity: Entity, model: GLTFModel, rig: ClothRig): ClothJob {
