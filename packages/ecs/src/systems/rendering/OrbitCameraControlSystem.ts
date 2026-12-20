@@ -145,6 +145,16 @@ export class OrbitCameraControlSystem extends System {
 
     this.approachGoal(config, state, deltaTime);
 
+    this.placeCamera(transform, camera, config, state);
+  }
+
+  /** Puts the camera where its orbit state says. */
+  private placeCamera(
+    transform: Transform3DComponent,
+    camera: Camera3DComponent,
+    config: NonNullable<CameraControlConfig['orbit']>,
+    state: NonNullable<CameraControlState['orbit']>,
+  ): void {
     // Update camera position based on orbit parameters
     this.updateCameraPosition(transform, camera, config, state);
 
@@ -326,7 +336,8 @@ export class OrbitCameraControlSystem extends System {
 
   /**
    * Move the camera to (part of) a view. Animated by default — the view becomes the goal
-   * and the damping carries the camera there; `animate: false` lands it this tick.
+   * and the damping carries the camera there; `animate: false` puts it there at once, so it
+   * holds where no logic tick follows (a still).
    */
   setView(entity: Entity, view: Partial<OrbitView>, options: { animate?: boolean } = {}): void {
     const control = entity.getComponent<CameraControlComponent>(
@@ -343,6 +354,12 @@ export class OrbitCameraControlSystem extends System {
     }
     if (options.animate === false) {
       control.updateOrbitState(clamped);
+      const transform = entity.getComponent<Transform3DComponent>(
+        Transform3DComponent.componentName,
+      );
+      const camera = entity.getComponent<Camera3DComponent>(Camera3DComponent.componentName);
+      const state = control.getOrbitState();
+      if (transform && camera && state) this.placeCamera(transform, camera, config, state);
     } else {
       control.setOrbitGoal(clamped);
     }
