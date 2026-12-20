@@ -61,7 +61,8 @@ import {
 import { drawWuwaParts, type WuwaModelParts, wuwaParts } from '@wuwa/prefabs/parts';
 import { wuwaWardrobeCatalog } from '@wuwa/readers/wardrobe';
 import { undressBody } from '@ecs/entities/wardrobe';
-import type { Outfit, WardrobeEntry } from '@ecs/wardrobe/outfit';
+import { planOutfit, type Outfit, type WardrobeEntry } from '@ecs/wardrobe/outfit';
+import { wearOutfit } from '@ecs/entities/wardrobeChange';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { sceneSettings } from '@renderer/webGPU/renderer/sceneSettings';
@@ -927,35 +928,29 @@ async function wear(id: string, slots: Readonly<Record<string, string>>): Promis
   const wardrobe = wuwaStage.getState().wardrobes[id];
   const dressed = character?.dressed;
   if (!character || !dressed || !wardrobe) throw new Error(`[wuwa] ${id} wears no wardrobe`);
-  const outfit: Record<string, string> = { ...wardrobe.outfit };
-  for (const [slot, item] of Object.entries(slots)) {
-    if (item) outfit[slot] = item;
-    else delete outfit[slot];
-  }
-  const sourceOf = new Map(wardrobe.catalog.map((entry) => [entry.id, entry.source]));
-  const sources = new Set(
-    Object.values(outfit).map((item) => {
-      const source = sourceOf.get(item);
-      if (source === undefined) throw new Error(`[wuwa] ${id}: its wardrobe has no item ${item}`);
-      return source;
-    }),
-  );
+  const { outfit, sources } = planOutfit(wardrobe.outfit, wardrobe.catalog, slots);
   setWardrobe(id, { ...wardrobe, outfit, pending: true });
   // The last change asked for is the one drawn: an earlier one still loading gives way
   const current = () =>
     staged.get(id) === character && wuwaStage.getState().wardrobes[id]?.outfit === outfit;
   try {
-    const missing = [...sources].filter((source) => !dressed.models.has(source));
-    const loaded = await Promise.all(
-      missing.map((model) => loadWuwaWardrobeModel(dressed, model, 'high')),
-    );
-    if (!current()) return;
-    const leader = dress(id, character);
-    const entities = loaded.map((model) => model.source.entity);
-    await preloadEntities([character.entity, ...entities]);
-    for (const entity of entities) {
-      entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName).visible = true;
-    }
+    let leader: WuwaWardrobeModel | undefined;
+    const drawn = await wearOutfit({
+      load: () =>
+        Promise.all(
+          [...sources]
+            .filter((source) => !dressed.models.has(source))
+            .map((model) => loadWuwaWardrobeModel(dressed, model, 'high')),
+        ),
+      entities: () => [...dressed.models.values()].map((model) => model.source.entity),
+      current,
+      dress: () => {
+        leader = dress(id, character);
+      },
+    });
+    if (!drawn) return;
+    // The body is drawn with the triangles the outfit leaves of it
+    await preloadEntities([character.entity]);
     if (!current()) return;
     if (character.animated?.entity !== leader?.source.entity) {
       await followLeader(id, character, leader);

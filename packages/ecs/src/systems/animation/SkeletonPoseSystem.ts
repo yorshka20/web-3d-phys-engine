@@ -7,7 +7,7 @@ import { GLTFModel } from '@renderer/assets/GltfModel';
 import { mat4At } from '@animation/math';
 import { composeDerivedNodes, RigNode } from '@animation/rig';
 import { mat4, quat, vec3 } from 'gl-matrix';
-import { nodesByName, poseFromSource } from './poseFromSource';
+import { framesFromSource, nodesByName, poseFromSource } from './poseFromSource';
 import { resolveGLTFModel } from './skeletonModel';
 
 /**
@@ -32,7 +32,13 @@ export class SkeletonPoseSystem extends System {
   // table was made for
   private readonly nodeMaps = new WeakMap<
     PoseSourceComponent,
-    { target: GLTFModel; source: GLTFModel; follows?: (name: string) => boolean; nodes: Int32Array }
+    {
+      target: GLTFModel;
+      source: GLTFModel;
+      follows?: (name: string) => boolean;
+      nodes: Int32Array;
+      frames: (quat | undefined)[];
+    }
   >();
 
   constructor() {
@@ -67,7 +73,8 @@ export class SkeletonPoseSystem extends System {
       const nodes = nodesByName(model.nodes!, sourceModel.nodes);
       const { follows } = poseSource;
       if (follows) model.nodes!.forEach((node, i) => !follows(node.name) && (nodes[i] = -1));
-      map = { target: model, source: sourceModel, follows, nodes };
+      const frames = framesFromSource(model.nodes!, sourceModel.nodes, nodes);
+      map = { target: model, source: sourceModel, follows, nodes, frames };
       this.nodeMaps.set(poseSource, map);
     }
     poseFromSource(
@@ -84,6 +91,7 @@ export class SkeletonPoseSystem extends System {
       },
       sourceModel.nodes,
       map.nodes,
+      map.frames,
     );
   }
 

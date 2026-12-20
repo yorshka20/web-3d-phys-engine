@@ -4,6 +4,7 @@ import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { skinnedVertices } from '@renderer/assets/skinnedVertices';
 import { instancesMovedBy } from '@renderer/assets/skinRegion';
+import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { geometryTriangles } from '@renderer/geometry/subset';
 import { mat4 } from 'gl-matrix';
 import { Mesh3DComponent } from '../components/physics/mesh/Mesh3DComponent';
@@ -13,18 +14,32 @@ import { ClothComponent } from '../components/rendering/ClothComponent';
 import { PoseSourceComponent } from '../components/rendering/PoseSourceComponent';
 import { SkeletonComponent } from '../components/rendering/SkeletonComponent';
 import { SocketComponent } from '../components/rendering/SocketComponent';
+import { StanceComponent } from '../components/rendering/StanceComponent';
 import { VisibilityParentComponent } from '../components/rendering/VisibilityParentComponent';
 import { MeshRenderComponent } from '../components/rendering/render/MeshRenderComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
 import {
+  type BodyContour,
+  type BodySeam,
+  type FigureGrid,
+  type FigureShape,
+  refigured,
+  seamed,
+} from '../wardrobe/figure';
+import {
+  baredBody,
+  coveredBody,
   bodyTriangles,
+  shedLayers,
   drawnNodes,
   hiddenBody,
+  nodeTriangles,
   type Outfit,
-  trianglesOver,
   type WardrobeBody,
   type WardrobeItem,
+  type WardrobeStance,
+  shownItems,
   wornItems,
 } from '../wardrobe/outfit';
 
@@ -34,9 +49,18 @@ export interface WardrobeSource {
   entity: Entity;
   model: GLTFModel;
   items: readonly WardrobeItem[];
+  // The entity is not the wardrobe's own (the character whose head it is): undressing draws it
+  // whole again and leaves it on stage
+  kept?: boolean;
+  // The joints it is posed alike by, where they are not the body's shared ones: a model cut
+  // from the leader's own has every joint of it
+  shared?: (joint: string) => boolean;
+  // The figure its items were made on, where the body has figures (DressedBody.figures)
+  madeOn?: FigureShape;
   // The model's mesh instances that hang from chains of its own (hair, skirts, ribbons), which
-  // are simulated; none on a body that plays its own clips (no leadSlot)
-  hanging: ReadonlySet<number>;
+  // are simulated while another source leads; absent where the wardrobe simulates none of it (a
+  // body without leadSlot)
+  hanging?: ReadonlySet<number>;
 }
 
 /** A complete body with the sources of what it wears. */
@@ -47,15 +71,51 @@ export interface DressedBody {
   shape: WardrobeBody;
   // The joints every source has and the body with them: what is posed alike across them
   shared: (joint: string) => boolean;
-  // The source of the item in this slot poses the body and the others (it plays the clips); with
-  // the slot empty, the first source something is worn of. Absent: the body plays its own clips
-  // and poses every source
+  // The source that poses the body and the others, whatever is worn of it: who the wearer is,
+  // whose clips play
+  lead?: string;
+  // Without one, the source of the item in this slot does, and with the slot empty the first
+  // source something is worn of. Neither: the body plays its own clips and poses every source
   leadSlot?: string;
+  // How the body stands on its bare feet, where its clips were made for heels: the stance while
+  // no item worn brings one
+  stance?: WardrobeStance;
+  // The body is the one a skeleton's characters share, drawn in the figure of the one who wears
+  // it (`wearer`; the body's own where absent), and so is what is worn on it
+  figures?: {
+    grid: FigureGrid;
+    wearer?: FigureShape;
+    // What the body has another model's outline of, over the wearer's figure (contourBody)
+    contour?: BodyContour;
+    drawn: Map<string, GeometryData | undefined>;
+  };
+  // How the body ends at the wearer's head: the vertices it draws elsewhere and its triangles
+  // under the head, a bit each
+  seam?: BodySeam & { hides: Uint8Array };
   sources: Map<string, WardrobeSource>;
 }
 
 // A body's limbs, which what hangs from any of its sources is kept out of
 const limbsOf = new WeakMap<GLTFModel, BodyCapsule[]>();
+
+/** The body's model with its meshes in `figure`; as it is where absent. */
+export function bodyInFigure(
+  { model, figures }: DressedBody,
+  figure: FigureShape | undefined,
+): GLTFModel {
+  if (!figures || !figure) return model;
+  const { grid } = figures;
+  const meshes = [...model.meshes];
+  const instances = model.instances.map((instance, i) => {
+    const geometry = refigured(grid, model, i, undefined, figure);
+    if (!geometry) return instance;
+    const mesh = meshes[instance.meshIndex];
+    const [first, ...rest] = mesh.primitives;
+    meshes.push({ ...mesh, primitives: [{ ...first, geometry }, ...rest] });
+    return { ...instance, meshIndex: meshes.length - 1 };
+  });
+  return { ...model, meshes, instances };
+}
 
 // Gives a source the cloth of its own chains: posed by another source's joints it has no
 // animation for them, so they are simulated
@@ -86,12 +146,38 @@ export function addWardrobeSource(
   assetId: string,
   model: GLTFModel,
   items: readonly WardrobeItem[],
+  { shared, madeOn }: Pick<WardrobeSource, 'shared' | 'madeOn'> = {},
 ): WardrobeSource {
-  const { world, body } = dressed;
   // Before the entity takes its skeleton from the model: the cloth adds joints to it
-  const hanging = dressed.leadSlot === undefined ? new Set<number>() : attachChains(dressed, model);
+  const hanging = dressed.leadSlot === undefined ? undefined : attachChains(dressed, model);
+  const entity = createWornEntity(
+    dressed.world,
+    dressed.body,
+    `${dressed.body.getLabel()}/${id}`,
+    assetId,
+  );
+  if (hanging) {
+    const cloth = dressed.world.createComponent(ClothComponent, {});
+    cloth.enabled = false;
+    entity.addComponent(cloth);
+  }
+  const source = { id, entity, model, items, shared, madeOn, hanging };
+  dressed.sources.set(id, source);
+  return source;
+}
+
+/**
+ * An entity of the loaded model `assetId` that stands where `host` does and is hidden with it,
+ * with a skeleton to be posed by another's; hidden until its caller shows it.
+ */
+export function createWornEntity(
+  world: World,
+  host: Entity,
+  label: string,
+  assetId: string,
+): Entity {
   const entity = world.createEntity('object');
-  entity.setLabel(`${body.getLabel()}/${id}`);
+  entity.setLabel(label);
   entity.addComponent(
     world.createComponent(Mesh3DComponent, {
       descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
@@ -108,18 +194,16 @@ export function addWardrobeSource(
   // A leading source plays the clips; the others keep their bind pose but for what they take
   // of the leader's
   entity.addComponent(world.createComponent(AnimGraphComponent, {}));
-  const cloth = world.createComponent(ClothComponent, {});
-  cloth.enabled = false;
-  entity.addComponent(cloth);
   entity.addComponent(
-    world.createComponent(SocketComponent, { host: body.id, local: mat4.create() }),
+    world.createComponent(SocketComponent, {
+      host: host.id,
+      local: mat4.create(),
+    }),
   );
-  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: body.id }));
+  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
   entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
   world.addEntity(entity);
-  const source = { id, entity, model, items, hanging };
-  dressed.sources.set(id, source);
-  return source;
+  return entity;
 }
 
 const renderOf = (entity: Entity) =>
@@ -129,27 +213,119 @@ function nodeName(model: GLTFModel, instance: number): string | undefined {
   return model.nodes?.[model.instances[instance].node]?.name;
 }
 
-// Draws of a model's instance the triangles `kept` names of its one primitive, or all of them
-function drawTriangles(entity: Entity, model: GLTFModel, instance: number, kept?: Uint32Array) {
+// The key of the body's geometry drawn whole where it has a seam (no source has the name)
+const WHOLE = '\u0000whole';
+
+// The body's own instance as the wearer has it: ended at its head, in its figure; undefined where
+// that is as the model has it
+function bodyGeometry(
+  dressed: DressedBody,
+  instance: number,
+  seam: DressedBody['seam'],
+): GeometryData | undefined {
+  const { figures, model } = dressed;
+  if (!seam || nodeName(model, instance) !== seam.node) {
+    // Whole, it is another geometry than ended at the seam
+    return inFigure(dressed, dressed.seam && !seam ? WHOLE : '', { model }, instance);
+  }
+  const drawn = figures?.drawn.get(`:${instance}`);
+  if (drawn) return drawn;
   const { geometry } = model.meshes[model.instances[instance].meshIndex].primitives[0];
-  renderOf(entity).setGeometry(instance, 0, kept && geometryTriangles(geometry, kept));
+  const ended = seamed(geometry, seam);
+  if (!figures) return ended;
+  const figured =
+    refigured(
+      figures.grid,
+      model,
+      instance,
+      undefined,
+      figures.wearer,
+      figures.contour?.body,
+      ended,
+    ) ?? ended;
+  figures.drawn.set(`:${instance}`, figured);
+  return figured;
+}
+
+// A model's instance in the wearer's figure; undefined where that is as the model has it
+function inFigure(
+  { figures }: DressedBody,
+  id: string,
+  { model, madeOn }: Pick<WardrobeSource, 'model' | 'madeOn'>,
+  instance: number,
+): GeometryData | undefined {
+  if (!figures) return undefined;
+  // The body itself is under no source's name
+  const own = id === '' || id === WHOLE;
+  const contour = own ? figures.contour?.body : figures.contour?.worn;
+  const key = `${id}:${instance}`;
+  if (!figures.drawn.has(key)) {
+    figures.drawn.set(
+      key,
+      refigured(figures.grid, model, instance, madeOn, figures.wearer, contour),
+    );
+  }
+  return figures.drawn.get(key);
+}
+
+// Draws of a model's instance the triangles `kept` names of its one primitive, or all of them;
+// `figured`: its geometry where that is not the model's
+function drawTriangles(
+  entity: Entity,
+  model: GLTFModel,
+  instance: number,
+  kept?: Uint32Array,
+  figured?: GeometryData,
+) {
+  const geometry =
+    figured ?? model.meshes[model.instances[instance].meshIndex].primitives[0].geometry;
+  renderOf(entity).setGeometry(instance, 0, kept ? geometryTriangles(geometry, kept) : figured);
 }
 
 // Poses `entity` by `leader`'s shared joints, or leaves it to itself
-function follow(dressed: DressedBody, entity: Entity, leader: Entity | undefined): void {
+function follow(
+  dressed: DressedBody,
+  entity: Entity,
+  leader: Entity | undefined,
+  shared = dressed.shared,
+): void {
   const pose = entity.tryGetComponent(PoseSourceComponent);
   if (!leader || leader === entity) {
     if (pose) entity.removeComponent(PoseSourceComponent.componentName);
   } else if (pose) {
     pose.source = leader.id;
+    pose.follows = shared;
   } else {
     entity.addComponent(
       dressed.world.createComponent(PoseSourceComponent, {
         source: leader.id,
-        follows: dressed.shared,
+        follows: shared,
       }),
     );
   }
+}
+
+// Stands `entity` in `stance`, or as its clips have it
+function stand(dressed: DressedBody, entity: Entity, stance: WardrobeStance | undefined): void {
+  const standing = entity.tryGetComponent(StanceComponent);
+  if (!stance) {
+    if (standing) entity.removeComponent(StanceComponent.componentName);
+  } else if (standing) {
+    standing.stance = stance;
+  } else {
+    entity.addComponent(dressed.world.createComponent(StanceComponent, { stance }));
+  }
+}
+
+/** Gives the body `contour`, or its own outline back; drawn so from the next dressBody. */
+export function contourBody({ figures }: DressedBody, contour: BodyContour | undefined): void {
+  if (!figures) {
+    if (contour) throw new Error('[wardrobe] a body without a figure grid takes no contour');
+    return;
+  }
+  if (figures.contour === contour) return;
+  figures.contour = contour;
+  figures.drawn.clear();
 }
 
 /** What a body wears once dressed. */
@@ -163,8 +339,9 @@ export interface Dressing {
  * Draws the body in `outfit`: of each source the nodes of its items worn, of the body what they
  * leave showing (`hiddenNodes`: nodes of the body switched off besides). A mesh of the body's
  * model that is no node of its shape (a prop it carries) is none of the wardrobe's and stays as
- * it is. The body and every source follow the leader by the shared joints; what hangs from a
- * source that follows a leading one is simulated.
+ * it is. The body and every source follow the leader by the shared joints, and the leader stands
+ * in the stance of the item worn that has one. What hangs from a source that follows a leading
+ * one is simulated.
  */
 export function dressBody(
   dressed: DressedBody,
@@ -173,7 +350,10 @@ export function dressBody(
 ): Dressing {
   const { body, model, shape } = dressed;
   const sources = [...dressed.sources.values()];
-  const worn = sources.flatMap((source) => wornItems(source.items, outfit));
+  const worn = shownItems(
+    shape,
+    sources.flatMap((source) => wornItems(source.items, outfit)),
+  );
 
   for (const source of sources) {
     const nodes = new Map(
@@ -183,9 +363,9 @@ export function dressBody(
         .map((node) => [node.node, node]),
     );
     // What covers the body covers what lies over the body: of the items of other sources, a
-    // source's own having been made to be worn together
-    const others = worn.filter((item) => item.source !== source.id);
-    const covered = others.length ? hiddenBody(shape, others) : undefined;
+    // source's own having been made to be worn together, and none that is itself body
+    const others = worn.filter((item) => item.source !== source.id && !item.body);
+    const covered = others.length ? coveredBody(shape, others, worn) : undefined;
     const render = renderOf(source.entity);
     source.model.instances.forEach((_, instance) => {
       const name = nodeName(source.model, instance);
@@ -195,13 +375,26 @@ export function dressBody(
         source.entity,
         source.model,
         instance,
-        drawn?.under && covered ? trianglesOver(drawn.under, covered) : undefined,
+        drawn &&
+          nodeTriangles(
+            drawn,
+            covered,
+            worn.flatMap((item) => item.takes?.[source.id]?.[drawn.node] ?? []),
+          ),
+        // What is the wearer's own is in its figure already
+        drawn && !source.kept ? inFigure(dressed, source.id, source, instance) : undefined,
       );
     });
   }
 
   const replaced = new Set(worn.flatMap((item) => item.replaces ?? []));
-  const showing = bodyTriangles(shape, hiddenBody(shape, worn), replaced);
+  const hidden = hiddenBody(shape, worn);
+  // A head that brings its neck joins the body where its own cover ends, not at the seam
+  const seam = worn.some((item) => item.neck) ? undefined : dressed.seam;
+  seam?.hides.forEach((bits, i) => (hidden[i] |= bits));
+  const bared = baredBody(shape, worn);
+  shedLayers(shape, worn, hidden, bared);
+  const showing = bodyTriangles(shape, hidden, replaced, bared);
   const whole = new Map(shape.nodes.map((node) => [node.node, node.triangles]));
   const bodyRender = renderOf(body);
   model.instances.forEach((_, instance) => {
@@ -209,29 +402,52 @@ export function dressBody(
     if (name === undefined || !whole.has(name)) return;
     const kept = hiddenNodes.has(name) ? undefined : showing.get(name);
     bodyRender.setInstanceWorn(instance, kept !== undefined);
-    drawTriangles(body, model, instance, kept?.length === whole.get(name) ? undefined : kept);
+    const entire = kept?.length === whole.get(name);
+    const figured = kept && bodyGeometry(dressed, instance, seam);
+    drawTriangles(body, model, instance, entire ? undefined : kept, figured);
   });
 
-  if (dressed.leadSlot === undefined) {
-    for (const source of sources) follow(dressed, source.entity, body);
+  // In shoes it stands as they need, whatever feet are in them
+  const standing = worn.filter((item) => item.stance);
+  const stance = (standing.find((item) => !item.body) ?? standing[0])?.stance ?? dressed.stance;
+  if (dressed.lead === undefined && dressed.leadSlot === undefined) {
+    for (const source of sources) follow(dressed, source.entity, body, source.shared);
+    stand(dressed, body, stance);
     return { worn };
   }
-  const lead = worn.find((item) => item.slot === dressed.leadSlot) ?? worn[0];
-  const leader = lead && dressed.sources.get(lead.source);
+  const lead =
+    dressed.lead ?? (worn.find((item) => item.slot === dressed.leadSlot) ?? worn[0])?.source;
+  const leader = lead === undefined ? undefined : dressed.sources.get(lead);
   for (const source of sources) {
-    follow(dressed, source.entity, leader?.entity);
+    follow(dressed, source.entity, leader?.entity, source.shared);
+    if (!source.hanging) continue;
     // The leader's clips move its own chains
     const render = renderOf(source.entity);
     source.entity.getComponent<ClothComponent>(ClothComponent.componentName).enabled =
       source !== leader && [...source.hanging].some((i) => render.isInstanceVisible(i));
   }
   follow(dressed, body, leader?.entity);
+  for (const entity of [body, ...sources.map((source) => source.entity)]) {
+    stand(dressed, entity, entity === leader?.entity ? stance : undefined);
+  }
   return { worn, leader };
 }
 
 /** Takes the sources off stage and draws the body whole again. */
 export function undressBody(dressed: DressedBody): void {
-  for (const source of dressed.sources.values()) dressed.world.removeEntity(source.entity);
+  for (const source of dressed.sources.values()) {
+    if (!source.kept) {
+      dressed.world.removeEntity(source.entity);
+      continue;
+    }
+    const render = renderOf(source.entity);
+    source.model.instances.forEach((_, instance) => {
+      render.setInstanceWorn(instance, true);
+      drawTriangles(source.entity, source.model, instance);
+    });
+    follow(dressed, source.entity, undefined);
+    stand(dressed, source.entity, undefined);
+  }
   dressed.sources.clear();
   dressBody(dressed, {});
 }

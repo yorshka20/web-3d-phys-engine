@@ -90,6 +90,7 @@ import { EffectMeshComponent } from '../../components/rendering/EffectMeshCompon
 import { EyesComponent } from '../../components/rendering/EyesComponent';
 import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { FootIKComponent } from '../../components/rendering/FootIKComponent';
+import { StanceComponent } from '../../components/rendering/StanceComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
 import { HGRPLightComponent } from '../../components/rendering/HGRPLightComponent';
 import { LightGroupsComponent } from '../../components/rendering/LightGroupsComponent';
@@ -191,6 +192,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   EyesComponent,
   FacialComponent,
   FootIKComponent,
+  StanceComponent,
   SkeletonComponent,
   SocketComponent,
   PoseSourceComponent,

@@ -31,7 +31,7 @@ export function wuwaWardrobeItems(
 
 /** A body type's catalog: every item of its wardrobe, before any model of it is loaded. */
 export function wuwaWardrobeCatalog(index: WuwaWardrobeIndex): WardrobeEntry[] {
-  return index.items.map(({ id, slot, source }) => ({ id, slot, source }));
+  return index.items.map(({ id, slot, source, occupies }) => ({ id, slot, source, occupies }));
 }
 
 type Rgb = readonly [number, number, number];

@@ -4,7 +4,12 @@
 // of its own model is of the source `self`.
 
 import { hgrpCharacterName, hgrpStage } from '../../stages/hgrp/characters';
-import { HGRP_FACE_SLOT, HGRP_HAIR_SLOT, type HGRPWardrobe } from '@hgrp/prefabs/dress';
+import {
+  HGRP_CHEST_SLOT,
+  HGRP_FACE_SLOT,
+  HGRP_HAIR_SLOT,
+  type HGRPWardrobe,
+} from '@hgrp/prefabs/dress';
 import type { WardrobeEntry } from '@ecs/wardrobe/outfit';
 import { layWardrobe, type WardrobeSlots } from '../workbench/Wardrobe';
 import { type Locale, type Text, untranslated } from '../i18n/text';
@@ -17,6 +22,8 @@ const SLOTS: Readonly<Record<string, Text>> = {
   headwear: { en: 'Headwear', zh: '头饰' },
   hood: { en: 'Hood', zh: '兜帽' },
   neckwear: { en: 'Neckwear', zh: '颈饰' },
+  // Off, the body's own
+  chest: { en: 'Chest', zh: '胸型' },
   // Off, the body's plain layer shows in their place
   undertop: { en: 'Underwear top', zh: '内衣' },
   underbottom: { en: 'Underwear bottom', zh: '内裤' },
@@ -67,6 +74,7 @@ const WORDS: Readonly<Record<string, Text>> = {
   fitted: { en: 'fitted', zh: '专配' },
   feet: { en: 'bare feet', zh: '裸足' },
   hands: { en: 'bare hands', zh: '裸手' },
+  chest: { en: 'chest', zh: '胸型' },
   // Its face, its hair and what is worn in it, each on its own
   head: { en: 'head', zh: '头部' },
 };
@@ -92,7 +100,11 @@ const SELF = 'self';
 const OWN: Text = { en: 'Own', zh: '自己的' };
 
 /** The slots that are no clothes: changing or taking off the clothes leaves what they hold. */
-export const WARDROBE_HEAD_SLOTS: readonly string[] = [HGRP_FACE_SLOT, HGRP_HAIR_SLOT];
+export const WARDROBE_HEAD_SLOTS: readonly string[] = [
+  HGRP_FACE_SLOT,
+  HGRP_HAIR_SLOT,
+  HGRP_CHEST_SLOT,
+];
 
 // The sources listed nowhere: Azur Promilia's whole bodies, whose chest and outline are not right
 // on the set's characters. Its base bodies (`azur_body_04`) and its clothes are listed.
@@ -141,7 +153,7 @@ export const wardrobeChange = (change: Record<string, string>): Record<string, s
     : change;
 
 // The word after the game of a source that is a piece of a body, not a set of clothes
-const PIECES = ['body', 'feet', 'hands', 'fitted', 'head'];
+const PIECES = ['body', 'feet', 'hands', 'fitted', 'head', 'chest'];
 
 /**
  * Whether everything of a source together is an outfit to change into. Azur Promilia's clothes are
@@ -168,7 +180,7 @@ export const wardrobeSlotName = (slot: string): Text => SLOTS[slot] ?? untransla
 const LAYOUT: WardrobeSlots = {
   whole: ['outfit', 'body'],
   head: ['face', 'hair', 'headwear', 'hood', 'neckwear'],
-  upper: ['undertop', 'top', 'dress', 'outer'],
+  upper: ['chest', 'undertop', 'top', 'dress', 'outer'],
   arms: ['sleeves', 'gloves', 'armAccessory', 'armGear', 'ring', 'hands'],
   lower: [
     ...['underbottom', 'bottoms', 'skirt', 'legwear', 'chaps', 'legAccessory', 'legArmor'],
@@ -191,6 +203,15 @@ const modelName = (word: string) =>
   word.replace(/^(?:R\d|NH)T\d(.+?)(?:Md(\d+))?$/, (_, name, number) =>
     number ? `${name} ${number}` : name,
   );
+
+/** What an item is listed by: its source, and of a chest how far it stands out besides. */
+export function wardrobeItemName({ chests }: HGRPWardrobe, id: string, source: string): Text {
+  const name = wardrobeSourceName(source);
+  const depth = chests.get(id)?.depth;
+  if (depth === undefined) return name;
+  const size = `${Math.round(depth * 1000)} mm`;
+  return { en: `${name.en} · ${size}`, zh: `${name.zh} · ${size}` };
+}
 
 export function wardrobeSourceName(source: string): Text {
   if (source === SELF) return OWN;

@@ -895,6 +895,13 @@ export const HGRP_MATERIAL_PARAMS: HGRPParamsStruct = {
       color('_FurColor', WHITE),
       'multiplies the base color toward the tips',
     ),
+    vec4(
+      'neck_tint',
+      'base',
+      color('_NeckTint', WHITE),
+      "the skin's tint where its vertex alpha is 0, none where it is 1: a body's neck toward the " +
+        'head it is worn under (ours, not the game’s)',
+    ),
   ],
 };
 

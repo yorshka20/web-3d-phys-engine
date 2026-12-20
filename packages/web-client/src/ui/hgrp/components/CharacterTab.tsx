@@ -55,6 +55,7 @@ import {
   wardrobeBySource,
   wardrobeChange,
   wardrobeGroupName,
+  wardrobeItemName,
   wardrobeSlotName,
   wardrobeSlots,
   wardrobeSourceName,
@@ -374,7 +375,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
                 pending={isHGRPWardrobePending(character)}
                 slots={wardrobeSlots(picked.catalog.map((entry) => entry.slot))}
                 slotName={(slot) => tx(wardrobeSlotName(slot))}
-                itemName={({ id }) => tx(wardrobeSourceName(sourceOf.get(id)!))}
+                itemName={({ id }) => tx(wardrobeItemName(wardrobe, id, sourceOf.get(id)!))}
                 onWear={(change) =>
                   void wearCharacterItems(character, wardrobeChange(change), bump)
                 }

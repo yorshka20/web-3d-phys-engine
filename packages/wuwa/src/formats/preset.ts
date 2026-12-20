@@ -133,7 +133,8 @@ export interface WuwaWardrobeIndex {
     name: WuwaPreset['displayName'] | null;
     skin: WuwaPreset['skin'] | null;
   }[];
-  items: readonly { id: string; slot: string; source: string }[];
+  // `occupies`: the other slots an item fills (WardrobeEntry.occupies)
+  items: readonly { id: string; slot: string; source: string; occupies?: readonly string[] }[];
 }
 
 /** A body's triangles: `triangles` in all, each node's a run from `firstTriangle` in the node's own order. */

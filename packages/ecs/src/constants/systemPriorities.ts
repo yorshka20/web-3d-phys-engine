@@ -89,6 +89,7 @@ export const SystemPriorities = {
   COLLISION_WORLD: base(SystemGroup.POSE) + 5, // Bring the collision world up to the colliders' components (added, removed, enabled, moved)
   CHARACTER_MOVEMENT: base(SystemGroup.POSE) + 10, // Move characters from their intent and the root motion just played
   FACIAL: base(SystemGroup.POSE) + 20, // Layer the face (emotion, face clip, blink) on the sampled pose
+  STANCE: base(SystemGroup.POSE) + 22, // Stand the skeletons in what they wear on their feet (feet turned, body lowered)
   FOOT_IK: base(SystemGroup.POSE) + 25, // Plant the feet on the ground under them (legs and pelvis of the local pose)
   SKELETON_POSE: base(SystemGroup.POSE) + 30, // Compose the local pose into world matrices and joint palettes
 

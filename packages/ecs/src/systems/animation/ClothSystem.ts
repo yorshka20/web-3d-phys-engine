@@ -142,7 +142,7 @@ export class ClothSystem extends System {
     const world = skeleton.worldMatrices!;
     poseClothParticles(rig, world, job.anim);
     [job.colliders, job.previousColliders] = [job.previousColliders, job.colliders];
-    poseClothColliders(rig, world, job.colliders);
+    poseClothColliders(rig, world, job.colliders, cloth.colliderGrowth);
     for (const palette of job.palettes) palette.matrices = skeleton.palettes[palette.skinIndex];
 
     const current = entity

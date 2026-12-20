@@ -1,53 +1,188 @@
+import { clothColliderGrowth } from '@animation/cloth/growth';
+import type { ClothJson } from '@animation/cloth/cloth';
+import { ClothComponent } from '@ecs/components/rendering/ClothComponent';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { World } from '@ecs/core/ecs/World';
+import type { Entity } from '@ecs/core/ecs/Entity';
 import {
   addWardrobeSource,
+  bodyInFigure,
+  contourBody,
+  createWornEntity,
   dressBody,
   type DressedBody,
   undressBody,
   type WardrobeSource,
 } from '@ecs/entities/wardrobe';
-import { wardrobeItems } from '@ecs/wardrobe/cooked';
-import type { Outfit, WardrobeEntry } from '@ecs/wardrobe/outfit';
+import { resolveGLTFModel } from '@ecs/systems/animation/skeletonModel';
+import { wardrobeItemId, wardrobeItems } from '@ecs/wardrobe/cooked';
+import type { BodyContour } from '@ecs/wardrobe/figure';
+import type {
+  Outfit,
+  WardrobeBody,
+  WardrobeEntry,
+  WardrobeItem,
+  WardrobeItemNode,
+} from '@ecs/wardrobe/outfit';
+import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
+import { skinnedVertices } from '@renderer/assets/skinnedVertices';
 import { type ByteSource, readJson } from '@renderer/assets/download';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import type { HGRPContent } from '../content';
+import type { HGRPPreset } from '../formats/preset';
 import {
   HGRP_WARDROBE_COOK,
   HGRP_WARDROBE_SCHEMA,
   type HGRPWardrobeBody,
+  type HGRPWardrobeChest,
   hgrpWardrobeFiles,
   type HGRPWardrobeIndex,
+  type HGRPWardrobeNeck,
   hgrpWardrobeIndexPath,
   type HGRPWardrobePreset,
+  type HGRPSkinEdge,
 } from '../formats/wardrobe';
-import { followsHGRPBody, hgrpSkinMatch, isHGRPSkin } from '../readers/wardrobe';
+import {
+  followsHGRPBody,
+  followsHGRPFace,
+  hgrpSkinEdge,
+  hgrpSkinMatch,
+  isHGRPSkin,
+  withHGRPSkinEdge,
+} from '../readers/wardrobe';
 import { createHGRPMaterialFromPreset, hgrpMaterialKey } from '../render/material';
 import { type HGRPCharacter, hgrpCharacterModel } from './character';
 import { loadHGRPModel } from './model';
 
-/** A loaded character with the wardrobe that fits it and the models it wears items of. */
+/**
+ * The slots of a head. Who a character is does not go by what it wears: the character itself
+ * leads the pose, its clips and its voice its own, whatever is drawn of it. Its face (with its
+ * brows and eyes, and what the character carries) and its hair are items like any other, and it
+ * wears the face of any character of its own set in its place, taking that face's skin. The
+ * rig's base body standing as a character has neither, and wears any character's.
+ */
+export const HGRP_FACE_SLOT = 'face';
+export const HGRP_HAIR_SLOT = 'hair';
+/**
+ * The slot of the body's chest: what it holds is no model but an outline the body takes and what is
+ * worn on it follows. Empty, the body has its own.
+ */
+export const HGRP_CHEST_SLOT = 'chest';
+const SELF = 'self';
+const OWN_PREFIX = 'hgrp_';
+// The sources whose faces go on the set's bodies: its own characters, and the heads fitted to them
+const FACES = /^(hgrp_|azur_head_)/;
+const everyJoint = () => true;
+
+/**
+ * A loaded character with the wardrobe that fits it and the models it wears items of.
+ *
+ * On a rig with a base body (HGRPWardrobeIndex.base) the character starts as the set has it,
+ * wearing its own clothes (`outfit`: the items its own cut model brings). The first change puts
+ * the base body on stage under its head (`dressed`), and from then on everything below the head
+ * is items worn on that body. On a rig without one the items are worn over the character's own
+ * body and clothes, `dressed` from the start; so they are on the rig's base body standing as a
+ * character (`self`), which is that body.
+ */
 export interface HGRPWardrobe {
-  dressed: DressedBody;
+  world: World;
+  character: Entity;
+  dressed: DressedBody | undefined;
   rig: string;
   skinTone: HGRPWardrobeBody['skinTone'];
+  // The same where its neck ends
+  neckTone: HGRPWardrobeBody['neckTone'];
+  faceTone: HGRPWardrobeBody['faceTone'];
+  // How it differs from the base body
+  figure: HGRPWardrobeBody['figure'];
   sources: HGRPWardrobeIndex['sources'];
   catalog: readonly WardrobeEntry[];
   models: Map<string, HGRPWardrobeModel>;
+  // The chests the body can be given, by item
+  chests: ReadonlyMap<string, { depth?: number; contour: BodyContour }>;
   outfit: Outfit;
+  // What it wears as the set has it: on a base body, its own clothes
+  own: Outfit;
+  // The wardrobe model cut from the character's own
+  ownSource: string;
+  base: HGRPWardrobeIndex['base'];
+  // The base body it is worn on, of its own or under its head: what `parts` are of
+  bodyId: string | undefined;
+  // The items that are that body where `outfit` has none in their slots
+  parts: Outfit;
+  // The base body on stage, once the wardrobe is entered
+  body: HGRPWornModel | undefined;
+  entering: Promise<void> | undefined;
+  // The base body standing as a character: its own model, whose skin follows the face it wears
+  self: HGRPWornModel | undefined;
+  // The character's own hair
+  hair: readonly WardrobeItemNode[];
+  // The nodes of the character's model its own garments are cut from
+  cut: ReadonlySet<string>;
+  // What of its body is head, of a body that goes on over the back of the head: worn with its face
+  head: readonly WardrobeItemNode[];
 }
 
-export interface HGRPWardrobeModel {
-  source: WardrobeSource;
+/** A model of the wardrobe on stage. */
+export interface HGRPWornModel {
+  entity: Entity;
   assetId: string;
   preset: HGRPWardrobePreset;
   textures: Readonly<Record<string, ByteSource>>;
 }
 
+export interface HGRPWardrobeModel extends HGRPWornModel {
+  source: WardrobeSource;
+}
+
+function hairNode({
+  node,
+  triangles,
+}: NonNullable<HGRPWardrobeBody['hair']>[number]): WardrobeItemNode {
+  if (triangles === undefined) return { node };
+  const bits = atob(triangles);
+  const marked: number[] = [];
+  for (let t = 0; t < bits.length * 8; t++) {
+    if ((bits.charCodeAt(t >> 3) >> (t & 7)) & 1) marked.push(t);
+  }
+  return { node, triangles: Uint32Array.from(marked) };
+}
+
 export const hgrpWardrobeAssetId = (rig: string, id: string) => `hgrp_wardrobe_${rig}_${id}`;
 
+const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+const bodySeam = ({
+  node,
+  hides,
+  vertices,
+  places,
+  toned,
+  shares,
+}: HGRPWardrobeNeck): DressedBody['seam'] => ({
+  node,
+  hides: bytesOf(hides),
+  vertices: new Uint32Array(bytesOf(vertices).buffer),
+  places: new Float32Array(bytesOf(places).buffer),
+  toned: toned === undefined ? undefined : new Uint32Array(bytesOf(toned).buffer),
+  shares: shares === undefined ? undefined : bytesOf(shares),
+});
+
+// Metres of one unit of a chest's offsets
+const CHEST_UNIT = 1e-4;
+
+function chestContour({ stations, sectors, offsets, worn }: HGRPWardrobeChest): BodyContour {
+  const contour = (units: string) => ({
+    part: 'torso',
+    stations,
+    sectors,
+    offsets: Array.from(new Int16Array(bytesOf(units).buffer), (unit) => unit * CHEST_UNIT),
+  });
+  return { body: contour(offsets), worn: contour(worn ?? offsets) };
+}
+
 /**
- * The wardrobe that fits the loaded `character`, nothing of it worn or loaded; undefined for a
+ * The wardrobe that fits the loaded `character`, nothing of it loaded; undefined for a
  * character the set has none for. The character plays its own clips and poses what it wears.
  */
 export async function openHGRPWardrobe(
@@ -65,22 +200,254 @@ export async function openHGRPWardrobe(
     HGRP_WARDROBE_SCHEMA,
     HGRP_WARDROBE_COOK,
   );
+  const ownSource = `${OWN_PREFIX}${character.label}`;
+  // The base a character's body gives way to; the base body itself wears on its own model
+  const base = body.base || !body.cut ? undefined : index.base;
+  const hair = base ? (body.hair ?? []).map(hairNode) : [];
+  const head = (slot: string) => slot === HGRP_FACE_SLOT || slot === HGRP_HAIR_SLOT;
+  // The base body is what the rest is worn on: worn over itself it would hide its own parts
+  const items = index.items.filter((item) => item.source !== index.base?.source);
+  const catalog: WardrobeEntry[] = body.base
+    ? items
+    : items.filter((item) =>
+        base
+          ? head(item.slot)
+            ? item.source !== ownSource && (item.slot === HGRP_HAIR_SLOT || FACES.test(item.source))
+            : true
+          : !head(item.slot),
+      );
+  if (base) {
+    catalog.push({
+      id: wardrobeItemId(SELF, HGRP_FACE_SLOT),
+      slot: HGRP_FACE_SLOT,
+      source: SELF,
+    });
+  }
+  if (hair.length > 0) {
+    catalog.push({
+      id: wardrobeItemId(SELF, HGRP_HAIR_SLOT),
+      slot: HGRP_HAIR_SLOT,
+      source: SELF,
+    });
+  }
+  const chests = (base || body.base ? index.base?.chests : undefined) ?? [];
+  for (const { id } of chests) {
+    catalog.push({
+      id: wardrobeItemId(id, HGRP_CHEST_SLOT),
+      slot: HGRP_CHEST_SLOT,
+      source: id,
+    });
+  }
+  const ownOutfit: Outfit = base
+    ? Object.fromEntries(
+        catalog
+          .filter((item) => item.source === ownSource || item.source === SELF)
+          .map((item) => [item.slot, item.id]),
+      )
+    : {};
+  const self = body.base
+    ? {
+        entity: character.entity,
+        assetId: character.assetId,
+        preset: {
+          ...(await readJson<HGRPPreset>(character.source.preset)),
+          garments: [],
+        },
+        textures: character.source.textures,
+      }
+    : undefined;
+  const dressed: DressedBody | undefined = base
+    ? undefined
+    : {
+        world,
+        body: character.entity,
+        model,
+        shape: unclothed(body.body),
+        shared: followsHGRPBody,
+        stance: body.base ? index.base?.stance : undefined,
+        seam: body.base && index.base?.neck ? bodySeam(index.base.neck) : undefined,
+        figures:
+          body.base && index.base?.grid ? { grid: index.base.grid, drawn: new Map() } : undefined,
+        sources: new Map(),
+      };
+  // The base body has skin in the place of its plain layers that only what it wears bares
+  if (dressed && body.base) dressBody(dressed, {});
   return {
-    dressed: {
-      world,
-      body: character.entity,
-      model,
-      shape: body.body,
-      shared: followsHGRPBody,
-      sources: new Map(),
-    },
+    world,
+    character: character.entity,
+    dressed,
     rig: body.rig,
     skinTone: body.skinTone,
-    sources: index.sources,
-    catalog: index.items,
+    neckTone: body.neckTone,
+    faceTone: body.faceTone,
+    figure: body.figure,
+    sources: [
+      ...index.sources,
+      ...chests.map(({ id }) => ({ id })),
+      ...(base ? [{ id: SELF }] : []),
+    ],
+    catalog,
     models: new Map(),
-    outfit: {},
+    chests: new Map(
+      chests.map((chest) => [
+        wardrobeItemId(chest.id, HGRP_CHEST_SLOT),
+        { depth: chest.depth, contour: chestContour(chest) },
+      ]),
+    ),
+    outfit: ownOutfit,
+    own: ownOutfit,
+    ownSource,
+    base,
+    bodyId: base || body.base ? index.base?.source : undefined,
+    parts: (base || body.base ? index.base?.parts : undefined) ?? {},
+    body: undefined,
+    entering: undefined,
+    self,
+    hair,
+    cut: new Set(body.cut),
+    head: base ? (body.head ?? []).map(hairNode) : [],
   };
+}
+
+async function loadWardrobeModel(
+  content: HGRPContent,
+  rig: string,
+  id: string,
+  priority?: 'low' | 'normal' | 'high',
+) {
+  const { assets } = content;
+  const presetFile = assets.file(hgrpWardrobeFiles(rig, id).preset);
+  if (!presetFile) throw new Error(`[hgrp] the set has no wardrobe model ${id}`);
+  const cooked = await readJson<HGRPWardrobePreset>(presetFile);
+  const home = cooked.model ?? rig;
+  const assetId = hgrpWardrobeAssetId(home, id);
+  // A source is cooked once for each rig under one name, its materials made from that rig's
+  // own: they are told apart by the model they are of, as its geometry is
+  const preset = { ...cooked, character: assetId };
+  const files = hgrpWardrobeFiles(home, id);
+  const modelFile = assets.file(files.model);
+  if (!modelFile) throw new Error(`[hgrp] the set has no wardrobe model ${id}`);
+  const textures: Record<string, ByteSource> = {};
+  for (const [path, source] of assets.filesOf('wardrobeTexture')) {
+    if (path.startsWith(files.textures)) textures[path.slice(files.textures.length)] = source;
+  }
+  await loadHGRPModel({
+    model: modelFile,
+    assetId,
+    preset,
+    textures,
+    priority,
+  });
+  const model = AssetLoader.getAssetData<'gltf'>(assetId);
+  if (!model) throw new Error(`[hgrp] wardrobe model ${id} loaded but is not registered`);
+  return { assetId, model, preset, textures };
+}
+
+// Puts the rig's base body on stage under the character's head: from here on the character is
+// its head, the body, and what the body wears
+async function enterWardrobe(
+  content: HGRPContent,
+  wardrobe: HGRPWardrobe,
+  base: NonNullable<HGRPWardrobeIndex['base']>,
+  priority?: 'low' | 'normal' | 'high',
+): Promise<void> {
+  const { world, character } = wardrobe;
+  const { assetId, model, preset, textures } = await loadWardrobeModel(
+    content,
+    wardrobe.rig,
+    base.source,
+    priority,
+  );
+  const characterModel = resolveGLTFModel(character);
+  if (!characterModel) throw new Error(`[hgrp] ${character.getLabel()} has no model to dress`);
+  const entity = createWornEntity(world, character, `${character.getLabel()}/body`, assetId);
+  const hair = new Set(wardrobe.hair.map(({ node }) => node));
+  const face = characterModel.instances
+    .map(({ node }) => characterModel.nodes?.[node]?.name)
+    .filter(
+      (name): name is string => name !== undefined && !wardrobe.cut.has(name) && !hair.has(name),
+    );
+  wardrobe.body = { entity, assetId, preset, textures };
+  wardrobe.dressed = {
+    world,
+    body: entity,
+    model,
+    shape: unclothed(base.shape),
+    shared: followsHGRPBody,
+    lead: SELF,
+    stance: base.stance,
+    seam: base.neck && bodySeam(base.neck),
+    figures: base.grid && {
+      grid: base.grid,
+      wearer: wardrobe.figure?.shape,
+      drawn: new Map(),
+    },
+    sources: new Map([
+      [
+        SELF,
+        {
+          id: SELF,
+          entity: character,
+          model: characterModel,
+          kept: true,
+          items: [
+            {
+              id: wardrobeItemId(SELF, HGRP_FACE_SLOT),
+              slot: HGRP_FACE_SLOT,
+              source: SELF,
+              nodes: [...[...new Set(face)].map((node) => ({ node })), ...wardrobe.head],
+            },
+            {
+              id: wardrobeItemId(SELF, HGRP_HAIR_SLOT),
+              slot: HGRP_HAIR_SLOT,
+              source: SELF,
+              nodes: wardrobe.hair,
+            },
+          ],
+        },
+      ],
+    ]),
+  };
+}
+
+/**
+ * Makes the wardrobe ready to dress the character: on a rig with a base body, the body loaded
+ * and on stage, still hidden.
+ */
+export async function enterHGRPWardrobe(
+  content: HGRPContent,
+  wardrobe: HGRPWardrobe,
+  priority?: 'low' | 'normal' | 'high',
+): Promise<void> {
+  if (!wardrobe.base || wardrobe.dressed) return;
+  wardrobe.entering ??= enterWardrobe(content, wardrobe, wardrobe.base, priority);
+  await wardrobe.entering;
+}
+
+// The plain layers a base body has on while unclothed, by region, and the slots of what is worn
+// in the place of each: underwear of its own slot, and the clothes that leave no room for any
+const UNDERLAYERS: Readonly<Record<string, readonly string[]>> = {
+  undertop: ['undertop', 'top', 'dress'],
+  // A skirt, a dress, or a top that comes down over the hips leaves them to what is worn under it.
+  // One made in one piece with its own bottom covers them, and hides them by that (`hides`).
+  undershorts: ['underbottom', 'bottoms'],
+};
+const unclothed = (shape: WardrobeBody): WardrobeBody => ({
+  ...shape,
+  nodes: shape.nodes.map((node) => ({
+    ...node,
+    wornUnder: UNDERLAYERS[node.region],
+  })),
+});
+
+// The cook names what an item takes of a character's own model `self:<character>`, the model
+// being another than the wardrobe's of that character: here it is the wearer's, the source SELF
+const SELF_OF = 'self:';
+function ofWearer(items: WardrobeItem[], ownSource: string): WardrobeItem[] {
+  const wearer = `${SELF_OF}${ownSource.slice(OWN_PREFIX.length)}`;
+  return items.map((item) =>
+    item.takes?.[wearer] ? { ...item, takes: { ...item.takes, [SELF]: item.takes[wearer] } } : item,
+  );
 }
 
 /** Loads wardrobe model `id` as a source of the character's, nothing of it drawn until worn. */
@@ -90,50 +457,187 @@ export async function loadHGRPWardrobeModel(
   id: string,
   priority?: 'low' | 'normal' | 'high',
 ): Promise<HGRPWardrobeModel> {
+  await enterHGRPWardrobe(content, wardrobe, priority);
   const known = wardrobe.models.get(id);
   if (known) return known;
-  const { assets } = content;
-  const files = hgrpWardrobeFiles(wardrobe.rig, id);
-  const modelFile = assets.file(files.model);
-  const presetFile = assets.file(files.preset);
-  if (!modelFile || !presetFile) throw new Error(`[hgrp] the set has no wardrobe model ${id}`);
-  const preset = await readJson<HGRPWardrobePreset>(presetFile);
-  const textures: Record<string, ByteSource> = {};
-  for (const [path, source] of assets.filesOf('wardrobeTexture')) {
-    if (path.startsWith(files.textures)) textures[path.slice(files.textures.length)] = source;
-  }
-  const assetId = hgrpWardrobeAssetId(wardrobe.rig, id);
-  await loadHGRPModel({ model: modelFile, assetId, preset, textures, priority });
-  const model = AssetLoader.getAssetData<'gltf'>(assetId);
-  if (!model) throw new Error(`[hgrp] wardrobe model ${id} loaded but is not registered`);
+  const dressed = wardrobe.dressed!;
+  const { assetId, model, preset, textures } = await loadWardrobeModel(
+    content,
+    wardrobe.rig,
+    id,
+    priority,
+  );
+  // The chains of a garment cut from a character's own clothes are those of that character's cloth
+  const clothFile = id.startsWith(OWN_PREFIX)
+    ? content.assets.file(`${id.slice(OWN_PREFIX.length)}/cloth.json`)
+    : undefined;
+  const cloth = clothFile && (await readJson<ClothJson>(clothFile));
+  const again = wardrobe.models.get(id);
+  if (again) return again;
+  if (cloth) attachSkinnedClothRig(model, cloth, { weave: true });
   const source = addWardrobeSource(
-    wardrobe.dressed,
+    dressed,
     id,
     assetId,
     model,
-    wardrobeItems(id, preset.garments),
+    ofWearer(wardrobeItems(id, preset.garments), wardrobe.ownSource),
+    {
+      // The character's own clothes move by every joint its clips key, their own chains too;
+      // another character's face by the joints of a face besides, which the set names alike
+      shared: id === wardrobe.ownSource ? everyJoint : FACES.test(id) ? followsHGRPFace : undefined,
+      madeOn: preset.figure?.shape,
+    },
   );
-  const loaded = { source, assetId, preset, textures };
+  if (cloth) {
+    const { world, character } = wardrobe;
+    const { figures } = dressed;
+    const simulated = world.createComponent(ClothComponent, {
+      wearer: character.id,
+      // Its colliders are made to the body of the character it was made for
+      colliderGrowth:
+        figures &&
+        clothColliderGrowth(
+          model,
+          model.cloth!,
+          dressed.model,
+          dressed.shared,
+          skinnedVertices(bodyInFigure(dressed, preset.figure?.shape)),
+          skinnedVertices(bodyInFigure(dressed, figures.wearer)),
+        ),
+    });
+    simulated.enabled = false;
+    source.entity.addComponent(simulated);
+  }
+  const loaded = { source, entity: source.entity, assetId, preset, textures };
   wardrobe.models.set(id, loaded);
   return loaded;
 }
 
-// Every skin material of `model` drawn in the wearer's skin tone
-function matchSkin(model: HGRPWardrobeModel, wearer: HGRPWardrobe['skinTone']): void {
-  const { preset, textures } = model;
-  const skin = preset.skinTone;
+/** What is drawn of the wardrobe in `outfit`: the body's parts where it has nothing of their slots. */
+const onBody = (wardrobe: HGRPWardrobe, outfit: Outfit): Outfit => ({
+  ...wardrobe.parts,
+  ...outfit,
+});
+
+/** The sources to load (loadHGRPWardrobeModel) for the character to be drawn in `outfit`. */
+export function hgrpWornSources(wardrobe: HGRPWardrobe, outfit: Outfit): Set<string> {
+  const worn = new Set(Object.values(onBody(wardrobe, outfit)));
+  return new Set(
+    wardrobe.catalog
+      .filter(({ id }) => worn.has(id) && !wardrobe.chests.has(id))
+      .map(({ source }) => source),
+  );
+}
+
+/** The models of `sources` still to load (loadHGRPWardrobeModel): the character itself is none. */
+export const hgrpWardrobeMissing = (wardrobe: HGRPWardrobe, sources: Iterable<string>): string[] =>
+  [...sources].filter((source) => source !== SELF && !wardrobe.models.has(source));
+
+/** The entities the wardrobe put on stage: the base body and the models worn from. */
+export function hgrpWardrobeEntities(wardrobe: HGRPWardrobe): Entity[] {
+  const models = [...wardrobe.models.values()].map((model) => model.entity);
+  return wardrobe.body ? [wardrobe.body.entity, ...models] : models;
+}
+
+/**
+ * The tone a character's base body and what is worn on it are drawn in for the body's neck to
+ * be of one colour with the character's where the two meet: the character's skin there, by how
+ * much lighter or darker the body's own is there than over the whole of it.
+ */
+function seamTone(wardrobe: HGRPWardrobe): HGRPWardrobe['skinTone'] {
+  const body = wardrobe.body?.preset;
+  const { neckTone } = wardrobe;
+  if (!neckTone || !body?.neckTone || !body.skinTone) return undefined;
+  const [r, g, b] = neckTone.map((tone, k) => (tone * body.skinTone![k]) / body.neckTone![k]);
+  return [r, g, b];
+}
+
+// What tells the colour of the skin an outfit was made beside, the first of these worn
+const TELLING_SLOTS = ['top', 'dress', 'outfit', 'bottoms', 'skirt'];
+// How far the wearer's skin goes toward that, and by how much a channel may change at most: a pale
+// outfit leaves dark skin dark
+const TOWARD_CLOTHES = 0.3;
+const MOST_CHANGE = 1.35;
+
+type Tone = NonNullable<HGRPWardrobe['skinTone']>;
+
+// The skin an outfit was coloured beside, as its own character has it
+function clothesTone(wardrobe: HGRPWardrobe, outfit: Outfit): Tone | undefined {
+  for (const slot of TELLING_SLOTS) {
+    const item = wardrobe.catalog.find(({ id }) => id === outfit[slot]);
+    const preset = item && wardrobe.models.get(item.source)?.preset;
+    const tone = preset?.figure?.skin?.tone ?? preset?.skinTone;
+    if (tone) return tone;
+  }
+  return undefined;
+}
+
+// The neck stays the face's, by the body's seam: from there on the skin goes over into this
+function towardClothes(face: Tone, clothes: Tone | undefined): Tone {
+  if (!clothes) return face;
+  const channel = (k: number) => {
+    const times = 1 + (clothes[k] / face[k] - 1) * TOWARD_CLOTHES;
+    return face[k] * Math.min(MOST_CHANGE, Math.max(1 / MOST_CHANGE, times));
+  };
+  return [channel(0), channel(1), channel(2)];
+}
+
+// The maps a skin's light and shadow are coloured by, of which each character has its own
+const SKIN_SHADE = ['_DiffRampMap', '_ShadowLutTex'] as const;
+
+interface SkinShade {
+  names: Record<string, string>;
+  textures: HGRPWornModel['textures'];
+}
+
+// Those of the body: a part made on another character's would show the same colour as another
+function skinShade({ preset, textures }: HGRPWornModel): SkinShade | undefined {
+  const skin = Object.values(preset.materials).find(isHGRPSkin);
+  if (!skin) return undefined;
+  const names = Object.fromEntries(
+    SKIN_SHADE.flatMap((slot) => (skin.textures[slot] ? [[slot, skin.textures[slot]]] : [])),
+  );
+  const files = Object.values(names);
+  return {
+    names,
+    textures: Object.fromEntries(Object.entries(textures).filter(([file]) => files.includes(file))),
+  };
+}
+
+// Every skin material of `model` drawn in the wearer's skin tone, and its body's with `edge`
+function matchSkin(
+  model: HGRPWornModel,
+  wearer: HGRPWardrobe['skinTone'],
+  edge: HGRPSkinEdge | undefined,
+  neck?: { own: HGRPWardrobe['neckTone']; to: HGRPWardrobe['neckTone'] },
+  shade?: SkinShade,
+): void {
+  const { preset } = model;
+  const textures = { ...shade?.textures, ...model.textures };
+  const skin = preset.figure?.skin?.tone ?? preset.skinTone;
   wearer = preset.wearerTone ?? wearer;
   if (!wearer || !skin) return;
-  const render = model.source.entity.getComponent<MeshRenderComponent>(
-    MeshRenderComponent.componentName,
-  );
-  for (const [name, material] of Object.entries(preset.materials)) {
-    if (!isHGRPSkin(material)) continue;
+  const render = model.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
+  const { own: neckOwn, to: neckTo } = neck ?? {};
+  // From the neck's own colour, drawn in the wearer's tone, to the wearer's there
+  const neckTint =
+    neckOwn && neckTo
+      ? hgrpSkinMatch(
+          [1, 1, 1, 1],
+          neckTo,
+          neckOwn.map((tone, k) => (tone * wearer![k]) / skin[k]),
+        )
+      : undefined;
+  for (const [name, own] of Object.entries(preset.materials)) {
+    if (!isHGRPSkin(own)) continue;
+    const edged = withHGRPSkinEdge(own, edge);
+    const material = { ...edged, textures: { ...edged.textures, ...shade?.names } };
     const matched = {
       ...material,
       colors: {
         ...material.colors,
         _BaseColor: hgrpSkinMatch(material.colors._BaseColor ?? [1, 1, 1, 1], wearer, skin),
+        ...(neckTint && { _NeckTint: neckTint }),
       },
     };
     const descriptor = createHGRPMaterialFromPreset(
@@ -142,27 +646,80 @@ function matchSkin(model: HGRPWardrobeModel, wearer: HGRPWardrobe['skinTone']): 
       matched,
       (file) => textures[file]?.id,
     );
-    descriptor.materialKey = `${descriptor.materialKey}_on_${wearer
+    descriptor.materialKey = `${descriptor.materialKey}_${material.textures._DiffRampMap}_${material.textures._ShadowLutTex}_on_${wearer
       .map((channel) => channel.toFixed(4))
-      .join('_')}`;
+      .join('_')}${edge ? `_edge_${[...edge.color, edge.scale].join('_')}` : ''}${
+      neckTint ? `_neck_${neckTint.map((channel) => channel.toFixed(4)).join('_')}` : ''
+    }`;
     render.replaceMaterial(hgrpMaterialKey(preset.character, name), descriptor);
   }
 }
 
 /**
- * Draws the character in `outfit` (dressBody): its body and own clothes where the items worn
- * leave them, every worn model's skin in the character's skin tone. Every source of an item of
- * `outfit` has to be loaded.
+ * Draws the character in `outfit` (dressBody): on a base body, its head over the body and what
+ * the body wears; without one, its body and own clothes where the items worn leave them. Every
+ * worn model's skin is drawn in the character's skin tone. Every source of an item of `outfit`
+ * has to be loaded.
  */
 export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void {
-  dressBody(wardrobe.dressed, outfit);
-  for (const model of wardrobe.models.values()) matchSkin(model, wardrobe.skinTone);
+  const { dressed } = wardrobe;
+  if (!dressed) throw new Error('[hgrp] the wardrobe is dressed before its base body is loaded');
+  contourBody(dressed, wardrobe.chests.get(outfit[HGRP_CHEST_SLOT])?.contour);
+  dressBody(
+    dressed,
+    wardrobe.base
+      ? {
+          [HGRP_FACE_SLOT]: wardrobeItemId(SELF, HGRP_FACE_SLOT),
+          ...onBody(wardrobe, outfit),
+        }
+      : onBody(wardrobe, outfit),
+  );
+  // The garments not worn rest
+  const sources = hgrpWornSources(wardrobe, outfit);
+  for (const [id, { entity }] of wardrobe.models) {
+    const cloth = entity.tryGetComponent(ClothComponent);
+    if (cloth) cloth.enabled = sources.has(id);
+  }
+  // The skin is the face's: of a face that is not the character's own, that face's
+  const face = wardrobe.catalog.find((item) => item.id === outfit[HGRP_FACE_SLOT]);
+  const worn = face && wardrobe.models.get(face.source)?.preset;
+  const faceTone =
+    worn?.figure?.skin?.tone ??
+    worn?.skinTone ??
+    wardrobe.faceTone ??
+    wardrobe.figure?.skin?.tone ??
+    seamTone(wardrobe) ??
+    wardrobe.skinTone;
+  const tone = faceTone && towardClothes(faceTone, clothesTone(wardrobe, outfit));
+  const edge =
+    worn?.figure?.edge ??
+    wardrobe.figure?.edge ??
+    (wardrobe.self && hgrpSkinEdge(wardrobe.self.preset.materials));
+  if (wardrobe.self) matchSkin(wardrobe.self, tone, edge);
+  if (wardrobe.body) {
+    const to = worn?.neckTone ?? (worn ? undefined : wardrobe.neckTone);
+    matchSkin(wardrobe.body, tone, edge, { own: wardrobe.base?.neck?.tone, to });
+  }
+  const shade = wardrobe.body && skinShade(wardrobe.body);
+  for (const model of wardrobe.models.values()) {
+    const isHead = model === (face && wardrobe.models.get(face.source));
+    matchSkin(model, tone, edge, undefined, isHead ? undefined : shade);
+  }
   wardrobe.outfit = outfit;
 }
 
-/** Takes everything off and the wardrobe's models off stage. */
+/** Takes the wardrobe's models off stage and draws the character as the set has it. */
 export function closeHGRPWardrobe(wardrobe: HGRPWardrobe): void {
-  undressBody(wardrobe.dressed);
+  if (wardrobe.dressed) {
+    contourBody(wardrobe.dressed, undefined);
+    undressBody(wardrobe.dressed);
+  }
+  if (wardrobe.body) {
+    wardrobe.world.removeEntity(wardrobe.body.entity);
+    wardrobe.body = undefined;
+    wardrobe.dressed = undefined;
+    wardrobe.entering = undefined;
+  }
   wardrobe.models.clear();
-  wardrobe.outfit = {};
+  wardrobe.outfit = wardrobe.own;
 }

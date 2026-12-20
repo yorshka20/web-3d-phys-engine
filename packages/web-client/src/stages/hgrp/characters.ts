@@ -33,7 +33,9 @@ import {
 import { HGRPCharacter, setHGRPMaxPotential as setMaxPotential } from '@hgrp/prefabs/character';
 import { loadHGRPCharacter, unloadHGRPCharacter } from '@hgrp/prefabs/lifecycle';
 import { equipHGRPWeapon } from '@hgrp/prefabs/weapon';
+import { drawHGRPOutfit } from './bodyParts';
 import { hgrpLightRig } from './lightPage';
+import { applyHGRPPartsCloth } from './partsCloth';
 import { setHGRPWeatherSource } from './weather';
 import { gameText, type Text, untranslated } from '../../ui/i18n/text';
 
@@ -324,6 +326,16 @@ export async function loadHGRPStageCharacter(
     clip: requestedClipOf(character)?.name,
     onProgress: notifyLoadProgress,
   });
+  const { wardrobe } = character;
+  if (wardrobe?.self) {
+    await drawHGRPOutfit(
+      hgrpContent(),
+      wardrobe,
+      wardrobe.outfit,
+      () => character.wardrobe === wardrobe,
+    );
+  }
+  applyHGRPPartsCloth(character);
   homeHGRPCharacter(world, character);
 }
 

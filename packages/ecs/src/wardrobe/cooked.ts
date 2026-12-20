@@ -3,7 +3,7 @@
  * item of one slot, and the catalog of everything that can be worn on one rig. Bitmaps and
  * tables are base64 in the files; here they become the arrays outfit.ts reads.
  */
-import type { WardrobeCondition, WardrobeEntry, WardrobeItem } from './outfit';
+import type { WardrobeCondition, WardrobeEntry, WardrobeItem, WardrobeStance } from './outfit';
 
 export interface CookedGarmentNode {
   node: string;
@@ -18,8 +18,24 @@ export interface CookedGarment {
   nodes: readonly CookedGarmentNode[];
   // A bit for each triangle of the body it is worn on, low bit first
   hides?: string;
+  // What it covers only together with other garments: as `hides`, while the condition holds
+  hidesWith?: readonly { when: WardrobeCondition; hides: string }[];
+  // A bit for each triangle of the body: the skin it bares where the body has a plain layer
+  bares?: string;
   // Regions of the body it draws for itself
   replaces?: readonly string[];
+  // The other slots it fills (WardrobeEntry.occupies)
+  occupies?: readonly string[];
+  stance?: WardrobeStance;
+  // It is body in the place of what it hides (WardrobeItem.body)
+  body?: boolean;
+  // The body's plain layers it is worn in the place of (WardrobeItem.sheds)
+  sheds?: readonly string[];
+  // It brings the neck that joins it to the body (WardrobeItem.neck)
+  neck?: boolean;
+  // What it takes of other sources' nodes (WardrobeItem.takes): by source and node the node's
+  // triangle count and a bit for each
+  takes?: Readonly<Record<string, Readonly<Record<string, { triangles: number; bits: string }>>>>;
 }
 
 /** Everything that can be worn on one rig: the models items come from and the items. */
@@ -38,19 +54,43 @@ function bytes(base64: string): Uint8Array {
 
 /** The items model `source` brings: one for each of its garments. */
 export function wardrobeItems(source: string, garments: readonly CookedGarment[]): WardrobeItem[] {
-  return garments.map(({ id: slot, nodes, hides, replaces }) => ({
-    id: wardrobeItemId(source, slot),
-    slot,
-    source,
-    nodes: nodes.map(({ node, when, bodyTriangles }) => {
-      const table = bodyTriangles === undefined ? undefined : bytes(bodyTriangles);
-      return {
-        node,
+  return garments.map(
+    ({ id: slot, nodes, hides, hidesWith, bares, replaces, stance, body, neck, sheds, takes }) => ({
+      id: wardrobeItemId(source, slot),
+      slot,
+      source,
+      nodes: nodes.map(({ node, when, bodyTriangles }) => {
+        const table = bodyTriangles === undefined ? undefined : bytes(bodyTriangles);
+        return {
+          node,
+          when,
+          under: table && new Uint16Array(table.buffer, 0, table.length >> 1),
+        };
+      }),
+      hides: hides === undefined ? undefined : bytes(hides),
+      hidesWith: hidesWith?.map(({ when, hides: covered }) => ({
         when,
-        under: table && new Uint16Array(table.buffer, 0, table.length >> 1),
-      };
+        hides: bytes(covered),
+      })),
+      bares: bares === undefined ? undefined : bytes(bares),
+      replaces,
+      stance,
+      body,
+      neck,
+      sheds,
+      takes:
+        takes &&
+        Object.fromEntries(
+          Object.entries(takes).map(([from, nodes]) => [
+            from,
+            Object.fromEntries(
+              Object.entries(nodes).map(([node, { triangles, bits }]) => [
+                node,
+                { count: triangles, bits: bytes(bits) },
+              ]),
+            ),
+          ]),
+        ),
     }),
-    hides: hides === undefined ? undefined : bytes(hides),
-    replaces,
-  }));
+  );
 }
