@@ -15,7 +15,7 @@ import {
   type HGRPFileLocation,
   hgrpAssetKind,
 } from './manifest';
-import { importHGRPPackKey, unsealHGRP } from './pack';
+import type { HGRPPackReader, HGRPPackReaderLoader } from './pack';
 
 export interface HGRPAssetSet {
   readonly manifest: HGRPAssetManifest;
@@ -52,35 +52,35 @@ const VFX_ROOT = '_vfx/';
 
 export interface HGRPAssetSetOptions {
   fetchFn?: typeof fetch;
-  // The deployment's pack key (pack.ts importHGRPPackKey): the manifest and every pack are
-  // sealed with it. A set without one is served as loose files.
-  key?: string;
+  // The deployment's pack reader (pack.ts): the manifest and every pack are opened with it. A set
+  // without one is served as loose files.
+  readerLoader?: HGRPPackReaderLoader;
 }
 
 export async function openHGRPAssetSet(
   manifestUrl: string,
-  { fetchFn = fetch, key }: HGRPAssetSetOptions = {},
+  { fetchFn = fetch, readerLoader }: HGRPAssetSetOptions = {},
 ): Promise<HGRPAssetSet> {
-  const response = await fetchFn(manifestUrl);
-  if (!response.ok) {
-    throw new Error(`[hgrp] asset manifest ${manifestUrl}: HTTP ${response.status}`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!key) {
-    return hgrpAssetSet(JSON.parse(new TextDecoder().decode(bytes)), manifestUrl, { fetchFn });
-  }
-  const packKey = await importHGRPPackKey(key);
-  const manifest = JSON.parse(
-    new TextDecoder().decode(await unsealHGRP(bytes, packKey)),
-  ) as HGRPAssetManifest;
-  return hgrpAssetSet(manifest, manifestUrl, { fetchFn, packKey });
+  const [bytes, packReader] = await Promise.all([
+    fetchManifest(manifestUrl, fetchFn),
+    readerLoader?.(),
+  ]);
+  const payload = packReader ? await packReader.unseal(bytes) : bytes;
+  const manifest = JSON.parse(new TextDecoder().decode(payload)) as HGRPAssetManifest;
+  return hgrpAssetSet(manifest, manifestUrl, { fetchFn, packReader });
+}
+
+async function fetchManifest(url: string, fetchFn: typeof fetch): Promise<Uint8Array> {
+  const response = await fetchFn(url);
+  if (!response.ok) throw new Error(`[hgrp] asset manifest ${url}: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 // Packs whose unsealed payloads stay in memory after their reads finish, by total size: a unit's files are
 // read close together, often one after another (a preset, then the model it describes)
 const PACK_RETAIN_BYTES = 128 * 1024 * 1024;
 
-class PackReader {
+class PackFetcher {
   private readonly fetches = new Map<number, Promise<Uint8Array>>();
   // Most recently used last
   private readonly retained = new Map<number, Uint8Array>();
@@ -88,7 +88,7 @@ class PackReader {
 
   constructor(
     private readonly urls: readonly string[],
-    private readonly key: CryptoKey,
+    private readonly reader: HGRPPackReader,
     private readonly fetchFn: typeof fetch,
   ) {}
 
@@ -122,7 +122,7 @@ class PackReader {
     }
     const url = this.urls[pack];
     if (url === undefined) throw new Error(`[hgrp] the manifest lists no pack ${pack}`);
-    fetching = fetchBytes(url, report, this.fetchFn).then((sealed) => unsealHGRP(sealed, this.key));
+    fetching = fetchBytes(url, report, this.fetchFn).then((sealed) => this.reader.unseal(sealed));
     this.fetches.set(pack, fetching);
     try {
       const bytes = await fetching;
@@ -147,15 +147,16 @@ class PackReader {
 export function hgrpAssetSet(
   manifest: HGRPAssetManifest,
   manifestUrl: string,
-  { fetchFn = fetch, packKey }: { fetchFn?: typeof fetch; packKey?: CryptoKey } = {},
+  { fetchFn = fetch, packReader }: { fetchFn?: typeof fetch; packReader?: HGRPPackReader } = {},
 ): HGRPAssetSet {
   const packUrls = (manifest.packs ?? []).map((pack) => new URL(pack, manifestUrl).href);
-  const packs = packKey ? new PackReader(packUrls, packKey, fetchFn) : undefined;
+  const packs = packReader ? new PackFetcher(packUrls, packReader, fetchFn) : undefined;
   const sourceOf = (path: string, location: HGRPFileLocation): ByteSource => {
     if (typeof location === 'string') {
       return urlByteSource(new URL(location, manifestUrl).href, fetchFn);
     }
-    if (!packs) throw new Error(`[hgrp] ${path} is packed, and the set was opened without a key`);
+    if (!packs)
+      throw new Error(`[hgrp] ${path} is packed, and the set was opened without a reader`);
     const [pack, offset, length, id] = location;
     return packs.source(pack, offset, length, id);
   };

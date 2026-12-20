@@ -23,9 +23,9 @@ import { cameraSystems, renderSystems } from '@ecs/systems/rendering/bundle';
 import { paramDefaults } from '@renderer/params/schema';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
-import type { EngineServices } from '@ecs/core/worker/engineWorkers';
 import type { ServicePool } from '@workers/pool';
 import { Game } from '../game/Game';
+import type { AppServices } from '../game/workers';
 import { createBackdrop, floorSettings } from '../stages/backdrop';
 import { CAMERA_HANDLING_PARAMS } from '../ui/camera/handling';
 import { installCameraViews } from '../ui/camera/views';
@@ -53,7 +53,7 @@ export interface DebugChrome {
 
 export interface AppOptions {
   // `workers`: the engine's worker pool, for a stage's own work off the main thread
-  stage: (world: World, workers: ServicePool<EngineServices>) => Promise<StageSetup | undefined>;
+  stage: (world: World, workers: ServicePool<AppServices>) => Promise<StageSetup | undefined>;
   camera?: CameraConfig;
   debugChrome?: DebugChrome;
   // Scene-space debug aids: whether the world axes at the origin show at start (the stage may

@@ -1,3 +1,4 @@
+import type { HGRPWardrobe } from './dress';
 import { readJson } from '@renderer/assets/download';
 import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
@@ -149,6 +150,9 @@ export class HGRPCharacter {
   displayEffects: HGRPCharacterDisplayEffects | undefined = undefined;
   // The entities the world weapons stand as (worldWeapons.ts), while the skills are attached
   worldWeapons: Entity[] = [];
+  // The wardrobe that fits it with what it wears (dress.ts); undefined for a character the set
+  // has none for
+  wardrobe: HGRPWardrobe | undefined = undefined;
   // The rig's head joint by node name (the preset's); known once the model is loaded
   headJoint: string | undefined = undefined;
   // The model's bind-pose bounds, its mounted weapons and props left out; known once the model
@@ -186,6 +190,7 @@ export class HGRPCharacter {
     this.weapon = undefined;
     this.displayEffects = undefined;
     this.worldWeapons = [];
+    this.wardrobe = undefined;
     this.headJoint = undefined;
     this.bounds = undefined;
     this.anchor = [0, 0, 0];

@@ -60,3 +60,30 @@ export async function unsealHGRP(sealed: Uint8Array, key: CryptoKey): Promise<Ui
       throw new Error(`[hgrp] unknown pack codec ${codec}`);
   }
 }
+
+export interface HGRPPackReader {
+  /** A sealed blob's payload. The blob is given away: its buffer may be transferred. */
+  unseal(sealed: Uint8Array): Promise<Uint8Array>;
+}
+
+/** Loads the reader of a sealed set; a set served as loose files has none. */
+export type HGRPPackReaderLoader = () => Promise<HGRPPackReader>;
+
+/** How a build opens its set. */
+export interface HGRPPackSealing {
+  /** The pack key, for the built-in reader. */
+  key?: string;
+}
+
+/**
+ * The built-in reader for a build given the pack key: with one, sealed packs open through it;
+ * without one, the set is served as loose files and there is none. A build says which reader it
+ * uses in `web-client/src/app/buildPackSource.ts`, and may put a reader of its own there.
+ */
+export function packReaderOf({ key }: HGRPPackSealing): HGRPPackReaderLoader | undefined {
+  if (!key) return undefined;
+  return async () => {
+    const packKey = await importHGRPPackKey(key);
+    return { unseal: (sealed) => unsealHGRP(sealed, packKey) };
+  };
+}

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { wardrobeItemId } from '@ecs/wardrobe/cooked';
 import { hiddenBody } from '@ecs/wardrobe/outfit';
 import { describe, expect, it } from 'vitest';
 import type { WuwaPreset, WuwaWardrobeIndex } from '../../formats/preset';
 import {
   followsWuwaBody,
-  wuwaItemId,
   wuwaMatchedSkinColor,
   wuwaWardrobeCatalog,
   wuwaWardrobeItems,
@@ -77,7 +77,7 @@ describe('wuwa wardrobe', () => {
         );
         expect(() => hiddenBody(body, items), id).not.toThrow();
         for (const item of items) {
-          expect(item.id).toBe(wuwaItemId(id, item.slot));
+          expect(item.id).toBe(wardrobeItemId(id, item.slot));
           for (const { node } of item.nodes) expect(sections.has(node), `${id} ${node}`).toBe(true);
         }
       }

@@ -58,7 +58,7 @@ describe('hgrpAssetSet', () => {
         clipIndexes: {},
       },
       MANIFEST_URL,
-      { packKey: {} as CryptoKey },
+      { packReader: { unseal: async (sealed) => sealed } },
     );
     expect(packed.downloadBytes(['a', 'b'])).toBe(20);
     expect(packed.downloadBytes(['a', 'c'])).toBe(30);

@@ -1,13 +1,15 @@
 import { Dialog, IconButton } from '@radix-ui/themes';
-import { Camera, Gauge, UserCog, Volume2, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Camera, Gauge, PersonStanding, UserCog, Volume2, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import type { CAMERA_HANDLING_PARAMS } from '../../camera/handling';
 import { PREFERENCES, type PreferenceGroup, resetPreferences, setPreference } from '../preferences';
 import { hasHGRPCutsceneLevels } from '../../../stages/hgrp/scenery';
 import {
   resetClipCloth,
+  loadSharedBodies,
   resetDisplayLayout,
+  selectBodyPart,
   setCutsceneLevels,
   setFpsVisible,
   setPhysicsRate,
@@ -17,20 +19,27 @@ import { DisplayFields } from '../../workbench/DisplayFields';
 import { MobilePassTimes } from '../../workbench/mobile/MobileShell';
 import { BorrowedClothSwitch, OwnClothSwitch } from './ClothFields';
 import { ResetButton, SelectField, SwitchField } from './ControlFields';
-import { usePreferences, useWorkbench } from './hooks';
+import {
+  byWardrobeGroup,
+  wardrobeGroupName,
+  wardrobeSlotName,
+  wardrobeSourceName,
+} from '../wardrobeNames';
+import { usePreferences, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 import { ParamFields } from './ParamFields';
 
-type SettingsGroupId = 'display' | 'camera' | 'characters' | 'sound';
+type SettingsGroupId = 'display' | 'camera' | 'characters' | 'bodies' | 'sound';
 
 const GROUP_ICONS: Record<SettingsGroupId, ReactNode> = {
   display: <Gauge size={14} />,
   camera: <Camera size={14} />,
   characters: <UserCog size={14} />,
+  bodies: <PersonStanding size={14} />,
   sound: <Volume2 size={14} />,
 };
 
-const GROUPS: readonly SettingsGroupId[] = ['display', 'camera', 'characters', 'sound'];
+const GROUPS: readonly SettingsGroupId[] = ['display', 'camera', 'characters', 'bodies', 'sound'];
 
 /**
  * What the user has the workbench do on every visit, whatever the scene shows: quality and
@@ -86,6 +95,7 @@ export function SettingsBody({ compact = false }: { compact?: boolean }) {
         {group === 'display' && <DisplaySettings compact={compact} />}
         {group === 'camera' && <CameraSettings />}
         {group === 'characters' && <CharacterSettings />}
+        {group === 'bodies' && <BodySettings />}
         {group === 'sound' && <SoundSettings />}
       </div>
     </div>
@@ -198,6 +208,48 @@ function CameraSettings() {
       {section(m.settings.gestures, ['enableRotation', 'enableZoom', 'enablePan'])}
       {section(m.settings.limits, ['minDistance', 'maxDistance', 'near', 'far'])}
       <ResetGroup onClick={() => resetPreferences('camera')} />
+    </>
+  );
+}
+
+// A body part's value for the body's own: no item is named so
+const BODY_OWN = '-';
+
+/** What the bodies that characters share are where a wearer has nothing on. */
+function BodySettings() {
+  const t = useMessages().settings;
+  const tx = useText();
+  const bodies = useWorkbench((state) => state.bodies);
+  useEffect(() => void loadSharedBodies(), []);
+  if (!bodies) return <p className="hgrp-settings-hint">{t.bodiesLoading}</p>;
+  return (
+    <>
+      <p className="hgrp-settings-hint">{t.bodiesHint}</p>
+      {bodies.map((body) => (
+        <SettingsSection key={body.id} title={tx(wardrobeSourceName(body.id))}>
+          {body.slots.length === 0 && <p className="hgrp-settings-hint">{t.noBodyParts}</p>}
+          {body.slots.map(({ slot, part, items }) => (
+            <SelectField
+              key={slot}
+              label={tx(wardrobeSlotName(slot))}
+              value={part || BODY_OWN}
+              options={[
+                { value: BODY_OWN, label: t.bodyOwn },
+                ...[...items]
+                  .sort((a, b) => byWardrobeGroup(a.source, b.source))
+                  .map(({ id, source }) => ({
+                    value: id,
+                    label: tx(wardrobeSourceName(source)),
+                    group: tx(wardrobeGroupName(source)),
+                  })),
+              ]}
+              onValueChange={(item) =>
+                void selectBodyPart(body.id, slot, item === BODY_OWN ? '' : item)
+              }
+            />
+          ))}
+        </SettingsSection>
+      ))}
     </>
   );
 }

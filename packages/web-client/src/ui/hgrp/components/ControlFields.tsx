@@ -160,9 +160,11 @@ export function SwitchField({ label, checked, onCheckedChange, disabled }: Switc
   );
 }
 
-interface SelectOption {
+export interface SelectOption {
   value: string;
   label: string;
+  // The heading it is listed under; options of one group follow one another
+  group?: string;
 }
 
 interface SelectFieldProps {
@@ -170,24 +172,54 @@ interface SelectFieldProps {
   value: string;
   options: readonly SelectOption[];
   onValueChange: (value: string) => void;
+  // Shown for the value ''
+  placeholder?: string;
+  // A switch beside the choice: whether there is one at all
+  toggle?: { checked: boolean; onCheckedChange: (checked: boolean) => void };
 }
 
-export function SelectField({ label, value, options, onValueChange }: SelectFieldProps) {
+function byGroup(options: readonly SelectOption[]): SelectOption[][] {
+  const groups: SelectOption[][] = [];
+  for (const option of options) {
+    const last = groups.at(-1);
+    if (last && last[0].group === option.group) last.push(option);
+    else groups.push([option]);
+  }
+  return groups;
+}
+
+export function SelectField(props: SelectFieldProps) {
+  const { label, value, options, onValueChange, placeholder, toggle } = props;
   return (
     <div className="hgrp-field-row">
       <span className="hgrp-field-label" title={label}>
         {label}
       </span>
-      <Select.Root size="1" value={value} onValueChange={onValueChange}>
-        <Select.Trigger />
-        <Select.Content position="popper">
-          {options.map((option) => (
-            <Select.Item key={option.value} value={option.value}>
-              {option.label}
-            </Select.Item>
-          ))}
-        </Select.Content>
-      </Select.Root>
+      <div className="hgrp-select-control">
+        <Select.Root size="1" value={value} onValueChange={onValueChange}>
+          <Select.Trigger placeholder={placeholder} />
+          <Select.Content position="popper">
+            {byGroup(options).map((group) => (
+              <Select.Group key={group[0].value}>
+                {group[0].group !== undefined && <Select.Label>{group[0].group}</Select.Label>}
+                {group.map((option) => (
+                  <Select.Item key={option.value} value={option.value}>
+                    {option.label}
+                  </Select.Item>
+                ))}
+              </Select.Group>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        {toggle && (
+          <Switch
+            size="1"
+            aria-label={label}
+            checked={toggle.checked}
+            onCheckedChange={toggle.onCheckedChange}
+          />
+        )}
+      </div>
     </div>
   );
 }

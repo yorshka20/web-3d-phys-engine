@@ -213,6 +213,13 @@ import {
   leaveHGRPPreviewEyes,
 } from '../../stages/hgrp/previewEyes';
 import { hgrpCutscenes } from '../../stages/hgrp/cutscene';
+import {
+  isHGRPWardrobePending,
+  leaveHGRPWardrobe,
+  setHGRPBodyPart,
+  wearHGRPItems,
+} from '../../stages/hgrp/wardrobe';
+import type { Outfit } from '@ecs/wardrobe/outfit';
 import { cameraViews } from '../camera/views';
 import type { Text } from '../i18n/text';
 import { frameSampleStore } from './frameSample';
@@ -223,6 +230,11 @@ import {
   workbenchWorld,
 } from '../workbench/world';
 import { motionFileId } from './motionFile';
+import {
+  hgrpBodyPart,
+  type HGRPSharedBody,
+  readHGRPSharedBodies,
+} from '../../stages/hgrp/sharedBodies';
 import { keepEqual } from './keepEqual';
 import { connectPreferences } from './preferences';
 import { isUIHidden, onUIHiddenChange } from '../visibility';
@@ -254,6 +266,22 @@ export interface WorkbenchCharacter {
   focused: boolean;
   hasWeapons: boolean;
   weaponVisible: boolean;
+  // What it wears from its wardrobe, and whether a change of it is still loading
+  outfit: Outfit | undefined;
+  dressing: boolean;
+  // Whether it is dressed from the wardrobe at all, not drawn as the set has it
+  dressed: boolean;
+}
+
+/** The base body every character of a build shares. */
+export interface WorkbenchBody {
+  id: string;
+  slots: {
+    slot: string;
+    // The item that stands in for this piece of it; '' for the body's own
+    part: string;
+    items: { id: string; source: string }[];
+  }[];
 }
 
 export interface WorkbenchClip {
@@ -409,6 +437,8 @@ function writeLayoutMemory(layout: WorkbenchLayoutState): void {
 // components whose slice it changed.
 export interface WorkbenchState {
   characters: WorkbenchCharacter[];
+  // Undefined until the settings have read them
+  bodies: WorkbenchBody[] | undefined;
   subjectId: string | undefined;
   // The subject's folder (file names) and its name (what the UI shows); undefined without one
   subjectLabel: string;
@@ -465,6 +495,7 @@ const NO_PLAYBACK: WorkbenchPlayback = {
 // stage modules may not have been evaluated yet
 export const workbench = createStore<WorkbenchState>()(() => ({
   characters: [],
+  bodies: undefined,
   subjectId: undefined,
   subjectLabel: '',
   subjectName: undefined,
@@ -585,8 +616,38 @@ function readSquad(): WorkbenchControl['squad'] {
 
 type StageProjection = Pick<
   WorkbenchState,
-  'characters' | 'subjectId' | 'subjectLabel' | 'subjectName' | 'clips' | 'playback' | 'control'
+  | 'characters'
+  | 'bodies'
+  | 'subjectId'
+  | 'subjectLabel'
+  | 'subjectName'
+  | 'clips'
+  | 'playback'
+  | 'control'
 >;
+
+// The base bodies of the asset set, once the settings have asked for them
+let sharedBodies: HGRPSharedBody[] | undefined;
+
+const readBodies = (): WorkbenchBody[] | undefined =>
+  sharedBodies?.map((body) => ({
+    id: body.id,
+    slots: body.slots.map((of) => ({
+      slot: of.slot,
+      part: hgrpBodyPart(body, of),
+      items: of.items,
+    })),
+  }));
+
+export async function loadSharedBodies(): Promise<void> {
+  if (sharedBodies) return;
+  try {
+    sharedBodies = await readHGRPSharedBodies();
+    patch({ bodies: readBodies() });
+  } catch (error) {
+    console.warn('[hgrp] the base bodies cannot be read:', error);
+  }
+}
 
 function readStage(): StageProjection {
   const focused = focusedHGRPCharacter();
@@ -604,7 +665,11 @@ function readStage(): StageProjection {
       focused: character === focused,
       hasWeapons: character.weapon !== undefined,
       weaponVisible: character.weaponVisible,
+      outfit: character.wardrobe?.outfit,
+      dressing: isHGRPWardrobePending(character),
+      dressed: isHGRPDressed(character),
     })),
+    bodies: readBodies(),
     subjectId: subject?.assetId,
     subjectLabel: subject?.label ?? '',
     subjectName: subject && hgrpCharacterName(subject),
@@ -968,6 +1033,77 @@ export async function setCharacterWeaponRefined(
     console.warn(`[hgrp] ${character.label}: weapon refinement not switched`, error);
   }
   refreshStage();
+}
+
+// Wears wardrobe items on the character, by slot ('' empties a slot)
+export async function wearCharacterItems(
+  character: HGRPStageCharacter,
+  change: Readonly<Record<string, string>>,
+  onChange: () => void,
+): Promise<void> {
+  if (!workbenchWorld) return;
+  try {
+    await wearHGRPItems(workbenchWorld, character, change, onChange);
+  } catch (error) {
+    console.warn(`[hgrp] ${character.label}: clothes not changed`, error);
+  }
+}
+
+// Wears the character's own clothes again, and whatever else it has of its own
+export function wearCharacterOwn(
+  character: HGRPStageCharacter,
+  onChange: () => void,
+): Promise<void> {
+  const { outfit = {}, own = {} } = character.wardrobe ?? {};
+  return wearCharacterItems(character, { ...emptied(outfit), ...own }, onChange);
+}
+
+const emptied = (outfit: Outfit) =>
+  Object.fromEntries(Object.keys(outfit).map((slot) => [slot, '']));
+
+// What a character wore of its wardrobe when it was last drawn as its complete model again
+const wornBefore = new WeakMap<HGRPStageCharacter, Outfit>();
+
+// Draws the character in parts, its head on the base body and what that wears, or as its
+// complete model with nothing of its wardrobe on stage
+export async function setCharacterInParts(
+  character: HGRPStageCharacter,
+  on: boolean,
+  onChange: () => void,
+): Promise<void> {
+  const { wardrobe } = character;
+  if (!wardrobe || on === isHGRPDressed(character)) return;
+  if (!on) {
+    wornBefore.set(character, wardrobe.outfit);
+    leaveHGRPWardrobe(character, onChange);
+    return;
+  }
+  const before = wornBefore.get(character);
+  await wearCharacterItems(
+    character,
+    before ? { ...emptied(wardrobe.own), ...before } : {},
+    onChange,
+  );
+}
+
+// Whether the character is drawn in parts: a change of clothes makes an outfit of its own, leaving
+// the wardrobe puts the character's back
+export function isHGRPDressed({ wardrobe }: HGRPStageCharacter): boolean {
+  return wardrobe !== undefined && wardrobe.outfit !== wardrobe.own;
+}
+
+// Makes `item` ('' for the body's own) the part a shared body has in `slot`, on everyone who is
+// dressed on it
+export async function selectBodyPart(bodyId: string, slot: string, item: string): Promise<void> {
+  if (!workbenchWorld) return;
+  try {
+    const drawn = setHGRPBodyPart(workbenchWorld, bodyId, slot, item, refreshStage);
+    // The choice itself is made at once, also where nobody is dressed on the body
+    refreshStage();
+    await drawn;
+  } catch (error) {
+    console.warn(`[hgrp] ${bodyId}: ${slot} not changed`, error);
+  }
 }
 
 // Unlock or lock the character's max potential (its CharacterNPR_VFX layer and potential effects)

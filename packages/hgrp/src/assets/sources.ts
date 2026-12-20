@@ -63,6 +63,8 @@ export interface HGRPCharacterSource {
   battlePath?: string;
   // What it sounds like (formats/sounds.ts), its files in `audio/` beside
   soundsPath?: string;
+  // The character as a body a wardrobe is worn on (formats/wardrobe.ts), where a wardrobe fits it
+  wardrobePath?: string;
   // The props' own clips, by attached animation name (`props/<mount>/<clip>`)
   propClips: Record<string, ByteSource>;
   // Its world weapons (prefabs/worldWeapons.ts), by path in the folder (`world/index.json`, ...)
@@ -209,6 +211,7 @@ export function readHGRPCharacterSources(
       animator: fileIn(folder, 'animator.json'),
       battlePath: pathIn(folder, 'battle.json'),
       soundsPath: pathIn(folder, 'sounds.json'),
+      wardrobePath: pathIn(folder, 'wardrobe.json'),
       propClips: propClipsByFolder.get(folder) ?? {},
       worldFiles: worldFilesByFolder.get(folder) ?? {},
       modeFiles: modeFilesByFolder.get(folder) ?? {},

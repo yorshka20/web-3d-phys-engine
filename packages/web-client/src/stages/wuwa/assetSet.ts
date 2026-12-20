@@ -1,4 +1,8 @@
-import { type HGRPAssetSet, openHGRPAssetSet } from '@hgrp/assets/assetSet';
+import {
+  type HGRPAssetSet,
+  type HGRPAssetSetOptions,
+  openHGRPAssetSet,
+} from '@hgrp/assets/assetSet';
 import type { ByteSource } from '@renderer/assets/download';
 import type { WuwaAssetManifest } from './manifest';
 
@@ -14,16 +18,16 @@ export interface WuwaAssetSet {
 }
 
 /**
- * Opens the set at `manifestUrl`: loose files without a key (dev), sealed packs with the
- * deployment's key.
+ * Opens the set at `manifestUrl`: loose files without a reader (dev), sealed packs with the
+ * deployment's.
  */
 export async function openWuwaAssetSet(
   manifestUrl: string,
-  { key, fetchFn }: { key?: string; fetchFn?: typeof fetch } = {},
+  options: HGRPAssetSetOptions = {},
 ): Promise<WuwaAssetSet> {
   // The HGRP reader opens any manifest of its shape; the wuwa one has no clip indexes, which the
   // reader does not read
-  const set: HGRPAssetSet = await openHGRPAssetSet(manifestUrl, { key, fetchFn });
+  const set: HGRPAssetSet = await openHGRPAssetSet(manifestUrl, options);
   return {
     manifest: set.manifest as unknown as WuwaAssetManifest,
     file: (path) => set.file(path),
