@@ -77,7 +77,9 @@ export interface HGRPWardrobeNeck {
 /**
  * The chest of another model for a base body: how far out its trunk goes to have that outline, as
  * FigureContour, int16 little-endian base64 in 0.1 mm. `worn`: the same for what is worn on it,
- * which hangs from the chest where the body goes in under it; absent, as the body.
+ * which hangs from the chest where the body goes in under it; absent, as the body. `slide`: how
+ * far up the trunk both go, which draws the fold under the chest to where this one has it; absent,
+ * not at all.
  */
 export interface HGRPWardrobeChest {
   id: string;
@@ -87,6 +89,7 @@ export interface HGRPWardrobeChest {
   sectors: number;
   offsets: string;
   worn?: string;
+  slide?: string;
 }
 
 /**

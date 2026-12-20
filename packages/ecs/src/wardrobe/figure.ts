@@ -42,6 +42,8 @@ export interface FigureContour {
   stations: number;
   sectors: number;
   offsets: readonly number[];
+  // How far along the part it goes at each place besides (metres, toward the part's end)
+  slide?: readonly number[];
 }
 
 /** A contour a body is given: its own, and that of what is worn on it. */
@@ -69,6 +71,7 @@ interface MovedPart {
   stations: number;
   sectors: number;
   offsets: readonly number[];
+  slide?: readonly number[];
 }
 
 // What carries `from`'s surface to `to`'s, and on to `contour`; parts that stay are left out
@@ -99,7 +102,7 @@ function partsMoved(
 
 // Adds to `out` how far a part moves the point (x, y, z), times `weight`
 function addMove(
-  { frame, stations, sectors, offsets }: MovedPart,
+  { frame, stations, sectors, offsets, slide }: MovedPart,
   [x, y, z]: readonly [number, number, number],
   weight: number,
   out: [number, number, number],
@@ -120,11 +123,15 @@ function addMove(
   const s = Math.min(1, Math.max(0, distance / length)) * (stations - 1);
   const r = ((angle + 1) % 1) * sectors;
   const [s0, r0] = [Math.min(stations - 2, Math.floor(s)), Math.floor(r)];
-  const at = (station: number, sector: number) => offsets[station * sectors + (sector % sectors)];
-  const about = (station: number) =>
-    at(station, r0) + (at(station, r0 + 1) - at(station, r0)) * (r - r0);
-  const offset = about(s0) + (about(s0 + 1) - about(s0)) * (s - s0);
-  for (let a = 0; a < 3; a++) out[a] += (away[a] / reach) * offset * weight;
+  const valueOf = (grid: readonly number[]) => {
+    const at = (station: number, sector: number) => grid[station * sectors + (sector % sectors)];
+    const about = (station: number) =>
+      at(station, r0) + (at(station, r0 + 1) - at(station, r0)) * (r - r0);
+    return about(s0) + (about(s0 + 1) - about(s0)) * (s - s0);
+  };
+  const offset = valueOf(offsets);
+  const up = slide ? valueOf(slide) : 0;
+  for (let a = 0; a < 3; a++) out[a] += ((away[a] / reach) * offset + along[a] * up) * weight;
 }
 
 // The part that moves each joint of a skin: its own, or for a joint of a garment's own the one it

@@ -65,9 +65,12 @@ export const HGRP_FACE_SLOT = 'face';
 export const HGRP_HAIR_SLOT = 'hair';
 /**
  * The slot of the body's chest: what it holds is no model but an outline the body takes and what is
- * worn on it follows. Empty, the body has its own.
+ * worn on it follows. Empty, the body has that of the model its clothes are of where there is one
+ * (chestWorn), else its own.
  */
 export const HGRP_CHEST_SLOT = 'chest';
+// What is worn on a chest, the first of these worn telling whose it is
+const ON_CHEST = ['top', 'dress', 'outfit', 'undertop'];
 const SELF = 'self';
 const OWN_PREFIX = 'hgrp_';
 // The sources whose faces go on the set's bodies: its own characters, and the heads fitted to them
@@ -98,8 +101,8 @@ export interface HGRPWardrobe {
   sources: HGRPWardrobeIndex['sources'];
   catalog: readonly WardrobeEntry[];
   models: Map<string, HGRPWardrobeModel>;
-  // The chests the body can be given, by item
-  chests: ReadonlyMap<string, { depth?: number; contour: BodyContour }>;
+  // The chests the body can be given, by item; its own has no contour
+  chests: ReadonlyMap<string, { depth?: number; contour?: BodyContour }>;
   outfit: Outfit;
   // What it wears as the set has it: on a base body, its own clothes
   own: Outfit;
@@ -171,12 +174,16 @@ const bodySeam = ({
 // Metres of one unit of a chest's offsets
 const CHEST_UNIT = 1e-4;
 
-function chestContour({ stations, sectors, offsets, worn }: HGRPWardrobeChest): BodyContour {
+function chestContour({ stations, sectors, offsets, worn, slide }: HGRPWardrobeChest): BodyContour {
+  const metres = (units: string) =>
+    Array.from(new Int16Array(bytesOf(units).buffer), (unit) => unit * CHEST_UNIT);
+  const up = slide === undefined ? undefined : metres(slide);
   const contour = (units: string) => ({
     part: 'torso',
     stations,
     sectors,
-    offsets: Array.from(new Int16Array(bytesOf(units).buffer), (unit) => unit * CHEST_UNIT),
+    offsets: metres(units),
+    slide: up,
   });
   return { body: contour(offsets), worn: contour(worn ?? offsets) };
 }
@@ -238,10 +245,13 @@ export async function openHGRPWardrobe(
       source: id,
     });
   }
+  // Its own, to keep in clothes that bring another
+  const ownChest = base && chests.length > 0 ? wardrobeItemId(SELF, HGRP_CHEST_SLOT) : undefined;
+  if (ownChest) catalog.push({ id: ownChest, slot: HGRP_CHEST_SLOT, source: SELF });
   const ownOutfit: Outfit = base
     ? Object.fromEntries(
         catalog
-          .filter((item) => item.source === ownSource || item.source === SELF)
+          .filter(({ id, source }) => (source === ownSource || source === SELF) && id !== ownChest)
           .map((item) => [item.slot, item.id]),
       )
     : {};
@@ -288,12 +298,13 @@ export async function openHGRPWardrobe(
     ],
     catalog,
     models: new Map(),
-    chests: new Map(
-      chests.map((chest) => [
+    chests: new Map([
+      ...chests.map((chest): [string, { depth?: number; contour?: BodyContour }] => [
         wardrobeItemId(chest.id, HGRP_CHEST_SLOT),
         { depth: chest.depth, contour: chestContour(chest) },
       ]),
-    ),
+      ...(ownChest ? [[ownChest, {}] as const] : []),
+    ]),
     outfit: ownOutfit,
     own: ownOutfit,
     ownSource,
@@ -656,6 +667,21 @@ function matchSkin(
 }
 
 /**
+ * The chest the body has in `outfit`: the one chosen, else that of the model the clothes on it are
+ * of. A model's chest is named after it (`<game>_chest_<model>`), as its clothes are
+ * (`<game>_<model>`, with `_` and more where they are made for another body).
+ */
+function chestWorn({ catalog, chests }: HGRPWardrobe, outfit: Outfit): BodyContour | undefined {
+  const chosen = chests.get(outfit[HGRP_CHEST_SLOT]);
+  if (chosen) return chosen.contour;
+  const worn = ON_CHEST.map((slot) => outfit[slot]).find(Boolean);
+  const clothes = catalog.find(({ id }) => id === worn)?.source;
+  if (!clothes) return undefined;
+  const [game, model] = clothes.split('_');
+  return chests.get(wardrobeItemId(`${game}_chest_${model}`, HGRP_CHEST_SLOT))?.contour;
+}
+
+/**
  * Draws the character in `outfit` (dressBody): on a base body, its head over the body and what
  * the body wears; without one, its body and own clothes where the items worn leave them. Every
  * worn model's skin is drawn in the character's skin tone. Every source of an item of `outfit`
@@ -664,7 +690,7 @@ function matchSkin(
 export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void {
   const { dressed } = wardrobe;
   if (!dressed) throw new Error('[hgrp] the wardrobe is dressed before its base body is loaded');
-  contourBody(dressed, wardrobe.chests.get(outfit[HGRP_CHEST_SLOT])?.contour);
+  contourBody(dressed, chestWorn(wardrobe, outfit));
   dressBody(
     dressed,
     wardrobe.base
