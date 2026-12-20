@@ -602,11 +602,16 @@ primitives. A stage that mounts its own UI returns `{ ownsUI: true }`, and `boot
 the generic debug chrome (entity/spawn tabs, camera pane, key list). Feature list and design
 notes: learnings `architecture.md` "HGRP React 工作台".
 
-**The HGRP stage is drivable by URL** for automated screenshot comparison: one parameter table
-(`stages/hgrp/sceneRequest.ts` — characters, clip + paused time, camera preset/pose, look,
-HDRI, light page, frozen shader clock, UI off), applied by `stages/hgrp/automation.ts`, which
-sets `<html data-hgrp-ready="1">` once the requested picture is on screen and stable and exposes
-`window.hgrp.apply(request)` / `catalog()` for further frames without a reload.
+**The character stages (hgrp, wuwa) are drivable by URL** for pictures an agent can compare: one
+shared vocabulary (`stages/request.ts` — characters, wardrobe, clip + paused time, body part /
+camera preset / pose, floor drop, frozen shader clock, UI off), to which `stages/hgrp/sceneRequest.ts`
+adds that stage's own (look, HDRI, light page, weather, ...). `stages/automation.ts` applies it,
+sets `<html data-stage-ready="1">` once the requested picture is on screen and stable, and exposes
+`window.stage.apply(request)` / `catalog()` / `capture()` for further frames without a reload
+(`window.hgrp` and `data-hgrp-ready` are the same for the HGRP stage, with its extras).
+`pnpm shot` (`scripts/shot.mjs`, `--help`) is the client: it takes a sheet of angles of a body part
+from the running dev server, beside an asset swapped for a trial file or an earlier sheet. Use it
+rather than a script of your own.
 
 **Exports** (`capture/`, the workbench's Export tab): stills, video and recorded runs rendered
 frame by frame. The renderer's `CapturePass` makes the picture (as it is, transparent, over a key

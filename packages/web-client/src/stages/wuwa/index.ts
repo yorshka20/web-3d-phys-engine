@@ -82,6 +82,7 @@ import {
 import { retainCachedAssets } from '../../app/assetCache';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
 import { openWuwaAssetSet, type WuwaAssetSet } from './assetSet';
+import { installWuwaAutomation } from './automation';
 import {
   wuwaCharacters,
   type WuwaAssetManifest,
@@ -90,10 +91,11 @@ import {
   type WuwaClipRow,
 } from './manifest';
 
-// The Wuthering Waves character stage (`?stage=wuwa`, `&character=a,b` picks who is on stage
-// first). The roster is whatever the cooked set under assets/wuwa holds, read from its
-// manifest. Any number of characters stand on stage at once, side by side in a row that
-// re-packs around whoever is on it; a character's model is fetched the first time it goes on.
+// The Wuthering Waves character stage (`?stage=wuwa`, `&char=a,b` picks who is on stage first,
+// the rest of the query as ../request.ts has it). The roster is whatever the cooked set under
+// assets/wuwa holds, read from its manifest. Any number of characters stand on stage at once,
+// side by side in a row that re-packs around whoever is on it; a character's model is fetched
+// the first time it goes on.
 
 // A character stands about 1.6 m tall on the floor: the orbit looks at its chest
 export const WUWA_CAMERA: CameraConfig = {
@@ -392,20 +394,13 @@ export async function createWuwaStage(
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
     return { ownsUI: true };
   }
-  const requested = (new URLSearchParams(window.location.search).get('character') ?? '')
-    .split(',')
-    .filter((id) => characters.some((entry) => entry.id === id));
-  // The stage opens empty unless `?character=` names who to show
-  // The textures are decoded for the device's block formats, known once the renderer runs
-  const started = async () => {
-    if (requested.length === 0) return;
-    await Promise.all(requested.map((id) => setOnStage(world, id, true)));
-    cameraViews().focus({ resetAngles: true, animate: false });
-  };
-  return {
-    ownsUI: true,
-    started: () => void started().catch((error) => console.error('[wuwa]', error)),
-  };
+  // The stage opens empty unless the query names who to show. The textures are decoded for the
+  // device's block formats, known once the renderer runs, which is when the query is applied
+  installWuwaAutomation(controls, {
+    state: () => wuwaStage.getState(),
+    character: (id) => staged.get(id),
+  });
+  return { ownsUI: true };
 }
 
 async function setOnStage(world: World, id: string, onStage: boolean): Promise<void> {
