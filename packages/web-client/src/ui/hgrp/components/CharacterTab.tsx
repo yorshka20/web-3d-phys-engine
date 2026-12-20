@@ -50,8 +50,10 @@ import {
   hasWardrobeBody,
   isWardrobeOutfit,
   WARDROBE_HEAD_SLOTS,
+  WARDROBE_HIDDEN_SLOTS,
   WARDROBE_UNDER_SLOTS,
   wardrobeBySource,
+  wardrobeChange,
   wardrobeGroupName,
   wardrobeSlotName,
   wardrobeSlots,
@@ -362,6 +364,7 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
                 catalog={picked.catalog}
                 keptSlots={WARDROBE_HEAD_SLOTS}
                 underSlots={WARDROBE_UNDER_SLOTS}
+                hiddenSlots={WARDROBE_HIDDEN_SLOTS}
                 isOutfit={isWardrobeOutfit}
                 // A character with a face of its own shows that where no other is chosen
                 filledSlots={HGRP_FACE_SLOT in wardrobe.own ? [HGRP_FACE_SLOT] : []}
@@ -369,10 +372,12 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
                 own={wardrobe.own}
                 wholeName={tx(WARDROBE_TEXT.everything)}
                 pending={isHGRPWardrobePending(character)}
-                slots={wardrobeSlots(wardrobe.catalog.map((entry) => entry.slot))}
+                slots={wardrobeSlots(picked.catalog.map((entry) => entry.slot))}
                 slotName={(slot) => tx(wardrobeSlotName(slot))}
                 itemName={({ id }) => tx(wardrobeSourceName(sourceOf.get(id)!))}
-                onWear={(change) => void wearCharacterItems(character, change, bump)}
+                onWear={(change) =>
+                  void wearCharacterItems(character, wardrobeChange(change), bump)
+                }
               />
               <Button
                 size="1"

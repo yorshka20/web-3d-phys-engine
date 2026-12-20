@@ -94,31 +94,63 @@ const OWN: Text = { en: 'Own', zh: '自己的' };
 /** The slots that are no clothes: changing or taking off the clothes leaves what they hold. */
 export const WARDROBE_HEAD_SLOTS: readonly string[] = [HGRP_FACE_SLOT, HGRP_HAIR_SLOT];
 
+// The sources listed nowhere: Azur Promilia's whole bodies, whose chest and outline are not right
+// on the set's characters. Its base bodies (`azur_body_04`) and its clothes are listed.
+const isHiddenSource = (source: string) => source.startsWith('azur_') && WHOLE_BODY.test(source);
+
 /**
- * The wardrobe as it is picked from by source: what the character wears of its own model belongs
- * with its own clothes, which are cut from that model. The sources are in the order of their groups.
+ * The wardrobe as it is picked from by source, without the hidden ones: what the character wears of
+ * its own model belongs with its own clothes, which are cut from that model. The sources are in the
+ * order of their groups.
  */
 export function wardrobeBySource({ sources, catalog, ownSource }: HGRPWardrobe): {
   sources: HGRPWardrobe['sources'];
   catalog: readonly WardrobeEntry[];
 } {
   return {
-    sources: sources.filter(({ id }) => id !== SELF).sort((a, b) => groupOf(a.id) - groupOf(b.id)),
-    catalog: catalog.map((entry) =>
-      entry.source === SELF ? { ...entry, source: ownSource } : entry,
-    ),
+    sources: sources
+      .filter(({ id }) => id !== SELF && !isHiddenSource(id))
+      .sort((a, b) => groupOf(a.id) - groupOf(b.id)),
+    catalog: catalog
+      .filter(({ source }) => !isHiddenSource(source))
+      .map((entry) => (entry.source === SELF ? { ...entry, source: ownSource } : entry)),
   };
 }
 
-/** The slots worn under the clothes: an outfit with none of its own goes over what is worn. */
-export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom'];
+/**
+ * The slots with no row of their own, what the set has for them being unfit to pick. Many of its
+ * underwear tops are torn and show through what is worn over them.
+ */
+export const WARDROBE_HIDDEN_SLOTS: readonly string[] = ['undertop', 'chest'];
+
+/**
+ * The slots worn under the clothes: an outfit with none of its own goes over what is worn. A hidden
+ * one goes with the clothes, as there is no row to take off what it would keep.
+ */
+export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom'].filter(
+  (slot) => !WARDROBE_HIDDEN_SLOTS.includes(slot),
+);
+
+// What is worn in the place of a hidden underwear top
+const OVER_UNDERTOP = ['top', 'dress'];
+
+/** A change of clothes with the hidden underwear top taken off from under what it puts on. */
+export const wardrobeChange = (change: Record<string, string>): Record<string, string> =>
+  WARDROBE_HIDDEN_SLOTS.includes('undertop') && OVER_UNDERTOP.some((slot) => change[slot])
+    ? { undertop: '', ...change }
+    : change;
 
 // The word after the game of a source that is a piece of a body, not a set of clothes
 const PIECES = ['body', 'feet', 'hands', 'fitted', 'head'];
 
-/** Whether everything of a source together is an outfit to change into. */
+/**
+ * Whether everything of a source together is an outfit to change into. Azur Promilia's clothes are
+ * picked piece by piece only: made for its own bodies, a whole set of them has a wrong outline.
+ */
 export const isWardrobeOutfit = (source: string) =>
-  WHOLE_BODY.test(source) || (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1]));
+  !source.startsWith('azur_') &&
+  (WHOLE_BODY.test(source) ||
+    (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1])));
 
 /**
  * Whether the clothes are worn on a base body of the character's own build. A build the set has

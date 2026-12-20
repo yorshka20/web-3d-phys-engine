@@ -59,6 +59,8 @@ export interface WardrobeFieldsProps {
   underSlots?: readonly string[];
   // Slots that are never empty: their rows have a choice and no switch
   filledSlots?: readonly string[];
+  // Slots with no row of their own: a whole outfit still wears and takes off what it has for them
+  hiddenSlots?: readonly string[];
   // Whether a source is listed in the row that picks everything of one; every source where not given
   isOutfit?: (source: string) => boolean;
   // What the row that picks everything of one source is called, where a slot has the usual name
@@ -93,6 +95,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     keptSlots = [],
     underSlots = [],
     filledSlots = [],
+    hiddenSlots = [],
     isOutfit = () => true,
   } = props;
   const tx = useText();
@@ -186,7 +189,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     <div className="hgrp-section-stack">
       {pending && <div className="hgrp-readout-pill">{tx(TEXT.loading)}</div>}
       {SECTION_IDS.map((id) => {
-        const listed = laid[id] ?? [];
+        const listed = (laid[id] ?? []).filter((slot) => !hiddenSlots.includes(slot));
         if (listed.length === 0 && !(id === 'whole' && hasSets)) return null;
         const filled = listed.filter((slot) => outfit[slot] !== undefined).length;
         return (
