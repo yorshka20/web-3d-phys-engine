@@ -96,28 +96,27 @@ const groupOf = (source: string) => GROUPS.findIndex(({ of }) => of(source));
 
 export const wardrobeGroupName = (source: string): Text => GROUPS[groupOf(source)].label;
 
-// Who an azur model is, by its number: as the export's README names them, which has the Chinese of
-// two. A number not here is shown as it is
+// Who an azur model is, by its number: a number not here is shown as it is
 const AZUR_MODELS: Readonly<Record<string, Text>> = {
-  '101003': untranslated('Han Youyou'),
+  '101003': { en: 'Han Youyou', zh: '韩幽幽' },
   '101010': { en: 'Tushan Xiaoyu', zh: '涂山小玉' },
-  '101014': untranslated('Lan Xiangzi'),
+  '101014': { en: 'Lan Xiangzi', zh: '蓝香子' },
   '101019': { en: 'Tushan Xiaoyu, night dress', zh: '涂山小玉 睡裙' },
   '101029': { en: 'Tushan Xiaoyu, rabbit suit', zh: '涂山小玉 兔女郎' },
-  '102001': untranslated('Lily'),
-  '103002': untranslated('Ruby'),
-  '107001': untranslated('Symphoria'),
+  '102001': { en: 'Lily', zh: '莉莉' },
+  '103002': { en: 'Ruby', zh: '露比' },
+  '107001': { en: 'Symphoria', zh: '辛福瑞亚' },
   '107002': { en: 'Metsa', zh: '米莎' },
   '107004': { en: 'Metsa, night dress', zh: '米莎 睡裙' },
-  '108001': untranslated('Terara'),
-  '108005': untranslated('Katalua'),
-  '109001': untranslated('Morwyn'),
-  '109002': untranslated('Shalle'),
-  '111001': untranslated('Faridah'),
-  '112001': untranslated('Cathbelle'),
-  '112002': untranslated('Anais'),
-  '199001': untranslated('Starborn'),
-  '199008': untranslated('Maple'),
+  '108001': { en: 'Terara', zh: '缇拉拉' },
+  '108005': { en: 'Katalua', zh: '卡塔鲁娅' },
+  '109001': { en: 'Morwyn', zh: '莫温' },
+  '109002': { en: 'Shalle', zh: '莎尔' },
+  '111001': { en: 'Faridah', zh: '法丽达' },
+  '112001': { en: 'Cathbelle', zh: '凯瑟贝尔' },
+  '112002': { en: 'Anais', zh: '阿奈伊斯' },
+  '199001': { en: 'Starborn', zh: '星裔' },
+  '199008': { en: 'Maple', zh: '枫' },
 };
 
 // The cook lays an azur outfit in up to three sources: bound by its bones (`azur_109002`), fitted to

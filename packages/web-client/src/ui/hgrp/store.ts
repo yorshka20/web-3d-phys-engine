@@ -17,6 +17,7 @@ import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent
 import { World } from '@ecs/core/ecs/World';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import { PropWorldSystem } from '@ecs/systems/physics/props/main/PropWorldSystem';
+import { isMobileDevice } from '@ecs/utils/platform';
 import { SystemPriorities } from '@ecs/constants/systemPriorities';
 import { extractLights } from '@ecs/systems/rendering/lightExtraction';
 import { AnimationClip } from '@animation/clip/types';
@@ -373,7 +374,8 @@ function layoutDefaults(): WorkbenchLayoutState {
     transportOpen: true,
     inspectorOpen: false,
     inspectorTab: 'stage',
-    fpsVisible: true,
+    // Timing the GPU's passes reads a buffer back every frame: a phone does it only when asked
+    fpsVisible: !isMobileDevice(),
     physicsRate: 30,
     ownClipsCloth: undefined,
     borrowedClipsCloth: undefined,
