@@ -1049,14 +1049,47 @@ export async function wearCharacterItems(
   }
 }
 
-// A change of clothes makes an outfit of its own, taking them off puts the character's back
-export function isHGRPDressed({ wardrobe }: HGRPStageCharacter): boolean {
-  return wardrobe !== undefined && wardrobe.outfit !== wardrobe.own;
+// Wears the character's own clothes again, and whatever else it has of its own
+export function wearCharacterOwn(
+  character: HGRPStageCharacter,
+  onChange: () => void,
+): Promise<void> {
+  const { outfit = {}, own = {} } = character.wardrobe ?? {};
+  return wearCharacterItems(character, { ...emptied(outfit), ...own }, onChange);
 }
 
-// Draws the character as the set has it again, nothing of its wardrobe on
-export function restoreCharacterClothes(character: HGRPStageCharacter): void {
-  leaveHGRPWardrobe(character, refreshStage);
+const emptied = (outfit: Outfit) =>
+  Object.fromEntries(Object.keys(outfit).map((slot) => [slot, '']));
+
+// What a character wore of its wardrobe when it was last drawn as its complete model again
+const wornBefore = new WeakMap<HGRPStageCharacter, Outfit>();
+
+// Draws the character in parts, its head on the base body and what that wears, or as its
+// complete model with nothing of its wardrobe on stage
+export async function setCharacterInParts(
+  character: HGRPStageCharacter,
+  on: boolean,
+  onChange: () => void,
+): Promise<void> {
+  const { wardrobe } = character;
+  if (!wardrobe || on === isHGRPDressed(character)) return;
+  if (!on) {
+    wornBefore.set(character, wardrobe.outfit);
+    leaveHGRPWardrobe(character, onChange);
+    return;
+  }
+  const before = wornBefore.get(character);
+  await wearCharacterItems(
+    character,
+    before ? { ...emptied(wardrobe.own), ...before } : {},
+    onChange,
+  );
+}
+
+// Whether the character is drawn in parts: a change of clothes makes an outfit of its own, leaving
+// the wardrobe puts the character's back
+export function isHGRPDressed({ wardrobe }: HGRPStageCharacter): boolean {
+  return wardrobe !== undefined && wardrobe.outfit !== wardrobe.own;
 }
 
 // Makes `item` ('' for the body's own) the part a shared body has in `slot`, on everyone who is

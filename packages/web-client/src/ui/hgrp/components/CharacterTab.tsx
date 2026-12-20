@@ -37,13 +37,14 @@ import {
   notifyInspectorChange,
   resetCharacterOverrides,
   resetHGRPPlacement,
-  restoreCharacterClothes,
   saveCharacterOverrides,
   selectCharacterWeapon,
+  setCharacterInParts,
   setCharacterMaxPotential,
   setCharacterWeaponRefined,
   setHGRPWeaponVisible,
   wearCharacterItems,
+  wearCharacterOwn,
 } from '../store';
 import {
   hasWardrobeBody,
@@ -83,7 +84,12 @@ import { useText, useWorkbench } from './hooks';
 const WARDROBE_TEXT = {
   title: { zh: '衣柜', en: 'Wardrobe' },
   everything: { zh: '全部换成', en: 'Everything from' },
-  restore: { zh: '恢复原样', en: 'Restore original' },
+  restore: { zh: '换回自己的', en: 'Back to its own' },
+  inParts: { zh: '开启部件化', en: 'Dress in parts' },
+  complete: {
+    zh: '现在是原始模型。开启后头部以下换成通用身体，才能换衣服和部位。',
+    en: 'The original model is shown. In parts, a shared body takes its place below the head, and clothes and body parts can be changed.',
+  },
 };
 
 // The character blackboard values the user switches, where a character holds them: values its
@@ -327,45 +333,63 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   if (wardrobe && hasWardrobeBody(wardrobe) && wardrobe.catalog.length > 0) {
     const picked = wardrobeBySource(wardrobe);
     const sourceOf = new Map(wardrobe.catalog.map(({ id, source }) => [id, source]));
+    // A base body standing as a character is nothing but parts
+    const inParts = wardrobe.self !== undefined || isHGRPDressed(character);
+    const ownSlots = Object.entries(wardrobe.own);
+    const wearsOwn =
+      ownSlots.length === Object.keys(wardrobe.outfit).length &&
+      ownSlots.every(([slot, item]) => wardrobe.outfit[slot] === item);
     subSections.push({
       id: `${character.assetId}:wardrobe`,
       title: tx(WARDROBE_TEXT.title),
       render: () => (
         <div className="hgrp-section-stack">
-          <WardrobeFields
-            sources={picked.sources.map(({ id }) => ({
-              id,
-              label: tx(wardrobeSourceName(id)),
-              group: tx(wardrobeGroupName(id)),
-            }))}
-            catalog={picked.catalog}
-            keptSlots={WARDROBE_HEAD_SLOTS}
-            underSlots={WARDROBE_UNDER_SLOTS}
-            isOutfit={isWardrobeOutfit}
-            // A character with a face of its own shows that where no other is chosen
-            filledSlots={HGRP_FACE_SLOT in wardrobe.own ? [HGRP_FACE_SLOT] : []}
-            outfit={wardrobe.outfit}
-            own={wardrobe.own}
-            wholeName={tx(WARDROBE_TEXT.everything)}
-            pending={isHGRPWardrobePending(character)}
-            slots={wardrobeSlots(wardrobe.catalog.map((entry) => entry.slot))}
-            slotName={(slot) => tx(wardrobeSlotName(slot))}
-            itemName={({ id }) => tx(wardrobeSourceName(sourceOf.get(id)!))}
-            onWear={(change) => void wearCharacterItems(character, change, bump)}
-          />
-          <Button
-            size="1"
-            variant="soft"
-            color="gray"
-            disabled={!isHGRPDressed(character)}
-            onClick={() => {
-              restoreCharacterClothes(character);
-              bump();
-            }}
-          >
-            <RotateCcw size={12} />
-            {tx(WARDROBE_TEXT.restore)}
-          </Button>
+          {!wardrobe.self && (
+            <SwitchField
+              label={tx(WARDROBE_TEXT.inParts)}
+              checked={inParts}
+              onCheckedChange={(on) => void setCharacterInParts(character, on, bump)}
+            />
+          )}
+          {inParts ? (
+            <>
+              <WardrobeFields
+                sources={picked.sources.map(({ id }) => ({
+                  id,
+                  label: tx(wardrobeSourceName(id)),
+                  group: tx(wardrobeGroupName(id)),
+                }))}
+                catalog={picked.catalog}
+                keptSlots={WARDROBE_HEAD_SLOTS}
+                underSlots={WARDROBE_UNDER_SLOTS}
+                isOutfit={isWardrobeOutfit}
+                // A character with a face of its own shows that where no other is chosen
+                filledSlots={HGRP_FACE_SLOT in wardrobe.own ? [HGRP_FACE_SLOT] : []}
+                outfit={wardrobe.outfit}
+                own={wardrobe.own}
+                wholeName={tx(WARDROBE_TEXT.everything)}
+                pending={isHGRPWardrobePending(character)}
+                slots={wardrobeSlots(wardrobe.catalog.map((entry) => entry.slot))}
+                slotName={(slot) => tx(wardrobeSlotName(slot))}
+                itemName={({ id }) => tx(wardrobeSourceName(sourceOf.get(id)!))}
+                onWear={(change) => void wearCharacterItems(character, change, bump)}
+              />
+              <Button
+                size="1"
+                variant="soft"
+                color="gray"
+                disabled={wearsOwn}
+                onClick={() => void wearCharacterOwn(character, bump)}
+              >
+                <RotateCcw size={12} />
+                {tx(WARDROBE_TEXT.restore)}
+              </Button>
+            </>
+          ) : (
+            <Text size="1" color="gray">
+              {tx(WARDROBE_TEXT.complete)}
+            </Text>
+          )}
         </div>
       ),
     });
