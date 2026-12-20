@@ -1,35 +1,20 @@
 import { useStore } from 'zustand';
 import { type WuwaControls, wuwaStage, type WuwaWardrobeState } from '../../stages/wuwa';
 import { useText } from '../hgrp/components/hooks';
-import { WardrobeFields } from '../workbench/Wardrobe';
+import { layWardrobe, WardrobeFields, type WardrobeSlots } from '../workbench/Wardrobe';
 
 const TEXT = {
   empty: { zh: '这个体型的衣柜是空的', en: 'This body type has no wardrobe' },
 };
 
-// The order the slots are listed in, head to foot; a slot not named here follows them
-const SLOTS = [
-  'face',
-  'hair',
-  'bangs',
-  'hair_ornaments',
-  'headwear',
-  'neckwear',
-  'top',
-  'underlayer',
-  'sleeves',
-  'gloves',
-  'cape',
-  'ribbons',
-  'accessories',
-  'bottoms',
-  'skirt',
-  'leg_accessory',
-  'stockings',
-  'shoes',
-  'mark',
-];
-const place = (slot: string) => SLOTS.indexOf(slot) + 1 || SLOTS.length + 1;
+// Where each slot is listed, in order
+const LAYOUT: WardrobeSlots = {
+  head: ['face', 'hair', 'bangs', 'hair_ornaments', 'headwear', 'neckwear'],
+  upper: ['underlayer', 'top'],
+  arms: ['sleeves', 'gloves'],
+  lower: ['bottoms', 'skirt', 'stockings', 'leg_accessory', 'shoes'],
+  extras: ['cape', 'ribbons', 'accessories', 'mark'],
+};
 
 type Source = WuwaWardrobeState['sources'][number];
 
@@ -54,16 +39,16 @@ export function Wardrobe({ id, controls, slotName }: WardrobeProps) {
     const look = skin?.zh ?? skin?.en;
     return look ? `${name} · ${look}` : name;
   };
-  const slots = [...new Set(catalog.map((entry) => entry.slot))].sort(
-    (a, b) => place(a) - place(b),
-  );
   return (
     <WardrobeFields
       sources={sources.map((source) => ({ id: source.id, label: sourceName(source) }))}
       catalog={catalog}
       outfit={outfit}
       pending={wardrobe.pending}
-      slots={slots}
+      slots={layWardrobe(
+        LAYOUT,
+        catalog.map((entry) => entry.slot),
+      )}
       slotName={slotName}
       onWear={(change) =>
         void controls

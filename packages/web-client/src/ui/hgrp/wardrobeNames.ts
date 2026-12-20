@@ -6,9 +6,9 @@
 import { hgrpCharacterName, hgrpStage } from '../../stages/hgrp/characters';
 import { HGRP_FACE_SLOT, HGRP_HAIR_SLOT, type HGRPWardrobe } from '@hgrp/prefabs/dress';
 import type { WardrobeEntry } from '@ecs/wardrobe/outfit';
+import { layWardrobe, type WardrobeSlots } from '../workbench/Wardrobe';
 import { type Locale, type Text, untranslated } from '../i18n/text';
 
-// In the order the slots are listed in
 const SLOTS: Readonly<Record<string, Text>> = {
   outfit: { en: 'Full outfit', zh: '整套' },
   body: { en: 'Body', zh: '身体' },
@@ -17,6 +17,9 @@ const SLOTS: Readonly<Record<string, Text>> = {
   headwear: { en: 'Headwear', zh: '头饰' },
   hood: { en: 'Hood', zh: '兜帽' },
   neckwear: { en: 'Neckwear', zh: '颈饰' },
+  // Off, the body's plain layer shows in their place
+  undertop: { en: 'Underwear top', zh: '内衣' },
+  underbottom: { en: 'Underwear bottom', zh: '内裤' },
   top: { en: 'Top', zh: '上衣' },
   outer: { en: 'Outerwear', zh: '外套' },
   sleeves: { en: 'Sleeves', zh: '袖子' },
@@ -40,6 +43,7 @@ const SLOTS: Readonly<Record<string, Text>> = {
   legArmor: { en: 'Leg armour', zh: '腿甲' },
   shoes: { en: 'Shoes', zh: '鞋子' },
   feet: { en: 'Feet', zh: '脚' },
+  hands: { en: 'Hands', zh: '手' },
   tail: { en: 'Tail', zh: '尾巴' },
   prop: { en: 'Prop', zh: '道具' },
 };
@@ -61,9 +65,10 @@ const WORDS: Readonly<Record<string, Text>> = {
   body: { en: 'base body', zh: '素体' },
   // Bound to one character by its exporter
   fitted: { en: 'fitted', zh: '专配' },
-  // Bound to a shared body by its exporter, where the cook also binds the outfit by its bones
-  fit: { en: 'refitted', zh: '贴合版' },
   feet: { en: 'bare feet', zh: '裸足' },
+  hands: { en: 'bare hands', zh: '裸手' },
+  // Its face, its hair and what is worn in it, each on its own
+  head: { en: 'head', zh: '头部' },
 };
 
 // What a wardrobe's lists are grouped by: the game a source is of, in the order listed
@@ -89,9 +94,6 @@ const OWN: Text = { en: 'Own', zh: '自己的' };
 /** The slots that are no clothes: changing or taking off the clothes leaves what they hold. */
 export const WARDROBE_HEAD_SLOTS: readonly string[] = [HGRP_FACE_SLOT, HGRP_HAIR_SLOT];
 
-/** The slots whose items can stand in for a piece of a shared body. */
-export const WARDROBE_BODY_PART_SLOTS: readonly string[] = ['feet'];
-
 /**
  * The wardrobe as it is picked from by source: what the character wears of its own model belongs
  * with its own clothes, which are cut from that model. The sources are in the order of their groups.
@@ -108,17 +110,48 @@ export function wardrobeBySource({ sources, catalog, ownSource }: HGRPWardrobe):
   };
 }
 
+/** The slots worn under the clothes: an outfit with none of its own goes over what is worn. */
+export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom'];
+
+// The word after the game of a source that is a piece of a body, not a set of clothes
+const PIECES = ['body', 'feet', 'hands', 'fitted', 'head'];
+
+/** Whether everything of a source together is an outfit to change into. */
+export const isWardrobeOutfit = (source: string) =>
+  WHOLE_BODY.test(source) || (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1]));
+
+/** Sources in the order of their groups, as a grouped list takes them. */
+export const byWardrobeGroup = (a: string, b: string) => groupOf(a) - groupOf(b);
+
 export const wardrobeSlotName = (slot: string): Text => SLOTS[slot] ?? untranslated(slot);
 
-/** The slots named, in the order they are listed in; one without a name follows the others. */
-export function wardrobeSlots(slots: Iterable<string>): string[] {
-  const order = Object.keys(SLOTS);
-  const place = (slot: string) => order.indexOf(slot) + 1 || order.length + 1;
-  return [...new Set(slots)].sort((a, b) => place(a) - place(b));
-}
+// Where each slot is listed, in order
+const LAYOUT: WardrobeSlots = {
+  whole: ['outfit', 'body'],
+  head: ['face', 'hair', 'headwear', 'hood', 'neckwear'],
+  upper: ['undertop', 'top', 'dress', 'outer'],
+  arms: ['sleeves', 'gloves', 'armAccessory', 'armGear', 'ring', 'hands'],
+  lower: [
+    ...['underbottom', 'bottoms', 'skirt', 'legwear', 'chaps', 'legAccessory', 'legArmor'],
+    ...['shoes', 'feet'],
+  ],
+  extras: ['belt', 'sideArmor', 'harness', 'bag', 'cape', 'wings', 'ribbons', 'tail', 'prop'],
+};
 
-// A wuwa model's folder (`R2T1SanhuaMd10011`) by its character and number
-const modelName = (word: string) => word.replace(/^R\dT\d(.+)Md(\d+)$/, '$1 $2');
+/** The slots named, in the sections they are listed in. */
+export const wardrobeSlots = (slots: Iterable<string>) => layWardrobe(LAYOUT, slots);
+
+// A character's complete body in its clothes, by the character's number or model
+// (`azur_body_101010`, `wuwa_body_R2T1SanhuaMd10011`); a game's base bodies go by build
+// (`azur_body_04`)
+const WHOLE_BODY = /^(?:azur_body_\d{6}|wuwa_body_(?:R\d|NH)T\d.+)$/;
+const DRESSED_BODY: Text = { en: 'whole body', zh: '整身' };
+
+// A wuwa model's folder (`R2T1SanhuaMd10011`) by its character and, where it has one, number
+const modelName = (word: string) =>
+  word.replace(/^(?:R\d|NH)T\d(.+?)(?:Md(\d+))?$/, (_, name, number) =>
+    number ? `${name} ${number}` : name,
+  );
 
 export function wardrobeSourceName(source: string): Text {
   if (source === SELF) return OWN;
@@ -132,7 +165,9 @@ export function wardrobeSourceName(source: string): Text {
   }
   const game = GAMES[prefix];
   if (!game) return untranslated(source);
+  const said = (word: string) =>
+    word === 'body' && WHOLE_BODY.test(source) ? DRESSED_BODY : WORDS[word];
   const name = (locale: Locale) =>
-    [game[locale], ...words.map((word) => WORDS[word]?.[locale] ?? modelName(word))].join(' ');
+    [game[locale], ...words.map((word) => said(word)?.[locale] ?? modelName(word))].join(' ');
   return { en: name('en'), zh: name('zh') };
 }
