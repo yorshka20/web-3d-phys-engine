@@ -11,6 +11,7 @@ import {
   createWornEntity,
   dressBody,
   type DressedBody,
+  removeWardrobeSource,
   undressBody,
   type WardrobeSource,
 } from '@ecs/entities/wardrobe';
@@ -104,6 +105,8 @@ export interface HGRPWardrobe {
   // The chests the body can be given, by item; its own has no contour
   chests: ReadonlyMap<string, { depth?: number; contour?: BodyContour }>;
   outfit: Outfit;
+  // The sources of what is drawn now: `outfit` may be a change still loading
+  drawn: ReadonlySet<string>;
   // What it wears as the set has it: on a base body, its own clothes
   own: Outfit;
   // The wardrobe model cut from the character's own
@@ -306,6 +309,7 @@ export async function openHGRPWardrobe(
       ...(ownChest ? [[ownChest, {}] as const] : []),
     ]),
     outfit: ownOutfit,
+    drawn: new Set(),
     own: ownOutfit,
     ownSource,
     base,
@@ -732,6 +736,24 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
     matchSkin(model, tone, edge, undefined, isHead ? undefined : shade);
   }
   wardrobe.outfit = outfit;
+  wardrobe.drawn = sources;
+}
+
+/**
+ * Takes off stage the models worn neither in what is drawn nor in the outfit asked for, so that
+ * their memory is given back: a phone has room for a few outfits only.
+ */
+export function releaseHGRPWardrobeModels(wardrobe: HGRPWardrobe): void {
+  const { dressed, drawn, models, world } = wardrobe;
+  const asked = hgrpWornSources(wardrobe, wardrobe.outfit);
+  for (const [id, { source, entity }] of models) {
+    // One that finished loading after the wardrobe was left is of a body no longer there
+    const onBody = dressed?.sources.get(id) === source;
+    if (onBody && (drawn.has(id) || asked.has(id))) continue;
+    models.delete(id);
+    if (onBody) removeWardrobeSource(dressed, source);
+    else world.removeEntity(entity);
+  }
 }
 
 /** Takes the wardrobe's models off stage and draws the character as the set has it. */
@@ -748,4 +770,5 @@ export function closeHGRPWardrobe(wardrobe: HGRPWardrobe): void {
   }
   wardrobe.models.clear();
   wardrobe.outfit = wardrobe.own;
+  wardrobe.drawn = new Set();
 }

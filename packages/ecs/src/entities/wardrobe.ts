@@ -433,6 +433,14 @@ export function dressBody(
   return { worn, leader };
 }
 
+/** Takes a source nothing is worn of off stage, with what was made of it for the body. */
+export function removeWardrobeSource(dressed: DressedBody, { id, entity }: WardrobeSource): void {
+  dressed.sources.delete(id);
+  const drawn = dressed.figures?.drawn;
+  for (const key of drawn?.keys() ?? []) if (key.startsWith(`${id}:`)) drawn!.delete(key);
+  dressed.world.removeEntity(entity);
+}
+
 /** Takes the sources off stage and draws the body whole again. */
 export function undressBody(dressed: DressedBody): void {
   for (const source of dressed.sources.values()) {

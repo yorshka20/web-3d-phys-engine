@@ -9,6 +9,7 @@ import {
   hgrpWardrobeMissing,
   hgrpWornSources,
   loadHGRPWardrobeModel,
+  releaseHGRPWardrobeModels,
 } from '@hgrp/prefabs/dress';
 
 // Which items stand in for pieces of the shared bodies (their feet) wherever a character wears
@@ -54,7 +55,8 @@ function hgrpBodyParts({ bodyId, base, parts, catalog }: HGRPWardrobe): Outfit {
 
 /**
  * Draws the wardrobe's character in `outfit` on its body with the parts chosen for that, once the
- * models the two come from are loaded; not at all where `current` no longer holds by then.
+ * models the two come from are loaded; not at all where `current` no longer holds by then. What
+ * is worn no longer is taken off stage.
  */
 export async function drawHGRPOutfit(
   content: HGRPContent,
@@ -76,4 +78,6 @@ export async function drawHGRPOutfit(
     current,
     dress: () => dressHGRPCharacter(wardrobe, outfit),
   });
+  // Also of a change another overtook: what it loaded may be worn by neither
+  releaseHGRPWardrobeModels(wardrobe);
 }
