@@ -53,6 +53,7 @@ import {
   ProgressBar,
   loadFraction,
   loadPhaseText,
+  WardrobeLoadCards,
 } from '../workbench/LoadProgress';
 import { Inspector } from '../workbench/Inspector';
 import { ViewPresetSelect } from '../workbench/PresetSelect';
@@ -462,6 +463,7 @@ function WuwaTransport({ controls }: { controls: WuwaControls }) {
 export function LoadToast() {
   const loading = useStore(wuwaStage, (s) => s.loading);
   const progress = useStore(wuwaStage, (s) => s.progress);
+  const characters = useStore(wuwaStage, (s) => s.characters);
   const t = useMessages().load;
   return (
     <LoadStack>
@@ -477,6 +479,12 @@ export function LoadToast() {
           />
         );
       })}
+      <WardrobeLoadCards
+        nameOf={(id) => {
+          const entry = characters.find((character) => character.id === id);
+          return entry ? wuwaCharacterName(entry) : id;
+        }}
+      />
     </LoadStack>
   );
 }

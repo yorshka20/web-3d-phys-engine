@@ -11,6 +11,7 @@ import {
   loadFraction,
   loadPhaseText,
   SetLoadCard,
+  WardrobeLoadCards,
 } from '../../workbench/LoadProgress';
 
 export function useLoads(): readonly WorkbenchLoad[] {
@@ -63,6 +64,7 @@ function SceneryLoadCard() {
 export function LoadToast() {
   const loads = useLoads();
   const control = useWorkbench((state) => state.controlLoad);
+  const characters = useWorkbench((state) => state.characters);
   const t = useMessages().load;
   const tx = useText();
   return (
@@ -78,6 +80,12 @@ export function LoadToast() {
           details={<LoadDetail>{loadPhaseText(progress, t)}</LoadDetail>}
         />
       ))}
+      <WardrobeLoadCards
+        nameOf={(id) => {
+          const character = characters.find(({ assetId }) => assetId === id);
+          return character ? tx(character.name) : id;
+        }}
+      />
     </LoadStack>
   );
 }

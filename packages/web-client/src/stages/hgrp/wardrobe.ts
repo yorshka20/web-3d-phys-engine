@@ -4,6 +4,7 @@ import { closeHGRPWardrobe } from '@hgrp/prefabs/dress';
 import { drawHGRPOutfit, storeHGRPBodyPart } from './bodyParts';
 import { hgrpContent, type HGRPStageCharacter, hgrpStage } from './characters';
 import { applyHGRPPartsCloth } from './partsCloth';
+import { trackWardrobeLoad } from '../wardrobeLoad';
 
 // The characters whose change of clothes is still loading
 const pending = new Set<HGRPStageCharacter>();
@@ -30,7 +31,9 @@ export async function wearHGRPItems(
   pending.add(character);
   onChange();
   try {
-    await drawHGRPOutfit(hgrpContent(), wardrobe, outfit, current);
+    await trackWardrobeLoad(character.assetId, () =>
+      drawHGRPOutfit(hgrpContent(), wardrobe, outfit, current),
+    );
     if (current()) applyHGRPPartsCloth(character);
   } finally {
     if (current()) pending.delete(character);

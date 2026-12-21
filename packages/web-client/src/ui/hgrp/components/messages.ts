@@ -76,6 +76,7 @@ const en = {
     stepDone: 'ready',
     preparingSet: 'Preparing the picture',
     loading: (name: string) => `Loading ${name}`,
+    dressing: (name: string) => `Changing what ${name} wears`,
     download: (loadedMB: string, totalMB: string, filesDone: number, files: number) =>
       `${loadedMB} / ${totalMB} MB · ${filesDone}/${files} files`,
     processing: (totalMB: string) => `Building materials · ${totalMB} MB`,
@@ -936,6 +937,7 @@ const zh: Messages = {
     stepDone: '就绪',
     preparingSet: '正在准备画面',
     loading: (name) => `正在加载${name}`,
+    dressing: (name) => `正在为${name}换装`,
     download: (loadedMB, totalMB, filesDone, files) =>
       `${loadedMB} / ${totalMB} MB · ${filesDone}/${files} 个文件`,
     processing: (totalMB) => `构建材质 · ${totalMB} MB`,

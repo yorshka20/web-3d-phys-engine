@@ -71,6 +71,7 @@ import { createStore } from 'zustand/vanilla';
 import type { CameraConfig, StageSetup } from '../../app/boot';
 import { onSceneDoubleClick } from '../../ui/camera/pick';
 import { cameraViews, setFocusProvider } from '../../ui/camera/views';
+import { trackWardrobeLoad } from '../wardrobeLoad';
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import {
   enterPreviewEyes,
@@ -944,7 +945,7 @@ async function wear(id: string, slots: Readonly<Record<string, string>>): Promis
   // The last change asked for is the one drawn: an earlier one still loading gives way
   const current = () =>
     staged.get(id) === character && wuwaStage.getState().wardrobes[id]?.outfit === outfit;
-  try {
+  const change = async () => {
     let leader: WuwaWardrobeModel | undefined;
     const drawn = await wearOutfit({
       load: () =>
@@ -966,6 +967,9 @@ async function wear(id: string, slots: Readonly<Record<string, string>>): Promis
     if (character.animated?.entity !== leader?.source.entity) {
       await followLeader(id, character, leader);
     }
+  };
+  try {
+    await trackWardrobeLoad(id, change);
   } finally {
     if (current()) setWardrobe(id, { ...wuwaStage.getState().wardrobes[id], pending: false });
   }

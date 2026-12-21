@@ -3,6 +3,7 @@ import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import type { ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { bootStatus, isBooted } from '../../app/bootStatus';
+import { wardrobeLoads } from '../../stages/wardrobeLoad';
 import { type Messages, useMessages } from '../hgrp/components/messages';
 import { setLoadFraction, type SetProgress } from './setProgress';
 
@@ -16,10 +17,15 @@ export function megabytes(bytes: number): string {
 }
 
 // Determinate while bytes are counted; once everything is in, the remaining steps have no
-// measurable size and the bar sweeps instead
+// measurable size and the bar sweeps instead. `total` holds only the files whose size has arrived,
+// most of them small ones told of once whole, so the bytes alone read as done from the first file on:
+// the files still to come hold the figure back
 export function loadFraction(progress: LoadProgress): number | undefined {
   if (progress.phase !== 'download') return undefined;
-  return progress.total > 0 ? Math.min(1, progress.loaded / progress.total) : 0;
+  const { loaded, total, files, filesDone } = progress;
+  if (total === 0) return 0;
+  const bytes = Math.min(1, loaded / total);
+  return Math.min(bytes, (filesDone + bytes) / Math.max(1, files));
 }
 
 export function loadPhaseText(progress: LoadProgress, t: Messages['load']): string {
@@ -132,6 +138,24 @@ export function SetLoadCard({ name, progress }: { name: string; progress?: SetPr
       }
     />
   );
+}
+
+/** A card for each character whose change of clothes is loading; `nameOf` by the id it loads under. */
+export function WardrobeLoadCards({ nameOf }: { nameOf: (id: string) => string }) {
+  const loads = useStore(wardrobeLoads);
+  const t = useMessages().load;
+  return Object.entries(loads).map(([id, progress]) => (
+    <LoadCard
+      key={id}
+      label={t.dressing(nameOf(id))}
+      value={loadFraction(progress)}
+      details={
+        <LoadDetail>
+          {progress.phase === 'download' ? loadPhaseText(progress, t) : t.preparingSet}
+        </LoadDetail>
+      }
+    />
+  ));
 }
 
 /** The stack of load cards under the top bar. */
