@@ -49,7 +49,7 @@ import { readHGRPCameraTrack } from '../readers/cameraTrack';
 import { hgrpFacialEmotion } from '../readers/emotion';
 import { hgrpPerformedClip } from '../readers/performedClip';
 import { applyHGRPClipCloth } from './animator';
-import { ensureHGRPClip, type HGRPCharacter } from './character';
+import { ensureHGRPClip, type HGRPCharacter, hgrpClothOn } from './character';
 import { type HGRPLibraryModel, loadHGRPLibraryModel } from './libraryModel';
 import { loadHGRPModel } from './model';
 import { loadHGRPWeapon } from './weapon';
@@ -219,7 +219,7 @@ export async function loadHGRPCutscene(
   }
   for (const character of characters) {
     const cloth = character.entity?.tryGetComponent(ClothComponent);
-    if (cloth) cloth.enabled = character.ownClipCloth ?? character.clothByDefault;
+    if (cloth) cloth.enabled = hgrpClothOn(character, 'own');
   }
 
   const effectEntities = cutscene.actors.flatMap((actor) => {

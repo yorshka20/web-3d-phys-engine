@@ -1,5 +1,8 @@
+import { type HGRPClothClips, hgrpClothInherited } from '@hgrp/prefabs/character';
+import type { HGRPStageCharacter } from '../../../stages/hgrp/characters';
+import { setCharacterCloth } from '../../../stages/hgrp/physics';
 import { setBorrowedClipCloth, setOwnClipCloth, type WorkbenchState } from '../store';
-import { SwitchField } from './ControlFields';
+import { SelectField, SwitchField } from './ControlFields';
 import { useWorkbench } from './hooks';
 import { useMessages } from './messages';
 
@@ -19,4 +22,46 @@ export function BorrowedClothSwitch() {
   const on = useWorkbench((state) => state.layout.borrowedClipsCloth ?? byDefault(state));
   const t = useMessages().character;
   return <SwitchField label={t.cloth} checked={on} onCheckedChange={setBorrowedClipCloth} />;
+}
+
+// A choice's value for what is set for every character
+const INHERITED = 'inherited';
+
+/** Whether one character's cloth is simulated, over what is set for every character. */
+export function CharacterClothFields({
+  character,
+  onChange,
+}: {
+  character: HGRPStageCharacter;
+  onChange: () => void;
+}) {
+  // What the character inherits changes with these
+  useWorkbench((state) => state.layout);
+  useWorkbench((state) => state.characters);
+  const t = useMessages().character;
+  const field = (clips: HGRPClothClips, label: string) => {
+    const set = character.clothOverrides[clips];
+    return (
+      <SelectField
+        label={label}
+        hint={t.clothOverrideHint}
+        value={set === undefined ? INHERITED : set ? 'on' : 'off'}
+        options={[
+          { value: INHERITED, label: t.clothInherited(hgrpClothInherited(character, clips)) },
+          { value: 'on', label: t.clothOn },
+          { value: 'off', label: t.clothOff },
+        ]}
+        onValueChange={(value) => {
+          setCharacterCloth(character, clips, value === INHERITED ? undefined : value === 'on');
+          onChange();
+        }}
+      />
+    );
+  };
+  return (
+    <>
+      {field('own', t.ownClips)}
+      {field('borrowed', t.borrowedClips)}
+    </>
+  );
 }

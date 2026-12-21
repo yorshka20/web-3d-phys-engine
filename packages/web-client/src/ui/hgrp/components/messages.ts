@@ -499,7 +499,14 @@ const en = {
     ownCloth: 'Cloth simulation under its own clips',
     cloth: 'Cloth simulation under borrowed clips',
     clothHint:
-      'Keeps skirts and hair clear of the body. The simulation is its own GPU pass, on by default while a character is in parts, except on phones, and set apart for a character’s own clips and for clips from other characters or motion files.',
+      'Keeps skirts and hair clear of the body. The simulation is its own GPU pass, on by default while a character is in parts, except on phones, and set apart for a character’s own clips and for clips from other characters or motion files. This is the default for every character; one set for a single character, under Physics in the character panel, goes before it.',
+    ownClips: 'Own clips',
+    borrowedClips: 'Borrowed clips',
+    clothInherited: (on: boolean) => `As in settings (${on ? 'on' : 'off'})`,
+    clothOn: 'On',
+    clothOff: 'Off',
+    clothOverrideHint:
+      'Settings > Characters & control holds the default for every character. On or off here is for this character only and goes before it; “As in settings” follows it again. Borrowed clips are those of other characters and motion files.',
     wisdGreaterWill: 'Intellect over will (A type)',
     offset: 'Offset (m)',
     rotation: 'Rotation (deg)',
@@ -1300,7 +1307,14 @@ const zh: Messages = {
     ownCloth: '自身动作启用布料模拟',
     cloth: '跨角色动作启用布料模拟',
     clothHint:
-      '让裙摆和头发避开身体。模拟单独占一个 GPU 计算步骤，默认只在角色部件化时打开，手机上不自动打开；自身动作和跨角色动作（其他角色的动作或动作文件）分开开关。',
+      '让裙摆和头发避开身体。模拟单独占一个 GPU 计算步骤，默认只在角色部件化时打开，手机上不自动打开；自身动作和跨角色动作（其他角色的动作或动作文件）分开开关。这里是所有角色的默认值，角色面板「物理」里单独设置的角色以单独设置为准。',
+    ownClips: '自身动作',
+    borrowedClips: '跨角色动作',
+    clothInherited: (on) => `跟随全局（${on ? '开' : '关'}）`,
+    clothOn: '开',
+    clothOff: '关',
+    clothOverrideHint:
+      '「设置 → 角色与操控」里的布料模拟是所有角色的默认值。在这里选「开」或「关」只对这个角色生效，并且优先于全局；选「跟随全局」就恢复默认。跨角色动作指其他角色的动作或动作文件。',
     wisdGreaterWill: '智识高于意志（A 型）',
     offset: '偏移（米）',
     rotation: '旋转（度）',

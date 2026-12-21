@@ -7,6 +7,7 @@ import {
   HGRPStageCharacter,
 } from '../../../stages/hgrp/characters';
 import {
+  hasCharacterPhysics,
   resetCharacterPhysics,
   setCharacterGain,
   setCharacterPhysique,
@@ -62,6 +63,7 @@ import {
 } from '../wardrobeNames';
 import { isHGRPWardrobePending } from '../../../stages/hgrp/wardrobe';
 import { WardrobeFields } from '../../workbench/Wardrobe';
+import { CharacterClothFields } from './ClothFields';
 import {
   ColorField,
   LazyAccordion,
@@ -284,14 +286,15 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
     {
       id: `${character.assetId}:physics`,
       title: t.physics,
-      badge:
-        Object.keys(character.physiqueOverrides).length +
-          Object.keys(character.gainOverrides).length >
-        0
-          ? t.overrides
-          : undefined,
+      badge: hasCharacterPhysics(character) ? t.overrides : undefined,
       render: () => (
         <div className="hgrp-section-stack">
+          <Text size="1" color="gray">
+            {m.settings.cloth}
+          </Text>
+          <div className="hgrp-field-list">
+            <CharacterClothFields character={character} onChange={bump} />
+          </div>
           <Text size="1" color="gray">
             {t.physique}
           </Text>
