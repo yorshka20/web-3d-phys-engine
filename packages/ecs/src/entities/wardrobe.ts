@@ -448,14 +448,34 @@ export function undressBody(dressed: DressedBody): void {
       dressed.world.removeEntity(source.entity);
       continue;
     }
-    const render = renderOf(source.entity);
-    source.model.instances.forEach((_, instance) => {
-      render.setInstanceWorn(instance, true);
-      drawTriangles(source.entity, source.model, instance);
-    });
-    follow(dressed, source.entity, undefined);
-    stand(dressed, source.entity, undefined);
+    drawWhole(dressed, source);
   }
   dressed.sources.clear();
   dressBody(dressed, {});
+}
+
+function drawWhole(dressed: DressedBody, { entity, model }: WardrobeSource): void {
+  const render = renderOf(entity);
+  model.instances.forEach((_, instance) => {
+    render.setInstanceWorn(instance, true);
+    drawTriangles(entity, model, instance);
+  });
+  follow(dressed, entity, undefined);
+  stand(dressed, entity, undefined);
+}
+
+/**
+ * Draws the wearer's own model complete, and neither the body nor anything else worn, all of which
+ * stays on stage for the next change (dressBody).
+ */
+export function drawWearerWhole(dressed: DressedBody): void {
+  const hide = (entity: Entity, model: GLTFModel) => {
+    const render = renderOf(entity);
+    model.instances.forEach((_, instance) => render.setInstanceWorn(instance, false));
+  };
+  hide(dressed.body, dressed.model);
+  for (const source of dressed.sources.values()) {
+    if (source.kept) drawWhole(dressed, source);
+    else hide(source.entity, source.model);
+  }
 }

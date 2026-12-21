@@ -10,6 +10,7 @@ import {
   contourBody,
   createWornEntity,
   dressBody,
+  drawWearerWhole,
   type DressedBody,
   removeWardrobeSource,
   undressBody,
@@ -576,13 +577,15 @@ const MOST_CHANGE = 1.35;
 
 type Tone = NonNullable<HGRPWardrobe['skinTone']>;
 
-// The skin an outfit was coloured beside, as its own character has it
-function clothesTone(wardrobe: HGRPWardrobe, outfit: Outfit): Tone | undefined {
+const skinToneOf = ({ figure, skinTone }: HGRPWornModel['preset']) =>
+  figure?.skin?.tone ?? skinTone;
+
+// The model of the clothes that tell the colour of the skin
+function tellingClothes(wardrobe: HGRPWardrobe, outfit: Outfit): HGRPWornModel | undefined {
   for (const slot of TELLING_SLOTS) {
     const item = wardrobe.catalog.find(({ id }) => id === outfit[slot]);
-    const preset = item && wardrobe.models.get(item.source)?.preset;
-    const tone = preset?.figure?.skin?.tone ?? preset?.skinTone;
-    if (tone) return tone;
+    const model = item && wardrobe.models.get(item.source);
+    if (model && skinToneOf(model.preset)) return model;
   }
   return undefined;
 }
@@ -629,7 +632,7 @@ function matchSkin(
 ): void {
   const { preset } = model;
   const textures = { ...shade?.textures, ...model.textures };
-  const skin = preset.figure?.skin?.tone ?? preset.skinTone;
+  const skin = skinToneOf(preset);
   wearer = preset.wearerTone ?? wearer;
   if (!wearer || !skin) return;
   const render = model.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
@@ -686,6 +689,19 @@ function chestWorn({ catalog, chests }: HGRPWardrobe, outfit: Outfit): BodyConto
 }
 
 /**
+ * Whether `outfit` is all of the character's own and nothing else: drawn as the set has it, its
+ * complete model, whose skin the base body under its clothes only comes near.
+ */
+export function isHGRPOwnOutfit({ base, own }: HGRPWardrobe, outfit: Outfit): boolean {
+  if (!base) return false;
+  const ownChest = wardrobeItemId(SELF, HGRP_CHEST_SLOT);
+  const worn = Object.entries(outfit).filter(([, item]) => item && item !== ownChest);
+  return (
+    worn.length === Object.keys(own).length && worn.every(([slot, item]) => own[slot] === item)
+  );
+}
+
+/**
  * Draws the character in `outfit` (dressBody): on a base body, its head over the body and what
  * the body wears; without one, its body and own clothes where the items worn leave them. Every
  * worn model's skin is drawn in the character's skin tone. Every source of an item of `outfit`
@@ -694,6 +710,16 @@ function chestWorn({ catalog, chests }: HGRPWardrobe, outfit: Outfit): BodyConto
 export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void {
   const { dressed } = wardrobe;
   if (!dressed) throw new Error('[hgrp] the wardrobe is dressed before its base body is loaded');
+  if (isHGRPOwnOutfit(wardrobe, outfit)) {
+    drawWearerWhole(dressed);
+    for (const { entity } of wardrobe.models.values()) {
+      const cloth = entity.tryGetComponent(ClothComponent);
+      if (cloth) cloth.enabled = false;
+    }
+    wardrobe.outfit = outfit;
+    wardrobe.drawn = hgrpWornSources(wardrobe, outfit);
+    return;
+  }
   contourBody(dressed, chestWorn(wardrobe, outfit));
   dressBody(
     dressed,
@@ -720,17 +746,22 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
     wardrobe.figure?.skin?.tone ??
     seamTone(wardrobe) ??
     wardrobe.skinTone;
-  const tone = faceTone && towardClothes(faceTone, clothesTone(wardrobe, outfit));
+  // Beside its own clothes, with its own face, the skin keeps the colour the set has it in
+  const clothes = tellingClothes(wardrobe, outfit);
+  const own = !worn && clothes === wardrobe.models.get(wardrobe.ownSource) ? clothes : undefined;
+  const clothesTone = clothes && skinToneOf(clothes.preset);
+  const tone = own ? clothesTone : faceTone && towardClothes(faceTone, clothesTone);
   const edge =
     worn?.figure?.edge ??
     wardrobe.figure?.edge ??
     (wardrobe.self && hgrpSkinEdge(wardrobe.self.preset.materials));
   if (wardrobe.self) matchSkin(wardrobe.self, tone, edge);
+  const shaded = own ?? wardrobe.body;
+  const shade = shaded && skinShade(shaded);
   if (wardrobe.body) {
     const to = worn?.neckTone ?? (worn ? undefined : wardrobe.neckTone);
-    matchSkin(wardrobe.body, tone, edge, { own: wardrobe.base?.neck?.tone, to });
+    matchSkin(wardrobe.body, tone, edge, { own: wardrobe.base?.neck?.tone, to }, shade);
   }
-  const shade = wardrobe.body && skinShade(wardrobe.body);
   for (const model of wardrobe.models.values()) {
     const isHead = model === (face && wardrobe.models.get(face.source));
     matchSkin(model, tone, edge, undefined, isHead ? undefined : shade);
