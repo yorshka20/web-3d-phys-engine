@@ -23,6 +23,7 @@ import { cameraSystems, renderSystems } from '@ecs/systems/rendering/bundle';
 import { paramDefaults } from '@renderer/params/schema';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
+import { afterPresentedFrames } from '@renderer/frame/presented';
 import type { ServicePool } from '@workers/pool';
 import { Game } from '../game/Game';
 import type { AppServices } from '../game/workers';
@@ -30,6 +31,7 @@ import { createBackdrop, floorSettings } from '../stages/backdrop';
 import { CAMERA_HANDLING_PARAMS } from '../ui/camera/handling';
 import { installCameraViews } from '../ui/camera/views';
 import { registerShortcut } from '../ui/shortcuts';
+import { bootStatus } from './bootStatus';
 
 // What every page entry shares: the engine systems, the camera, the floor and the debug chrome,
 // around one stage the entry picks.
@@ -38,6 +40,9 @@ import { registerShortcut } from '../ui/shortcuts';
 // camera pane, key list) would show, and the two would overlap on screen
 export interface StageSetup {
   ownsUI?: boolean;
+  // Settles once the stage's asset set is open. A stage mounts its UI and returns without waiting
+  // for it, so that the set opens beside the renderer; bootApp resolves after both
+  opened?: Promise<void>;
   // Once the game runs: what needs the renderer (a texture decoded for the device's formats)
   // starts here, not in the stage function, which runs before the systems initialize
   started?(): void;
@@ -66,7 +71,23 @@ export interface AppOptions {
   rendererExtensions?: RendererExtensions;
 }
 
-export async function bootApp({
+export async function bootApp(options: AppOptions): Promise<Game> {
+  try {
+    return await openApp(options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    bootStatus.setState({ error: message });
+    // Still up when it failed before there was a UI to say so
+    const splash = document.getElementById('boot-splash');
+    if (splash) {
+      splash.className = 'failed';
+      splash.textContent = message;
+    }
+    throw error;
+  }
+}
+
+async function openApp({
   stage,
   camera: cameraConfig,
   debugChrome,
@@ -75,7 +96,6 @@ export async function bootApp({
   cameraShortcuts,
   rendererExtensions,
 }: AppOptions): Promise<Game> {
-  document.getElementById('boot-splash')?.remove();
   const rootElement = document.body;
 
   const game = new Game();
@@ -117,17 +137,23 @@ export async function bootApp({
   createBackdrop(world);
 
   const setup = await stage(world, game.workers);
+  document.getElementById('boot-splash')?.remove();
 
   const chrome = setup?.ownsUI ? undefined : debugChrome;
   chrome?.register(world);
 
-  // Initialize the game
-  await game.initialize();
-
-  chrome?.mount(camera);
-
-  game.start();
-  setup?.started?.();
+  const run = async () => {
+    await game.initialize();
+    chrome?.mount(camera);
+    game.start();
+    setup?.started?.();
+    void afterPresentedFrames(1).then(() => bootStatus.setState({ renderer: true }));
+  };
+  const open = async () => {
+    await setup?.opened;
+    bootStatus.setState({ assets: true });
+  };
+  await Promise.all([run(), open()]);
 
   // @ts-expect-error - Adding game to window for debugging purposes
   window.game = game;

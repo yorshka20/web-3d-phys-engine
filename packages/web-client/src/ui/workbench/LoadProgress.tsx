@@ -1,7 +1,10 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2, TriangleAlert } from 'lucide-react';
 import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import type { ReactNode } from 'react';
-import type { Messages } from '../hgrp/components/messages';
+import { useStore } from 'zustand';
+import { bootStatus, isBooted } from '../../app/bootStatus';
+import { type Messages, useMessages } from '../hgrp/components/messages';
+import { setLoadFraction, type SetProgress } from './setProgress';
 
 /** A load as the model loader reports it, and a stage's setting up of what it loaded after. */
 export interface LoadProgress extends Omit<AssetLoadProgress, 'phase'> {
@@ -69,6 +72,65 @@ export function LoadCard({
       <ProgressBar value={value} />
       {details}
     </div>
+  );
+}
+
+/** What the page is still opening its stage with, or why the stage will not open. */
+export function BootCard() {
+  const { renderer, assets, error } = useStore(bootStatus);
+  const t = useMessages().load;
+  if (error) {
+    return (
+      <div className="hgrp-load-toast hgrp-glass-panel" role="alert">
+        <div className="hgrp-load-toast-row">
+          <TriangleAlert size={13} />
+          <span className="hgrp-load-toast-name">{t.stageFailed}</span>
+        </div>
+        <LoadDetail>{error}</LoadDetail>
+      </div>
+    );
+  }
+  if (renderer && assets) return null;
+  const step = (name: string, done: boolean) => `${name} · ${done ? t.stepDone : t.stepRunning}`;
+  return (
+    <LoadCard
+      label={t.openingStage}
+      value={undefined}
+      details={
+        <>
+          <LoadDetail>{step(t.renderer, renderer)}</LoadDetail>
+          <LoadDetail>{step(t.assetSet, assets)}</LoadDetail>
+        </>
+      }
+    />
+  );
+}
+
+/** Whether the stage is still opening: there is nothing yet to pick from. */
+export function useBooting(): boolean {
+  return !useStore(bootStatus, (state) => isBooted(state) || state.error !== '');
+}
+
+/** The set (a scene) being put on the stage; without progress, the bar sweeps. */
+export function SetLoadCard({ name, progress }: { name: string; progress?: SetProgress }) {
+  const t = useMessages().load;
+  return (
+    <LoadCard
+      label={t.loading(name)}
+      value={progress && setLoadFraction(progress)}
+      details={
+        <LoadDetail>
+          {progress
+            ? t.download(
+                megabytes(progress.loadedBytes),
+                megabytes(progress.totalBytes),
+                progress.done,
+                progress.total,
+              )
+            : t.preparingSet}
+        </LoadDetail>
+      }
+    />
   );
 }
 

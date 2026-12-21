@@ -29,6 +29,8 @@ import { gpuTimingSettings } from '@renderer/frame/gpuTimings';
 import { cameraViews } from '../../camera/views';
 import { usePerformance } from '../../hgrp/components/hooks';
 import { useMessages } from '../../hgrp/components/messages';
+import { useBooting } from '../LoadProgress';
+import { RosterOpening } from '../Roster';
 
 // `?layout=mobile` / `?layout=desktop` pick a workbench regardless of the device
 export function usesMobileUI(): boolean {
@@ -282,6 +284,7 @@ export function MobileStatus({
 
 export function MobileEmptyStage({ onPick }: { onPick: () => void }) {
   const t = useMessages().mobile;
+  if (useBooting()) return null;
   return (
     <div className="hgrp-empty-stage" role="status">
       <div className="hgrp-empty-stage-card hgrp-glass-panel">
@@ -588,6 +591,7 @@ export function MobileRosterGrid({
           <Search size={14} />
         </TextField.Slot>
       </TextField.Root>
+      <RosterOpening entries={entries} />
       <div className="hgrp-mobile-roster">
         {filtered.map((entry) => (
           <div

@@ -186,6 +186,8 @@ export interface HGRPSceneryState {
   variants: readonly string[];
   // The set whose parts are being fetched
   loading: HGRPSceneryId | undefined;
+  // How far its files have come; undefined where that is not known, and once they are all in
+  progress: HGRPSceneProgress | undefined;
   // The asset set's static scenes, listed once it is open
   scenes: readonly HGRPSceneEntry[];
 }
@@ -206,6 +208,7 @@ export const hgrpScenery = createStore<HGRPSceneryState>()(() => ({
   variant: undefined,
   variants: [],
   loading: undefined,
+  progress: undefined,
   scenes: [],
 }));
 
@@ -337,17 +340,19 @@ async function showHGRPScene(
   entry: HGRPSceneEntry,
   variant: string | undefined,
 ): Promise<void> {
-  floorSettings.mode = 'hidden';
-  applyFloorSettings();
   hgrpScenery.setState({ loading: entry.id });
   try {
     const loaded = await loadHGRPScene(hgrpContent().assets, entry.file, {
       variant,
+      onProgress: atReadingRate((progress) =>
+        hgrpScenery.setState({
+          progress: progress.done === progress.total ? undefined : progress,
+        }),
+      ),
       placement: ({ spawn: { position: at } }) => stageFrame([-at[0], -at[1], -at[2]]),
     });
-    setHGRPSky({ openAir: !loaded.scene.lights });
     const label = setLabel(entry.id, loaded.variant);
-    createSceneryPieces(world, {
+    const pieces = createSceneryPieces(world, {
       label,
       pieces: loaded.pieces,
       assets: loaded.assets,
@@ -356,6 +361,19 @@ async function showHGRPScene(
       // cleared with them
       ...(loaded.scene.lights && { cameraClearance: undefined }),
     });
+    // The stage's floor stays in the picture until the set can be drawn
+    const standing = switchOf(pieces);
+    standing.off();
+    try {
+      await preloadEntities([pieces]);
+    } catch (error) {
+      world.removeEntity(pieces);
+      throw error;
+    }
+    floorSettings.mode = 'hidden';
+    applyFloorSettings();
+    setHGRPSky({ openAir: !loaded.scene.lights });
+    standing.back();
     addHGRPSceneLights(world, loaded, label);
     leaveRoom = applyRoomBloom(loaded.scene);
     const { selected, variant: asked } = hgrpScenery.getState();
@@ -367,8 +385,26 @@ async function showHGRPScene(
       });
     }
   } finally {
-    hgrpScenery.setState({ loading: undefined });
+    hgrpScenery.setState({ loading: undefined, progress: undefined });
   }
+}
+
+const REPORT_MS = 100;
+
+/**
+ * A load is heard of at every chunk of thousands of files: hands on what a reader can follow, and
+ * the end.
+ */
+export function atReadingRate(
+  report: (progress: HGRPSceneProgress) => void,
+): (progress: HGRPSceneProgress) => void {
+  let told = 0;
+  return (progress) => {
+    const now = performance.now();
+    if (progress.done < progress.total && now - told < REPORT_MS) return;
+    told = now;
+    report(progress);
+  };
 }
 
 /** Layout metres, from a point of them, to the world: the stage's scale on its ground. */

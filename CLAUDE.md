@@ -591,6 +591,14 @@ either; `cameraShortcuts` off leaves the digits and F/G/L/Home to the stage, as 
 builds `hgrp.html` alone. The canvas itself is created imperatively by `WebGPURenderSystem`. Keyboard
 shortcuts are declared in one table, `ui/shortcuts.ts` (`?` lists them); `H` hides every overlay.
 
+**The UI is up before the stage opens**: a character stage's function mounts its workbench and
+returns, its asset set opening beside the renderer (`StageSetup.opened`), so nothing the workbench
+renders may assume the set is open. `app/bootStatus.ts` holds what is still opening, and the shared
+load cards (`ui/workbench/LoadProgress.tsx`: `BootCard`, `SetLoadCard`, `LoadCard`) show it. The
+workbench is a lazy chunk the page preloads (`firstScreen.ts`, which also puts the splash's style
+into the page): code the stages import never imports a component, or React's stylesheet is back in the
+page's head, holding back the splash.
+
 **The HGRP stage's whole UI is a React 19 workbench** (`ui/hgrp/`: top bar, roster, clip
 transport, inspector drawer; in control mode the transport gives way to a state machine panel), built on `@radix-ui/themes` + `cmdk` with plain CSS files under
 `ui/hgrp/styles/` — no Tailwind, no CSS-in-JS. The stage module (`stages/hgrp/*`) stays the

@@ -1,13 +1,16 @@
 import type { HGRPControlLoad } from '../../../stages/hgrp/control';
 import { WorkbenchLoad } from '../store';
 import { type Messages, useMessages } from './messages';
-import { useText, useWorkbench } from './hooks';
+import { useScenery, useText, useWorkbench } from './hooks';
+import { sceneryName } from './sceneryName';
 import {
+  BootCard,
   LoadCard,
   LoadDetail,
   LoadStack,
   loadFraction,
   loadPhaseText,
+  SetLoadCard,
 } from '../../workbench/LoadProgress';
 
 export function useLoads(): readonly WorkbenchLoad[] {
@@ -48,14 +51,24 @@ function ControlLoadToast({ members }: { members: readonly HGRPControlLoad[] }) 
   );
 }
 
+function SceneryLoadCard() {
+  const loading = useScenery((state) => state.loading);
+  const progress = useScenery((state) => state.progress);
+  const scenes = useScenery((state) => state.scenes);
+  const { sets } = useMessages().scene;
+  if (!loading) return null;
+  return <SetLoadCard name={sceneryName(loading, scenes, sets)} progress={progress} />;
+}
+
 export function LoadToast() {
   const loads = useLoads();
   const control = useWorkbench((state) => state.controlLoad);
   const t = useMessages().load;
   const tx = useText();
-  if (loads.length === 0 && !control) return null;
   return (
     <LoadStack>
+      <BootCard />
+      <SceneryLoadCard />
       {control && <ControlLoadToast members={control} />}
       {loads.map(({ assetId, name, progress }) => (
         <LoadCard

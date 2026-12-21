@@ -11,7 +11,7 @@ import {
   type HGRPWardrobe,
 } from '@hgrp/prefabs/dress';
 import type { WardrobeEntry } from '@ecs/wardrobe/outfit';
-import { layWardrobe, type WardrobeSlots } from '../workbench/Wardrobe';
+import { layWardrobe, type WardrobeSlots } from '../workbench/wardrobeLayout';
 import { type Locale, type Text, untranslated } from '../i18n/text';
 
 const SLOTS: Readonly<Record<string, Text>> = {

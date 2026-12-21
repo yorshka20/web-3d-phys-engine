@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Outfit, WardrobeEntry } from '@ecs/wardrobe/outfit';
 import { SelectField } from '../hgrp/components/ControlFields';
 import { useText } from '../hgrp/components/hooks';
+import { SECTION_IDS, SECTIONS, type WardrobeSection, type WardrobeSlots } from './wardrobeLayout';
 
 const TEXT = {
   whole: { zh: '整套', en: 'Whole outfit' },
@@ -14,31 +15,6 @@ const TEXT = {
 // A select's value for nothing worn, and for items of several sources: no source is named so
 const NONE = '';
 const MIXED = '~';
-
-// The sections slots are listed in, head to foot
-const SECTIONS = {
-  whole: { zh: '整体', en: 'Whole' },
-  head: { zh: '头', en: 'Head' },
-  upper: { zh: '上身', en: 'Upper body' },
-  arms: { zh: '手臂', en: 'Arms' },
-  lower: { zh: '下身', en: 'Lower body' },
-  extras: { zh: '配饰与其他', en: 'Accessories and others' },
-};
-export type WardrobeSection = keyof typeof SECTIONS;
-const SECTION_IDS = Object.keys(SECTIONS) as WardrobeSection[];
-
-/** The slots of each section in the order they are listed in. */
-export type WardrobeSlots = Readonly<Partial<Record<WardrobeSection, readonly string[]>>>;
-
-/** `slots` in the sections and the order of `layout`; one it does not name goes with the extras. */
-export function layWardrobe(layout: WardrobeSlots, slots: Iterable<string>): WardrobeSlots {
-  const present = new Set(slots);
-  const laid = Object.fromEntries(
-    SECTION_IDS.map((id) => [id, (layout[id] ?? []).filter((slot) => present.delete(slot))]),
-  ) as Record<WardrobeSection, string[]>;
-  laid.extras.push(...present);
-  return laid;
-}
 
 // The sections folded away, kept while the panel that shows them comes and goes
 const folded = new Set<WardrobeSection>();

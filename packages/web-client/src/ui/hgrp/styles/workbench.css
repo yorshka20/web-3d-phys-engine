@@ -824,6 +824,15 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
   color: var(--hgrp-text-muted);
 }
 
+.hgrp-roster-opening {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--hgrp-text-muted);
+}
+
 .hgrp-empty-stage {
   position: fixed;
   inset: 0;

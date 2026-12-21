@@ -106,6 +106,9 @@ export const hgrpStage = {
   // Ground plane height (main.ts createPlane); the characters' feet sit here.
   groundY: -1,
   characters: [] as HGRPStageCharacter[],
+  // How the user has clips move cloth, which a character of the roster starts with; undefined, as
+  // each clip has it
+  clipCloth: {} as { own?: boolean; borrowed?: boolean },
   // The published asset set the roster was read from, and what its characters share
   content: undefined as HGRPContent | undefined,
   // How the set's character screen finishes its picture; undefined when the set has none
@@ -162,9 +165,14 @@ export async function resetHGRPStage(workers: PackSourcePool): Promise<void> {
   const identities = await loadHGRPRoster(assets);
   const byRelease = compareHGRPRelease(identities);
   const characters = readRoster(assets).sort((a, b) => byRelease(a.label, b.label));
-  for (const character of characters) character.identity = identities.get(character.label);
+  for (const character of characters) {
+    character.identity = identities.get(character.label);
+    character.ownClipCloth = hgrpStage.clipCloth.own;
+    character.borrowedClipCloth = hgrpStage.clipCloth.borrowed;
+  }
   hgrpStage.characters = characters;
   setHGRPWeatherSource(assets);
+  emitStageChange();
 }
 
 export function hgrpScaleFromUrl(): number {

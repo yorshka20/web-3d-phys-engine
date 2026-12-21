@@ -46,6 +46,7 @@ import { ClipBrowser } from '../workbench/ClipBrowser';
 import { EmptyStageHint } from '../workbench/EmptyStageHint';
 import {
   LoadBar,
+  BootCard,
   LoadCard,
   LoadDetail,
   LoadStack,
@@ -458,13 +459,13 @@ function WuwaTransport({ controls }: { controls: WuwaControls }) {
 }
 
 // A load sweeps until the loader's first report of it
-function LoadToast() {
+export function LoadToast() {
   const loading = useStore(wuwaStage, (s) => s.loading);
   const progress = useStore(wuwaStage, (s) => s.progress);
   const t = useMessages().load;
-  if (loading.length === 0) return null;
   return (
     <LoadStack>
+      <BootCard />
       {loading.map((id) => {
         const load = progress[id];
         return (

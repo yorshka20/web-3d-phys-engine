@@ -1,7 +1,8 @@
 import { useStore } from 'zustand';
 import { type WuwaControls, wuwaStage, type WuwaWardrobeState } from '../../stages/wuwa';
 import { useText } from '../hgrp/components/hooks';
-import { layWardrobe, WardrobeFields, type WardrobeSlots } from '../workbench/Wardrobe';
+import { WardrobeFields } from '../workbench/Wardrobe';
+import { layWardrobe, type WardrobeSlots } from '../workbench/wardrobeLayout';
 
 const TEXT = {
   empty: { zh: '这个体型的衣柜是空的', en: 'This body type has no wardrobe' },

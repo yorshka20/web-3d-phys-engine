@@ -713,6 +713,8 @@ export function connectHGRPWorkbench(world: World): () => void {
   const layout = readLayoutMemory();
   const props = propWorldOf(world);
   if (props) props.rate = layout.physicsRate;
+  // The roster is read once the asset set is open, before or after this
+  hgrpStage.clipCloth = { own: layout.ownClipsCloth, borrowed: layout.borrowedClipsCloth };
   for (const character of hgrpStage.characters) {
     character.ownClipCloth = layout.ownClipsCloth;
     character.borrowedClipCloth = layout.borrowedClipsCloth;
@@ -869,6 +871,7 @@ function propWorldOf(world: World | undefined): PropWorldSystem | undefined {
 }
 
 export function setOwnClipCloth(on: boolean | undefined): void {
+  hgrpStage.clipCloth.own = on;
   for (const character of hgrpStage.characters) {
     character.ownClipCloth = on;
     applyHGRPClipCloth(character);
@@ -877,6 +880,7 @@ export function setOwnClipCloth(on: boolean | undefined): void {
 }
 
 export function setBorrowedClipCloth(on: boolean | undefined): void {
+  hgrpStage.clipCloth.borrowed = on;
   for (const character of hgrpStage.characters) {
     character.borrowedClipCloth = on;
     applyHGRPClipCloth(character);
@@ -1350,6 +1354,12 @@ export function selectLookPreset(id: string): void {
   if (applyLookPreset(id)) {
     patch({ activeLookId: id });
   }
+}
+
+/** Shows the look an asset set opens with, among the looks it brings; called once it is open. */
+export function openDefaultLook(): void {
+  refreshLooks();
+  selectLookPreset(defaultLookId());
 }
 
 /** Puts one section of the picture back to what the selected look holds for it. */

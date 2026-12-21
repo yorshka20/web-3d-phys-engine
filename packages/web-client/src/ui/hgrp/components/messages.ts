@@ -51,6 +51,7 @@ const en = {
     collapse: 'Collapse roster',
     title: 'Characters',
     ariaLabel: 'Character roster',
+    opening: 'Reading the characters…',
     filter: 'Filter characters…',
     focus: 'focus',
     loadAndFocus: 'load and focus',
@@ -67,6 +68,13 @@ const en = {
     openCutscenes: 'Watch a cutscene',
   },
   load: {
+    openingStage: 'Opening the stage',
+    stageFailed: 'The stage did not open',
+    renderer: 'Renderer',
+    assetSet: 'Asset list',
+    stepRunning: 'loading…',
+    stepDone: 'ready',
+    preparingSet: 'Preparing the picture',
     loading: (name: string) => `Loading ${name}`,
     download: (loadedMB: string, totalMB: string, filesDone: number, files: number) =>
       `${loadedMB} / ${totalMB} MB · ${filesDone}/${files} files`,
@@ -879,6 +887,7 @@ const zh: Messages = {
     collapse: '收起角色列表',
     title: '角色',
     ariaLabel: '角色列表',
+    opening: '正在读取角色…',
     filter: '筛选角色…',
     focus: '聚焦',
     loadAndFocus: '加载并聚焦',
@@ -895,6 +904,13 @@ const zh: Messages = {
     openCutscenes: '看过场',
   },
   load: {
+    openingStage: '正在打开舞台',
+    stageFailed: '舞台没能打开',
+    renderer: '渲染器',
+    assetSet: '素材列表',
+    stepRunning: '载入中…',
+    stepDone: '就绪',
+    preparingSet: '正在准备画面',
     loading: (name) => `正在加载${name}`,
     download: (loadedMB, totalMB, filesDone, files) =>
       `${loadedMB} / ${totalMB} MB · ${filesDone}/${files} 个文件`,

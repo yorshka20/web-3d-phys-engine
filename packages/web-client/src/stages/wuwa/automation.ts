@@ -15,6 +15,8 @@ import type { WuwaControls, WuwaStageState } from './index';
 
 /** What the automation reads of the stage, which it drives by the stage's own controls. */
 export interface WuwaStageView {
+  // Settles once the asset set is open
+  opened: Promise<void>;
   state(): WuwaStageState;
   character(id: string): { entity: Entity; model: AnimatedModel } | undefined;
 }
@@ -29,6 +31,7 @@ export function parseWuwaRequest(search: string): StageRequest {
 
 export function installWuwaAutomation(controls: WuwaControls, stage: WuwaStageView): void {
   installStageAutomation(controls.world, {
+    opened: stage.opened,
     parse: parseWuwaRequest,
     apply: (request, waitFrames) => applyRequest(controls, stage, request, waitFrames),
     characters: () => {

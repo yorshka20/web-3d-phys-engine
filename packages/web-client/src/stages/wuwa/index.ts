@@ -344,7 +344,7 @@ export function wuwaOrbitViews() {
 
 export async function createWuwaStage(
   world: World,
-  mountUI: (controls: WuwaControls) => void,
+  mountUI: (controls: WuwaControls) => unknown,
   workers: PackSourcePool,
 ): Promise<StageSetup> {
   sceneSettings.clearColor = [0.06, 0.06, 0.065];
@@ -383,8 +383,23 @@ export async function createWuwaStage(
     setAttachmentSheathed,
     wear,
   };
-  mountUI(controls);
+  // The set opens while the workbench mounts and the renderer starts
+  const opened = openStage(workers);
+  // Reported by bootApp, which may come to await it only after it failed
+  opened.catch(() => undefined);
+  await mountUI(controls);
+  // The stage opens empty unless the query names who to show. The textures are decoded for the
+  // device's block formats, known once the renderer runs, which is when the query is applied
+  installWuwaAutomation(controls, {
+    opened,
+    state: () => wuwaStage.getState(),
+    character: (id) => staged.get(id),
+  });
+  return { ownsUI: true, opened };
+}
 
+// The asset set and the roster it holds
+async function openStage(workers: PackSourcePool): Promise<void> {
   // Loose files in dev; a deployment's sealed packs, with the reader it was built with
   assets = await openWuwaAssetSet(
     new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href,
@@ -400,15 +415,7 @@ export async function createWuwaStage(
   wuwaStage.setState({ manifest, characters });
   if (characters.length === 0) {
     console.warn('[wuwa] the asset set holds no character: cook one as assets/wuwa/<id>/<id>.glb');
-    return { ownsUI: true };
   }
-  // The stage opens empty unless the query names who to show. The textures are decoded for the
-  // device's block formats, known once the renderer runs, which is when the query is applied
-  installWuwaAutomation(controls, {
-    state: () => wuwaStage.getState(),
-    character: (id) => staged.get(id),
-  });
-  return { ownsUI: true };
 }
 
 async function setOnStage(world: World, id: string, onStage: boolean): Promise<void> {

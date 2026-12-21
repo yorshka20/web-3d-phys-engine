@@ -140,12 +140,16 @@ async function applyRequest(
   endHGRPCutscene(world);
   if (request.scale !== undefined) setStageGlobalScale(request.scale);
   // A set opens with its own look, which a look the request names then replaces
+  // It loads beside everything else the request asks for
+  let scenery: Promise<void> | undefined;
   if (request.scenery !== undefined) {
-    await selectScenery(
+    scenery = selectScenery(
       world,
       oneOf<HGRPSceneryId | 'none'>('scenery', request.scenery, ['none', ...sceneryIds()]),
       request.sceneryVariant,
     );
+    // Awaited below; a failure before then is not an unhandled one
+    scenery.catch(() => undefined);
   }
   if (request.look !== undefined) {
     selectLookPreset(
@@ -193,6 +197,8 @@ async function applyRequest(
   if (request.lift && (request.control ?? hgrpControlled()) && request.control !== 'none') {
     throw new Error('[hgrp] lift lowers the floor a controlled character walks on');
   }
+  // A lift is refused in a set, which hides the floor once it is in
+  if (request.lift !== undefined) await scenery;
   applyStageSurroundings(request);
   if (request.ui === false) setAboutOpen(false, { remember: false });
 
@@ -204,6 +210,7 @@ async function applyRequest(
     await Promise.all(wanted.map((character) => setHGRPCharacterVisible(world, character, true)));
     focusHGRPCharacter(wanted[0]?.assetId, false);
   }
+  await scenery;
 
   const posed = onStage();
   if (request.wear !== undefined) {
@@ -294,9 +301,10 @@ declare global {
 }
 
 /** Puts the page URL's request on screen and exposes the API; resolves once it is there. */
-export function installHGRPAutomation(world: World): Promise<void> {
+export function installHGRPAutomation(world: World, opened: Promise<void>): Promise<void> {
   const automation = installStageAutomation<HGRPSceneRequest>(world, {
     alias: 'hgrp',
+    opened,
     parse: parseHGRPSceneRequest,
     apply: (request, waitFrames) => applyRequest(world, request, waitFrames),
     characters: () =>

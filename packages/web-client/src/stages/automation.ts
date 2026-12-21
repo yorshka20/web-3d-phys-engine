@@ -70,6 +70,8 @@ export interface StageDriver<R extends StageRequest> {
   // Resolves once the stage holds the request; the frames that show it are waited for here
   apply(request: R, waitFrames: StageFrameWaiter): Promise<void>;
   characters(): StageCatalog['characters'];
+  // Settles once the stage knows what a request can name (its asset set is open)
+  opened: Promise<void>;
   // Further names the signal goes by: data-<alias>-ready
   alias?: string;
 }
@@ -137,7 +139,8 @@ export function installStageAutomation<R extends StageRequest>(
   };
 
   mark('0');
-  const ready = afterPresentedFrames(1).then(async () => {
+  driver.opened.catch((error: unknown) => mark('error', error));
+  const ready = Promise.all([afterPresentedFrames(1), driver.opened]).then(async () => {
     if (stepped) {
       Game.getInstance().getGameLoop().setManual(true);
       frames = steppedFrames(world);
