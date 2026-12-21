@@ -69,6 +69,8 @@ export interface StageDriver<R extends StageRequest> {
   parse(search: string): R;
   // Resolves once the stage holds the request; the frames that show it are waited for here
   apply(request: R, waitFrames: StageFrameWaiter): Promise<void>;
+  // Fills in what the stage opens with where the page URL's request does not say
+  opening?(request: R): R;
   characters(): StageCatalog['characters'];
   // Settles once the stage knows what a request can name (its asset set is open)
   opened: Promise<void>;
@@ -145,7 +147,10 @@ export function installStageAutomation<R extends StageRequest>(
       Game.getInstance().getGameLoop().setManual(true);
       frames = steppedFrames(world);
     }
-    return enqueue(() => driver.parse(window.location.search));
+    return enqueue(() => {
+      const request = driver.parse(window.location.search);
+      return driver.opening?.(request) ?? request;
+    });
   });
   // The rejection is reported through the ready signal; a client that never awaits `ready`
   // must not see an unhandled rejection

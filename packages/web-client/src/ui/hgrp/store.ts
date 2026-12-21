@@ -79,7 +79,11 @@ import {
   type StrikeViewSettings,
 } from '../../stages/hgrp/strikeView';
 import type { WeatherComponent } from '@ecs/components/environment/WeatherComponent';
-import { HGRP_SCENERY, type HGRPSceneryId, selectHGRPScenery } from '../../stages/hgrp/scenery';
+import {
+  type HGRPSceneryId,
+  lookOfHGRPScenery,
+  selectHGRPScenery,
+} from '../../stages/hgrp/scenery';
 import {
   addHGRPEnemy,
   type EnemySettings,
@@ -1373,8 +1377,8 @@ export function selectScenery(
   id: HGRPSceneryId | 'none',
   variant?: string,
 ): Promise<void> {
-  const scenery = HGRP_SCENERY.find((entry) => entry.id === id);
-  if (scenery && 'look' in scenery) selectLookPreset(scenery.look);
+  const look = lookOfHGRPScenery(id);
+  if (look) selectLookPreset(look);
   return selectHGRPScenery(world, id, variant);
 }
 

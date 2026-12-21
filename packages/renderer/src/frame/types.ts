@@ -405,6 +405,27 @@ export interface InstanceSurroundings {
   irradiance: Float32Array; // 7 × vec4
 }
 
+/**
+ * The indirect light baked at every place of a set, in place of the scene's one environment: how it
+ * is spread over the set, and its colour. How bright it is as a whole stays the scene's ambient
+ * intensity. The key light and the local lights are not in it. Past its probes the scene's
+ * environment lights as it does elsewhere.
+ */
+export interface InstanceIrradiance {
+  /**
+   * A registered 3D texture, RGBA half floats, `size` probes in x and y and three times `size` in z:
+   * the red, green and blue channels' slabs one after the other. A probe holds per channel the
+   * irradiance of a white surface facing n as `dot(rgba, (n, 1))`.
+   */
+  texture: string;
+  size: Vec3;
+  // World space: the first probe, and the way from one to the next along every axis
+  origin: Vec3;
+  spacing: number;
+  // The irradiance, by luminance, that stands for the scene's ambient intensity
+  reference: number;
+}
+
 // A texture of equal cells over a batch's base color, laid onto the mesh's second UV set: one
 // mesh showing a different picture per instance (an item's icon on a crate)
 export interface InstanceAtlas {
@@ -498,6 +519,8 @@ export interface InstanceBatch {
   emission?: InstanceEmission;
   // Lit by these in place of the scene's key light and environment: a glTF material's batch only
   surroundings?: InstanceSurroundings;
+  // Lit by it in place of the scene's environment: a glTF material's batch without surroundings
+  irradiance?: InstanceIrradiance;
   // World-space box around every instance: a batch with one is skipped while it lies outside
   // the camera's view; one without is always drawn
   bounds?: { min: Vec3; max: Vec3 };

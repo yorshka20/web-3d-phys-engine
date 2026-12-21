@@ -159,7 +159,14 @@ export interface HGRPSceneEntry {
   id: `scene:${string}`;
   name: string;
   file: string;
+  // The look it opens with
+  look?: string;
 }
+
+// The set the stage opens on, of an asset set that has it
+const OPENING_SCENE = 'indie_dg004';
+// The looks published scenes open with
+const SCENE_LOOKS: Readonly<Record<string, string>> = { [OPENING_SCENE]: 'day' };
 
 const LABEL_PREFIX = 'scenery:';
 // The circle about the camera's target a set is cleared from (its ground excepted), as a
@@ -218,9 +225,27 @@ export async function listHGRPScenes(): Promise<void> {
   const entries = (cut: boolean) =>
     scenes
       .filter(({ kind }) => (kind === HGRP_CUTSCENE_SCENE) === cut)
-      .map(({ id, name, file }): HGRPSceneEntry => ({ id: `scene:${id}`, name, file }));
+      .map(({ id, name, file }): HGRPSceneEntry => ({
+        id: `scene:${id}`,
+        name,
+        file,
+        look: SCENE_LOOKS[id],
+      }));
   cutsceneScenes = entries(true);
   hgrpScenery.setState({ scenes: entries(false) });
+}
+
+/** The set the stage opens on; none when the asset set does not have it. */
+export function openingHGRPScenery(): HGRPSceneryId | 'none' {
+  const id = `scene:${OPENING_SCENE}` as const;
+  return hgrpScenery.getState().scenes.some((entry) => entry.id === id) ? id : 'none';
+}
+
+/** The look a set opens with, when it names one. */
+export function lookOfHGRPScenery(id: HGRPSceneryId | 'none'): string | undefined {
+  const set = HGRP_SCENERY.find((entry) => entry.id === id);
+  if (set) return 'look' in set ? set.look : undefined;
+  return hgrpScenery.getState().scenes.find((entry) => entry.id === id)?.look;
 }
 
 // Selections run one after another, so a set is only ever removed once it is built: a set built
@@ -289,7 +314,7 @@ async function showHGRPScenery(
   if (scenery) floorSettings.mode = 'hidden';
   else if (shown.length > 0 && floorSettings.mode === 'hidden') floorSettings.mode = 'checker';
   applyFloorSettings();
-  setHGRPSky({ openAir: scenery?.sky ?? false });
+  setHGRPSky({ openAir: scenery?.sky ?? false, floating: false });
   if (!scenery) return;
 
   const parts: readonly ScenePart[] = scenery.parts;
@@ -333,8 +358,7 @@ const setLabel = (id: string, variant: string | undefined) =>
 
 // A published scene is placed with its spawn point on the stage's ground at the origin. One
 // without lights of its own is open to the sky (its windows and open courts show the
-// environment); a room is closed. It declares no ground: the cooked scene carries nothing that
-// tells a floor from a wall.
+// environment) and ends where its geometry does; a room is closed.
 async function showHGRPScene(
   world: World,
   entry: HGRPSceneEntry,
@@ -372,7 +396,7 @@ async function showHGRPScene(
     }
     floorSettings.mode = 'hidden';
     applyFloorSettings();
-    setHGRPSky({ openAir: !loaded.scene.lights });
+    setHGRPSky({ openAir: !loaded.scene.lights, floating: true });
     standing.back();
     addHGRPSceneLights(world, loaded, label);
     leaveRoom = applyRoomBloom(loaded.scene);
@@ -504,17 +528,17 @@ function cutsceneSet(
     show() {
       const stage = shownSet(world).map(switchOf);
       const { mode } = floorSettings;
-      const { openAir } = hgrpEnvironment;
+      const { openAir, floating } = hgrpEnvironment;
       for (const set of stage) set.off();
       floorSettings.mode = 'hidden';
       applyFloorSettings();
-      setHGRPSky({ openAir: !loaded.scene.lights });
+      setHGRPSky({ openAir: !loaded.scene.lights, floating: true });
       const unbloom = applyRoomBloom(loaded.scene);
       lights = addHGRPSceneLights(world, loaded, cutsceneSetLabel(loaded));
       standing.back();
       giveBack = () => {
         unbloom();
-        setHGRPSky({ openAir });
+        setHGRPSky({ openAir, floating });
         floorSettings.mode = mode;
         applyFloorSettings();
         for (const set of stage) set.back();

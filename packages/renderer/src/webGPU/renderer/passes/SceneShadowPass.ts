@@ -85,7 +85,7 @@ export class SceneShadowPass {
    */
   lookup(characters: boolean): ShadowLookup {
     const size = this.targets.getShadowMapSize();
-    const { strength, normalBias, depthBias } = sceneSettings.sceneShadow;
+    const { strength, normalBias, depthBias, fillStrength } = sceneSettings.sceneShadow;
     return {
       lightViewProj: this.lightViewProj,
       params: [1 / size, characters ? 1 : 0, strength, this.valid ? 1 : 0],
@@ -93,6 +93,7 @@ export class SceneShadowPass {
         (normalBias * 2 * this.radius) / size,
         depthBias * sceneSettings.worldUnitsPerMetre,
       ],
+      fillStrength: characters && this.valid ? fillStrength : 0,
     };
   }
 

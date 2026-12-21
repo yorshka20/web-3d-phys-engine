@@ -26,7 +26,11 @@ import {
   MATERIAL_BIND_GROUP_LAYOUT_ID,
   createEmptyShaderParamsBuffer,
 } from '../core/standardMaterialLayout';
-import { DEFAULT_CUBE_TEXTURE_ID, TextureManager } from '../core/TextureManager';
+import {
+  DEFAULT_CUBE_TEXTURE_ID,
+  DEFAULT_VOLUME_TEXTURE_ID,
+  TextureManager,
+} from '../core/TextureManager';
 import { BindGroupLayoutVisibility, BufferType, RenderBatch } from '../core/types';
 import type { GlobalUniforms } from '../types';
 import { advanceExposure } from './autoExposure';
@@ -911,6 +915,15 @@ export class WebGPURenderer implements IWebGPURenderer {
       bytesPerTexel: 4,
       cube: true,
       data: new Uint8Array(6 * 4),
+    });
+    this.textureManager.createRawTexture(persistent(DEFAULT_VOLUME_TEXTURE_ID), {
+      kind: 'raw',
+      format: 'rgba8unorm',
+      width: 1,
+      height: 1,
+      bytesPerTexel: 4,
+      depth: 1,
+      data: new Uint8Array(4),
     });
 
     console.log('[WebGPURenderer] Created default GLTF textures and samplers');

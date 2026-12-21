@@ -40,7 +40,7 @@ import { focusedHGRPCharacter, focusHGRPCharacter } from './focus';
 import { HGRP_LIGHT_PAGES, HGRPLightPage, setHGRPLightPage } from './lightPage';
 import { lookPresets } from './lookPresets';
 import { HGRPSceneRequest, parseHGRPSceneRequest } from './sceneRequest';
-import { HGRP_SCENERY, HGRPSceneryId, hgrpScenery } from './scenery';
+import { HGRP_SCENERY, HGRPSceneryId, hgrpScenery, openingHGRPScenery } from './scenery';
 import { chooseHGRPClipState, pickHGRPPlayingClip } from '@hgrp/prefabs/animator';
 import { ensureHGRPClip } from '@hgrp/prefabs/character';
 import { leaveHGRPWardrobe, wearHGRPItems } from './wardrobe';
@@ -307,6 +307,7 @@ export function installHGRPAutomation(world: World, opened: Promise<void>): Prom
     opened,
     parse: parseHGRPSceneRequest,
     apply: (request, waitFrames) => applyRequest(world, request, waitFrames),
+    opening: (request) => ({ scenery: openingHGRPScenery(), ...definedOf(request) }),
     characters: () =>
       hgrpStage.characters.map((character) => ({
         name: character.label,
@@ -346,6 +347,11 @@ async function logCompute(): Promise<void> {
       `  ${'forward'.padEnd(20)} ${(passes.forward ?? 0).toFixed(2)} ms`,
     ].join('\n'),
   );
+}
+
+// A parsed request names every field, those the URL leaves out as undefined
+function definedOf(request: HGRPSceneRequest): HGRPSceneRequest {
+  return Object.fromEntries(Object.entries(request).filter(([, value]) => value !== undefined));
 }
 
 function sceneryIds(): HGRPSceneryId[] {

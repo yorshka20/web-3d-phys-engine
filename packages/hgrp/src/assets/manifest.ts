@@ -152,6 +152,7 @@ export const HGRP_ASSET_KINDS = {
   scene: /^_scenes\/[^/]+\/scene\.json$/,
   sceneInstances: /^_scenes\/[^/]+\/instances\.bin$/,
   sceneReflection: /^_scenes\/[^/]+\/reflection\.bin$/,
+  sceneIrradiance: /^_scenes\/[^/]+\/irradiance\.bin$/,
   sceneMesh: /^_scenes\/meshes\/[^/]+\.glb$/,
   sceneTexture: /^_scenes\/textures\/[^/]+\.(?:png|ktx2)$/,
   // Cutscenes (hgrp-cook cutscene, formats/cutscene.ts): the list, each cutscene's timeline, and
