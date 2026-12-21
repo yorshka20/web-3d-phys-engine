@@ -13,6 +13,9 @@ const TOES_BEFORE = 0.45;
 // The share of the leg's length a shoe is off the ground at which its foot is in the air, and
 // only goes with the hips
 const IN_AIR = 0.15;
+// How far a foot points (radians from the line of the shin to the line from the ankle to the ball):
+// from the first on it gives way, and it never quite comes to the second
+const POINTED = [20 * (Math.PI / 180), 0] as const;
 
 interface Turn {
   node: number;
@@ -36,12 +39,24 @@ interface Foot {
   stood: Sole;
 }
 
+/** A foot and the ball of it, by node. */
+export interface FootJoints {
+  foot: number;
+  ball: number;
+}
+
+// An ankle, and the axis in the foot's own frame it bends about: its toes up is the positive turn
+interface Ankle extends FootJoints {
+  side: vec3;
+}
+
 /** A stance on a skeleton: the nodes its joints are, and the feet it stands on. */
 export interface Standing {
   root: number;
   drop: number;
   turns: readonly Turn[];
   feet: readonly Foot[];
+  ankles: readonly Ankle[];
   parents: Int32Array;
 }
 
@@ -113,10 +128,12 @@ function bindPose(
   return pose;
 }
 
+/** `feet`: the model's, whose ankles standPose can keep to what an ankle does. */
 export function bindStance(
   nodes: readonly RigNode[],
   skins: readonly GLTFSkin[],
   stance: WardrobeStance,
+  feet: readonly FootJoints[] = [],
 ): Standing {
   const index = (name: string) => nodes.findIndex((node) => node.name === name);
   const parents = nodeParents(nodes);
@@ -135,7 +152,14 @@ export function bindStance(
   turnJoints(stood, turns);
   const place = (pose: LocalPose, node: number) =>
     mat4.getTranslation(vec3.create(), modelMatrixOf(mat4.create(), pose, parents, node));
-  const feet = turns
+  const ankles = feet.map(({ foot, ball }): Ankle => {
+    const shin = vec3.clone(shod.translations.subarray(foot * 3, foot * 3 + 3));
+    const rest = quat.clone(shod.rotations.subarray(foot * 4, foot * 4 + 4));
+    vec3.transformQuat(shin, shin, quat.conjugate(rest, rest));
+    const side = vec3.cross(shin, shin, shod.translations.subarray(ball * 3, ball * 3 + 3));
+    return { foot, ball, side: vec3.normalize(side, side) };
+  });
+  const soles = turns
     .filter(({ hinge, node }) => hinge && parents[parents[parents[node]]] >= 0)
     .map(({ node: toes }): Foot => {
       const foot = parents[toes];
@@ -172,7 +196,7 @@ export function bindStance(
         stood: sole(stood, stance.drop),
       };
     });
-  return { root: index(stance.root), drop: stance.drop, turns, feet, parents };
+  return { root: index(stance.root), drop: stance.drop, turns, feet: soles, ankles, parents };
 }
 
 const matrix = mat4.create();
@@ -198,6 +222,36 @@ function raise(pose: LocalPose, { parents }: Standing, node: number, by: number)
     vec3.transformMat3(point, point, toParent);
   }
   for (let axis = 0; axis < 3; axis++) pose.translations[node * 3 + axis] += point[axis];
+}
+
+const shin = vec3.create();
+const along = vec3.create();
+const bend = quat.create();
+
+/**
+ * Keeps the ankles from pointing the feet farther than a foot goes. A clip made for boots that
+ * cover the ankle does, and what a higher heel turns the foot by comes on top.
+ */
+function limitAnkles({ translations, rotations }: LocalPose, ankles: readonly Ankle[]): void {
+  const [gives, never] = POINTED;
+  for (const { foot, ball, side } of ankles) {
+    const turned = rotations.subarray(foot * 4, foot * 4 + 4);
+    quat.copy(bend, turned as unknown as quat);
+    vec3.copy(shin, translations.subarray(foot * 3, foot * 3 + 3) as unknown as vec3);
+    vec3.transformQuat(shin, shin, quat.conjugate(bend, bend));
+    vec3.copy(along, translations.subarray(ball * 3, ball * 3 + 3) as unknown as vec3);
+    // Both seen from the foot's side
+    vec3.scaleAndAdd(shin, shin, side, -vec3.dot(shin, side));
+    vec3.scaleAndAdd(along, along, side, -vec3.dot(along, side));
+    vec3.cross(point, shin, along);
+    const angle = Math.atan2(vec3.dot(point, side), vec3.dot(shin, along));
+    if (angle >= gives) continue;
+    const range = gives - never;
+    const kept = never + range * Math.exp((angle - gives) / range);
+    quat.setAxisAngle(bend, side, kept - angle);
+    quat.multiply(bend, turned as unknown as quat, bend);
+    rotations.set(quat.normalize(bend, bend), foot * 4);
+  }
 }
 
 const hip = vec3.create();
@@ -281,12 +335,13 @@ function raiseFoot(pose: LocalPose, { parents }: Standing, leg: Foot, by: number
  * one on a heel, so where the clip tilts or lowers it, its toes go under the ground by more than
  * the shoe's did. The ankle gives first, until the sole is level; of what is left the hips take
  * up what both feet need, and the leg of the one that needs more bends. A foot in the air is
- * left to the clip.
+ * left to the clip, but for how far its ankle bends where that shows (`anklesShow`).
  */
-export function standPose(pose: LocalPose, standing: Standing): void {
-  const { root, drop, turns, feet, parents } = standing;
+export function standPose(pose: LocalPose, standing: Standing, anklesShow = false): void {
+  const { root, drop, turns, feet, ankles, parents } = standing;
   const shod = feet.map((foot) => lowest(pose, parents, foot.shod));
   turnJoints(pose, turns);
+  if (anklesShow) limitAnkles(pose, ankles);
   if (root < 0) return;
   if (drop !== 0) raise(pose, standing, root, -drop);
   if (feet.length === 0) return;
