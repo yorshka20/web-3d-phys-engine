@@ -18,7 +18,7 @@ import {
 } from '@ecs/entities/wardrobe';
 import { resolveGLTFModel } from '@ecs/systems/animation/skeletonModel';
 import { wardrobeItemId, wardrobeItems } from '@ecs/wardrobe/cooked';
-import type { BodyContour } from '@ecs/wardrobe/figure';
+import type { BodyContour, BodyEnd } from '@ecs/wardrobe/figure';
 import type {
   Outfit,
   WardrobeBody,
@@ -165,14 +165,7 @@ export const hgrpWardrobeAssetId = (rig: string, id: string) => `hgrp_wardrobe_$
 
 const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-const bodySeam = ({
-  node,
-  hides,
-  vertices,
-  places,
-  toned,
-  shares,
-}: HGRPWardrobeNeck): DressedBody['seam'] => ({
+const bodySeam = ({ node, hides, vertices, places, toned, shares }: HGRPWardrobeNeck): BodyEnd => ({
   node,
   hides: bytesOf(hides),
   vertices: new Uint32Array(bytesOf(vertices).buffer),
@@ -285,6 +278,7 @@ export async function openHGRPWardrobe(
         shape: unclothed(body.body),
         shared: followsHGRPBody,
         stance: body.base ? index.base?.stance : undefined,
+        ownSource,
         seam: body.base && index.base?.neck ? bodySeam(index.base.neck) : undefined,
         figures:
           body.base && index.base?.grid ? { grid: index.base.grid, drawn: new Map() } : undefined,
@@ -366,7 +360,7 @@ async function loadWardrobeModel(
   });
   const model = AssetLoader.getAssetData<'gltf'>(assetId);
   if (!model) throw new Error(`[hgrp] wardrobe model ${id} loaded but is not registered`);
-  return { assetId, model, preset, textures };
+  return { assetId, home, model, preset, textures };
 }
 
 // Puts the rig's base body on stage under the character's head: from here on the character is
@@ -403,6 +397,7 @@ async function enterWardrobe(
     shared: followsHGRPBody,
     lead: SELF,
     stance: base.stance,
+    ownSource: wardrobe.ownSource,
     seam: neck && bodySeam(neck),
     figures: base.grid && {
       grid: base.grid,
@@ -488,15 +483,17 @@ export async function loadHGRPWardrobeModel(
   const known = wardrobe.models.get(id);
   if (known) return known;
   const dressed = wardrobe.dressed!;
-  const { assetId, model, preset, textures } = await loadWardrobeModel(
+  const { assetId, home, model, preset, textures } = await loadWardrobeModel(
     content,
     wardrobe,
     id,
     priority,
   );
-  // The chains of a garment cut from a character's own clothes are those of that character's cloth
+  // The chains of a garment cut from a character's own clothes are those of that character's cloth,
+  // which a model fitted to another build brings as it is on that body
   const clothFile = id.startsWith(OWN_PREFIX)
-    ? content.assets.file(`${id.slice(OWN_PREFIX.length)}/cloth.json`)
+    ? (content.assets.file(hgrpWardrobeFiles(home, id).cloth) ??
+      content.assets.file(`${id.slice(OWN_PREFIX.length)}/cloth.json`))
     : undefined;
   const cloth = clothFile && (await readJson<ClothJson>(clothFile));
   const again = wardrobe.models.get(id);
@@ -507,7 +504,9 @@ export async function loadHGRPWardrobeModel(
     id,
     assetId,
     model,
-    ofWearer(wardrobeItems(id, preset.garments), wardrobe.ownSource),
+    ofWearer(wardrobeItems(id, preset.garments), wardrobe.ownSource).map((item) =>
+      item.slot === HGRP_FACE_SLOT && preset.neck ? { ...item, seam: bodySeam(preset.neck) } : item,
+    ),
     {
       // The character's own clothes move by every joint its clips key, their own chains too;
       // another character's face by the joints of a face besides, which the set names alike
@@ -650,12 +649,11 @@ interface NeckMatch {
   depth: readonly [number, number];
 }
 
-// Under a face that is not the character's own one tone is known, the mean about the neck
+// Under a face that brings no neck for the body one tone is known, the mean about the neck
 function neckMatch(wardrobe: HGRPWardrobe, worn?: HGRPWornModel['preset']): NeckMatch | undefined {
-  const neck = neckOf(wardrobe);
-  if (!worn && neck?.tones && neck.depth && wardrobe.neckTones) {
-    return { own: neck.tones, to: wardrobe.neckTones, depth: neck.depth };
-  }
+  const neck = worn?.neck ?? neckOf(wardrobe);
+  const tones = worn ? worn.neck && worn.neckTones : wardrobe.neckTones;
+  if (neck?.tones && neck.depth && tones) return { own: neck.tones, to: tones, depth: neck.depth };
   const to = worn ? worn.neckTone : wardrobe.neckTone;
   if (!neck?.tone || !to) return undefined;
   return {

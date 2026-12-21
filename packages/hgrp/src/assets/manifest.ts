@@ -69,11 +69,11 @@ export const HGRP_ASSET_KINDS = {
   // prefabs/modeModels.ts): per model its glb and preset; the textures are the character's
   modeModel: inCharacter(String.raw`modes/[^/]+/(?:[^/]+\.glb|preset\.json)`),
   // The character as a body a wardrobe is worn on (hgrp-cook wardrobe, formats/wardrobe.ts), and
-  // the wardrobes by rig: each the catalog, and per model worn from its glb and preset; the
-  // textures are shared
+  // the wardrobes by rig: each the catalog, and per model worn from its glb and preset, and its
+  // cloth where it is not the character's as it is; the textures are shared
   wardrobeBody: inCharacter(String.raw`wardrobe\.json`),
   wardrobeIndex: /^_wardrobe\/[^/]+\/index\.json$/,
-  wardrobeModel: /^_wardrobe\/[^/]+\/[^/]+\/(?:[^/]+\.glb|preset\.json)$/,
+  wardrobeModel: /^_wardrobe\/[^/]+\/[^/]+\/(?:[^/]+\.glb|preset\.json|cloth\.json)$/,
   wardrobeTexture: /^_wardrobe\/textures\/[^/]+\.(?:png|ktx2)$/,
   clip: new RegExp(String.raw`^(?:_common/[^/]+|${CHARACTER})/clips/[^/]+\.glb$`),
   weaponIndex: /^_weapons\/index\.json$/,

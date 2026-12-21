@@ -160,6 +160,10 @@ export interface HGRPWardrobePreset extends HGRPPreset {
   figure?: HGRPFigure;
   // Its skin where its neck ends, of a base body: `neckTone` of the body it is worn under
   neckTone?: readonly [number, number, number];
+  neckTones?: HGRPNeckTones;
+  // How the base body ends under its face, on the body this model is fitted to; absent, as under
+  // the wearer's own
+  neck?: HGRPWardrobeNeck;
   // The wearer's skin where this model meets it, of a model fitted to one character: what its
   // skin is matched to in place of the wearer's tone over its whole body
   wearerTone?: readonly [number, number, number];
@@ -185,6 +189,7 @@ export function hgrpWardrobeFiles(rig: string, id: string) {
   return {
     model: `${dir}/${id}.glb`,
     preset: `${dir}/preset.json`,
+    cloth: `${dir}/cloth.json`,
   };
 }
 

@@ -21,7 +21,7 @@ import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
 import {
   type BodyContour,
-  type BodySeam,
+  type BodyEnd,
   type FigureGrid,
   type FigureShape,
   refigured,
@@ -80,6 +80,9 @@ export interface DressedBody {
   // How the body stands on its bare feet, where its clips were made for heels: the stance while
   // no item worn brings one
   stance?: WardrobeStance;
+  // The source of the shoes its clips were made in: in any others, and on bare feet, its ankles are
+  // kept to what an ankle does
+  ownSource?: string;
   // The body is the one a skeleton's characters share, drawn in the figure of the one who wears
   // it (`wearer`; the body's own where absent), and so is what is worn on it
   figures?: {
@@ -91,7 +94,7 @@ export interface DressedBody {
   };
   // How the body ends at the wearer's head: the vertices it draws elsewhere and its triangles
   // under the head, a bit each
-  seam?: BodySeam & { hides: Uint8Array };
+  seam?: BodyEnd;
   sources: Map<string, WardrobeSource>;
 }
 
@@ -243,14 +246,17 @@ const WHOLE = '\u0000whole';
 function bodyGeometry(
   dressed: DressedBody,
   instance: number,
-  seam: DressedBody['seam'],
+  seam: BodyEnd | undefined,
+  head: string | undefined,
 ): GeometryData | undefined {
   const { figures, model } = dressed;
   if (!seam || nodeName(model, instance) !== seam.node) {
     // Whole, it is another geometry than ended at the seam
     return inFigure(dressed, dressed.seam && !seam ? WHOLE : '', { model }, instance);
   }
-  const drawn = figures?.drawn.get(`:${instance}`);
+  // Under the source of the head it ends at, whose it goes with
+  const key = `${head ? `${head}:end` : ''}:${instance}`;
+  const drawn = figures?.drawn.get(key);
   if (drawn) return drawn;
   const { geometry } = model.meshes[model.instances[instance].meshIndex].primitives[0];
   const ended = seamed(geometry, seam);
@@ -265,7 +271,7 @@ function bodyGeometry(
       figures.contour?.body,
       ended,
     ) ?? ended;
-  figures.drawn.set(`:${instance}`, figured);
+  figures.drawn.set(key, figured);
   return figured;
 }
 
@@ -336,14 +342,20 @@ function follow(
 }
 
 // Stands `entity` in `stance`, or as its clips have it
-function stand(dressed: DressedBody, entity: Entity, stance: WardrobeStance | undefined): void {
+function stand(
+  dressed: DressedBody,
+  entity: Entity,
+  stance: WardrobeStance | undefined,
+  anklesShow = false,
+): void {
   const standing = entity.tryGetComponent(StanceComponent);
   if (!stance) {
     if (standing) entity.removeComponent(StanceComponent.componentName);
   } else if (standing) {
     standing.stance = stance;
+    standing.anklesShow = anklesShow;
   } else {
-    entity.addComponent(dressed.world.createComponent(StanceComponent, { stance }));
+    entity.addComponent(dressed.world.createComponent(StanceComponent, { stance, anklesShow }));
   }
 }
 
@@ -419,8 +431,10 @@ export function dressBody(
 
   const replaced = new Set(worn.flatMap((item) => item.replaces ?? []));
   const hidden = hiddenBody(shape, worn);
-  // A head that brings its neck joins the body where its own cover ends, not at the seam
-  const seam = worn.some((item) => item.neck) ? undefined : dressed.seam;
+  // A head that brings its neck joins the body where its own cover ends, not at the seam; another
+  // character's that the body goes up to joins it at that one's
+  const head = worn.find((item) => item.seam);
+  const seam = worn.some((item) => item.neck) ? undefined : (head?.seam ?? dressed.seam);
   seam?.hides.forEach((bits, i) => (hidden[i] |= bits));
   const bared = baredBody(shape, worn);
   shedLayers(shape, worn, hidden, bared);
@@ -433,19 +447,21 @@ export function dressBody(
     const kept = hiddenNodes.has(name) ? undefined : showing.get(name);
     bodyRender.setInstanceWorn(instance, kept !== undefined);
     const entire = kept?.length === whole.get(name);
-    const figured = kept && bodyGeometry(dressed, instance, seam);
+    const figured = kept && bodyGeometry(dressed, instance, seam, head?.source);
     drawTriangles(body, model, instance, entire ? undefined : kept, figured);
   });
 
   // In shoes it stands as they need, whatever feet are in them
   const standing = worn.filter((item) => item.stance);
-  const stance = (standing.find((item) => !item.body) ?? standing[0])?.stance ?? dressed.stance;
+  const stands = standing.find((item) => !item.body) ?? standing[0];
+  const stance = stands?.stance ?? dressed.stance;
+  const anklesShow = dressed.ownSource !== undefined && stands?.source !== dressed.ownSource;
   if (dressed.lead === undefined && dressed.leadSlot === undefined) {
     for (const source of sources) {
       follow(dressed, source.entity, body, source.shared);
       simulate(source, true);
     }
-    stand(dressed, body, stance);
+    stand(dressed, body, stance, anklesShow);
     return { worn };
   }
   const lead =
@@ -458,7 +474,7 @@ export function dressBody(
   }
   follow(dressed, body, leader?.entity);
   for (const entity of [body, ...sources.map((source) => source.entity)]) {
-    stand(dressed, entity, entity === leader?.entity ? stance : undefined);
+    stand(dressed, entity, entity === leader?.entity ? stance : undefined, anklesShow);
   }
   return { worn, leader };
 }

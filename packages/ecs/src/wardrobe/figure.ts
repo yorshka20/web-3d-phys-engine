@@ -135,11 +135,12 @@ function addMove(
 }
 
 // The part that moves each joint of a skin: its own, or for a joint of a garment's own the one it
-// hangs on
+// hangs on. A bone woven between two chains is outside the hierarchy: it hangs as the nearer does
 function partsOfSkin(grid: FigureGrid, model: GLTFModel, skinIndex: number): string[] {
   const nodes = model.nodes ?? [];
   const parentOf = new Map<number, number>();
   nodes.forEach(({ children }, parent) => children.forEach((child) => parentOf.set(child, parent)));
+  for (const { node, a, b, t } of model.derivedNodes ?? []) parentOf.set(node, t < 0.5 ? a : b);
   return model.skins![skinIndex].joints.map((joint) => {
     let at: number | undefined = joint;
     while (at !== undefined) {
@@ -163,6 +164,9 @@ export interface BodySeam {
   toned?: Uint32Array;
   shares?: Uint8Array;
 }
+
+/** How a body ends at a head: what lies elsewhere there and its triangles under the head, a bit each. */
+export type BodyEnd = BodySeam & { hides: Uint8Array };
 
 /** A geometry with the vertices of `seam` where it has them. */
 export function seamed(

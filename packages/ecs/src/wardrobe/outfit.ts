@@ -3,6 +3,7 @@
  * body and of the items is drawn under an outfit. Nothing here knows a game or an entity: a set's
  * reader gives the body and the items, entities/wardrobe.ts draws what these functions answer.
  */
+import type { BodyEnd } from './figure';
 
 /** A complete body's triangles, numbered across the mesh nodes that draw it. */
 export interface WardrobeBody {
@@ -88,6 +89,8 @@ export interface WardrobeItem {
   sheds?: readonly string[];
   // A head with the neck that joins it to the body whole: the body is not ended at its seam
   neck?: boolean;
+  // A head the body goes up to: how it ends there, in the place of at the wearer's own
+  seam?: BodyEnd;
   // What it takes of other sources' nodes while worn (of a face, the brow that stands out of a
   // hair made on another head): by source and node, a bit for each of the node's triangles
   takes?: Readonly<Record<string, Readonly<Record<string, TakenTriangles>>>>;
