@@ -16,6 +16,7 @@ import { BufferManager } from '../core/BufferManager';
 import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../core/decorators';
 import { GPUPassTimer } from '../core/GPUPassTimer';
 import { InstanceManager } from '../core/InstanceManager';
+import type { GPUFailure } from '../core/GPUFailure';
 import type { FamilyForwardStage, MaterialFamilies, MaterialFamily, RendererExtensions } from '../core/materialFamily';
 import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { initializeRendererServices, provideRendererServices } from '../core/services';
@@ -263,16 +264,18 @@ export class WebGPURenderer implements IWebGPURenderer {
     name: string,
     canvas: HTMLCanvasElement,
     extensions: RendererExtensions = {},
+    onDeviceLost?: (failure: GPUFailure) => void,
   ): Promise<WebGPURenderer> {
     const context = new WebGPUContext();
     await context.initialize(canvas, {
       powerPreference: 'high-performance',
-      requiredFeatures: ['timestamp-query'],
-      optionalFeatures: [...COMPRESSED_TEXTURE_FEATURES, 'depth32float-stencil8'],
-      requiredLimits: {
-        maxStorageBufferBindingSize: 1024 * 1024 * 64, // 64MB
-        maxComputeWorkgroupStorageSize: 32768,
-      },
+      optionalFeatures: [
+        ...COMPRESSED_TEXTURE_FEATURES,
+        'depth32float-stencil8',
+        // Pass timings only (GPUPassTimer)
+        'timestamp-query',
+      ],
+      onDeviceLost,
     });
     AssetLoader.compressedTextureTarget = compressedTextureTarget(context.getDevice().features);
 

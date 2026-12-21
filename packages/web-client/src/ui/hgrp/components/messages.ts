@@ -70,6 +70,40 @@ const en = {
   load: {
     openingStage: 'Opening the stage',
     stageFailed: 'The stage did not open',
+    gpu: {
+      reload: 'Reload the page',
+      detail: 'Error',
+      unsupported: {
+        title: 'This browser has no WebGPU',
+        about: 'The viewer draws with WebGPU, which this browser does not offer.',
+        steps: [
+          'Update the browser to its latest version, then restart it.',
+          'If it still fails, open this page in a current desktop Chrome or Edge.',
+          'Opened inside a chat app? Open the link in the system browser instead.',
+        ],
+      },
+      unavailable: {
+        title: 'The browser could not reach the GPU',
+        about:
+          'WebGPU is there, but the browser gives it no graphics card. This can follow a browser update or a graphics crash, and a restart often clears it.',
+        steps: [
+          'Quit the browser completely (every window, not just this tab; on a Mac, ⌘Q), then open this page again.',
+          'Turn on “Use graphics acceleration when available” in the browser settings (Chrome: chrome://settings/system), then restart it.',
+          'Update the graphics driver and the system. In Chrome, chrome://gpu shows whether WebGPU is available.',
+          'If it still fails, try a current desktop Chrome or Edge.',
+        ],
+      },
+      lost: {
+        title: 'The connection to the GPU was lost',
+        about:
+          'The picture has stopped: the graphics driver restarted, or video memory ran out. Reloading starts the stage again.',
+        steps: [
+          'Reload the page.',
+          'If it happens again, close other pages and programs that use the graphics card, and bring fewer characters on stage.',
+          'If the page no longer opens after reloading, quit the browser completely and open it again.',
+        ],
+      },
+    },
     renderer: 'Renderer',
     assetSet: 'Asset list',
     stepRunning: 'loading…',
@@ -931,6 +965,39 @@ const zh: Messages = {
   load: {
     openingStage: '正在打开舞台',
     stageFailed: '舞台没能打开',
+    gpu: {
+      reload: '重新加载页面',
+      detail: '错误信息',
+      unsupported: {
+        title: '这个浏览器不支持 WebGPU',
+        about: '查看器用 WebGPU 绘制画面，当前浏览器没有提供这项功能。',
+        steps: [
+          '把浏览器更新到最新版本，然后重启浏览器。',
+          '仍然不行，请换用最新的桌面版 Chrome 或 Edge 打开本页。',
+          '如果是在微信、QQ 等应用里打开的，请改用系统浏览器打开链接。',
+        ],
+      },
+      unavailable: {
+        title: '浏览器没能连上显卡',
+        about:
+          '浏览器支持 WebGPU，但没有找到可用的显卡。浏览器更新后或显卡进程崩溃后可能出现这种情况，重启浏览器通常可以恢复。',
+        steps: [
+          '完全退出浏览器再重新打开本页：要关闭所有窗口，不只是这个标签页；Mac 上按 ⌘Q。',
+          '在浏览器设置里打开「使用图形加速功能（如果可用）」（Chrome 地址：chrome://settings/system），然后重启浏览器。',
+          '更新显卡驱动和系统。Chrome 可以在 chrome://gpu 查看 WebGPU 是否可用。',
+          '仍然不行，请换用最新的桌面版 Chrome 或 Edge。',
+        ],
+      },
+      lost: {
+        title: '与显卡的连接中断了',
+        about: '画面已经停止，可能是显卡驱动重启或显存不足。重新加载页面可以重新打开舞台。',
+        steps: [
+          '重新加载页面。',
+          '如果反复出现，请关闭其他占用显卡的网页和程序，并减少同时上场的角色。',
+          '如果重新加载后打不开，请完全退出浏览器再重新打开。',
+        ],
+      },
+    },
     renderer: '渲染器',
     assetSet: '素材列表',
     stepRunning: '载入中…',

@@ -5,6 +5,7 @@ import { useStore } from 'zustand';
 import { bootStatus, isBooted } from '../../app/bootStatus';
 import { wardrobeLoads } from '../../stages/wardrobeLoad';
 import { type Messages, useMessages } from '../hgrp/components/messages';
+import { GPUFailureDialog, gpuFailureText } from './GPUFailureDialog';
 import { setLoadFraction, type SetProgress } from './setProgress';
 
 /** A load as the model loader reports it, and a stage's setting up of what it loaded after. */
@@ -83,16 +84,19 @@ export function LoadCard({
 
 /** What the page is still opening its stage with, or why the stage will not open. */
 export function BootCard() {
-  const { renderer, assets, error } = useStore(bootStatus);
+  const { renderer, assets, error, gpuFailure } = useStore(bootStatus);
   const t = useMessages().load;
   if (error) {
     return (
       <div className="hgrp-load-toast hgrp-glass-panel" role="alert">
         <div className="hgrp-load-toast-row">
           <TriangleAlert size={13} />
-          <span className="hgrp-load-toast-name">{t.stageFailed}</span>
+          <span className="hgrp-load-toast-name">
+            {gpuFailure ? gpuFailureText(gpuFailure, t.gpu).title : t.stageFailed}
+          </span>
         </div>
         <LoadDetail>{error}</LoadDetail>
+        {gpuFailure && <GPUFailureDialog reason={gpuFailure} error={error} />}
       </div>
     );
   }

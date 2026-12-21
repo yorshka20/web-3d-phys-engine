@@ -824,6 +824,22 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
   color: var(--hgrp-text-muted);
 }
 
+.hgrp-gpu-failure-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* What the visitor sends along when they ask for help */
+.hgrp-gpu-failure-error {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .hgrp-roster-opening {
   display: flex;
   align-items: center;

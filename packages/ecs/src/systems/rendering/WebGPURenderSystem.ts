@@ -52,6 +52,7 @@ import {
 } from '@renderer/frame/types';
 import { GeometryData, GeometryFactory } from '@renderer/geometry/GeometryFactory';
 import { pmxMaterialRouting } from '@renderer/material/types';
+import type { GPUFailure } from '@renderer/webGPU/core/GPUFailure';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
 import { createWebGPURenderer } from '@renderer/webGPU/create';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -159,6 +160,7 @@ export class WebGPURenderSystem extends System {
   constructor(
     rootElement: HTMLElement,
     private readonly rendererExtensions: RendererExtensions = {},
+    private readonly onDeviceLost?: (failure: GPUFailure) => void,
     bgImage?: HTMLImageElement,
   ) {
     super('WebGPURenderSystem', SystemPriorities.RENDER, 'render', { clock: 'presentation' });
@@ -207,6 +209,7 @@ export class WebGPURenderSystem extends System {
       'webgpu-renderer',
       this.canvas,
       this.rendererExtensions,
+      this.onDeviceLost,
     );
     this.setRenderer(renderer);
     this.world.onEntityRemoved.subscribe(this.releaseEntity);

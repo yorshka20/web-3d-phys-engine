@@ -31,7 +31,7 @@ import { createBackdrop, floorSettings } from '../stages/backdrop';
 import { CAMERA_HANDLING_PARAMS } from '../ui/camera/handling';
 import { installCameraViews } from '../ui/camera/views';
 import { registerShortcut } from '../ui/shortcuts';
-import { bootStatus } from './bootStatus';
+import { bootStatus, reportStageFailure } from './bootStatus';
 
 // What every page entry shares: the engine systems, the camera, the floor and the debug chrome,
 // around one stage the entry picks.
@@ -75,13 +75,12 @@ export async function bootApp(options: AppOptions): Promise<Game> {
   try {
     return await openApp(options);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    bootStatus.setState({ error: message });
+    reportStageFailure(error);
     // Still up when it failed before there was a UI to say so
     const splash = document.getElementById('boot-splash');
     if (splash) {
       splash.className = 'failed';
-      splash.textContent = message;
+      splash.textContent = bootStatus.getState().error;
     }
     throw error;
   }
@@ -117,7 +116,14 @@ async function openApp({
       environmentSystems(),
       audioSystems(),
       cameraSystems({ targetIndicator }),
-      renderSystems({ rootElement, rendererExtensions }),
+      renderSystems({
+        rootElement,
+        rendererExtensions,
+        onDeviceLost: (failure) => {
+          game.getGameLoop().stop();
+          reportStageFailure(failure);
+        },
+      }),
     ]),
   );
   if (targetIndicator) {
