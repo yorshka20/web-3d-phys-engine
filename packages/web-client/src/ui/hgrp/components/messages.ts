@@ -103,6 +103,22 @@ const en = {
       debug: 'Debug',
       export: 'Export',
     },
+    about: {
+      stage:
+        'How the picture looks: save and switch lighting presets, adjust lighting and shadows, exposure and grading, anti-aliasing, sharpening and bloom.',
+      scene:
+        'What is around the characters: the set, rain, snow and wind, the sky and ambient light, the background and floor.',
+      character:
+        'Each character on stage: the light rig, placement and weapon, cloth and physique, the wardrobe, materials.',
+      camera:
+        'Quick views, field of view and orbit; third-person control of the focused character starts here too.',
+      physics:
+        'Things to play with: enemies and objects to shatter, cubes, leaves, fire, clouds and attractors.',
+      mmd: 'Play a local .vmd motion on the focused character, or cut and join several in the editor.',
+      export:
+        'Save a PNG, transparent if you like, record the screen, or record your play and render it to video afterwards.',
+      debug: 'For developers: shading debug views and the ECS entity list.',
+    },
   },
   corner: {
     ariaLabel: 'Control mode, settings and about',
@@ -162,11 +178,17 @@ const en = {
     close: 'Close settings',
     groups: {
       display: 'Quality & performance',
+      opening: 'Opening the page',
       camera: 'Camera handling',
       characters: 'Characters & control',
       bodies: 'Base bodies',
       sound: 'Sound',
+      inspector: 'Inspector guide',
     },
+    openingScene: 'Default scene',
+    openingSite: (name: string) => `Site default (${name})`,
+    openingHint:
+      'Shown from the next time you open the page. To change the scene now, use the Scene tab of the inspector.',
     bodyOwn: "The body's own",
     bodiesHint:
       'Each build has its own, shared by every character of it: what shows where one wears nothing there, once it has changed clothes.',
@@ -175,6 +197,8 @@ const en = {
     volume: 'Volume',
     volumes: { muted: 'Mute', master: 'Everything', voice: 'Voices', effect: 'Effects' },
     intro: 'Kept in this browser for every visit, whatever scene or look is up.',
+    inspectorIntro:
+      'The inspector is the panel on the right that adjusts what is on stage now. Open it with P or the button in the corner; click a row to go to that tab.',
     reset: 'Restore defaults',
     quality: 'Picture quality',
     antiAliasing: { off: 'Off', fxaa: 'FXAA', taa: 'TAA', 'taa+fxaa': 'TAA + FXAA' },
@@ -939,6 +963,16 @@ const zh: Messages = {
       debug: '调试',
       export: '导出',
     },
+    about: {
+      stage: '调整画面效果：保存和切换光照预设，调光照与阴影、曝光与调色、抗锯齿、锐化和泛光。',
+      scene: '布置角色周围的环境：切换布景，调雨雪和风、天空与环境光、背景与地面。',
+      character: '设置场上的每个角色：灯光组、摆放与武器、布料与体格、衣柜换装、材质。',
+      camera: '切换快捷视角，调视野和机位；也从这里进入第三人称操控。',
+      physics: '往场景里放可以互动的东西：可击碎的敌人和物体、方块、落叶、火、云、吸引子。',
+      mmd: '在当前角色上播放本地的 .vmd 动作，或打开编辑器剪辑、拼接多段动作。',
+      export: '保存 PNG 截图（可透明背景）、实时录屏，或录下操作后再渲染成视频。',
+      debug: '供开发时使用：着色调试视图和 ECS 实体列表。',
+    },
   },
   corner: {
     ariaLabel: '操控模式、设置与关于',
@@ -997,11 +1031,16 @@ const zh: Messages = {
     close: '关闭设置',
     groups: {
       display: '画质与性能',
+      opening: '打开页面时',
       camera: '相机操作',
       characters: '角色与操控',
       bodies: '素体部位',
       sound: '声音',
+      inspector: '检查器介绍',
     },
+    openingScene: '默认场景',
+    openingSite: (name) => `网站默认（${name}）`,
+    openingHint: '下次打开页面时生效。想现在就换场景，请到检查器的「场景」页。',
     bodyOwn: '素体自带',
     bodiesHint:
       '每个体型单独设置，同体型的所有角色共用。角色换过装后，没穿东西的部位显示这里选的。',
@@ -1010,6 +1049,8 @@ const zh: Messages = {
     volume: '音量',
     volumes: { muted: '静音', master: '总音量', voice: '语音', effect: '音效' },
     intro: '保存在此浏览器中，每次打开都生效，不随场景或光照预设改变。',
+    inspectorIntro:
+      '检查器是右侧的面板，用来调整当前舞台上的内容。按 P 或点角落里的检查器按钮打开；点下面任意一行可直接打开对应的标签页。',
     reset: '恢复默认',
     quality: '画质',
     antiAliasing: { off: '关闭', fxaa: 'FXAA', taa: 'TAA', 'taa+fxaa': 'TAA + FXAA' },

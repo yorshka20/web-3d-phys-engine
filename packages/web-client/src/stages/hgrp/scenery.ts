@@ -235,10 +235,21 @@ export async function listHGRPScenes(): Promise<void> {
   hgrpScenery.setState({ scenes: entries(false) });
 }
 
-/** The set the stage opens on; none when the asset set does not have it. */
-export function openingHGRPScenery(): HGRPSceneryId | 'none' {
+/**
+ * The set the stage opens on: the one the user chose, else the stage's own; none when the asset
+ * set does not have it.
+ */
+export function openingHGRPScenery(chosen?: HGRPSceneryId | 'none'): HGRPSceneryId | 'none' {
+  if (chosen !== undefined && hasHGRPScenery(chosen)) return chosen;
   const id = `scene:${OPENING_SCENE}` as const;
-  return hgrpScenery.getState().scenes.some((entry) => entry.id === id) ? id : 'none';
+  return hasHGRPScenery(id) ? id : 'none';
+}
+
+function hasHGRPScenery(id: HGRPSceneryId | 'none'): boolean {
+  return (
+    id === 'none' ||
+    [...HGRP_SCENERY, ...hgrpScenery.getState().scenes].some((entry) => entry.id === id)
+  );
 }
 
 /** The look a set opens with, when it names one. */

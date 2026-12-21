@@ -244,11 +244,12 @@ import { keepEqual } from './keepEqual';
 import { connectPreferences } from './preferences';
 import { isUIHidden, onUIHiddenChange } from '../visibility';
 
-const INSPECTOR_TABS = [
+// In the order the inspector shows them
+export const INSPECTOR_TABS = [
   'stage',
+  'scene',
   'character',
   'camera',
-  'scene',
   'physics',
   'mmd',
   'export',
@@ -364,6 +365,8 @@ export interface WorkbenchLayoutState {
   ownClipsCloth: boolean | undefined;
   borrowedClipsCloth: boolean | undefined;
   stateMachineOpen: boolean;
+  // The set the page opens on, as the user chose it; unset, the stage's own
+  openingScenery: HGRPSceneryId | 'none' | undefined;
 }
 
 const LAYOUT_STORAGE_KEY = 'hgrp-workbench-layout-v2';
@@ -384,6 +387,7 @@ function layoutDefaults(): WorkbenchLayoutState {
     ownClipsCloth: undefined,
     borrowedClipsCloth: undefined,
     stateMachineOpen: true,
+    openingScenery: undefined,
   };
 }
 
@@ -425,6 +429,9 @@ function readLayoutMemory(): WorkbenchLayoutState {
         typeof parsed.stateMachineOpen === 'boolean'
           ? parsed.stateMachineOpen
           : defaults.stateMachineOpen,
+      // Whether there is such a set is known once the asset set is open (openingHGRPScenery)
+      openingScenery:
+        typeof parsed.openingScenery === 'string' ? parsed.openingScenery : defaults.openingScenery,
     };
   } catch {
     return defaults;
@@ -904,6 +911,11 @@ export function resetDisplayLayout(): void {
   setPhysicsRate(defaults.physicsRate);
   setFpsVisible(defaults.fpsVisible);
   setCutsceneLevels(defaults.cutsceneLevels);
+}
+
+/** Chooses the set the page opens on from the next visit; undefined goes back to the stage's own. */
+export function setOpeningScenery(id: HGRPSceneryId | 'none' | undefined): void {
+  setLayout({ openingScenery: id });
 }
 
 export function resetClipCloth(): void {

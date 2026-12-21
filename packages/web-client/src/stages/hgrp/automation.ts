@@ -22,6 +22,7 @@ import {
   setAboutOpen,
   setPlaybackPlaying,
   setStageGlobalScale,
+  workbench,
 } from '../../ui/hgrp/store';
 import { WARDROBE_HEAD_SLOTS } from '../../ui/hgrp/wardrobeNames';
 import {
@@ -307,7 +308,10 @@ export function installHGRPAutomation(world: World, opened: Promise<void>): Prom
     opened,
     parse: parseHGRPSceneRequest,
     apply: (request, waitFrames) => applyRequest(world, request, waitFrames),
-    opening: (request) => ({ scenery: openingHGRPScenery(), ...definedOf(request) }),
+    opening: (request) => ({
+      scenery: openingHGRPScenery(workbench.getState().layout.openingScenery),
+      ...definedOf(request),
+    }),
     characters: () =>
       hgrpStage.characters.map((character) => ({
         name: character.label,

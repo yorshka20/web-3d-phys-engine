@@ -1600,6 +1600,38 @@ body:not(.ui-hidden):has(.hgrp-cutscene-bar) {
   color: var(--hgrp-text-muted);
 }
 
+.hgrp-inspector-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -8px;
+}
+
+.hgrp-inspector-guide-row {
+  display: flex;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--hgrp-radius-sm);
+  background: transparent;
+  color: var(--hgrp-text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hgrp-inspector-guide-row:hover {
+  background: var(--hgrp-surface-hover);
+}
+
+.hgrp-inspector-guide-name {
+  flex: 0 0 64px;
+  font-weight: 600;
+  color: var(--hgrp-text);
+}
+
 @media (max-width: 560px) {
   .hgrp-settings-body {
     flex-direction: column;
