@@ -35,7 +35,8 @@ const WEIGHT_FALL_RATE = 6;
  *
  * It runs on the presentation clock: while the world's time is stopped the pose and the
  * character hold still, and the cloth keeps settling onto them at the frame's pace. Otherwise
- * it steps with the world's time, scale included.
+ * it steps with the world's time, scale included. A frame in which no time passes at all (a
+ * still) shows the cloth in its animated pose.
  */
 export class ClothSystem extends System {
   // Per rig and clip, which particles the clip animates: the weight curve asks the garment to
@@ -154,8 +155,8 @@ export class ClothSystem extends System {
 
     // Where a world-fixed point of last frame now sits in model space: last world, then this
     // frame's inverse
-    let reset = !cloth.hasPrevious;
-    if (cloth.hasPrevious) {
+    let reset = !cloth.hasPrevious || deltaTime <= 0;
+    if (!reset) {
       mat4.multiply(this.delta, this.inverse, cloth.previousWorld);
       mat4.getRotation(this.rotation, this.delta);
       mat4.getTranslation(this.translation, this.delta);
