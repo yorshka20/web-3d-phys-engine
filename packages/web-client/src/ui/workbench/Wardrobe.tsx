@@ -63,6 +63,8 @@ export interface WardrobeFieldsProps {
   isOutfit?: (source: string) => boolean;
   // What the row that picks everything of one source is called, where a slot has the usual name
   wholeName?: string;
+  // Told of the rows that change the whole: how what they change differs
+  wholeHint?: string;
   // A change of clothes is loading
   pending?: boolean;
   slots: WardrobeSlots;
@@ -87,6 +89,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
     outfit,
     own = {},
     wholeName,
+    wholeHint,
     pending,
     slots: laid,
     slotName,
@@ -152,6 +155,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
   const wholeRow = hasSets && (
     <SelectField
       label={wholeName ?? tx(TEXT.whole)}
+      hint={wholeHint}
       value={whole?.id ?? (dressed ? MIXED : NONE)}
       placeholder={tx(TEXT.none)}
       options={[
@@ -174,6 +178,7 @@ export function WardrobeFields(props: WardrobeFieldsProps) {
       <SelectField
         key={slot}
         label={slotName(slot)}
+        hint={laid.whole?.includes(slot) ? wholeHint : undefined}
         value={outfit[slot] ?? NONE}
         placeholder={emptyName?.(slot) ?? tx(TEXT.none)}
         options={options}

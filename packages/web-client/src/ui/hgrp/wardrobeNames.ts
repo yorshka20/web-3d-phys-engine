@@ -230,6 +230,9 @@ export const WARDROBE_UNDER_SLOTS: readonly string[] = ['undertop', 'underbottom
 // The word after the game of a source that is a piece of a body, not a set of clothes
 const PIECES = ['body', 'feet', 'hands', 'fitted', 'head', 'chest'];
 
+/** Whether a source is a character's body and clothes in one piece. */
+export const isWardrobeWholeBody = (source: string) => WHOLE_BODY.test(source);
+
 /** Whether everything of a source together is an outfit to change into. */
 export const isWardrobeOutfit = (source: string) =>
   WHOLE_BODY.test(source) || (!(source in SHARED_BODIES) && !PIECES.includes(source.split('_')[1]));
@@ -297,6 +300,7 @@ export function wardrobeItemName({ chests }: HGRPWardrobe, id: string, source: s
   return { en: `${name.en} · ${size}`, zh: `${name.zh} · ${size}` };
 }
 
+/** What a source is called under the heading of its group, which says the game it is of. */
 export function wardrobeSourceName(source: string): Text {
   if (source === SELF) return OWN;
   const shared = SHARED_BODIES[source];
@@ -307,14 +311,11 @@ export function wardrobeSourceName(source: string): Text {
     const character = hgrpStage.characters.find(({ label }) => label === folder);
     return character ? hgrpCharacterName(character) : untranslated(folder);
   }
-  const game = GAMES[prefix];
-  if (!game) return untranslated(source);
+  if (!(prefix in GAMES)) return untranslated(source);
   const said = (word: string) =>
     word === 'body' && WHOLE_BODY.test(source) ? DRESSED_BODY : WORDS[word];
   const modelOf = (word: string) => (prefix === 'wuwa' ? wuwaModelName(word) : AZUR_MODELS[word]);
   const name = (locale: Locale) =>
-    [game[locale], ...words.map((word) => (said(word) ?? modelOf(word))?.[locale] ?? word)].join(
-      ' ',
-    );
+    words.map((word) => (said(word) ?? modelOf(word))?.[locale] ?? word).join(' ');
   return { en: name('en'), zh: name('zh') };
 }

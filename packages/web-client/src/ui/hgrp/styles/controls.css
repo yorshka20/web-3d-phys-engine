@@ -53,6 +53,13 @@
   white-space: nowrap;
 }
 
+.hgrp-field-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .hgrp-wardrobe-section > summary {
   display: flex;
   align-items: center;

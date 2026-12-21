@@ -49,6 +49,7 @@ import {
 import {
   hasWardrobeBody,
   isWardrobeOutfit,
+  isWardrobeWholeBody,
   WARDROBE_HEAD_SLOTS,
   WARDROBE_UNDER_SLOTS,
   wardrobeBySource,
@@ -86,6 +87,11 @@ import { useText, useWorkbench } from './hooks';
 const WARDROBE_TEXT = {
   title: { zh: '衣柜', en: 'Wardrobe' },
   everything: { zh: '全部换成', en: 'Everything from' },
+  // Two ways to look like another character, of which only the first leaves parts to change
+  wholeHint: {
+    zh: '「全部换成」一套衣服：各部件一起换上，之后还能逐件更换。名字带「整身」的（「身体」里也有）：衣服和身体是一整件，不能逐件更换；再单独穿一件衣服，整身就会脱下。',
+    en: '“Everything from” a set of clothes puts on all its parts, and each can still be changed. A “whole body” (also listed under “Body”) is body and clothes in one piece: its parts cannot be changed, and putting on any single garment takes it off.',
+  },
   restore: { zh: '换回自己的', en: 'Back to its own' },
   inParts: { zh: '开启部件化', en: 'Dress in parts' },
   complete: {
@@ -370,6 +376,11 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
                 outfit={wardrobe.outfit}
                 own={wardrobe.own}
                 wholeName={tx(WARDROBE_TEXT.everything)}
+                wholeHint={
+                  picked.sources.some(({ id }) => isWardrobeWholeBody(id))
+                    ? tx(WARDROBE_TEXT.wholeHint)
+                    : undefined
+                }
                 pending={isHGRPWardrobePending(character)}
                 slots={wardrobeSlots(wardrobe.catalog.map((entry) => entry.slot))}
                 slotName={(slot) => tx(wardrobeSlotName(slot))}
