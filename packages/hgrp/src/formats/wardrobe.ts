@@ -92,6 +92,12 @@ export interface HGRPWardrobeChest {
   slide?: string;
 }
 
+/** A model of a rig's catalog. `home`: the wardrobe's folder with its preset, where not the rig's. */
+export interface HGRPWardrobeSource {
+  id: string;
+  home?: string;
+}
+
 /**
  * A rig's catalog (`_wardrobe/<rig>/index.json`). `base`: the rig's base body, the model of the
  * wardrobe that is the complete body its characters wear the items on; a character then keeps
@@ -99,6 +105,7 @@ export interface HGRPWardrobeChest {
  * over the character's own body and clothes.
  */
 export interface HGRPWardrobeIndex extends CookedWardrobeIndex {
+  sources: readonly HGRPWardrobeSource[];
   base?: {
     source: string;
     shape: WardrobeBody;
@@ -124,6 +131,10 @@ export interface HGRPWardrobePreset extends HGRPPreset {
   // The folder of the wardrobe that has the model and its textures, where that is not this rig's:
   // the rig of a character of the same skeleton, or of the bodies of the builds
   model?: string;
+  // The rig whose folder has the model, where only the materials are this rig's own
+  geometry?: string;
+  // The textures its materials name -> their files in `_wardrobe/textures/`
+  textures: Readonly<Record<string, string>>;
   // Its own skin's colour as `HGRPWardrobeBody.skinTone`, where it shows skin
   skinTone?: readonly [number, number, number];
   // The skin of the character of another game its garments are of, linear, as that game draws it
@@ -158,6 +169,11 @@ export function hgrpWardrobeFiles(rig: string, id: string) {
   return {
     model: `${dir}/${id}.glb`,
     preset: `${dir}/preset.json`,
-    textures: `${dir}/textures/`,
   };
 }
+
+/** The file of a texture that a preset's `textures` names. */
+export const hgrpWardrobeTexture = (file: string) => `_wardrobe/textures/${file}`;
+
+/** Who reads the textures of model `id`, on whatever rig (HGRPAssetManifest.readers). */
+export const hgrpWardrobeReader = (id: string) => `_wardrobe/${id}`;

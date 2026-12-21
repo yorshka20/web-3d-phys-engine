@@ -22,6 +22,6 @@ describe('hgrp wardrobe', () => {
     expect(hgrpAssetKind('_wardrobe/yvonne/index.json')).toBe('wardrobeIndex');
     expect(hgrpAssetKind('_wardrobe/yvonne/azur_1/azur_1.glb')).toBe('wardrobeModel');
     expect(hgrpAssetKind('_wardrobe/yvonne/azur_1/preset.json')).toBe('wardrobeModel');
-    expect(hgrpAssetKind('_wardrobe/yvonne/azur_1/textures/T_a_D.png')).toBe('wardrobeTexture');
+    expect(hgrpAssetKind('_wardrobe/textures/0123abcd.png')).toBe('wardrobeTexture');
   });
 });

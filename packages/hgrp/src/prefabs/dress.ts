@@ -38,6 +38,8 @@ import {
   type HGRPWardrobeBody,
   type HGRPWardrobeChest,
   hgrpWardrobeFiles,
+  hgrpWardrobeReader,
+  hgrpWardrobeTexture,
   type HGRPWardrobeIndex,
   type HGRPWardrobeNeck,
   hgrpWardrobeIndexPath,
@@ -134,7 +136,7 @@ export interface HGRPWardrobe {
 export interface HGRPWornModel {
   entity: Entity;
   assetId: string;
-  preset: HGRPWardrobePreset;
+  preset: Omit<HGRPWardrobePreset, 'textures'>;
   textures: Readonly<Record<string, ByteSource>>;
 }
 
@@ -327,25 +329,27 @@ export async function openHGRPWardrobe(
 
 async function loadWardrobeModel(
   content: HGRPContent,
-  rig: string,
+  { rig, sources }: Pick<HGRPWardrobe, 'rig' | 'sources'>,
   id: string,
   priority?: 'low' | 'normal' | 'high',
 ) {
   const { assets } = content;
-  const presetFile = assets.file(hgrpWardrobeFiles(rig, id).preset);
+  const presetHome = sources.find((source) => source.id === id)?.home;
+  const presetFile = assets.file(hgrpWardrobeFiles(presetHome ?? rig, id).preset);
   if (!presetFile) throw new Error(`[hgrp] the set has no wardrobe model ${id}`);
   const cooked = await readJson<HGRPWardrobePreset>(presetFile);
-  const home = cooked.model ?? rig;
+  const home = cooked.model ?? presetHome ?? rig;
   const assetId = hgrpWardrobeAssetId(home, id);
   // A source is cooked once for each rig under one name, its materials made from that rig's
   // own: they are told apart by the model they are of, as its geometry is
   const preset = { ...cooked, character: assetId };
-  const files = hgrpWardrobeFiles(home, id);
-  const modelFile = assets.file(files.model);
+  const modelFile = assets.file(hgrpWardrobeFiles(cooked.geometry ?? home, id).model);
   if (!modelFile) throw new Error(`[hgrp] the set has no wardrobe model ${id}`);
   const textures: Record<string, ByteSource> = {};
-  for (const [path, source] of assets.filesOf('wardrobeTexture')) {
-    if (path.startsWith(files.textures)) textures[path.slice(files.textures.length)] = source;
+  for (const [name, file] of Object.entries(cooked.textures)) {
+    const source = assets.file(hgrpWardrobeTexture(file), hgrpWardrobeReader(id));
+    if (!source) throw new Error(`[hgrp] the set lacks texture ${name} of wardrobe model ${id}`);
+    textures[name] = source;
   }
   await loadHGRPModel({
     model: modelFile,
@@ -370,7 +374,7 @@ async function enterWardrobe(
   const { world, character } = wardrobe;
   const { assetId, model, preset, textures } = await loadWardrobeModel(
     content,
-    wardrobe.rig,
+    wardrobe,
     base.source,
     priority,
   );
@@ -479,7 +483,7 @@ export async function loadHGRPWardrobeModel(
   const dressed = wardrobe.dressed!;
   const { assetId, model, preset, textures } = await loadWardrobeModel(
     content,
-    wardrobe.rig,
+    wardrobe,
     id,
     priority,
   );
