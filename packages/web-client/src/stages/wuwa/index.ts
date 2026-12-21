@@ -82,6 +82,7 @@ import {
 } from '../previewEyes';
 import { retainCachedAssets } from '../../app/assetCache';
 import { buildPackSource } from '../../app/buildPackSource';
+import { publishedFetch } from '../../app/publishedFetch';
 import type { PackSourcePool } from '../../app/buildPackServices';
 import type { HGRPPortrait } from '@hgrp/assets/roster';
 import { openWuwaAssetSet, type WuwaAssetSet } from './assetSet';
@@ -387,7 +388,10 @@ export async function createWuwaStage(
   // Loose files in dev; a deployment's sealed packs, with the reader it was built with
   assets = await openWuwaAssetSet(
     new URL(import.meta.env.VITE_WUWA_MANIFEST, window.location.href).href,
-    { readerLoader: buildPackSource(import.meta.env.VITE_WUWA_KEY, workers) },
+    {
+      fetchFn: publishedFetch,
+      readerLoader: buildPackSource(import.meta.env.VITE_WUWA_KEY, workers),
+    },
   );
   // The published page's asset cache drops what this manifest no longer lists
   if (import.meta.env.PROD) void retainCachedAssets(assets.urls());
