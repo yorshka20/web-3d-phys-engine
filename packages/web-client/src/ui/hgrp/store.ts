@@ -267,6 +267,8 @@ export interface WorkbenchCharacter {
   label: string;
   name: Text;
   portrait: HGRPPortrait | undefined;
+  // One of the wardrobe's base bodies (HGRPStageCharacter.baseBody)
+  baseBody: boolean;
   onStage: boolean;
   loading: boolean;
   focused: boolean;
@@ -675,6 +677,7 @@ function readStage(): StageProjection {
       label: character.label,
       name: hgrpCharacterName(character),
       portrait: character.identity?.portrait,
+      baseBody: character.baseBody,
       onStage: hgrpOnStage(character),
       loading: isHGRPCharacterLoading(character),
       focused: character === focused,

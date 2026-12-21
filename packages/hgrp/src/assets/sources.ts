@@ -220,6 +220,18 @@ export function readHGRPCharacterSources(
   });
 }
 
+const BASE_BODY_PRESET = /^_wardrobe\/_bodies\/([^/]+)\/preset\.json$/;
+
+/**
+ * The base bodies characters wear the wardrobe on. Each has a character folder too, to stand on its
+ * own, but is nobody of the roster.
+ */
+export function hgrpBaseBodies(assets: HGRPAssetSet): string[] {
+  return [...assets.filesOf('wardrobeModel').keys()].flatMap(
+    (path) => BASE_BODY_PRESET.exec(path)?.[1] ?? [],
+  );
+}
+
 /** The weapon library: every weapon of _weapons/index.json, with the files of its model. */
 export async function readHGRPWeaponLibrary(assets: HGRPAssetSet): Promise<HGRPWeaponSource[]> {
   const texturePaths = [...assets.filesOf('weaponTexture').keys()];

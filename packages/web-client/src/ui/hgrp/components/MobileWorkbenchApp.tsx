@@ -61,7 +61,7 @@ import { Portrait } from './Portrait';
 import { SettingsBody } from './SettingsDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { WeatherFields } from './WeatherFields';
-import { useLocale, useText, useWorkbench } from './hooks';
+import { useLocale, useRosterCharacters, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
 
 type SheetId = 'roster' | 'character' | 'clips' | 'looks' | 'environment' | 'views' | 'settings';
@@ -271,7 +271,7 @@ function MobileEnvironment() {
 }
 
 function MobileRoster({ onPicked }: { onPicked: () => void }) {
-  const characters = useWorkbench((state) => state.characters);
+  const characters = useRosterCharacters();
   const locale = useLocale();
   return (
     <MobileRosterGrid

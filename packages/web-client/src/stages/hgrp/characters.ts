@@ -15,7 +15,11 @@ import { retainCachedAssets } from '../../app/assetCache';
 import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
 import type { PackSourcePool } from '../../app/buildPackServices';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
-import { type HGRPClipSource, readHGRPCharacterSources } from '@hgrp/assets/sources';
+import {
+  hgrpBaseBodies,
+  type HGRPClipSource,
+  readHGRPCharacterSources,
+} from '@hgrp/assets/sources';
 import { type HGRPContent, openHGRPContent } from '@hgrp/content';
 import { type HGRPCharacterPicture, readCharacterPicture } from '@hgrp/readers/characterVolume';
 import {
@@ -84,6 +88,8 @@ export class HGRPStageCharacter extends HGRPCharacter {
   // What the data calls it and its head card (roster.ts); undefined for a folder the data does not
   // name
   identity: HGRPCharacterIdentity | undefined = undefined;
+  // A base body of the wardrobe standing on its own: loaded by name, not offered in the roster
+  baseBody = false;
   visible = false;
   // Layout-space ground point of the slot (y is always 0), assigned by the row layout
   slot: readonly [number, number, number] = [0, 0, 0];
@@ -165,8 +171,10 @@ export async function resetHGRPStage(workers: PackSourcePool): Promise<void> {
   const identities = await loadHGRPRoster(assets);
   const byRelease = compareHGRPRelease(identities);
   const characters = readRoster(assets).sort((a, b) => byRelease(a.label, b.label));
+  const baseBodies = new Set(hgrpBaseBodies(assets));
   for (const character of characters) {
     character.identity = identities.get(character.label);
+    character.baseBody = baseBodies.has(character.label);
     character.ownClipCloth = hgrpStage.clipCloth.own;
     character.borrowedClipCloth = hgrpStage.clipCloth.borrowed;
   }

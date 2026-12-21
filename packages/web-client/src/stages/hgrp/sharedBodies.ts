@@ -1,3 +1,4 @@
+import { hgrpBaseBodies } from '@hgrp/assets/sources';
 import {
   HGRP_WARDROBE_COOK,
   HGRP_WARDROBE_SCHEMA,
@@ -19,7 +20,6 @@ export interface HGRPSharedBody {
   }[];
 }
 
-const BODY_PRESET = /^_wardrobe\/_bodies\/([^/]+)\/preset\.json$/;
 // A source bound to a single character by its exporter: in the catalog of that one's rig, but
 // nothing the others of the build can wear
 const FITTED = /^[^_]+_fitted_/;
@@ -27,13 +27,10 @@ const FITTED = /^[^_]+_fitted_/;
 /** The base bodies of the set, each with the parts of its own build, whoever is on stage. */
 export function readHGRPSharedBodies(): Promise<HGRPSharedBody[]> {
   const { assets } = hgrpContent();
-  const ids = [...assets.filesOf('wardrobeModel').keys()].flatMap(
-    (path) => BODY_PRESET.exec(path)?.[1] ?? [],
-  );
   const read = <T extends { schemaVersion: number }>(path: string) =>
     assets.json<T>(path, HGRP_WARDROBE_SCHEMA, HGRP_WARDROBE_COOK);
   return Promise.all(
-    ids.map(async (id) => {
+    hgrpBaseBodies(assets).map(async (id) => {
       // The body stands as a character too, whose rig is one of its build
       const { rig } = await read<HGRPWardrobeBody>(`${id}/wardrobe.json`);
       const { base, items } = await read<HGRPWardrobeIndex>(hgrpWardrobeIndexPath(rig));
