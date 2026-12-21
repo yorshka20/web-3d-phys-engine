@@ -1,5 +1,5 @@
 import type { ClothRig } from '@animation/cloth/cloth';
-import { mat4 } from 'gl-matrix';
+import { mat4, type ReadonlyMat4 } from 'gl-matrix';
 import { GLTFMaterial } from '../assets/GltfModel';
 import { VfxVertexStream } from '../assets/vfx/types';
 import type { FactoryJob, InstanceStream } from './factory';
@@ -415,13 +415,12 @@ export interface InstanceIrradiance {
   /**
    * A registered 3D texture, RGBA half floats, `size` probes in x and y and three times `size` in z:
    * the red, green and blue channels' slabs one after the other. A probe holds per channel the
-   * irradiance of a white surface facing n as `dot(rgba, (n, 1))`.
+   * irradiance of a white surface facing n, along the volume's axes, as `dot(rgba, (n, 1))`.
    */
   texture: string;
   size: Vec3;
-  // World space: the first probe, and the way from one to the next along every axis
-  origin: Vec3;
-  spacing: number;
+  // World space to probes along the volume's axes, the first at 0; the irradiance is along them too
+  toCells: ReadonlyMat4;
   // The irradiance, by luminance, that stands for the scene's ambient intensity
   reference: number;
 }

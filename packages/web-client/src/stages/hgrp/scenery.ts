@@ -6,6 +6,7 @@ import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { createScenery, createSceneryPieces, type SceneryGround } from '@ecs/entities/scenery';
 import { preloadEntities } from '@ecs/systems/rendering/preload';
+import { isMobileDevice } from '@ecs/utils/platform';
 import { createTerrain, type TerrainParams } from '@ecs/entities/terrain';
 import { srgbToLinear } from '@hgrp/frames';
 import { HGRP_CUTSCENE_SCENE, type HGRPScene } from '@hgrp/formats/scene';
@@ -161,12 +162,17 @@ export interface HGRPSceneEntry {
   file: string;
   // The look it opens with
   look?: string;
+  // How far it is turned about its spawn point, degrees
+  yaw?: number;
 }
 
 // The set the stage opens on, of an asset set that has it
 const OPENING_SCENE = 'indie_dg004';
-// The looks published scenes open with
-const SCENE_LOOKS: Readonly<Record<string, string>> = { [OPENING_SCENE]: 'day' };
+// How published scenes are shown. A figure enters a level looking at what it is about, and on the
+// stage looks at the camera: a level turned round has that behind the figure, in the picture.
+const SCENE_VIEWS: Readonly<Record<string, Pick<HGRPSceneEntry, 'look' | 'yaw'>>> = {
+  [OPENING_SCENE]: { look: 'day', yaw: 180 },
+};
 
 const LABEL_PREFIX = 'scenery:';
 // The circle about the camera's target a set is cleared from (its ground excepted), as a
@@ -229,7 +235,7 @@ export async function listHGRPScenes(): Promise<void> {
         id: `scene:${id}`,
         name,
         file,
-        look: SCENE_LOOKS[id],
+        ...SCENE_VIEWS[id],
       }));
   cutsceneScenes = entries(true);
   hgrpScenery.setState({ scenes: entries(false) });
@@ -237,10 +243,11 @@ export async function listHGRPScenes(): Promise<void> {
 
 /**
  * The set the stage opens on: the one the user chose, else the stage's own; none when the asset
- * set does not have it.
+ * set does not have it, and on a phone, whose memory a set's textures can exhaust.
  */
 export function openingHGRPScenery(chosen?: HGRPSceneryId | 'none'): HGRPSceneryId | 'none' {
   if (chosen !== undefined && hasHGRPScenery(chosen)) return chosen;
+  if (isMobileDevice()) return 'none';
   const id = `scene:${OPENING_SCENE}` as const;
   return hasHGRPScenery(id) ? id : 'none';
 }
@@ -384,7 +391,7 @@ async function showHGRPScene(
           progress: progress.done === progress.total ? undefined : progress,
         }),
       ),
-      placement: ({ spawn: { position: at } }) => stageFrame([-at[0], -at[1], -at[2]]),
+      placement: ({ spawn: { position: at } }) => stageFrame([-at[0], -at[1], -at[2]], entry.yaw),
     });
     const label = setLabel(entry.id, loaded.variant);
     const pieces = createSceneryPieces(world, {
@@ -442,11 +449,15 @@ export function atReadingRate(
   };
 }
 
-/** Layout metres, from a point of them, to the world: the stage's scale on its ground. */
-function stageFrame(origin: [number, number, number]): mat4 {
+/**
+ * Layout metres, from a point of them, to the world: the stage's scale on its ground, turned by
+ * `yaw` degrees about the point.
+ */
+function stageFrame(origin: [number, number, number], yaw = 0): mat4 {
   const { globalScale, groundY } = hgrpStage;
   const frame = mat4.fromTranslation(mat4.create(), [0, groundY, 0]);
   mat4.scale(frame, frame, [globalScale, globalScale, globalScale]);
+  mat4.rotateY(frame, frame, (yaw * Math.PI) / 180);
   return mat4.translate(frame, frame, origin);
 }
 

@@ -18,12 +18,12 @@ export function packSurroundings(out: Float32Array, surroundings?: InstanceSurro
 }
 
 /** core/irradiance_volume_types.wgsl IrradianceVolume */
-export const IRRADIANCE_VOLUME_FLOATS = 8;
+export const IRRADIANCE_VOLUME_FLOATS = 20;
 
 /** A batch's irradiance volume as its shader reads it; all zero for a batch without. */
 export function packIrradianceVolume(out: Float32Array, irradiance?: InstanceIrradiance): void {
   out.fill(0);
   if (!irradiance) return;
-  const { origin, spacing, size, reference } = irradiance;
-  out.set([...origin, 1 / spacing, ...size, 1 / reference]);
+  const { toCells, size, reference } = irradiance;
+  out.set([...toCells, ...size, 1 / reference]);
 }

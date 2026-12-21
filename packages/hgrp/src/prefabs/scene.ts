@@ -315,11 +315,12 @@ function irradianceOf(
   texture: string,
   toWorld: ReadonlyMat4,
 ): InstanceIrradiance {
+  const cellsToWorld = mat4.translate(mat4.create(), toWorld, origin);
+  mat4.scale(cellsToWorld, cellsToWorld, [spacing, spacing, spacing]);
   return {
     texture,
     size,
-    origin: [...vec3.transformMat4(vec3.create(), origin, toWorld)] as Vec3,
-    spacing: spacing * mat4.getScaling(vec3.create(), toWorld)[0],
+    toCells: mat4.invert(mat4.create(), cellsToWorld)!,
     reference,
   };
 }
