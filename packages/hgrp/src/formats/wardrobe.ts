@@ -134,6 +134,19 @@ export interface HGRPWardrobePreset extends HGRPPreset {
   // The wearer's skin where this model meets it, of a model fitted to one character: what its
   // skin is matched to in place of the wearer's tone over its whole body
   wearerTone?: readonly [number, number, number];
+  // How the joints of its own chains move, by joint name, where its game says: shares per
+  // 1/90 s, degrees, metres, m/s² downward (the animation package's JointSettings)
+  chains?: Readonly<Record<string, HGRPChainJoint>>;
+}
+
+export interface HGRPChainJoint {
+  restore?: number;
+  drag?: number;
+  clampAngle?: number;
+  radius?: number;
+  worldMove?: number;
+  worldRotation?: number;
+  gravity?: number;
 }
 
 export const hgrpWardrobeIndexPath = (rig: string) => `_wardrobe/${rig}/index.json`;

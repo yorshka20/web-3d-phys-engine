@@ -1,5 +1,5 @@
 import { type BodyCapsule, fitBodyCapsules } from '@animation/cloth/capsules';
-import { skeletonCloth } from '@animation/cloth/chains';
+import { DEFAULT_CHAINS, type JointSettings, skeletonCloth } from '@animation/cloth/chains';
 import { attachSkinnedClothRig } from '@renderer/assets/clothWeave';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { skinnedVertices } from '@renderer/assets/skinnedVertices';
@@ -123,6 +123,7 @@ function attachChains(
   dressed: DressedBody,
   model: GLTFModel,
   posed: (joint: string) => boolean,
+  authored?: (joint: string) => JointSettings | undefined,
 ): ReadonlySet<number> | undefined {
   if (!model.cloth) {
     let limbs = limbsOf.get(dressed.model);
@@ -130,7 +131,14 @@ function attachChains(
       limbs = fitBodyCapsules(dressed.model, dressed.shared, skinnedVertices(dressed.model));
       limbsOf.set(dressed.model, limbs);
     }
-    const chains = skeletonCloth(model, posed, skinnedVertices(model), limbs);
+    const chains = skeletonCloth(
+      model,
+      posed,
+      skinnedVertices(model),
+      limbs,
+      DEFAULT_CHAINS,
+      authored,
+    );
     if (chains.cloths.length === 0) return undefined;
     attachSkinnedClothRig(model, chains, { weave: false });
   }
@@ -143,7 +151,8 @@ function attachChains(
  * Puts the loaded model `assetId` on the body as the source of `items`, nothing of it drawn until
  * an outfit wears one of them (dressBody). It stands where the body does and is hidden with it,
  * and stays hidden until its caller shows it (MeshRenderComponent.visible). `cloth` is what the
- * cloth of its chains is created with, where it has chains.
+ * cloth of its chains is created with, where it has chains, and `chains` how the joints of them
+ * move where the model's source says.
  */
 export function addWardrobeSource(
   dressed: DressedBody,
@@ -155,12 +164,14 @@ export function addWardrobeSource(
     shared,
     madeOn,
     cloth: clothProps = {},
+    chains,
   }: Pick<WardrobeSource, 'shared' | 'madeOn'> & {
     cloth?: ConstructorParameters<typeof ClothComponent>[0];
+    chains?: (joint: string) => JointSettings | undefined;
   } = {},
 ): WardrobeSource {
   // Before the entity takes its skeleton from the model: the cloth adds joints to it
-  const hanging = attachChains(dressed, model, shared ?? dressed.shared);
+  const hanging = attachChains(dressed, model, shared ?? dressed.shared, chains);
   const entity = createWornEntity(
     dressed.world,
     dressed.body,

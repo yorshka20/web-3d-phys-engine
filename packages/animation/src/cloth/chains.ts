@@ -22,6 +22,21 @@ export interface ChainSettings {
   worldRotation: number;
 }
 
+/**
+ * How one joint of a chain moves where the model's source says: what it gives replaces the
+ * chain's own setting. A joint of a chain it says nothing of moves as the nearest joint below
+ * it that it speaks of, or else above.
+ */
+export interface JointSettings {
+  restore?: number;
+  drag?: number;
+  clampAngle?: number; // degrees
+  radius?: number;
+  worldMove?: number;
+  worldRotation?: number;
+  gravity?: number; // m/s², downward
+}
+
 export const DEFAULT_CHAINS: ChainSettings = {
   restore: 0.07,
   drag: 0.05,
@@ -58,6 +73,7 @@ export function skeletonCloth(
   vertices: RestSkinnedVertices,
   limbs: readonly BodyCapsule[],
   settings: ChainSettings = DEFAULT_CHAINS,
+  authored: (joint: string) => JointSettings | undefined = () => undefined,
 ): ClothJson {
   const nodes = model.nodes ?? [];
   const roots = model.roots ?? [];
@@ -95,26 +111,44 @@ export function skeletonCloth(
   interface Garment {
     nodes: string[];
     parents: number[];
-    clampAngle: number[];
+    joints: JointSettings[];
     colliders: Set<number>;
   }
   const addChain = (garment: Garment, root: number) => {
     const start = garment.nodes.length;
     let bones = 0;
     let reach = 0;
-    const walk = (node: number, parent: number, depth: number, length: number) => {
+    const said: (JointSettings | undefined)[] = [];
+    // What the nearest joint below `node` that is spoken of moves by
+    const walk = (
+      node: number,
+      parent: number,
+      depth: number,
+      length: number,
+    ): JointSettings | undefined => {
       const index = garment.nodes.length;
       garment.nodes.push(pathOf.get(node)!);
       garment.parents.push(parent);
       bones = Math.max(bones, depth);
       reach = Math.max(reach, length);
+      let below: JointSettings | undefined;
       for (const child of chained(node)) {
-        walk(child, index, depth + 1, length + vec3.distance(jointAt(node), jointAt(child)));
+        below ??= walk(
+          child,
+          index,
+          depth + 1,
+          length + vec3.distance(jointAt(node), jointAt(child)),
+        );
       }
+      return (said[index - start] = authored(nodes[node].name) ?? below);
     };
     walk(root, -1, 1, 0);
     const angle = Math.min(settings.maxAngle, settings.anglePerBone * bones);
-    for (let i = start; i < garment.nodes.length; i++) garment.clampAngle.push(angle);
+    for (let i = start; i < garment.nodes.length; i++) {
+      const parent = garment.parents[i];
+      const joint = said[i - start] ?? (parent < 0 ? undefined : garment.joints[parent]);
+      garment.joints.push({ clampAngle: angle, ...settings, ...joint });
+    }
     const origin = jointAt(root);
     posed.forEach(({ limb, a, b }, i) => {
       const gap = distanceToSegment(origin, a, b) - limb.radius;
@@ -129,7 +163,7 @@ export function skeletonCloth(
   const visit = (node: number) => {
     const { name, children } = nodes[node];
     if (body(name)) {
-      const garment: Garment = { nodes: [], parents: [], clampAngle: [], colliders: new Set() };
+      const garment: Garment = { nodes: [], parents: [], joints: [], colliders: new Set() };
       for (const root of chained(node)) if (chained(root).length) addChain(garment, root);
       if (garment.nodes.length) cloths.push(clothOf(name, garment));
       for (const child of children) if (body(nodes[child].name)) visit(child);
@@ -139,22 +173,24 @@ export function skeletonCloth(
     }
   };
   const clothOf = (name: string, garment: Garment): ClothChainJson => {
-    const each = (value: number) => garment.nodes.map(() => value);
+    const each = (value: (joint: Required<JointSettings>) => number) =>
+      garment.joints.map((joint) => value({ gravity: 0, ...settings, clampAngle: 0, ...joint }));
     return {
       name,
       nodes: garment.nodes,
       parents: garment.parents,
-      radius: each(settings.radius),
+      radius: each((joint) => joint.radius),
+      gravity: each((joint) => joint.gravity),
       gravityDirection: [0, -1, 0],
-      drag: each(settings.drag),
-      worldMove: each(settings.worldMove),
-      worldRotation: each(settings.worldRotation),
+      drag: each((joint) => joint.drag),
+      worldMove: each((joint) => joint.worldMove),
+      worldRotation: each((joint) => joint.worldRotation),
       maxMoveSpeed: 3,
       maxRotationSpeed: 720,
-      stiffness: each(1),
+      stiffness: each(() => 1),
       clampDistance: [0.95, 1.05],
-      restore: each(settings.restore),
-      clampAngle: garment.clampAngle,
+      restore: each((joint) => joint.restore),
+      clampAngle: each((joint) => joint.clampAngle),
       averageRotation: true,
       collision: garment.colliders.size > 0,
       friction: 0,

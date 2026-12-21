@@ -502,6 +502,7 @@ export async function loadHGRPWardrobeModel(
       // another character's face by the joints of a face besides, which the set names alike
       shared: id === wardrobe.ownSource ? everyJoint : FACES.test(id) ? followsHGRPFace : undefined,
       madeOn: preset.figure?.shape,
+      chains: preset.chains && ((joint) => preset.chains![joint]),
       cloth: {
         // What hangs from anything worn is simulated while the character's own cloth is
         wearer: wardrobe.character.id,
@@ -521,6 +522,9 @@ export async function loadHGRPWardrobeModel(
       },
     },
   );
+  // Chains that move as their game has them bring their own damping
+  const chains = preset.chains && source.entity.tryGetComponent(ClothComponent);
+  if (chains) chains.swingDamping = 0;
   const loaded = { source, entity: source.entity, assetId, preset, textures };
   wardrobe.models.set(id, loaded);
   return loaded;
