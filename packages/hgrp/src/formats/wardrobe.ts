@@ -126,6 +126,8 @@ export interface HGRPWardrobePreset extends HGRPPreset {
   model?: string;
   // Its own skin's colour as `HGRPWardrobeBody.skinTone`, where it shows skin
   skinTone?: readonly [number, number, number];
+  // The skin of the character of another game its garments are of, linear, as that game draws it
+  ownerTone?: readonly [number, number, number];
   // The figure its garments were made on: of the character they are cut from, or of the body
   // they come from
   figure?: HGRPFigure;

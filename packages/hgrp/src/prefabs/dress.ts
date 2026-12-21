@@ -570,35 +570,41 @@ function seamTone(wardrobe: HGRPWardrobe): HGRPWardrobe['skinTone'] {
 }
 
 // What tells the colour of the skin an outfit was made beside, the first of these worn
-const TELLING_SLOTS = ['top', 'dress', 'outfit', 'bottoms', 'skirt'];
-// How far the wearer's skin goes toward that, and by how much a channel may change at most: a pale
-// outfit leaves dark skin dark
-const TOWARD_CLOTHES = 0.3;
-const MOST_CHANGE = 1.35;
+const TELLING_SLOTS = ['top', 'dress', 'outfit', 'undertop', 'bottoms', 'skirt', 'underbottom'];
+// How much of the skin beside clothes is that of the character they are of, the rest being the
+// wearer's face
+const OWNERS_SHARE = 0.7;
+// How much lighter than the face the skin may get: pale clothes leave dark skin dark
+const MOST_LIGHTER = 1.8;
 
 type Tone = NonNullable<HGRPWardrobe['skinTone']>;
 
 const skinToneOf = ({ figure, skinTone }: HGRPWornModel['preset']) =>
   figure?.skin?.tone ?? skinTone;
 
+// The skin of the character a model's clothes are of
+const ownerToneOf = (preset: HGRPWornModel['preset']) => preset.ownerTone ?? skinToneOf(preset);
+
 // The model of the clothes that tell the colour of the skin
 function tellingClothes(wardrobe: HGRPWardrobe, outfit: Outfit): HGRPWornModel | undefined {
   for (const slot of TELLING_SLOTS) {
     const item = wardrobe.catalog.find(({ id }) => id === outfit[slot]);
     const model = item && wardrobe.models.get(item.source);
-    if (model && skinToneOf(model.preset)) return model;
+    if (model && ownerToneOf(model.preset)) return model;
   }
   return undefined;
 }
 
-// The neck stays the face's, by the body's seam: from there on the skin goes over into this
-function towardClothes(face: Tone, clothes: Tone | undefined): Tone {
-  if (!clothes) return face;
-  const channel = (k: number) => {
-    const times = 1 + (clothes[k] / face[k] - 1) * TOWARD_CLOTHES;
-    return face[k] * Math.min(MOST_CHANGE, Math.max(1 / MOST_CHANGE, times));
-  };
-  return [channel(0), channel(1), channel(2)];
+const luminance = ([r, g, b]: Tone) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+// The neck stays the face's, by the body's seam: from there on the skin goes over into this. It
+// gets no darker than the face, and is held to MOST_LIGHTER as a whole, so that its hue stays.
+function besideClothes(face: Tone, owner: Tone | undefined): Tone {
+  if (!owner || luminance(owner) <= luminance(face)) return face;
+  const mix = (k: number) => face[k] + (owner[k] - face[k]) * OWNERS_SHARE;
+  const mixed: Tone = [mix(0), mix(1), mix(2)];
+  const times = Math.min(1, (luminance(face) * MOST_LIGHTER) / luminance(mixed));
+  return [mixed[0] * times, mixed[1] * times, mixed[2] * times];
 }
 
 // The maps a skin's light and shadow are coloured by, of which each character has its own
@@ -745,8 +751,9 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
   // Beside its own clothes, with its own face, the skin keeps the colour the set has it in
   const clothes = tellingClothes(wardrobe, outfit);
   const own = !worn && clothes === wardrobe.models.get(wardrobe.ownSource) ? clothes : undefined;
-  const clothesTone = clothes && skinToneOf(clothes.preset);
-  const tone = own ? clothesTone : faceTone && towardClothes(faceTone, clothesTone);
+  const tone = own
+    ? skinToneOf(own.preset)
+    : faceTone && besideClothes(faceTone, clothes && ownerToneOf(clothes.preset));
   const edge =
     worn?.figure?.edge ??
     wardrobe.figure?.edge ??
