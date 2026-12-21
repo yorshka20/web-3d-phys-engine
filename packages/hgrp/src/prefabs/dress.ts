@@ -502,28 +502,25 @@ export async function loadHGRPWardrobeModel(
       // another character's face by the joints of a face besides, which the set names alike
       shared: id === wardrobe.ownSource ? everyJoint : FACES.test(id) ? followsHGRPFace : undefined,
       madeOn: preset.figure?.shape,
+      cloth: {
+        // What hangs from anything worn is simulated while the character's own cloth is
+        wearer: wardrobe.character.id,
+        // The colliders of a garment's own cloth are made to the body of the character it was
+        // made for
+        colliderGrowth:
+          cloth && dressed.figures
+            ? clothColliderGrowth(
+                model,
+                model.cloth!,
+                dressed.model,
+                dressed.shared,
+                skinnedVertices(bodyInFigure(dressed, preset.figure?.shape)),
+                skinnedVertices(bodyInFigure(dressed, dressed.figures.wearer)),
+              )
+            : undefined,
+      },
     },
   );
-  if (cloth) {
-    const { world, character } = wardrobe;
-    const { figures } = dressed;
-    const simulated = world.createComponent(ClothComponent, {
-      wearer: character.id,
-      // Its colliders are made to the body of the character it was made for
-      colliderGrowth:
-        figures &&
-        clothColliderGrowth(
-          model,
-          model.cloth!,
-          dressed.model,
-          dressed.shared,
-          skinnedVertices(bodyInFigure(dressed, preset.figure?.shape)),
-          skinnedVertices(bodyInFigure(dressed, figures.wearer)),
-        ),
-    });
-    simulated.enabled = false;
-    source.entity.addComponent(simulated);
-  }
   const loaded = { source, entity: source.entity, assetId, preset, textures };
   wardrobe.models.set(id, loaded);
   return loaded;
@@ -730,12 +727,7 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
         }
       : onBody(wardrobe, outfit),
   );
-  // The garments not worn rest
   const sources = hgrpWornSources(wardrobe, outfit);
-  for (const [id, { entity }] of wardrobe.models) {
-    const cloth = entity.tryGetComponent(ClothComponent);
-    if (cloth) cloth.enabled = sources.has(id);
-  }
   // The skin is the face's: of a face that is not the character's own, that face's
   const face = wardrobe.catalog.find((item) => item.id === outfit[HGRP_FACE_SLOT]);
   const worn = face && wardrobe.models.get(face.source)?.preset;

@@ -58,8 +58,8 @@ export interface WardrobeSource {
   // The figure its items were made on, where the body has figures (DressedBody.figures)
   madeOn?: FigureShape;
   // The model's mesh instances that hang from chains of its own (hair, skirts, ribbons), which
-  // are simulated while another source leads; absent where the wardrobe simulates none of it (a
-  // body without leadSlot)
+  // are simulated while no clip poses them: another source leads, or the body does; absent where
+  // it has no such chain
   hanging?: ReadonlySet<number>;
 }
 
@@ -117,28 +117,33 @@ export function bodyInFigure(
   return { ...model, meshes, instances };
 }
 
-// Gives a source the cloth of its own chains: posed by another source's joints it has no
-// animation for them, so they are simulated
-function attachChains(dressed: DressedBody, model: GLTFModel): ReadonlySet<number> {
-  const { shared } = dressed;
+// Gives a source the cloth of its own chains, the joints `posed` leaves out: posed by another
+// model's joints it has no animation for them, so they are simulated. Nothing where it has none
+function attachChains(
+  dressed: DressedBody,
+  model: GLTFModel,
+  posed: (joint: string) => boolean,
+): ReadonlySet<number> | undefined {
   if (!model.cloth) {
     let limbs = limbsOf.get(dressed.model);
     if (!limbs) {
-      limbs = fitBodyCapsules(dressed.model, shared, skinnedVertices(dressed.model));
+      limbs = fitBodyCapsules(dressed.model, dressed.shared, skinnedVertices(dressed.model));
       limbsOf.set(dressed.model, limbs);
     }
-    attachSkinnedClothRig(model, skeletonCloth(model, shared, skinnedVertices(model), limbs), {
-      weave: false,
-    });
+    const chains = skeletonCloth(model, posed, skinnedVertices(model), limbs);
+    if (chains.cloths.length === 0) return undefined;
+    attachSkinnedClothRig(model, chains, { weave: false });
   }
   const { node, parent } = model.cloth!;
-  return instancesMovedBy(model, new Set(node.filter((_, i) => parent[i] >= 0)));
+  const hanging = instancesMovedBy(model, new Set(node.filter((_, i) => parent[i] >= 0)));
+  return hanging.size > 0 ? hanging : undefined;
 }
 
 /**
  * Puts the loaded model `assetId` on the body as the source of `items`, nothing of it drawn until
  * an outfit wears one of them (dressBody). It stands where the body does and is hidden with it,
- * and stays hidden until its caller shows it (MeshRenderComponent.visible).
+ * and stays hidden until its caller shows it (MeshRenderComponent.visible). `cloth` is what the
+ * cloth of its chains is created with, where it has chains.
  */
 export function addWardrobeSource(
   dressed: DressedBody,
@@ -146,10 +151,16 @@ export function addWardrobeSource(
   assetId: string,
   model: GLTFModel,
   items: readonly WardrobeItem[],
-  { shared, madeOn }: Pick<WardrobeSource, 'shared' | 'madeOn'> = {},
+  {
+    shared,
+    madeOn,
+    cloth: clothProps = {},
+  }: Pick<WardrobeSource, 'shared' | 'madeOn'> & {
+    cloth?: ConstructorParameters<typeof ClothComponent>[0];
+  } = {},
 ): WardrobeSource {
   // Before the entity takes its skeleton from the model: the cloth adds joints to it
-  const hanging = dressed.leadSlot === undefined ? undefined : attachChains(dressed, model);
+  const hanging = attachChains(dressed, model, shared ?? dressed.shared);
   const entity = createWornEntity(
     dressed.world,
     dressed.body,
@@ -157,7 +168,7 @@ export function addWardrobeSource(
     assetId,
   );
   if (hanging) {
-    const cloth = dressed.world.createComponent(ClothComponent, {});
+    const cloth = dressed.world.createComponent(ClothComponent, clothProps);
     cloth.enabled = false;
     entity.addComponent(cloth);
   }
@@ -280,6 +291,14 @@ function drawTriangles(
   const geometry =
     figured ?? model.meshes[model.instances[instance].meshIndex].primitives[0].geometry;
   renderOf(entity).setGeometry(instance, 0, kept ? geometryTriangles(geometry, kept) : figured);
+}
+
+// Has what hangs from the source simulated where `unposed` and any of it is drawn
+function simulate(source: WardrobeSource, unposed: boolean): void {
+  if (!source.hanging) return;
+  const render = renderOf(source.entity);
+  source.entity.getComponent<ClothComponent>(ClothComponent.componentName).enabled =
+    unposed && [...source.hanging].some((i) => render.isInstanceVisible(i));
 }
 
 // Poses `entity` by `leader`'s shared joints, or leaves it to itself
@@ -411,7 +430,10 @@ export function dressBody(
   const standing = worn.filter((item) => item.stance);
   const stance = (standing.find((item) => !item.body) ?? standing[0])?.stance ?? dressed.stance;
   if (dressed.lead === undefined && dressed.leadSlot === undefined) {
-    for (const source of sources) follow(dressed, source.entity, body, source.shared);
+    for (const source of sources) {
+      follow(dressed, source.entity, body, source.shared);
+      simulate(source, true);
+    }
     stand(dressed, body, stance);
     return { worn };
   }
@@ -420,11 +442,8 @@ export function dressBody(
   const leader = lead === undefined ? undefined : dressed.sources.get(lead);
   for (const source of sources) {
     follow(dressed, source.entity, leader?.entity, source.shared);
-    if (!source.hanging) continue;
     // The leader's clips move its own chains
-    const render = renderOf(source.entity);
-    source.entity.getComponent<ClothComponent>(ClothComponent.componentName).enabled =
-      source !== leader && [...source.hanging].some((i) => render.isInstanceVisible(i));
+    simulate(source, source !== leader);
   }
   follow(dressed, body, leader?.entity);
   for (const entity of [body, ...sources.map((source) => source.entity)]) {
