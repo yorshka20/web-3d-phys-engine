@@ -39,6 +39,9 @@ export interface HGRPWardrobeBody {
   // The same where its neck ends, a skin being lighter or darker from place to place: what a
   // base body's neck is matched to
   neckTone?: readonly [number, number, number];
+  neckTones?: HGRPNeckTones;
+  // How the base body ends in its own neck; absent, as in that of its rig
+  neck?: HGRPWardrobeNeck;
   // The colour of its face: what skin in the place of its own is drawn in
   faceTone?: readonly [number, number, number];
   figure?: HGRPFigure;
@@ -58,11 +61,22 @@ export interface HGRPWardrobeBody {
 }
 
 /**
+ * A skin's colour where its neck ends, linear, at the front and at the back: under the chin it is
+ * often another than at the nape. Between the two it goes over by how far forward it is.
+ */
+export interface HGRPNeckTones {
+  front: readonly [number, number, number];
+  back: readonly [number, number, number];
+}
+
+/**
  * How the body of a build ends in the ring a rig's heads begin at. `hides`: a bit for each triangle
  * of the body above the ring; `vertices` (uint32) of its mesh node `node` lie and face as `places`
  * has them (float32: a place and a normal each) on this rig. `tone`: the body's skin there, as
- * `neckTone`; it goes over into the wearer's by `shares`, a byte for each of the vertices `toned`
- * (uint32), 255 wholly the wearer's. Absent, the body's tone stays its own to the ring.
+ * `neckTone`, and `tones` as `neckTones`, the back at the first z of `depth` and the front at the
+ * second; it goes over into the wearer's by `shares`, a byte for
+ * each of the vertices `toned` (uint32), 255 wholly the wearer's. Absent, the body's tone stays its
+ * own to the ring.
  */
 export interface HGRPWardrobeNeck {
   node: string;
@@ -70,6 +84,8 @@ export interface HGRPWardrobeNeck {
   vertices: string;
   places: string;
   tone?: readonly [number, number, number];
+  tones?: HGRPNeckTones;
+  depth?: readonly [number, number];
   toned?: string;
   shares?: string;
 }

@@ -43,6 +43,7 @@ import {
   type HGRPWardrobeIndex,
   type HGRPWardrobeNeck,
   hgrpWardrobeIndexPath,
+  type HGRPNeckTones,
   type HGRPWardrobePreset,
   type HGRPSkinEdge,
 } from '../formats/wardrobe';
@@ -99,6 +100,9 @@ export interface HGRPWardrobe {
   skinTone: HGRPWardrobeBody['skinTone'];
   // The same where its neck ends
   neckTone: HGRPWardrobeBody['neckTone'];
+  neckTones: HGRPWardrobeBody['neckTones'];
+  // How the base body ends in its neck; undefined, as in its rig's
+  neck: HGRPWardrobeBody['neck'];
   faceTone: HGRPWardrobeBody['faceTone'];
   // How it differs from the base body
   figure: HGRPWardrobeBody['figure'];
@@ -295,6 +299,8 @@ export async function openHGRPWardrobe(
     rig: body.rig,
     skinTone: body.skinTone,
     neckTone: body.neckTone,
+    neckTones: body.neckTones,
+    neck: body.neck,
     faceTone: body.faceTone,
     figure: body.figure,
     sources: [
@@ -388,6 +394,7 @@ async function enterWardrobe(
       (name): name is string => name !== undefined && !wardrobe.cut.has(name) && !hair.has(name),
     );
   wardrobe.body = { entity, assetId, preset, textures };
+  const neck = neckOf(wardrobe);
   wardrobe.dressed = {
     world,
     body: entity,
@@ -396,7 +403,7 @@ async function enterWardrobe(
     shared: followsHGRPBody,
     lead: SELF,
     stance: base.stance,
-    seam: base.neck && bodySeam(base.neck),
+    seam: neck && bodySeam(neck),
     figures: base.grid && {
       grid: base.grid,
       wearer: wardrobe.figure?.shape,
@@ -633,12 +640,37 @@ function skinShade({ preset, textures }: HGRPWornModel): SkinShade | undefined {
   };
 }
 
+const neckOf = ({ neck, base }: HGRPWardrobe): HGRPWardrobeNeck | undefined => neck ?? base?.neck;
+
+// A body's skin at its neck and the wearer's there, each at the front and at the back
+interface NeckMatch {
+  own: HGRPNeckTones;
+  to: HGRPNeckTones;
+  // The z of its back and of its front
+  depth: readonly [number, number];
+}
+
+// Under a face that is not the character's own one tone is known, the mean about the neck
+function neckMatch(wardrobe: HGRPWardrobe, worn?: HGRPWornModel['preset']): NeckMatch | undefined {
+  const neck = neckOf(wardrobe);
+  if (!worn && neck?.tones && neck.depth && wardrobe.neckTones) {
+    return { own: neck.tones, to: wardrobe.neckTones, depth: neck.depth };
+  }
+  const to = worn ? worn.neckTone : wardrobe.neckTone;
+  if (!neck?.tone || !to) return undefined;
+  return {
+    own: { front: neck.tone, back: neck.tone },
+    to: { front: to, back: to },
+    depth: [0, 1],
+  };
+}
+
 // Every skin material of `model` drawn in the wearer's skin tone, and its body's with `edge`
 function matchSkin(
   model: HGRPWornModel,
   wearer: HGRPWardrobe['skinTone'],
   edge: HGRPSkinEdge | undefined,
-  neck?: { own: HGRPWardrobe['neckTone']; to: HGRPWardrobe['neckTone'] },
+  neck?: NeckMatch,
   shade?: SkinShade,
 ): void {
   const { preset } = model;
@@ -647,16 +679,17 @@ function matchSkin(
   wearer = preset.wearerTone ?? wearer;
   if (!wearer || !skin) return;
   const render = model.entity.getComponent<MeshRenderComponent>(MeshRenderComponent.componentName);
-  const { own: neckOwn, to: neckTo } = neck ?? {};
   // From the neck's own colour, drawn in the wearer's tone, to the wearer's there
-  const neckTint =
-    neckOwn && neckTo
-      ? hgrpSkinMatch(
-          [1, 1, 1, 1],
-          neckTo,
-          neckOwn.map((tone, k) => (tone * wearer![k]) / skin[k]),
-        )
-      : undefined;
+  const tintAt = ({ own, to, depth }: NeckMatch, end: keyof HGRPNeckTones) =>
+    hgrpSkinMatch(
+      [1, 1, 1, depth[end === 'back' ? 0 : 1]],
+      to[end],
+      own[end].map((tone, k) => (tone * wearer![k]) / skin[k]),
+    );
+  const neckTints = neck && {
+    _NeckTint: tintAt(neck, 'front'),
+    _NeckTintBack: tintAt(neck, 'back'),
+  };
   for (const [name, own] of Object.entries(preset.materials)) {
     if (!isHGRPSkin(own)) continue;
     const edged = withHGRPSkinEdge(own, edge);
@@ -666,7 +699,7 @@ function matchSkin(
       colors: {
         ...material.colors,
         _BaseColor: hgrpSkinMatch(material.colors._BaseColor ?? [1, 1, 1, 1], wearer, skin),
-        ...(neckTint && { _NeckTint: neckTint }),
+        ...neckTints,
       },
     };
     const descriptor = createHGRPMaterialFromPreset(
@@ -678,7 +711,12 @@ function matchSkin(
     descriptor.materialKey = `${descriptor.materialKey}_${material.textures._DiffRampMap}_${material.textures._ShadowLutTex}_on_${wearer
       .map((channel) => channel.toFixed(4))
       .join('_')}${edge ? `_edge_${[...edge.color, edge.scale].join('_')}` : ''}${
-      neckTint ? `_neck_${neckTint.map((channel) => channel.toFixed(4)).join('_')}` : ''
+      neckTints
+        ? `_neck_${Object.values(neckTints)
+            .flat()
+            .map((channel) => channel.toFixed(4))
+            .join('_')}`
+        : ''
     }`;
     render.replaceMaterial(hgrpMaterialKey(preset.character, name), descriptor);
   }
@@ -766,8 +804,7 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
   const shaded = own ?? wardrobe.body;
   const shade = shaded && skinShade(shaded);
   if (wardrobe.body) {
-    const to = worn?.neckTone ?? (worn ? undefined : wardrobe.neckTone);
-    matchSkin(wardrobe.body, tone, edge, { own: wardrobe.base?.neck?.tone, to }, shade);
+    matchSkin(wardrobe.body, tone, edge, neckMatch(wardrobe, worn), shade);
   }
   for (const model of wardrobe.models.values()) {
     const isHead = model === (face && wardrobe.models.get(face.source));
