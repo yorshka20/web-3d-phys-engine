@@ -343,33 +343,15 @@ export function MobilePassTimes() {
   );
 }
 
-const ADVICE_STORAGE_KEY = 'workbench.mobile-advice.v1';
-
-function adviceSeen(): boolean {
-  try {
-    return localStorage.getItem(ADVICE_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the phone advice is still to be shown, and what puts it away for good. */
+/** Whether the phone advice is still to be shown on this visit, and what puts it away. */
 export function useMobileAdvice(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => !adviceSeen());
-  const dismiss = () => {
-    try {
-      localStorage.setItem(ADVICE_STORAGE_KEY, '1');
-    } catch {
-      // storage unavailable: it shows again on the next visit
-    }
-    setOpen(false);
-  };
-  return [open, dismiss];
+  const [open, setOpen] = useState(true);
+  return [open, () => setOpen(false)];
 }
 
 /**
- * What a phone's user is told once: the rendering can be turned down in the settings, and the
- * whole workbench is the desktop page's.
+ * What a phone's user is told on every visit: what is turned down by default and that the
+ * settings change it, and that the whole workbench is the desktop page's.
  */
 export function MobileAdvice({
   onSettings,

@@ -178,9 +178,10 @@ const en = {
     },
     emptyTitle: 'No character on stage',
     advice:
-      'On a phone the scene renders at 60 frames a second and 2× pixel density. If the device ' +
-      'runs hot or slow, lower either in the settings. For the best and the complete ' +
-      'experience, open this page on a computer.',
+      'On a phone visual effects (VFX) are off by default, and the scene renders at up to 60 ' +
+      'frames a second and 2× pixel density. Effects can be turned on in the settings; if the ' +
+      'device runs hot or slow, lower the frame rate or pixel density there. For the best and ' +
+      'the complete experience, open this page on a computer.',
     adviceSettings: 'Open settings',
     adviceDismiss: 'Got it',
     pickCharacter: 'Choose a character',
@@ -248,6 +249,9 @@ const en = {
   },
   performance: {
     cap: 'Render frame rate cap',
+    effects: 'Visual effects (VFX)',
+    effectsHint:
+      'The effects of motions, weapons, skills and cutscenes; off, they are not downloaded either',
     capDisplay: 'Max',
     capDisplayHint: 'The display refresh rate',
     fps: (fps: number) => `${fps} FPS`,
@@ -1066,7 +1070,8 @@ const zh: Messages = {
     },
     emptyTitle: '还没有角色上场',
     advice:
-      '手机上默认以 60 帧、2× 像素密度渲染。如果发热或卡顿，可以在设置里调低这两项。' +
+      '手机上默认关闭特效（VFX），并以最高 60 帧、2× 像素密度渲染。特效可以在设置里打开；' +
+      '如果发热或卡顿，可以在设置里调低帧率和像素密度。' +
       '想要最好、最完整的体验，请用电脑打开本页。',
     adviceSettings: '打开设置',
     adviceDismiss: '知道了',
@@ -1134,6 +1139,8 @@ const zh: Messages = {
   },
   performance: {
     cap: '渲染帧率上限',
+    effects: '特效（VFX）',
+    effectsHint: '动作、武器、技能和过场的特效；关闭时也不会下载',
     capDisplay: '最高',
     capDisplayHint: '显示器刷新率',
     fps: (fps: number) => `${fps} FPS`,

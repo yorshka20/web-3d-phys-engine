@@ -17,7 +17,7 @@ import { afterPresentedFrames } from '@renderer/frame/presented';
 
 import { hgrpPlayingNow } from './animator';
 import type { HGRPContent } from '../content';
-import type { HGRPCharacter } from './character';
+import { type HGRPCharacter, hgrpCharacterModel } from './character';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, hgrp-cook vfx): its
 // triggers become the character entity's ClipEffectsComponent, which ClipEffectSystem plays
@@ -176,7 +176,9 @@ export function prepareHGRPClipEffects(
     names.map((name) =>
       effects
         .load(name, character.label)
-        .then(async ({ effect, resources, materials }) => {
+        .then(async (loaded) => {
+          if (!loaded) return;
+          const { effect, resources, materials } = loaded;
           if (host && onHelper.has(name))
             await loadRendererVfx(content, character, host, effect.entityVfx);
           if (ofPerformance.has(name) && heldByCamera(effect)) return;
@@ -212,12 +214,26 @@ export async function loadRendererVfx(
       .map((name) =>
         effects
           .loadEntity(name, character.label)
-          .then(({ asset }) => host.register(asset))
+          .then((loaded) => loaded && host.register(loaded.asset))
           .catch((error: unknown) => {
             console.error(`[hgrp] ${character.label}: entity effect ${name} failed to load`, error);
           }),
       ),
   );
+}
+
+/**
+ * Has the character's clip effects be what `content.effects` now gives: the ones held go, and
+ * those of every clip attached load again, to spawn where the playing clip has them.
+ */
+export async function reloadHGRPClipEffects(
+  content: HGRPContent,
+  character: HGRPCharacter,
+): Promise<void> {
+  clipEffectsOf(character)?.effects.clear();
+  restartHGRPClipEffects(character);
+  const clips = hgrpCharacterModel(character)?.animations ?? [];
+  await Promise.all(clips.map(({ name }) => prepareHGRPClipEffects(content, character, name)));
 }
 
 /** The effects the character's display config plays (vfx.json), undefined without one. */

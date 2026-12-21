@@ -186,7 +186,8 @@ function DisplaySettings({ compact }: { compact: boolean }) {
           onCheckedChange={setFpsVisible}
         />
         {compact && layout.fpsVisible && <MobilePassTimes />}
-        <DisplayFields fields={['frameCap']} />
+        <DisplayFields fields={['frameCap', 'effects']} />
+        <p className="hgrp-settings-hint">{t.effectsHint}</p>
         <SelectField
           label={t.physicsRate}
           value={String(layout.physicsRate)}

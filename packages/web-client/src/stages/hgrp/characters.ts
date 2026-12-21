@@ -115,6 +115,8 @@ export const hgrpStage = {
   // How the user has clips move cloth, which a character of the roster starts with; undefined, as
   // each clip has it
   clipCloth: {} as { own?: boolean; borrowed?: boolean },
+  // Whether effects are loaded and drawn (setHGRPEffects)
+  effects: true,
   // The published asset set the roster was read from, and what its characters share
   content: undefined as HGRPContent | undefined,
   // How the set's character screen finishes its picture; undefined when the set has none
@@ -165,8 +167,10 @@ export function setHGRPStageScale(scale: number): void {
 export async function resetHGRPStage(workers: PackSourcePool): Promise<void> {
   setHGRPStageScale(hgrpScaleFromUrl());
   const assets = await openStageAssets(workers);
-  hgrpStage.content = await openHGRPContent(assets);
-  const volume = await hgrpStage.content.characterVolume();
+  const content = await openHGRPContent(assets);
+  content.effects.enabled = hgrpStage.effects;
+  hgrpStage.content = content;
+  const volume = await content.characterVolume();
   hgrpStage.characterPicture = volume && readCharacterPicture(volume);
   const identities = await loadHGRPRoster(assets);
   const byRelease = compareHGRPRelease(identities);

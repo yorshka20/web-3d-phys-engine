@@ -55,6 +55,7 @@ import {
   selectHGRPEnvironment,
   setHGRPSky,
 } from '../../stages/hgrp/environment';
+import { setHGRPEffects } from '../../stages/hgrp/effects';
 import { hgrpWeather, hgrpWind } from '../../stages/hgrp/weather';
 import {
   addHGRPAttractor,
@@ -241,7 +242,7 @@ import {
   readHGRPSharedBodies,
 } from '../../stages/hgrp/sharedBodies';
 import { keepEqual } from './keepEqual';
-import { connectPreferences } from './preferences';
+import { connectPreferences, preferences } from './preferences';
 import { isUIHidden, onUIHiddenChange } from '../visibility';
 
 // In the order the inspector shows them
@@ -724,6 +725,7 @@ function refreshLooks(): void {
 export function connectHGRPWorkbench(world: World): () => void {
   const disconnectWorld = connectWorkbenchWorld(world);
   connectPreferences(getActiveCameraComponents);
+  setHGRPEffects(world, preferences.getState().display.effects);
   const layout = readLayoutMemory();
   const props = propWorldOf(world);
   if (props) props.rate = layout.physicsRate;
@@ -745,6 +747,7 @@ export function connectHGRPWorkbench(world: World): () => void {
   });
 
   const unsubs = [
+    preferences.subscribe(({ display }) => setHGRPEffects(world, display.effects)),
     onHGRPStageChange(refreshStage),
     onHGRPFocusChange(refreshStage),
     onHGRPControlChange(() => {

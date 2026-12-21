@@ -474,7 +474,7 @@ html.hgrp-mobile-page body {
   }
 }
 
-/* ---- The advice a phone's user is given once ---- */
+/* ---- The advice a phone's user is given on every visit ---- */
 
 .hgrp-mobile-advice {
   color: var(--hgrp-text-muted);
