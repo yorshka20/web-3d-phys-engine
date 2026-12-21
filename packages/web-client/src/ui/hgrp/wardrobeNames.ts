@@ -163,15 +163,6 @@ const WUWA_MODELS: Readonly<Record<string, Text>> = {
   Zhezhi: { en: 'Zhezhi', zh: '折枝' },
 };
 
-// The cook lays an azur outfit in up to three sources: bound by its bones (`azur_109002`), fitted to
-// the body (`_fit`), and what of that fitting had to be made again (`_refit`), in the order the
-// later takes the place of the earlier
-const COSTUME = /^(azur_\d{6})(_fit|_refit)?$/;
-const MAKINGS: readonly (string | undefined)[] = [undefined, '_fit', '_refit'];
-
-/** The outfit a source is of: its own name but for one of several that make an outfit together. */
-const outfitOf = (source: string) => COSTUME.exec(source)?.[1] ?? source;
-
 const SELF = 'self';
 const OWN: Text = { en: 'Own', zh: '自己的' };
 const OWN_CHEST: Text = { en: 'Own chest', zh: '自己的胸型' };
@@ -183,28 +174,8 @@ export const WARDROBE_HEAD_SLOTS: readonly string[] = [
   HGRP_CHEST_SLOT,
 ];
 
-// Each outfit laid in several sources as one: of a fitted outfit only what is fitted, as the bound
-// one has the same garments again and the head, which is a source of its own; of each slot the
-// latest making
-function asOutfits(catalog: readonly WardrobeEntry[]): WardrobeEntry[] {
-  const making = ({ source }: WardrobeEntry) => MAKINGS.indexOf(COSTUME.exec(source)?.[2]);
-  const isFitted = (entry: WardrobeEntry) => making(entry) > 0;
-  const fitted = new Set(catalog.filter(isFitted).map(({ source }) => outfitOf(source)));
-  const latest = new Map<string, number>();
-  const placeOf = ({ source, slot }: WardrobeEntry) => `${outfitOf(source)}/${slot}`;
-  for (const entry of catalog.filter(isFitted)) {
-    latest.set(placeOf(entry), Math.max(latest.get(placeOf(entry)) ?? 0, making(entry)));
-  }
-  return catalog
-    .filter(
-      (entry) =>
-        !fitted.has(outfitOf(entry.source)) || latest.get(placeOf(entry)) === making(entry),
-    )
-    .map((entry) => ({ ...entry, source: outfitOf(entry.source) }));
-}
-
 /**
- * The wardrobe as it is picked from by source, an outfit one source whatever the cook made it in.
+ * The wardrobe as it is picked from by source.
  * What the character wears of its own model belongs with its own clothes, which are cut from that
  * model. Its own chest stays apart: worn with the clothes it would no longer give way to the next
  * ones'. The sources are in the order of their groups.
@@ -213,10 +184,9 @@ export function wardrobeBySource({ sources, catalog, ownSource }: HGRPWardrobe):
   sources: { id: string }[];
   catalog: readonly WardrobeEntry[];
 } {
-  const ids = [...new Set(sources.map(({ id }) => outfitOf(id)))];
   return {
-    sources: ids.sort(byWardrobeGroup).map((id) => ({ id })),
-    catalog: asOutfits(catalog).map((entry) =>
+    sources: sources.map(({ id }) => ({ id })).sort((a, b) => byWardrobeGroup(a.id, b.id)),
+    catalog: catalog.map((entry) =>
       entry.source === SELF && entry.slot !== HGRP_CHEST_SLOT
         ? { ...entry, source: ownSource }
         : entry,
@@ -305,7 +275,7 @@ export function wardrobeSourceName(source: string): Text {
   if (source === SELF) return OWN;
   const shared = SHARED_BODIES[source];
   if (shared) return shared;
-  const [prefix, ...words] = outfitOf(source).split('_');
+  const [prefix, ...words] = source.split('_');
   if (prefix === 'hgrp') {
     const folder = words.join('_');
     const character = hgrpStage.characters.find(({ label }) => label === folder);
