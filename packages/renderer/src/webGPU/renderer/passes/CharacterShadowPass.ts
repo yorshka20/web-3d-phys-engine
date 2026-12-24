@@ -1,4 +1,4 @@
-import { FrameData, RenderData } from '@renderer/frame/types';
+import { FrameData, RenderData } from '../../../frame/types';
 import { preparedBindGroup } from '../frame/DrawListBuilder';
 import { growByTransformedBox } from '../../../geometry/bounds';
 import { mat4, vec3 } from 'gl-matrix';

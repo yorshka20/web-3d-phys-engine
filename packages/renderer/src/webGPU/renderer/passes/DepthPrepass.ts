@@ -1,4 +1,4 @@
-import { FrameData, RenderData } from '@renderer/frame/types';
+import { FrameData, RenderData } from '../../../frame/types';
 import { preparedBindGroup } from '../frame/DrawListBuilder';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { WebGPUContext } from '../../core/WebGPUContext';

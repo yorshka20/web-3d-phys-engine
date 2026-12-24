@@ -1,4 +1,4 @@
-import { GeometryData, VertexFormat } from '@renderer/geometry/GeometryFactory';
+import { GeometryData, VertexFormat } from '../../../geometry/GeometryFactory';
 import {
   AlphaMode,
   FaceCulling,

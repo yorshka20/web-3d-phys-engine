@@ -1,6 +1,6 @@
-import { CameraData, FrameData, InstanceBatch, InstanceRecords } from '@renderer/frame/types';
-import type { GLTFMaterial } from '@renderer/assets/GltfModel';
-import { type ProceduralMaterial, proceduralShadowShaderId } from '@renderer/material/procedural';
+import { CameraData, FrameData, InstanceBatch, InstanceRecords } from '../../../frame/types';
+import type { GLTFMaterial } from '../../../assets/GltfModel';
+import { type ProceduralMaterial, proceduralShadowShaderId } from '../../../material/procedural';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { BindGroupManager } from '../../core/BindGroupManager';
