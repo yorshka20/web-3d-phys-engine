@@ -18,21 +18,6 @@ import { isWuwaShaderId, wuwaShaderModules } from './shaderModules';
 import { wuwaShaderFragment } from './shaders/fragments';
 import { WUWA_STAGE_LIST, WuwaForwardStage } from './WuwaForwardStage';
 
-// The family draws no particles and clips no depth: those hooks are never reached for its
-// materials, so reaching one is a wiring error.
-
-// The depth passes compile their dissolve entries into every family's module, clipping or not:
-// a clip that keeps every pixel stands in, and no pipeline of the family's ever uses it
-const KEEP_ALL_CLIP_WGSL = `
-struct DepthClipVertexOutput {
-    @builtin(position) position: vec4<f32>,
-    @location(0) texcoord_0: vec2<f32>,
-    @location(1) texcoord_1: vec2<f32>,
-    @location(2) world_position: vec3<f32>,
-}
-
-fn depth_clip(input: DepthClipVertexOutput, view_matrix: mat4x4<f32>, object_position: vec3<f32>) {}
-`;
 // Whether a part's main draw is the opaque walk's. A hair with a HETA pass draws in the stage
 // instead, around the HET stamp (WuwaBangsPasses); glass and the translucent materials blend.
 function walksOpaque(material: WuwaMaterialDescriptor): boolean {
@@ -42,10 +27,6 @@ function walksOpaque(material: WuwaMaterialDescriptor): boolean {
     material.through !== 'translucent' &&
     !material.bangs?.hairThrough
   );
-}
-
-function unsupported(what: string): never {
-  throw new Error(`[wuwa] the material family has no ${what}`);
 }
 
 /** The WuwaMaterial family (MSM_ToonCommon / Hair / Face and the eye), as the renderer draws it. */
@@ -109,10 +90,6 @@ export class WuwaMaterialFamily implements MaterialFamily {
     return this.binder.ensureMaterialBindGroup(source);
   }
 
-  particleShaderId(): string {
-    return unsupported('particle shader');
-  }
-
   route(descriptor: MaterialPipelineFacts): MaterialDrawRoute {
     const material = descriptor as WuwaMaterialDescriptor;
     if (material.hidden) return {};
@@ -149,14 +126,8 @@ export class WuwaMaterialFamily implements MaterialFamily {
       const solid = wuwa.alphaMode !== 'blend' || wuwa.through === 'translucent';
       return !wuwa.hidden && wuwa.castShadow && solid;
     },
-    // An alpha-tested part casts as a solid: the cutout pass binds the renderer's own layout,
-    // which the family's group 2 does not follow
-    shadowCutout: () => false,
-    bindShadowCutout: () => unsupported('shadow cutout'),
-    clips: () => false,
-    clipWgsl: () => KEEP_ALL_CLIP_WGSL,
-    clipLayout: () => unsupported('depth clip'),
-    bindClip: () => unsupported('depth clip'),
+    // No cutout: an alpha-tested part casts as a solid (its MainTex alpha and clip threshold are
+    // not taken to the shadow pass's cutout group). No clip: no material dissolves.
   };
 }
 

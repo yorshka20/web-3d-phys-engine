@@ -205,15 +205,22 @@ export class HGRPMaterialFamily implements MaterialFamily {
     castsCharacterShadow: (material) =>
       hgrpCastsCharacterShadow(material as HGRPMaterialDescriptor),
     // Alpha-tested materials cast through the cutout pipeline (render/material hgrpShadowCutout)
-    shadowCutout: (material) => material.alphaMode === 'mask',
-    bindShadowCutout: (source) => this.binder.ensureShadowCutoutBindGroup(source),
+    cutout: {
+      applies: (material) => material.alphaMode === 'mask',
+      bind: (source) => this.binder.ensureShadowCutoutBindGroup(source),
+    },
     // The character dissolve clips the depth as it clips the color (render/material
     // characterDissolve)
-    clips: (material) =>
-      hgrpPermutationEnables((material as HGRPMaterialDescriptor).permutation, 'characterDissolve'),
-    clipWgsl: () => hgrpDissolveClipWgsl(),
-    clipLayout: () => getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
-    bindClip: (source) => this.binder.ensureDissolveClipBindGroup(source),
+    clip: {
+      applies: (material) =>
+        hgrpPermutationEnables(
+          (material as HGRPMaterialDescriptor).permutation,
+          'characterDissolve',
+        ),
+      wgsl: () => hgrpDissolveClipWgsl(),
+      layout: () => getOrCreateHGRPDissolveClipBindGroupLayout(this.bindGroupManager),
+      bind: (source) => this.binder.ensureDissolveClipBindGroup(source),
+    },
   };
 
   applyOverride(
