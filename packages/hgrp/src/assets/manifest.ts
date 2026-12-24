@@ -1,34 +1,15 @@
 // The HGRP asset set is published apart from the app bundle and discovered at runtime from a
-// manifest, so an unchanged file keeps its URL (and every cache of it) across app builds.
-// Producers: the dev server plugin (web-client/hgrpAssets.ts) and the deploy tooling. This
-// module is imported by both the browser and Node, so it must stay free of DOM and Vite APIs.
+// manifest (@renderer/assets/set/manifest.ts), so an unchanged file keeps its URL (and every cache
+// of it) across app builds. Producers: the dev server plugin (web-client/hgrpAssets.ts) and the
+// deploy tooling. This module is imported by both the browser and Node, so it must stay free of
+// DOM and Vite APIs.
 
+import type { AssetManifest } from '@renderer/assets/set/manifest';
 import type { HGRPClipIndex } from '../formats/clips';
 
 export type { HGRPClipIndex };
 
-/**
- * Where a file of the set is served: its own URL, resolved against the manifest's, or a member
- * of a pack (assets/pack.ts) — the pack's index in `packs`, the member's byte range in the pack's
- * unsealed payload, and the file's content id, the same for every copy of the file in any pack.
- * `copies` are the other packs holding it, each followed by its offset there: a file several
- * readers share is in the packs of each (HGRPAssetManifest.readers).
- */
-export type HGRPFileLocation =
-  | string
-  | readonly [pack: number, offset: number, length: number, id: string, copies?: readonly number[]];
-
-export interface HGRPAssetManifest {
-  // Asset path under the hgrp root (`laevat/textures/T_x.png`) -> where it is served
-  files: Record<string, HGRPFileLocation>;
-  // The packs members are read from, as URLs resolved against the manifest's
-  packs?: readonly string[];
-  // What fetching each takes: each of `packs`, or for a set of loose files each of `files`, in their
-  // order
-  bytes?: readonly number[];
-  // Who reads the shared libraries (a character folder, `_weapons/<model>`, `_cutscenes/<id>`) ->
-  // the packs holding its own copies of their files, as indices into `packs`
-  readers?: Readonly<Record<string, readonly number[]>>;
+export interface HGRPAssetManifest extends AssetManifest {
   // Clip folder (`pelica`, `_common/boy`) -> its index, inlined because the roster needs every
   // clip's duration before any clip is fetched
   clipIndexes: Record<string, HGRPClipIndex>;

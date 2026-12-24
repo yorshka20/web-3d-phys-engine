@@ -1,7 +1,7 @@
 import { PREFERENCES, setPreference } from '../hgrp/preferences';
 import { usePreferences } from '../hgrp/components/hooks';
 import { useMessages } from '../hgrp/components/messages';
-import { ParamFields } from '../hgrp/components/ParamFields';
+import { ParamFields } from './ParamFields';
 
 type DisplayField = keyof typeof PREFERENCES.display;
 

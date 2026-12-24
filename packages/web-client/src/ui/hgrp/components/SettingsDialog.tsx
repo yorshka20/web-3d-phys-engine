@@ -25,7 +25,7 @@ import {
 import { DisplayFields } from '../../workbench/DisplayFields';
 import { MobilePassTimes } from '../../workbench/mobile/MobileShell';
 import { BorrowedClothSwitch, OwnClothSwitch } from './ClothFields';
-import { ResetButton, SelectField, SwitchField } from './ControlFields';
+import { ResetButton, SelectField, SwitchField } from '../../workbench/ControlFields';
 import {
   byWardrobeGroup,
   wardrobeGroupName,
@@ -34,7 +34,7 @@ import {
 } from '../wardrobeNames';
 import { usePreferences, useScenery, useText, useWorkbench } from './hooks';
 import { useMessages } from './messages';
-import { ParamFields } from './ParamFields';
+import { ParamFields } from '../../workbench/ParamFields';
 import { sceneryName, sceneryOptions } from './sceneryName';
 
 type SettingsGroupId =

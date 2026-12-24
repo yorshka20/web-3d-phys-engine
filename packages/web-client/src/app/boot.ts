@@ -19,6 +19,8 @@ import { cutsceneSystems } from '@ecs/systems/cutscene/bundle';
 import { movementSystems } from '@ecs/systems/movement/bundle';
 import { physicsSystems } from '@ecs/systems/physics/bundle';
 import { PooledPropBackend } from '@ecs/systems/physics/props/pooledBackend';
+import { SystemPriorities } from '@ecs/constants/systemPriorities';
+import { OrbitCameraControlSystem } from '@ecs/systems/rendering/OrbitCameraControlSystem';
 import { cameraSystems, renderSystems } from '@ecs/systems/rendering/bundle';
 import { paramDefaults } from '@renderer/params/schema';
 import type { RendererExtensions } from '@renderer/webGPU/core/materialFamily';
@@ -132,6 +134,10 @@ async function openApp({
       key: 'T',
       group: 'camera',
       description: { en: 'Show or hide the orbit target marker', zh: '显示或隐藏环绕目标点标记' },
+      handler: () =>
+        world
+          .getSystem<OrbitCameraControlSystem>('OrbitCameraControlSystem', SystemPriorities.INPUT)
+          ?.toggleTargetIndicator(),
     });
   }
 

@@ -6,9 +6,9 @@ import { World } from '@ecs/core/ecs/World';
 import { addEffectEntity } from '@ecs/systems/animation/effectEntity';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
-import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '@renderer/assets/vfx/types';
 
 import type { HGRPContent } from '../content';
+import type { HGRPVfxDisplayConfig, VfxDisplayEffect } from '../formats/vfxTriggers';
 import type { HGRPCharacter } from './character';
 import { hgrpVfxDisplayConfig } from './clipEffects';
 import type { LoadedVfxEffect } from '../assets/vfxLibrary';

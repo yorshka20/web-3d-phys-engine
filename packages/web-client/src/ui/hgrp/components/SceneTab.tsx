@@ -8,7 +8,7 @@ import {
   SelectField,
   SliderField,
   SwitchField,
-} from './ControlFields';
+} from '../../workbench/ControlFields';
 import { useScenery, useText } from './hooks';
 import { sceneryOptions } from './sceneryName';
 import { useMessages } from './messages';

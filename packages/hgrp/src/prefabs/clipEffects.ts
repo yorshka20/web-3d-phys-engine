@@ -12,11 +12,12 @@ import { clipEffectsCaughtUp } from '@ecs/systems/rendering/particles/settled';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import { nodePaths } from '@animation/rig';
 import { ENTITY_VFX_RENDERER_NORMAL } from '@renderer/assets/vfx/entityTypes';
-import type { HGRPVfxDisplayConfig, HGRPVfxTriggers, VfxEffect } from '@renderer/assets/vfx/types';
+import type { VfxEffect } from '@renderer/assets/vfx/types';
 import { afterPresentedFrames } from '@renderer/frame/presented';
 
 import { hgrpPlayingNow } from './animator';
 import type { HGRPContent } from '../content';
+import type { HGRPVfxDisplayConfig, HGRPVfxTriggers } from '../formats/vfxTriggers';
 import { type HGRPCharacter, hgrpCharacterModel } from './character';
 
 // The effects a character's clips bring (`<actor>/vfx.json`, hgrp-cook vfx): its

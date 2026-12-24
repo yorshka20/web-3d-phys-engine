@@ -9,7 +9,7 @@ import {
   NumberField,
   type SectionDefinition,
   SwitchField,
-} from '../hgrp/components/ControlFields';
+} from '../workbench/ControlFields';
 import { useText } from '../hgrp/components/hooks';
 import { useMessages } from '../hgrp/components/messages';
 import {

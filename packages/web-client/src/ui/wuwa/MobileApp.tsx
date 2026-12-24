@@ -20,7 +20,7 @@ import { type WuwaControls, wuwaPortrait, wuwaStage } from '../../stages/wuwa';
 import { Portrait } from '../hgrp/components/Portrait';
 import { wuwaCharacterName, wuwaSkinName } from '../../stages/wuwa/manifest';
 import { CAMERA_VIEW_PRESETS, cameraViews } from '../camera/views';
-import { LazyAccordion, ResetButton, SwitchField } from '../hgrp/components/ControlFields';
+import { LazyAccordion, ResetButton, SwitchField } from '../workbench/ControlFields';
 import { useText } from '../hgrp/components/hooks';
 import { LanguageMenuContent } from '../hgrp/components/LanguageMenu';
 import { useMessages } from '../hgrp/components/messages';

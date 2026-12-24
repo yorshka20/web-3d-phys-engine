@@ -1,5 +1,5 @@
 import type { CaptureBackground, CaptureQuality, CapturedFrame } from '../../../frame/capture';
-import { FrameData } from '@renderer/frame/types';
+import { FrameData } from '../../../frame/types';
 import type { GlobalUniforms } from '../../types';
 
 // ===== Core WebGPU Types =====

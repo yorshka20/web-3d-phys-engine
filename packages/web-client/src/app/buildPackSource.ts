@@ -1,4 +1,4 @@
-import { packReaderOf, type HGRPPackReaderLoader } from '@hgrp/assets/pack';
+import { packReaderOf, type PackReaderLoader } from '@renderer/assets/set/pack';
 import type { PackSourcePool } from './buildPackServices';
 
 /**
@@ -9,6 +9,6 @@ import type { PackSourcePool } from './buildPackServices';
 export function buildPackSource(
   key: string | undefined,
   _workers: PackSourcePool,
-): HGRPPackReaderLoader | undefined {
+): PackReaderLoader | undefined {
   return packReaderOf({ key });
 }

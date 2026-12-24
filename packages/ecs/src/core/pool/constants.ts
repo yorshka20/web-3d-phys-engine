@@ -12,6 +12,7 @@ import { PickupComponent } from '../../components/interaction/PickupComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
+import { MotionSourceComponent } from '../../components/combat/MotionSourceComponent';
 import { CastEffectsComponent } from '../../components/combat/CastEffectsComponent';
 import { CombatStatesComponent } from '../../components/combat/CombatStatesComponent';
 import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
@@ -55,6 +56,8 @@ import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
 import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { PropActionsComponent } from '../../components/physics/PropActionsComponent';
+import { WorldActionsComponent } from '../../components/physics/WorldActionsComponent';
 import { PropEmitterComponent } from '../../components/physics/PropEmitterComponent';
 import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
@@ -92,7 +95,7 @@ import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { FootIKComponent } from '../../components/rendering/FootIKComponent';
 import { StanceComponent } from '../../components/rendering/StanceComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
-import { HGRPLightComponent } from '../../components/rendering/HGRPLightComponent';
+import { LightFamilyDataComponent } from '../../components/rendering/LightFamilyDataComponent';
 import { LightGroupsComponent } from '../../components/rendering/LightGroupsComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
@@ -177,7 +180,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AnimationComponent,
   ShapeComponent,
   LightSource3DComponent,
-  HGRPLightComponent,
+  LightFamilyDataComponent,
   LightGroupsComponent,
   Camera3DComponent,
   Mesh3DComponent,
@@ -202,6 +205,8 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   VisibilityParentComponent,
   SelectionMarkerComponent,
   ParticleRenderComponent,
+  PropActionsComponent,
+  WorldActionsComponent,
   InstanceRenderComponent,
   FactoryComponent,
   ParticleEffectComponent,
@@ -237,6 +242,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AttackComboComponent,
   CombatStatesComponent,
   CastEffectsComponent,
+  MotionSourceComponent,
   EntityBlackboardComponent,
   SkillCastComponent,
   TimeDilationComponent,
