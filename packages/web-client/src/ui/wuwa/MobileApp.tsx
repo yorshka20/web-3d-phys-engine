@@ -153,7 +153,6 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                   >
                     <RotateCcw size={16} />
                   </RoundButton>
-                  <CameraMoveControl />
                   <RoundButton
                     small
                     label={t.views}
@@ -207,6 +206,7 @@ export function WuwaMobileApp({ controls }: { controls: WuwaControls }) {
                 onSpeed={(speed) => controls.setPlayback(focused, { speed })}
               />
             )}
+            <CameraMoveControl />
             {advice && !sheet ? (
               <MobileAdvice
                 onSettings={() => {

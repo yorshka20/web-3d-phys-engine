@@ -242,17 +242,21 @@ export function CameraMovePad() {
   );
 }
 
-/** The camera group's button that raises the pad; the pad itself sits at the screen's bottom right. */
+/**
+ * Panning the camera on a phone: its own control in the screen's bottom right corner, since
+ * nothing else on a phone moves the orbit target. The pad opens above the button, which stays
+ * under the thumb that closes it.
+ */
 export function CameraMoveControl() {
   const [open, setOpen] = useState(false);
   const t = useMessages().mobile.move;
   return (
-    <>
-      <RoundButton small label={t.toggle} active={open} onClick={() => setOpen(!open)}>
-        <Move size={16} />
-      </RoundButton>
+    <div className="hgrp-mobile-pan">
       {open && <CameraMovePad />}
-    </>
+      <RoundButton label={t.toggle} active={open} onClick={() => setOpen(!open)}>
+        <Move size={18} />
+      </RoundButton>
+    </div>
   );
 }
 

@@ -159,7 +159,6 @@ export function MobileWorkbenchApp() {
                   <RoundButton small label={m.topBar.resetCameraLabel} onClick={resetCameraView}>
                     <RotateCcw size={16} />
                   </RoundButton>
-                  <CameraMoveControl />
                   <RoundButton
                     small
                     label={t.views}
@@ -216,6 +215,7 @@ export function MobileWorkbenchApp() {
                 onSpeed={setPlaybackSpeed}
               />
             )}
+            <CameraMoveControl />
             {advice && !aboutOpen && !sheet ? (
               <MobileAdvice
                 onSettings={() => {
