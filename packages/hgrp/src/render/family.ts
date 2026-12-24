@@ -20,6 +20,7 @@ import {
   hgrpStencilRef,
   hgrpStencilRole,
   isHGRPShaderId,
+  unityCompareFunction,
 } from './material';
 import type { MaterialPipelineFacts } from '@renderer/material/types';
 import { BindGroupManager } from '@renderer/webGPU/core/BindGroupManager';
@@ -36,11 +37,7 @@ import type {
   MaterialDrawRoute,
   MaterialFamily,
 } from '@renderer/webGPU/core/materialFamily';
-import {
-  type MaterialDepthFacts,
-  materialFloat,
-  unityCompareFunction,
-} from '@renderer/webGPU/core/pipeline/types';
+import type { MaterialDepthFacts } from '@renderer/webGPU/core/pipeline/types';
 import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
 import { createHGRPRenderSettings, type HGRPRenderSettings } from './settings';
 import { hgrpLightHooks } from './lights';
@@ -99,15 +96,11 @@ export class HGRPMaterialFamily implements MaterialFamily {
     const predrawn = this.predrawn(material);
     return {
       depthWrite: blend
-        ? materialFloat(material, hgrpDepthWriteProperty(material.variant)) === 1
+        ? material.floats[hgrpDepthWriteProperty(material.variant)] === 1
         : !predrawn,
       depthCompare:
         hgrpFixedDepthCompare(material.variant) ??
-        (blend
-          ? unityCompareFunction(materialFloat(material, '_ZTest'))
-          : predrawn
-            ? 'equal'
-            : 'less'),
+        (blend ? unityCompareFunction(material.floats._ZTest) : predrawn ? 'equal' : 'less'),
       stencil: hgrpStencilRole(material),
       shaderId:
         this.settings.furVertexLighting && hgrpFurShells(material)
