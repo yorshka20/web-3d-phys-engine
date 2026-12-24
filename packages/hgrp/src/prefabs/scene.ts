@@ -1,6 +1,6 @@
 import { mat4, type ReadonlyMat4, vec3 } from 'gl-matrix';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
-import { HGRPLightComponent } from '@ecs/components/rendering/HGRPLightComponent';
+import { LightFamilyDataComponent } from '@ecs/components/rendering/LightFamilyDataComponent';
 import { LightSource3DComponent } from '@ecs/components/rendering/LightSource3DComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
@@ -15,6 +15,7 @@ import {
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { HGRPAssetSet } from '../assets/assetSet';
+import { AuthoredLightComponent } from './AuthoredLightComponent';
 import {
   HGRP_SCENE_SCHEMA_VERSION,
   type HGRPScene,
@@ -250,13 +251,19 @@ export function addHGRPSceneLights(
       }),
     );
     entity.addComponent(
-      world.createComponent(HGRPLightComponent, {
-        nprType: light.npr.type,
-        nprParams: light.npr.params,
-        falloffExponent: light.falloffExponent,
-        specularIntensity: light.specular,
-        authoredIntensity: light.intensity,
+      world.createComponent(LightFamilyDataComponent, {
+        data: {
+          hgrp: {
+            nprType: light.npr.type,
+            nprParams: light.npr.params,
+            falloffExponent: light.falloffExponent,
+            specularIntensity: light.specular,
+          },
+        },
       }),
+    );
+    entity.addComponent(
+      world.createComponent(AuthoredLightComponent, { intensity: light.intensity }),
     );
     world.addEntity(entity);
     return entity;

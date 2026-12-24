@@ -92,7 +92,7 @@ import { FacialComponent } from '../../components/rendering/FacialComponent';
 import { FootIKComponent } from '../../components/rendering/FootIKComponent';
 import { StanceComponent } from '../../components/rendering/StanceComponent';
 import { LightSource3DComponent } from '../../components/rendering/LightSource3DComponent';
-import { HGRPLightComponent } from '../../components/rendering/HGRPLightComponent';
+import { LightFamilyDataComponent } from '../../components/rendering/LightFamilyDataComponent';
 import { LightGroupsComponent } from '../../components/rendering/LightGroupsComponent';
 import { SkeletonComponent } from '../../components/rendering/SkeletonComponent';
 import { ParticleEffectComponent } from '../../components/rendering/ParticleEffectComponent';
@@ -177,7 +177,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AnimationComponent,
   ShapeComponent,
   LightSource3DComponent,
-  HGRPLightComponent,
+  LightFamilyDataComponent,
   LightGroupsComponent,
   Camera3DComponent,
   Mesh3DComponent,

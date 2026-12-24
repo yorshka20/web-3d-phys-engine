@@ -104,7 +104,8 @@ in the entity's frame. `WebGPURenderSystem` extracts every enabled, drawn light 
 `FrameData.scene.lights` (`lightExtraction.ts`). A light rides another entity through a
 `SocketComponent` and is drawn with it through a `VisibilityParentComponent`; a
 `LightGroupsComponent` on any entity cross-fades sets of lights (`LightGroupSystem` writes each
-light's `weight`). `HGRPLightComponent` carries the HGRP character shading's extra inputs.
+light's `weight`). `LightFamilyDataComponent` carries what a material family's shading reads of the
+light beyond it (`FamilyLightData`), passed through to the frame's light as it is.
 
 **Usage Example**:
 
