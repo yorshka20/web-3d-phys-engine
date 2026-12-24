@@ -50,7 +50,8 @@ describe('hgrpAssetSet', () => {
       },
       MANIFEST_URL,
       {
-        fetchFn: (async () => new Response(new Uint8Array([1, 2, 3, 4]))) as unknown as typeof fetch,
+        fetchFn: (async () =>
+          new Response(new Uint8Array([1, 2, 3, 4]))) as unknown as typeof fetch,
         packReader: { unseal: async (sealed) => sealed },
       },
     );
