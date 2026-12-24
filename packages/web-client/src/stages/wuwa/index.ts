@@ -7,13 +7,7 @@ import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import { ActiveCameraTag } from '@ecs/components/rendering/camera/ActiveCameraTag';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
-import {
-  enclosingSphere,
-  entityWorldScale,
-  entityWorldSphere,
-  jointWorldPosition,
-  type WorldSphere,
-} from '@ecs/utils/worldBounds';
+import { enclosingSphere, entityWorldSphere, type WorldSphere } from '@ecs/utils/worldBounds';
 import { type ByteSource, meterDownloads, readJson } from '@renderer/assets/download';
 import type { AssetLoadProgress } from '@renderer/webGPU/core/AssetLoader';
 import type { AnimatedModel } from '@animation/rig';
@@ -73,6 +67,7 @@ import type { CameraConfig, StageSetup } from '../../app/boot';
 import { onSceneDoubleClick } from '../../ui/camera/pick';
 import { cameraViews, setFocusProvider } from '../../ui/camera/views';
 import { trackWardrobeLoad } from '../wardrobeLoad';
+import { headSphere, rowSlots } from '../lineup';
 import { applyFloorSettings, floorSettings } from '../backdrop';
 import {
   enterPreviewEyes,
@@ -595,14 +590,13 @@ async function standInIdle(id: string, staging: StagedCharacter, clips: string):
 // laid out in metres and scaled into the world with the characters.
 function relayout(): void {
   const row = wuwaStage.getState().onStage.flatMap((id) => staged.get(id) ?? []);
-  const width = ({ bounds }: StagedCharacter) => bounds.max[0] - bounds.min[0];
-  const total =
-    row.reduce((sum, character) => sum + width(character), 0) +
-    CHARACTER_GAP * Math.max(row.length - 1, 0);
-  let cursor = -total / 2;
-  for (const character of row) {
+  const slots = rowSlots(
+    row.map(({ bounds }) => bounds.max[0] - bounds.min[0]),
+    CHARACTER_GAP,
+  );
+  row.forEach((character, i) => {
     const { min, max } = character.bounds;
-    const slot = cursor + width(character) / 2;
+    const slot = slots[i];
     character.entity
       .getComponent<Transform3DComponent>(Transform3DComponent.componentName)
       .setPosition([
@@ -610,8 +604,7 @@ function relayout(): void {
         floorSettings.height,
         -STAGE_SCALE * ((min[2] + max[2]) / 2),
       ]);
-    cursor += width(character) + CHARACTER_GAP;
-  }
+  });
 }
 
 function focus(id: string): void {
@@ -630,14 +623,9 @@ function sphereOf(id: string): WorldSphere | undefined {
   return character && entityWorldSphere(character.entity);
 }
 
-function headSphere(id: string): WorldSphere | undefined {
+function headSphereOf(id: string): WorldSphere | undefined {
   const character = staged.get(id);
-  if (!character) return undefined;
-  const center = jointWorldPosition(character.entity, character.head);
-  const scale = entityWorldScale(character.entity);
-  if (!center || !scale) return undefined;
-  const { min, max } = character.bounds;
-  return { center, radius: (max[1] - min[1]) * 0.09 * scale };
+  return character && headSphere(character.entity, character.head, character.bounds);
 }
 
 // The set the stage reads, once its manifest is open
@@ -704,7 +692,7 @@ function installFocus(world: World): void {
     },
     head: () => {
       const id = focusedOrFirst();
-      return id ? headSphere(id) : undefined;
+      return id ? headSphereOf(id) : undefined;
     },
   });
   const camera = world.getEntitiesWithComponents([ActiveCameraTag])[0] as Entity | undefined;

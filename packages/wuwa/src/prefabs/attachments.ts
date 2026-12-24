@@ -1,7 +1,5 @@
 import { AnimGraphInstance, compileAnimGraph } from '@animation/graph/program';
 import type { AnimatedModel } from '@animation/rig';
-import { Mesh3DComponent } from '@ecs/components/physics/mesh/Mesh3DComponent';
-import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
 import {
   ClipFollowComponent,
@@ -11,15 +9,11 @@ import {
   type ClipSpan,
   ClipVisibilityComponent,
 } from '@ecs/components/rendering/ClipVisibilityComponent';
-import { PoseSourceComponent } from '@ecs/components/rendering/PoseSourceComponent';
-import { SkeletonComponent } from '@ecs/components/rendering/SkeletonComponent';
 import {
   type ClipSocket,
   SocketComponent,
   type SocketPlace,
 } from '@ecs/components/rendering/SocketComponent';
-import { VisibilityParentComponent } from '@ecs/components/rendering/VisibilityParentComponent';
-import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import type { Entity } from '@ecs/core/ecs/Entity';
 import type { World } from '@ecs/core/ecs/World';
 import { createSocketedModel } from '@ecs/entities/socketedModel';
@@ -185,7 +179,7 @@ export async function attachWuwaModel(config: WuwaAttachmentLoad): Promise<WuwaA
     : undefined;
   const label = `${host.getLabel() || preset.character}/${attachment.id}`;
   const entity = place.skinned
-    ? skinnedAttachment(world, host, label, assetId)
+    ? createSocketedModel(world, { label, assetId, host: host.id, poseSource: host.id })
     : createSocketedModel(world, {
         label,
         assetId,
@@ -224,32 +218,6 @@ async function loadOwnClips(
     file,
   });
   return { rest: rest && new AnimGraphInstance(compileAnimGraph(rest)), tracks };
-}
-
-function skinnedAttachment(world: World, host: Entity, label: string, assetId: string): Entity {
-  const entity = world.createEntity('object');
-  entity.setLabel(label);
-  entity.addComponent(
-    world.createComponent(Mesh3DComponent, {
-      descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
-    }),
-  );
-  entity.addComponent(
-    world.createComponent(Transform3DComponent, {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-    }),
-  );
-  entity.addComponent(world.createComponent(SkeletonComponent, {}));
-  entity.addComponent(world.createComponent(PoseSourceComponent, { source: host.id }));
-  entity.addComponent(
-    world.createComponent(SocketComponent, { host: host.id, local: mat4.create() }),
-  );
-  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
-  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
-  world.addEntity(entity);
-  return entity;
 }
 
 /** Shows or hides an attachment wherever its carrier's clip says nothing of it. */

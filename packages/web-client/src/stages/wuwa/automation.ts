@@ -1,5 +1,6 @@
 import type { AnimatedModel } from '@animation/rig';
 import type { Entity } from '@ecs/core/ecs/Entity';
+import { outfitOf } from '@ecs/wardrobe/outfit';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import {
   applyStageSurroundings,
@@ -103,23 +104,7 @@ async function wearItems(
   });
   const known = [...new Set(wearers.flatMap(({ catalog }) => catalog.map((item) => item.id)))];
   for (const item of items) oneOf('wardrobe item', item, known);
-  await Promise.all(
-    wearers.map(({ id, catalog }) => {
-      const worn: Record<string, string> = Object.fromEntries(
-        catalog.map(({ slot }) => [slot, '']),
-      );
-      for (const item of catalog) {
-        if (!items.includes(item.id)) continue;
-        if (worn[item.slot]) {
-          throw new Error(
-            `${worn[item.slot]} and ${item.id} are worn in the same slot, ${item.slot}`,
-          );
-        }
-        worn[item.slot] = item.id;
-      }
-      return controls.wear(id, worn);
-    }),
-  );
+  await Promise.all(wearers.map(({ id, catalog }) => controls.wear(id, outfitOf(catalog, items))));
 }
 
 // Whose parts a request frames: the focused character, else the first on stage

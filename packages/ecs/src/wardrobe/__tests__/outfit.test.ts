@@ -7,6 +7,7 @@ import {
   drawnNodes,
   hiddenBody,
   nodeTriangles,
+  outfitOf,
   shownItems,
   type WardrobeBody,
   type WardrobeItem,
@@ -80,7 +81,12 @@ describe('wardrobe outfit', () => {
 
   it('leaves of the body what no item hides or stands in for', () => {
     const worn = wornItems(items, { top: 'a/top', shoes: 'a/shoes' });
-    const drawn = bodyTriangles(body, hiddenBody(body, worn), new Set(['undertop']), new Uint8Array(2));
+    const drawn = bodyTriangles(
+      body,
+      hiddenBody(body, worn),
+      new Set(['undertop']),
+      new Uint8Array(2),
+    );
     expect([...drawn.keys()]).toEqual(['up', 'down']);
     expect([...drawn.get('up')!]).toEqual([3, 4]);
     expect([...drawn.get('down')!]).toEqual([0, 1, 2]);
@@ -111,7 +117,10 @@ describe('wardrobe outfit', () => {
   it('draws no part of a body another item is the whole of', () => {
     const feet = item('f', 'feet', { hides: bits(8, 9), body: true });
     const suit = item('b', 'outfit', { replaces: ['skin', 'undertop'] });
-    expect(shownItems(body, [feet, byId.get('a/top')!]).map(({ slot }) => slot)).toEqual(['feet', 'top']);
+    expect(shownItems(body, [feet, byId.get('a/top')!]).map(({ slot }) => slot)).toEqual([
+      'feet',
+      'top',
+    ]);
     expect(shownItems(body, [feet, suit]).map(({ slot }) => slot)).toEqual(['outfit']);
   });
 
@@ -143,7 +152,9 @@ describe('wardrobe outfit', () => {
 
   it('hides of a node what covers the body under it', () => {
     const shoes = hiddenBody(body, [byId.get('a/shoes')!]);
-    expect([...nodeTriangles({ node: 'sock', under: Uint16Array.of(5, 8, 0xffff, 9) }, shoes)!]).toEqual([0, 2]);
+    expect([
+      ...nodeTriangles({ node: 'sock', under: Uint16Array.of(5, 8, 0xffff, 9) }, shoes)!,
+    ]).toEqual([0, 2]);
     expect(nodeTriangles({ node: 'sock', under: Uint16Array.of(5, 6) }, shoes)).toBeUndefined();
     const part = { node: 'hair', triangles: Uint32Array.of(1, 3) };
     expect([...nodeTriangles(part, shoes)!]).toEqual([1, 3]);
@@ -161,5 +172,19 @@ describe('wardrobe outfit', () => {
     expect(changeOutfit({ outfit: 'b/outfit' }, catalog, { top: 'a/top' })).toEqual({
       top: 'a/top',
     });
+  });
+
+  it('wears the items named, by slot, and what `unnamed` gives elsewhere', () => {
+    const catalog = [
+      { id: 'a/top', slot: 'top', source: 'a' },
+      { id: 'b/top', slot: 'top', source: 'b' },
+      { id: 'a/face', slot: 'face', source: 'a' },
+      { id: 'a/shoes', slot: 'shoes', source: 'a' },
+    ];
+    expect(outfitOf(catalog, ['b/top'])).toStrictEqual({ top: 'b/top', face: '', shoes: '' });
+    expect(
+      outfitOf(catalog, ['a/shoes'], (slot) => (slot === 'face' ? 'a/face' : '')),
+    ).toStrictEqual({ top: '', face: 'a/face', shoes: 'a/shoes' });
+    expect(() => outfitOf(catalog, ['a/top', 'b/top'])).toThrow(/same slot, top/);
   });
 });

@@ -4,12 +4,7 @@ import { wardrobeItemId } from '@ecs/wardrobe/cooked';
 import { hiddenBody } from '@ecs/wardrobe/outfit';
 import { describe, expect, it } from 'vitest';
 import type { WuwaPreset, WuwaWardrobeIndex } from '../../formats/preset';
-import {
-  followsWuwaBody,
-  wuwaMatchedSkinColor,
-  wuwaWardrobeCatalog,
-  wuwaWardrobeItems,
-} from '../wardrobe';
+import { followsWuwaBody, wuwaWardrobeCatalog, wuwaWardrobeItems } from '../wardrobe';
 
 const u16 = (...values: number[]) =>
   btoa(String.fromCharCode(...values.flatMap((v) => [v & 255, v >> 8])));
@@ -37,15 +32,12 @@ describe('wuwa wardrobe', () => {
     expect(stockings.replaces).toEqual(['undershorts']);
   });
 
-  it('follows the main skeleton alone, and matches a skin to a face', () => {
+  it('follows the main skeleton alone', () => {
     expect(['Root', 'Bip001LFoot', 'Bone_Hair001_M'].map(followsWuwaBody)).toEqual([
       true,
       true,
       false,
     ]);
-    // Texture times SkinColor comes out the same on both sides
-    const matched = wuwaMatchedSkinColor([0.9, 1, 0.8], [1, 0.5, 0.5], [0.5, 0.5, 1]);
-    expect(matched.map((value) => +value.toFixed(6))).toEqual([1.8, 1, 0.4]);
   });
 
   // The cooked set, where one is present with a body: the catalog names what each model brings,

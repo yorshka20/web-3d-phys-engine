@@ -10,16 +10,12 @@ import {
   type WardrobeSource,
 } from '@ecs/entities/wardrobe';
 import type { Outfit } from '@ecs/wardrobe/outfit';
+import { skinToneRatio } from '@ecs/wardrobe/skin';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
 import type { ByteSource } from '@renderer/assets/download';
 import { AssetLoader } from '@renderer/webGPU/core/AssetLoader';
 import type { WuwaPreset } from '../formats/preset';
-import {
-  followsWuwaBody,
-  WUWA_LEAD_SLOT,
-  wuwaMatchedSkinColor,
-  wuwaWardrobeItems,
-} from '../readers/wardrobe';
+import { followsWuwaBody, WUWA_LEAD_SLOT, wuwaWardrobeItems } from '../readers/wardrobe';
 import { createWuwaMaterial, wuwaMaterialKey } from '../render/material/descriptor';
 import { loadWuwaModel } from './model';
 
@@ -163,7 +159,10 @@ function matchSkin(entity: Entity, preset: WuwaPreset, file: SetFile, skin?: Wuw
       render.replaceMaterial(key, undefined);
       continue;
     }
-    const color = wuwaMatchedSkinColor(skin.color, skin.tone, own);
+    // Skin is drawn as its texture, of its own tone, times SkinColor: the face's SkinColor times
+    // the ratio of the face's tone to this skin's draws it as the face's
+    const ratio = skinToneRatio(skin.tone, own);
+    const color = [skin.color[0] * ratio[0], skin.color[1] * ratio[1], skin.color[2] * ratio[2]];
     const matched = {
       ...preset,
       materials: {

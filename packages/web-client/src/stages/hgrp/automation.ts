@@ -1,4 +1,5 @@
 import { World } from '@ecs/core/ecs/World';
+import { outfitOf } from '@ecs/wardrobe/outfit';
 import { GPUTimingReport, gpuTimingSettings, nextGPUTimings } from '@renderer/frame/gpuTimings';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
 import type { GLTFModel } from '@renderer/assets/GltfModel';
@@ -114,19 +115,9 @@ async function wearItems(
       if (!catalog.some(({ id }) => items.includes(id))) {
         return leaveHGRPWardrobe(character, notifyInspectorChange);
       }
-      const named: Record<string, string> = {};
-      for (const { id, slot } of catalog) {
-        if (!items.includes(id)) continue;
-        if (named[slot]) {
-          throw new Error(`[hgrp] ${named[slot]} and ${id} are worn in the same slot, ${slot}`);
-        }
-        named[slot] = id;
-      }
       const unnamed = (slot: string) =>
         (WARDROBE_HEAD_SLOTS.includes(slot) ? own[slot] : undefined) ?? '';
-      const change = Object.fromEntries(
-        catalog.map(({ slot }) => [slot, named[slot] ?? unnamed(slot)]),
-      );
+      const change = outfitOf(catalog, items, unnamed);
       return wearHGRPItems(world, character, change, notifyInspectorChange);
     }),
   );

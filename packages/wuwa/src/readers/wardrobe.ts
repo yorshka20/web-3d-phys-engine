@@ -33,18 +33,3 @@ export function wuwaWardrobeItems(
 export function wuwaWardrobeCatalog(index: WuwaWardrobeIndex): WardrobeEntry[] {
   return index.items.map(({ id, slot, source, occupies }) => ({ id, slot, source, occupies }));
 }
-
-type Rgb = readonly [number, number, number];
-
-/**
- * The SkinColor a skin takes to match the face it is worn with. Skin is drawn as its texture
- * times SkinColor, and a skin tone is the texture's colour (linear RGB), so the two products are
- * equal when this skin's SkinColor is the face's, times the face's tone over its own.
- */
-export function wuwaMatchedSkinColor(faceColor: Rgb, faceTone: Rgb, ownTone: Rgb): Rgb {
-  return [
-    (faceColor[0] * faceTone[0]) / ownTone[0],
-    (faceColor[1] * faceTone[1]) / ownTone[1],
-    (faceColor[2] * faceTone[2]) / ownTone[2],
-  ];
-}
