@@ -20,7 +20,7 @@ import { SocketComponent } from '../../components/rendering/SocketComponent';
 import { SystemPriorities } from '../../constants/systemPriorities';
 import type { Entity } from '../../core/ecs/Entity';
 import { System } from '../../core/ecs/System';
-import { airBladeOf, createAirWaveEntity } from '../../entities/areaEffects/airWave';
+import { createWorldEffect } from '../../entities/areaEffects/worldEffect';
 import { createVortexEntity } from '../../entities/areaEffects/vortex';
 import { resolveGLTFModel } from '../animation/skeletonModel';
 import { airFlowVelocity } from '../physics/airFlow';
@@ -431,14 +431,12 @@ export class MotionEffectSystem extends System {
     const middle = 3 * Math.floor(path.length / 6);
     const anchor = path.slice(middle, middle + 3);
     const arc = path.map((value, i) => value - anchor[i % 3]);
-    const props = airBladeOf(arc, way, effect.tier);
-    if (!props) return;
     const { unit } = out;
-    createAirWaveEntity(this.world, {
-      ...props,
-      anchor: [anchor[0] * unit, anchor[1] * unit, anchor[2] * unit],
-      unit,
-    });
+    createWorldEffect(
+      this.world,
+      { kind: 'airBlade', arc, way: [way[0], way[1], way[2]], tier: effect.tier },
+      { at: [anchor[0] * unit, anchor[1] * unit, anchor[2] * unit], unit },
+    );
   }
 
   // A push worked out in metres, dealt in world units
