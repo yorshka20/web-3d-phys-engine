@@ -459,6 +459,22 @@ export function removeWardrobeSource(dressed: DressedBody, { id, entity }: Wardr
   dressed.world.removeEntity(entity);
 }
 
+/**
+ * Takes off stage every source of the wardrobe's own not in `keep` (what is drawn and what an
+ * outfit asked for still wears), so that its memory is given back; returns those taken off. A
+ * source that is not the wardrobe's own (`kept`) stays.
+ */
+export function releaseUnwornSources(
+  dressed: DressedBody,
+  keep: ReadonlySet<string>,
+): WardrobeSource[] {
+  const released = [...dressed.sources.values()].filter(
+    (source) => !source.kept && !keep.has(source.id),
+  );
+  for (const source of released) removeWardrobeSource(dressed, source);
+  return released;
+}
+
 /** Takes the sources off stage and draws the body whole again. */
 export function undressBody(dressed: DressedBody): void {
   for (const source of dressed.sources.values()) {

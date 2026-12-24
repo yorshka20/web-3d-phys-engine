@@ -1,3 +1,4 @@
+import { skinToneRatio } from '@ecs/wardrobe/skin';
 import type { HGRPPresetMaterial } from '../formats/preset';
 import type { HGRPSkinEdge } from '../formats/wardrobe';
 
@@ -62,6 +63,7 @@ export function hgrpSkinMatch(
   wearer: readonly number[],
   skin: readonly number[],
 ): [number, number, number, number] {
-  const channel = (k: number) => (baseColor[k] ?? 1) * encoded(wearer[k] / skin[k]);
+  const ratio = skinToneRatio(wearer, skin);
+  const channel = (k: number) => (baseColor[k] ?? 1) * encoded(ratio[k]);
   return [channel(0), channel(1), channel(2), baseColor[3] ?? 1];
 }

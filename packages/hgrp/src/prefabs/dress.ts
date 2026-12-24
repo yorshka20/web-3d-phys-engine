@@ -12,7 +12,7 @@ import {
   dressBody,
   drawWearerWhole,
   type DressedBody,
-  removeWardrobeSource,
+  releaseUnwornSources,
   undressBody,
   type WardrobeSource,
 } from '@ecs/entities/wardrobe';
@@ -818,14 +818,17 @@ export function dressHGRPCharacter(wardrobe: HGRPWardrobe, outfit: Outfit): void
  */
 export function releaseHGRPWardrobeModels(wardrobe: HGRPWardrobe): void {
   const { dressed, drawn, models, world } = wardrobe;
-  const asked = hgrpWornSources(wardrobe, wardrobe.outfit);
+  const keep = new Set([...drawn, ...hgrpWornSources(wardrobe, wardrobe.outfit)]);
+  const released = new Set(dressed ? releaseUnwornSources(dressed, keep) : []);
   for (const [id, { source, entity }] of models) {
+    if (released.has(source)) {
+      models.delete(id);
+      continue;
+    }
     // One that finished loading after the wardrobe was left is of a body no longer there
-    const onBody = dressed?.sources.get(id) === source;
-    if (onBody && (drawn.has(id) || asked.has(id))) continue;
+    if (dressed?.sources.get(id) === source) continue;
     models.delete(id);
-    if (onBody) removeWardrobeSource(dressed, source);
-    else world.removeEntity(entity);
+    world.removeEntity(entity);
   }
 }
 
