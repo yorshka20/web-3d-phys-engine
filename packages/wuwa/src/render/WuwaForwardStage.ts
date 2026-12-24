@@ -20,7 +20,7 @@ import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
 import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
 import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
-import { WuwaMaterialBinder } from './binder';
+import type { WuwaMaterialBinder } from './binder';
 import { encodeItems } from './encodeItems';
 import {
   WUWA_BANGS_LIST,
@@ -61,13 +61,15 @@ export class WuwaForwardStage implements FamilyForwardStage {
   @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
-  private readonly binder = new WuwaMaterialBinder();
   private readonly pipelines = new RenderPipelineCache(() => this.device);
   private readonly bangs: WuwaBangsPasses;
   private readonly through: WuwaThroughPasses;
   private readonly predraw: WuwaDepthPredraw;
 
-  constructor(private readonly globals: ForwardStageGlobals) {
+  constructor(
+    private readonly globals: ForwardStageGlobals,
+    private readonly binder: WuwaMaterialBinder,
+  ) {
     this.bangs = new WuwaBangsPasses(globals, this.binder);
     this.through = new WuwaThroughPasses(globals, this.binder);
     this.predraw = new WuwaDepthPredraw(globals, this.binder);

@@ -53,9 +53,11 @@ export class WuwaMaterialFamily implements MaterialFamily {
   readonly materialType = 'wuwa';
   readonly defaultTextures = WUWA_DEFAULT_TEXTURES;
 
-  private readonly binder = new WuwaMaterialBinder();
+  private readonly binder: WuwaMaterialBinder;
 
-  constructor(readonly settings: WuwaRenderSettings) {}
+  constructor(readonly settings: WuwaRenderSettings) {
+    this.binder = new WuwaMaterialBinder(settings);
+  }
 
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
 
@@ -133,7 +135,7 @@ export class WuwaMaterialFamily implements MaterialFamily {
   }
 
   createForwardStage(globals: ForwardStageGlobals): WuwaForwardStage {
-    return new WuwaForwardStage(globals);
+    return new WuwaForwardStage(globals, this.binder);
   }
 
   readonly depth: FamilyDepthHooks = {
