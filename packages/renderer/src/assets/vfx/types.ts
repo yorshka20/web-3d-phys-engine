@@ -434,9 +434,9 @@ export interface VfxScreenEffectKeys {
  * A point or spot light of the effect, lighting the characters while its node is active and it
  * is enabled. It sits at its node's origin; a spot shines along the node's +z with full apex
  * angles `innerSpotAngle` (full strength) and `spotAngle` (none), degrees. `range` is in the
- * effect's authored metres, unscaled by its nodes. Colour linear, before `intensity`. `npr` is
- * what the HGRP character shading reads of it: the light formula (`type`), that formula's
- * parameter row and the distance falloff exponent (HGRPLightComponent).
+ * effect's authored metres, unscaled by its nodes. Colour linear, before `intensity`.
+ * `shading` is what a family's character shading reads of it (LightShading, beside
+ * `specularIntensity`); a clip may key its `params` and `falloffExponent` (VfxLightTrack).
  */
 export interface VfxLight {
   node: number; // index into VfxEffect.nodes
@@ -448,7 +448,7 @@ export interface VfxLight {
   spotAngle: number;
   innerSpotAngle: number;
   specularIntensity: number;
-  npr: { type: number; params: [number, number, number, number]; falloffExponent: number };
+  shading: { type: number; params: [number, number, number, number]; falloffExponent: number };
 }
 
 /**

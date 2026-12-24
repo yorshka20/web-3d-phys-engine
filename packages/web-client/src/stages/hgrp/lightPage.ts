@@ -88,18 +88,18 @@ export function hgrpRigLights(
   for (const member of members) {
     const entity = rigLight(world, member.light);
     const source = entity?.tryGetComponent(LightSource3DComponent);
-    const npr = entity?.tryGetComponent(LightFamilyDataComponent)?.data.hgrp;
+    const npr = entity?.tryGetComponent(LightFamilyDataComponent)?.data.shading;
     const authored = entity?.tryGetComponent(AuthoredLightComponent);
     if (!entity || !source || !npr || !authored) continue;
     const label = entity.getLabel();
     lights.push({
       id: member.light,
       name: label.slice(label.lastIndexOf('/') + 1),
-      type: NPR_TYPE_NAMES[npr.nprType] ?? 'other',
+      type: NPR_TYPE_NAMES[npr.type] ?? 'other',
       enabled: source.enabled,
       intensity: source.intensity,
       authoredIntensity: authored.intensity,
-      fogAlpha: npr.nprType === NPR_TYPE_FOG ? npr.nprParams[0] : undefined,
+      fogAlpha: npr.type === NPR_TYPE_FOG ? npr.params[0] : undefined,
       follows: entity.tryGetComponent(SocketComponent)?.node !== undefined,
       weight: source.weight,
     });

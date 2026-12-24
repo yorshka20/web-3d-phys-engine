@@ -25,7 +25,7 @@ import type { HGRPCharacter } from './character';
 
 // The per-character light rig: `lighting.json` next to the model is the character's Character Info
 // light prefab as the asset set has it, copied through by the converter. Loading a character turns
-// it into light entities (LightSource3DComponent + LightFamilyDataComponent's `hgrp`), placed in the character's
+// it into light entities (LightSource3DComponent + LightFamilyDataComponent's `shading`), placed in the character's
 // model space by a SocketComponent, drawn with the character, and lit by a LightGroupsComponent on
 // the character's entity: the engine's systems place, fade and extract them every frame, and this
 // module only translates the file and the page selection.
@@ -202,11 +202,11 @@ function addLight(
   entity.addComponent(
     world.createComponent(LightFamilyDataComponent, {
       data: {
-        hgrp: {
-          nprType: light.hgrp.m_lightNPRType,
+        shading: {
+          type: light.hgrp.m_lightNPRType,
           // A fog light's first parameter is its fog alpha, which the group controller sets per
           // member (m_lightNPRFogAlpha)
-          nprParams: [light.hgrp.m_lightNPRType === NPR_TYPE_FOG ? fogAlpha : x, y, z, w],
+          params: [light.hgrp.m_lightNPRType === NPR_TYPE_FOG ? fogAlpha : x, y, z, w],
           falloffExponent: light.hgrp.m_falloffExponent,
           specularIntensity: light.specularIntensity,
         },

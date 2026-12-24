@@ -1,19 +1,19 @@
-import type { FamilyLightData } from '@renderer/frame/types';
+import type { LightShadingData } from '@renderer/frame/types';
 import { Component } from '../../core/ecs/Component';
 
 export interface LightFamilyDataComponentProps {
-  data: Partial<FamilyLightData>;
+  data: LightShadingData;
 }
 
 /**
  * What the material families' shading reads of a light beside its LightSource3DComponent
- * (FamilyLightData: one field per family, each family declaring its own). The engine never looks
- * inside it: the frame's light carries it as it is.
+ * (LightShadingData: the shared LightShading, and FamilyLightData, one field per family, each
+ * family declaring its own). The engine never looks inside it: the frame's light carries it as it is.
  */
 export class LightFamilyDataComponent extends Component {
   static componentName = 'LightFamilyData';
 
-  data: Partial<FamilyLightData> = {};
+  data: LightShadingData = {};
 
   constructor(props: LightFamilyDataComponentProps) {
     super(LightFamilyDataComponent.componentName);

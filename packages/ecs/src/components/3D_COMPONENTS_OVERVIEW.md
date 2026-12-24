@@ -105,7 +105,8 @@ in the entity's frame. `WebGPURenderSystem` extracts every enabled, drawn light 
 `SocketComponent` and is drawn with it through a `VisibilityParentComponent`; a
 `LightGroupsComponent` on any entity cross-fades sets of lights (`LightGroupSystem` writes each
 light's `weight`). `LightFamilyDataComponent` carries what a material family's shading reads of the
-light beyond it (`FamilyLightData`), passed through to the frame's light as it is.
+light beyond it (`LightShadingData`: the shared `LightShading` and each family's own
+`FamilyLightData`), passed through to the frame's light as it is.
 
 **Usage Example**:
 

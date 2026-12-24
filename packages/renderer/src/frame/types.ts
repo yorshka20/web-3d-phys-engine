@@ -94,6 +94,21 @@ export enum LightType {
  */
 export interface FamilyLightData {}
 
+/**
+ * The inputs a stylized character shading takes of a light, as its family's light hooks pack
+ * them: which of its light formulas applies (`type`), that formula's parameter row, the distance
+ * falloff exponent and the specular multiplier. What each means is the family's.
+ */
+export interface LightShading {
+  type: number;
+  params: readonly [number, number, number, number];
+  falloffExponent: number;
+  specularIntensity: number;
+}
+
+/** What a light carries beside the light itself for the families' shading. */
+export type LightShadingData = Pick<BaseLightData, 'shading' | keyof FamilyLightData>;
+
 export interface BaseLightData extends Partial<FamilyLightData> {
   type: LightType;
   color: Vec3; // Linear RGB, before intensity
@@ -104,6 +119,7 @@ export interface BaseLightData extends Partial<FamilyLightData> {
   castShadow: boolean;
   // Lights the Default Lit surfaces (the scenery) too, not only the material family that takes it
   lightsScenery?: boolean;
+  shading?: LightShading;
 }
 
 export interface DirectionalLightData extends BaseLightData {

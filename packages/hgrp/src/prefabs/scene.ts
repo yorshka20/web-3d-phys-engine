@@ -253,9 +253,9 @@ export function addHGRPSceneLights(
     entity.addComponent(
       world.createComponent(LightFamilyDataComponent, {
         data: {
-          hgrp: {
-            nprType: light.npr.type,
-            nprParams: light.npr.params,
+          shading: {
+            type: light.npr.type,
+            params: light.npr.params,
             falloffExponent: light.falloffExponent,
             specularIntensity: light.specular,
           },
