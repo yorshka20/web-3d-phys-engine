@@ -23,9 +23,10 @@ const pages = new Map();
 async function launch() {
   const args = [
     '--enable-unsafe-webgpu',
-    // A picture waits for some sixty frames to settle, not for a display's refresh
-    '--disable-frame-rate-limit',
-    '--disable-gpu-vsync',
+    // No --disable-frame-rate-limit / --disable-gpu-vsync: the pages advance their own frames
+    // (still=1), and while one is still opening the live loop spins at whatever rate the browser
+    // gives it — thousands of frames a second, starving the boot. Measured: a phone layout took
+    // over a minute to open with them, 2.3 s without.
     ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
   ];
   // The installed Chrome draws on the machine's GPU; the bundled Chromium where there is none
