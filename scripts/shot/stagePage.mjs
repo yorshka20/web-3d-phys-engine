@@ -154,6 +154,16 @@ export class StagePage {
     // Taken in the page: the browser's tools do not keep a response of a manifest's size
     await page.addInitScript(() => {
       window.shotManifests = [];
+      // A first visit opens the site's notice over the workbench, which would be most of a
+      // picture of the interface: the browser has seen it before (ui/store.ts, WuwaApp.tsx)
+      if (new URLSearchParams(location.search).get('ui') === '1') {
+        try {
+          localStorage.setItem('hgrp.notice-acknowledged.v1', '1');
+          localStorage.setItem('wuwa.notice-acknowledged.v1', '1');
+        } catch {
+          // storage unavailable: the notice shows over the picture
+        }
+      }
       const { fetch } = window;
       window.fetch = async (...request) => {
         const response = await fetch(...request);
