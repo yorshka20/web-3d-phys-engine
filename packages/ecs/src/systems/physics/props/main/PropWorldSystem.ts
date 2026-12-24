@@ -17,7 +17,7 @@ import type { Vec3 } from '../../../../types/types';
 import { CollisionWorldSystem } from '../../CollisionWorldSystem';
 import { placedZones } from '../../physicsZones';
 import { SpatialGridComponent } from '../../../../components/physics/SpatialGridComponent';
-import { PropActionSystem } from '../../PropActionSystem';
+import { PropActionsComponent } from '../../../../components/physics/PropActionsComponent';
 import { PropAnomalyLog } from '../simulation/anomalies';
 import type { PropBackend } from '../backend';
 import { type RegisteredField, registeredField } from './registeredField';
@@ -147,10 +147,7 @@ export class PropWorldSystem extends System {
       CollisionWorldSystem.systemName,
       this.priority,
     );
-    const actions = this.world.getSystem<PropActionSystem>(
-      PropActionSystem.systemName,
-      this.priority,
-    )?.actions;
+    const actions = this.world.single(PropActionsComponent)?.actions;
     this.airFlow = this.world.single(AirFlowComponent)?.field;
     const input = this.pending;
     this.owed += deltaTime;

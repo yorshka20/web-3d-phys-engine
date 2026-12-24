@@ -4,6 +4,10 @@ import { mat4, vec3 } from 'gl-matrix';
 import { CastEffectsComponent } from '../../components/combat/CastEffectsComponent';
 import { AirWaveComponent } from '../../components/physics/AirWaveComponent';
 import { ForceFieldComponent } from '../../components/physics/ForceFieldComponent';
+import {
+  PropActionsComponent,
+  type PropFrameActions,
+} from '../../components/physics/PropActionsComponent';
 import { WaveComponent, waveFront, waveSpeed } from '../../components/physics/WaveComponent';
 import { VortexComponent } from '../../components/physics/VortexComponent';
 import { Transform3DComponent } from '../../components/physics/Transform3DComponent';
@@ -21,37 +25,9 @@ import {
   forceFieldSource,
 } from '../../entities/areaEffects/forceField';
 import { resolveGLTFModel } from '../animation/skeletonModel';
-import type { AirSource } from './propAir';
-import type {
-  AirWaveInput,
-  BlastInput,
-  HoldInput,
-  KickInput,
-  SweepInput,
-  VortexInput,
-  WindInput,
-} from './props/protocol';
 
 /**
- * What acts on the loose props this frame, for the prop simulation (PropWorldSystem): the moving
- * air — every wake point at its velocity since the last frame — the blast waves running, the
- * kicks dealt, the blades sweeping and the vortices turning, the force fields they lie in, and the
- * sweep strikes going on.
- */
-export interface PropFrameActions {
-  sources: AirSource[];
-  blasts: BlastInput[];
-  kicks: KickInput[];
-  sweeps: SweepInput[];
-  holds: HoldInput[];
-  airWaves: AirWaveInput[];
-  vortices: VortexInput[];
-  winds: WindInput[];
-  strikes: number[];
-}
-
-/**
- * Gathers what acts on the loose props this frame (PropFrameActions) from the frame's final
+ * Gathers what acts on the loose props this frame (PropActionsComponent) from the frame's final
  * poses, what the casts and moves did to the world (WorldActionsComponent: the wakes' air, each
  * kick and blade sweep dealt since the last frame) and what is in it now: the force fields laid
  * in it (ForceFieldComponent), the air waves flying (AirWaveComponent), the vortices turning
@@ -61,17 +37,9 @@ export interface PropFrameActions {
 export class PropActionSystem extends System {
   static readonly systemName = 'PropActionSystem';
 
-  readonly actions: PropFrameActions = {
-    sources: [],
-    blasts: [],
-    kicks: [],
-    sweeps: [],
-    holds: [],
-    airWaves: [],
-    vortices: [],
-    winds: [],
-    strikes: [],
-  };
+  // On the scene's PropActionsComponent, which this system lays and takes away
+  private actions!: PropFrameActions;
+  private actionsEntity: Entity | null = null;
   // The serial of the last action of each scene's actions dealt to the props
   private readonly taken = new WeakMap<WorldActionsComponent, number>();
   private readonly placement = mat4.create();
@@ -79,6 +47,22 @@ export class PropActionSystem extends System {
 
   constructor() {
     super(PropActionSystem.systemName, SystemPriorities.PROP_ACTIONS, 'render');
+  }
+
+  init(): void {
+    super.init();
+    const entity = this.world.createEntity('other');
+    entity.addComponent(this.world.createComponent(PropActionsComponent, undefined));
+    this.world.addEntity(entity);
+    this.actionsEntity = entity;
+    this.actions = entity.getComponent<PropActionsComponent>(
+      PropActionsComponent.componentName,
+    ).actions;
+  }
+
+  destroy(): void {
+    if (this.actionsEntity) this.world.removeEntity(this.actionsEntity);
+    this.actionsEntity = null;
   }
 
   update(deltaTime: number): void {

@@ -55,6 +55,7 @@ import { AIComponent } from '../../components/physics/AIComponent';
 import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
 import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
+import { PropActionsComponent } from '../../components/physics/PropActionsComponent';
 import { PropEmitterComponent } from '../../components/physics/PropEmitterComponent';
 import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
@@ -202,6 +203,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   VisibilityParentComponent,
   SelectionMarkerComponent,
   ParticleRenderComponent,
+  PropActionsComponent,
   InstanceRenderComponent,
   FactoryComponent,
   ParticleEffectComponent,
