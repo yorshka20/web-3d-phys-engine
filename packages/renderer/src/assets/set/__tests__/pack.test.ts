@@ -1,9 +1,9 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { zstdCompressSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { hgrpAssetSet, openHGRPAssetSet } from '../assetSet';
-import type { HGRPAssetManifest } from '../manifest';
-import { HGRP_PACK_CODECS, packReaderOf } from '../pack';
+import { assetSet, openAssetSet } from '../assetSet';
+import type { AssetManifest } from '../manifest';
+import { PACK_CODECS, packReaderOf } from '../pack';
 
 // The writer's side of pack.ts, as a deployment seals a payload (node:crypto's AES-CTR runs its
 // counter over the whole block, as the reader asks WebCrypto to)
@@ -13,24 +13,23 @@ function seal(payload: Uint8Array, key: Buffer, compress: boolean): Buffer {
   // A counter near the top of its low 64 bits: the reader must carry into the high half
   iv.fill(0xff, 8, 16);
   const cipher = createCipheriv('aes-256-ctr', key, iv);
-  const codec = compress ? HGRP_PACK_CODECS.zstd : HGRP_PACK_CODECS.stored;
+  const codec = compress ? PACK_CODECS.zstd : PACK_CODECS.stored;
   return Buffer.concat([Buffer.from([codec]), iv, cipher.update(encoded), cipher.final()]);
 }
 
-const BASE = 'https://cdn.example/hgrp/';
+const BASE = 'https://cdn.example/set/';
 
 function deployment() {
   const key = randomBytes(32);
   const glb = randomBytes(5000);
   const preset = new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, materials: {} }));
-  const manifest: HGRPAssetManifest = {
+  const manifest: AssetManifest = {
     files: {
       'pelica/pelica.glb': [0, 0, glb.byteLength, 'c0'],
       'pelica/preset.json': [0, glb.byteLength, preset.byteLength, 'c1'],
       'pelica/T_a.png': [1, 0, glb.byteLength, 'c2'],
     },
     packs: ['p/0a1b.bin', 'p/2c3d.bin'],
-    clipIndexes: {},
   };
   const bodies = new Map<string, Uint8Array>([
     [`${BASE}index.bin`, seal(new TextEncoder().encode(JSON.stringify(manifest)), key, true)],
@@ -47,7 +46,7 @@ function deployment() {
 describe('a packed asset set', () => {
   it('unseals the manifest and reads members of compressed and stored packs back', async () => {
     const { key, glb, fetchFn } = deployment();
-    const set = await openHGRPAssetSet(`${BASE}index.bin`, {
+    const set = await openAssetSet(`${BASE}index.bin`, {
       fetchFn,
       readerLoader: packReaderOf({ key }),
     });
@@ -64,7 +63,7 @@ describe('a packed asset set', () => {
 
   it('downloads a pack once for its members, and counts it once', async () => {
     const { key, fetchFn } = deployment();
-    const set = await openHGRPAssetSet(`${BASE}index.bin`, {
+    const set = await openAssetSet(`${BASE}index.bin`, {
       fetchFn,
       readerLoader: packReaderOf({ key }),
     });
@@ -84,7 +83,7 @@ describe('a packed asset set', () => {
 
   it('refuses a packed manifest without a reader', async () => {
     const { fetchFn } = deployment();
-    await expect(openHGRPAssetSet(`${BASE}index.bin`, { fetchFn })).rejects.toThrow();
+    await expect(openAssetSet(`${BASE}index.bin`, { fetchFn })).rejects.toThrow();
   });
 
   it('hands a reader its own copy of a shared file, and anyone else the first', async () => {
@@ -94,12 +93,11 @@ describe('a packed asset set', () => {
       fetched.push(url.split('/').pop()!);
       return new Response(seal(new Uint8Array([1, 2, 3, 4]), key, false));
     }) as unknown as typeof fetch;
-    const set = hgrpAssetSet(
+    const set = assetSet(
       {
         files: { '_vfx/textures/a.png': [0, 1, 1, 'a', [1, 2, 2, 3]] },
         packs: ['0.bin', '1.bin', '2.bin'],
         readers: { laevat: [0], pelica: [2] },
-        clipIndexes: {},
       },
       `${BASE}index.bin`,
       { fetchFn, packReader: await packReaderOf({ key: key.toString('base64') })!() },
@@ -114,8 +112,6 @@ describe('a packed asset set', () => {
     expect(await read('nobody')).toEqual([2]);
     expect(await read()).toEqual([2]);
     expect(fetched).toEqual(['2.bin', '0.bin']);
-    const viaLibrary = set.vfxSource().file('textures/a.png', 'pelica')!;
-    expect([...(await viaLibrary.read())]).toEqual([4]);
   });
 });
 

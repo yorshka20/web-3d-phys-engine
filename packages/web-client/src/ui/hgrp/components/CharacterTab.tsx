@@ -70,11 +70,11 @@ import {
   SelectField,
   SliderField,
   SwitchField,
-} from './ControlFields';
+} from '../../workbench/ControlFields';
 import { hgrpGatedLayers } from '@hgrp/render/material/shadingState';
 import { gameText } from '../../i18n/text';
 import { CharacterLightFields, LightRigFields, lightRigBadge } from './LightRigFields';
-import { ParamFields } from './ParamFields';
+import { ParamFields } from '../../workbench/ParamFields';
 import { useMessages } from './messages';
 import {
   type MaterialSection,

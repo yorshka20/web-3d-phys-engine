@@ -8,7 +8,7 @@ import type { PackSourcePool } from '../app/buildPackServices';
 import type { VfxCurve, VfxEffect } from '@renderer/assets/vfx/types';
 import { Button } from '@radix-ui/themes';
 import { useFrameTick } from '../ui/useFrameTick';
-import { SelectField, SliderField, SwitchField } from '../ui/hgrp/components/ControlFields';
+import { SelectField, SliderField, SwitchField } from '../ui/workbench/ControlFields';
 import {
   createVfxLibrary,
   listVfxEffects,

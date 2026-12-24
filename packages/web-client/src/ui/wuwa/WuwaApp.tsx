@@ -21,7 +21,7 @@ import { wuwaCharacterName, wuwaSkinName } from '../../stages/wuwa/manifest';
 import { OrbitFields } from '../camera/OrbitFields';
 import { ViewFields } from '../camera/ViewFields';
 import { cameraViews } from '../camera/views';
-import { LazyAccordion } from '../hgrp/components/ControlFields';
+import { LazyAccordion } from '../workbench/ControlFields';
 import { useLocale, useText } from '../hgrp/components/hooks';
 import { AboutDialog } from '../hgrp/components/AboutDialog';
 import { WUWA_ABOUT } from './aboutText';

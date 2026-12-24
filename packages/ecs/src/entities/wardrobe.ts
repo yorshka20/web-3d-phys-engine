@@ -96,10 +96,9 @@ export interface DressedBody {
   // under the head, a bit each
   seam?: BodyEnd;
   sources: Map<string, WardrobeSource>;
+  // The body's limbs, which what hangs from any of its sources is kept out of: fitted on first need
+  limbs?: BodyCapsule[];
 }
-
-// A body's limbs, which what hangs from any of its sources is kept out of
-const limbsOf = new WeakMap<GLTFModel, BodyCapsule[]>();
 
 /** The body's model with its meshes in `figure`; as it is where absent. */
 export function bodyInFigure(
@@ -129,11 +128,12 @@ function attachChains(
   authored?: (joint: string) => JointSettings | undefined,
 ): ReadonlySet<number> | undefined {
   if (!model.cloth) {
-    let limbs = limbsOf.get(dressed.model);
-    if (!limbs) {
-      limbs = fitBodyCapsules(dressed.model, dressed.shared, skinnedVertices(dressed.model));
-      limbsOf.set(dressed.model, limbs);
-    }
+    dressed.limbs ??= fitBodyCapsules(
+      dressed.model,
+      dressed.shared,
+      skinnedVertices(dressed.model),
+    );
+    const limbs = dressed.limbs;
     const chains = skeletonCloth(
       model,
       posed,

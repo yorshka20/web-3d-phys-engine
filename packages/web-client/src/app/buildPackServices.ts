@@ -16,7 +16,7 @@ export type PackSourcePool = ServicePool<{ packSource: PackSourceService }>;
 export const PACK_SERVICES: ServiceFactories<{ packSource: PackSourceService }> = {
   packSource: async () => ({
     unseal: async () => {
-      throw new Error('[hgrp] this build has no pack source worker');
+      throw new Error('[asset set] this build has no pack source worker');
     },
   }),
 };

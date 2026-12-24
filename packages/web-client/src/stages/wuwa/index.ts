@@ -86,7 +86,7 @@ import { retainCachedAssets } from '../../app/assetCache';
 import { buildPackSource } from '../../app/buildPackSource';
 import { publishedFetch } from '../../app/publishedFetch';
 import type { PackSourcePool } from '../../app/buildPackServices';
-import type { HGRPPortrait } from '@hgrp/assets/roster';
+import type { Portrait } from '../../ui/workbench/types';
 import { openWuwaAssetSet, type WuwaAssetSet } from './assetSet';
 import { installWuwaAutomation } from './automation';
 import {
@@ -661,7 +661,7 @@ function setFile(path: string): ByteSource | undefined {
  * A character's head portrait for the roster, read through the same asset set as its model (loose
  * in dev, from the packs in a deployment); undefined where none was exported.
  */
-export function wuwaPortrait(entry: WuwaCharacterEntry): HGRPPortrait | undefined {
+export function wuwaPortrait(entry: WuwaCharacterEntry): Portrait | undefined {
   // Cards sit in packs of their own, which the list must not pull
   const { head, headCircle } = entry.label.portraits ?? {};
   const file = head ?? headCircle;

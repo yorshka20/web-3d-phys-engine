@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import type { Outfit, WardrobeEntry } from '@ecs/wardrobe/outfit';
-import { SelectField } from '../hgrp/components/ControlFields';
+import { SelectField } from './ControlFields';
 import { useText } from '../hgrp/components/hooks';
 import { SECTION_IDS, SECTIONS, type WardrobeSection, type WardrobeSlots } from './wardrobeLayout';
 

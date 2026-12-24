@@ -17,7 +17,12 @@ import { DIContainer, Inject, ServiceTokens, validateDependencies } from '../cor
 import { GPUPassTimer } from '../core/GPUPassTimer';
 import { InstanceManager } from '../core/InstanceManager';
 import type { GPUFailure } from '../core/GPUFailure';
-import type { FamilyForwardStage, MaterialFamilies, MaterialFamily, RendererExtensions } from '../core/materialFamily';
+import type {
+  FamilyForwardStage,
+  MaterialFamilies,
+  MaterialFamily,
+  RendererExtensions,
+} from '../core/materialFamily';
 import { assetRoot, entityRoot, persistent } from '../core/resourceGraph';
 import { initializeRendererServices, provideRendererServices } from '../core/services';
 import { SHADER_PARAMS_BINDING } from '../core/shaders/params';
@@ -41,6 +46,7 @@ import { CullView, InstanceCullStage } from './compute/cull/InstanceCullStage';
 import { FactoryStage } from './compute/factory/FactoryStage';
 import { FieldStage } from './compute/fields/FieldStage';
 import { EntityVfxResolver } from './frame/EntityVfxResolver';
+import { StageGlobals } from './frame/stageGlobals';
 import { InstanceStage } from './instancing/InstanceStage';
 import { ParticleStage } from './particles/ParticleStage';
 import { AerialPerspectiveStage } from './passes/AerialPerspectiveStage';
@@ -67,7 +73,12 @@ import { SkyStage } from './passes/SkyStage';
 import { TAAPass, taaFrameIndex, taaJitterPixels } from './passes/TAAPass';
 import { TonemapPass } from './passes/TonemapPass';
 import { UpscalePass } from './passes/UpscalePass';
-import { SCENE_LIGHT_BYTE_SIZE, SCENE_LIGHT_CAPACITY, SCENE_LIGHT_FLOATS, packSceneLights } from './sceneLights';
+import {
+  SCENE_LIGHT_BYTE_SIZE,
+  SCENE_LIGHT_CAPACITY,
+  SCENE_LIGHT_FLOATS,
+  packSceneLights,
+} from './sceneLights';
 import {
   MATERIAL_DEBUG_VIEW_BYTE_SIZE,
   SCENE_LIGHTING_BYTE_SIZE,
@@ -76,7 +87,11 @@ import {
   packSceneLighting,
   sceneSettings,
 } from './sceneSettings';
-import { CHARACTER_RAIN_TEXTURE_LAYERS, type CharacterRainTextures, sceneWeather } from './sceneWeather';
+import {
+  CHARACTER_RAIN_TEXTURE_LAYERS,
+  type CharacterRainTextures,
+  sceneWeather,
+} from './sceneWeather';
 import {
   BindGroup,
   ContextConfig,
@@ -440,7 +455,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Every service these passes use they now inject themselves; what is passed in is what a
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
-    const stageGlobals = { getFrameBindGroup: () => this.getShadingFrameBindGroup() };
+    const stageGlobals = new StageGlobals(() => this.getShadingFrameBindGroup());
     // Shared with the scene shadow, which draws the same batches' instance buffers first
     const instanceStage = new InstanceStage();
     const familyStages = new Map<MaterialFamily, FamilyForwardStage>();
@@ -535,7 +550,12 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     return {
       // In dependency order: a stage reading another's output comes after it
-      computePass: new ComputePass([new ClothStage(), new FactoryStage(), fieldStage, new InstanceCullStage()]),
+      computePass: new ComputePass([
+        new ClothStage(),
+        new FactoryStage(),
+        fieldStage,
+        new InstanceCullStage(),
+      ]),
       environmentBakePass,
       aerialPerspective,
       clouds,
@@ -599,7 +619,10 @@ export class WebGPURenderer implements IWebGPURenderer {
       },
       format: 'rgba8unorm',
       // COPY_SRC: the tonemap pass's diff debug view holds a copy of it
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC,
       label: 'LDR Texture',
     });
     console.log('[WebGPURenderer] Created LDR texture');
@@ -612,7 +635,10 @@ export class WebGPURenderer implements IWebGPURenderer {
       },
       format: this.context.getSceneColorFormat(),
       // COPY_SRC: the distortion phase samples a copy of it (sceneColorCopy)
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC,
       label: 'Scene Color Texture',
     });
     console.log('[WebGPURenderer] Created HDR scene color texture');
@@ -646,16 +672,19 @@ export class WebGPURenderer implements IWebGPURenderer {
    */
   private ensureEssentialResources(): void {
     // Create TimeBindGroup layout using shader manager
-    const timeBindGroupLayout = this.bindGroupManager.createBindGroupLayout(persistent('timeBindGroupLayout'), {
-      entries: [
-        {
-          binding: 0,
-          visibility: BindGroupLayoutVisibility.VERTEX_FRAGMENT,
-          buffer: { type: 'uniform' },
-        },
-      ],
-      label: 'TimeBindGroup Layout',
-    });
+    const timeBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
+      persistent('timeBindGroupLayout'),
+      {
+        entries: [
+          {
+            binding: 0,
+            visibility: BindGroupLayoutVisibility.VERTEX_FRAGMENT,
+            buffer: { type: 'uniform' },
+          },
+        ],
+        label: 'TimeBindGroup Layout',
+      },
+    );
 
     this.bindGroupManager.createBindGroup(persistent('timeBindGroup'), {
       layout: timeBindGroupLayout,
@@ -692,13 +721,16 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     console.log('[WebGPURenderer] Created default white texture');
 
-    const textureBindGroupLayout = this.bindGroupManager.createBindGroupLayout(persistent('textureBindGroupLayout'), {
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      ],
-      label: 'TextureBindGroup Layout',
-    });
+    const textureBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
+      persistent('textureBindGroupLayout'),
+      {
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+          { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        ],
+        label: 'TextureBindGroup Layout',
+      },
+    );
     this.bindGroupManager.createBindGroup(persistent('textureBindGroup'), {
       layout: textureBindGroupLayout,
       entries: [
@@ -709,15 +741,20 @@ export class WebGPURenderer implements IWebGPURenderer {
     });
     console.log('[WebGPURenderer] Created texture bind group');
 
-    const materialBuffer = this.bufferManager.createCustomBuffer(persistent('default_material_buffer'), {
-      type: BufferType.UNIFORM,
-      size: 32,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    const materialBuffer = this.bufferManager.createCustomBuffer(
+      persistent('default_material_buffer'),
+      {
+        type: BufferType.UNIFORM,
+        size: 32,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      },
+    );
     const emptyShaderParams = createEmptyShaderParamsBuffer(this.bufferManager);
 
     // Get the existing material bind group layout (created earlier)
-    const materialBindGroupLayout = this.bindGroupManager.getBindGroupLayout(MATERIAL_BIND_GROUP_LAYOUT_ID);
+    const materialBindGroupLayout = this.bindGroupManager.getBindGroupLayout(
+      MATERIAL_BIND_GROUP_LAYOUT_ID,
+    );
     if (!materialBindGroupLayout) {
       throw new Error('Material bind group layout not found');
     }
@@ -733,23 +770,29 @@ export class WebGPURenderer implements IWebGPURenderer {
     console.log('[WebGPURenderer] Created material bind group');
 
     // Create lighting bind group layout and bind group
-    const lightingBindGroupLayout = this.bindGroupManager.createBindGroupLayout(persistent('lightingBindGroupLayout'), {
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.FRAGMENT,
-          buffer: { type: 'uniform' },
-        },
-      ],
-      label: 'LightingBindGroup Layout',
-    });
+    const lightingBindGroupLayout = this.bindGroupManager.createBindGroupLayout(
+      persistent('lightingBindGroupLayout'),
+      {
+        entries: [
+          {
+            binding: 0,
+            visibility: GPUShaderStage.FRAGMENT,
+            buffer: { type: 'uniform' },
+          },
+        ],
+        label: 'LightingBindGroup Layout',
+      },
+    );
 
     // Create a default lighting buffer (can be expanded later for actual lighting data)
-    const lightingBuffer = this.bufferManager.createCustomBuffer(persistent('default_lighting_buffer'), {
-      type: BufferType.UNIFORM,
-      size: 64, // Space for basic lighting data (direction, color, etc.)
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    const lightingBuffer = this.bufferManager.createCustomBuffer(
+      persistent('default_lighting_buffer'),
+      {
+        type: BufferType.UNIFORM,
+        size: 64, // Space for basic lighting data (direction, color, etc.)
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      },
+    );
 
     this.bindGroupManager.createBindGroup(persistent('lightingBindGroup'), {
       layout: lightingBindGroupLayout,
@@ -867,16 +910,6 @@ export class WebGPURenderer implements IWebGPURenderer {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
 
-    // Unity's built-in "bump" (0.5, 0.5, 1, 0.5): the Properties default of an HGRP data slot
-    // whose alpha is part of the formula (the fur direction map's strand length)
-    this.textureManager.createTexture(persistent('gltf_default_bump'), {
-      id: 'gltf_default_bump',
-      width: 1,
-      height: 1,
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-
     // Create default metallic roughness texture (white = no metallic, no roughness)
     this.textureManager.createTexture(persistent('gltf_default_metallic_roughness'), {
       id: 'gltf_default_metallic_roughness',
@@ -910,6 +943,22 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Upload default texture data
     this.uploadDefaultGLTFTextureData();
 
+    for (const [id, texel] of this.materialFamilies.defaultTextures()) {
+      const texture = this.textureManager.createTexture(persistent(id), {
+        id,
+        width: 1,
+        height: 1,
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      this.device.queue.writeTexture(
+        { texture },
+        new Uint8Array(texel),
+        { bytesPerRow: 4 },
+        { width: 1, height: 1 },
+      );
+    }
+
     this.textureManager.createRawTexture(persistent(DEFAULT_CUBE_TEXTURE_ID), {
       kind: 'raw',
       format: 'rgba8unorm',
@@ -940,7 +989,12 @@ export class WebGPURenderer implements IWebGPURenderer {
     const whiteData = new Uint8Array([255, 255, 255, 255]);
     const whiteTexture = this.textureManager.getTexture('gltf_default_white');
     if (whiteTexture) {
-      this.device.queue.writeTexture({ texture: whiteTexture }, whiteData, { bytesPerRow: 4 }, { width: 1, height: 1 });
+      this.device.queue.writeTexture(
+        { texture: whiteTexture },
+        whiteData,
+        { bytesPerRow: 4 },
+        { width: 1, height: 1 },
+      );
     }
 
     // Upload black texture data (0, 0, 0, 1)
@@ -966,19 +1020,11 @@ export class WebGPURenderer implements IWebGPURenderer {
       );
     }
 
-    const bumpTexture = this.textureManager.getTexture('gltf_default_bump');
-    if (bumpTexture) {
-      this.device.queue.writeTexture(
-        { texture: bumpTexture },
-        new Uint8Array([128, 128, 255, 128]),
-        { bytesPerRow: 4 },
-        { width: 1, height: 1 },
-      );
-    }
-
     // Upload metallic roughness texture data (0, 1, 0, 1) -> (0, 255, 0, 255)
     const metallicRoughnessData = new Uint8Array([0, 255, 0, 255]);
-    const metallicRoughnessTexture = this.textureManager.getTexture('gltf_default_metallic_roughness');
+    const metallicRoughnessTexture = this.textureManager.getTexture(
+      'gltf_default_metallic_roughness',
+    );
     if (metallicRoughnessTexture) {
       this.device.queue.writeTexture(
         { texture: metallicRoughnessTexture },
@@ -1128,8 +1174,13 @@ export class WebGPURenderer implements IWebGPURenderer {
 
     // TAA jitter: sub-pixel offsets in NDC, applied to every draw's projection this frame
     const canvas = this.renderSize();
-    const [jitterX, jitterY] = useTaa ? taaJitterPixels(frameData.globalUniforms.frameCount) : [0, 0];
-    this.mvpUniformManager.setProjectionJitter((2 * jitterX) / canvas.width, (2 * jitterY) / canvas.height);
+    const [jitterX, jitterY] = useTaa
+      ? taaJitterPixels(frameData.globalUniforms.frameCount)
+      : [0, 0];
+    this.mvpUniformManager.setProjectionJitter(
+      (2 * jitterX) / canvas.width,
+      (2 * jitterY) / canvas.height,
+    );
 
     // The shadow volume ahead of compute: the cull sets' casters are culled against its light.
     this.sceneShadowPass.prepare(frameData);
@@ -1138,7 +1189,11 @@ export class WebGPURenderer implements IWebGPURenderer {
     this.computePass.prepare({ ...frameData, cullViews: this.cullViews(frameData) });
     // The light rig first: the SceneLighting uniform carries the rig's count and the shadow
     // map's light camera to the shading.
-    const lightCounts = packSceneLights(this.punctualLightData, frameData.scene.lights, this.materialFamilies);
+    const lightCounts = packSceneLights(
+      this.punctualLightData,
+      frameData.scene.lights,
+      this.materialFamilies,
+    );
     const casters = await this.characterShadowPass.prepare(frameData, this.sceneShadowPass.active);
     const prepassDraws = await this.depthPrepass.prepare(frameData);
     const lightCount = lightCounts.family + lightCounts.scenery;
@@ -1167,7 +1222,11 @@ export class WebGPURenderer implements IWebGPURenderer {
         this.environmentBakePass.getKeyLight(),
       ),
     );
-    this.device.queue.writeBuffer(this.getDebugViewBuffer(), 0, packMaterialDebugView(this.debugViewData));
+    this.device.queue.writeBuffer(
+      this.getDebugViewBuffer(),
+      0,
+      packMaterialDebugView(this.debugViewData),
+    );
     this.computePass.encode(commandEncoder);
     this.environmentBakePass.execute(commandEncoder);
     this.aerialPerspective.compute(commandEncoder, frameData.scene.camera);

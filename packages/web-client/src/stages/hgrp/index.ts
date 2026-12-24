@@ -25,6 +25,7 @@ import { installHGRPFieldViews } from './attractors';
 import { installHGRPControlCommands } from './control';
 import { hgrpRenderSettings } from './renderSettings';
 import { REACTION_COMPONENTS } from '@reaction/ecs/components';
+import { HGRP_COMPONENTS } from '@hgrp/components';
 
 // Stage B: the converted HGRP characters render through the HGRP material family — materials
 // joined from preset.json by glb material name. The roster, the lazy per-character load and
@@ -68,6 +69,7 @@ export async function createHGRPStage(
   void selectHGRPEnvironment(hgrpEnvironment.hdri);
   // The leaves carry what they are made of whether or not the reaction systems are loaded
   world.poolComponents(REACTION_COMPONENTS);
+  world.poolComponents(HGRP_COMPONENTS);
   installHGRPWeather(world, opened);
   installHGRPWorldActions(world);
   installHGRPFieldViews(world);
