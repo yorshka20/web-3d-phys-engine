@@ -5,6 +5,7 @@ import type { MaterialSource } from './MaterialBinder';
 import type { MaterialDepthFacts } from './pipeline/types';
 import type { ShaderModule } from './shaders/types/shader';
 import type { DrawItem } from '../renderer/frame/DrawListBuilder';
+import type { DrawItemEncoding } from '../renderer/frame/encodeDrawItems';
 
 /** The forward walk a material's main draw joins. */
 export type DrawWalk = 'opaque' | 'transparent' | 'distortion' | 'afterDistortion' | 'late';
@@ -34,7 +35,8 @@ export type FamilyStageDraws = ReadonlyMap<string, DrawItem[]>;
 export type ForwardAnchor = 'beforeOpaque' | 'afterOpaque' | 'afterTransparent';
 
 /**
- * What a family's forward stage needs that the container cannot provide.
+ * What a family's forward stage draws with: the forward pass's bind group convention, targets
+ * and draw encoding.
  *
  * The group-3 bind group carries the per-frame shading globals (the prepass depth texture, the
  * scene lighting, the debug view). It is rebuilt whenever that texture is recreated, so it is
@@ -42,6 +44,17 @@ export type ForwardAnchor = 'beforeOpaque' | 'afterOpaque' | 'afterTransparent';
  */
 export interface ForwardStageGlobals {
   getFrameBindGroup(): GPUBindGroup;
+  /** A stage pipeline's layout: time (0), transforms (1), the family's `group2`, shading frame (3). */
+  pipelineLayout(group2: GPUBindGroupLayout, label: string): GPUPipelineLayout;
+  colorFormat(): GPUTextureFormat;
+  depthStencilFormat(): GPUTextureFormat;
+  /** Encodes prepared items (geometry and group 2 resolved) under the shading frame group. */
+  encodeItems(
+    renderPass: GPURenderPassEncoder,
+    items: readonly DrawItem[],
+    frameData: FrameData,
+    encoding?: DrawItemEncoding,
+  ): void;
 }
 
 /**

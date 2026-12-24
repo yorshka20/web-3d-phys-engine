@@ -10,18 +10,14 @@ import type {
   ForwardAnchor,
   ForwardStageGlobals,
 } from '@renderer/webGPU/core/materialFamily';
-import { MVPUniformManager } from '@renderer/webGPU/core/MVPUniformManager';
 import {
   RenderPipelineCache,
   type RenderPipelineRequest,
 } from '@renderer/webGPU/core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '@renderer/webGPU/core/pipeline/vertexLayouts';
 import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
-import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
-import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
 import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import type { WuwaMaterialBinder } from './binder';
-import { encodeItems } from './encodeItems';
 import {
   WUWA_BANGS_LIST,
   WUWA_OUTSIDE_STAMP_REF,
@@ -55,10 +51,8 @@ const NO_DRAWS: DrawItem[] = [];
  */
 export class WuwaForwardStage implements FamilyForwardStage {
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
-  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
-  @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
   private readonly pipelines = new RenderPipelineCache(() => this.device);
@@ -135,12 +129,14 @@ export class WuwaForwardStage implements FamilyForwardStage {
     draws: FamilyStageDraws,
     frameData: FrameData,
   ): void {
-    encodeItems(renderPass, draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS, frameData, {
-      mvpUniformManager: this.mvpUniformManager,
-      frameBindGroup: this.globals.getFrameBindGroup(),
-      stencilReference: WUWA_OUTSIDE_STAMP_REF,
-      pipelineOf: (item) => item.pipeline!,
-    });
+    this.globals.encodeItems(
+      renderPass,
+      draws.get(WUWA_STAGE_LIST.outline) ?? NO_DRAWS,
+      frameData,
+      {
+        stencilReference: WUWA_OUTSIDE_STAMP_REF,
+      },
+    );
   }
 
   private outlinePipeline(): RenderPipelineRequest {
@@ -149,22 +145,12 @@ export class WuwaForwardStage implements FamilyForwardStage {
       describe: () => {
         const module = this.shaderManager.getShaderModule(WUWA_OUTLINE_SHADER_ID);
         if (!module) throw new Error('Wuwa outline shader module not compiled');
-        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-        if (!timeLayout || !mvpLayout) {
-          throw new Error('Time/MVP bind group layouts not found for the wuwa outline pipeline');
-        }
         return {
           label: 'wuwa_outline_pipeline',
-          layout: this.device.createPipelineLayout({
-            label: 'wuwa_outline_pipeline_layout',
-            bindGroupLayouts: [
-              timeLayout,
-              mvpLayout,
-              wuwaOutlineBindGroupLayout(this.bindGroupManager),
-              getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager),
-            ],
-          }),
+          layout: this.globals.pipelineLayout(
+            wuwaOutlineBindGroupLayout(this.bindGroupManager),
+            'wuwa_outline_pipeline_layout',
+          ),
           vertex: { module, entryPoint: 'vs_main', buffers: [createGltfVertexBufferLayout()] },
           fragment: {
             module,
@@ -172,7 +158,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
             // Blended by the stroke's coverage: a sub-pixel stroke drawn one pixel wide
             targets: [
               {
-                format: this.context.getSceneColorFormat(),
+                format: this.globals.colorFormat(),
                 blend: {
                   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
                   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
@@ -183,7 +169,7 @@ export class WuwaForwardStage implements FamilyForwardStage {
           // Inverted hull: only the extruded back faces show
           primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
           depthStencil: {
-            format: this.context.getDepthStencilFormat(),
+            format: this.globals.depthStencilFormat(),
             depthWriteEnabled: true,
             depthCompare: sceneDepthCompare('less-equal'),
             // Off the HET stamp: there the hair in front leaves no depth for a hull to hide behind

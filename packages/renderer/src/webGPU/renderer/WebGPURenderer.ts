@@ -46,6 +46,7 @@ import { CullView, InstanceCullStage } from './compute/cull/InstanceCullStage';
 import { FactoryStage } from './compute/factory/FactoryStage';
 import { FieldStage } from './compute/fields/FieldStage';
 import { EntityVfxResolver } from './frame/EntityVfxResolver';
+import { StageGlobals } from './frame/stageGlobals';
 import { InstanceStage } from './instancing/InstanceStage';
 import { ParticleStage } from './particles/ParticleStage';
 import { AerialPerspectiveStage } from './passes/AerialPerspectiveStage';
@@ -454,7 +455,7 @@ export class WebGPURenderer implements IWebGPURenderer {
     // Every service these passes use they now inject themselves; what is passed in is what a
     // container cannot provide — the render targets this renderer owns and recreates, reached
     // through closures so a resize is invisible to the pass.
-    const stageGlobals = { getFrameBindGroup: () => this.getShadingFrameBindGroup() };
+    const stageGlobals = new StageGlobals(() => this.getShadingFrameBindGroup());
     // Shared with the scene shadow, which draws the same batches' instance buffers first
     const instanceStage = new InstanceStage();
     const familyStages = new Map<MaterialFamily, FamilyForwardStage>();

@@ -7,7 +7,8 @@ import { BindGroupManager } from '../../core/BindGroupManager';
 import { Inject, ServiceTokens } from '../../core/decorators';
 import { GeometryManager } from '../../core/GeometryManager';
 import type { FamilyDepthHooks, MaterialFamilies, MaterialFamily } from '../../core/materialFamily';
-import { MVPUniformManager, mvpBindingKey } from '../../core/MVPUniformManager';
+import { MVPUniformManager } from '../../core/MVPUniformManager';
+import { DrawBindings } from '../frame/encodeDrawItems';
 import { RenderPipelineCache, RenderPipelineRequest } from '../../core/pipeline/PipelineCache';
 import { createGltfVertexBufferLayout } from '../../core/pipeline/vertexLayouts';
 import gltfMorphingShader from '../../core/shaders/core/gltf_morphing.wgsl';
@@ -234,8 +235,8 @@ export class CharacterShadowPass {
     let boundPipeline: GPURenderPipeline | undefined;
     let boundCutout: GPUBindGroup | undefined;
     let boundDissolve: GPUBindGroup | undefined;
-    let boundGeometryId: string | undefined;
-    let boundMvpKey: string | undefined;
+    // The depth-only layout binds the transforms at group 0
+    const bindings = new DrawBindings(this.mvpUniformManager, 0);
     for (const draw of ordered) {
       const { renderable, family } = draw;
       const cutout = draw.cutout ? preparedBindGroup(draw.cutoutGroup, renderable) : undefined;
@@ -262,19 +263,8 @@ export class CharacterShadowPass {
         drawGeometryId(renderable),
         renderable.geometryData,
       );
-      const mvpKey = mvpBindingKey(renderable, geometry);
-      if (mvpKey !== boundMvpKey) {
-        renderPass.setBindGroup(
-          0,
-          this.mvpUniformManager.updateMVPUniforms(renderable, geometry, frameData),
-        );
-        boundMvpKey = mvpKey;
-      }
-      if (renderable.geometryId !== boundGeometryId) {
-        renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-        renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-        boundGeometryId = renderable.geometryId;
-      }
+      bindings.bindTransform(renderPass, renderable, geometry, frameData);
+      bindings.bindGeometry(renderPass, renderable, geometry);
       renderPass.drawIndexed(geometry.indexCount);
     }
   }

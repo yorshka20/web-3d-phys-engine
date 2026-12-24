@@ -3,7 +3,6 @@ import { BindGroupManager } from '@renderer/webGPU/core/BindGroupManager';
 import { GeometryManager } from '@renderer/webGPU/core/GeometryManager';
 import { getOrCreateHGRPOutlineBindGroupLayout } from './HGRPMaterialResources';
 import type { ForwardStageGlobals } from '@renderer/webGPU/core/materialFamily';
-import { MVPUniformManager, mvpBindingKey } from '@renderer/webGPU/core/MVPUniformManager';
 import {
   RenderPipelineCache,
   RenderPipelineRequest,
@@ -14,11 +13,9 @@ import { HGRP_STENCIL_EYE_BIT, HGRPMaterialDescriptor, hgrpPermutationEnables } 
 import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from './HGRPDissolveResources';
 import { HGRP_OUTLINE_DISSOLVE_SHADER_ID, HGRP_OUTLINE_SHADER_ID } from './shaderModules';
 import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
-import { WebGPUContext } from '@renderer/webGPU/core/WebGPUContext';
-import { DrawItem, drawBindGroup } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
+import { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
-import { getOrCreateShadingFrameBindGroupLayout } from '@renderer/webGPU/core/shadingResources';
 import { sceneDepthCompare } from '@renderer/frame/sceneDepth';
 
 /**
@@ -90,11 +87,9 @@ const HAIR_HULL_STENCIL: Partial<GPUDepthStencilState> = {
  */
 export class HGRPOutlineStage {
   @Inject(ServiceTokens.WEBGPU_DEVICE) private accessor device!: GPUDevice;
-  @Inject(ServiceTokens.WEBGPU_CONTEXT) private accessor context!: WebGPUContext;
   @Inject(ServiceTokens.SHADER_MANAGER) private accessor shaderManager!: ShaderManager;
   @Inject(ServiceTokens.BIND_GROUP_MANAGER) private accessor bindGroupManager!: BindGroupManager;
   private readonly hgrpBinder = new HGRPMaterialBinder();
-  @Inject(ServiceTokens.MVP_UNIFORM_MANAGER) private accessor mvpUniformManager!: MVPUniformManager;
   @Inject(ServiceTokens.GEOMETRY_MANAGER) private accessor geometryManager!: GeometryManager;
 
   // One pipeline per distinct (depth comparison, hair yield) the frame's materials ask for.
@@ -153,50 +148,11 @@ export class HGRPOutlineStage {
    * and stencil reference.
    */
   encode(renderPass: GPURenderPassEncoder, items: DrawItem[], frameData: FrameData): void {
-    if (items.length === 0) {
-      return;
-    }
-
-    let boundPipeline: GPURenderPipeline | undefined;
-    let boundMaterialKey: string | undefined;
-    let boundGeometryId: string | undefined;
-    let boundMvpKey: string | undefined;
-    renderPass.setBindGroup(3, this.globals.getFrameBindGroup());
-    // Only the hair hull tests the stencil, against the eye bit
-    renderPass.setStencilReference(HGRP_STENCIL_EYE_BIT);
-
-    for (const item of items) {
-      const { renderable } = item;
-      const geometry = item.geometry!;
-
-      if (item.pipeline !== boundPipeline) {
-        renderPass.setPipeline(item.pipeline!);
-        boundPipeline = item.pipeline;
-      }
-      if (renderable.materialKey !== boundMaterialKey) {
-        renderPass.setBindGroup(2, drawBindGroup(item));
-        boundMaterialKey = renderable.materialKey;
-      }
-      if (renderable.geometryId !== boundGeometryId) {
-        renderPass.setVertexBuffer(0, geometry.vertexBuffer);
-        renderPass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-        boundGeometryId = renderable.geometryId;
-      }
-      const mvpKey = mvpBindingKey(renderable, geometry);
-      if (mvpKey !== boundMvpKey) {
-        // Same uniformKey as the base draw: updateMVPUniforms returns the shared bind group,
-        // its data already uploaded this frame.
-        const mvpBindGroup = this.mvpUniformManager.updateMVPUniforms(
-          renderable,
-          geometry,
-          frameData,
-        );
-        renderPass.setBindGroup(1, mvpBindGroup);
-        boundMvpKey = mvpKey;
-      }
-
-      renderPass.drawIndexed(geometry.indexCount);
-    }
+    // Same uniformKey as the base draw: the transform group is the shared one, its data already
+    // uploaded this frame. Only the hair hull tests the stencil, against the eye bit.
+    this.globals.encodeItems(renderPass, items, frameData, {
+      stencilReference: HGRP_STENCIL_EYE_BIT,
+    });
   }
 
   private pipelineRequestFor(material: HGRPMaterialDescriptor | undefined): RenderPipelineRequest {
@@ -223,22 +179,13 @@ export class HGRPOutlineStage {
           throw new Error('HGRP outline shader module not compiled');
         }
 
-        const timeLayout = this.bindGroupManager.getBindGroupLayout('timeBindGroupLayout');
-        const mvpLayout = this.bindGroupManager.getBindGroupLayout('mvpBindGroupLayout');
-        if (!timeLayout || !mvpLayout) {
-          throw new Error('Time/MVP bind group layouts not found for the outline pipeline');
-        }
         const outlineLayout = dissolve
           ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
           : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
-        const frameLayout = getOrCreateShadingFrameBindGroupLayout(this.bindGroupManager);
 
         return {
           label: `hgrp_outline_pipeline_${key}`,
-          layout: this.device.createPipelineLayout({
-            label: 'hgrp_outline_pipeline_layout',
-            bindGroupLayouts: [timeLayout, mvpLayout, outlineLayout, frameLayout],
-          }),
+          layout: this.globals.pipelineLayout(outlineLayout, 'hgrp_outline_pipeline_layout'),
           vertex: {
             module: shaderModule,
             entryPoint: 'vs_main',
@@ -251,7 +198,7 @@ export class HGRPOutlineStage {
             // one pixel wide
             targets: [
               {
-                format: this.context.getSceneColorFormat(),
+                format: this.globals.colorFormat(),
                 blend: {
                   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
                   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
@@ -262,7 +209,7 @@ export class HGRPOutlineStage {
           // Inverted hull: cull the front faces so only the extruded back-facing shell shows
           primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
           depthStencil: {
-            format: this.context.getDepthStencilFormat(),
+            format: this.globals.depthStencilFormat(),
             depthWriteEnabled: true,
             depthCompare: sceneDepthCompare(depthCompare),
             ...(hairHull ? HAIR_HULL_STENCIL : {}),
