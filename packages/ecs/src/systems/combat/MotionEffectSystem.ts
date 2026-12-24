@@ -61,9 +61,7 @@ export class MotionEffectSystem extends System {
   }
 
   update(deltaTime: number): void {
-    const out = this.world
-      .getEntitiesWithComponents([WorldActionsComponent])[0]
-      ?.tryGetComponent(WorldActionsComponent);
+    const out = this.world.single(WorldActionsComponent);
     if (!out) return;
     out.sweeping.length = 0;
     for (const caster of this.world.getEntitiesWithComponents([CastEffectsComponent])) {
@@ -75,9 +73,7 @@ export class MotionEffectSystem extends System {
       for (const move of casts.ended.splice(0)) this.throwWave(out, caster, move, source);
     }
     if (!(deltaTime > 0)) return;
-    const flow = this.world
-      .getEntitiesWithComponents([AirFlowComponent])[0]
-      ?.tryGetComponent(AirFlowComponent)?.field;
+    const flow = this.world.single(AirFlowComponent)?.field;
     this.moveBodies(deltaTime, out, flow);
     this.sweepBlades(deltaTime, out);
     this.sweepLimbs(deltaTime, out);
@@ -422,9 +418,7 @@ export class MotionEffectSystem extends System {
     const effect = move.effect;
     const charge = move.wave;
     if (effect.kind !== 'sweep' || !effect.aim || !charge || !source) return;
-    const thrown = this.world
-      .getEntitiesWithComponents([AirWaveSettingsComponent])[0]
-      ?.tryGetComponent(AirWaveSettingsComponent)?.thrown;
+    const thrown = this.world.single(AirWaveSettingsComponent)?.thrown;
     if (!thrown) return;
     const transform = caster.tryGetComponent(Transform3DComponent);
     if (!transform) return;

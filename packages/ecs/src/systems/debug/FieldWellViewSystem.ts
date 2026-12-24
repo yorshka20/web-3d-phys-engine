@@ -48,10 +48,7 @@ export class FieldWellViewSystem extends System {
       PropActionSystem.systemName,
       SystemPriorities.PROP_ACTIONS,
     )?.actions.holds;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     const gravity = Physics.const.GRAVITY * unit;
     const field = Physics.Field.sum(holds ?? []);
     const wells = Physics.Field.wells(field, gravity);

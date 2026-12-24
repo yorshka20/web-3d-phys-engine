@@ -151,9 +151,7 @@ export class PropWorldSystem extends System {
       PropActionSystem.systemName,
       this.priority,
     )?.actions;
-    this.airFlow = this.world
-      .getEntitiesWithComponents([AirFlowComponent])[0]
-      ?.getComponent<AirFlowComponent>(AirFlowComponent.componentName).field;
+    this.airFlow = this.world.single(AirFlowComponent)?.field;
     const input = this.pending;
     this.owed += deltaTime;
     this.syncFields();
@@ -267,9 +265,7 @@ export class PropWorldSystem extends System {
       () => {
         this.pending.fields.push({ kind: 'remove', id });
       },
-      this.world
-        .getEntitiesWithComponents([SpatialGridComponent])[0]
-        ?.getComponent<SpatialGridComponent>(SpatialGridComponent.componentName).index,
+      this.world.single(SpatialGridComponent)?.index,
     );
     this.pending.fields.push({
       kind: 'add',
@@ -328,10 +324,7 @@ export class PropWorldSystem extends System {
     input.flow = this.writeFlow();
     input.zones = placedZones(this.world, input.flow);
     input.view = this.view();
-    input.simple =
-      this.world
-        .getEntitiesWithComponents([SimplePhysicsComponent])[0]
-        ?.tryGetComponent(SimplePhysicsComponent)?.config ?? SIMPLE_PHYSICS;
+    input.simple = this.world.single(SimplePhysicsComponent)?.config ?? SIMPLE_PHYSICS;
     this.running = this.call(backend, input);
   }
 

@@ -58,9 +58,7 @@ export class ClothSystem extends System {
   update(frameDelta: number): void {
     const step = this.world.simulationStep(frameDelta);
     const deltaTime = step > 0 ? step : frameDelta;
-    const wind = this.world
-      .getEntitiesWithComponents([WindComponent])[0]
-      ?.getComponent<WindComponent>(WindComponent.componentName);
+    const wind = this.world.single(WindComponent);
     const entities = this.world.getEntitiesWithComponents([
       ClothComponent,
       SkeletonComponent,

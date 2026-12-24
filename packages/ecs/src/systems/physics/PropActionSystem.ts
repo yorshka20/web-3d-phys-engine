@@ -95,10 +95,7 @@ export class PropActionSystem extends System {
   private gatherBlasts(): void {
     const { blasts } = this.actions;
     blasts.length = 0;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       WaveComponent,
       Transform3DComponent,
@@ -123,10 +120,7 @@ export class PropActionSystem extends System {
   private gatherVortices(): void {
     const { vortices } = this.actions;
     vortices.length = 0;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       VortexComponent,
       Transform3DComponent,
@@ -152,10 +146,7 @@ export class PropActionSystem extends System {
   private gatherWinds(): void {
     const { winds } = this.actions;
     winds.length = 0;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       WindMotorComponent,
       Transform3DComponent,
@@ -178,10 +169,7 @@ export class PropActionSystem extends System {
   private gatherAirWaves(): void {
     const { airWaves } = this.actions;
     airWaves.length = 0;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       AirWaveComponent,
       Transform3DComponent,
@@ -207,9 +195,7 @@ export class PropActionSystem extends System {
     kicks.length = 0;
     sweeps.length = 0;
     strikes.length = 0;
-    const world = this.world
-      .getEntitiesWithComponents([WorldActionsComponent])[0]
-      ?.tryGetComponent(WorldActionsComponent);
+    const world = this.world.single(WorldActionsComponent);
     if (!world) return;
     const { unit } = world;
     strikes.push(...world.sweeping);
@@ -266,10 +252,7 @@ export class PropActionSystem extends System {
   private gatherFields(): void {
     const { holds } = this.actions;
     holds.length = 0;
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       ForceFieldComponent,
       Transform3DComponent,

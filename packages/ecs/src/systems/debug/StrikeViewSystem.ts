@@ -103,10 +103,7 @@ export class StrikeViewSystem extends System {
 
   // The waves set off this frame (none older than nothing): how wide and how far they run
   private showBlasts(): void {
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const entity of this.world.getEntitiesWithComponents([
       WaveComponent,
       Transform3DComponent,
@@ -134,10 +131,7 @@ export class StrikeViewSystem extends System {
 
   // The hit areas of the moves opened since the last frame, on their casters as they stand now
   private showHitAreas(): void {
-    const unit =
-      this.world
-        .getEntitiesWithComponents([WorldActionsComponent])[0]
-        ?.tryGetComponent(WorldActionsComponent)?.unit ?? 1;
+    const unit = this.world.single(WorldActionsComponent)?.unit ?? 1;
     for (const caster of this.world.getEntitiesWithComponents([
       CastEffectsComponent,
       Transform3DComponent,

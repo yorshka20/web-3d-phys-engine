@@ -60,12 +60,8 @@ export class ShatterSystem extends System {
       Transform3DComponent,
     ]);
     if (breakables.length === 0) return;
-    const out = this.world
-      .getEntitiesWithComponents([WorldActionsComponent])[0]
-      ?.tryGetComponent(WorldActionsComponent);
-    const grids = this.world
-      .getEntitiesWithComponents([SpatialGridComponent])[0]
-      ?.tryGetComponent(SpatialGridComponent);
+    const out = this.world.single(WorldActionsComponent);
+    const grids = this.world.single(SpatialGridComponent);
     if (!out || !grids) return;
     if (!grids.tracks(BREAKABLE)) {
       grids.track(BREAKABLE, {
@@ -85,9 +81,7 @@ export class ShatterSystem extends System {
     }
     const actions = dealtSince(out, since);
     if (actions.length > 0) {
-      const flow = this.world
-        .getEntitiesWithComponents([AirFlowComponent])[0]
-        ?.tryGetComponent(AirFlowComponent)?.field;
+      const flow = this.world.single(AirFlowComponent)?.field;
       const struck = this.struckBy(actions, grids);
       if (struck.size > 0) this.strike(struck, placedZones(this.world, flow), out.unit);
     }

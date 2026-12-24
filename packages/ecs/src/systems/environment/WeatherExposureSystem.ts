@@ -31,9 +31,7 @@ export class WeatherExposureSystem extends System {
   }
 
   update(deltaTime: number): void {
-    const weather = this.world
-      .getEntitiesWithComponents([WeatherComponent])[0]
-      ?.getComponent<WeatherComponent>(WeatherComponent.componentName);
+    const weather = this.world.single(WeatherComponent);
     const settings = weather?.settings;
     const dt = sceneSettings.shaderClock === undefined ? deltaTime : 0;
 
