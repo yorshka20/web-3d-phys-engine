@@ -27,7 +27,7 @@ const SET_WET_INTENSITY = 'SetWetIntensity';
  */
 export class WeatherExposureSystem extends System {
   constructor() {
-    super('WeatherExposureSystem', SystemPriorities.ANIMATION_DRIVEN, 'render');
+    super('WeatherExposureSystem', SystemPriorities.WEATHER_EXPOSURE, 'render');
   }
 
   update(deltaTime: number): void {
