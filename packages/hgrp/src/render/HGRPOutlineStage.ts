@@ -7,7 +7,7 @@ import {
   RenderPipelineCache,
   RenderPipelineRequest,
 } from '@renderer/webGPU/core/pipeline/PipelineCache';
-import { createGltfVertexBufferLayout } from '@renderer/webGPU/core/pipeline/vertexLayouts';
+import { describeHullPipeline } from '@renderer/webGPU/core/pipeline/hullPipeline';
 import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import { HGRP_STENCIL_EYE_BIT, HGRPMaterialDescriptor, hgrpPermutationEnables } from './material';
 import { getOrCreateHGRPOutlineDissolveBindGroupLayout } from './HGRPDissolveResources';
@@ -16,7 +16,6 @@ import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
 import { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
 import { HGRPMaterialBinder } from './HGRPMaterialBinder';
-import { sceneDepthCompare } from '@renderer/frame/sceneDepth';
 
 /**
  * Depth comparison of one material's outline hull, from `_OutlineZTest`.
@@ -183,38 +182,19 @@ export class HGRPOutlineStage {
           ? getOrCreateHGRPOutlineDissolveBindGroupLayout(this.bindGroupManager)
           : getOrCreateHGRPOutlineBindGroupLayout(this.bindGroupManager);
 
-        return {
-          label: `hgrp_outline_pipeline_${key}`,
-          layout: this.globals.pipelineLayout(outlineLayout, 'hgrp_outline_pipeline_layout'),
-          vertex: {
+        // Blended by the stroke's coverage (hgrp_outline.wgsl): a sub-pixel stroke drawn
+        // one pixel wide
+        return describeHullPipeline(
+          {
+            label: `hgrp_outline_pipeline_${key}`,
+            layoutLabel: 'hgrp_outline_pipeline_layout',
             module: shaderModule,
-            entryPoint: 'vs_main',
-            buffers: [createGltfVertexBufferLayout()],
+            group2: outlineLayout,
+            depthCompare,
+            stencil: hairHull ? HAIR_HULL_STENCIL : undefined,
           },
-          fragment: {
-            module: shaderModule,
-            entryPoint: 'fs_main',
-            // Blended by the stroke's coverage (hgrp_outline.wgsl): a sub-pixel stroke drawn
-            // one pixel wide
-            targets: [
-              {
-                format: this.globals.colorFormat(),
-                blend: {
-                  color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
-                  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                },
-              },
-            ],
-          },
-          // Inverted hull: cull the front faces so only the extruded back-facing shell shows
-          primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
-          depthStencil: {
-            format: this.globals.depthStencilFormat(),
-            depthWriteEnabled: true,
-            depthCompare: sceneDepthCompare(depthCompare),
-            ...(hairHull ? HAIR_HULL_STENCIL : {}),
-          },
-        };
+          this.globals,
+        );
       },
     };
   }

@@ -1,5 +1,4 @@
 import { FrameData } from '@renderer/frame/types';
-import { sceneDepthCompare } from '@renderer/frame/sceneDepth';
 import { BindGroupManager } from '@renderer/webGPU/core/BindGroupManager';
 import { Inject, ServiceTokens } from '@renderer/webGPU/core/decorators';
 import { drawGeometryId } from '@renderer/webGPU/core/drawOwnership';
@@ -14,7 +13,7 @@ import {
   RenderPipelineCache,
   type RenderPipelineRequest,
 } from '@renderer/webGPU/core/pipeline/PipelineCache';
-import { createGltfVertexBufferLayout } from '@renderer/webGPU/core/pipeline/vertexLayouts';
+import { describeHullPipeline } from '@renderer/webGPU/core/pipeline/hullPipeline';
 import { ShaderManager } from '@renderer/webGPU/core/shaders/ShaderManager';
 import type { DrawItem } from '@renderer/webGPU/renderer/frame/DrawListBuilder';
 import type { WuwaMaterialBinder } from './binder';
@@ -145,37 +144,19 @@ export class WuwaForwardStage implements FamilyForwardStage {
       describe: () => {
         const module = this.shaderManager.getShaderModule(WUWA_OUTLINE_SHADER_ID);
         if (!module) throw new Error('Wuwa outline shader module not compiled');
-        return {
-          label: 'wuwa_outline_pipeline',
-          layout: this.globals.pipelineLayout(
-            wuwaOutlineBindGroupLayout(this.bindGroupManager),
-            'wuwa_outline_pipeline_layout',
-          ),
-          vertex: { module, entryPoint: 'vs_main', buffers: [createGltfVertexBufferLayout()] },
-          fragment: {
+        // The stroke writes alpha 1 (wuwa_outline.wgsl), so the hull's blend leaves it opaque
+        return describeHullPipeline(
+          {
+            label: 'wuwa_outline_pipeline',
+            layoutLabel: 'wuwa_outline_pipeline_layout',
             module,
-            entryPoint: 'fs_main',
-            // Blended by the stroke's coverage: a sub-pixel stroke drawn one pixel wide
-            targets: [
-              {
-                format: this.globals.colorFormat(),
-                blend: {
-                  color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
-                  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                },
-              },
-            ],
-          },
-          // Inverted hull: only the extruded back faces show
-          primitive: { topology: 'triangle-list', cullMode: 'front', frontFace: 'ccw' },
-          depthStencil: {
-            format: this.globals.depthStencilFormat(),
-            depthWriteEnabled: true,
-            depthCompare: sceneDepthCompare('less-equal'),
+            group2: wuwaOutlineBindGroupLayout(this.bindGroupManager),
+            depthCompare: 'less-equal',
             // Off the HET stamp: there the hair in front leaves no depth for a hull to hide behind
-            ...wuwaOutsideStampStencil(),
+            stencil: wuwaOutsideStampStencil(),
           },
-        };
+          this.globals,
+        );
       },
     };
   }
