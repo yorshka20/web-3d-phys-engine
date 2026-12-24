@@ -115,9 +115,6 @@ importers:
       gl-matrix:
         specifier: 3.4.4
         version: 3.4.4
-      zstddec:
-        specifier: ^0.3.4
-        version: 0.3.4
 
   packages/kernels:
     dependencies:
@@ -175,6 +172,9 @@ importers:
       primitive-geometry:
         specifier: 2.11.0
         version: 2.11.0
+      zstddec:
+        specifier: ^0.3.4
+        version: 0.3.4
 
   packages/web-client:
     dependencies:
