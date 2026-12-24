@@ -22,6 +22,8 @@ const STAGE_PARAMS = new Set([
   'maxpotential',
   'weather',
   'clock',
+  // Which workbench draws over the stage: the desktop one, or a phone's (--ui)
+  'layout',
 ]);
 
 /** The page can no longer be trusted to show what is asked; a fresh one can. */
@@ -37,7 +39,8 @@ export function pageOf(options) {
   const url = new URL('/', options.url);
   for (const [name, value] of query) url.searchParams.set(name, value);
   url.searchParams.set('stage', options.stage);
-  url.searchParams.set('ui', '0');
+  // The interface is drawn only for the pictures that ask for it (--ui)
+  url.searchParams.set('ui', options.ui ? '1' : '0');
   // Frames only when a request asks for them: no live game loop between shots (automation.ts)
   url.searchParams.set('still', '1');
   // Time-driven effects hold still, or no two pictures agree
@@ -361,7 +364,8 @@ export class StagePage {
   }
 
   /** The picture a query asks for, at `quality`, the rest of the stage as it is, and its camera. */
-  async shoot(query, quality) {
+  async shoot(query, quality, ui) {
+    if (ui) return this.#shootPage(query);
     return this.#ask(
       async ({ search, quality }) => {
         const { stage } = window;
@@ -380,6 +384,20 @@ export class StagePage {
       },
       { search: query, quality },
     );
+  }
+
+  // The page as a browser draws it, the interface over the picture. The stage can only picture
+  // itself, so this one is the browser's own screenshot, taken once React has drawn the request.
+  async #shootPage(query) {
+    await this.#ask(({ search }) => window.stage.apply(window.stage.parse(search)), {
+      search: query,
+    });
+    await this.#page.evaluate(
+      () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))),
+    );
+    const png = await this.#page.screenshot({ type: 'png' });
+    const camera = await this.#ask(() => window.stage.camera());
+    return { png: png.toString('base64'), camera };
   }
 
   catalog() {

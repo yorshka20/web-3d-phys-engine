@@ -112,7 +112,9 @@ async function shootRows({ options, size, rows, framing }) {
     for (const [index, { query, camera }] of framing.entries()) {
       // A model that differs would be framed differently: later rows keep the first one's camera
       const pose = columns?.[index].camera ?? camera;
-      pictures.push(await page.shoot(pose ? cameraQuery(pose) : query, options.quality));
+      pictures.push(
+        await page.shoot(pose ? cameraQuery(pose) : query, options.quality, options.ui),
+      );
     }
     columns ??= pictures.map(({ camera }, index) => ({ view: framing[index].view, camera }));
     shot.push({ label, swaps, pictures: pictures.map(({ png }) => png) });

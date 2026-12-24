@@ -26,6 +26,8 @@ How it is framed
   --cam <az,el,dist[,x,y,z]>  one explicit camera instead of --part and --views
   --size <w>x<h>         pixels of each picture (800x800)
   --crop <x,y,w,h>       keep this share of each picture, 0..1 from its top left
+  --ui                   the page as the browser draws it, interface over the picture, instead
+                         of the picture alone (a phone's: --query layout=mobile --size 390x844)
   --quality <level>      geometry | standard (default) | full: standard is one FXAA frame
                          without temporal AA, depth of field or exposure metering; geometry
                          also drops bloom, sharpening and screen effects; full runs the
@@ -62,6 +64,7 @@ const REQUEST_OPTIONS = [
   'size',
   'crop',
   'quality',
+  'ui',
 ];
 
 // The capture levels of frame/capture.ts (a CLI cannot import its type)
@@ -88,6 +91,8 @@ function readOptions() {
       status: { type: 'boolean', default: false },
       stop: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
+      // No default: left out, a sheet compared with another keeps the earlier one's
+      ui: { type: 'boolean' },
     },
   });
   return values;
