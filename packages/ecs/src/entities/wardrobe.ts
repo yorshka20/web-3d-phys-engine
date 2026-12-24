@@ -6,19 +6,14 @@ import { skinnedVertices } from '@renderer/assets/skinnedVertices';
 import { instancesMovedBy } from '@renderer/assets/skinRegion';
 import type { GeometryData } from '@renderer/geometry/GeometryFactory';
 import { geometryTriangles } from '@renderer/geometry/subset';
-import { mat4 } from 'gl-matrix';
-import { Mesh3DComponent } from '../components/physics/mesh/Mesh3DComponent';
-import { Transform3DComponent } from '../components/physics/Transform3DComponent';
 import { AnimGraphComponent } from '../components/rendering/AnimGraphComponent';
 import { ClothComponent } from '../components/rendering/ClothComponent';
 import { PoseSourceComponent } from '../components/rendering/PoseSourceComponent';
-import { SkeletonComponent } from '../components/rendering/SkeletonComponent';
-import { SocketComponent } from '../components/rendering/SocketComponent';
 import { StanceComponent } from '../components/rendering/StanceComponent';
-import { VisibilityParentComponent } from '../components/rendering/VisibilityParentComponent';
 import { MeshRenderComponent } from '../components/rendering/render/MeshRenderComponent';
 import type { Entity } from '../core/ecs/Entity';
 import type { World } from '../core/ecs/World';
+import { createSocketedModel } from './socketedModel';
 import {
   type BodyContour,
   type BodyEnd,
@@ -201,33 +196,10 @@ export function createWornEntity(
   label: string,
   assetId: string,
 ): Entity {
-  const entity = world.createEntity('object');
-  entity.setLabel(label);
-  entity.addComponent(
-    world.createComponent(Mesh3DComponent, {
-      descriptor: { type: 'gltf', primitiveType: 'triangle-list', assetId },
-    }),
-  );
-  entity.addComponent(
-    world.createComponent(Transform3DComponent, {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-    }),
-  );
-  entity.addComponent(world.createComponent(SkeletonComponent, {}));
+  const entity = createSocketedModel(world, { label, assetId, host: host.id, skinned: true });
   // A leading source plays the clips; the others keep their bind pose but for what they take
   // of the leader's
   entity.addComponent(world.createComponent(AnimGraphComponent, {}));
-  entity.addComponent(
-    world.createComponent(SocketComponent, {
-      host: host.id,
-      local: mat4.create(),
-    }),
-  );
-  entity.addComponent(world.createComponent(VisibilityParentComponent, { parent: host.id }));
-  entity.addComponent(world.createComponent(MeshRenderComponent, { visible: false }));
-  world.addEntity(entity);
   return entity;
 }
 
