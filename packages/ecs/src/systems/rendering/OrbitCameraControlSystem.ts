@@ -14,7 +14,6 @@ import { Entity } from '@ecs/core/ecs/Entity';
 import { System } from '@ecs/core/ecs/System';
 import { CameraTargetIndicator } from '@ecs/helpers/CameraTargetIndicator';
 import { Vec3 } from '@ecs/types/types';
-import { isTypingTarget } from '../../utils/sceneSurface';
 import { wheelZoomFactor } from './wheelZoom';
 
 /**
@@ -51,7 +50,6 @@ export class OrbitCameraControlSystem extends System {
 
   init(): void {
     if (!this.targetIndicatorEnabled) return;
-    document.addEventListener('keydown', this.handleKeyDown, { passive: false });
 
     // Initialize target indicator
     this.targetIndicator = new CameraTargetIndicator(this.world, this);
@@ -59,7 +57,6 @@ export class OrbitCameraControlSystem extends System {
   }
 
   destroy(): void {
-    document.removeEventListener('keydown', this.handleKeyDown);
     for (const entity of this.world.getEntitiesWithComponents([CameraControlComponent])) {
       entity.getComponent<CameraControlComponent>(CameraControlComponent.componentName).targetLock =
         undefined;
@@ -502,17 +499,6 @@ export class OrbitCameraControlSystem extends System {
       });
     }
   }
-
-  private handleKeyDown = (event: KeyboardEvent): void => {
-    if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
-    switch (event.key) {
-      case 't':
-      case 'T':
-        // toggle target indicator visibility
-        this.toggleTargetIndicator();
-        break;
-    }
-  };
 
   // The wheel the input took since the last step: a zoom, toward the cursor when the config
   // says so
