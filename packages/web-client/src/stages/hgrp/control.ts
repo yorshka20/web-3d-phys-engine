@@ -543,6 +543,7 @@ export async function enterHGRPControl(
   if (camera) {
     const view = session.orbit;
     CameraModeManager.switchToFollowMode(
+      world,
       camera,
       {
         target: entity.id,
@@ -671,7 +672,7 @@ function freeCamera(world: World, free: boolean): void {
     session.freeCamera = handoff.follow;
     cameraViews().setPose(handoff.orbit, { animate: false });
   } else {
-    CameraModeManager.orbitToFollow(camera, session.freeCamera!);
+    CameraModeManager.orbitToFollow(world, camera, session.freeCamera!);
     session.freeCamera = undefined;
   }
   emit();

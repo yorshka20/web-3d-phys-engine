@@ -30,6 +30,14 @@ export class CameraControlComponent extends Component {
     this.state = this.createInitialState();
   }
 
+  // Taken from a pool it is made anew from its props, as the constructor makes it
+  recreate(props: CameraControlProps = {}): void {
+    this.reset();
+    const mode = props.mode ?? 'fps';
+    this.config = this.mergeConfig(DEFAULT_CAMERA_CONTROLS[mode], props.config ?? {});
+    this.state = this.createInitialState();
+  }
+
   /**
    * Get the current control mode
    */
@@ -379,7 +387,8 @@ export class CameraControlComponent extends Component {
    */
   reset(): void {
     super.reset();
-    this.config = DEFAULT_CAMERA_CONTROLS.fps;
+    // A copy: setMode writes the mode into the config, which must not reach the defaults
+    this.config = this.mergeConfig(DEFAULT_CAMERA_CONTROLS.fps, {});
     this.state = this.createInitialState();
     this.orbitHome = undefined;
   }

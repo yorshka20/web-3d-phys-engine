@@ -12,6 +12,7 @@ import { PickupComponent } from '../../components/interaction/PickupComponent';
 import { CharacterMovementComponent } from '../../components/movement/CharacterMovementComponent';
 import { LocomotionAnimComponent } from '../../components/movement/LocomotionAnimComponent';
 import { AttackComboComponent } from '../../components/combat/AttackComboComponent';
+import { MotionSourceComponent } from '../../components/combat/MotionSourceComponent';
 import { CastEffectsComponent } from '../../components/combat/CastEffectsComponent';
 import { CombatStatesComponent } from '../../components/combat/CombatStatesComponent';
 import { EntityBlackboardComponent } from '../../components/combat/EntityBlackboardComponent';
@@ -56,6 +57,7 @@ import { ChaseComponent } from '../../components/physics/ChaseComponent';
 import { ColliderComponent } from '../../components/physics/ColliderComponent';
 import { RigidPropsComponent } from '../../components/physics/RigidPropsComponent';
 import { PropActionsComponent } from '../../components/physics/PropActionsComponent';
+import { WorldActionsComponent } from '../../components/physics/WorldActionsComponent';
 import { PropEmitterComponent } from '../../components/physics/PropEmitterComponent';
 import { WakeEmitterComponent } from '../../components/physics/WakeEmitterComponent';
 import { PhysicsComponent } from '../../components/physics/PhysicsComponent';
@@ -204,6 +206,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   SelectionMarkerComponent,
   ParticleRenderComponent,
   PropActionsComponent,
+  WorldActionsComponent,
   InstanceRenderComponent,
   FactoryComponent,
   ParticleEffectComponent,
@@ -239,6 +242,7 @@ export const ComponentPoolList: ComponentConstructor<IComponent>[] = [
   AttackComboComponent,
   CombatStatesComponent,
   CastEffectsComponent,
+  MotionSourceComponent,
   EntityBlackboardComponent,
   SkillCastComponent,
   TimeDilationComponent,
