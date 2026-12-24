@@ -40,8 +40,6 @@ export class PropActionSystem extends System {
   // On the scene's PropActionsComponent, which this system lays and takes away
   private actions!: PropFrameActions;
   private actionsEntity: Entity | null = null;
-  // The serial of the last action of each scene's actions dealt to the props
-  private readonly taken = new WeakMap<WorldActionsComponent, number>();
   private readonly placement = mat4.create();
   private readonly point = vec3.create();
 
@@ -184,7 +182,10 @@ export class PropActionSystem extends System {
     const { unit } = world;
     strikes.push(...world.sweeping);
     // A record not read before is read from now on: what was dealt before is not the props'
-    for (const action of dealtSince(world, this.taken.get(world) ?? world.serial)) {
+    for (const action of dealtSince(
+      world,
+      world.taken.get(PropActionSystem.systemName) ?? world.serial,
+    )) {
       switch (action.kind) {
         case 'kick': {
           const v = action.velocity;
@@ -229,7 +230,7 @@ export class PropActionSystem extends System {
           break;
       }
     }
-    this.taken.set(world, world.serial);
+    world.taken.set(PropActionSystem.systemName, world.serial);
   }
 
   // The force fields laid in the world: what they hold on the props in them this frame
