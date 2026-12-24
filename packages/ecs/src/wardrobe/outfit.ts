@@ -151,6 +151,27 @@ export function planOutfit(
   return { outfit: worn, sources };
 }
 
+/**
+ * The change that wears the items of `catalog` among `items`, by slot: every slot of the catalog,
+ * with what `unnamed` gives where `items` names nothing ('' empties it). Two items of one slot
+ * throw.
+ */
+export function outfitOf(
+  catalog: readonly WardrobeEntry[],
+  items: readonly string[],
+  unnamed: (slot: string) => string = () => '',
+): Outfit {
+  const named: Record<string, string> = {};
+  for (const { id, slot } of catalog) {
+    if (!items.includes(id)) continue;
+    if (named[slot]) {
+      throw new Error(`[wardrobe] ${named[slot]} and ${id} are worn in the same slot, ${slot}`);
+    }
+    named[slot] = id;
+  }
+  return Object.fromEntries(catalog.map(({ slot }) => [slot, named[slot] ?? unnamed(slot)]));
+}
+
 /** The items of `items` that `outfit` wears. */
 export function wornItems(items: Iterable<WardrobeItem>, outfit: Outfit): WardrobeItem[] {
   return [...items].filter((item) => outfit[item.slot] === item.id);

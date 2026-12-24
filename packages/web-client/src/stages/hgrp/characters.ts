@@ -2,7 +2,7 @@ import type { StrikeViewOptions } from '@ecs/systems/debug/StrikeViewSystem';
 import { Transform3DComponent } from '@ecs/components/physics/Transform3DComponent';
 import { ModelBoundsComponent } from '@ecs/components/rendering/ModelBoundsComponent';
 import { RootFrameComponent } from '@ecs/components/rendering/RootFrameComponent';
-import { entityWorldScale, jointWorldPosition, type WorldSphere } from '@ecs/utils/worldBounds';
+import type { WorldSphere } from '@ecs/utils/worldBounds';
 import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
 import { World } from '@ecs/core/ecs/World';
 import { assetRegistry } from '@renderer/webGPU/core/AssetRegistry';
@@ -14,6 +14,7 @@ import { quat, vec3 } from 'gl-matrix';
 import { retainCachedAssets } from '../../app/assetCache';
 import { openBuildHGRPAssets } from '../../app/hgrpAssetSet';
 import type { PackSourcePool } from '../../app/buildPackServices';
+import { headSphere, rowSlots } from '../lineup';
 import type { HGRPAssetSet } from '@hgrp/assets/assetSet';
 import {
   hgrpBaseBodies,
@@ -232,14 +233,11 @@ function emitStageChange(): void {
 export function hgrpCharacterHeadSphere(character: HGRPStageCharacter): WorldSphere | undefined {
   const entity = character.entity;
   const bounds = entity?.tryGetComponent(ModelBoundsComponent);
-  const scale = entity && entityWorldScale(entity);
   const model = assetRegistry.getAssetDescriptor<'gltf'>(character.assetId)?.rawData as
     | GLTFModel
     | undefined;
   const node = model?.nodes?.findIndex((candidate) => candidate.name === character.headJoint) ?? -1;
-  const center = entity && jointWorldPosition(entity, node);
-  if (!bounds || !scale || !center) return undefined;
-  return { center, radius: (bounds.max[1] - bounds.min[1]) * 0.09 * scale };
+  return entity && bounds && headSphere(entity, node, bounds);
 }
 
 /**
@@ -421,14 +419,11 @@ export async function setHGRPCharacterVisible(
 // instead of leaving a hole in the arrangement.
 export function relayoutHGRPStage(): void {
   const onStage = hgrpStage.characters.filter(hgrpOnStage);
-  const totalWidth =
-    onStage.reduce((sum, character) => sum + character.width, 0) +
-    CHARACTER_GAP * Math.max(onStage.length - 1, 0);
-  let cursorX = -totalWidth / 2;
-  for (const character of onStage) {
-    character.slot = [cursorX + character.width / 2, 0, 0];
-    cursorX += character.width + CHARACTER_GAP;
-  }
+  const slots = rowSlots(
+    onStage.map((character) => character.width),
+    CHARACTER_GAP,
+  );
+  onStage.forEach((character, i) => (character.slot = [slots[i], 0, 0]));
   applyAllHGRPPlacements();
 }
 
