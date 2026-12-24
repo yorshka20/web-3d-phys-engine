@@ -42,7 +42,7 @@ import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
 import { createHGRPRenderSettings, type HGRPRenderSettings } from './settings';
 import { hgrpLightHooks } from './lights';
 import { HGRP_STAGE_LIST, HGRPForwardStage } from './HGRPForwardStage';
-import { HGRPMaterialBinder } from './HGRPMaterialBinder';
+import { HGRP_DEFAULT_TEXTURES, HGRPMaterialBinder } from './HGRPMaterialBinder';
 import {
   deriveHGRPShaderModule,
   hgrpPassShaderId,
@@ -55,6 +55,7 @@ export class HGRPMaterialFamily implements MaterialFamily {
   readonly materialType = 'hgrp';
 
   readonly lights: FamilyLightHooks;
+  readonly defaultTextures = HGRP_DEFAULT_TEXTURES;
 
   constructor(readonly settings: HGRPRenderSettings) {
     this.lights = hgrpLightHooks(settings.lights);

@@ -136,6 +136,12 @@ export interface MaterialFamily {
   readonly depth?: FamilyDepthHooks;
   /** The punctual lights the family shades with; none if it takes none. */
   readonly lights?: FamilyLightHooks;
+  /**
+   * The textures the family's unbound slots read beyond the renderer's own defaults: 1x1
+   * rgba8unorm texels by texture id, created with the renderer. The ids share the renderer's
+   * texture namespace.
+   */
+  readonly defaultTextures?: Readonly<Record<string, FamilyDefaultTexel>>;
 
   /**
    * A material of the family under a runtime property override (an entity VFX, an effect
@@ -180,6 +186,9 @@ export interface ShaderLibrary {
   shaderFragment(path: string): string | undefined;
 }
 
+/** A default texture's one texel, as rgba8unorm bytes. */
+export type FamilyDefaultTexel = readonly [number, number, number, number];
+
 /** What a renderer is created with beyond the device and canvas. */
 export interface RendererExtensions {
   readonly materialFamilies?: readonly MaterialFamily[];
@@ -219,6 +228,21 @@ export class MaterialFamilies {
       if (scale !== undefined) return { hooks: family.lights!, scale };
     }
     return undefined;
+  }
+
+  /** The families' default textures; one id two families declare must hold the same texel. */
+  defaultTextures(): ReadonlyMap<string, FamilyDefaultTexel> {
+    const textures = new Map<string, FamilyDefaultTexel>();
+    for (const family of this.all) {
+      for (const [id, texel] of Object.entries(family.defaultTextures ?? {})) {
+        const known = textures.get(id);
+        if (known && known.some((value, i) => value !== texel[i])) {
+          throw new Error(`Default texture '${id}' is declared with two different texels`);
+        }
+        textures.set(id, texel);
+      }
+    }
+    return textures;
   }
 
   shaderModules(): ShaderModule[] {

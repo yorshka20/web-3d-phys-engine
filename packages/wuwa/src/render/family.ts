@@ -12,7 +12,7 @@ import type { MaterialDepthFacts } from '@renderer/webGPU/core/pipeline/types';
 import type { ShaderModule } from '@renderer/webGPU/core/shaders/types/shader';
 import { WuwaMaterialBinder } from './binder';
 import type { WuwaMaterialDescriptor } from './material/descriptor';
-import { wuwaMaterialBindGroupLayout } from './resources';
+import { WUWA_DEFAULT_TEXTURES, wuwaMaterialBindGroupLayout } from './resources';
 import { createWuwaRenderSettings, type WuwaRenderSettings } from './settings';
 import { isWuwaShaderId, wuwaShaderModules } from './shaderModules';
 import { wuwaShaderFragment } from './shaders/fragments';
@@ -51,6 +51,7 @@ function unsupported(what: string): never {
 /** The WuwaMaterial family (MSM_ToonCommon / Hair / Face and the eye), as the renderer draws it. */
 export class WuwaMaterialFamily implements MaterialFamily {
   readonly materialType = 'wuwa';
+  readonly defaultTextures = WUWA_DEFAULT_TEXTURES;
 
   private readonly binder = new WuwaMaterialBinder();
 
