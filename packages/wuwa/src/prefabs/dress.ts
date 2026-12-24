@@ -5,6 +5,8 @@ import {
   addWardrobeSource,
   dressBody,
   type DressedBody,
+  removeWardrobeSource,
+  undressBody,
   type WardrobeSource,
 } from '@ecs/entities/wardrobe';
 import type { Outfit } from '@ecs/wardrobe/outfit';
@@ -30,6 +32,8 @@ export interface WuwaDressed {
   file: SetFile;
   // Each source's preset and files, by the wardrobe model's id
   models: Map<string, WuwaWardrobeModel>;
+  // The models of what is drawn now: the outfit asked for may still be loading
+  drawn: ReadonlySet<string>;
 }
 
 export interface WuwaWardrobeModel {
@@ -79,6 +83,7 @@ export function wuwaDressedBody(
     preset,
     file,
     models: new Map(),
+    drawn: new Set(),
   };
 }
 
@@ -88,6 +93,8 @@ export async function loadWuwaWardrobeModel(
   id: string,
   priority?: 'low' | 'normal' | 'high',
 ): Promise<WuwaWardrobeModel> {
+  const known = body.models.get(id);
+  if (known) return known;
   const files = wuwaWardrobeFiles(body.preset.bodyType!, id);
   const required = (path: string) => {
     const source = body.file(path);
@@ -102,6 +109,9 @@ export async function loadWuwaWardrobeModel(
     file: body.file,
     priority,
   });
+  // Two changes of clothes under way may both wear of it
+  const again = body.models.get(id);
+  if (again) return again;
   const model = AssetLoader.getAssetData<'gltf'>(assetId) as GLTFModel | undefined;
   if (!model || !preset.garments) throw new Error(`[wuwa] ${id} is no wardrobe model`);
   const source = addWardrobeSource(
@@ -194,5 +204,25 @@ export function dressWuwaBody(
   for (const model of body.models.values()) {
     matchSkin(model.source.entity, model.preset, body.file, model === face ? undefined : skin);
   }
+  body.drawn = new Set(worn.map((item) => item.source));
   return leader && body.models.get(leader.id);
+}
+
+/**
+ * Takes off stage the models neither drawn nor among `inUse` (what a change still loading wears,
+ * who plays the clips), so that their memory is given back.
+ */
+export function releaseWuwaWardrobeModels(body: WuwaDressed, inUse: ReadonlySet<string>): void {
+  for (const [id, { source }] of body.models) {
+    if (body.drawn.has(id) || inUse.has(id)) continue;
+    body.models.delete(id);
+    removeWardrobeSource(body.dressed, source);
+  }
+}
+
+/** Takes every model of the wardrobe off stage and draws the body whole. */
+export function undressWuwaBody(body: WuwaDressed): void {
+  undressBody(body.dressed);
+  body.models.clear();
+  body.drawn = new Set();
 }

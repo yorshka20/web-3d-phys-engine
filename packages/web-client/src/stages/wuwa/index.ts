@@ -53,6 +53,8 @@ import {
 import {
   dressWuwaBody,
   loadWuwaWardrobeModel,
+  releaseWuwaWardrobeModels,
+  undressWuwaBody,
   wuwaDressedBody,
   type WuwaDressed,
   type WuwaWardrobeModel,
@@ -60,7 +62,6 @@ import {
 } from '@wuwa/prefabs/dress';
 import { drawWuwaParts, type WuwaModelParts, wuwaParts } from '@wuwa/prefabs/parts';
 import { wuwaWardrobeCatalog } from '@wuwa/readers/wardrobe';
-import { undressBody } from '@ecs/entities/wardrobe';
 import { planOutfit, type Outfit, type WardrobeEntry } from '@ecs/wardrobe/outfit';
 import { wearOutfit } from '@ecs/entities/wardrobeChange';
 import { modelBounds, type ModelBounds } from '@renderer/assets/modelBounds';
@@ -271,7 +272,7 @@ interface StagedCharacter {
   dressed?: WuwaDressed;
   // Who plays its clips when it is not itself: a dressed body's are those of the model its face
   // is of
-  animated?: Animated;
+  animated?: Animated & { source: string };
 }
 
 // The entity a character's clips play on, the asset they are attached to and their index
@@ -427,7 +428,7 @@ async function setOnStage(world: World, id: string, onStage: boolean): Promise<v
       leavePreviewEyes(world);
       syncFirstPerson();
     }
-    if (character?.dressed) undressBody(character.dressed.dressed);
+    if (character?.dressed) undressWuwaBody(character.dressed);
     if (character) world.removeEntity(character.entity);
     character?.swap?.release();
     staged.delete(id);
@@ -733,11 +734,25 @@ async function playCharacterClip(id: string, clip: string): Promise<void> {
   } else {
     const rows = wuwaStage.getState().clips[id] ?? [];
     if (!animated.clips) throw new Error(`[wuwa] ${id} has no clips`);
-    await Promise.all([
-      loadWuwaClip({ assetId: animated.assetId, rows, clip, index: animated.clips, file: setFile }),
-      loadClipProps(id, character, clip),
-    ]);
-    if (staged.get(id) !== character || animatedOf(id)?.entity !== animated.entity) return;
+    const current = () =>
+      staged.get(id) === character && animatedOf(id)?.entity === animated.entity;
+    try {
+      await Promise.all([
+        loadWuwaClip({
+          assetId: animated.assetId,
+          rows,
+          clip,
+          index: animated.clips,
+          file: setFile,
+        }),
+        loadClipProps(id, character, clip),
+      ]);
+    } catch (error) {
+      // The model it loads onto was taken off meanwhile (releaseUnworn)
+      if (!current()) return;
+      throw error;
+    }
+    if (!current()) return;
     playClip(animated.entity, clipGraph(id, clip, playback.loop), {
       clip,
       state: undefined,
@@ -971,8 +986,25 @@ async function wear(id: string, slots: Readonly<Record<string, string>>): Promis
   try {
     await trackWardrobeLoad(id, change);
   } finally {
+    releaseUnworn(id, character);
     if (current()) setWardrobe(id, { ...wuwaStage.getState().wardrobes[id], pending: false });
   }
+}
+
+// Also after a change another overtook or that failed: what it loaded may be worn by neither
+function releaseUnworn(id: string, character: StagedCharacter): void {
+  const dressed = character.dressed;
+  if (!dressed) return;
+  const inUse = new Set<string>();
+  // Off stage it wears nothing, whatever finished loading since
+  if (staged.get(id) === character) {
+    const { outfit, catalog } = wuwaStage.getState().wardrobes[id];
+    const asked = new Set(Object.values(outfit));
+    for (const item of catalog) if (asked.has(item.id)) inUse.add(item.source);
+    // Until the clips are the next one's (followLeader)
+    if (character.animated) inUse.add(character.animated.source);
+  }
+  releaseWuwaWardrobeModels(dressed, inUse);
 }
 
 // The body's clips are those of the model its face is of: a change of face is a change of clips
@@ -985,6 +1017,7 @@ async function followLeader(
   character.animated = leader && {
     entity: leader.source.entity,
     assetId: leader.assetId,
+    source: leader.source.id,
     clips: setFile(leader.clips) ? leader.clips : undefined,
   };
   const state = wuwaStage.getState();
