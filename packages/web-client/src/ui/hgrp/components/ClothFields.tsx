@@ -2,7 +2,7 @@ import { type HGRPClothClips, hgrpClothInherited } from '@hgrp/prefabs/character
 import type { HGRPStageCharacter } from '../../../stages/hgrp/characters';
 import { setCharacterCloth } from '../../../stages/hgrp/physics';
 import { setBorrowedClipCloth, setOwnClipCloth, type WorkbenchState } from '../store';
-import { SelectField, SwitchField } from './ControlFields';
+import { SelectField, SwitchField } from '../../workbench/ControlFields';
 import { useWorkbench } from './hooks';
 import { useMessages } from './messages';
 

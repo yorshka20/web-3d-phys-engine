@@ -1,6 +1,6 @@
 import { resetWuwaCalibration, WUWA_CALIBRATION, wuwaCalibration } from '@wuwa/render/calibration';
-import { ParamFields } from '../hgrp/components/ParamFields';
-import { ResetButton } from '../hgrp/components/ControlFields';
+import { ParamFields } from '../workbench/ParamFields';
+import { ResetButton } from '../workbench/ControlFields';
 import { useText } from '../hgrp/components/hooks';
 import type { Text } from '../i18n/text';
 

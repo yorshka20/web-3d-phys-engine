@@ -24,7 +24,7 @@ import {
   SelectField,
   SliderField,
   SwitchField,
-} from '../ui/hgrp/components/ControlFields';
+} from '../ui/workbench/ControlFields';
 import { useFrameTick } from '../ui/useFrameTick';
 import type { PackSourcePool } from '../app/buildPackServices';
 import {
