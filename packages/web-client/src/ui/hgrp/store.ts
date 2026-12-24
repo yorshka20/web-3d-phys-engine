@@ -1,4 +1,5 @@
 import type { HGRPCharacter } from '@hgrp/prefabs/character';
+import { isHGRPOwnOutfit } from '@hgrp/prefabs/dress';
 import {
   addHGRPCloud,
   AIR_WAVE_PARAMS,
@@ -14,6 +15,8 @@ import {
 import { paramDefaults } from '@renderer/params/schema';
 import { endClipOver } from '@ecs/entities/clipPlayback';
 import { AnimGraphComponent } from '@ecs/components/rendering/AnimGraphComponent';
+import { MeshRenderComponent } from '@ecs/components/rendering/render/MeshRenderComponent';
+import type { Entity } from '@ecs/core/ecs/Entity';
 import { World } from '@ecs/core/ecs/World';
 import { PROP_RATES, type PropRate } from '@ecs/systems/physics/props/protocol';
 import { PropWorldSystem } from '@ecs/systems/physics/props/main/PropWorldSystem';
@@ -489,7 +492,7 @@ export interface WorkbenchLoad {
   progress: HGRPLoadProgress;
 }
 
-const presetBaselines = new Map<string, HGRPShadingState>();
+const presetBaselines = new WeakMap<GLTFModel, HGRPShadingState>();
 
 // The store is connected to the world once, at boot: a copy of it swapped in by a hot update would
 // hold none, and every action of the panels on it would do nothing. An update reaching it
@@ -1686,68 +1689,138 @@ export function getStageDebugOptions() {
 
 // ---- Per-character material calibration helpers ----
 
-export function collectHGRPMaterials(assetId: string): HGRPMaterialDescriptor[] {
+/** The materials of one model a character is drawn of: its own, or one of its wardrobe. */
+export interface CharacterMaterials {
+  assetId: string;
+  // The wardrobe source it is, for one of those
+  source?: string;
+  materials: HGRPMaterialDescriptor[];
+  // Those of them seen on the character
+  shown: HGRPMaterialDescriptor[];
+  pristine: HGRPShadingState;
+}
+
+/** A calibration file: the character's own materials, and by asset those of what it wears. */
+interface CharacterShading extends HGRPShadingState {
+  worn?: Record<string, HGRPShadingState>;
+}
+
+/**
+ * The materials of the character by the model they are of, its own first. Dressed in parts it is
+ * drawn of several models, and of its own only what is still seen (its head) is listed.
+ */
+export function characterMaterials(character: HGRPStageCharacter): CharacterMaterials[] {
+  const { entity, wardrobe } = character;
+  const inParts =
+    wardrobe?.dressed !== undefined &&
+    (wardrobe.self !== undefined ||
+      (isHGRPDressed(character) && !isHGRPOwnOutfit(wardrobe, wardrobe.outfit)));
+  const groups = [materialsOf(character.assetId, inParts ? entity : undefined)];
+  if (inParts) {
+    const { body, bodyId, models } = wardrobe;
+    if (body) groups.push(materialsOf(body.assetId, body.entity, bodyId));
+    for (const [id, model] of models) groups.push(materialsOf(model.assetId, model.entity, id));
+  }
+  return groups.filter((group) => group !== undefined);
+}
+
+// What is seen of the model is what `entity` draws of it; without one, all of it
+function materialsOf(
+  assetId: string,
+  entity: Entity | undefined,
+  source?: string,
+): CharacterMaterials | undefined {
   const model = assetRegistry.getAssetDescriptor<'gltf'>(assetId)?.rawData as GLTFModel | undefined;
-  return model ? hgrpMaterialsOf(model) : [];
+  if (!model) return undefined;
+  const materials = hgrpMaterialsOf(model);
+  const render = entity?.tryGetComponent(MeshRenderComponent);
+  return {
+    assetId,
+    source,
+    materials,
+    // Without the skin drawn in its wearer's tone: that is made anew at every change of clothes
+    shown: render
+      ? hgrpMaterialsOf(
+          model,
+          (instance, material) =>
+            render.isInstanceVisible(instance) && render.materialOf(material) === material,
+        )
+      : materials,
+    pristine: ensureBaseline(assetId, model, materials),
+  };
 }
 
 function countMaterialEdit(): void {
   patch({ materialEdits: workbench.getState().materialEdits + 1 });
 }
 
-export function ensureCharacterBaseline(
-  character: HGRPStageCharacter,
+// A model loaded again has its cooked values again: it meets the saved ones anew
+function ensureBaseline(
+  assetId: string,
+  model: GLTFModel,
   materials: HGRPMaterialDescriptor[],
 ): HGRPShadingState {
-  const cached = presetBaselines.get(character.assetId);
+  const cached = presetBaselines.get(model);
   if (cached) return cached;
   const pristine = snapshotHGRPShading(materials);
-  presetBaselines.set(character.assetId, pristine);
-  const stored = readStored<HGRPShadingState>(shadingKey(character));
+  presetBaselines.set(model, pristine);
+  const stored = readStored<HGRPShadingState>(shadingKey(assetId));
   if (stored) applyHGRPShading(materials, stored);
   return pristine;
 }
 
-const shadingKey = (character: HGRPStageCharacter) => `hgrp-shading-${character.assetId}`;
+const shadingKey = (assetId: string) => `hgrp-shading-${assetId}`;
 
-export function hasMaterialOverrides(
-  pristine: HGRPShadingState,
-  materials: HGRPMaterialDescriptor[],
-): boolean {
-  return hgrpShadingDiffers(pristine, snapshotHGRPShading(materials));
+export function hasMaterialOverrides(groups: readonly CharacterMaterials[]): boolean {
+  return groups.some(({ pristine, materials }) =>
+    hgrpShadingDiffers(pristine, snapshotHGRPShading(materials)),
+  );
 }
 
-export function saveCharacterOverrides(
-  character: HGRPStageCharacter,
-  materials: HGRPMaterialDescriptor[],
-): void {
-  writeStored(shadingKey(character), snapshotHGRPShading(materials));
+export function saveCharacterOverrides(groups: readonly CharacterMaterials[]): void {
+  for (const { assetId, materials, pristine } of groups) {
+    const shading = snapshotHGRPShading(materials);
+    // A model nobody tuned keeps following its cooked values
+    if (hgrpShadingDiffers(pristine, shading)) writeStored(shadingKey(assetId), shading);
+    else forgetStored(shadingKey(assetId));
+  }
   countMaterialEdit();
 }
 
-export function resetCharacterOverrides(
-  character: HGRPStageCharacter,
-  materials: HGRPMaterialDescriptor[],
-  pristine: HGRPShadingState,
-): void {
-  forgetStored(shadingKey(character));
-  applyHGRPShading(materials, pristine);
+export function resetCharacterOverrides(groups: readonly CharacterMaterials[]): void {
+  for (const { assetId, materials, pristine } of groups) {
+    forgetStored(shadingKey(assetId));
+    applyHGRPShading(materials, pristine);
+  }
   countMaterialEdit();
 }
 
 export function exportCharacterOverrides(
   character: HGRPStageCharacter,
-  materials: HGRPMaterialDescriptor[],
+  groups: readonly CharacterMaterials[],
 ): void {
-  downloadJson(`${character.assetId}-shading.json`, snapshotHGRPShading(materials));
+  const own = groups.find(({ source }) => source === undefined);
+  const worn = groups.filter(({ source }) => source !== undefined);
+  const shading: CharacterShading = {
+    ...snapshotHGRPShading(own?.materials ?? []),
+    ...(worn.length > 0 && {
+      worn: Object.fromEntries(
+        worn.map(({ assetId, materials }) => [assetId, snapshotHGRPShading(materials)]),
+      ),
+    }),
+  };
+  downloadJson(`${character.assetId}-shading.json`, shading);
 }
 
 export function importCharacterOverrides(
-  materials: HGRPMaterialDescriptor[],
+  groups: readonly CharacterMaterials[],
   onApplied: () => void,
 ): void {
-  openJson<HGRPShadingState>((state) => {
-    applyHGRPShading(materials, state);
+  openJson<CharacterShading>((state) => {
+    for (const { assetId, source, materials } of groups) {
+      const shading = source === undefined ? state : state?.worn?.[assetId];
+      if (shading) applyHGRPShading(materials, shading);
+    }
     onApplied();
     countMaterialEdit();
   });

@@ -1,6 +1,6 @@
 import { Button, Text } from '@radix-ui/themes';
 import { RotateCcw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   hgrpCharacterName,
   hgrpContent,
@@ -26,8 +26,7 @@ import {
 } from '@hgrp/physique/physique';
 import {
   applyHGRPPlacement,
-  collectHGRPMaterials,
-  ensureCharacterBaseline,
+  characterMaterials,
   exportCharacterOverrides,
   hasMaterialOverrides,
   hgrpMaterialTunables,
@@ -117,22 +116,27 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
   const t = m.character;
   const tx = useText();
 
-  const materials = useMemo(() => collectHGRPMaterials(character.assetId), [character.assetId]);
-  const pristine = useMemo(
-    () => ensureCharacterBaseline(character, materials),
-    [character, materials],
+  // Not kept between renders: a change of clothes changes them
+  const materialGroups = characterMaterials(character);
+  const gatedLayers = hgrpGatedLayers(materialGroups.flatMap(({ materials }) => materials));
+
+  const tunableMaterials = materialGroups.flatMap(({ source, shown }) =>
+    shown
+      .filter((material) => {
+        const initial = hgrpMaterialTunables(material);
+        return initial.floats.length > 0 || initial.colors.length > 0;
+      })
+      .map((material) => ({ source, material })),
   );
-  const gatedLayers = useMemo(() => hgrpGatedLayers(materials), [materials]);
 
-  const tunableMaterials = materials.filter((material) => {
-    const initial = hgrpMaterialTunables(material);
-    return initial.floats.length > 0 || initial.colors.length > 0;
-  });
-
-  const materialSections: MaterialSection[] = tunableMaterials.map((material) => ({
+  const materialSections: MaterialSection[] = tunableMaterials.map(({ source, material }) => ({
     id: material.materialKey,
     name: material.materialName,
-    title: `${material.materialName} · ${material.variant.replace('CharacterNPR', 'NPR')}`,
+    title: [
+      ...(source === undefined ? [] : [tx(wardrobeSourceName(source))]),
+      material.materialName,
+      material.variant.replace('CharacterNPR', 'NPR'),
+    ].join(' · '),
     render: () => {
       const { floats: allFloats, colors: colorDefs } = hgrpMaterialTunables(material);
       const gateDefs = allFloats.filter((def) => def.gate);
@@ -415,23 +419,24 @@ function CharacterInspector({ character }: CharacterInspectorProps) {
     });
   }
 
-  if (materials.length > 0) {
+  const shownCount = materialGroups.reduce((sum, { shown }) => sum + shown.length, 0);
+  if (shownCount > 0) {
     subSections.push({
       id: `${character.assetId}:materials`,
-      title: t.materials(materials.length),
-      badge: hasMaterialOverrides(pristine, materials) ? t.overrides : undefined,
+      title: t.materials(shownCount),
+      badge: hasMaterialOverrides(materialGroups) ? t.overrides : undefined,
       defaultOpen: true,
       render: () => (
         <div className="hgrp-section-stack">
           <OverrideActions
             onSave={() => {
-              saveCharacterOverrides(character, materials);
+              saveCharacterOverrides(materialGroups);
               bump();
             }}
-            onExport={() => exportCharacterOverrides(character, materials)}
-            onImport={() => importCharacterOverrides(materials, bump)}
+            onExport={() => exportCharacterOverrides(character, materialGroups)}
+            onImport={() => importCharacterOverrides(materialGroups, bump)}
             onReset={() => {
-              resetCharacterOverrides(character, materials, pristine);
+              resetCharacterOverrides(materialGroups);
               bump();
             }}
           />
@@ -485,9 +490,7 @@ export function CharacterTab() {
   }
 
   const characterSections: SectionDefinition[] = loadedCharacters.map((character) => {
-    const materials = collectHGRPMaterials(character.assetId);
-    const pristine = ensureCharacterBaseline(character, materials);
-    const modified = hasMaterialOverrides(pristine, materials);
+    const modified = hasMaterialOverrides(characterMaterials(character));
     const isFocused = character.assetId === subjectId;
     return {
       id: character.assetId,
